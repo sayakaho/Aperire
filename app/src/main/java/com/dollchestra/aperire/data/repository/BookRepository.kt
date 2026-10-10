@@ -1,0 +1,988 @@
+package com.dollchestra.aperire.data.repository
+
+import com.dollchestra.aperire.data.parser.BookParserRegistry
+import com.dollchestra.aperire.data.parser.EpubParser
+import com.dollchestra.aperire.data.scanner.ScannedFile
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import com.dollchestra.aperire.data.parser.epub.CoverBitmapDecoder
+import com.dollchestra.aperire.data.parser.ParsedBook
+import com.dollchestra.aperire.data.parser.TxtParser
+import com.dollchestra.aperire.data.parser.epub.EpubArchive
+import org.jsoup.Jsoup
+import androidx.room.withTransaction
+import com.dollchestra.aperire.data.db.AppDatabase
+import com.dollchestra.aperire.data.db.entity.BookEntity
+import com.dollchestra.aperire.data.db.entity.ChapterEntity
+import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
+import com.dollchestra.aperire.domain.model.Book
+import com.dollchestra.aperire.domain.model.Chapter
+import com.dollchestra.aperire.domain.model.ReaderBlock
+import com.dollchestra.aperire.domain.model.ReadingProgress
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.util.UUID
+
+import com.dollchestra.aperire.domain.model.ExistingBookFingerprints
+import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
+import com.dollchestra.aperire.data.db.entity.BookmarkEntity
+import com.dollchestra.aperire.data.db.entity.CategoryEntity
+import com.dollchestra.aperire.data.db.entity.HighlightEntity
+import com.dollchestra.aperire.domain.model.Bookmark
+import com.dollchestra.aperire.domain.model.Category
+import com.dollchestra.aperire.domain.model.Highlight
+import com.dollchestra.aperire.data.scanner.BookScanner
+import com.dollchestra.aperire.domain.model.BookManagementSettings
+
+
+class BookRepository(private val context: Context) {
+
+    private val db = AppDatabase.getInstance(context)
+private val bookDao = db.bookDao()
+    private val categoryDao = db.categoryDao()
+    private val bookmarkDao = db.bookmarkDao()
+    private val highlightDao = db.highlightDao()
+
+    fun getAllBooks(): Flow<List<Book>> {
+        return bookDao.getAllBooks().map { list -> list.map { it.toDomain() } }
+    }
+
+    suspend fun getInitialBooks(limit: Int = 20): List<Book> = withContext(Dispatchers.IO) {
+        bookDao.getInitialBooks(limit).map { it.toDomain() }
+    }
+
+    fun getAllProgress(): Flow<Map<Long, ReadingProgress>> {
+        return bookDao.getAllProgress().map { list ->
+            list.associate { it.bookId to it.toDomain() }
+        }
+    }
+
+    suspend fun getBook(bookId: Long): Book? = withContext(Dispatchers.IO) {
+        bookDao.getBookById(bookId)?.toDomain()
+    }
+
+    /**
+     * 获取书籍并在缺失扩展元信息时自动从沙箱 EPUB 文件补齐并持久化保存
+     */
+    suspend fun ensureBookMetadata(bookId: Long): Book? = withContext(Dispatchers.IO) {
+        val entity = bookDao.getBookById(bookId) ?: return@withContext null
+        if (!entity.format.equals("epub", ignoreCase = true)) {
+            return@withContext entity.toDomain()
+        }
+
+        val needsBackfill = entity.publisher == null &&
+                entity.originalTitle == null &&
+                entity.illustrator == null &&
+                entity.translator == null &&
+                entity.isbn == null &&
+                entity.sourceUrl == null &&
+                entity.extent == null &&
+                entity.subjects == null
+
+        if (needsBackfill) {
+            try {
+                EpubArchive.open(context, entity.fileUri).use { archive ->
+                    val epubInfo = EpubParser.parseEpub(archive, bookId, entity.title)
+                    val updated = entity.copy(
+                        originalTitle = epubInfo.originalTitle,
+                        subtitle = epubInfo.subtitle,
+                        illustrator = epubInfo.illustrator,
+                        translator = epubInfo.translator,
+                        publisher = epubInfo.publisher,
+                        publishDate = epubInfo.publishDate,
+                        extent = epubInfo.extent,
+                        publicationType = epubInfo.publicationType,
+                        sourceUrl = epubInfo.sourceUrl,
+                        isbn = epubInfo.isbn,
+                        language = epubInfo.language,
+                        subjects = epubInfo.subjects,
+                        rights = epubInfo.rights
+                    )
+                    bookDao.updateBook(updated)
+                    return@withContext updated.toDomain()
+                }
+            } catch (_: Exception) {
+                // Ignore archive open error and fallback to domain entity
+            }
+        }
+        entity.toDomain()
+    }
+
+    /**
+     * 确保图书内容与元数据最新（原位修改自愈握手）
+     * 1. 探针比对：若底层物理文件未被修改，直接返回当前 Book（结合 ensureBookMetadata 补齐）
+     * 2. 若检测到原位修改：
+     *    - 重新计算 fileHash 与 fileSize
+     *    - 重新解析章节目录（TXT 重新扫章并更新 byteOffset，EPUB 重新解析 TOC/元数据）
+     *    - 原子事务更新 chapters 表与 book 记录
+     *    - 智能继承原有阅读进度（根据当前阅读的章节标题重定位）
+     *    - 返回最新更新后的 Book 实体
+     */
+    suspend fun ensureFreshBook(bookId: Long): Book? = withContext(Dispatchers.IO) {
+        val entity = bookDao.getBookById(bookId) ?: return@withContext null
+        val probe = BookStorageHelper.probeFile(context, entity.fileUri)
+            ?: return@withContext ensureBookMetadata(bookId)
+
+        val isSizeChanged = probe.size != entity.fileSize
+        val isMtimeChanged = probe.lastModified > 0L && entity.fileLastModified > 0L && probe.lastModified != entity.fileLastModified
+
+        // 如果初次未记录 fileLastModified，但大小一致，且 lastModified 存在，则静默补齐时间戳
+        if (!isSizeChanged && !isMtimeChanged && entity.fileLastModified == 0L && probe.lastModified > 0L) {
+            bookDao.updateBook(entity.copy(fileLastModified = probe.lastModified))
+            return@withContext ensureBookMetadata(bookId)
+        }
+
+        // 文件未发生变动，直接返回
+        if (!isSizeChanged && !isMtimeChanged) {
+            return@withContext ensureBookMetadata(bookId)
+        }
+
+        // ===== 探测到原位修改，触发自愈更新流程 =====
+        val extension = entity.format.lowercase()
+        val cleanTitle = entity.originalFileName.substringBeforeLast('.', entity.title)
+
+        // 1. 重新计算内容指纹
+        val newHash = runCatching {
+            val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, entity.fileUri)
+            if (sandboxFile != null) {
+                calculateFastFingerprint(sandboxFile)
+            } else {
+                BookStorageHelper.openFileDescriptor(context, entity.fileUri).use {
+                    calculateFastFingerprint(it)
+                }
+            }
+        }.getOrNull() ?: entity.fileHash
+
+        // 2. 重新解析图书内容与章节
+        val parsed: ParsedBook? = runCatching {
+            if (extension == "epub") {
+                val pfd = BookStorageHelper.openFileDescriptor(context, entity.fileUri)
+                EpubArchive.open(pfd).use { archive ->
+                    val info = EpubParser.parseEpub(archive, bookId, cleanTitle)
+                    ParsedBook(
+                        title = info.title.ifEmpty { cleanTitle },
+                        format = "epub",
+                        charset = "UTF-8",
+                        author = info.author,
+                        description = info.description,
+                        series = info.series,
+                        seriesPosition = info.seriesPosition,
+                        bookUuid = entity.bookUuid,
+                        wordCount = info.wordCount,
+                        chapters = info.chapters,
+                        coverPath = info.coverPath,
+                        originalTitle = info.originalTitle,
+                        subtitle = info.subtitle,
+                        illustrator = info.illustrator,
+                        translator = info.translator,
+                        publisher = info.publisher,
+                        publishDate = info.publishDate,
+                        extent = info.extent,
+                        publicationType = info.publicationType,
+                        sourceUrl = info.sourceUrl,
+                        isbn = info.isbn,
+                        language = info.language,
+                        subjects = info.subjects,
+                        rights = info.rights
+                    )
+                }
+            } else {
+                TxtParser.parseBook(
+                    inputStreamProvider = { BookStorageHelper.openInputStream(context, entity.fileUri) },
+                    fileSize = probe.size,
+                    bookId = bookId,
+                    fallbackTitle = cleanTitle
+                )
+            }
+        }.getOrNull()
+
+        if (parsed == null) {
+            return@withContext ensureBookMetadata(bookId)
+        }
+
+        // 3. 读取旧阅读进度并尝试根据章节标题重映射
+        val oldProgress = bookDao.getProgress(bookId)
+        val oldChapters = bookDao.getChapters(bookId)
+        val currentChapterTitle = oldProgress?.let { prog ->
+            oldChapters.getOrNull(prog.chapterIndex)?.title
+        }
+
+        val newChapterIndex = if (!currentChapterTitle.isNullOrBlank()) {
+            val matchedIndex = parsed.chapters.indexOfFirst { it.title == currentChapterTitle }
+            if (matchedIndex != -1) matchedIndex else oldProgress.chapterIndex.coerceIn(0, (parsed.chapters.size - 1).coerceAtLeast(0))
+        } else {
+            oldProgress?.chapterIndex?.coerceIn(0, (parsed.chapters.size - 1).coerceAtLeast(0)) ?: 0
+        }
+
+        // 4. 原子事务写回数据库
+        db.withTransaction {
+            // 清理旧章节
+            bookDao.deleteChaptersByBookId(bookId)
+
+            // 写入新章节
+            val chaptersToInsert = parsed.chapters.mapIndexed { idx, ch ->
+                ChapterEntity(
+                    bookId = bookId,
+                    index = idx,
+                    title = ch.title,
+                    startByteOffset = ch.startByteOffset,
+                    byteLength = ch.byteLength,
+                    resourcePath = ch.resourcePath
+                )
+            }
+            bookDao.insertChapters(chaptersToInsert)
+
+            // 更新阅读进度映射
+            if (oldProgress != null) {
+                bookDao.upsertProgress(
+                    oldProgress.copy(
+                        chapterIndex = newChapterIndex,
+                        chapterProgress = if (newChapterIndex == oldProgress.chapterIndex) oldProgress.chapterProgress else 0f
+                    )
+                )
+            }
+
+            // 更新封面图片（若 EPUB 重新提取封面）
+            var coverRelativePath = entity.coverPath
+            if (extension == "epub" && parsed.coverPath != null) {
+                runCatching {
+                    val pfd = BookStorageHelper.openFileDescriptor(context, entity.fileUri)
+                    EpubArchive.open(pfd).use { archive ->
+                        val coversDir = File(context.filesDir, "covers").apply { if (!exists()) mkdirs() }
+                        val coverFile = File(coversDir, "${entity.bookUuid}.jpg")
+                        val extracted = EpubParser.extractCover(archive, parsed.coverPath, coverFile)
+                        if (extracted && coverFile.exists() && coverFile.length() > 0) {
+                            coverRelativePath = "covers/${entity.bookUuid}.jpg"
+                        }
+                    }
+                }
+            }
+
+            // 更新图书实体
+            val updatedEntity = entity.copy(
+                fileHash = newHash,
+                fileSize = probe.size,
+                fileLastModified = probe.lastModified,
+                totalChapters = parsed.chapters.size,
+                wordCount = parsed.wordCount,
+                coverPath = coverRelativePath,
+                title = parsed.title.ifEmpty { entity.title },
+                author = parsed.author ?: entity.author,
+                description = parsed.description ?: entity.description,
+                originalTitle = parsed.originalTitle ?: entity.originalTitle,
+                subtitle = parsed.subtitle ?: entity.subtitle,
+                illustrator = parsed.illustrator ?: entity.illustrator,
+                translator = parsed.translator ?: entity.translator,
+                publisher = parsed.publisher ?: entity.publisher,
+                publishDate = parsed.publishDate ?: entity.publishDate,
+                isbn = parsed.isbn ?: entity.isbn,
+                language = parsed.language ?: entity.language
+            )
+            bookDao.updateBook(updatedEntity)
+        }
+
+        bookDao.getBookById(bookId)?.toDomain()
+    }
+
+    suspend fun deleteBook(bookId: Long) = withContext(Dispatchers.IO) {
+        val book = bookDao.getBookById(bookId)
+        if (book != null) {
+            val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
+            if (sandboxFile != null && sandboxFile.exists()) {
+                sandboxFile.delete()
+            }
+            if (book.coverPath != null) {
+                val coverFile = File(context.filesDir, book.coverPath)
+                if (coverFile.exists()) {
+                    coverFile.delete()
+                }
+            }
+            bookDao.deleteBook(bookId)
+        }
+    }
+
+    suspend fun getChapters(bookId: Long): List<Chapter> = withContext(Dispatchers.IO) {
+        bookDao.getChapters(bookId).map { it.toDomain() }
+    }
+
+
+    /**
+     * 为文件生成极速内容指纹（前64KB + 后64KB + 文件大小 MD5）
+     * 耗时通常 < 1ms，保证重命名后依然能准确防重
+     */
+    fun calculateFastFingerprint(file: File): String {
+        val md = MessageDigest.getInstance("MD5")
+        val size = file.length()
+        val sizeBytes = ByteBuffer.allocate(8).putLong(size).array()
+        md.update(sizeBytes)
+        val buffer = ByteArray(64 * 1024)
+        file.inputStream().use { input ->
+            val readFirst = input.read(buffer)
+            if (readFirst > 0) {
+                md.update(buffer, 0, readFirst)
+            }
+        }
+        if (size > 128 * 1024) {
+            file.inputStream().use { input ->
+                input.skip(size - 64 * 1024)
+                val readLast = input.read(buffer)
+                if (readLast > 0) {
+                    md.update(buffer, 0, readLast)
+                }
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * 为原生 FileDescriptor 生成极速内容指纹（针对 SAF 零拷贝原位引用）
+     */
+    fun calculateFastFingerprint(pfd: ParcelFileDescriptor): String {
+        val md = MessageDigest.getInstance("MD5")
+        val size = pfd.statSize
+        val sizeBytes = ByteBuffer.allocate(8).putLong(size).array()
+        md.update(sizeBytes)
+        val buffer = ByteArray(64 * 1024)
+        val channel = FileInputStream(pfd.fileDescriptor).channel
+        channel.position(0)
+        val byteBuffer = ByteBuffer.wrap(buffer)
+        val readFirst = channel.read(byteBuffer)
+        if (readFirst > 0) {
+            md.update(buffer, 0, readFirst)
+        }
+        if (size > 128 * 1024) {
+            channel.position(size - 64 * 1024)
+            byteBuffer.clear()
+            val readLast = channel.read(byteBuffer)
+            if (readLast > 0) {
+                md.update(buffer, 0, readLast)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    suspend fun importBook(
+        uri: Uri,
+        displayName: String,
+        categoryName: String? = null,
+        sourceUri: String? = null,
+        isReference: Boolean = true
+    ): Long = withContext(Dispatchers.IO) {
+        val effectiveSourceUri = sourceUri ?: uri.toString()
+
+        // 1. 优先通过 sourceUri 进行精准命中
+        val existingBySource = bookDao.getBookBySourceUri(effectiveSourceUri)
+        if (existingBySource != null) {
+            if (!categoryName.isNullOrBlank()) {
+                val category = getOrCreateCategory(categoryName)
+                categoryDao.insertBookCategoryCrossRef(BookCategoryCrossRef(bookId = existingBySource.id, categoryId = category.id))
+            }
+            return@withContext existingBySource.id
+        }
+
+        val extension = displayName.substringAfterLast('.', "").lowercase()
+        val cleanTitle = displayName.substringBeforeLast('.')
+
+        if (isReference) {
+            // ===== 原位引用模式（零拷贝：不复制源文件） =====
+            val pfd = context.contentResolver.openFileDescriptor(uri, "r")
+                ?: error("Failed to open FileDescriptor for $uri")
+            val fileSize = pfd.statSize
+            require(fileSize > 0) { "Imported file is empty" }
+
+            val hash = pfd.use { calculateFastFingerprint(it) }
+
+            // 落库前二次幂等防重：按 (originalFileName, fileSize) 或 fileHash 查找
+            val existingByFile = bookDao.getBookByOriginalFile(displayName, fileSize)
+                ?: bookDao.getBookByHash(hash)
+            if (existingByFile != null) {
+                // 路径变动自愈：若内容 Hash 相同但路径不同，就地更新指针，保留所有进度与关联
+                if (existingByFile.sourceUri != effectiveSourceUri || existingByFile.fileUri != uri.toString()) {
+                    val probe = BookStorageHelper.probeFile(context, uri.toString())
+                    val updated = existingByFile.copy(
+                        sourceUri = effectiveSourceUri,
+                        fileUri = uri.toString(),
+                        originalFileName = displayName,
+                        fileSize = fileSize,
+                        fileLastModified = probe?.lastModified ?: existingByFile.fileLastModified
+                    )
+                    bookDao.updateBook(updated)
+                }
+                if (!categoryName.isNullOrBlank()) {
+                    val category = getOrCreateCategory(categoryName)
+                    categoryDao.insertBookCategoryCrossRef(BookCategoryCrossRef(bookId = existingByFile.id, categoryId = category.id))
+                }
+                return@withContext existingByFile.id
+            }
+
+            val tempUuid = java.util.UUID.randomUUID().toString()
+            var coverRelativePath: String? = null
+            val parsed: ParsedBook
+            val finalBookUuid: String
+
+            if (extension.equals("epub", ignoreCase = true)) {
+                val pfdForParse = context.contentResolver.openFileDescriptor(uri, "r")!!
+                EpubArchive.open(pfdForParse).use { archive ->
+                    val info = EpubParser.parseEpub(archive, 0L, cleanTitle)
+                    val rawUuid = info.bookUuid?.ifBlank { null } ?: tempUuid
+                    val existingByUuid = bookDao.getBookByUuid(rawUuid)
+                    finalBookUuid = if (existingByUuid != null) {
+                        "${rawUuid}_${java.util.UUID.randomUUID().toString().take(8)}"
+                    } else {
+                        rawUuid
+                    }
+
+                    if (info.coverPath != null) {
+                        val coversDir = File(context.filesDir, "covers").apply { if (!exists()) mkdirs() }
+                        val coverFile = File(coversDir, "$finalBookUuid.jpg")
+                        val extracted = EpubParser.extractCover(archive, info.coverPath, coverFile)
+                        if (extracted && coverFile.exists() && coverFile.length() > 0) {
+                            coverRelativePath = "covers/$finalBookUuid.jpg"
+                        }
+                    }
+
+                    parsed = ParsedBook(
+                        title = info.title.ifEmpty { cleanTitle },
+                        format = "epub",
+                        charset = "UTF-8",
+                        author = info.author,
+                        description = info.description,
+                        series = info.series,
+                        seriesPosition = info.seriesPosition,
+                        bookUuid = finalBookUuid,
+                        wordCount = info.wordCount,
+                        chapters = info.chapters,
+                        coverPath = info.coverPath,
+                        originalTitle = info.originalTitle,
+                        subtitle = info.subtitle,
+                        illustrator = info.illustrator,
+                        translator = info.translator,
+                        publisher = info.publisher,
+                        publishDate = info.publishDate,
+                        extent = info.extent,
+                        publicationType = info.publicationType,
+                        sourceUrl = info.sourceUrl,
+                        isbn = info.isbn,
+                        language = info.language,
+                        subjects = info.subjects,
+                        rights = info.rights
+                    )
+                }
+            } else {
+                parsed = TxtParser.parseBook(
+                    inputStreamProvider = { context.contentResolver.openInputStream(uri)!! },
+                    fileSize = fileSize,
+                    bookId = 0L,
+                    fallbackTitle = cleanTitle
+                )
+                val rawUuid = parsed.bookUuid?.ifBlank { null } ?: tempUuid
+                val existingByUuid = bookDao.getBookByUuid(rawUuid)
+                finalBookUuid = if (existingByUuid != null) {
+                    "${rawUuid}_${java.util.UUID.randomUUID().toString().take(8)}"
+                } else {
+                    rawUuid
+                }
+            }
+
+            return@withContext db.withTransaction {
+                val bookEntity = BookEntity(
+                    bookUuid = finalBookUuid,
+                    title = parsed.title,
+                    originalFileName = displayName,
+                    sourceUri = effectiveSourceUri,
+                    fileHash = hash,
+                    fileUri = effectiveSourceUri, // 存入外部 SAF URI，原地读取
+                    fileSize = fileSize,
+                    format = parsed.format,
+                    charset = parsed.charset,
+                    totalChapters = parsed.chapters.size,
+                    author = parsed.author,
+                    description = parsed.description,
+                    series = parsed.series,
+                    seriesPosition = parsed.seriesPosition,
+                    coverPath = coverRelativePath,
+                    wordCount = parsed.wordCount,
+                    originalTitle = parsed.originalTitle,
+                    subtitle = parsed.subtitle,
+                    illustrator = parsed.illustrator,
+                    translator = parsed.translator,
+                    publisher = parsed.publisher,
+                    publishDate = parsed.publishDate,
+                    extent = parsed.extent,
+                    publicationType = parsed.publicationType,
+                    sourceUrl = parsed.sourceUrl,
+                    isbn = parsed.isbn,
+                    language = parsed.language,
+                    subjects = parsed.subjects,
+                    rights = parsed.rights,
+                    fileLastModified = BookStorageHelper.probeFile(context, effectiveSourceUri)?.lastModified ?: 0L
+                )
+                val bookId = bookDao.insertBook(bookEntity)
+
+                val chaptersToInsert = parsed.chapters.mapIndexed { idx, ch ->
+                    ChapterEntity(
+                        bookId = bookId,
+                        index = idx,
+                        title = ch.title,
+                        startByteOffset = ch.startByteOffset,
+                        byteLength = ch.byteLength,
+                        resourcePath = ch.resourcePath
+                    )
+                }
+                bookDao.insertChapters(chaptersToInsert)
+
+                // 初始阅读进度
+                bookDao.upsertProgress(
+                    ReadingProgressEntity(
+                        bookId = bookId,
+                        chapterIndex = 0,
+                        charOffset = 0,
+                        progressPercent = 0f
+                    )
+                )
+
+                if (!categoryName.isNullOrBlank()) {
+                    val category = getOrCreateCategory(categoryName)
+                    categoryDao.insertBookCategoryCrossRef(BookCategoryCrossRef(bookId = bookId, categoryId = category.id))
+                }
+
+                bookId
+            }
+        }
+
+        // ===== 沙盒副本模式（复制源文件至 App 私有存储） =====
+        val booksDir = File(context.filesDir, "books").apply { if (!exists()) mkdirs() }
+        val targetFile = File(booksDir, "${UUID.randomUUID()}.$extension")
+
+        try {
+            // 复制到内部受控私有目录，确保持久可访问
+            context.contentResolver.openInputStream(uri)!!.use { input ->
+                FileOutputStream(targetFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
+
+            val fileSize = targetFile.length()
+            require(fileSize > 0) { "Imported file is empty" }
+
+            val hash = calculateFastFingerprint(targetFile)
+
+            // 2. 落库前二次幂等防重：按 (originalFileName, fileSize) 或 fileHash 查找
+            val existingByFile = bookDao.getBookByOriginalFile(displayName, fileSize)
+                ?: bookDao.getBookByHash(hash)
+            if (existingByFile != null) {
+                targetFile.delete()
+                if (!categoryName.isNullOrBlank()) {
+                    val category = getOrCreateCategory(categoryName)
+                    categoryDao.insertBookCategoryCrossRef(BookCategoryCrossRef(bookId = existingByFile.id, categoryId = category.id))
+                }
+                return@withContext existingByFile.id
+            }
+
+            val tempUuid = java.util.UUID.randomUUID().toString()
+            val parser = BookParserRegistry.getParser(extension)
+
+            val parsed = parser.parseBook(targetFile, 0L, cleanTitle)
+            val rawUuid = parsed.bookUuid?.ifBlank { null } ?: tempUuid
+            val existingByUuid = bookDao.getBookByUuid(rawUuid)
+            val finalBookUuid = if (existingByUuid != null) {
+                "${rawUuid}_${java.util.UUID.randomUUID().toString().take(8)}"
+            } else {
+                rawUuid
+            }
+
+            var coverRelativePath: String? = null
+            // 若为 EPUB 格式，提取封面到应用私有目录 covers/{finalBookUuid}.jpg
+            if (extension.equals("epub", ignoreCase = true)) {
+                val coversDir = File(context.filesDir, "covers").apply { if (!exists()) mkdirs() }
+                val coverFile = File(coversDir, "$finalBookUuid.jpg")
+                val extracted = EpubParser.extractCover(targetFile, parsed.coverPath, coverFile)
+                if (extracted && coverFile.exists() && coverFile.length() > 0) {
+                    coverRelativePath = "covers/$finalBookUuid.jpg"
+                }
+            }
+
+            return@withContext db.withTransaction {
+            val bookEntity = BookEntity(
+                bookUuid = finalBookUuid,
+                title = parsed.title,
+                originalFileName = displayName,
+                sourceUri = effectiveSourceUri,
+                fileHash = hash,
+                fileUri = targetFile.absolutePath,
+                fileSize = fileSize,
+                format = parsed.format,
+                charset = parsed.charset,
+                totalChapters = parsed.chapters.size,
+                author = parsed.author,
+                description = parsed.description,
+                series = parsed.series,
+                seriesPosition = parsed.seriesPosition,
+                coverPath = coverRelativePath,
+                wordCount = parsed.wordCount,
+                originalTitle = parsed.originalTitle,
+                subtitle = parsed.subtitle,
+                illustrator = parsed.illustrator,
+                translator = parsed.translator,
+                publisher = parsed.publisher,
+                publishDate = parsed.publishDate,
+                extent = parsed.extent,
+                publicationType = parsed.publicationType,
+                sourceUrl = parsed.sourceUrl,
+                isbn = parsed.isbn,
+                language = parsed.language,
+                subjects = parsed.subjects,
+                rights = parsed.rights,
+                fileLastModified = targetFile.lastModified()
+            )
+            val bookId = bookDao.insertBook(bookEntity)
+
+            val chaptersToInsert = parsed.chapters.mapIndexed { idx, ch ->
+                ChapterEntity(
+                    bookId = bookId,
+                    index = idx,
+                    title = ch.title,
+                    startByteOffset = ch.startByteOffset,
+                    byteLength = ch.byteLength,
+                    resourcePath = ch.resourcePath
+                )
+            }
+            bookDao.insertChapters(chaptersToInsert)
+
+            // 初始阅读进度
+            bookDao.upsertProgress(
+                ReadingProgressEntity(
+                    bookId = bookId,
+                    chapterIndex = 0,
+                    charOffset = 0,
+                    progressPercent = 0f
+                )
+            )
+
+            // 若指定了初始分类，自动建立关联
+            if (!categoryName.isNullOrBlank()) {
+                val category = getOrCreateCategory(categoryName)
+                categoryDao.insertBookCategoryCrossRef(BookCategoryCrossRef(bookId = bookId, categoryId = category.id))
+            }
+
+            bookId
+        }
+        } catch (e: Throwable) {
+            if (targetFile.exists()) {
+                targetFile.delete()
+            }
+            throw e
+        }
+    }
+
+    suspend fun importBooks(
+        items: List<Pair<Uri, String>>,
+        categoryName: String? = null,
+        isReference: Boolean = true
+    ): List<Long> = withContext(Dispatchers.IO) {
+        val importedIds = mutableListOf<Long>()
+        for ((uri, fileName) in items) {
+            val bookId = importBook(uri, fileName, categoryName, uri.toString(), isReference)
+            importedIds.add(bookId)
+        }
+        importedIds
+    }
+
+    suspend fun importBooksWithCategories(
+        items: List<Pair<Uri, String>>,
+        categoryIds: List<Long>,
+        isReference: Boolean = true
+    ): List<Long> = withContext(Dispatchers.IO) {
+        val importedIds = mutableListOf<Long>()
+        val crossRefs = mutableListOf<BookCategoryCrossRef>()
+        for ((uri, fileName) in items) {
+            val bookId = importBook(uri, fileName, null, uri.toString(), isReference)
+            importedIds.add(bookId)
+            for (catId in categoryIds) {
+                crossRefs.add(BookCategoryCrossRef(bookId = bookId, categoryId = catId))
+            }
+        }
+        if (crossRefs.isNotEmpty()) {
+            categoryDao.insertBookCategoryCrossRefs(crossRefs)
+        }
+        importedIds
+    }
+
+    suspend fun scanCandidateFiles(
+        settings: BookManagementSettings,
+        onProgress: ((scannedCount: Int, currentDir: String) -> Unit)? = null
+    ): List<ScannedFile> = withContext(Dispatchers.IO) {
+        val scanner = BookScanner(context)
+        scanner.scan(settings, onProgress)
+    }
+
+    suspend fun getExistingBookFingerprints(): ExistingBookFingerprints = withContext(Dispatchers.IO) {
+        val existingBooks = bookDao.getAllBooks().first()
+        val sourceUris = existingBooks.mapNotNull { it.sourceUri }.toSet()
+        val fileNamesAndSizes = existingBooks.map { it.originalFileName to it.fileSize }.toSet()
+        val titlesAndSizes = existingBooks.map { it.title.lowercase().trim() to it.fileSize }.toSet()
+        val hashes = existingBooks.mapNotNull { it.fileHash }.toSet()
+        ExistingBookFingerprints(
+            sourceUris = sourceUris,
+            fileNamesAndSizes = fileNamesAndSizes,
+            titlesAndSizes = titlesAndSizes,
+            hashes = hashes
+        )
+    }
+
+    suspend fun scanAndImport(settings: BookManagementSettings): Int = withContext(Dispatchers.IO) {
+        val scanner = BookScanner(context)
+        val scannedFiles = scanner.scan(settings)
+        if (scannedFiles.isEmpty()) return@withContext 0
+
+        val fingerprints = getExistingBookFingerprints()
+
+        var importedCount = 0
+        for (scanned in scannedFiles) {
+            if (fingerprints.matches(scanned.uri.toString(), scanned.name, scanned.size)) {
+                continue
+            }
+            importBook(
+                uri = scanned.uri,
+                displayName = scanned.name,
+                sourceUri = scanned.uri.toString(),
+                isReference = true
+            )
+            importedCount++
+        }
+        importedCount
+    }
+
+    suspend fun getOrExtractCoverFile(bookId: Long): File? = withContext(Dispatchers.IO) {
+        val book = bookDao.getBookById(bookId) ?: return@withContext null
+        if (book.coverPath == "") return@withContext null
+
+        val targetRelative = if (!book.coverPath.isNullOrEmpty()) {
+            book.coverPath
+        } else {
+            "covers/${book.bookUuid}.jpg"
+        }
+        val coverFile = File(context.filesDir, targetRelative)
+        if (coverFile.exists() && coverFile.length() > 0) return@withContext coverFile
+
+        if (book.format.equals("epub", ignoreCase = true)) {
+            coverFile.parentFile?.mkdirs()
+            EpubArchive.open(context, book.fileUri).use { archive ->
+                val success = EpubParser.extractCover(archive, coverFile)
+                if (success && coverFile.exists() && coverFile.length() > 0) {
+                    if (book.coverPath != targetRelative) {
+                        bookDao.updateCoverPath(book.id, targetRelative)
+                    }
+                    return@withContext coverFile
+                } else {
+                    if (book.coverPath == null) {
+                        bookDao.updateCoverPath(book.id, "")
+                    }
+                }
+            }
+        }
+        null
+    }
+
+    suspend fun loadCoverBitmap(bookId: Long, reqWidth: Int, reqHeight: Int): Bitmap? = withContext(Dispatchers.IO) {
+        val file = getOrExtractCoverFile(bookId) ?: return@withContext null
+        CoverBitmapDecoder.decodeSampled(file, reqWidth, reqHeight)
+    }
+
+    suspend fun loadChapterBlocks(bookId: Long, chapterIndex: Int): List<ReaderBlock> = withContext(Dispatchers.IO) {
+        val book = bookDao.getBookById(bookId) ?: error("Book $bookId not found")
+        val chapter = bookDao.getChapter(bookId, chapterIndex) ?: error("Chapter $chapterIndex for book $bookId not found")
+
+        val parser = BookParserRegistry.getParser(book.format)
+        parser.loadChapterBlocks(context, book.toDomain(), chapter.toDomain())
+    }
+
+    suspend fun getChapterSnippet(bookId: Long, chapterIndex: Int, maxLength: Int = 50): String = withContext(Dispatchers.IO) {
+        val book = bookDao.getBookById(bookId) ?: return@withContext ""
+        val chapter = bookDao.getChapter(bookId, chapterIndex)?.toDomain() ?: return@withContext ""
+
+        if (book.format.equals("epub", ignoreCase = true)) {
+            val paths = chapter.resourcePaths.ifEmpty { listOfNotNull(chapter.primaryResourcePath ?: chapter.resourcePath) }
+            if (paths.isEmpty()) return@withContext ""
+            EpubArchive.open(context, book.fileUri).use { archive ->
+                for (path in paths) {
+                    val entryName = path.substringBefore('#')
+                    if (!archive.hasEntry(entryName)) continue
+                    val html = archive.readText(entryName)
+                    val text = Jsoup.parse(html).body()?.text() ?: ""
+                    val cleanText = text.trim()
+                    if (cleanText.isNotEmpty()) {
+                        return@withContext cleanText.take(maxLength)
+                    }
+                }
+            }
+            ""
+        } else {
+            val blocks = loadChapterBlocks(bookId, chapterIndex)
+            blocks.filterIsInstance<ReaderBlock.Text>().firstOrNull()?.content?.take(maxLength)?.toString() ?: ""
+        }
+    }
+
+    fun observeProgress(bookId: Long): Flow<ReadingProgress?> {
+        return bookDao.observeProgress(bookId).map { it?.toDomain() }
+    }
+
+    suspend fun getProgress(bookId: Long): ReadingProgress? = withContext(Dispatchers.IO) {
+        bookDao.getProgress(bookId)?.toDomain()
+    }
+
+    suspend fun saveProgress(progress: ReadingProgress) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            bookDao.upsertProgress(ReadingProgressEntity.fromDomain(progress))
+            bookDao.updateLastRead(progress.bookId, System.currentTimeMillis())
+        }
+    }
+
+    // --- 分类相关 ---
+
+    fun getAllCategories(): Flow<List<Category>> {
+        return categoryDao.getAllCategories().map { list -> list.map { it.toDomain() } }
+    }
+
+    fun getAllBookCategoryCrossRefs(): Flow<List<BookCategoryCrossRef>> {
+        return categoryDao.getAllBookCategoryCrossRefs()
+    }
+
+    suspend fun getOrCreateCategory(name: String, order: Int = 0): CategoryEntity = withContext(Dispatchers.IO) {
+        val trimmed = name.trim()
+        val existing = categoryDao.getCategoryByName(trimmed)
+        if (existing != null) {
+            existing
+        } else {
+            val id = categoryDao.insertCategory(CategoryEntity(name = trimmed, displayOrder = order))
+            categoryDao.getCategoryById(id) ?: CategoryEntity(id = id, name = trimmed, displayOrder = order)
+        }
+    }
+
+    suspend fun addCategory(name: String, order: Int = 0): Long = withContext(Dispatchers.IO) {
+        val trimmed = name.trim()
+        require(trimmed.isNotEmpty()) { "Category name must not be empty" }
+        categoryDao.insertCategory(CategoryEntity(name = trimmed, displayOrder = order))
+    }
+
+    suspend fun updateCategory(category: Category): Int = withContext(Dispatchers.IO) {
+        categoryDao.updateCategory(CategoryEntity.fromDomain(category))
+    }
+
+    suspend fun deleteCategory(categoryId: Long): Int = withContext(Dispatchers.IO) {
+        categoryDao.deleteCategory(categoryId)
+    }
+
+    suspend fun deleteCategoryByName(name: String): Int = withContext(Dispatchers.IO) {
+        categoryDao.deleteCategoryByName(name.trim())
+    }
+
+    suspend fun renameCategory(oldName: String, newName: String) = withContext(Dispatchers.IO) {
+        val trimmedOld = oldName.trim()
+        val trimmedNew = newName.trim()
+        if (trimmedOld.isEmpty() || trimmedNew.isEmpty() || trimmedOld == trimmedNew) return@withContext
+        val existing = categoryDao.getCategoryByName(trimmedOld)
+        if (existing != null) {
+            categoryDao.updateCategory(existing.copy(name = trimmedNew))
+        }
+    }
+
+    suspend fun setBookCategories(bookId: Long, categoryIds: List<Long>) = withContext(Dispatchers.IO) {
+        categoryDao.deleteCategoriesForBook(bookId)
+        val refs = categoryIds.map { BookCategoryCrossRef(bookId = bookId, categoryId = it) }
+        if (refs.isNotEmpty()) {
+            categoryDao.insertBookCategoryCrossRefs(refs)
+        }
+    }
+
+    suspend fun addBookToCategory(bookId: Long, categoryId: Long) = withContext(Dispatchers.IO) {
+        categoryDao.insertBookCategoryCrossRef(BookCategoryCrossRef(bookId = bookId, categoryId = categoryId))
+    }
+
+    suspend fun removeBookFromCategory(bookId: Long, categoryId: Long) = withContext(Dispatchers.IO) {
+        categoryDao.deleteBookCategoryCrossRef(bookId, categoryId)
+    }
+
+    fun getCategoriesForBook(bookId: Long): Flow<List<Category>> {
+        return categoryDao.getCategoriesForBook(bookId).map { list -> list.map { it.toDomain() } }
+    }
+
+    fun getBooksForCategory(categoryId: Long): Flow<List<Book>> {
+        return categoryDao.getBooksForCategory(categoryId).map { list -> list.map { it.toDomain() } }
+    }
+
+    suspend fun syncCategoriesFromDataStore(categoryNames: List<String>) = withContext(Dispatchers.IO) {
+        val existingCategories = categoryDao.getAllCategories().first()
+        val nameSet = categoryNames.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
+        // 清理数据库中已被移除的分类（外键自动级联删除 cross refs）
+        existingCategories.forEach { entity ->
+            if (entity.name !in nameSet) {
+                categoryDao.deleteCategory(entity.id)
+            }
+        }
+
+        // 新增未存在的分类或更新排序
+        categoryNames.forEachIndexed { index, name ->
+            val trimmed = name.trim()
+            if (trimmed.isNotEmpty()) {
+                val existing = categoryDao.getCategoryByName(trimmed)
+                if (existing == null) {
+                    categoryDao.insertCategory(CategoryEntity(name = trimmed, displayOrder = index))
+                } else if (existing.displayOrder != index) {
+                    categoryDao.updateCategory(existing.copy(displayOrder = index))
+                }
+            }
+        }
+    }
+
+    // --- 书签相关 ---
+
+    fun getBookmarks(bookId: Long): Flow<List<Bookmark>> {
+        return bookmarkDao.getBookmarksForBook(bookId).map { list -> list.map { it.toDomain() } }
+    }
+
+    suspend fun addBookmark(bookmark: Bookmark): Long = withContext(Dispatchers.IO) {
+        bookmarkDao.insertBookmark(BookmarkEntity.fromDomain(bookmark))
+    }
+
+    suspend fun deleteBookmark(id: Long): Int = withContext(Dispatchers.IO) {
+        bookmarkDao.deleteBookmark(id)
+    }
+
+    // --- 高亮划线与笔记相关 ---
+
+    fun getHighlights(bookId: Long): Flow<List<Highlight>> {
+        return highlightDao.getHighlightsForBook(bookId).map { list -> list.map { it.toDomain() } }
+    }
+
+    fun getHighlightsForChapter(bookId: Long, chapterIndex: Int): Flow<List<Highlight>> {
+        return highlightDao.getHighlightsForChapter(bookId, chapterIndex).map { list -> list.map { it.toDomain() } }
+    }
+
+    suspend fun addHighlight(highlight: Highlight): Long = withContext(Dispatchers.IO) {
+        highlightDao.insertHighlight(HighlightEntity.fromDomain(highlight))
+    }
+
+    suspend fun deleteHighlight(id: Long): Int = withContext(Dispatchers.IO) {
+        highlightDao.deleteHighlight(id)
+    }
+
+    // --- EPUB 归档管理 ---
+
+    fun openEpubArchive(fileUri: String): EpubArchive? {
+        return runCatching { EpubArchive.open(context, fileUri) }.getOrNull()
+    }
+}
+

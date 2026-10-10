@@ -1,0 +1,241 @@
+package com.dollchestra.aperire.data.datastore
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.dollchestra.aperire.domain.model.BookshelfCategory
+import com.dollchestra.aperire.domain.model.BookshelfGridColumns
+import com.dollchestra.aperire.domain.model.BookshelfSettings
+import com.dollchestra.aperire.domain.model.BookshelfSortBy
+import com.dollchestra.aperire.domain.model.BookshelfSortOrder
+import com.dollchestra.aperire.domain.model.BookshelfViewMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.bookshelfDataStore by preferencesDataStore(name = "bookshelf_settings")
+
+class BookshelfSettingsStore(private val context: Context) {
+
+    private object Keys {
+        val CUSTOM_CATEGORIES = stringSetPreferencesKey("custom_categories")
+        val CATEGORIES_ORDER = stringPreferencesKey("categories_order")
+        val SELECTED_CATEGORY = stringPreferencesKey("selected_category")
+
+        val VIEW_MODE = stringPreferencesKey("view_mode")
+        val COVER_ONLY = booleanPreferencesKey("cover_only")
+        val DIRECT_READING = booleanPreferencesKey("direct_reading")
+        val SKEUOMORPHIC_COVER = booleanPreferencesKey("skeuomorphic_cover")
+        val SHOW_PROGRESS_INDICATOR = booleanPreferencesKey("show_progress_indicator")
+        val SHOW_CARD_SHADOW = booleanPreferencesKey("show_card_shadow")
+        val GRID_COLUMNS = stringPreferencesKey("grid_columns")
+        val SORT_BY = stringPreferencesKey("sort_by")
+        val SORT_ORDER = stringPreferencesKey("sort_order")
+        val SHOW_CATEGORY_COUNT = booleanPreferencesKey("show_category_count")
+    }
+
+    val settingsFlow: Flow<BookshelfSettings> = context.bookshelfDataStore.data.map { preferences ->
+        val viewModeStr = preferences[Keys.VIEW_MODE]
+        val viewMode = viewModeStr?.let { runCatching { BookshelfViewMode.valueOf(it) }.getOrNull() }
+            ?: BookshelfViewMode.Grid
+
+        val coverOnly = preferences[Keys.COVER_ONLY] ?: false
+        val directReading = preferences[Keys.DIRECT_READING] ?: true
+        val skeuomorphicCover = preferences[Keys.SKEUOMORPHIC_COVER] ?: true
+        val showProgressIndicator = preferences[Keys.SHOW_PROGRESS_INDICATOR] ?: true
+        val showCardShadow = preferences[Keys.SHOW_CARD_SHADOW] ?: false
+
+        val gridColumnsStr = preferences[Keys.GRID_COLUMNS]
+        val gridColumns = gridColumnsStr?.let { runCatching { BookshelfGridColumns.valueOf(it) }.getOrNull() }
+            ?: BookshelfGridColumns.Adaptive
+
+        val sortByStr = preferences[Keys.SORT_BY]
+        val sortBy = sortByStr?.let { runCatching { BookshelfSortBy.valueOf(it) }.getOrNull() }
+            ?: BookshelfSortBy.DateAdded
+
+        val sortOrderStr = preferences[Keys.SORT_ORDER]
+        val sortOrder = sortOrderStr?.let { runCatching { BookshelfSortOrder.valueOf(it) }.getOrNull() }
+            ?: BookshelfSortOrder.Descending
+
+        val showCount = preferences[Keys.SHOW_CATEGORY_COUNT] ?: false
+
+        val categoriesOrderStr = preferences[Keys.CATEGORIES_ORDER]
+        val customCategories = if (categoriesOrderStr != null) {
+            if (categoriesOrderStr.isEmpty()) emptyList() else categoriesOrderStr.split("\n").filter { it.isNotBlank() }
+        } else {
+            preferences[Keys.CUSTOM_CATEGORIES]?.toList()?.sorted() ?: emptyList()
+        }
+
+        BookshelfSettings(
+            viewMode = viewMode,
+            coverOnly = coverOnly,
+            directReading = directReading,
+            skeuomorphicCover = skeuomorphicCover,
+            showProgressIndicator = showProgressIndicator,
+            showCardShadow = showCardShadow,
+            gridColumns = gridColumns,
+            sortBy = sortBy,
+            sortOrder = sortOrder,
+            showCategoryCount = showCount,
+            customCategories = customCategories
+        )
+    }
+
+    val customCategoriesFlow: Flow<List<BookshelfCategory.Custom>> = settingsFlow.map { settings ->
+        settings.customCategories.map { BookshelfCategory.Custom(it) }
+    }
+
+    val selectedCategoryFlow: Flow<BookshelfCategory> = context.bookshelfDataStore.data.map { preferences ->
+        val rawKey = preferences[Keys.SELECTED_CATEGORY] ?: BookshelfCategory.All.key
+        BookshelfCategory.fromKey(rawKey)
+    }
+
+    suspend fun updateViewMode(mode: BookshelfViewMode) {
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.VIEW_MODE] = mode.name
+        }
+    }
+
+    suspend fun updateCoverOnly(coverOnly: Boolean) {
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.COVER_ONLY] = coverOnly
+        }
+    }
+
+    suspend fun updateDirectReading(enabled: Boolean) {
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.DIRECT_READING] = enabled
+        }
+    }
+
+    suspend fun updateSkeuomorphicCover(enabled: Boolean) {
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.SKEUOMORPHIC_COVER] = enabled
+        }
+    }
+
+    suspend fun updateShowProgressIndicator(enabled: Boolean) {
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.SHOW_PROGRESS_INDICATOR] = enabled
+        }
+    }
+
+    suspend fun updateShowCardShadow(enabled: Boolean) {
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.SHOW_CARD_SHADOW] = enabled
+        }
+    }
+
+    suspend fun updateGridColumns(columns: BookshelfGridColumns) {
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.GRID_COLUMNS] = columns.name
+        }
+    }
+
+    suspend fun updateSortBy(sortBy: BookshelfSortBy) {
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.SORT_BY] = sortBy.name
+        }
+    }
+
+    suspend fun updateSortOrder(order: BookshelfSortOrder) {
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.SORT_ORDER] = order.name
+        }
+    }
+
+    suspend fun updateShowCategoryCount(showCount: Boolean) {
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.SHOW_CATEGORY_COUNT] = showCount
+        }
+    }
+
+    suspend fun selectCategory(category: BookshelfCategory) {
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.SELECTED_CATEGORY] = category.key
+        }
+    }
+
+    suspend fun addCategory(categoryName: String) {
+        val trimmed = categoryName.trim()
+        if (trimmed.isEmpty()) return
+        context.bookshelfDataStore.edit { preferences ->
+            val orderStr = preferences[Keys.CATEGORIES_ORDER]
+            val currentList = if (orderStr != null) {
+                if (orderStr.isEmpty()) emptyList() else orderStr.split("\n").filter { it.isNotBlank() }
+            } else {
+                preferences[Keys.CUSTOM_CATEGORIES]?.toList()?.sorted() ?: emptyList()
+            }
+
+            if (!currentList.contains(trimmed)) {
+                val newList = currentList + trimmed
+                preferences[Keys.CATEGORIES_ORDER] = newList.joinToString("\n")
+                preferences[Keys.CUSTOM_CATEGORIES] = newList.toSet()
+            }
+            preferences[Keys.SELECTED_CATEGORY] = BookshelfCategory.Custom(trimmed).key
+        }
+    }
+
+    suspend fun renameCategory(oldName: String, newName: String) {
+        val trimmedNew = newName.trim()
+        if (trimmedNew.isEmpty() || oldName == trimmedNew) return
+        context.bookshelfDataStore.edit { preferences ->
+            val orderStr = preferences[Keys.CATEGORIES_ORDER]
+            val currentList = if (orderStr != null) {
+                if (orderStr.isEmpty()) emptyList() else orderStr.split("\n").filter { it.isNotBlank() }
+            } else {
+                preferences[Keys.CUSTOM_CATEGORIES]?.toList()?.sorted() ?: emptyList()
+            }
+
+            val updatedList = currentList.map { if (it == oldName) trimmedNew else it }.distinct()
+            preferences[Keys.CATEGORIES_ORDER] = updatedList.joinToString("\n")
+            preferences[Keys.CUSTOM_CATEGORIES] = updatedList.toSet()
+
+            val oldKey = BookshelfCategory.Custom(oldName).key
+            if (preferences[Keys.SELECTED_CATEGORY] == oldKey || preferences[Keys.SELECTED_CATEGORY] == oldName) {
+                preferences[Keys.SELECTED_CATEGORY] = BookshelfCategory.Custom(trimmedNew).key
+            }
+        }
+    }
+
+    suspend fun deleteCategory(categoryName: String) {
+        context.bookshelfDataStore.edit { preferences ->
+            val orderStr = preferences[Keys.CATEGORIES_ORDER]
+            val currentList = if (orderStr != null) {
+                if (orderStr.isEmpty()) emptyList() else orderStr.split("\n").filter { it.isNotBlank() }
+            } else {
+                preferences[Keys.CUSTOM_CATEGORIES]?.toList()?.sorted() ?: emptyList()
+            }
+
+            val updatedList = currentList.filter { it != categoryName }
+            preferences[Keys.CATEGORIES_ORDER] = updatedList.joinToString("\n")
+            preferences[Keys.CUSTOM_CATEGORIES] = updatedList.toSet()
+
+            val customKey = BookshelfCategory.Custom(categoryName).key
+            if (preferences[Keys.SELECTED_CATEGORY] == customKey || preferences[Keys.SELECTED_CATEGORY] == categoryName) {
+                preferences[Keys.SELECTED_CATEGORY] = BookshelfCategory.All.key
+            }
+        }
+    }
+
+    suspend fun moveCategory(fromIndex: Int, toIndex: Int) {
+        context.bookshelfDataStore.edit { preferences ->
+            val orderStr = preferences[Keys.CATEGORIES_ORDER]
+            val currentList = if (orderStr != null) {
+                if (orderStr.isEmpty()) emptyList() else orderStr.split("\n").filter { it.isNotBlank() }
+            } else {
+                preferences[Keys.CUSTOM_CATEGORIES]?.toList()?.sorted() ?: emptyList()
+            }
+
+            if (fromIndex in currentList.indices && toIndex in currentList.indices && fromIndex != toIndex) {
+                val mutable = currentList.toMutableList()
+                val item = mutable.removeAt(fromIndex)
+                mutable.add(toIndex, item)
+                preferences[Keys.CATEGORIES_ORDER] = mutable.joinToString("\n")
+                preferences[Keys.CUSTOM_CATEGORIES] = mutable.toSet()
+            }
+        }
+    }
+}

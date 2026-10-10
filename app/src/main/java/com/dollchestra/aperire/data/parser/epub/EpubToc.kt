@@ -1,0 +1,330 @@
+package com.dollchestra.aperire.data.parser.epub
+
+import com.dollchestra.aperire.domain.model.Chapter
+import com.dollchestra.aperire.domain.text.WordCounter
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
+import org.jsoup.parser.Parser
+
+data class EpubTocItem(
+    val title: String,
+    val href: String,
+    val children: List<EpubTocItem> = emptyList()
+)
+
+data class EpubChaptersResult(
+    val chapters: List<Chapter>,
+    val toc: List<EpubTocItem>,
+    val wordCount: Long
+)
+
+object EpubTocParser {
+
+    fun parseToc(archive: EpubArchive, packageInfo: EpubPackageInfo): List<EpubTocItem> {
+        // 1. 优先尝试 EPUB 3 Nav
+        val navItem = packageInfo.manifest.values.firstOrNull { it.properties.contains("nav", ignoreCase = true) }
+        if (navItem != null && archive.hasEntry(navItem.fullPath)) {
+            val navItems = extractTocFromNav(archive, navItem)
+            if (navItems.isNotEmpty()) return navItems
+        }
+
+        // 2. 其次尝试 EPUB 2 NCX
+        val ncxItem = packageInfo.manifest.values.firstOrNull {
+            it.mediaType.equals("application/x-dtbncx+xml", ignoreCase = true) || it.id.equals("ncx", ignoreCase = true)
+        }
+        if (ncxItem != null && archive.hasEntry(ncxItem.fullPath)) {
+            val ncxItems = extractTocFromNcx(archive, ncxItem)
+            if (ncxItems.isNotEmpty()) return ncxItems
+        }
+
+        return emptyList()
+    }
+
+    private fun extractTocFromNav(archive: EpubArchive, navItem: EpubManifestItem): List<EpubTocItem> {
+        val navBaseDir = if (navItem.fullPath.contains('/')) navItem.fullPath.substringBeforeLast('/') + "/" else ""
+        val content = archive.readText(navItem.fullPath)
+        val doc = Jsoup.parse(content)
+
+        val tocNav = doc.selectFirst("nav[epub\\:type=toc], nav[epub|type=toc], nav.toc")
+            ?: doc.selectFirst("nav:has(ol)")
+            ?: return emptyList()
+
+        val topOl = tocNav.selectFirst("> ol") ?: tocNav.selectFirst("ol") ?: return emptyList()
+
+        fun parseOl(ol: Element): List<EpubTocItem> {
+            val items = mutableListOf<EpubTocItem>()
+            for (li in ol.children().filter { it.tagName().equals("li", ignoreCase = true) }) {
+                val a = li.selectFirst("> a, > span > a") ?: li.selectFirst("a")
+                val title = a?.text()?.trim() ?: li.selectFirst("> span")?.text()?.trim() ?: ""
+                val rawHref = a?.attr("href")?.trim() ?: ""
+                val subOl = li.selectFirst("> ol")
+                val subItems = if (subOl != null) parseOl(subOl) else emptyList()
+
+                if (title.isNotEmpty() && rawHref.isNotEmpty()) {
+                    val fullHref = if (rawHref.startsWith("#")) {
+                        navItem.fullPath + rawHref
+                    } else {
+                        EpubArchive.resolveRelative(navBaseDir, decodeUrl(rawHref))
+                    }
+                    val (filePath, anchor) = archive.splitHref(fullHref)
+                    val resolvedHref = if (!anchor.isNullOrEmpty()) "$filePath#$anchor" else filePath
+                    items.add(EpubTocItem(title = title, href = resolvedHref, children = subItems))
+                } else if (title.isNotEmpty()) {
+                    items.add(EpubTocItem(title = title, href = "", children = subItems))
+                }
+            }
+            return items
+        }
+
+        return parseOl(topOl)
+    }
+
+    private fun extractTocFromNcx(archive: EpubArchive, ncxItem: EpubManifestItem): List<EpubTocItem> {
+        val ncxBaseDir = if (ncxItem.fullPath.contains('/')) ncxItem.fullPath.substringBeforeLast('/') + "/" else ""
+        val content = archive.readText(ncxItem.fullPath)
+        val doc = Jsoup.parse(content, "", Parser.xmlParser())
+        val navMap = doc.selectFirst("navMap") ?: return emptyList()
+
+        fun parseNavPoint(np: Element): EpubTocItem? {
+            val label = np.selectFirst("> navLabel > text")?.text()?.trim() ?: return null
+            val rawSrc = np.selectFirst("> content")?.attr("src")?.trim() ?: ""
+            val resolvedHref = if (rawSrc.isNotEmpty()) {
+                val fullHref = if (rawSrc.startsWith("#")) {
+                    ncxItem.fullPath + rawSrc
+                } else {
+                    EpubArchive.resolveRelative(ncxBaseDir, decodeUrl(rawSrc))
+                }
+                val (filePath, anchor) = archive.splitHref(fullHref)
+                if (!anchor.isNullOrEmpty()) "$filePath#$anchor" else filePath
+            } else ""
+            val subPoints = np.select("> navPoint").mapNotNull { parseNavPoint(it) }
+            return EpubTocItem(title = label, href = resolvedHref, children = subPoints)
+        }
+
+        return navMap.select("> navPoint").mapNotNull { parseNavPoint(it) }
+    }
+
+    fun flattenToc(items: List<EpubTocItem>): List<EpubTocItem> {
+        val result = mutableListOf<EpubTocItem>()
+        fun collect(item: EpubTocItem, parentHref: String?) {
+            val hasHref = item.href.isNotEmpty()
+            val isDuplicateOfParent = if (hasHref && !parentHref.isNullOrEmpty()) {
+                if (parentHref.equals(item.href, ignoreCase = true)) {
+                    true
+                } else {
+                    val parentFile = EpubArchive.normalizePath(parentHref.substringBefore('#'))
+                    val itemFile = EpubArchive.normalizePath(item.href.substringBefore('#'))
+                    val parentHasAnchor = parentHref.contains('#')
+                    val itemHasAnchor = item.href.contains('#')
+                    !parentHasAnchor && !itemHasAnchor && parentFile.equals(itemFile, ignoreCase = true)
+                }
+            } else {
+                false
+            }
+
+            if (hasHref && !isDuplicateOfParent) {
+                result.add(item)
+            }
+
+            for (child in item.children) {
+                collect(child, if (hasHref && !isDuplicateOfParent) item.href else parentHref)
+            }
+        }
+        for (item in items) {
+            collect(item, null)
+        }
+        return result
+    }
+
+    private data class SpineItemMeta(
+        val path: String,
+        val htmlTitle: String?,
+        val heading: String?,
+        val isCover: Boolean,
+        val byteSize: Long,
+        val tocItems: List<EpubTocItem>
+    )
+
+    fun buildChapters(
+        bookId: Long,
+        packageInfo: EpubPackageInfo,
+        archive: EpubArchive
+    ): EpubChaptersResult {
+        val tocTree = parseToc(archive, packageInfo)
+        val flatToc = flattenToc(tocTree)
+        val bookTitle = packageInfo.title.trim()
+
+        val tocItemsBySpine = mutableMapOf<String, MutableList<EpubTocItem>>()
+        for (item in flatToc) {
+            val filePath = archive.extractEntryPath(item.href)
+            tocItemsBySpine.getOrPut(filePath) { mutableListOf() }.add(item)
+        }
+
+        var totalWordCount = 0L
+
+        // 1. 全局预先扫描全部 Spine 文件的 Header / Title / 尺寸信息
+        val spineMetas = packageInfo.spine.mapIndexed { index, entryPath ->
+            val normPath = EpubArchive.normalizePath(entryPath)
+            val byteSize = archive.getEntrySize(normPath)
+            val tocItems = tocItemsBySpine[normPath] ?: emptyList()
+
+            if (!archive.hasEntry(normPath)) {
+                SpineItemMeta(normPath, null, null, false, byteSize, tocItems)
+            } else {
+                try {
+                    val html = archive.readText(normPath)
+                    val doc = Jsoup.parse(html)
+                    val bodyText = doc.body()?.text()
+                    if (!bodyText.isNullOrEmpty()) {
+                        totalWordCount += WordCounter.countWords(bodyText)
+                    }
+                    val rawTitle = doc.title().trim()
+                    val isBookTitle = rawTitle.equals(bookTitle, ignoreCase = true)
+                    val htmlTitle = if (rawTitle.isNotEmpty() && rawTitle.length <= 60 && !isBookTitle) rawTitle else null
+
+                    val h = doc.selectFirst("h1, h2")?.text()?.trim()
+                    val heading = if (!h.isNullOrEmpty() && h.length <= 60 && !h.equals(bookTitle, ignoreCase = true)) h else null
+
+                    val isCover = index == 0 && (
+                        normPath.contains("cover", ignoreCase = true) ||
+                        (packageInfo.coverPath != null && normPath.equals(EpubArchive.normalizePath(packageInfo.coverPath), ignoreCase = true)) ||
+                        (doc.selectFirst("img, image") != null && (doc.body()?.text()?.trim()?.length ?: 0) < 20)
+                    )
+
+                    SpineItemMeta(normPath, htmlTitle, heading, isCover, byteSize, tocItems)
+                } catch (_: Exception) {
+                    SpineItemMeta(normPath, null, null, false, byteSize, tocItems)
+                }
+            }
+        }
+
+        val chapters = mutableListOf<Chapter>()
+
+        class ChapterDraft(
+            val title: String,
+            val isCover: Boolean,
+            initialPath: String,
+            initialByteLength: Long
+        ) {
+            val spinePaths = mutableListOf(initialPath)
+            var byteLength: Long = initialByteLength
+
+            fun toChapter(bookId: Long, index: Int): Chapter {
+                return Chapter(
+                    bookId = bookId,
+                    index = index,
+                    title = title,
+                    byteLength = byteLength,
+                    resourcePath = spinePaths.joinToString("|")
+                )
+            }
+        }
+
+        var currentDraft: ChapterDraft? = null
+
+        // 2. 基于 TOC 权威区间进行章节分桶与物理切片归并
+        if (flatToc.isEmpty()) {
+            // 边缘兜底：整书无有效目录时，Spine 物理文件 1:1 退化为章节
+            for (meta in spineMetas) {
+                val title = meta.htmlTitle?.ifEmpty { null }
+                    ?: meta.heading?.ifEmpty { null }
+                    ?: if (meta.isCover) "封面"
+                    else "第 ${chapters.size + 1} 节"
+                chapters.add(
+                    Chapter(
+                        bookId = bookId,
+                        index = chapters.size,
+                        title = title,
+                        byteLength = meta.byteSize,
+                        resourcePath = meta.path
+                    )
+                )
+            }
+        } else {
+            for (meta in spineMetas) {
+                if (meta.tocItems.size > 1) {
+                    // 单文件内嵌多锚点章节（如短篇合集）
+                    if (currentDraft != null) {
+                        chapters.add(currentDraft.toChapter(bookId, chapters.size))
+                        currentDraft = null
+                    }
+                    for (item in meta.tocItems) {
+                        chapters.add(
+                            Chapter(
+                                bookId = bookId,
+                                index = chapters.size,
+                                title = item.title,
+                                byteLength = (meta.byteSize / meta.tocItems.size).coerceAtLeast(1L),
+                                resourcePath = item.href
+                            )
+                        )
+                    }
+                } else if (meta.tocItems.size == 1) {
+                    // 命中明确的 TOC 目录项，开启新逻辑章节
+                    if (currentDraft != null) {
+                        chapters.add(currentDraft.toChapter(bookId, chapters.size))
+                        currentDraft = null
+                    }
+                    val item = meta.tocItems.first()
+                    val tocTitle = item.title.ifEmpty { "第 ${chapters.size + 1} 节" }
+                    currentDraft = ChapterDraft(
+                        title = tocTitle,
+                        isCover = meta.isCover,
+                        initialPath = if (item.href.isNotEmpty()) item.href else meta.path,
+                        initialByteLength = meta.byteSize
+                    )
+                } else {
+                    // 当前文件未在 TOC 中直接列出
+                    if (currentDraft != null) {
+                        // 属于当前逻辑章节的连续分卷切片（如 ch1_0001 -> ch1_0002 等）
+                        currentDraft.spinePaths.add(meta.path)
+                        currentDraft.byteLength += meta.byteSize
+                    } else {
+                        // 处于首个 TOC 项之前或多锚点切片后的未列入目录文件
+                        val title = if (meta.isCover) {
+                            "封面"
+                        } else {
+                            meta.htmlTitle?.ifEmpty { null }
+                                ?: meta.heading?.ifEmpty { null }
+                                ?: if (chapters.isEmpty()) "序言" else "第 ${chapters.size + 1} 节"
+                        }
+                        currentDraft = ChapterDraft(
+                            title = title,
+                            isCover = meta.isCover,
+                            initialPath = meta.path,
+                            initialByteLength = meta.byteSize
+                        )
+                    }
+                }
+            }
+
+            if (currentDraft != null) {
+                chapters.add(currentDraft.toChapter(bookId, chapters.size))
+            }
+        }
+
+        // 回退保障：若解析后章节依然为空且存在扁平 TOC，按 TOC 补全
+        if (chapters.isEmpty() && flatToc.isNotEmpty()) {
+            for (item in flatToc) {
+                chapters.add(
+                    Chapter(
+                        bookId = bookId,
+                        index = chapters.size,
+                        title = item.title,
+                        resourcePath = item.href
+                    )
+                )
+            }
+        }
+
+        return EpubChaptersResult(chapters, tocTree, totalWordCount)
+    }
+
+    private fun decodeUrl(url: String): String {
+        return try {
+            java.net.URLDecoder.decode(url, "UTF-8")
+        } catch (_: Exception) {
+            url
+        }
+    }
+}
