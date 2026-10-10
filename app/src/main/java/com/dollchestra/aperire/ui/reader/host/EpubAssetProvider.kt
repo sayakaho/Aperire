@@ -1,0 +1,337 @@
+package com.dollchestra.aperire.ui.reader.host
+
+import android.content.Context
+import android.net.Uri
+import android.webkit.WebResourceResponse
+import com.dollchestra.aperire.data.parser.epub.ChapterDividers
+import com.dollchestra.aperire.data.parser.epub.EpubArchive
+import com.dollchestra.aperire.data.parser.epub.EpubChapterPipeline
+import com.dollchestra.aperire.domain.model.Book
+import com.dollchestra.aperire.domain.model.Chapter
+import com.dollchestra.aperire.domain.model.CustomChapterDividerItem
+import com.dollchestra.aperire.domain.model.ReadingSettings
+import com.dollchestra.aperire.domain.model.reader.EpubSliceMapper
+import com.dollchestra.aperire.domain.model.reader.InitialReaderConfig
+import com.dollchestra.aperire.domain.model.reader.ReaderJson
+import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.ByteArrayInputStream
+import java.io.InputStream
+import kotlin.math.abs
+
+/**
+ * 跨端首屏渲染参数模型
+ */
+data class EpubRenderParams(
+    val settings: ReadingSettings,
+    val chapter: Chapter,
+    val bgHex: String,
+    val fgHex: String,
+    val isDark: Boolean = false,
+    val initialChapterProgress: Float = 0f,
+    val initialCharOffset: Int = 0,
+    val seekRequestId: Long = 0L
+)
+
+/**
+ * 负责解析虚拟域名（https://book-{uuid}.epub.local/）请求，
+ * 映射到 EpubArchive、应用内部 assets 或沙盒文件，输出带有正确 MIME 和响应头的 WebResourceResponse。
+ * 属于 UI Host 呈现网关层组件。
+ */
+class EpubAssetProvider(
+    private val context: Context,
+    private val book: Book,
+    private val chaptersProvider: () -> List<Chapter>,
+    private val paramsProvider: () -> EpubRenderParams,
+    private val pipeline: EpubChapterPipeline = EpubChapterPipeline(),
+    private val archiveProvider: (() -> EpubArchive?)? = null
+) : AutoCloseable {
+    private var internalArchive: EpubArchive? = null
+    private val archiveLock = Any()
+
+    val virtualDomain: String = getVirtualDomain(book.bookUuid)
+
+    fun resolveDividerSvg(
+        selectedDividerId: String,
+        customDividers: List<CustomChapterDividerItem>
+    ): String = ChapterDividers.resolveDividerSvg(
+        context = context,
+        selectedDividerId = selectedDividerId,
+        customDividers = customDividers
+    )
+
+    private fun resolveArchive(): EpubArchive? {
+        if (archiveProvider != null) {
+            return archiveProvider.invoke()
+        }
+        return internalArchive ?: synchronized(archiveLock) {
+            internalArchive ?: runCatching {
+                EpubArchive.open(context, book.fileUri)
+            }.getOrNull().also { internalArchive = it }
+        }
+    }
+
+    fun clearCache() {
+        pipeline.clearCache()
+    }
+
+    /**
+     * 在后台 IO 协程中由近及远异步预热全书章节 HTML 缓存，
+     * 预热后的章节在 WebView 发起拦截请求时可 0 延迟直接返回 ByteArrayInputStream。
+     */
+    fun preloadChaptersAsync(
+        scope: CoroutineScope,
+        centerChapterIndex: Int = 0
+    ): Job {
+        return scope.launch(Dispatchers.IO) {
+            val archive = resolveArchive() ?: return@launch
+            val chapters = chaptersProvider()
+            if (chapters.isEmpty()) return@launch
+
+            val sortedIndices = chapters.indices.sortedBy { abs(it - centerChapterIndex) }
+            for (idx in sortedIndices) {
+                if (!isActive) break
+                val ch = chapters[idx]
+                val path = ch.primaryResourcePath ?: ch.resourcePath ?: continue
+                try {
+                    pipeline.processChapterHtml(archive, book.id, path, chapters)
+                } catch (_: Exception) {
+                    // 容错忽略格式异常章节，继续预热其他章节
+                }
+            }
+        }
+    }
+
+    override fun close() {
+        clearCache()
+        synchronized(archiveLock) {
+            internalArchive?.close()
+            internalArchive = null
+        }
+    }
+
+    fun provideAsset(url: String?): WebResourceResponse? {
+        val reqUrl = url ?: return null
+        if (!reqUrl.startsWith(virtualDomain, ignoreCase = true)) return null
+
+        val rawRelPath = reqUrl.substring(virtualDomain.length).substringBefore('?').substringBefore('#')
+        val relPath = Uri.decode(rawRelPath) ?: rawRelPath
+
+        // 1. 拦截内置样式与脚本 (开发与运行态实时响应最新 assets 变更，自定义 CSS 维持实时无缓存)
+        if (relPath == "__aperire_theme.css") {
+            val cssStream = readAssetStream(context, "reader/reader-theme.css")
+            val response = WebResourceResponse("text/css", "UTF-8", cssStream)
+            response.responseHeaders = mapOf(
+                "Cache-Control" to "no-cache, no-store, must-revalidate",
+                "Access-Control-Allow-Origin" to "*"
+            )
+            return response
+        }
+        if (relPath == "__aperire_custom.css") {
+            val customFile = context.filesDir.resolve("custom_reader.css")
+            val stream = if (customFile.exists()) {
+                ByteArrayInputStream(customFile.inputStream().use { it.readBytes() })
+            } else {
+                ByteArrayInputStream(ByteArray(0))
+            }
+            val response = WebResourceResponse("text/css", "UTF-8", stream)
+            response.responseHeaders = mapOf(
+                "Cache-Control" to "no-cache, no-store, must-revalidate",
+                "Access-Control-Allow-Origin" to "*"
+            )
+            return response
+        }
+        if (relPath == "__aperire_bridge.js") {
+            val jsStream = readAssetStream(context, "reader/reader-bridge.js")
+            val response = WebResourceResponse("application/javascript", "UTF-8", jsStream)
+            response.responseHeaders = mapOf(
+                "Cache-Control" to "no-cache, no-store, must-revalidate",
+                "Access-Control-Allow-Origin" to "*"
+            )
+            return response
+        }
+
+        val archive = resolveArchive() ?: return createNotFoundResponse()
+        val targetPath = EpubArchive.normalizePath(relPath)
+
+        // 2. 如果是章节 HTML，以 text/html 格式返回预装配渲染外壳与桥接脚本的完整流
+        if (targetPath.endsWith(".xhtml", ignoreCase = true) ||
+            targetPath.endsWith(".html", ignoreCase = true) ||
+            targetPath.endsWith(".htm", ignoreCase = true)
+        ) {
+            if (!archive.hasEntry(targetPath)) return createNotFoundResponse()
+            val cleanHtml = pipeline.processChapterHtml(
+                archive = archive,
+                bookId = book.id,
+                targetPath = targetPath,
+                chapters = chaptersProvider()
+            )
+
+            val params = paramsProvider()
+            val currentSettings = params.settings
+            val currentChapter = params.chapter
+            val bgHex = params.bgHex
+            val fgHex = params.fgHex
+            val isDark = params.isDark
+            val currentInitialChapterProgress = params.initialChapterProgress
+            val currentInitialCharOffset = params.initialCharOffset
+
+            val customFile = context.filesDir.resolve("custom_reader.css")
+            val customCssLink = if (customFile.exists() && customFile.length() > 0) {
+                """<link rel="stylesheet" type="text/css" href="${virtualDomain}__aperire_custom.css"/>"""
+            } else {
+                ""
+            }
+
+            val baseThemeInjection = """
+                <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+                <style id="mr-initial-theme">
+                    :root {
+                        --reader-bg: $bgHex !important;
+                        --reader-fg: $fgHex !important;
+                        --reader-font-size: ${currentSettings.fontSizeSp}px !important;
+                        --reader-line-height: ${currentSettings.lineHeightMultiplier} !important;
+                        --reader-padding-top: 0px !important;
+                        --reader-padding-bottom: 0px !important;
+                        --reader-padding-left: 0px !important;
+                        --reader-padding-right: 0px !important;
+                    }
+                    html, body {
+                        background-color: $bgHex !important;
+                        color: $fgHex !important;
+                    }
+                </style>
+                <link rel="stylesheet" type="text/css" href="${virtualDomain}__aperire_theme.css"/>
+            """.trimIndent()
+
+            val dividerSvg = ChapterDividers.resolveDividerSvg(
+                context = context,
+                selectedDividerId = currentSettings.selectedChapterDividerId,
+                customDividers = currentSettings.customChapterDividers
+            )
+
+            val chapterUrls = chaptersProvider().map { ch ->
+                val res = ch.primaryResourcePath ?: ch.resourcePath
+                if (res != null) "$virtualDomain${res.substringBefore('#')}" else null
+            }
+
+            val initialConfig = EpubSliceMapper.createInitialReaderConfig(
+                chapterIndex = currentChapter.index,
+                initialProgress = currentInitialChapterProgress,
+                initialCharOffset = currentInitialCharOffset,
+                settings = currentSettings,
+                bgHex = bgHex,
+                fgHex = fgHex,
+                isDark = isDark,
+                dividerSvg = dividerSvg,
+                scrollOverlapPx = currentSettings.scrollOverlapDp,
+                totalChapters = chaptersProvider().size,
+                minChapterIndex = ReaderSeekMath.resolveMinChapterIndex(chaptersProvider()),
+                chapterUrls = chapterUrls,
+                requestId = params.seekRequestId
+            )
+
+            val initialConfigJson = ReaderJson.encodeToString<InitialReaderConfig>(initialConfig)
+                .replace("<", "\\u003C")
+
+            val tailInjection = """
+                $customCssLink
+                <script id="mr-initial-config">window.__INITIAL_CONFIG__ = $initialConfigJson;</script>
+                <script src="${virtualDomain}__aperire_bridge.js"></script>
+            """.trimIndent()
+
+            var modifiedHtml = cleanHtml
+            val headRegex = Regex("<head\\b[^>]*>", RegexOption.IGNORE_CASE)
+            val headMatch = headRegex.find(modifiedHtml)
+            if (headMatch != null) {
+                val headClose = headMatch.range.last
+                modifiedHtml = modifiedHtml.substring(0, headClose + 1) + "\n" + baseThemeInjection + "\n" + modifiedHtml.substring(headClose + 1)
+            }
+
+            val headEnd = modifiedHtml.indexOf("</head>", ignoreCase = true)
+            if (headEnd != -1) {
+                modifiedHtml = modifiedHtml.substring(0, headEnd) + "\n" + tailInjection + "\n" + modifiedHtml.substring(headEnd)
+            } else if (headMatch == null) {
+                modifiedHtml = baseThemeInjection + "\n" + tailInjection + "\n" + modifiedHtml
+            }
+
+            val htmlBytes = modifiedHtml.toByteArray(Charsets.UTF_8)
+            val response = WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(htmlBytes))
+            response.setStatusCodeAndReasonPhrase(200, "OK")
+            response.responseHeaders = mapOf(
+                "Content-Length" to htmlBytes.size.toString(),
+                "Access-Control-Allow-Origin" to "*",
+                "Cache-Control" to "no-cache"
+            )
+            return response
+        }
+
+        // 3. 其他静态资源 (CSS, 图片, 字体, 媒体)：采用 ByteArrayInputStream 杜绝多线程读取 ZipFile 的流冲突
+        if (archive.hasEntry(targetPath)) {
+            val mimeType = getMimeType(targetPath)
+            val bytes = archive.readBytes(targetPath)
+            val encoding = if (mimeType.startsWith("text/")) "UTF-8" else null
+            val response = WebResourceResponse(mimeType, encoding, ByteArrayInputStream(bytes))
+            response.setStatusCodeAndReasonPhrase(200, "OK")
+            response.responseHeaders = mapOf(
+                "Content-Length" to bytes.size.toString(),
+                "Access-Control-Allow-Origin" to "*",
+                "Cache-Control" to "max-age=86400, immutable"
+            )
+            return response
+        }
+
+        return createNotFoundResponse()
+    }
+
+    private fun createNotFoundResponse(): WebResourceResponse {
+        val response = WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+        response.setStatusCodeAndReasonPhrase(404, "Not Found")
+        response.responseHeaders = mapOf(
+            "Access-Control-Allow-Origin" to "*",
+            "Cache-Control" to "no-cache"
+        )
+        return response
+    }
+
+    companion object {
+        fun getVirtualDomain(bookUuid: String): String {
+            return "https://book-${bookUuid.lowercase()}.epub.local/"
+        }
+
+        fun readAssetStream(context: Context, assetPath: String): InputStream {
+            val bytes = context.assets.open(assetPath).use { it.readBytes() }
+            return ByteArrayInputStream(bytes)
+        }
+
+        fun getMimeType(path: String): String {
+            return when (path.substringAfterLast('.', "").lowercase()) {
+                "css" -> "text/css"
+                "js" -> "application/javascript"
+                "jpg", "jpeg" -> "image/jpeg"
+                "png" -> "image/png"
+                "gif" -> "image/gif"
+                "webp" -> "image/webp"
+                "svg" -> "image/svg+xml"
+                "avif" -> "image/avif"
+                "bmp" -> "image/bmp"
+                "ico" -> "image/x-icon"
+                "xhtml", "html", "htm" -> "text/html"
+                "otf" -> "font/otf"
+                "ttf" -> "font/ttf"
+                "woff" -> "font/woff"
+                "woff2" -> "font/woff2"
+                "eot" -> "application/vnd.ms-fontobject"
+                "sfnt" -> "font/sfnt"
+                "mp3" -> "audio/mpeg"
+                "m4a" -> "audio/mp4"
+                "mp4" -> "video/mp4"
+                else -> "application/octet-stream"
+            }
+        }
+    }
+}

@@ -1,0 +1,517 @@
+package com.dollchestra.aperire.ui.reader
+
+import android.app.Activity
+import android.content.ContextWrapper
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import com.dollchestra.aperire.ui.motion.readerContainerSharedBounds
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import com.dollchestra.aperire.ui.components.CoverBlurBackdrop
+import com.dollchestra.aperire.ui.components.CoverBlurScrim
+import com.dollchestra.aperire.ui.components.rememberCoverBitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.ui.res.stringResource
+import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.model.matchesOffset
+import com.dollchestra.aperire.domain.model.reader.ReaderStatusBarMetrics
+import com.dollchestra.aperire.ui.theme.bookCoverShape
+import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvas
+import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
+import com.dollchestra.aperire.ui.reader.shell.ChapterDrawerSheet
+import com.dollchestra.aperire.ui.reader.shell.DockActionItem
+import com.dollchestra.aperire.ui.reader.shell.FloatingReaderDock
+import com.dollchestra.aperire.ui.reader.shell.FloatingReaderTopBar
+import com.dollchestra.aperire.ui.reader.shell.ReaderSettingsSheet
+import com.dollchestra.aperire.ui.reader.shell.ReaderStatusBarOverlay
+import com.dollchestra.aperire.ui.theme.LocalReadingColors
+import com.dollchestra.aperire.ui.theme.ReadingThemeProvider
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun ReaderScreen(
+    viewModel: ReaderViewModel,
+    initialChapterIndex: Int? = null,
+    isOpeningAsCover: Boolean = false,
+    onBack: () -> Unit,
+    onNavigateToBookDetail: ((Long) -> Unit)? = null,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val settings by viewModel.settings.collectAsState()
+    val bookmarks by viewModel.bookmarks.collectAsState()
+
+    val isCurrentBookmarked = remember(bookmarks, uiState.currentChapterIndex, uiState.currentCharOffset) {
+        bookmarks.any { it.matchesOffset(uiState.currentChapterIndex, uiState.currentCharOffset) }
+    }
+
+    val context = LocalContext.current
+    val transitionCoverShape = bookCoverShape(uiState.isSkeuomorphicCover)
+
+    var showControls by rememberSaveable { mutableStateOf(false) }
+    var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
+    var showChapterSheet by rememberSaveable { mutableStateOf(false) }
+
+    val tocDesc = stringResource(R.string.reader_toc)
+    val autoTurnDesc = stringResource(R.string.reader_action_auto_turn)
+    val bookmarkDesc = stringResource(R.string.reader_action_bookmark)
+    val themeDesc = stringResource(R.string.reader_cycle_theme)
+    val settingsDesc = stringResource(R.string.reader_settings)
+
+    val dockActions = remember(
+        showChapterSheet,
+        showSettingsSheet,
+        settings.autoTurnEnabled,
+        isCurrentBookmarked,
+        tocDesc,
+        autoTurnDesc,
+        bookmarkDesc,
+        themeDesc,
+        settingsDesc
+    ) {
+        listOf(
+            DockActionItem.SheetLauncher(
+                id = "toc",
+                icon = Icons.AutoMirrored.Filled.MenuBook,
+                contentDescription = tocDesc,
+                isSheetOpen = showChapterSheet,
+                onClick = {
+                    showControls = false
+                    showChapterSheet = true
+                }
+            ),
+            DockActionItem.ToggleShortcut(
+                id = "auto_turn",
+                inactiveIcon = Icons.Default.PlayArrow,
+                activeIcon = Icons.Default.Pause,
+                contentDescription = autoTurnDesc,
+                isActive = settings.autoTurnEnabled,
+                onToggle = { viewModel.toggleAutoTurn() }
+            ),
+            DockActionItem.ToggleShortcut(
+                id = "bookmark",
+                inactiveIcon = Icons.Outlined.BookmarkBorder,
+                activeIcon = Icons.Default.Bookmark,
+                contentDescription = bookmarkDesc,
+                isActive = isCurrentBookmarked,
+                onToggle = { viewModel.toggleBookmarkAtCurrentOffset() }
+            ),
+            DockActionItem.ToggleShortcut(
+                id = "theme",
+                inactiveIcon = Icons.Default.Palette,
+                activeIcon = Icons.Default.Palette,
+                contentDescription = themeDesc,
+                isActive = false,
+                onToggle = { viewModel.cycleTheme() }
+            ),
+            DockActionItem.SheetLauncher(
+                id = "settings",
+                icon = Icons.Default.Tune,
+                contentDescription = settingsDesc,
+                isSheetOpen = showSettingsSheet,
+                onClick = {
+                    showControls = false
+                    showSettingsSheet = true
+                }
+            )
+        )
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.flushProgress()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    // 屏幕常亮与沉浸式系统栏控制
+    val currentView = LocalView.current
+    val window = remember(currentView) {
+        var ctx = currentView.context
+        while (ctx is ContextWrapper) {
+            if (ctx is Activity) return@remember ctx.window
+            ctx = ctx.baseContext
+        }
+        null
+    }
+    val insetsController = remember(window, currentView) {
+        window?.let { WindowCompat.getInsetsController(it, currentView) }
+    }
+
+    DisposableEffect(settings.keepScreenOn) {
+        currentView.keepScreenOn = settings.keepScreenOn
+        onDispose {
+            currentView.keepScreenOn = false
+        }
+    }
+
+    var isExiting by remember { mutableStateOf(false) }
+
+    val prevLightStatusBars = remember { insetsController?.isAppearanceLightStatusBars ?: true }
+    val prevLightNavBars = remember { insetsController?.isAppearanceLightNavigationBars ?: true }
+
+    val restoreSystemBars: () -> Unit = remember(insetsController, currentView) {
+        {
+            insetsController?.apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                show(WindowInsetsCompat.Type.systemBars())
+                isAppearanceLightStatusBars = prevLightStatusBars
+                isAppearanceLightNavigationBars = prevLightNavBars
+            }
+            currentView.requestApplyInsets()
+        }
+    }
+
+    val handleBack: () -> Unit = remember(onBack) {
+        {
+            if (!isExiting) {
+                isExiting = true
+                onBack()
+            }
+        }
+    }
+
+    // 仅在控制菜单打开且无弹窗时拦截返回键以收起菜单，弹窗返回手势完整交由 ModalBottomSheet 自身的退场动画闭环承接
+    val handleControlsBack = showControls && !showSettingsSheet && !showChapterSheet
+    BackHandler(enabled = handleControlsBack) {
+        showControls = false
+    }
+
+    // 沉浸模式系统栏行为与生命周期管理：
+    // 在进入阅读器的第一时间（0ms）即刻进入沉浸隐藏，保证排版引擎一开始就拿到最终沉浸全屏尺寸，杜绝正文二次拉伸跳变
+    DisposableEffect(insetsController) {
+        insetsController?.apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            restoreSystemBars()
+        }
+    }
+
+    // 仅在用户主动唤醒/收起菜单时控制系统栏显隐
+    LaunchedEffect(insetsController, showControls) {
+        if (isExiting) return@LaunchedEffect
+        insetsController?.let { controller ->
+            if (showControls) {
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    ReadingThemeProvider(settings = settings) {
+        val readingColors = LocalReadingColors.current
+
+        val currentChapter = uiState.chapters.getOrNull(uiState.currentChapterIndex)
+        val isCoverChapter = if (uiState.book != null) {
+            uiState.book?.format.equals("epub", ignoreCase = true) && currentChapter?.isCover == true
+        } else {
+            isOpeningAsCover
+        }
+
+        // 状态栏与导航栏图标深浅色跟随阅读主题自适应 (封面页强制浅色图标)
+        LaunchedEffect(insetsController, readingColors.isDark, isCoverChapter) {
+            insetsController?.let { controller ->
+                val isDark = if (isCoverChapter) true else readingColors.isDark
+                controller.isAppearanceLightStatusBars = !isDark
+                controller.isAppearanceLightNavigationBars = !isDark
+            }
+        }
+
+        val containerModifier = Modifier
+            .fillMaxSize()
+            .readerContainerSharedBounds(
+                bookId = viewModel.bookId,
+                transitionShape = transitionCoverShape,
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                enabled = !isCoverChapter
+            )
+
+        val targetBgColor = if (isCoverChapter) Color.Black else readingColors.background
+        val animatedBgColor by animateColorAsState(
+            targetValue = targetBgColor,
+            animationSpec = tween(300),
+            label = "reader_bg"
+        )
+
+        val statusBarMetrics = remember(uiState, settings.standardPageCharCount) {
+            ReaderStatusBarMetrics.from(uiState, settings)
+        }
+
+        val transition = animatedVisibilityScope?.transition
+        val backdropAlpha by (transition?.animateFloat(
+            transitionSpec = {
+                if (targetState == EnterExitState.Visible) {
+                    tween(durationMillis = 260, easing = LinearOutSlowInEasing)
+                } else {
+                    tween(durationMillis = 180, easing = FastOutLinearInEasing)
+                }
+            },
+            label = "cover_backdrop_alpha"
+        ) { state ->
+            if (state == EnterExitState.Visible) 1f else 0f
+        } ?: remember { mutableFloatStateOf(1f) })
+
+        val blurRadius by (transition?.animateDp(
+            transitionSpec = {
+                tween(durationMillis = 40, easing = FastOutLinearInEasing)
+            },
+            label = "reader_exit_blur"
+        ) { state ->
+            if (state == EnterExitState.Visible || isCoverChapter) 0.dp else 24.dp
+        } ?: remember { mutableStateOf(0.dp) })
+
+        val contentAlpha by animateFloatAsState(
+            targetValue = if (!uiState.isLoading || isCoverChapter) 1f else 0f,
+            animationSpec = tween(
+                durationMillis = 150,
+                easing = LinearOutSlowInEasing
+            ),
+            label = "reader_content_alpha"
+        )
+
+        Box(
+            modifier = containerModifier
+        ) {
+            // 1. 底板层：纯净不透明底色（封面模式下随卡片飞入以 260ms 柔和晕染显现，退场时 180ms 淡出露出书架）
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        if (isCoverChapter) {
+                            alpha = backdropAlpha
+                        }
+                    }
+                    .background(animatedBgColor)
+            ) {
+                if (isCoverChapter) {
+                    val fallbackCover by rememberCoverBitmap(
+                        bookId = uiState.book?.id ?: viewModel.bookId,
+                        coverPath = uiState.book?.coverPath,
+                        bookUuid = uiState.book?.bookUuid
+                    )
+                    CoverBlurBackdrop(
+                        coverBitmap = fallbackCover,
+                        scrim = CoverBlurScrim.ReaderDark(),
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            // 2. 正文与阅读层：伴随卡片展开立即挂载预热排版，以 150ms 柔和减速淡入自然显现；退出时 40ms 极速高斯模糊消融消失
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = contentAlpha
+                        val blurPx = blurRadius.toPx()
+                        renderEffect = if (blurPx > 0.5f) BlurEffect(blurPx, blurPx) else null
+                    }
+            ) {
+                    val canvasState = remember(
+                        uiState.book?.id,
+                        uiState.currentChapterIndex,
+                        uiState.seekRequestId,
+                        uiState.initialCharOffset,
+                        uiState.initialChapterProgress,
+                        uiState.isLoading,
+                        uiState.isSkeuomorphicCover,
+                        settings,
+                        showControls
+                    ) {
+                        ReaderCanvasState(
+                            uiState = uiState,
+                            settings = settings,
+                            showControls = showControls,
+                            onResolveArchive = viewModel::getOrCreateEpubArchive,
+                            onResolveCoverBitmap = { reqWidth, reqHeight ->
+                                viewModel.loadCoverBitmap(reqWidth, reqHeight)
+                            },
+                            onToggleControls = { showControls = !showControls },
+                            onPrevChapter = {
+                                if (uiState.currentChapterIndex > 0) {
+                                    viewModel.switchChapterToLastPage(uiState.currentChapterIndex - 1)
+                                }
+                            },
+                            onNextChapter = {
+                                if (uiState.currentChapterIndex < uiState.chapters.size - 1) {
+                                    viewModel.switchChapter(uiState.currentChapterIndex + 1)
+                                }
+                            },
+                            onChapterIndexChanged = { newIndex ->
+                                viewModel.updateChapterIndex(newIndex)
+                            },
+                            onSelectChapter = { newIndex ->
+                                viewModel.switchChapter(newIndex)
+                            },
+                            onProgressUpdate = { chapterIndex, offset, chapterProgress ->
+                                viewModel.updateProgress(chapterIndex, offset, chapterProgress)
+                            },
+                            onToggleBookmark = { offset ->
+                                viewModel.toggleBookmark(offset)
+                            },
+                            onToggleAutoTurn = {
+                                viewModel.toggleAutoTurn()
+                            },
+                            onCycleTheme = {
+                                viewModel.cycleTheme()
+                            },
+                            onPageProgressChanged = { current, total ->
+                                viewModel.updatePageProgress(current, total)
+                            },
+                            onNavigationAck = viewModel::onNavigationAck,
+                            onBack = handleBack
+                        )
+                    }
+
+                    ReaderCanvas(
+                        state = canvasState,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope
+                    )
+
+                    // 原生 Compose 阅读状态栏 (页眉页脚，置于阅读器界面层内)
+                    ReaderStatusBarOverlay(
+                        visible = !showControls && !uiState.isLoading && !isCoverChapter,
+                        metrics = statusBarMetrics,
+                        settings = settings
+                    )
+                }
+
+            // 唤醒菜单时轻触正文任意区域收起菜单；当开始退场时即刻放行后续手势，确保用户快速连击可随时打断并重新唤出
+            AnimatedVisibility(
+                visible = showControls,
+                enter = fadeIn(animationSpec = tween(durationMillis = 150)),
+                exit = fadeOut(animationSpec = tween(durationMillis = 200))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(showControls) {
+                            if (!showControls) return@pointerInput
+                            detectTapGestures(
+                                onTap = { showControls = false }
+                            )
+                        }
+                )
+            }
+
+            // 顶部悬浮栏
+            FloatingReaderTopBar(
+                visible = showControls,
+                title = uiState.book?.title ?: "",
+                onBack = handleBack,
+                onOpenDetail = uiState.book?.let { b -> { onNavigateToBookDetail?.invoke(b.id) } },
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+
+            // 底部悬浮工具坞
+            FloatingReaderDock(
+                visible = showControls,
+                currentChapterTitle = statusBarMetrics.chapterTitle,
+                currentProgressPercent = statusBarMetrics.progressPercent,
+                chapters = uiState.chapters,
+                chapterBreakpoints = uiState.chapterBreakpoints,
+                visibleDividers = uiState.visibleDividers,
+                canPrevChapter = uiState.currentChapterIndex > 0,
+                canNextChapter = uiState.currentChapterIndex < uiState.chapters.size - 1,
+                onProgressChange = { percent ->
+                    viewModel.seekToGlobalProgress(percent)
+                },
+                onPrevChapter = {
+                    if (uiState.currentChapterIndex > 0) {
+                        viewModel.switchChapter(uiState.currentChapterIndex - 1)
+                    }
+                },
+                onNextChapter = {
+                    if (uiState.currentChapterIndex < uiState.chapters.size - 1) {
+                        viewModel.switchChapter(uiState.currentChapterIndex + 1)
+                    }
+                },
+                actions = dockActions,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+
+            // 设置面板弹窗 (全新统一 BottomSheet，支持多档悬停与全量 3 大分类配置)
+            if (showSettingsSheet) {
+                ReaderSettingsSheet(
+                    onDismiss = { showSettingsSheet = false }
+                )
+            }
+
+            // 目录抽屉弹窗
+            if (showChapterSheet) {
+                ChapterDrawerSheet(
+                    chapters = uiState.chapters,
+                    currentChapterIndex = uiState.currentChapterIndex,
+                    onSelectChapter = { index ->
+                        viewModel.switchChapter(index)
+                        showControls = false
+                    },
+                    onDismiss = { showChapterSheet = false }
+                )
+            }
+        }
+    }
+}
+
+

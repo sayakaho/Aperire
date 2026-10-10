@@ -1,0 +1,734 @@
+package com.dollchestra.aperire.ui.reader.shell
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.model.Chapter
+import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
+import com.dollchestra.aperire.ui.theme.DockShape
+import com.dollchestra.aperire.ui.theme.ElevationTokens
+import androidx.compose.material.icons.outlined.Info
+import com.dollchestra.aperire.ui.theme.PillShape
+
+/**
+ * 悬浮阅读坞动作项定义 (支持声明式配置与后续用户自定义排序)
+ */
+sealed interface DockActionItem {
+    val id: String
+    val contentDescription: String
+
+    /**
+     * 1. 面板呼出类按钮 (Sheet Launcher)
+     * 点击弹出 BottomSheet。当对应面板打开时，isSheetOpen 为 true，图标高亮为主色。
+     */
+    data class SheetLauncher(
+        override val id: String,
+        val icon: ImageVector,
+        override val contentDescription: String,
+        val isSheetOpen: Boolean = false,
+        val onClick: () -> Unit
+    ) : DockActionItem
+
+    /**
+     * 2. 状态切换类快捷键 (Toggle Shortcut)
+     * 点击在两种状态下切换。isActive 为 true 时使用 activeIcon 并呈现强调主色；为 false 时使用 inactiveIcon。
+     */
+    data class ToggleShortcut(
+        override val id: String,
+        val inactiveIcon: ImageVector,
+        val activeIcon: ImageVector = inactiveIcon,
+        override val contentDescription: String,
+        val isActive: Boolean,
+        val onToggle: () -> Unit
+    ) : DockActionItem
+}
+
+/**
+ * 纯净透明背景的工具坞按钮组件 (MD3 Expressive 无底色轻量化交互)
+ */
+@Composable
+fun DockActionButton(
+    action: DockActionItem,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val isHighlighted = when (action) {
+        is DockActionItem.SheetLauncher -> action.isSheetOpen
+        is DockActionItem.ToggleShortcut -> action.isActive
+    }
+
+    val iconColor by animateColorAsState(
+        targetValue = if (isHighlighted) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "dock_action_icon_color"
+    )
+
+    IconButton(
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            when (action) {
+                is DockActionItem.SheetLauncher -> action.onClick()
+                is DockActionItem.ToggleShortcut -> action.onToggle()
+            }
+        },
+        modifier = modifier.size(48.dp)
+    ) {
+        when (action) {
+            is DockActionItem.SheetLauncher -> {
+                Icon(
+                    imageVector = action.icon,
+                    contentDescription = action.contentDescription,
+                    tint = iconColor,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            is DockActionItem.ToggleShortcut -> {
+                if (action.activeIcon == action.inactiveIcon) {
+                    Icon(
+                        imageVector = action.activeIcon,
+                        contentDescription = action.contentDescription,
+                        tint = iconColor,
+                        modifier = Modifier.size(24.dp)
+                    )
+                } else {
+                    AnimatedContent(
+                        targetState = action.isActive,
+                        transitionSpec = {
+                            (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 0.82f))
+                                .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessMediumLow)) + scaleOut(targetScale = 0.82f))
+                        },
+                        label = "dock_toggle_anim_${action.id}"
+                    ) { active ->
+                        Icon(
+                            imageVector = if (active) action.activeIcon else action.inactiveIcon,
+                            contentDescription = action.contentDescription,
+                            tint = iconColor,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FloatingReaderTopBar(
+    visible: Boolean,
+    title: String,
+    onBack: () -> Unit,
+    onOpenDetail: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically(
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+            initialOffsetY = { -it }
+        ) + fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
+        exit = slideOutVertically(
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+            targetOffsetY = { -it }
+        ) + fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .displayCutoutPadding()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = PillShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
+                tonalElevation = ElevationTokens.FloatingBar.tonal,
+                shadowElevation = ElevationTokens.FloatingBar.shadow,
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.reader_back)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (onOpenDetail != null) {
+                        IconButton(onClick = onOpenDetail) {
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = stringResource(R.string.book_detail_title)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FloatingReaderDock(
+    visible: Boolean,
+    currentChapterTitle: String,
+    currentProgressPercent: Float = 0f,
+    chapters: List<Chapter> = emptyList(),
+    chapterBreakpoints: FloatArray = FloatArray(0),
+    visibleDividers: List<Float> = emptyList(),
+    canPrevChapter: Boolean = false,
+    canNextChapter: Boolean = false,
+    onProgressChange: (Float) -> Unit,
+    onPrevChapter: () -> Unit = {},
+    onNextChapter: () -> Unit = {},
+    actions: List<DockActionItem> = emptyList(),
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+
+    var isDragging by remember { mutableStateOf(false) }
+    var dragProgress by remember { mutableFloatStateOf(0f) }
+    var pendingProgress by remember { mutableStateOf<Float?>(null) }
+    var lastSnappedIndex by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(currentProgressPercent) {
+        pendingProgress = null
+    }
+
+    val displayProgress = if (isDragging) dragProgress else (pendingProgress ?: currentProgressPercent)
+
+    val activeChapterIndex = remember(displayProgress, chapters, chapterBreakpoints) {
+        if (chapters.isNotEmpty() && chapterBreakpoints.isNotEmpty()) {
+            ReaderSeekMath.findChapterIndex(displayProgress, chapterBreakpoints, chapters.size)
+        } else {
+            0
+        }
+    }
+
+    val prevChapter1 = remember(activeChapterIndex, chapters) {
+        chapters.getOrNull(activeChapterIndex - 1)
+    }
+    val nextChapter1 = remember(activeChapterIndex, chapters) {
+        chapters.getOrNull(activeChapterIndex + 1)
+    }
+
+    val activeDividers = remember(displayProgress, visibleDividers, chapterBreakpoints, chapters.size, isDragging) {
+        ReaderSeekMath.resolveActiveDividers(
+            currentProgress = displayProgress,
+            staticDividers = visibleDividers,
+            breakpoints = chapterBreakpoints,
+            chapterCount = chapters.size,
+            isDragging = isDragging
+        )
+    }
+
+    val infoIslandBgColor by animateColorAsState(
+        targetValue = if (isDragging) {
+            MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.96f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f)
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "info_island_bg"
+    )
+
+    val infoIslandTextColor by animateColorAsState(
+        targetValue = if (isDragging) {
+            MaterialTheme.colorScheme.inverseOnSurface
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "info_island_text"
+    )
+
+    val infoIslandPercentColor by animateColorAsState(
+        targetValue = if (isDragging) {
+            MaterialTheme.colorScheme.inversePrimary
+        } else {
+            MaterialTheme.colorScheme.primary
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "info_island_percent"
+    )
+
+    val infoIslandScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.05f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "info_island_scale"
+    )
+
+    // 标尺视差平滑转场动效规格 (向前滑动向左移出，向后滑动向右移出，物理传送带质感)
+    val tapeTransitionSpec: androidx.compose.animation.AnimatedContentTransitionScope<Int>.() -> androidx.compose.animation.ContentTransform = {
+        if (targetState > initialState) {
+            (slideInHorizontally(
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                initialOffsetX = { (it * 0.45f).toInt() }
+            ) + fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)))
+            .togetherWith(
+                slideOutHorizontally(
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                    targetOffsetX = { -(it * 0.45f).toInt() }
+                ) + fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+            )
+        } else {
+            (slideInHorizontally(
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                initialOffsetX = { -(it * 0.45f).toInt() }
+            ) + fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)))
+            .togetherWith(
+                slideOutHorizontally(
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                    targetOffsetX = { (it * 0.45f).toInt() }
+                ) + fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+            )
+        }
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically(
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+            initialOffsetY = { it }
+        ) + fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
+        exit = slideOutVertically(
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+            targetOffsetY = { it }
+        ) + fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .displayCutoutPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+            ) {
+                // 实时章节标题与进度游标标尺岛 (静止单胶囊 / 拖动展开带方向感视差的真实章节标尺)
+                Surface(
+                    shape = PillShape,
+                    color = infoIslandBgColor,
+                    tonalElevation = if (isDragging) ElevationTokens.FloatingBar.tonal else 2.dp,
+                    shadowElevation = if (isDragging) ElevationTokens.FloatingBar.shadow else 3.dp,
+                    modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = infoIslandScale
+                            scaleY = infoIslandScale
+                        }
+                        .padding(bottom = 8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(
+                            horizontal = if (isDragging) 8.dp else 14.dp,
+                            vertical = if (isDragging) 4.dp else 6.dp
+                        )
+                    ) {
+                        // 左翼前序章节真实标题 (拖动时展开)
+                        AnimatedVisibility(
+                            visible = isDragging && (prevChapter1 != null),
+                            enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + expandHorizontally(),
+                            exit = fadeOut(spring(stiffness = Spring.StiffnessMedium)) + shrinkHorizontally(),
+                            modifier = Modifier.weight(1f, fill = false)
+                        ) {
+                            AnimatedContent(
+                                targetState = activeChapterIndex - 1,
+                                transitionSpec = tapeTransitionSpec,
+                                label = "prev_chapter_title_anim"
+                            ) { prevIdx ->
+                                val prevCh = chapters.getOrNull(prevIdx)
+                                if (prevCh != null) {
+                                    Surface(
+                                        shape = PillShape,
+                                        color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.12f),
+                                        modifier = Modifier.padding(end = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = prevCh.title,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = infoIslandTextColor.copy(alpha = 0.65f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.End,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 中心当前章节 (主视觉焦点胶囊，带方向感平滑平移)
+                        Surface(
+                            shape = PillShape,
+                            color = if (isDragging) MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.16f) else Color.Transparent,
+                            tonalElevation = if (isDragging) 2.dp else 0.dp,
+                            shadowElevation = if (isDragging) 3.dp else 0.dp,
+                            modifier = Modifier.padding(horizontal = 2.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(
+                                    horizontal = if (isDragging) 10.dp else 0.dp,
+                                    vertical = if (isDragging) 4.dp else 0.dp
+                                )
+                            ) {
+                                AnimatedContent(
+                                    targetState = activeChapterIndex,
+                                    transitionSpec = tapeTransitionSpec,
+                                    label = "center_chapter_title_anim",
+                                    modifier = Modifier.weight(1f, fill = false)
+                                ) { curIdx ->
+                                    val curCh = chapters.getOrNull(curIdx)
+                                    val title = curCh?.title ?: currentChapterTitle
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (isDragging) FontWeight.Bold else FontWeight.Normal,
+                                        color = infoIslandTextColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "${(displayProgress * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = infoIslandPercentColor
+                                )
+                            }
+                        }
+
+                        // 右翼后继章节真实标题 (拖动时展开)
+                        AnimatedVisibility(
+                            visible = isDragging && (nextChapter1 != null),
+                            enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + expandHorizontally(),
+                            exit = fadeOut(spring(stiffness = Spring.StiffnessMedium)) + shrinkHorizontally(),
+                            modifier = Modifier.weight(1f, fill = false)
+                        ) {
+                            AnimatedContent(
+                                targetState = activeChapterIndex + 1,
+                                transitionSpec = tapeTransitionSpec,
+                                label = "next_chapter_title_anim"
+                            ) { nextIdx ->
+                                val nextCh = chapters.getOrNull(nextIdx)
+                                if (nextCh != null) {
+                                    Surface(
+                                        shape = PillShape,
+                                        color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.12f),
+                                        modifier = Modifier.padding(start = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = nextCh.title,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = infoIslandTextColor.copy(alpha = 0.65f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Start,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 进度控制区：上一章圆形按钮 + 进度滑块胶囊 + 下一章圆形按钮 (方案 A 三元分体式)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth(0.96f)
+                        .padding(bottom = 10.dp)
+                ) {
+                    // 上一章圆形按钮
+                    Surface(
+                        onClick = {
+                            if (canPrevChapter) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onPrevChapter()
+                            }
+                        },
+                        enabled = canPrevChapter,
+                        shape = CircleShape,
+                        color = if (canPrevChapter) {
+                            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.95f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.50f)
+                        },
+                        tonalElevation = 4.dp,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.reader_prev_chapter),
+                                tint = if (canPrevChapter) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    // 进度控制药丸胶囊 (纯净对称居中满宽滑轨)
+                    Surface(
+                        shape = PillShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.95f),
+                        tonalElevation = 4.dp,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Slider(
+                            value = displayProgress.coerceIn(0f, 1f),
+                            onValueChange = { newVal ->
+                                val clampedNewVal = newVal.coerceIn(0f, 1f)
+                                isDragging = true
+
+                                // 委托给领域层纯数学计算柔性磁吸势能映射 (三次平滑衰减无死锁)
+                                val detentResult = ReaderSeekMath.calculateMagneticDetent(
+                                    rawProgress = clampedNewVal,
+                                    breakpoints = chapterBreakpoints,
+                                    chapterCount = chapters.size
+                                )
+                                dragProgress = detentResult.magneticProgress
+
+                                // 跨入断点磁吸捕获区触发清脆触觉震动
+                                if (detentResult.isDetented && detentResult.nearestChapterIndex != null && detentResult.nearestChapterIndex != lastSnappedIndex) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    lastSnappedIndex = detentResult.nearestChapterIndex
+                                } else if (!detentResult.isDetented) {
+                                    lastSnappedIndex = null
+                                }
+                            },
+                            onValueChangeFinished = {
+                                isDragging = false
+                                // 松手时终态吸附：委托给领域层判断是否在磁吸捕获半径内，若是则吸附至断点章首
+                                val detentResult = ReaderSeekMath.calculateMagneticDetent(
+                                    rawProgress = dragProgress,
+                                    breakpoints = chapterBreakpoints,
+                                    chapterCount = chapters.size
+                                )
+                                val finalProgress = if (detentResult.isDetented && detentResult.nearestBreakpoint != null) {
+                                    detentResult.nearestBreakpoint
+                                } else {
+                                    dragProgress
+                                }
+
+                                dragProgress = finalProgress
+                                pendingProgress = finalProgress
+                                lastSnappedIndex = null
+                                onProgressChange(finalProgress)
+                            },
+                            track = { sliderState ->
+                                val baseDividerColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                val focusedDividerColor = MaterialTheme.colorScheme.primary
+
+                                SliderDefaults.Track(
+                                    sliderState = sliderState,
+                                    modifier = Modifier.drawWithContent {
+                                        drawContent()
+                                        if (activeDividers.isNotEmpty()) {
+                                            val trackWidth = size.width
+                                            val trackHeight = size.height
+                                            val baseDividerWidthPx = 1.5.dp.toPx()
+                                            val baseCornerRadiusPx = 1.5.dp.toPx()
+                                            val baseDividerHeightPx = (trackHeight * 1.4f).coerceAtLeast(8.dp.toPx())
+
+                                            for (percent in activeDividers) {
+                                                val metrics = ReaderSeekMath.calculateDividerMetrics(
+                                                    dividerPercent = percent,
+                                                    thumbPercent = displayProgress,
+                                                    breakpoints = chapterBreakpoints
+                                                )
+
+                                                val dividerWidth = baseDividerWidthPx * metrics.widthMultiplier
+                                                val dividerHeight = baseDividerHeightPx * metrics.heightMultiplier
+                                                val x = trackWidth * percent
+                                                val topY = (trackHeight - dividerHeight) / 2f
+
+                                                val color = lerp(baseDividerColor, focusedDividerColor, if (metrics.isFocused) 1f else 0f)
+                                                    .copy(alpha = metrics.alphaMultiplier)
+
+                                                drawRoundRect(
+                                                    color = color,
+                                                    topLeft = Offset(x - dividerWidth / 2f, topY),
+                                                    size = Size(dividerWidth, dividerHeight),
+                                                    cornerRadius = CornerRadius(baseCornerRadiusPx * metrics.cornerRadiusFactor)
+                                                )
+                                            }
+                                        }
+                                    }
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                        )
+                    }
+
+                    // 下一章圆形按钮
+                    Surface(
+                        onClick = {
+                            if (canNextChapter) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onNextChapter()
+                            }
+                        },
+                        enabled = canNextChapter,
+                        shape = CircleShape,
+                        color = if (canNextChapter) {
+                            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.95f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.50f)
+                        },
+                        tonalElevation = 4.dp,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = stringResource(R.string.reader_next_chapter),
+                                tint = if (canNextChapter) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                // 主悬浮工具坞 (MD3 Expressive Floating Dock: 无独立按钮底色，纯净通透，数据驱动支持自定义顺序)
+                if (actions.isNotEmpty()) {
+                    Surface(
+                        shape = DockShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                        tonalElevation = ElevationTokens.ModalDock.tonal,
+                        shadowElevation = ElevationTokens.ModalDock.shadow,
+                        modifier = Modifier
+                            .widthIn(max = 480.dp)
+                            .fillMaxWidth()
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            actions.forEach { action ->
+                                DockActionButton(action = action)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

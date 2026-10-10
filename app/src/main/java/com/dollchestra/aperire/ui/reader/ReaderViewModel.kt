@@ -1,0 +1,514 @@
+package com.dollchestra.aperire.ui.reader
+
+import android.app.Application
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.dollchestra.aperire.data.datastore.BookshelfSettingsStore
+import com.dollchestra.aperire.data.datastore.ReadingSettingsStore
+import com.dollchestra.aperire.data.parser.epub.EpubArchive
+import com.dollchestra.aperire.data.repository.BookRepository
+import android.graphics.Bitmap
+import com.dollchestra.aperire.domain.model.Bookmark
+import com.dollchestra.aperire.domain.model.matchesOffset
+import com.dollchestra.aperire.domain.model.extractSnippet
+import com.dollchestra.aperire.domain.model.ReadingProgress
+import com.dollchestra.aperire.domain.model.ReadingSettings
+import com.dollchestra.aperire.domain.model.ReadingThemePreset
+import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.math.abs
+
+
+class ReaderViewModel(
+    val bookId: Long,
+    val initialChapterIndex: Int? = null,
+    private val repository: BookRepository,
+    private val settingsStore: ReadingSettingsStore,
+    private val bookshelfSettingsStore: BookshelfSettingsStore,
+    private val backgroundScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+) : ViewModel() {
+
+    constructor(
+        application: Application,
+        bookId: Long,
+        initialChapterIndex: Int? = null
+    ) : this(
+        bookId = bookId,
+        initialChapterIndex = initialChapterIndex,
+        repository = BookRepository(application),
+        settingsStore = ReadingSettingsStore(application),
+        bookshelfSettingsStore = BookshelfSettingsStore(application)
+    )
+
+    companion object {
+        private const val TAG = "ReaderViewModel"
+        const val NAVIGATION_WATCHDOG_TIMEOUT_MS = 5000L
+
+        fun provideFactory(
+            application: Application,
+            bookId: Long,
+            initialChapterIndex: Int? = null
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return ReaderViewModel(application, bookId, initialChapterIndex) as T
+            }
+        }
+    }
+    private var saveProgressJob: Job? = null
+    private var lastPersistTime: Long = 0L
+    private var watchdogJob: Job? = null
+    private val currentEpoch = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+    @Volatile
+    private var activePendingEpoch: Long = 0L
+    @Volatile
+    private var pendingTargetChapter: Int = -1
+    private val bookmarkMutex = Mutex()
+    private var epubArchive: EpubArchive? = null
+    private val archiveLock = Any()
+
+    fun getOrCreateEpubArchive(): EpubArchive? {
+        val uri = _uiState.value.book?.fileUri ?: return null
+        return epubArchive ?: synchronized(archiveLock) {
+            epubArchive ?: repository.openEpubArchive(uri).also { epubArchive = it }
+        }
+    }
+
+    private fun currentReadingProgress(): ReadingProgress? {
+        val state = _uiState.value
+        if (state.isLoading || state.chapters.isEmpty()) return null
+        return ReadingProgress(
+            bookId = bookId,
+            chapterIndex = state.currentChapterIndex,
+            charOffset = state.currentCharOffset,
+            chapterProgress = state.currentChapterProgress,
+            progressPercent = state.currentProgressPercent
+        )
+    }
+
+    val settings: StateFlow<ReadingSettings> = settingsStore.settingsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = ReadingSettings()
+    )
+
+    val bookmarks: StateFlow<List<Bookmark>> = repository.getBookmarks(bookId).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    private val _uiState = MutableStateFlow(ReaderUiState())
+    val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            bookshelfSettingsStore.settingsFlow.collect { bookshelfSettings ->
+                _uiState.update { it.copy(isSkeuomorphicCover = bookshelfSettings.skeuomorphicCover) }
+            }
+        }
+        loadBook()
+    }
+
+    private fun loadBook() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            var book = repository.ensureFreshBook(bookId) ?: error("Book $bookId not found")
+            if (book.format.equals("epub", ignoreCase = true) && book.coverPath == null) {
+                val coverFile = repository.getOrExtractCoverFile(bookId)
+                if (coverFile != null) {
+                    book = repository.getBook(bookId) ?: book
+                }
+            }
+            val chapters = repository.getChapters(bookId)
+            val progress = repository.getProgress(bookId)
+
+            val (offsets, totalBytes) = ReaderSeekMath.calculateOffsets(chapters)
+
+            val targetChapter = initialChapterIndex ?: progress?.chapterIndex
+            val chapterIndex = targetChapter?.coerceIn(0, (chapters.size - 1).coerceAtLeast(0)) ?: 0
+            val isCustomChapter = initialChapterIndex != null && initialChapterIndex != progress?.chapterIndex
+            val charOffset = if (isCustomChapter) 0 else (progress?.charOffset ?: 0)
+            val chapterProgress = if (isCustomChapter) 0f else (progress?.chapterProgress ?: 0f)
+
+            val isEpub = book.format.equals("epub", ignoreCase = true)
+            val blocks = if (!isEpub && chapters.isNotEmpty()) {
+                runCatching { repository.loadChapterBlocks(bookId, chapterIndex) }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+
+            val progressPercent = if (isCustomChapter) {
+                ReaderSeekMath.calculateGlobalProgress(chapterIndex, chapterProgress, offsets, totalBytes)
+            } else {
+                progress?.progressPercent ?: 0f
+            }
+
+            val bookshelfSettings = runCatching { bookshelfSettingsStore.settingsFlow.first() }.getOrNull()
+            val isSkeuomorphic = bookshelfSettings?.skeuomorphicCover ?: true
+
+            val effectiveTotalBytes = totalBytes.coerceAtLeast(1L)
+            val breakpoints = ReaderSeekMath.calculateBreakpoints(chapters, effectiveTotalBytes)
+            val dividers = ReaderSeekMath.filterVisibleDividers(breakpoints, chapters.size)
+
+            _uiState.value = ReaderUiState(
+                book = book,
+                chapters = chapters,
+                chapterByteOffsets = offsets,
+                totalBytes = totalBytes,
+                currentChapterIndex = chapterIndex,
+                currentBlocks = blocks,
+                initialCharOffset = charOffset,
+                initialChapterProgress = chapterProgress,
+                currentProgressPercent = progressPercent,
+                currentChapterProgress = chapterProgress,
+                currentCharOffset = charOffset,
+                isLoading = false,
+                isSkeuomorphicCover = isSkeuomorphic,
+                chapterBreakpoints = breakpoints,
+                visibleDividers = dividers
+            )
+        }
+    }
+
+    fun onNavigationAck(requestId: Long, chapterIndex: Int) {
+        if (requestId >= activePendingEpoch && activePendingEpoch != 0L) {
+            activePendingEpoch = 0L
+            pendingTargetChapter = -1
+            watchdogJob?.cancel()
+            watchdogJob = null
+            if (_uiState.value.seekRequestId == requestId) {
+                _uiState.update { it.copy(seekRequestId = 0L) }
+            }
+        }
+    }
+
+    fun switchChapterToLastPage(chapterIndex: Int) {
+        val isCover = _uiState.value.chapters.getOrNull(chapterIndex)?.isCover == true
+        if (isCover) {
+            switchChapter(chapterIndex, targetCharOffset = 0, targetChapterProgress = 0f)
+        } else {
+            switchChapter(chapterIndex, targetCharOffset = Int.MAX_VALUE, targetChapterProgress = 1.0f)
+        }
+    }
+
+    fun switchChapter(chapterIndex: Int, targetCharOffset: Int = 0, targetChapterProgress: Float = 0f) {
+        val total = _uiState.value.chapters.size
+        require(chapterIndex in 0 until total) { "Chapter index $chapterIndex out of bounds [0, $total)" }
+
+        val epoch = currentEpoch.incrementAndGet()
+        activePendingEpoch = epoch
+        pendingTargetChapter = chapterIndex
+
+        // Watchdog: 5.0 秒看门狗自动恢复（必须大于 Web 端最大耗时，含 ensureImagesLoaded 1500ms + rAF + IPC 时延）
+        watchdogJob?.cancel()
+        watchdogJob = viewModelScope.launch {
+            delay(NAVIGATION_WATCHDOG_TIMEOUT_MS)
+            if (activePendingEpoch == epoch) {
+                activePendingEpoch = 0L
+                pendingTargetChapter = -1
+                if (_uiState.value.seekRequestId == epoch) {
+                    _uiState.update { it.copy(seekRequestId = 0L) }
+                }
+            }
+        }
+
+        val percent = ReaderSeekMath.calculateGlobalProgress(
+            chapterIndex = chapterIndex,
+            chapterProgress = targetChapterProgress,
+            chapterByteOffsets = _uiState.value.chapterByteOffsets,
+            totalBytes = _uiState.value.totalBytes
+        )
+
+        val isEpub = _uiState.value.book?.format.equals("epub", ignoreCase = true)
+        if (isEpub) {
+            val isCover = _uiState.value.chapters.getOrNull(chapterIndex)?.isCover == true
+            if (isCover) {
+                activePendingEpoch = 0L
+                pendingTargetChapter = -1
+                watchdogJob?.cancel()
+                watchdogJob = null
+            }
+            _uiState.update {
+                it.copy(
+                    currentChapterIndex = chapterIndex,
+                    initialCharOffset = if (isCover) 0 else targetCharOffset,
+                    initialChapterProgress = if (isCover) 0f else targetChapterProgress,
+                    currentProgressPercent = percent,
+                    currentChapterProgress = if (isCover) 0f else targetChapterProgress,
+                    currentCharOffset = if (isCover || targetCharOffset == Int.MAX_VALUE) 0 else targetCharOffset,
+                    seekRequestId = if (isCover) 0L else epoch,
+                    currentPage = 1,
+                    totalPages = 0
+                )
+            }
+            if (targetCharOffset != Int.MAX_VALUE || isCover) {
+                updateProgress(
+                    chapterIndex,
+                    if (isCover) 0 else targetCharOffset,
+                    if (isCover) 0f else targetChapterProgress,
+                    immediate = true
+                )
+            } else {
+                flushProgress()
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            val blocksResult = runCatching { repository.loadChapterBlocks(bookId, chapterIndex) }
+            val blocks = blocksResult.getOrDefault(emptyList())
+            // 代际拦截：若在此期间发起了更新的切章操作，丢弃过期的历史块加载
+            if (epoch < currentEpoch.get()) return@launch
+            _uiState.update {
+                it.copy(
+                    currentChapterIndex = chapterIndex,
+                    currentBlocks = blocks,
+                    initialCharOffset = targetCharOffset,
+                    initialChapterProgress = targetChapterProgress,
+                    currentProgressPercent = percent,
+                    currentChapterProgress = targetChapterProgress,
+                    currentCharOffset = if (targetCharOffset == Int.MAX_VALUE) 0 else targetCharOffset,
+                    seekRequestId = epoch,
+                    currentPage = 1,
+                    totalPages = 0,
+                    isLoading = false
+                )
+            }
+            if (targetCharOffset != Int.MAX_VALUE) {
+                updateProgress(chapterIndex, targetCharOffset, targetChapterProgress, immediate = true)
+            } else {
+                flushProgress()
+            }
+            // 状态与进度全部提交完毕后才释放锁，防止旧回调在窗口期内覆盖新进度
+            activePendingEpoch = 0L
+            pendingTargetChapter = -1
+            watchdogJob?.cancel()
+            watchdogJob = null
+        }
+    }
+
+    fun updateChapterIndex(chapterIndex: Int) {
+        val oldIndex = _uiState.value.currentChapterIndex
+        if (oldIndex == chapterIndex) return
+        val isCurrentCover = _uiState.value.chapters.getOrNull(oldIndex)?.isCover == true
+        if (isCurrentCover) return
+        val total = _uiState.value.chapters.size
+        if (total <= 0 || chapterIndex !in 0 until total) {
+            runCatching {
+                Log.w(TAG, "Ignored out-of-bounds chapter index $chapterIndex (total: $total)")
+            }
+            return
+        }
+        val isScrollingBackward = chapterIndex < oldIndex
+        val estimatedChapterProgress = if (isScrollingBackward) 1.0f else 0.0f
+        val percent = ReaderSeekMath.calculateGlobalProgress(
+            chapterIndex = chapterIndex,
+            chapterProgress = estimatedChapterProgress,
+            chapterByteOffsets = _uiState.value.chapterByteOffsets,
+            totalBytes = _uiState.value.totalBytes
+        )
+        _uiState.update {
+            it.copy(
+                currentChapterIndex = chapterIndex,
+                currentProgressPercent = percent,
+                currentChapterProgress = estimatedChapterProgress,
+                currentCharOffset = if (isScrollingBackward) it.currentCharOffset else 0,
+                currentPage = if (isScrollingBackward && it.totalPages > 0) it.totalPages else 1,
+                totalPages = it.totalPages
+            )
+        }
+    }
+
+    fun updatePageProgress(current: Int, total: Int) {
+        _uiState.update {
+            it.copy(
+                currentPage = current,
+                totalPages = total
+            )
+        }
+    }
+
+    fun seekToGlobalProgress(percent: Float) {
+        val state = _uiState.value
+        val target = ReaderSeekMath.seekToGlobalProgress(
+            percent = percent,
+            totalBytes = state.totalBytes,
+            chapterByteOffsets = state.chapterByteOffsets,
+            chaptersCount = state.chapters.size
+        ) ?: return
+        switchChapter(target.chapterIndex, targetChapterProgress = target.chapterProgress)
+    }
+
+    suspend fun toggleBookmark(charOffset: Int): Boolean = bookmarkMutex.withLock {
+        val chapterIndex = _uiState.value.currentChapterIndex
+        val existingBookmarks = repository.getBookmarks(bookId).first()
+        val found = existingBookmarks.find {
+            it.matchesOffset(chapterIndex, charOffset)
+        }
+        if (found != null) {
+            repository.deleteBookmark(found.id)
+            false
+        } else {
+            val chapterTitle = _uiState.value.chapters.getOrNull(chapterIndex)?.title ?: "Chapter ${chapterIndex + 1}"
+            val foundSnippet = _uiState.value.currentBlocks.extractSnippet(charOffset, 50)
+            val snippet = foundSnippet?.ifBlank { null }
+                ?: repository.getChapterSnippet(bookId, chapterIndex, 50).ifBlank { chapterTitle }
+            repository.addBookmark(
+                Bookmark(
+                    bookId = bookId,
+                    chapterIndex = chapterIndex,
+                    charOffset = charOffset,
+                    title = chapterTitle,
+                    snippet = snippet
+                )
+            )
+            true
+        }
+    }
+
+    fun toggleBookmarkAtCurrentOffset() {
+        val offset = _uiState.value.currentCharOffset
+        viewModelScope.launch {
+            toggleBookmark(offset)
+        }
+    }
+
+    fun toggleAutoTurn() {
+        viewModelScope.launch {
+            val current = settings.value
+            settingsStore.updateSettings(current.copy(autoTurnEnabled = !current.autoTurnEnabled))
+        }
+    }
+
+    fun cycleTheme() {
+        viewModelScope.launch {
+            val current = settings.value
+            val presets = ReadingThemePreset.entries
+            val currentIndex = presets.indexOf(current.themePreset)
+            val nextPreset = presets[(currentIndex + 1) % presets.size]
+            settingsStore.updateSettings(current.copy(themePreset = nextPreset))
+        }
+    }
+
+    fun updateProgress(
+        chapterIndex: Int,
+        charOffset: Int,
+        chapterProgress: Float = 0f,
+        immediate: Boolean = false
+    ) {
+        if (charOffset == Int.MAX_VALUE) return
+
+        if (_uiState.value.chapters.isNotEmpty() && chapterIndex !in _uiState.value.chapters.indices) {
+            return
+        }
+
+        if (!immediate && activePendingEpoch != 0L) {
+            return
+        }
+
+        val isCurrentCover = _uiState.value.chapters.getOrNull(_uiState.value.currentChapterIndex)?.isCover == true
+        if (!immediate && isCurrentCover) {
+            return
+        }
+
+        if (!immediate && abs(chapterIndex - _uiState.value.currentChapterIndex) > 1) {
+            _uiState.update { it.copy(currentChapterIndex = chapterIndex) }
+        }
+
+        val percent = ReaderSeekMath.calculateGlobalProgress(
+            chapterIndex = chapterIndex,
+            chapterProgress = chapterProgress,
+            chapterByteOffsets = _uiState.value.chapterByteOffsets,
+            totalBytes = _uiState.value.totalBytes
+        )
+
+        _uiState.update {
+            it.copy(
+                currentChapterIndex = if (chapterIndex in it.chapters.indices) chapterIndex else it.currentChapterIndex,
+                currentProgressPercent = percent,
+                currentChapterProgress = chapterProgress,
+                currentCharOffset = charOffset
+            )
+        }
+
+        val progress = ReadingProgress(
+            bookId = bookId,
+            chapterIndex = chapterIndex,
+            charOffset = charOffset,
+            chapterProgress = chapterProgress,
+            progressPercent = percent
+        )
+
+        val now = System.currentTimeMillis()
+        if (immediate || now - lastPersistTime >= 3000L) {
+            saveProgressJob?.cancel()
+            saveProgressJob = null
+            lastPersistTime = now
+            backgroundScope.launch {
+                runCatching { repository.saveProgress(progress) }
+            }
+        } else {
+            saveProgressJob?.cancel()
+            saveProgressJob = backgroundScope.launch {
+                delay(300L)
+                lastPersistTime = System.currentTimeMillis()
+                runCatching { repository.saveProgress(progress) }
+            }
+        }
+    }
+
+    fun flushProgress() {
+        val pending = currentReadingProgress() ?: return
+        saveProgressJob?.cancel()
+        saveProgressJob = null
+        backgroundScope.launch {
+            runCatching { repository.saveProgress(pending) }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        watchdogJob?.cancel()
+        watchdogJob = null
+        val pending = currentReadingProgress()
+        if (pending != null) {
+            saveProgressJob?.cancel()
+            saveProgressJob = null
+            backgroundScope.launch {
+                runCatching { repository.saveProgress(pending) }
+            }
+        }
+        synchronized(archiveLock) {
+            epubArchive?.close()
+            epubArchive = null
+        }
+    }
+
+    suspend fun loadCoverBitmap(reqWidth: Int, reqHeight: Int): Bitmap? {
+        return repository.loadCoverBitmap(bookId, reqWidth, reqHeight)
+    }
+
+    fun updateSettings(newSettings: ReadingSettings) {
+        viewModelScope.launch {
+            settingsStore.updateSettings(newSettings)
+        }
+    }
+}

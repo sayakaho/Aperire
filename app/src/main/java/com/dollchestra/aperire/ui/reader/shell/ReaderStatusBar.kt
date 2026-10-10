@@ -1,0 +1,488 @@
+package com.dollchestra.aperire.ui.reader.shell
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dollchestra.aperire.domain.model.ChapterTitleVariant
+import com.dollchestra.aperire.domain.model.ProgressVariant
+import com.dollchestra.aperire.domain.model.ReadingSettings
+import com.dollchestra.aperire.domain.model.StatusBarComponent
+import com.dollchestra.aperire.domain.model.TimeBatteryVariant
+import com.dollchestra.aperire.domain.model.reader.ReaderStatusBarMetrics
+import com.dollchestra.aperire.ui.theme.LocalReadingColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+
+/**
+ * 系统电量与时钟环境状态
+ */
+private data class SystemBarState(
+    val time: String,
+    val batteryLevel: Int,
+    val isCharging: Boolean
+)
+
+internal data class BatteryState(
+    val level: Int,
+    val isCharging: Boolean
+)
+
+internal fun parseBatteryState(intent: Intent?): BatteryState {
+    if (intent == null) return BatteryState(level = 100, isCharging = false)
+    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+    val batteryLevel = if (level >= 0 && scale > 0) {
+        (level * 100f / scale).roundToInt().coerceIn(0, 100)
+    } else {
+        100
+    }
+    val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+    val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+        status == BatteryManager.BATTERY_STATUS_FULL
+    return BatteryState(level = batteryLevel, isCharging = isCharging)
+}
+
+/**
+ * 阅读器原生 Compose 页眉页脚覆盖图层 (Reader Status Bar Overlay)
+ *
+ * 遵循“Compose Controls the Chrome, Canvas Adapts by Format”原则：
+ * - 纯净叠加在视口上下边缘，完美兼容纯文本 TXT 与 EpubWebViewCanvas；
+ * - 实时监听系统电量广播与时钟刷新，根据 [settings] 插槽动态派发；
+ * - 自动自适应当前阅读基底文字色与弱化透明度；
+ * - 呼出悬浮菜单时顺畅淡出，沉浸阅读时优雅呈现。
+ */
+@Composable
+fun ReaderStatusBarOverlay(
+    visible: Boolean,
+    metrics: ReaderStatusBarMetrics,
+    settings: ReadingSettings,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val readingColors = LocalReadingColors.current
+
+    // 系统时钟（基于 ACTION_TIME_TICK 广播，仅当状态栏可见时注册监听）
+    var currentTime by remember { mutableStateOf(getFormattedTime()) }
+    
+    DisposableEffect(visible, context) {
+        if (!visible) return@DisposableEffect onDispose {}
+        
+        currentTime = getFormattedTime()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent?.action == Intent.ACTION_TIME_TICK) {
+                    currentTime = getFormattedTime()
+                }
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_TIME_TICK)
+        context.registerReceiver(receiver, filter)
+        onDispose {
+            context.unregisterReceiver(receiver)
+        }
+    }
+
+    // 系统电量广播监听（首帧同步读取 stickyIntent 完整状态，仅当状态栏可见时注册监听）
+    val initialBatteryState = remember(context) {
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        val stickyIntent = context.registerReceiver(null, filter)
+        parseBatteryState(stickyIntent)
+    }
+    var batteryLevel by remember { mutableIntStateOf(initialBatteryState.level) }
+    var isCharging by remember { mutableStateOf(initialBatteryState.isCharging) }
+
+    DisposableEffect(visible, context) {
+        if (!visible) return@DisposableEffect onDispose {}
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent?.action == Intent.ACTION_BATTERY_CHANGED) {
+                    val state = parseBatteryState(intent)
+                    batteryLevel = state.level
+                    isCharging = state.isCharging
+                }
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        val stickyIntent = context.registerReceiver(receiver, filter)
+        if (stickyIntent != null) {
+            val state = parseBatteryState(stickyIntent)
+            batteryLevel = state.level
+            isCharging = state.isCharging
+        }
+        onDispose {
+            context.unregisterReceiver(receiver)
+        }
+    }
+
+    val systemState = SystemBarState(
+        time = currentTime,
+        batteryLevel = batteryLevel,
+        isCharging = isCharging
+    )
+
+    val alpha = if (settings.statusBarDimmed) 0.55f else 0.88f
+    val contentColor = readingColors.onBackground.copy(alpha = alpha)
+    val fontSize = settings.statusBarFontSizeSp.sp
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(),
+        exit = fadeOut(tween(150)),
+        modifier = modifier.fillMaxSize()
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // 顶部页眉行 (Header)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .displayCutoutPadding()
+                    .statusBarsPadding()
+                    .padding(
+                        start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
+                        end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
+                        top = STATUS_BAR_HEADER_TOP_PADDING,
+                        bottom = 6.dp
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StatusBarRowContent(
+                    leftComponent = settings.headerLeftComponent,
+                    centerComponent = settings.headerCenterComponent,
+                    rightComponent = settings.headerRightComponent,
+                    metrics = metrics,
+                    systemState = systemState,
+                    settings = settings,
+                    contentColor = contentColor,
+                    fontSize = fontSize
+                )
+            }
+
+            // 底部页脚行 (Footer)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .displayCutoutPadding()
+                    .heightIn(min = settings.pagePaddingBottomDp.dp)
+                    .navigationBarsPadding()
+                    .padding(
+                        start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
+                        end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
+                        top = 4.dp,
+                        bottom = STATUS_BAR_FOOTER_BOTTOM_PADDING
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StatusBarRowContent(
+                    leftComponent = settings.footerLeftComponent,
+                    centerComponent = settings.footerCenterComponent,
+                    rightComponent = settings.footerRightComponent,
+                    metrics = metrics,
+                    systemState = systemState,
+                    settings = settings,
+                    contentColor = contentColor,
+                    fontSize = fontSize
+                )
+            }
+        }
+    }
+}
+
+// 现代全面屏圆角与边角防裁切安全间距
+private val STATUS_BAR_CORNER_SAFETY_PADDING = 10.dp
+private val STATUS_BAR_HEADER_TOP_PADDING = 8.dp
+private val STATUS_BAR_FOOTER_BOTTOM_PADDING = 2.dp
+
+/**
+ * 状态栏行内容布局：
+ * 1. 严格遵守槽位语义：左靠左 (Start)、中居中 (Center)、右靠右 (End)；
+ * 2. 时间电量、章节进度的容器宽度严格由内部内容撑起 (wrapContentWidth)；
+ * 3. 章节标题存在时以 weight(1f) 占据整行剩余弹性空间，文字过长时自然省略号；
+ * 4. 空槽位完全不占空间。
+ */
+@Composable
+private fun RowScope.StatusBarRowContent(
+    leftComponent: StatusBarComponent?,
+    centerComponent: StatusBarComponent?,
+    rightComponent: StatusBarComponent?,
+    metrics: ReaderStatusBarMetrics,
+    systemState: SystemBarState,
+    settings: ReadingSettings,
+    contentColor: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit
+) {
+    val hasChapterTitle = leftComponent == StatusBarComponent.ChapterTitle ||
+        centerComponent == StatusBarComponent.ChapterTitle ||
+        rightComponent == StatusBarComponent.ChapterTitle
+
+    @Composable
+    fun RenderBox(
+        component: StatusBarComponent?,
+        slotAlignment: Alignment,
+        textAlign: TextAlign,
+        modifier: Modifier
+    ) {
+        if (component == null) return
+        Box(
+            modifier = modifier,
+            contentAlignment = slotAlignment
+        ) {
+            RenderSlotComponent(
+                component = component,
+                metrics = metrics,
+                systemState = systemState,
+                settings = settings,
+                contentColor = contentColor,
+                fontSize = fontSize,
+                textAlign = textAlign
+            )
+        }
+    }
+
+    if (hasChapterTitle) {
+        // 有章节标题时：标题用 weight(1f) 弹性吸收全部剩余空间，时间电量和进度严格 wrapContentWidth
+        RenderBox(
+            component = leftComponent,
+            slotAlignment = Alignment.CenterStart,
+            textAlign = TextAlign.Start,
+            modifier = if (leftComponent == StatusBarComponent.ChapterTitle) Modifier.weight(1f) else Modifier.wrapContentWidth()
+        )
+        RenderBox(
+            component = centerComponent,
+            slotAlignment = Alignment.Center,
+            textAlign = TextAlign.Center,
+            modifier = if (centerComponent == StatusBarComponent.ChapterTitle) Modifier.weight(1f) else Modifier.wrapContentWidth()
+        )
+        RenderBox(
+            component = rightComponent,
+            slotAlignment = Alignment.CenterEnd,
+            textAlign = TextAlign.End,
+            modifier = if (rightComponent == StatusBarComponent.ChapterTitle) Modifier.weight(1f) else Modifier.wrapContentWidth()
+        )
+    } else {
+        // 无章节标题时：所有非空组件的容器宽度严格由内容撑起 (wrapContentWidth)，中间通过弹性 Spacer 推开
+        if (leftComponent != null) {
+            RenderBox(
+                component = leftComponent,
+                slotAlignment = Alignment.CenterStart,
+                textAlign = TextAlign.Start,
+                modifier = Modifier.wrapContentWidth()
+            )
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        if (centerComponent != null) {
+            RenderBox(
+                component = centerComponent,
+                slotAlignment = Alignment.Center,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.wrapContentWidth()
+            )
+            Spacer(modifier = Modifier.weight(1f))
+        }
+        if (rightComponent != null) {
+            RenderBox(
+                component = rightComponent,
+                slotAlignment = Alignment.CenterEnd,
+                textAlign = TextAlign.End,
+                modifier = Modifier.wrapContentWidth()
+            )
+        }
+    }
+}
+
+/**
+ * 槽位单项渲染器
+ */
+@Composable
+private fun RenderSlotComponent(
+    component: StatusBarComponent?,
+    metrics: ReaderStatusBarMetrics,
+    systemState: SystemBarState,
+    settings: ReadingSettings,
+    contentColor: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    textAlign: TextAlign
+) {
+    if (component == null) return
+
+    when (component) {
+        StatusBarComponent.ChapterTitle -> {
+            val titleText = when (settings.chapterTitleVariant) {
+                ChapterTitleVariant.TitleOnly -> metrics.chapterTitle
+                ChapterTitleVariant.TitleAndChapterPages -> {
+                    if (metrics.totalPages > 0) {
+                        "${metrics.chapterTitle} · ${metrics.currentPage}/${metrics.totalPages}"
+                    } else {
+                        metrics.chapterTitle
+                    }
+                }
+            }
+            Text(
+                text = titleText,
+                color = contentColor,
+                fontSize = fontSize,
+                fontWeight = FontWeight.Normal,
+                textAlign = textAlign,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        StatusBarComponent.ReadingProgress -> {
+            val pct = (metrics.progressPercent * 100).coerceIn(0f, 100f)
+            val progressText = when (settings.progressVariant) {
+                ProgressVariant.TotalPercentage -> String.format(Locale.getDefault(), "%.1f%%", pct)
+                ProgressVariant.TotalChapters -> "${metrics.chapterNumber} / ${metrics.totalChapters} 章"
+                ProgressVariant.StandardPages -> "P. ${metrics.currentStandardPage} / ${metrics.totalStandardPages} 页"
+            }
+            Text(
+                text = progressText,
+                color = contentColor,
+                fontSize = fontSize,
+                fontWeight = FontWeight.Normal,
+                textAlign = textAlign,
+                maxLines = 1
+            )
+        }
+        StatusBarComponent.TimeAndBattery -> {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                when (settings.timeBatteryVariant) {
+                    TimeBatteryVariant.TimeAndIcon -> {
+                        Text(text = systemState.time, color = contentColor, fontSize = fontSize, maxLines = 1)
+                        MicroBatteryIcon(level = systemState.batteryLevel, isCharging = systemState.isCharging, color = contentColor)
+                    }
+                    TimeBatteryVariant.TimeAndPercentage -> {
+                        Text(text = "${systemState.time} ${systemState.batteryLevel}%", color = contentColor, fontSize = fontSize, maxLines = 1)
+                    }
+                    TimeBatteryVariant.TimeAndIconAndPercentage -> {
+                        Text(text = systemState.time, color = contentColor, fontSize = fontSize, maxLines = 1)
+                        MicroBatteryIcon(level = systemState.batteryLevel, isCharging = systemState.isCharging, color = contentColor)
+                        Text(text = "${systemState.batteryLevel}%", color = contentColor, fontSize = fontSize, maxLines = 1)
+                    }
+                    TimeBatteryVariant.TimeOnly -> {
+                        Text(text = systemState.time, color = contentColor, fontSize = fontSize, maxLines = 1)
+                    }
+                    TimeBatteryVariant.IconOnly -> {
+                        MicroBatteryIcon(level = systemState.batteryLevel, isCharging = systemState.isCharging, color = contentColor)
+                    }
+                    TimeBatteryVariant.PercentageOnly -> {
+                        Text(text = "${systemState.batteryLevel}%", color = contentColor, fontSize = fontSize, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+/**
+ * 原生微缩电池绘制组件
+ */
+@Composable
+internal fun MicroBatteryIcon(
+    level: Int,
+    isCharging: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(width = 18.dp, height = 9.dp)) {
+        val strokeWidthPx = 1.dp.toPx()
+        val cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+        val bodyWidth = size.width - 2.5.dp.toPx()
+        val bodyHeight = size.height
+
+        // 电池外壳
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(0f, 0f),
+            size = Size(bodyWidth, bodyHeight),
+            cornerRadius = cornerRadius,
+            style = Stroke(width = strokeWidthPx)
+        )
+
+        // 正极触点凸起
+        val capWidth = 1.5.dp.toPx()
+        val capHeight = bodyHeight * 0.45f
+        val capTop = (bodyHeight - capHeight) / 2f
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(bodyWidth + 0.5.dp.toPx(), capTop),
+            size = Size(capWidth, capHeight),
+            cornerRadius = CornerRadius(0.8.dp.toPx(), 0.8.dp.toPx())
+        )
+
+        // 内部填充电量
+        val fillPadding = 1.5.dp.toPx()
+        val maxFillWidth = (bodyWidth - fillPadding * 2f).coerceAtLeast(0f)
+        val fillWidth = (maxFillWidth * (level / 100f)).coerceIn(0f, maxFillWidth)
+        val fillHeight = (bodyHeight - fillPadding * 2f).coerceAtLeast(0f)
+
+        if (fillWidth > 0f && fillHeight > 0f) {
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(fillPadding, fillPadding),
+                size = Size(fillWidth, fillHeight),
+                cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+            )
+        }
+    }
+}
+
+internal fun getFormattedTime(): String {
+    val formatter = SimpleDateFormat("HH:mm", Locale.getDefault())
+    return formatter.format(Date())
+}
