@@ -1,0 +1,43 @@
+# Built binaries and caches
+build/
+*/build/
+.gradle/
+node_modules/
+*/node_modules/
+
+# Android Studio / IntelliJ IDEA
+*.iml
+.idea/
+*.ipr
+*.iws
+
+# Keystore and local signing
+*.jks
+*.keystore
+*.p12
+
+# Local configuration
+local.properties
+/local.properties
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Android profiler captures and native build outputs
+/captures
+.externalNativeBuild
+.cxx
+
+# VS Code
+.vscode/
+
+# Logs
+*.log
+
+# Skill reference sources cache
+.agents/skills/md3e-advisor/references/
+
+# Built assets from web-reader
+app/src/main/assets/reader/reader-bridge.js
+
