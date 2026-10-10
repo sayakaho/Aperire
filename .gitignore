@@ -41,3 +41,17 @@ Thumbs.db
 # Built assets from web-reader
 app/src/main/assets/reader/reader-bridge.js
 
+# Temporary scratch & compiler caches
+test_split.kt
+.kotlin/
+
+# Room generated schema snapshots
+app/schemas/
+
+# Private docs & agent configs
+docs/
+ARCHITECTURE.md
+AGENTS.md
+.agents/
+.claude/
+
