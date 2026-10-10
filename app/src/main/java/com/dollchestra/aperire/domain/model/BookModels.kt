@@ -1,0 +1,143 @@
+package com.dollchestra.aperire.domain.model
+
+data class Book(
+    val id: Long = 0,
+    val bookUuid: String = "",
+    val title: String,
+    val originalFileName: String = "",
+    val sourceUri: String? = null,
+    val fileHash: String? = null,
+    val fileUri: String,
+    val fileSize: Long,
+    val format: String = BookFormat.TXT.extension,
+    val charset: String,
+    val totalChapters: Int,
+    val author: String? = null,
+    val description: String? = null,
+    val series: String? = null,
+    val seriesPosition: Float? = null,
+    val coverPath: String? = null,
+    val wordCount: Long = 0L,
+    val originalTitle: String? = null,
+    val subtitle: String? = null,
+    val illustrator: String? = null,
+    val translator: String? = null,
+    val publisher: String? = null,
+    val publishDate: String? = null,
+    val extent: String? = null,
+    val publicationType: String? = null,
+    val sourceUrl: String? = null,
+    val isbn: String? = null,
+    val language: String? = null,
+    val subjects: String? = null,
+    val rights: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val lastReadAt: Long = System.currentTimeMillis(),
+    val fileLastModified: Long = 0L
+)
+
+data class Chapter(
+    val id: Long = 0,
+    val bookId: Long,
+    val index: Int,
+    val title: String,
+    val startByteOffset: Long = 0L,
+    val byteLength: Long = 0L,
+    val resourcePath: String? = null
+) {
+    val resourcePaths: List<String>
+        get() = resourcePath?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+
+    val primaryResourcePath: String?
+        get() = resourcePaths.firstOrNull()
+
+    val isCover: Boolean
+        get() = index == 0 && (
+            title.contains("封面", ignoreCase = true) ||
+            title.contains("cover", ignoreCase = true) ||
+            resourcePaths.any { it.contains("cover", ignoreCase = true) }
+        )
+}
+
+
+data class ReadingProgress(
+    val bookId: Long,
+    val chapterIndex: Int,
+    val charOffset: Int,
+    val chapterProgress: Float = 0f,
+    val progressPercent: Float,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+data class Category(
+    val id: Long = 0,
+    val name: String,
+    val displayOrder: Int = 0,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+data class Bookmark(
+    val id: Long = 0,
+    val bookId: Long,
+    val chapterIndex: Int,
+    val charOffset: Int,
+    val title: String,
+    val snippet: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+fun Bookmark.matchesOffset(targetChapterIndex: Int, targetCharOffset: Int, threshold: Int = 100): Boolean {
+    return chapterIndex == targetChapterIndex && kotlin.math.abs(charOffset - targetCharOffset) < threshold
+}
+
+data class Highlight(
+    val id: Long = 0,
+    val bookId: Long,
+    val chapterIndex: Int,
+    val startCharOffset: Int,
+    val endCharOffset: Int,
+    val selectedText: String,
+    val note: String? = null,
+    val colorHex: String = "#FFEB3B",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+data class ImportCandidateBook(
+    val uriString: String,
+    val name: String,
+    val size: Long,
+    val isAlreadyInBookshelf: Boolean = false
+)
+
+data class ImportCandidateGroup(
+    val directoryName: String,
+    val books: List<ImportCandidateBook>
+)
+
+data class ImportConfirmState(
+    val isScanning: Boolean = false,
+    val scannedCount: Int = 0,
+    val standaloneBooks: List<ImportCandidateBook> = emptyList(),
+    val groups: List<ImportCandidateGroup> = emptyList(),
+    val initialSelectedCategoryIds: Set<Long> = emptySet(),
+    val isSingleFileSource: Boolean = false
+)
+
+/**
+ * 现有书库的多维防重特征索引
+ */
+data class ExistingBookFingerprints(
+    val sourceUris: Set<String> = emptySet(),
+    val fileNamesAndSizes: Set<Pair<String, Long>> = emptySet(),
+    val titlesAndSizes: Set<Pair<String, Long>> = emptySet(),
+    val hashes: Set<String> = emptySet()
+) {
+    fun matches(uriString: String?, name: String, size: Long): Boolean {
+        if (uriString != null && uriString in sourceUris) return true
+        if (name to size in fileNamesAndSizes) return true
+        val cleanName = name.substringBeforeLast('.').lowercase().trim()
+        if (cleanName to size in titlesAndSizes) return true
+        return false
+    }
+}
+

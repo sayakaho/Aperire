@@ -1,0 +1,209 @@
+package com.dollchestra.aperire.domain.model.reader
+
+import com.dollchestra.aperire.domain.model.PageMode
+import com.dollchestra.aperire.domain.model.PageTurnAnimation
+import com.dollchestra.aperire.domain.model.ReaderTapAction
+import com.dollchestra.aperire.domain.model.ReadingSettings
+import com.dollchestra.aperire.domain.model.TapZoneLayout
+import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
+
+/**
+ * EPUB 配置切片映射器 (SSOT)
+ *
+ * 统一将 ReadingSettings 领域配置无损映射为 Web Reader 所需的 4 类配置切片契约：
+ * 1. Palette: 调色板（背景、文字、图片暗色压暗系数）
+ * 2. Typography: 排版（字号、行距、段距、字体、字重、字距、词距、缩进、对齐、连字符、CSS过滤器与分割线）
+ * 3. PageMode: 页面与动效模式（水平翻页/垂直连滚、章节隔离、翻页动效、滚动重叠量）
+ * 4. Gestures: 交互热区手势
+ *
+ * 保持 100% 纯 Kotlin，严禁引入 Android 平台依赖。
+ */
+object EpubSliceMapper {
+
+    fun mapFontFamily(fontPreset: String): String = when (fontPreset) {
+        "system", "" -> "system-ui, -apple-system, sans-serif"
+        "noto_sans" -> "sans-serif"
+        "noto_serif" -> "serif"
+        "kaiti" -> "STKaiti, 'KaiTi', '楷体', cursive, serif"
+        else -> fontPreset
+    }
+
+    fun mapTextAlign(textAlign: String): String =
+        if (textAlign == "left") "left" else "justify"
+
+    fun mapHyphens(isHyphenationEnabled: Boolean): String =
+        if (isHyphenationEnabled) "auto" else "none"
+
+    fun mapChineseVariant(chineseVariant: Int): String? = when (chineseVariant) {
+        1 -> "simplified"
+        2 -> "traditional"
+        else -> null
+    }
+
+    fun mapStyleClasses(
+        overrideFont: Boolean,
+        overrideLayout: Boolean,
+        disabledCssFilters: Collection<String>,
+        chineseVariant: Int = 0,
+        isMergeEmptyLinesEnabled: Boolean = false
+    ): List<String> = buildList {
+        if (overrideFont) add("override-font")
+        if (overrideLayout) add("override-layout")
+        if (isMergeEmptyLinesEnabled) add("merge-empty-lines")
+        for (filter in disabledCssFilters) {
+            when (filter) {
+                "Colors" -> add("filter-colors")
+                "Fonts" -> add("filter-fonts")
+                "Sizes" -> add("filter-sizes")
+                "Margins" -> add("filter-margins")
+                "Alignment" -> add("filter-align")
+                "Decorations" -> add("filter-decorations")
+            }
+        }
+        when (chineseVariant) {
+            1 -> add("chinese-simplified")
+            2 -> add("chinese-traditional")
+        }
+    }
+
+    fun mapPageMode(pageMode: PageMode): String =
+        if (pageMode == PageMode.Horizontal) "paged" else "vertical"
+
+    fun mapPageTurnAnimation(animation: PageTurnAnimation): String = when (animation) {
+        PageTurnAnimation.Slide -> "slide"
+        PageTurnAnimation.Cover -> "cover"
+        PageTurnAnimation.Fade -> "fade"
+        PageTurnAnimation.Curl -> "cover"
+        PageTurnAnimation.None -> "none"
+    }
+
+    fun mapImageBrightness(isDark: Boolean): Float =
+        if (isDark) 0.82f else 1.0f
+
+    fun createPaletteCommand(
+        bgHex: String,
+        fgHex: String,
+        isDark: Boolean
+    ): ReaderInboundCommand.ApplyPalette = ReaderInboundCommand.ApplyPalette(
+        bgHex = bgHex,
+        fgHex = fgHex,
+        imgBrightness = mapImageBrightness(isDark)
+    )
+
+    fun createTypographyCommand(
+        settings: ReadingSettings,
+        dividerSvg: String? = null
+    ): ReaderInboundCommand.ApplyTypography = ReaderInboundCommand.ApplyTypography(
+        fontSizePx = settings.fontSizeSp,
+        lineHeight = settings.lineHeightMultiplier,
+        paraSpacingPx = settings.paragraphSpacingDp,
+        fontFamily = mapFontFamily(settings.fontPreset),
+        fontWeight = settings.fontWeight,
+        letterSpacingPx = settings.letterSpacingSp,
+        wordSpacingPx = settings.wordSpacingSp,
+        indentEm = settings.indentChars,
+        textAlign = mapTextAlign(settings.textAlign),
+        hyphens = mapHyphens(settings.isHyphenationEnabled),
+        styleClasses = mapStyleClasses(
+            overrideFont = settings.overrideBookFont,
+            overrideLayout = settings.overrideBookLayout,
+            disabledCssFilters = settings.disabledCssFilters,
+            chineseVariant = settings.chineseVariant,
+            isMergeEmptyLinesEnabled = settings.isMergeEmptyLinesEnabled
+        ),
+        divider = dividerSvg
+    )
+
+    fun createPageModeCommand(
+        settings: ReadingSettings,
+        scrollOverlapPx: Float
+    ): ReaderInboundCommand.SetPageMode = ReaderInboundCommand.SetPageMode(
+        mode = mapPageMode(settings.pageMode),
+        isolated = settings.isolatedChapters,
+        animation = mapPageTurnAnimation(settings.pageTurnAnimation),
+        scrollOverlapPx = scrollOverlapPx
+    )
+
+    fun createGesturesCommand(settings: ReadingSettings): ReaderInboundCommand.UpdateGestures =
+        ReaderInboundCommand.UpdateGestures(
+            tapConfig = settings.toTapConfig()
+        )
+
+    fun createInitialReaderConfig(
+        chapterIndex: Int,
+        initialProgress: Float,
+        initialCharOffset: Int,
+        settings: ReadingSettings,
+        bgHex: String,
+        fgHex: String,
+        isDark: Boolean,
+        dividerSvg: String? = null,
+        scrollOverlapPx: Float = 40f,
+        totalChapters: Int? = null,
+        minChapterIndex: Int? = null,
+        chapterUrls: List<String?>? = null,
+        requestId: Long = 0L
+    ): InitialReaderConfig = InitialReaderConfig(
+        chapterIndex = chapterIndex,
+        initialProgress = initialProgress,
+        initialCharOffset = initialCharOffset,
+        bgHex = bgHex,
+        fgHex = fgHex,
+        fontSizeSp = settings.fontSizeSp,
+        lineHeightMultiplier = settings.lineHeightMultiplier,
+        pageMode = mapPageMode(settings.pageMode),
+        isolatedChapters = settings.isolatedChapters,
+        pageTurnAnimation = mapPageTurnAnimation(settings.pageTurnAnimation),
+        paragraphSpacingDp = settings.paragraphSpacingDp,
+        imgBrightness = mapImageBrightness(isDark),
+        fontFamily = mapFontFamily(settings.fontPreset),
+        fontWeight = settings.fontWeight,
+        letterSpacingPx = settings.letterSpacingSp,
+        wordSpacingPx = settings.wordSpacingSp,
+        indentEm = settings.indentChars,
+        textAlign = mapTextAlign(settings.textAlign),
+        hyphens = mapHyphens(settings.isHyphenationEnabled),
+        scrollOverlapPx = scrollOverlapPx,
+        styleClasses = mapStyleClasses(
+            overrideFont = settings.overrideBookFont,
+            overrideLayout = settings.overrideBookLayout,
+            disabledCssFilters = settings.disabledCssFilters,
+            chineseVariant = settings.chineseVariant,
+            isMergeEmptyLinesEnabled = settings.isMergeEmptyLinesEnabled
+        ),
+        divider = dividerSvg,
+        totalChapters = totalChapters,
+        minChapterIndex = minChapterIndex,
+        chapterUrls = chapterUrls,
+        tapConfig = settings.toTapConfig(),
+        requestId = requestId
+    )
+}
+
+fun ReadingSettings.toTapConfig(): TapConfig {
+    val layoutStr = when (tapZoneLayout) {
+        TapZoneLayout.LeftRight -> "left_right"
+        TapZoneLayout.UpDown -> "up_down"
+        TapZoneLayout.EdgeOnly -> "edge_only"
+        TapZoneLayout.Custom -> "custom"
+    }
+    val actionsStr = customTapGridActions.map { action ->
+        when (action) {
+            ReaderTapAction.PrevPage -> "prev"
+            ReaderTapAction.NextPage -> "next"
+            ReaderTapAction.ToggleControls -> "toggle"
+        }
+    }
+    return TapConfig(
+        tapSidesToTurn = tapSidesToTurn,
+        swapTapZones = swapTapZones,
+        oneHandedMode = oneHandedMode,
+        tapZoneLayout = layoutStr,
+        customTapGridX1 = customTapGridX1,
+        customTapGridX2 = customTapGridX2,
+        customTapGridY1 = customTapGridY1,
+        customTapGridY2 = customTapGridY2,
+        customTapGridActions = actionsStr,
+        pullThresholdDp = DampedOverscrollMath.THRESHOLD_DP
+    )
+}
