@@ -1,0 +1,116 @@
+package com.dollchestra.aperire.ui.theme
+
+import android.content.Context
+import android.graphics.Typeface
+import androidx.annotation.StringRes
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.dollchestra.aperire.R
+
+private var cachedTitleFontFamily: FontFamily? = null
+
+fun getTitleFontFamily(context: Context): FontFamily {
+    cachedTitleFontFamily?.let { return it }
+    val loraFont = android.graphics.fonts.Font.Builder(context.resources, R.font.lora_bold).build()
+    val cjkFont = android.graphics.fonts.Font.Builder(context.resources, R.font.source_han_serif_bold).build()
+    val loraFamily = android.graphics.fonts.FontFamily.Builder(loraFont).build()
+    val cjkFamily = android.graphics.fonts.FontFamily.Builder(cjkFont).build()
+    val typeface = Typeface.CustomFallbackBuilder(loraFamily)
+        .addCustomFallback(cjkFamily)
+        .build()
+    val family = FontFamily(typeface)
+    cachedTitleFontFamily = family
+    return family
+}
+
+val ExpressiveTypography = Typography(
+    headlineLarge = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Bold,
+        fontSize = 32.sp,
+        lineHeight = 40.sp,
+        letterSpacing = (-0.25).sp
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 26.sp,
+        lineHeight = 34.sp
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 24.sp,
+        lineHeight = 32.sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp,
+        lineHeight = 28.sp
+    ),
+    titleMedium = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Medium,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.15.sp
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Normal,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.5.sp
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.25.sp
+    ),
+    labelLarge = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp
+    ),
+    labelMedium = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.5.sp
+    )
+)
+
+/**
+ * 阅读器内置字体选项规范定义
+ */
+data class ReaderFontOption(
+    val id: String,
+    @get:StringRes val titleRes: Int,
+    val fontFamily: FontFamily
+)
+
+val DefaultReaderFontOptions: List<ReaderFontOption> = listOf(
+    ReaderFontOption("system", R.string.reader_settings_font_system, FontFamily.Default),
+    ReaderFontOption("noto_sans", R.string.reader_settings_font_noto_sans, FontFamily.SansSerif),
+    ReaderFontOption("noto_serif", R.string.reader_settings_font_noto_serif, FontFamily.Serif),
+    ReaderFontOption("kaiti", R.string.reader_settings_font_kaiti, FontFamily.Cursive)
+)
+
+/**
+ * 将配置项中的字体 ID 安全转换为 Compose FontFamily
+ */
+fun String?.toReaderFontFamily(): FontFamily = when (this) {
+    "noto_sans" -> FontFamily.SansSerif
+    "noto_serif" -> FontFamily.Serif
+    "kaiti" -> FontFamily.Cursive
+    else -> FontFamily.Default
+}
