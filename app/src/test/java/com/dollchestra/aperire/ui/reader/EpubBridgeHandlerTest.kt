@@ -1,0 +1,172 @@
+package com.dollchestra.aperire.ui.reader
+
+import com.dollchestra.aperire.domain.model.reader.ReaderOutboundEvent
+import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EpubBridgeHandlerTest {
+
+    @Test
+    fun testNavigationAckEventDispatch() {
+        var receivedEvent: ReaderOutboundEvent? = null
+        val handler = EpubBridgeHandler(
+            onEvent = { receivedEvent = it },
+            dispatchToMain = { it() }
+        )
+
+        handler.onNativeEvent(
+            type = "NAV_ACK",
+            payloadJson = """{"requestId":42,"chapterIndex":3}"""
+        )
+
+        assertNotNull(receivedEvent)
+        assertTrue(receivedEvent is ReaderOutboundEvent.NavigationAck)
+        val ack = receivedEvent as ReaderOutboundEvent.NavigationAck
+        assertEquals(42L, ack.requestId)
+        assertEquals(3, ack.chapterIndex)
+    }
+
+    @Test
+    fun testProgressChangedEventDispatch() {
+        var receivedEvent: ReaderOutboundEvent? = null
+        val handler = EpubBridgeHandler(
+            onEvent = { receivedEvent = it },
+            dispatchToMain = { it() }
+        )
+
+        handler.onNativeEvent(
+            type = "PROGRESS_CHANGED",
+            payloadJson = """{"chapterIndex":2,"progress":0.75,"blockIndex":12}"""
+        )
+
+        assertNotNull(receivedEvent)
+        assertTrue(receivedEvent is ReaderOutboundEvent.ProgressChanged)
+        val progress = receivedEvent as ReaderOutboundEvent.ProgressChanged
+        assertEquals(2, progress.chapterIndex)
+        assertEquals(0.75f, progress.progress, 0.001f)
+        assertEquals(12, progress.blockIndex)
+    }
+
+    @Test
+    fun testDampedPullAndReleaseEvents() {
+        val events = mutableListOf<ReaderOutboundEvent>()
+        val handler = EpubBridgeHandler(
+            onEvent = { events.add(it) },
+            dispatchToMain = { it() }
+        )
+
+        handler.onNativeEvent(
+            type = "DAMPED_PULL",
+            payloadJson = """{"progress":0.4,"direction":"left"}"""
+        )
+        handler.onNativeEvent(
+            type = "DAMPED_RELEASE",
+            payloadJson = """{"triggered":true,"direction":"left"}"""
+        )
+
+        assertEquals(2, events.size)
+        val pull = events[0] as ReaderOutboundEvent.DampedPull
+        assertEquals(0.4f, pull.progress, 0.001f)
+        assertEquals("left", pull.direction)
+
+        val release = events[1] as ReaderOutboundEvent.DampedRelease
+        assertTrue(release.triggered)
+        assertEquals("left", release.direction)
+    }
+
+    @Test
+    fun testTapCenterEventDispatch() {
+        var receivedEvent: ReaderOutboundEvent? = null
+        val handler = EpubBridgeHandler(
+            onEvent = { receivedEvent = it },
+            dispatchToMain = { it() }
+        )
+
+        handler.onNativeEvent(type = "TAP_CENTER", payloadJson = null)
+
+        assertNotNull(receivedEvent)
+        assertTrue(receivedEvent is ReaderOutboundEvent.TapCenter)
+    }
+
+    @Test
+    fun testNavigationAckSuccessAndFailureDispatch() {
+        var receivedEvent: ReaderOutboundEvent? = null
+        val handler = EpubBridgeHandler(
+            onEvent = { receivedEvent = it },
+            dispatchToMain = { it() }
+        )
+
+        handler.onNativeEvent(
+            type = "NAV_ACK",
+            payloadJson = """{"requestId":10,"chapterIndex":2,"success":false,"error":"Failed to load"}"""
+        )
+        assertNotNull(receivedEvent)
+        assertTrue(receivedEvent is ReaderOutboundEvent.NavigationAck)
+        val ackFail = receivedEvent as ReaderOutboundEvent.NavigationAck
+        assertEquals(10L, ackFail.requestId)
+        assertEquals(2, ackFail.chapterIndex)
+        assertEquals(false, ackFail.success)
+        assertEquals("Failed to load", ackFail.error)
+
+        handler.onNativeEvent(
+            type = "NAV_ACK",
+            payloadJson = """{"requestId":11,"chapterIndex":3,"success":true}"""
+        )
+        val ackSuccess = receivedEvent as ReaderOutboundEvent.NavigationAck
+        assertEquals(11L, ackSuccess.requestId)
+        assertEquals(3, ackSuccess.chapterIndex)
+        assertTrue(ackSuccess.success)
+    }
+
+    @Test
+    fun testMalformedJsonDoesNotDispatchEvent() {
+        var eventDispatched = false
+        val handler = EpubBridgeHandler(
+            onEvent = { eventDispatched = true },
+            dispatchToMain = { it() }
+        )
+
+        // 格式错误的 JSON 不应作为 UnknownEvent 被静默派发，而应被网关安全拦截
+        handler.onNativeEvent(
+            type = "PROGRESS_CHANGED",
+            payloadJson = """{"chapterIndex":"not-a-number"}"""
+        )
+        assertFalse(eventDispatched)
+    }
+
+    @Test
+    fun testNegativeChapterIndexDoesNotDispatchEvent() {
+        var eventDispatched = false
+        val handler = EpubBridgeHandler(
+            onEvent = { eventDispatched = true },
+            dispatchToMain = { it() }
+        )
+
+        handler.onNativeEvent(
+            type = "CHAPTER_CHANGED",
+            payloadJson = """{"chapterIndex": -1}"""
+        )
+        assertFalse(eventDispatched)
+    }
+
+    @Test
+    fun testUnknownEventDispatch() {
+        var receivedEvent: ReaderOutboundEvent? = null
+        val handler = EpubBridgeHandler(
+            onEvent = { receivedEvent = it },
+            dispatchToMain = { it() }
+        )
+
+        handler.onNativeEvent(
+            type = "SOME_FUTURE_EXTENSION",
+            payloadJson = """{"foo":"bar"}"""
+        )
+        assertNotNull(receivedEvent)
+        assertTrue(receivedEvent is ReaderOutboundEvent.UnknownEvent)
+        assertEquals("SOME_FUTURE_EXTENSION", (receivedEvent as ReaderOutboundEvent.UnknownEvent).rawType)
+    }
+}

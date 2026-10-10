@@ -1,0 +1,175 @@
+package com.dollchestra.aperire.domain.model.reader
+
+import com.dollchestra.aperire.domain.model.PageMode
+import com.dollchestra.aperire.domain.model.PageTurnAnimation
+import com.dollchestra.aperire.domain.model.ReadingSettings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EpubSliceMapperTest {
+
+    @Test
+    fun testFontFamilyMapping() {
+        assertEquals("sans-serif", EpubSliceMapper.mapFontFamily("noto_sans"))
+        assertEquals("serif", EpubSliceMapper.mapFontFamily("noto_serif"))
+        assertEquals("STKaiti, 'KaiTi', '楷体', cursive, serif", EpubSliceMapper.mapFontFamily("kaiti"))
+        assertEquals("system-ui, -apple-system, sans-serif", EpubSliceMapper.mapFontFamily("system"))
+        assertEquals("other", EpubSliceMapper.mapFontFamily("other"))
+    }
+
+    @Test
+    fun testTextAlignMapping() {
+        assertEquals("left", EpubSliceMapper.mapTextAlign("left"))
+        assertEquals("justify", EpubSliceMapper.mapTextAlign("justify"))
+        assertEquals("justify", EpubSliceMapper.mapTextAlign("center"))
+    }
+
+    @Test
+    fun testHyphensMapping() {
+        assertEquals("auto", EpubSliceMapper.mapHyphens(true))
+        assertEquals("none", EpubSliceMapper.mapHyphens(false))
+    }
+
+    @Test
+    fun testStyleClassesMapping() {
+        val classes = EpubSliceMapper.mapStyleClasses(
+            overrideFont = true,
+            overrideLayout = true,
+            disabledCssFilters = setOf("Colors", "Margins", "Alignment")
+        )
+        assertEquals(listOf("override-font", "override-layout", "filter-colors", "filter-margins", "filter-align"), classes)
+
+        val emptyClasses = EpubSliceMapper.mapStyleClasses(
+            overrideFont = false,
+            overrideLayout = false,
+            disabledCssFilters = emptySet()
+        )
+        assertTrue(emptyClasses.isEmpty())
+    }
+
+    @Test
+    fun testPageModeMapping() {
+        assertEquals("paged", EpubSliceMapper.mapPageMode(PageMode.Horizontal))
+        assertEquals("vertical", EpubSliceMapper.mapPageMode(PageMode.Vertical))
+    }
+
+    @Test
+    fun testPageTurnAnimationMapping() {
+        assertEquals("slide", EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Slide))
+        assertEquals("cover", EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Cover))
+        assertEquals("fade", EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Fade))
+        assertEquals("cover", EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Curl))
+        assertEquals("none", EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.None))
+    }
+
+    @Test
+    fun testImageBrightnessMapping() {
+        assertEquals(0.82f, EpubSliceMapper.mapImageBrightness(isDark = true), 0.001f)
+        assertEquals(1.0f, EpubSliceMapper.mapImageBrightness(isDark = false), 0.001f)
+    }
+
+    @Test
+    fun testSliceCommandCreation() {
+        val settings = ReadingSettings(
+            fontSizeSp = 20f,
+            lineHeightMultiplier = 1.6f,
+            fontPreset = "noto_serif",
+            pageMode = PageMode.Horizontal,
+            tapSidesToTurn = true
+        )
+
+        val paletteCmd = EpubSliceMapper.createPaletteCommand("#111111", "#EEEEEE", isDark = true)
+        assertEquals("#111111", paletteCmd.bgHex)
+        assertEquals("#EEEEEE", paletteCmd.fgHex)
+        assertEquals(0.82f, paletteCmd.imgBrightness, 0.001f)
+
+        val typographyCmd = EpubSliceMapper.createTypographyCommand(settings, "<svg>divider</svg>")
+        assertEquals(20f, typographyCmd.fontSizePx, 0.001f)
+        assertEquals(1.6f, typographyCmd.lineHeight, 0.001f)
+        assertEquals("serif", typographyCmd.fontFamily)
+        assertEquals("<svg>divider</svg>", typographyCmd.divider)
+
+        val pageModeCmd = EpubSliceMapper.createPageModeCommand(settings, scrollOverlapPx = 48f)
+        assertEquals("paged", pageModeCmd.mode)
+        assertEquals(48f, pageModeCmd.scrollOverlapPx, 0.001f)
+
+        val gesturesCmd = EpubSliceMapper.createGesturesCommand(settings)
+        assertTrue(gesturesCmd.tapConfig.tapSidesToTurn)
+    }
+
+    @Test
+    fun testChineseVariantMapping() {
+        assertEquals("simplified", EpubSliceMapper.mapChineseVariant(1))
+        assertEquals("traditional", EpubSliceMapper.mapChineseVariant(2))
+        assertEquals(null, EpubSliceMapper.mapChineseVariant(0))
+        assertEquals(null, EpubSliceMapper.mapChineseVariant(3))
+
+        val simplifiedClasses = EpubSliceMapper.mapStyleClasses(
+            overrideFont = false,
+            overrideLayout = false,
+            disabledCssFilters = emptySet(),
+            chineseVariant = 1
+        )
+        assertEquals(listOf("chinese-simplified"), simplifiedClasses)
+
+        val traditionalClasses = EpubSliceMapper.mapStyleClasses(
+            overrideFont = true,
+            overrideLayout = false,
+            disabledCssFilters = setOf("Colors"),
+            chineseVariant = 2
+        )
+        assertEquals(listOf("override-font", "filter-colors", "chinese-traditional"), traditionalClasses)
+    }
+
+    @Test
+    fun testCreateInitialReaderConfig() {
+        val settings = ReadingSettings(
+            fontSizeSp = 18f,
+            lineHeightMultiplier = 1.5f,
+            paragraphSpacingDp = 10f,
+            fontPreset = "noto_sans",
+            pageMode = PageMode.Horizontal,
+            pageTurnAnimation = PageTurnAnimation.Slide,
+            chineseVariant = 1,
+            tapSidesToTurn = true
+        )
+
+        val config = EpubSliceMapper.createInitialReaderConfig(
+            chapterIndex = 2,
+            initialProgress = 0.35f,
+            initialCharOffset = 120,
+            settings = settings,
+            bgHex = "#FFFFFF",
+            fgHex = "#000000",
+            isDark = false,
+            dividerSvg = "<svg></svg>",
+            scrollOverlapPx = 40f,
+            totalChapters = 10,
+            minChapterIndex = 0,
+            chapterUrls = listOf("url1", "url2"),
+            requestId = 1002L
+        )
+
+        assertEquals(2, config.chapterIndex)
+        assertEquals(0.35f, config.initialProgress, 0.001f)
+        assertEquals(120, config.initialCharOffset)
+        assertEquals("#FFFFFF", config.bgHex)
+        assertEquals("#000000", config.fgHex)
+        assertEquals(18f, config.fontSizeSp, 0.001f)
+        assertEquals(1.5f, config.lineHeightMultiplier, 0.001f)
+        assertEquals(10f, config.paragraphSpacingDp, 0.001f)
+        assertEquals("paged", config.pageMode)
+        assertEquals("slide", config.pageTurnAnimation)
+        assertEquals("sans-serif", config.fontFamily)
+        assertEquals(1.0f, config.imgBrightness, 0.001f)
+        assertEquals("<svg></svg>", config.divider)
+        assertEquals(10, config.totalChapters)
+        assertEquals(0, config.minChapterIndex)
+        assertEquals(listOf("url1", "url2"), config.chapterUrls)
+        assertEquals(1002L, config.requestId)
+        assertTrue(config.styleClasses.contains("chinese-simplified"))
+        org.junit.Assert.assertNotNull(config.tapConfig)
+        assertTrue(config.tapConfig!!.tapSidesToTurn)
+    }
+}
