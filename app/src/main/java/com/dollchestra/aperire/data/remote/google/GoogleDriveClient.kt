@@ -1,0 +1,160 @@
+package com.dollchestra.aperire.data.remote.google
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * 专为 Google Drive REST API v3 定制的轻量通信客户端（基于 OkHttp 实现）
+ * 专注于 AppData 专属隐藏私有空间的快照管理
+ */
+class GoogleDriveClient(
+    private val okHttpClient: OkHttpClient = defaultOkHttpClient()
+) {
+    companion object {
+        private const val API_BASE_URL = "https://www.googleapis.com/drive/v3/files"
+        private const val UPLOAD_BASE_URL = "https://www.googleapis.com/upload/drive/v3/files"
+        private val JsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+        fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
+
+    /**
+     * 在 AppData 空间查找指定文件名的文件 ID
+     */
+    suspend fun findFileId(accessToken: String, fileName: String): Result<String?> = withContext(Dispatchers.IO) {
+        if (accessToken.isBlank()) return@withContext Result.failure(IllegalArgumentException("Access token 为空"))
+        val url = "$API_BASE_URL?spaces=appDataFolder&q=name='$fileName'&fields=files(id,name)"
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .get()
+            .build()
+
+        try {
+            okHttpClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    val bodyString = response.body?.string().orEmpty()
+                    val json = JSONObject(bodyString)
+                    val files = json.optJSONArray("files")
+                    if (files != null && files.length() > 0) {
+                        Result.success(files.getJSONObject(0).optString("id"))
+                    } else {
+                        Result.success(null)
+                    }
+                } else if (response.code == 401) {
+                    Result.failure(IOException("Google 授权凭据已失效或已过期 (401)"))
+                } else {
+                    Result.failure(IOException("查询 Google Drive 失败：HTTP ${response.code} ${response.message}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException("访问 Google Drive 异常：${e.localizedMessage ?: e.message}", e))
+        }
+    }
+
+    /**
+     * 上传/覆盖文本内容（如 sync_metadata.json）到 AppData 空间
+     */
+    suspend fun uploadText(
+        accessToken: String,
+        fileName: String,
+        content: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (accessToken.isBlank()) return@withContext Result.failure(IllegalArgumentException("Access token 为空"))
+
+        val existingIdResult = findFileId(accessToken, fileName)
+        if (existingIdResult.isFailure) return@withContext Result.failure(existingIdResult.exceptionOrNull()!!)
+        val existingId = existingIdResult.getOrNull()
+
+        try {
+            if (existingId != null) {
+                // 更新现有文件内容
+                val url = "$UPLOAD_BASE_URL/$existingId?uploadType=media"
+                val body = content.toByteArray(Charsets.UTF_8).toRequestBody(JsonMediaType)
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $accessToken")
+                    .patch(body)
+                    .build()
+
+                okHttpClient.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) Result.success(Unit)
+                    else Result.failure(IOException("更新 Google Drive 快照失败：HTTP ${response.code} ${response.message}"))
+                }
+            } else {
+                // 新建文件 (Multipart)
+                val url = "$UPLOAD_BASE_URL?uploadType=multipart"
+                val metadataJson = JSONObject().apply {
+                    put("name", fileName)
+                    put("parents", JSONArray().put("appDataFolder"))
+                }.toString()
+
+                val multipartBody = MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addPart(metadataJson.toRequestBody(JsonMediaType))
+                    .addPart(content.toByteArray(Charsets.UTF_8).toRequestBody(JsonMediaType))
+                    .build()
+
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $accessToken")
+                    .post(multipartBody)
+                    .build()
+
+                okHttpClient.newCall(request).execute().use { response ->
+                    if (response.isSuccessful || response.code == 201) Result.success(Unit)
+                    else Result.failure(IOException("创建 Google Drive 快照失败：HTTP ${response.code} ${response.message}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException("上传 Google Drive 异常：${e.localizedMessage ?: e.message}", e))
+        }
+    }
+
+    /**
+     * 从 AppData 空间下载文本内容
+     */
+    suspend fun downloadText(
+        accessToken: String,
+        fileName: String
+    ): Result<String?> = withContext(Dispatchers.IO) {
+        if (accessToken.isBlank()) return@withContext Result.failure(IllegalArgumentException("Access token 为空"))
+
+        val fileIdResult = findFileId(accessToken, fileName)
+        if (fileIdResult.isFailure) return@withContext Result.failure(fileIdResult.exceptionOrNull()!!)
+        val fileId = fileIdResult.getOrNull() ?: return@withContext Result.success(null)
+
+        val url = "$API_BASE_URL/$fileId?alt=media"
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .get()
+            .build()
+
+        try {
+            okHttpClient.newCall(request).execute().use { response ->
+                when {
+                    response.isSuccessful -> Result.success(response.body?.string())
+                    response.code == 404 -> Result.success(null)
+                    else -> Result.failure(IOException("下载 Google Drive 文件失败：HTTP ${response.code} ${response.message}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException("下载 Google Drive 文件异常：${e.localizedMessage ?: e.message}", e))
+        }
+    }
+}

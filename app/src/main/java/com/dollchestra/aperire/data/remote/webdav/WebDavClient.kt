@@ -1,0 +1,296 @@
+package com.dollchestra.aperire.data.remote.webdav
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Credentials
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * 专为 WebDAV 协议定制的轻量通信客户端（基于 OkHttp 实现）。
+ * 仅封装必要的 WebDAV 方法：PROPFIND、MKCOL、PUT、GET。
+ */
+class WebDavClient(
+    private val okHttpClient: OkHttpClient = defaultOkHttpClient()
+) {
+    companion object {
+        private val JsonMediaType = "application/json; charset=utf-8".toMediaType()
+        private val EmptyRequestBody = ByteArray(0).toRequestBody(null, 0, 0)
+
+        fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    /**
+     * 测试连接有效性与账号凭证。
+     * 向目标服务器根 URL 发送 Depth: 0 的 PROPFIND 探活请求。
+     */
+    suspend fun testConnection(config: WebDavConfig): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!config.isValid) {
+            return@withContext Result.failure(IllegalArgumentException("WebDAV 配置未完整填入"))
+        }
+
+        try {
+            val credential = Credentials.basic(config.username.trim(), config.password)
+            val request = Request.Builder()
+                .url(config.normalizedBaseUrl)
+                .header("Authorization", credential)
+                .header("Depth", "0")
+                .method("PROPFIND", EmptyRequestBody)
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                when {
+                    response.isSuccessful || response.code == 207 -> Result.success(Unit)
+                    response.code == 401 -> Result.failure(IOException("认证失败：用户名或密码错误 (401)"))
+                    response.code == 403 -> Result.failure(IOException("访问被拒绝 (403)"))
+                    response.code == 404 -> Result.failure(IOException("目标服务器路径不存在 (404)"))
+                    else -> Result.failure(IOException("服务器响应异常：HTTP ${response.code} ${response.message}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException("无法连接到 WebDAV 服务器：${e.localizedMessage ?: e.message}", e))
+        }
+    }
+
+    /**
+     * 确保工作目录存在。如果不存在，则调用 MKCOL 创建。
+     */
+    suspend fun ensureDirectory(config: WebDavConfig, dirPath: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val cleanDir = dirPath.trim().trim('/')
+        if (cleanDir.isEmpty()) return@withContext Result.success(Unit)
+
+        val targetUrl = "${config.normalizedBaseUrl}$cleanDir/"
+        val credential = Credentials.basic(config.username.trim(), config.password)
+
+        try {
+            // 1. 先探活目录是否存在
+            val checkRequest = Request.Builder()
+                .url(targetUrl)
+                .header("Authorization", credential)
+                .header("Depth", "0")
+                .method("PROPFIND", EmptyRequestBody)
+                .build()
+
+            val exists = okHttpClient.newCall(checkRequest).execute().use { response ->
+                response.isSuccessful || response.code == 207
+            }
+
+            if (exists) {
+                return@withContext Result.success(Unit)
+            }
+
+            // 2. 不存在则创建目录
+            val mkcolRequest = Request.Builder()
+                .url(targetUrl)
+                .header("Authorization", credential)
+                .method("MKCOL", null)
+                .build()
+
+            okHttpClient.newCall(mkcolRequest).execute().use { response ->
+                if (response.isSuccessful || response.code == 201 || response.code == 405) {
+                    Result.success(Unit)
+                } else {
+                    Result.failure(IOException("创建远端目录失败：HTTP ${response.code} ${response.message}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException("检查/创建远端目录失败：${e.localizedMessage ?: e.message}", e))
+        }
+    }
+
+    /**
+     * 上传纯文本/JSON 内容到指定远端相对路径。
+     * @param relativePath 相对工作目录的路径，例如 "/sync_metadata.json"
+     */
+    suspend fun uploadText(
+        config: WebDavConfig,
+        relativePath: String,
+        content: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!config.isValid) {
+            return@withContext Result.failure(IllegalArgumentException("WebDAV 配置不完整"))
+        }
+
+        // 确保根工作目录存在
+        val rootDir = config.normalizedRootDir
+        if (rootDir.isNotEmpty()) {
+            val ensureResult = ensureDirectory(config, rootDir)
+            if (ensureResult.isFailure) return@withContext ensureResult
+        }
+
+        val cleanRelPath = relativePath.trim().trimStart('/')
+        val fullPath = if (rootDir.isEmpty()) cleanRelPath else "${rootDir.trimStart('/')}/$cleanRelPath"
+        val targetUrl = "${config.normalizedBaseUrl}$fullPath"
+        val credential = Credentials.basic(config.username.trim(), config.password)
+
+        try {
+            val body = content.toByteArray(Charsets.UTF_8).toRequestBody(JsonMediaType)
+            val request = Request.Builder()
+                .url(targetUrl)
+                .header("Authorization", credential)
+                .put(body)
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful || response.code == 201 || response.code == 204) {
+                    Result.success(Unit)
+                } else {
+                    Result.failure(IOException("上传失败：HTTP ${response.code} ${response.message}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException("上传到 WebDAV 异常：${e.localizedMessage ?: e.message}", e))
+        }
+    }
+
+    /**
+     * 从指定远端相对路径下载文本/JSON 内容。
+     * 若文件不存在则返回 Result.success(null)。
+     */
+    suspend fun downloadText(
+        config: WebDavConfig,
+        relativePath: String
+    ): Result<String?> = withContext(Dispatchers.IO) {
+        if (!config.isValid) {
+            return@withContext Result.failure(IllegalArgumentException("WebDAV 配置不完整"))
+        }
+
+        val rootDir = config.normalizedRootDir
+        val cleanRelPath = relativePath.trim().trimStart('/')
+        val fullPath = if (rootDir.isEmpty()) cleanRelPath else "${rootDir.trimStart('/')}/$cleanRelPath"
+        val targetUrl = "${config.normalizedBaseUrl}$fullPath"
+        val credential = Credentials.basic(config.username.trim(), config.password)
+
+        try {
+            val request = Request.Builder()
+                .url(targetUrl)
+                .header("Authorization", credential)
+                .get()
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                when {
+                    response.isSuccessful -> {
+                        val bodyString = response.body?.string()
+                        Result.success(bodyString)
+                    }
+                    response.code == 404 -> Result.success(null) // 文件不存在，合法的空状态
+                    response.code == 401 -> Result.failure(IOException("认证失败 (401)"))
+                    else -> Result.failure(IOException("下载失败：HTTP ${response.code} ${response.message}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException("从 WebDAV 下载异常：${e.localizedMessage ?: e.message}", e))
+        }
+    }
+
+    /**
+     * 删除指定远端相对路径的文件。
+     */
+    suspend fun deleteFile(
+        config: WebDavConfig,
+        relativePath: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!config.isValid) {
+            return@withContext Result.failure(IllegalArgumentException("WebDAV 配置不完整"))
+        }
+
+        val rootDir = config.normalizedRootDir
+        val cleanRelPath = relativePath.trim().trimStart('/')
+        val fullPath = if (rootDir.isEmpty()) cleanRelPath else "${rootDir.trimStart('/')}/$cleanRelPath"
+        val targetUrl = "${config.normalizedBaseUrl}$fullPath"
+        val credential = Credentials.basic(config.username.trim(), config.password)
+
+        try {
+            val request = Request.Builder()
+                .url(targetUrl)
+                .header("Authorization", credential)
+                .delete()
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful || response.code == 204 || response.code == 404) {
+                    Result.success(Unit)
+                } else {
+                    Result.failure(IOException("删除失败：HTTP ${response.code} ${response.message}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException("WebDAV 删除文件异常：${e.localizedMessage ?: e.message}", e))
+        }
+    }
+
+    /**
+     * 列出指定远端目录下的直接子项文件名列表（Depth: 1）。
+     * 若目录不存在（404）则返回空列表。
+     */
+    suspend fun listFiles(
+        config: WebDavConfig,
+        relativeDirPath: String
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
+        if (!config.isValid) {
+            return@withContext Result.failure(IllegalArgumentException("WebDAV 配置不完整"))
+        }
+
+        val rootDir = config.normalizedRootDir
+        val cleanDir = relativeDirPath.trim().trim('/')
+        val fullPath = when {
+            rootDir.isEmpty() && cleanDir.isEmpty() -> ""
+            rootDir.isEmpty() -> "$cleanDir/"
+            cleanDir.isEmpty() -> "${rootDir.trimStart('/')}/"
+            else -> "${rootDir.trimStart('/')}/$cleanDir/"
+        }
+        val targetUrl = "${config.normalizedBaseUrl}$fullPath"
+        val credential = Credentials.basic(config.username.trim(), config.password)
+
+        try {
+            val request = Request.Builder()
+                .url(targetUrl)
+                .header("Authorization", credential)
+                .header("Depth", "1")
+                .method("PROPFIND", EmptyRequestBody)
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                if (response.code == 404) {
+                    return@withContext Result.success(emptyList())
+                }
+                if (!response.isSuccessful && response.code != 207) {
+                    return@withContext Result.failure(IOException("列出文件失败：HTTP ${response.code} ${response.message}"))
+                }
+
+                val xmlBody = response.body?.string().orEmpty()
+                val hrefRegex = Regex("""<(?:\w+:)?href[^>]*>(.*?)</(?:\w+:)?href>""", RegexOption.IGNORE_CASE)
+                val hrefs = hrefRegex.findAll(xmlBody).map { it.groupValues[1].trim() }.toList()
+
+                val decodedHrefs = hrefs.map {
+                    runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it)
+                }
+
+                val resultFiles = decodedHrefs
+                    .map { it.trimEnd('/') }
+                    .filter { href ->
+                        val fileName = href.substringAfterLast('/')
+                        fileName.isNotEmpty() && !href.endsWith(cleanDir, ignoreCase = true) && !targetUrl.contains(fileName)
+                    }
+                    .map { it.substringAfterLast('/') }
+                    .distinct()
+                    .toList()
+
+                Result.success(resultFiles)
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException("列出 WebDAV 目录异常：${e.localizedMessage ?: e.message}", e))
+        }
+    }
+}
