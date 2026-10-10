@@ -1,0 +1,779 @@
+package com.dollchestra.aperire.ui.settings
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Colorize
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.dollchestra.aperire.ui.theme.DefaultSeedColorPresets
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.model.ColorSpecVersion
+import com.dollchestra.aperire.domain.model.DarkModePreference
+import com.dollchestra.aperire.domain.model.PaletteStylePreference
+import com.dollchestra.aperire.domain.model.SYSTEM_DYNAMIC_COLOR_HEX
+import com.dollchestra.aperire.ui.components.ColorPickerDialog
+import com.dollchestra.aperire.ui.theme.FourZoneColors
+import com.dollchestra.aperire.ui.theme.getSystemDynamicSwatch
+import com.dollchestra.aperire.ui.components.ButtonGroup
+import com.dollchestra.aperire.ui.components.ButtonGroupItem
+import com.dollchestra.aperire.ui.components.SectionHeader
+import com.dollchestra.aperire.ui.components.SegmentedDropdownItem
+import com.dollchestra.aperire.ui.components.SegmentedGroup
+import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
+import com.dollchestra.aperire.ui.components.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.theme.parseHexColor
+import com.dollchestra.aperire.ui.theme.previewColorsForStyle
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppearanceSettingsScreen(
+    viewModel: AppearanceSettingsViewModel,
+    onBack: () -> Unit,
+    onNavigateToPalettePreview: () -> Unit = {}
+) {
+    val settings by viewModel.settings.collectAsState()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
+    var showCustomColorDialog by remember { mutableStateOf(false) }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.appearance_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.appearance_back)
+                        )
+                    }
+                },
+                scrollBehavior = scrollBehavior
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                bottom = 48.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            // 1. Aperire 专属微缩手机 Hero 模拟器
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AperirePhoneMockupHero()
+                }
+            }
+
+            // 2. 选择颜色（紧随 Hero 手机下方，无多余标题）
+            item {
+                SeedColorFourZoneRow(
+                    selectedHex = settings.seedColorHex,
+                    paletteStyle = settings.paletteStyle,
+                    onColorSelected = { viewModel.setSeedColor(it) },
+                    onOpenCustomDialog = { showCustomColorDialog = true }
+                )
+            }
+
+            // 3. 主题模式 (MD3E 规范 Single Select Button Group，最外侧圆角更大 + AMOLED 开关)
+            item {
+                SectionHeader(title = stringResource(R.string.appearance_theme_mode))
+
+                val modes = DarkModePreference.entries
+                ButtonGroup(
+                    items = modes.map { mode ->
+                        ButtonGroupItem(
+                            label = stringResource(mode.labelRes),
+                            icon = when (mode) {
+                                DarkModePreference.System -> Icons.Default.BrightnessAuto
+                                DarkModePreference.Light -> Icons.Default.LightMode
+                                DarkModePreference.Dark -> Icons.Default.DarkMode
+                            }
+                        )
+                    },
+                    selectedIndex = modes.indexOf(settings.darkMode),
+                    onSelectIndex = { viewModel.setDarkMode(modes[it]) }
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // 独立的 AMOLED 纯黑分段开关项
+                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                    item {
+                        SegmentedSwitchItem(
+                            title = stringResource(R.string.appearance_amoled_black),
+                            subtitle = stringResource(R.string.appearance_amoled_black_desc),
+                            checked = settings.amoledDark,
+                            onCheckedChange = { viewModel.setAmoledDark(it) }
+                        )
+                    }
+                }
+            }
+
+            // 4. 色彩体系与风格 (与设置主界面保持一致圆形 Icon 风格，可再度展开)
+            item {
+                val context = LocalContext.current
+                val currentSeedColor = remember(settings.seedColorHex) {
+                    if (settings.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX) {
+                        getSystemDynamicSwatch(context).primary
+                    } else {
+                        parseHexColor(settings.seedColorHex)
+                    }
+                }
+
+                SectionHeader(title = stringResource(R.string.appearance_color_system_title))
+
+                ColorSystemSegmentedSection(
+                    currentSeed = currentSeedColor,
+                    selectedStyle = settings.paletteStyle,
+                    onStyleSelected = { viewModel.setPaletteStyle(it) },
+                    selectedSpec = settings.specVersion,
+                    onSpecSelected = { viewModel.setSpecVersion(it) }
+                )
+            }
+
+            // 5. 调色板全景预览入口（独立单个分段项）
+            item {
+                SectionHeader(title = stringResource(R.string.palette_preview_title))
+
+                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                    item {
+                        SegmentedNavigationItem(
+                            title = stringResource(R.string.appearance_palette_preview_entry),
+                            subtitle = stringResource(R.string.appearance_palette_preview_entry_desc),
+                            icon = Icons.Default.Palette,
+                            onClick = onNavigateToPalettePreview
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCustomColorDialog) {
+        val initialInput = if (settings.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX) "#2E6B47" else settings.seedColorHex
+        ColorPickerDialog(
+            title = stringResource(R.string.appearance_seed_color_dialog_title),
+            initialColorHex = initialInput,
+            onConfirm = { hex ->
+                viewModel.setSeedColor(hex)
+                showCustomColorDialog = false
+            },
+            onDismiss = { showCustomColorDialog = false }
+        )
+    }
+}
+
+
+/**
+ * Aperire 专属微缩手机 Hero 模拟器
+ * 1. 右上角 FilledIconButton
+ * 2. 真实三段分离底栏：左独立搜索、中3Tab主栏、右独立伴生继续阅读 FAB
+ */
+@Composable
+private fun AperirePhoneMockupHero() {
+    Surface(
+        shape = RoundedCornerShape(32.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .width(234.dp)
+            .height(394.dp)
+            .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(32.dp))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // 1. 微缩 TopAppBar (应用标题 + 右侧 FilledIconButton)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Aperire",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    FilledIconButton(
+                        onClick = {},
+                        modifier = Modifier.size(28.dp),
+                        shape = CircleShape,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+
+                // 2. 当前在读小说卡片 (Now Reading Card)
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // 书本微缩封面
+                        Box(
+                            modifier = Modifier
+                                .width(34.dp)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        // 书名、章节与阅读进度条
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(78.dp)
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.onSurface)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(52.dp)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.onSurfaceVariant)
+                            )
+                            // 进度条
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.68f)
+                                        .height(4.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 3. 书架微缩图书并排卡片
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    MockupMiniBookItem(
+                        modifier = Modifier.weight(1f),
+                        accentColor = MaterialTheme.colorScheme.secondaryContainer
+                    )
+                    MockupMiniBookItem(
+                        modifier = Modifier.weight(1f),
+                        accentColor = MaterialTheme.colorScheme.tertiaryContainer
+                    )
+                }
+
+                // 4. 阅读器段落骨架模拟卡片
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.92f)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.78f)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.55f)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
+                        )
+                    }
+                }
+            }
+
+            // 5. 真实三段分离微缩悬浮导航坞 (Md3eFloatingNavBar 100% 还原)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                // 左侧：独立搜索圆形按钮
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
+                    modifier = Modifier
+                        .size(34.dp)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+
+                // 中间：主悬浮导航胶囊 (3 Tabs)
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+
+                // 右侧：独立伴生圆形继续阅读 FAB 按钮
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.AutoStories,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 手机模拟器内的书架小卡片
+ */
+@Composable
+private fun MockupMiniBookItem(
+    modifier: Modifier = Modifier,
+    accentColor: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.height(64.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(22.dp)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(accentColor)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .width(36.dp)
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurface)
+                )
+                Box(
+                    modifier = Modifier
+                        .width(24.dp)
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant)
+                )
+            }
+        }
+    }
+}
+
+
+
+/**
+ * 种子色彩四分区正方形 Swatch 横向滚动列表
+ */
+@Composable
+private fun SeedColorFourZoneRow(
+    selectedHex: String,
+    paletteStyle: PaletteStylePreference,
+    onColorSelected: (String) -> Unit,
+    onOpenCustomDialog: () -> Unit
+) {
+    val scrollState = rememberScrollState()
+    val context = LocalContext.current
+    val systemSwatch = remember(context) { getSystemDynamicSwatch(context) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(scrollState),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // 1. 系统动态壁纸取色 Swatch (首项默认)
+        val isSystemSelected = selectedHex == SYSTEM_DYNAMIC_COLOR_HEX
+        FourZoneSquareSwatch(
+            colors = systemSwatch,
+            isSelected = isSystemSelected,
+            onClick = { onColorSelected(SYSTEM_DYNAMIC_COLOR_HEX) }
+        )
+
+        // 2. 8 个精选预设种子色
+        DefaultSeedColorPresets.forEach { preset ->
+            val isSelected = preset.hex.equals(selectedHex, ignoreCase = true)
+            val fourZone = remember(preset.color, paletteStyle) {
+                previewColorsForStyle(preset.color, paletteStyle)
+            }
+            FourZoneSquareSwatch(
+                colors = fourZone,
+                isSelected = isSelected,
+                onClick = { onColorSelected(preset.hex) }
+            )
+        }
+
+        // 3. 自定义颜色入口：若当前选中自定义色则展示对应四分区色盘，否则展示吸管操作卡片
+        val isCustomSelected = !isSystemSelected && DefaultSeedColorPresets.none { it.hex.equals(selectedHex, ignoreCase = true) }
+        if (isCustomSelected) {
+            val customFourZone = remember(selectedHex, paletteStyle) {
+                previewColorsForStyle(parseHexColor(selectedHex), paletteStyle)
+            }
+            FourZoneSquareSwatch(
+                colors = customFourZone,
+                isSelected = true,
+                onClick = onOpenCustomDialog
+            )
+        } else {
+            SquareSwatchContainer(
+                isSelected = false,
+                onClick = onOpenCustomDialog
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Colorize,
+                    contentDescription = stringResource(R.string.appearance_seed_color_custom),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 通用正方形 Swatch 容器基座 (处理尺寸、圆角、背景、点击响应与选中边框)
+ */
+@Composable
+private fun SquareSwatchContainer(
+    isSelected: Boolean,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier.size(68.dp),
+    shape: Shape = RoundedCornerShape(percent = 26),
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(containerColor)
+            .then(
+                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+            )
+            .then(
+                if (isSelected) {
+                    Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, shape)
+                } else {
+                    Modifier
+                }
+            ),
+        contentAlignment = Alignment.Center,
+        content = content
+    )
+}
+
+/**
+ * 正方形四分区色彩 Swatch 组件 (上1/2 Primary, 左下1/4 Secondary, 右下1/4 Tertiary, 中间核心圆)
+ */
+@Composable
+private fun FourZoneSquareSwatch(
+    colors: FourZoneColors,
+    isSelected: Boolean,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier.size(68.dp),
+    discSize: Dp = 48.dp,
+    coreSize: Dp = 20.dp
+) {
+    SquareSwatchContainer(
+        isSelected = isSelected,
+        onClick = onClick,
+        modifier = modifier,
+        containerColor = colors.container
+    ) {
+        // 中间大圆形：三块扇区组合 (上 180° Primary, 左下 90° Secondary, 右下 90° Tertiary)
+        Canvas(modifier = Modifier.size(discSize)) {
+            // 1. 上半圆 (180° 到 360°) -> Primary
+            drawArc(
+                color = colors.primary,
+                startAngle = 180f,
+                sweepAngle = 180f,
+                useCenter = true
+            )
+            // 2. 左下 1/4 圆 (90° 到 180°) -> Secondary
+            drawArc(
+                color = colors.secondary,
+                startAngle = 90f,
+                sweepAngle = 90f,
+                useCenter = true
+            )
+            // 3. 右下 1/4 圆 (0° 到 90°) -> Tertiary
+            drawArc(
+                color = colors.tertiary,
+                startAngle = 0f,
+                sweepAngle = 90f,
+                useCenter = true
+            )
+        }
+
+        // 中间核心圆形
+        if (isSelected) {
+            Box(
+                modifier = Modifier
+                    .size(coreSize + 4.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurface),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.size((coreSize.value * 0.7f).dp)
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(coreSize)
+                    .clip(CircleShape)
+                    .background(colors.container)
+            )
+        }
+    }
+}
+
+/**
+ * 色彩体系与风格 (Color System & Style) 分段列表组
+ * 调色盘风格与色彩规范版本统一使用 SegmentedDropdownItem，调色盘风格支持胶囊前置独立色块与下拉菜单色彩预览
+ */
+@Composable
+private fun ColorSystemSegmentedSection(
+    currentSeed: Color,
+    selectedStyle: PaletteStylePreference,
+    onStyleSelected: (PaletteStylePreference) -> Unit,
+    selectedSpec: ColorSpecVersion,
+    onSpecSelected: (ColorSpecVersion) -> Unit
+) {
+    val styleFourZone = remember(currentSeed, selectedStyle) {
+        previewColorsForStyle(currentSeed, selectedStyle)
+    }
+
+    SegmentedGroup(
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        item(key = "paletteStyle") {
+            SegmentedDropdownItem(
+                title = stringResource(R.string.appearance_palette_style),
+                selectedValue = selectedStyle,
+                options = PaletteStylePreference.entries,
+                onOptionSelected = onStyleSelected,
+                icon = Icons.Default.Palette,
+                labelProvider = { stringResource(it.labelRes) },
+                pillLeadingContent = {
+                    FourZoneSquareSwatch(
+                        colors = styleFourZone,
+                        isSelected = false,
+                        modifier = Modifier.size(32.dp),
+                        discSize = 24.dp,
+                        coreSize = 9.dp
+                    )
+                },
+                itemLeadingContent = { style ->
+                    val optionZone = remember(currentSeed, style) {
+                        previewColorsForStyle(currentSeed, style)
+                    }
+                    FourZoneSquareSwatch(
+                        colors = optionZone,
+                        isSelected = false,
+                        modifier = Modifier.size(24.dp),
+                        discSize = 18.dp,
+                        coreSize = 7.dp
+                    )
+                }
+            )
+        }
+
+        item(key = "colorSpecVersion") {
+            SegmentedDropdownItem(
+                title = stringResource(R.string.appearance_color_spec),
+                selectedValue = selectedSpec,
+                options = ColorSpecVersion.entries,
+                onOptionSelected = onSpecSelected,
+                icon = Icons.Default.AutoAwesome,
+                labelProvider = { it.name }
+            )
+        }
+    }
+}
+

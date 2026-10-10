@@ -1,0 +1,532 @@
+package com.dollchestra.aperire.ui.library
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.dollchestra.aperire.data.datastore.BookManagementSettingsStore
+import com.dollchestra.aperire.data.datastore.BookshelfSettingsStore
+import com.dollchestra.aperire.data.repository.BookRepository
+import com.dollchestra.aperire.domain.model.Book
+import com.dollchestra.aperire.domain.model.BookshelfCategory
+import com.dollchestra.aperire.domain.model.BookshelfSettings
+import com.dollchestra.aperire.domain.model.BookshelfSortBy
+import com.dollchestra.aperire.domain.model.BookshelfSortOrder
+import com.dollchestra.aperire.domain.model.Category
+import com.dollchestra.aperire.domain.model.ImportCandidateBook
+import com.dollchestra.aperire.domain.model.ImportCandidateGroup
+import com.dollchestra.aperire.domain.model.ImportConfirmState
+import com.dollchestra.aperire.domain.model.ReadingProgress
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+class BookshelfViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repository = BookRepository(application)
+    private val settingsStore = BookshelfSettingsStore(application)
+    private val bookManagementStore = BookManagementSettingsStore(application)
+
+    private val _isInitialDataLoaded = MutableStateFlow(false)
+    val isInitialDataLoaded: StateFlow<Boolean> = _isInitialDataLoaded.asStateFlow()
+
+    private val _books = MutableStateFlow<List<Book>>(emptyList())
+    val books: StateFlow<List<Book>> = _books.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            // 同步 DataStore 自定义分类到 Room 数据库
+            settingsStore.customCategoriesFlow.collect { customCats ->
+                repository.syncCategoriesFromDataStore(customCats.map { it.name })
+            }
+        }
+        viewModelScope.launch {
+            // 响应式监听全量书籍与分类过滤设置（统一依用户排序规则产出，避免阶段性排序冲突导致的列表锚点滚动跳跃）
+            combine(
+                repository.getAllBooks(),
+                repository.getAllCategories(),
+                repository.getAllBookCategoryCrossRefs(),
+                settingsStore.selectedCategoryFlow,
+                settingsStore.settingsFlow
+            ) { allBooks, categories, crossRefs, selectedCat, currentSettings ->
+                filterAndSortBooks(allBooks, categories, crossRefs, selectedCat, currentSettings)
+            }.collect { fullList ->
+                _books.value = fullList
+                _isInitialDataLoaded.value = true
+            }
+        }
+    }
+
+    val settings: StateFlow<BookshelfSettings> = settingsStore.settingsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = BookshelfSettings()
+    )
+
+    val selectedCategory: StateFlow<BookshelfCategory> = settingsStore.selectedCategoryFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = BookshelfCategory.All
+    )
+
+    val customCategories: StateFlow<List<BookshelfCategory.Custom>> = settingsStore.customCategoriesFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val allCategories: StateFlow<List<BookshelfCategory>> = settingsStore.customCategoriesFlow.map { custom ->
+        BookshelfCategory.BUILT_IN + custom
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = BookshelfCategory.BUILT_IN
+    )
+
+    val roomCategories: StateFlow<List<Category>> = repository.getAllCategories().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val historyBooks: StateFlow<List<Book>> = repository.getAllBooks().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    private fun filterAndSortBooks(
+        allBooks: List<Book>,
+        categories: List<Category>,
+        crossRefs: List<com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef>,
+        selectedCat: BookshelfCategory,
+        currentSettings: BookshelfSettings
+    ): List<Book> {
+        val filteredBooks = when (selectedCat) {
+            is BookshelfCategory.All -> allBooks
+            is BookshelfCategory.Author -> allBooks.filter { !it.author.isNullOrBlank() }
+            is BookshelfCategory.Series -> allBooks.filter { !it.series.isNullOrBlank() }
+            is BookshelfCategory.Custom -> {
+                val categoryEntity = categories.find { it.name == selectedCat.name }
+                if (categoryEntity == null) {
+                    emptyList()
+                } else {
+                    val bookIdsInCat = crossRefs
+                        .filter { it.categoryId == categoryEntity.id }
+                        .map { it.bookId }
+                        .toSet()
+                    allBooks.filter { it.id in bookIdsInCat }
+                }
+            }
+        }
+
+        val comparator: Comparator<Book> = when (currentSettings.sortBy) {
+            BookshelfSortBy.Title -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+            BookshelfSortBy.Author -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.author.orEmpty() }
+            BookshelfSortBy.Series -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.series.orEmpty() }
+            BookshelfSortBy.DateAdded -> compareBy { it.createdAt }
+            BookshelfSortBy.PublishDate -> compareBy { it.createdAt }
+        }
+        return if (currentSettings.sortOrder == BookshelfSortOrder.Descending) {
+            filteredBooks.sortedWith(comparator.reversed())
+        } else {
+            filteredBooks.sortedWith(comparator)
+        }
+    }
+
+    val categoryBookCounts: StateFlow<Map<String, Int>> = combine(
+        repository.getAllBooks(),
+        repository.getAllCategories(),
+        repository.getAllBookCategoryCrossRefs(),
+        settingsStore.customCategoriesFlow
+    ) { allBooks, categories, crossRefs, customCats ->
+        val countMap = mutableMapOf<String, Int>()
+        countMap[BookshelfCategory.All.key] = allBooks.size
+        countMap[BookshelfCategory.Author.key] = allBooks.count { !it.author.isNullOrBlank() }
+        countMap[BookshelfCategory.Series.key] = allBooks.count { !it.series.isNullOrBlank() }
+
+        val categoryIdToCount = crossRefs.groupingBy { it.categoryId }.eachCount()
+        customCats.forEach { customCat ->
+            val entity = categories.find { it.name == customCat.name }
+            val count = if (entity != null) categoryIdToCount[entity.id] ?: 0 else 0
+            countMap[customCat.key] = count
+        }
+        countMap
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyMap()
+    )
+
+    val readingProgressMap: StateFlow<Map<Long, ReadingProgress>> = repository.getAllProgress().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyMap()
+    )
+
+    private val _isImporting = MutableStateFlow(false)
+    val isImporting: StateFlow<Boolean> = _isImporting.asStateFlow()
+
+    private val _importConfirmState = MutableStateFlow<ImportConfirmState?>(null)
+    val importConfirmState: StateFlow<ImportConfirmState?> = _importConfirmState.asStateFlow()
+
+    private var scanJob: Job? = null
+
+    fun dismissImportConfirm() {
+        scanJob?.cancel()
+        scanJob = null
+        _importConfirmState.value = null
+    }
+
+    fun selectCategory(category: BookshelfCategory) {
+        viewModelScope.launch {
+            settingsStore.selectCategory(category)
+        }
+    }
+
+    fun setSortBy(sortBy: BookshelfSortBy) {
+        viewModelScope.launch {
+            settingsStore.updateSortBy(sortBy)
+        }
+    }
+
+    fun setSortOrder(order: BookshelfSortOrder) {
+        viewModelScope.launch {
+            settingsStore.updateSortOrder(order)
+        }
+    }
+
+    fun addCategory(categoryName: String) {
+        val trimmed = categoryName.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            repository.getOrCreateCategory(trimmed)
+            settingsStore.addCategory(trimmed)
+        }
+    }
+
+    /**
+     * 为待导入弹窗快捷添加新分类并返回其 ID
+     */
+    fun createCategoryForImport(name: String, onCreated: (Long) -> Unit) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val entity = repository.getOrCreateCategory(trimmed)
+            settingsStore.addCategory(trimmed)
+            onCreated(entity.id)
+        }
+    }
+
+    fun importBook(uri: Uri, fileName: String, category: BookshelfCategory? = null, onSuccess: (Long) -> Unit) {
+        viewModelScope.launch {
+            _isImporting.value = true
+            try {
+                if (uri.scheme == "content") {
+                    try {
+                        getApplication<Application>().contentResolver.takePersistableUriPermission(
+                            uri,
+                            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    } catch (_: SecurityException) {}
+                }
+                val activeCategory = category ?: selectedCategory.value
+                val categoryName = if (activeCategory is BookshelfCategory.Custom) activeCategory.name else null
+                val bookId = repository.importBook(uri, fileName, categoryName, sourceUri = uri.toString(), isReference = true)
+                onSuccess(bookId)
+            } finally {
+                _isImporting.value = false
+            }
+        }
+    }
+
+    /**
+     * 准备从文件选择器导入
+     */
+    fun prepareImportFromFiles(
+        items: List<Triple<Uri, String, Long>>,
+        defaultGroupTitle: String,
+        onSingleFileFastTrack: (Long) -> Unit
+    ) {
+        if (items.isEmpty()) return
+        items.forEach { (uri, _, _) ->
+            if (uri.scheme == "content") {
+                try {
+                    getApplication<Application>().contentResolver.takePersistableUriPermission(
+                        uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: SecurityException) {}
+            }
+        }
+        viewModelScope.launch {
+            val mgmtSettings = bookManagementStore.settingsFlow.first()
+            val isSingle = items.size == 1
+            if (isSingle && mgmtSettings.singleFileDirectImport) {
+                val (uri, fileName, _) = items.first()
+                importBook(uri, fileName) { newBookId ->
+                    onSingleFileFastTrack(newBookId)
+                }
+                return@launch
+            }
+
+            _isImporting.value = true
+            try {
+                val existing = repository.getExistingBookFingerprints()
+                val candidateBooks = items.map { (uri, name, size) ->
+                    val isExisting = existing.matches(uri.toString(), name, size)
+                    ImportCandidateBook(
+                        uriString = uri.toString(),
+                        name = name,
+                        size = size,
+                        isAlreadyInBookshelf = isExisting
+                    )
+                }
+
+                val currentActiveCat = selectedCategory.value
+                val initialCatIds = mutableSetOf<Long>()
+                if (currentActiveCat is BookshelfCategory.Custom) {
+                    val matchingCat = roomCategories.value.firstOrNull { it.name == currentActiveCat.name }
+                    if (matchingCat != null) {
+                        initialCatIds.add(matchingCat.id)
+                    }
+                }
+
+                _importConfirmState.value = ImportConfirmState(
+                    standaloneBooks = candidateBooks,
+                    groups = emptyList(),
+                    initialSelectedCategoryIds = initialCatIds,
+                    isSingleFileSource = isSingle
+                )
+            } finally {
+                _isImporting.value = false
+            }
+        }
+    }
+
+    /**
+     * 准备从配置目录扫描导入
+     */
+    fun prepareImportFromDirectory(
+        onNoDirectories: () -> Unit,
+        onPermissionRevoked: () -> Unit,
+        onNoFilesFound: () -> Unit
+    ) {
+        scanJob?.cancel()
+        scanJob = viewModelScope.launch {
+            val mgmtSettings = bookManagementStore.settingsFlow.first()
+            if (mgmtSettings.scanDirectories.isEmpty()) {
+                onNoDirectories()
+                return@launch
+            }
+
+            // 立即弹出底栏并进入扫描状态（不设置 _isImporting，避免触发外层全屏遮罩）
+            _importConfirmState.value = ImportConfirmState(isScanning = true)
+
+            try {
+                val scanned = try {
+                    repository.scanCandidateFiles(mgmtSettings) { count, _ ->
+                        _importConfirmState.update { current ->
+                            current?.copy(scannedCount = count)
+                        }
+                    }
+                } catch (e: SecurityException) {
+                    _importConfirmState.value = null
+                    onPermissionRevoked()
+                    return@launch
+                }
+
+                if (scanned.isEmpty()) {
+                    _importConfirmState.value = null
+                    onNoFilesFound()
+                    return@launch
+                }
+
+                val existing = repository.getExistingBookFingerprints()
+                val standaloneFiles = scanned.filter { it.directoryName.isEmpty() }
+                val subfolderFiles = scanned.filter { it.directoryName.isNotEmpty() }
+
+                val standaloneBooks = standaloneFiles.map { file ->
+                    val isExisting = existing.matches(file.uri.toString(), file.name, file.size)
+                    ImportCandidateBook(
+                        uriString = file.uri.toString(),
+                        name = file.name,
+                        size = file.size,
+                        isAlreadyInBookshelf = isExisting
+                    )
+                }
+
+                val groupsMap = subfolderFiles.groupBy { it.directoryName }
+                val groups = groupsMap.map { (dirName, files) ->
+                    val books = files.map { file ->
+                        val isExisting = existing.matches(file.uri.toString(), file.name, file.size)
+                        ImportCandidateBook(
+                            uriString = file.uri.toString(),
+                            name = file.name,
+                            size = file.size,
+                            isAlreadyInBookshelf = isExisting
+                        )
+                    }
+                    ImportCandidateGroup(directoryName = dirName, books = books)
+                }
+
+                val currentActiveCat = selectedCategory.value
+                val initialCatIds = mutableSetOf<Long>()
+                if (currentActiveCat is BookshelfCategory.Custom) {
+                    val matchingCat = roomCategories.value.firstOrNull { it.name == currentActiveCat.name }
+                    if (matchingCat != null) {
+                        initialCatIds.add(matchingCat.id)
+                    }
+                }
+
+                _importConfirmState.value = ImportConfirmState(
+                    isScanning = false,
+                    standaloneBooks = standaloneBooks,
+                    groups = groups,
+                    initialSelectedCategoryIds = initialCatIds,
+                    isSingleFileSource = false
+                )
+                bookManagementStore.updateLastScanTimestamp(System.currentTimeMillis())
+            } catch (e: CancellationException) {
+                // 扫描被用户主动取消
+                throw e
+            }
+        }
+    }
+
+    /**
+     * 确认导入选中的书籍与分类
+     */
+    fun executeConfirmedImport(
+        selectedBooks: List<Pair<Uri, String>>,
+        categoryIds: List<Long>,
+        onCompleted: (Int) -> Unit
+    ) {
+        if (selectedBooks.isEmpty()) {
+            _importConfirmState.value = null
+            return
+        }
+        selectedBooks.forEach { (uri, _) ->
+            if (uri.scheme == "content") {
+                try {
+                    getApplication<Application>().contentResolver.takePersistableUriPermission(
+                        uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: SecurityException) {}
+            }
+        }
+        viewModelScope.launch {
+            _isImporting.value = true
+            try {
+                val importedIds = repository.importBooksWithCategories(selectedBooks, categoryIds, isReference = true)
+                _importConfirmState.value = null
+                onCompleted(importedIds.size)
+            } finally {
+                _isImporting.value = false
+            }
+        }
+    }
+
+    fun importMultipleBooks(
+        items: List<Pair<Uri, String>>,
+        category: BookshelfCategory? = null,
+        onCompleted: (Int) -> Unit = {}
+    ) {
+        if (items.isEmpty()) return
+        items.forEach { (uri, _) ->
+            if (uri.scheme == "content") {
+                try {
+                    getApplication<Application>().contentResolver.takePersistableUriPermission(
+                        uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: SecurityException) {}
+            }
+        }
+        viewModelScope.launch {
+            _isImporting.value = true
+            try {
+                val activeCategory = category ?: selectedCategory.value
+                val categoryName = if (activeCategory is BookshelfCategory.Custom) activeCategory.name else null
+                val importedIds = repository.importBooks(items, categoryName, isReference = true)
+                onCompleted(importedIds.size)
+            } finally {
+                _isImporting.value = false
+            }
+        }
+    }
+
+    /**
+     * 根据书籍管理设置中的目录与规则执行全量扫描与入库
+     * 回调传递 (hasDirectories: Boolean, importedCount: Int)
+     */
+    fun scanAndImportFromConfiguredDirectories(
+        onResult: (hasDirectories: Boolean, importedCount: Int) -> Unit
+    ) {
+        viewModelScope.launch {
+            val mgmtSettings = bookManagementStore.settingsFlow.first()
+            if (mgmtSettings.scanDirectories.isEmpty()) {
+                onResult(false, 0)
+                return@launch
+            }
+            _isImporting.value = true
+            try {
+                val count = try {
+                    repository.scanAndImport(mgmtSettings)
+                } catch (e: SecurityException) {
+                    onResult(false, 0)
+                    return@launch
+                }
+                bookManagementStore.updateLastScanTimestamp(System.currentTimeMillis())
+                onResult(true, count)
+            } finally {
+                _isImporting.value = false
+            }
+        }
+    }
+
+    fun deleteBook(bookId: Long) {
+        viewModelScope.launch {
+            repository.deleteBook(bookId)
+        }
+    }
+
+    fun getCategoriesForBook(bookId: Long): Flow<List<Category>> {
+        return repository.getCategoriesForBook(bookId)
+    }
+
+    fun setBookCategories(bookId: Long, categoryIds: List<Long>) {
+        viewModelScope.launch {
+            repository.setBookCategories(bookId, categoryIds)
+        }
+    }
+
+    fun deleteBooks(bookIds: Set<Long>) {
+        if (bookIds.isEmpty()) return
+        viewModelScope.launch {
+            bookIds.forEach { id ->
+                repository.deleteBook(id)
+            }
+        }
+    }
+
+    fun setBooksCategories(bookIds: Set<Long>, categoryIds: List<Long>) {
+        if (bookIds.isEmpty()) return
+        viewModelScope.launch {
+            bookIds.forEach { id ->
+                repository.setBookCategories(id, categoryIds)
+            }
+        }
+    }
+}

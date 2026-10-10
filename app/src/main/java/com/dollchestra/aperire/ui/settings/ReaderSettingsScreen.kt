@@ -1,0 +1,347 @@
+package com.dollchestra.aperire.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.AnchoredDraggableState
+import androidx.compose.foundation.gestures.DraggableAnchors
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.anchoredDraggable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextIndent
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.model.ReadingSettings
+import com.dollchestra.aperire.ui.reader.shell.ReaderSettingsSheetContent
+import com.dollchestra.aperire.ui.theme.DefaultReaderFontOptions
+import com.dollchestra.aperire.ui.theme.PillShape
+import com.dollchestra.aperire.ui.theme.SheetShape
+import com.dollchestra.aperire.ui.theme.parseHexColor
+import com.dollchestra.aperire.ui.theme.rememberBuiltInReaderThemes
+
+/**
+ * 悬浮设置面板三档高度档位定义 (最低 20%，半悬停 50%，最高 80%)
+ */
+enum class SheetDetent(val heightFraction: Float) {
+    Collapsed(0.20f), // 档位 1：最低 20% 高度
+    Half(0.50f),      // 档位 2：50% 半悬停
+    Expanded(0.80f)   // 档位 3：最高 80% 高度
+}
+
+/**
+ * 设置 - 阅读器设置界面
+ * 架构：
+ * 1. 背景层：100% 满屏通铺真实小说书页背景 (ReaderSettingsPreviewCanvas)，与阅读器内视觉 100% 一模一样
+ * 2. 覆盖层：AnchoredDraggable 3 档悬停面板，纯正干净的 surfaceContainer（tonalElevation = 0.dp），手柄独占拖拽手势
+ * 3. 独立浮动层：底部 Tab 切换胶囊 (ReaderSettingsFloatingDock) 独立悬浮于屏幕正下方安全区
+ * 4. 顶栏：沉浸式返回操作条，半透明融入小说背景
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReaderSettingsScreen(
+    onBack: () -> Unit,
+    onNavigateToCustomCss: () -> Unit = {},
+    viewModel: ReaderSettingsViewModel = viewModel(),
+    modifier: Modifier = Modifier
+) {
+    val settings by viewModel.settings.collectAsState()
+    var selectedCategory by rememberSaveable { mutableStateOf(ReaderSettingsCategory.Typography) }
+    val density = LocalDensity.current
+
+    val isSystemDark = isSystemInDarkTheme()
+    val isDark = if (settings.themeFollowSystem) isSystemDark else settings.themeManualDarkMode
+    val builtInThemes = rememberBuiltInReaderThemes()
+    val currentTheme = builtInThemes.find { it.id.equals(settings.selectedThemeId, ignoreCase = true) }
+        ?: builtInThemes[1]
+    val themeBgColor = parseHexColor(if (isDark) currentTheme.darkBgHex else currentTheme.lightBgHex)
+    val themeTextColor = parseHexColor(if (isDark) currentTheme.darkTextHex else currentTheme.lightTextHex)
+
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize()
+    ) {
+        val totalHeightPx = constraints.maxHeight.toFloat()
+        val totalHeightDp = maxHeight
+
+        val expandedOffset = totalHeightPx * (1f - SheetDetent.Expanded.heightFraction) // 0.20f
+        val halfOffset = totalHeightPx * (1f - SheetDetent.Half.heightFraction)         // 0.50f
+        val collapsedOffset = totalHeightPx * (1f - SheetDetent.Collapsed.heightFraction) // 0.80f
+
+        val anchors = remember(totalHeightPx) {
+            DraggableAnchors {
+                SheetDetent.Expanded at expandedOffset
+                SheetDetent.Half at halfOffset
+                SheetDetent.Collapsed at collapsedOffset
+            }
+        }
+
+        val draggableState = remember {
+            AnchoredDraggableState(initialValue = SheetDetent.Half)
+        }
+
+        LaunchedEffect(anchors) {
+            draggableState.updateAnchors(anchors)
+        }
+
+        val currentOffset = draggableState.offset.takeIf { !it.isNaN() } ?: halfOffset
+        val currentOffsetDp = with(density) { currentOffset.toDp() }
+
+        // =====================================================================
+        // 1. 底层：100% 满屏通铺小说仿真阅读画布 (与阅读器正文视觉 100% 完全一致)
+        // 底部内边距动态加上折叠档面板高度，使底部状态栏刚好在折叠面板上方完整展示
+        // =====================================================================
+        ReaderSettingsPreviewCanvas(
+            settings = settings,
+            themeBgColor = themeBgColor,
+            themeTextColor = themeTextColor,
+            collapsedSheetHeightDp = totalHeightDp * SheetDetent.Collapsed.heightFraction,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // =====================================================================
+        // 2. 覆盖层：多档位悬浮滑动面板 (32dp 大圆角永远保持，手柄独占高度拖拽)
+        // 纯正标准的 surfaceContainer 底色，tonalElevation = 0.dp 消除色调加深
+        // =====================================================================
+        Surface(
+            shape = SheetShape,
+            tonalElevation = 0.dp,
+            shadowElevation = 8.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(totalHeightDp - currentOffsetDp)
+                .align(Alignment.BottomCenter)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // DragHandle 抓手区域 (40dp 触控条，独占面板高度拖拽手势，与列表滚动彻底解耦)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .anchoredDraggable(
+                            state = draggableState,
+                            orientation = Orientation.Vertical
+                        )
+                ) {
+                    Surface(
+                        shape = PillShape,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f),
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(4.5.dp)
+                    ) {}
+                }
+
+                // 三大分类设置项内容列表 (内部 LazyColumn 自由顺畅滚动，绝不抢占手势)
+                ReaderSettingsSheetContent(
+                    selectedCategory = selectedCategory,
+                    onCategorySelected = { selectedCategory = it },
+                    viewModel = viewModel,
+                    onNavigateToCustomCss = onNavigateToCustomCss,
+                    showBottomDock = false,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        // =====================================================================
+        // 3. 独立浮动层：底部 Tab 切换胶囊 (永远稳稳悬浮在屏幕正下方安全区)
+        // =====================================================================
+        ReaderSettingsFloatingDock(
+            selectedCategory = selectedCategory,
+            onCategorySelected = { selectedCategory = it },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp)
+        )
+
+        // =====================================================================
+        // 4. 顶栏：沉浸式返回操作条，半透明融入小说背景
+        // =====================================================================
+        TopAppBar(
+            title = {
+                Text(
+                    text = stringResource(R.string.reader_settings_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = themeTextColor
+                )
+            },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.reader_settings_back),
+                        tint = themeTextColor
+                    )
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = themeBgColor.copy(alpha = 0.90f)
+            ),
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+    }
+}
+
+/**
+ * 真实小说排版背景画布
+ * 满屏铺满整屏，零卡片边距、零卡片阴影，与阅读器正文体验 100% 保持一致
+ * 随 settings 实时重绘，支持小说长文本上下自由平滑滚动
+ */
+@Composable
+fun ReaderSettingsPreviewCanvas(
+    settings: ReadingSettings,
+    themeBgColor: androidx.compose.ui.graphics.Color,
+    themeTextColor: androidx.compose.ui.graphics.Color,
+    collapsedSheetHeightDp: androidx.compose.ui.unit.Dp = 0.dp,
+    modifier: Modifier = Modifier
+) {
+    val fontOptions = DefaultReaderFontOptions
+    val selectedFont = fontOptions.find { it.id == settings.fontPreset }?.fontFamily ?: FontFamily.Default
+
+    val sampleTitle = "第一章 暮色与白雪"
+    val sampleParagraphs = listOf(
+        "微风穿过静谧的森林，树叶沙沙作响，像是古老故事的低语。远方的地平线上，夕阳正缓缓沉入苍茫的山峦，将整片天际染成温暖的绯红与金橙。",
+        "“如果故事在这里停下，”她轻声说道，目光越过窗棂望向庭院里纷飞的落叶，“那所有的回忆都会定格在最美好的黄昏。”",
+        "“但旅途才刚刚开始。”他合上泛黄的书页，微笑着回答，“文字不会因黑夜的降临而褪色，只要还有人在读，故事里的星光便永远不会熄灭。”",
+        "白雪开始在天地间无声地落下，轻盈地覆在屋檐与青石阶上。灯火初上，整个房间在柔和的静谧中渐渐沉睡，唯有书页翻动的轻响，在时光中绵长回荡。",
+        "窗外的钟楼敲响了沉沉的暮钟，远方村落里升起缕缕炊烟，在灰蓝色的天幕下缓缓散开。寒意透过窗缝悄悄渗入，炉膛里的木柴发出噼啪的轻响，火光映照在两人的脸庞上，跳跃着明灭不定的光晕。",
+        "“你看，”他指着书本扉页上那行早已淡去的题签，“无论是多漫长的冬夜，总有人在记录着春天来临的消息。这或许就是阅读的意义吧。”",
+        "她微微颔首，端起桌上温热的红茶，白瓷杯沿泛着温润的光泽。茶香在空气中氤氲开来，与旧纸张特有的微甘混杂在一起，构成了这个安静夜晚里最动人的气息。",
+        "夜色终于彻底笼罩了大地，星河在云层的缝隙间悄然浮现，璀璨而遥远。故事在纸上流淌，如同未曾停歇的河流，静静流向未知的明朝。"
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(themeBgColor)
+            .statusBarsPadding()
+            .padding(
+                start = settings.pagePaddingLeftDp.dp,
+                end = settings.pagePaddingRightDp.dp,
+                top = (settings.pagePaddingTopDp + 48f).dp,
+                bottom = settings.pagePaddingBottomDp.dp + collapsedSheetHeightDp
+            )
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize()
+        ) {
+            // 页眉 (若配置了任意顶部槽位)
+            val hasHeader = settings.headerLeftComponent != null || settings.headerCenterComponent != null || settings.headerRightComponent != null
+            if (hasHeader) {
+                Text(
+                    text = sampleTitle,
+                    style = TextStyle(
+                        fontSize = settings.statusBarFontSizeSp.sp,
+                        color = themeTextColor.copy(alpha = if (settings.statusBarDimmed) 0.55f else 0.85f)
+                    ),
+                    maxLines = 1,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
+
+            // 正文段落 (支持自由垂直平滑滚动)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = sampleTitle,
+                    style = TextStyle(
+                        fontFamily = selectedFont,
+                        fontSize = (settings.fontSizeSp * 1.25f).sp,
+                        fontWeight = FontWeight.Bold,
+                        color = themeTextColor
+                    ),
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+
+                sampleParagraphs.forEach { para ->
+                    Text(
+                        text = para,
+                        style = TextStyle(
+                            fontFamily = selectedFont,
+                            fontSize = settings.fontSizeSp.sp,
+                            fontWeight = FontWeight(settings.fontWeight),
+                            lineHeight = (settings.fontSizeSp * settings.lineHeightMultiplier).sp,
+                            letterSpacing = settings.letterSpacingSp.sp,
+                            textAlign = if (settings.textAlign == "left") TextAlign.Start else TextAlign.Justify,
+                            textIndent = TextIndent(firstLine = (settings.fontSizeSp * settings.indentChars).sp),
+                            color = themeTextColor
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(settings.paragraphSpacingDp.dp))
+                }
+            }
+
+            // 页脚 (若配置了任意底部槽位)
+            val hasFooter = settings.footerLeftComponent != null || settings.footerCenterComponent != null || settings.footerRightComponent != null
+            if (hasFooter) {
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                ) {
+                    Text(
+                        text = "21:30 · 🔋 92%",
+                        style = TextStyle(
+                            fontSize = settings.statusBarFontSizeSp.sp,
+                            color = themeTextColor.copy(alpha = if (settings.statusBarDimmed) 0.55f else 0.85f)
+                        )
+                    )
+                    Text(
+                        text = "15.8%",
+                        style = TextStyle(
+                            fontSize = settings.statusBarFontSizeSp.sp,
+                            color = themeTextColor.copy(alpha = if (settings.statusBarDimmed) 0.55f else 0.85f)
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
