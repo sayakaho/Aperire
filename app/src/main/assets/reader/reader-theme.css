@@ -1,0 +1,662 @@
+/**
+ * Aperire - Core Reader Styling System
+ * 精简提炼自 Readium-CSS 工业级排版规范，针对 Material 3 Expressive 与 Android WebView 深度定制。
+ *
+ * 样式层级优先级架构 (W3C Cascade Layers & Order):
+ * 1. [最低] @layer mr-base: 内置默认样式、CJK 避头尾排版、零特异性兜底重置
+ * 2. [中间] EPUB 书籍自带样式: Unlayered 规则，优先级天然高于所有 @layer 内部规则
+ * 3. [最高] 用户自定义 CSS & 偏好覆盖: 注入于 </head> 尾部，配合 .override-* / .filter-* 开关实现绝对控制
+ */
+
+/* ==========================================================================
+   1. 基础重置、全局变量与盒模型
+   ========================================================================== */
+:root {
+        /* 核心主题与色彩 */
+        --reader-bg: #FAF8F5;
+        --reader-fg: #2D241E;
+        --divider-ink: var(--reader-fg);
+        --divider-bg: var(--reader-bg);
+
+        /* 字体与排版全要素变量 */
+        --reader-font-size: 19px;
+        --reader-line-height: 1.65;
+        --reader-font-family: system-ui, -apple-system, sans-serif;
+        --reader-font-weight: 400;
+        --reader-para-spacing: 12px;
+        --reader-letter-spacing: 0px;
+        --reader-word-spacing: 0px;
+        --reader-indent: 2em;
+        --reader-text-align: justify;
+        --reader-hyphens: auto;
+
+        /* 视口与独立四向边距 (由外层 Compose 统一掌管物理视口 padding，内部为 0px) */
+        --reader-padding-top: 0px;
+        --reader-padding-bottom: 0px;
+        --reader-padding-left: 0px;
+        --reader-padding-right: 0px;
+
+        /* 兼容旧版双向边距 */
+        --reader-padding-h: 0px;
+        --reader-padding-v: 0px;
+
+        /* 暗色护眼插图明度调节 */
+        --reader-img-brightness: 1.0;
+
+        /* 视口物理尺寸变量 (由运行时自动注入并动态同步) */
+        --reader-viewport-height: 100vh;
+        --reader-viewport-width: 100vw;
+    }
+
+    *, *::before, *::after {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-touch-callout: none;
+    }
+
+    /* 软默认：不使用 !important，让 EPUB 出版商自带样式可自由覆盖 */
+    html {
+        margin: 0;
+        padding: 0;
+        background-color: var(--reader-bg);
+        color: var(--reader-fg);
+        -webkit-text-size-adjust: 100%;
+        overscroll-behavior: none !important;
+    }
+
+    body {
+        margin: 0;
+        padding: var(--reader-padding-top) var(--reader-padding-right) var(--reader-padding-bottom) var(--reader-padding-left);
+        background-color: var(--reader-bg);
+        color: var(--reader-fg);
+        font-size: var(--reader-font-size);
+        line-height: var(--reader-line-height);
+        font-family: var(--reader-font-family);
+        font-weight: var(--reader-font-weight);
+        letter-spacing: var(--reader-letter-spacing);
+        word-spacing: var(--reader-word-spacing);
+        overscroll-behavior: none !important;
+    }
+
+    /* 隐藏 WebView 原生滚动条 */
+    ::-webkit-scrollbar {
+        display: none;
+        width: 0;
+        height: 0;
+    }
+
+    /* ==========================================================================
+       2. 中日韩排版与避头尾禁则 (CJK Typography & Kinsoku)
+       ========================================================================== */
+    :where(body, p, div, article, section) {
+        line-break: strict;
+        -webkit-line-break: strict;
+        word-break: normal;
+        overflow-wrap: break-word;
+        hyphens: var(--reader-hyphens);
+        -webkit-hyphens: var(--reader-hyphens);
+    }
+
+    /* 注音假名/拼音 (Ruby) 尺寸与对齐优化 */
+    ruby {
+        font-size: 1em;
+    }
+    rt {
+        font-size: 0.55em;
+        line-height: 1.1;
+        user-select: none;
+    }
+
+    /* ==========================================================================
+       3. 分页防截断、孤行守卫与富排版默认 (Page Break & Element Defaults)
+       精简提炼自 Readium-CSS 规范与 HTML5 Suggested Rendering，取代 Chromium 默认行为
+       ========================================================================== */
+    /* 杜绝插画、图表、引用块、代码块跨页被横切成两半 */
+    :where(img, figure, svg, table, blockquote, pre, hr, details) {
+        break-inside: avoid;
+        page-break-inside: avoid;
+        -webkit-column-break-inside: avoid;
+    }
+
+    /* 杜绝标题、分割线、定义标题成为页脚孤行 (Orphan Break Guard) */
+    :where(h1, h2, h3, h4, h5, h6, dt, hr, caption) {
+        break-after: avoid;
+        page-break-after: avoid;
+        -webkit-column-break-after: avoid;
+    }
+
+    /* --- 3.1 场景分割线 (Thematic Break / hr) --- */
+    /* 彻底重置 Chromium 丑陋的灰色 3D inset 边框，使用主题感应变量自适应日间/夜间模式 */
+    :where(hr) {
+        box-sizing: content-box;
+        height: 0;
+        overflow: visible;
+        border: 0;
+        border-top: 1px solid var(--divider-ink, currentColor);
+        opacity: 0.28;
+        width: 60%;
+        margin: calc(var(--reader-para-spacing) * 2) auto;
+        clear: both;
+    }
+
+    /* 标题或分割线后的首段根据出版惯例顶格起排 (零特异性兜底，原书排版样式天然优先) */
+    :where(h1, h2, h3, h4, h5, h6, hr) + :where(p) {
+        text-indent: 0;
+    }
+
+    /* --- 3.2 标题排版规范 (Headings) --- */
+    :where(h1, h2, h3, h4, h5, h6) {
+        font-weight: 600;
+        line-height: 1.28;
+        font-variant-numeric: lining-nums proportional-nums;
+        hyphens: none;
+        -webkit-hyphens: none;
+    }
+
+    :where(h1) {
+        font-size: 1.6em;
+        margin-top: calc(var(--reader-para-spacing) * 2.2);
+        margin-bottom: calc(var(--reader-para-spacing) * 1.2);
+    }
+
+    :where(h2) {
+        font-size: 1.35em;
+        margin-top: calc(var(--reader-para-spacing) * 1.8);
+        margin-bottom: var(--reader-para-spacing);
+    }
+
+    :where(h3) {
+        font-size: 1.2em;
+        margin-top: calc(var(--reader-para-spacing) * 1.4);
+        margin-bottom: var(--reader-para-spacing);
+    }
+
+    :where(h4, h5, h6) {
+        font-size: 1.05em;
+        margin-top: var(--reader-para-spacing);
+        margin-bottom: var(--reader-para-spacing);
+    }
+
+    /* --- 3.3 正文段落与孤行控制 (Paragraphs) --- */
+    :where(p) {
+        orphans: 2;
+        widows: 2;
+        margin-top: 0;
+        margin-bottom: var(--reader-para-spacing);
+        text-indent: var(--reader-indent);
+        text-align: var(--reader-text-align);
+    }
+
+    /* --- 3.4 列表体系规范化 (Lists & Definitions) --- */
+    /* 替代 Chromium 默认在移动端极度浪费横向空间的 padding-inline-start: 40px */
+    :where(ul, ol) {
+        margin-top: 0;
+        margin-bottom: var(--reader-para-spacing);
+        padding-left: 1.75em;
+    }
+
+    :where(li) {
+        margin-bottom: calc(var(--reader-para-spacing) * 0.3);
+        text-indent: 0;
+    }
+
+    :where(dl) {
+        margin-top: 0;
+        margin-bottom: var(--reader-para-spacing);
+    }
+
+    :where(dt) {
+        font-weight: 600;
+        margin-top: calc(var(--reader-para-spacing) * 0.5);
+    }
+
+    :where(dd) {
+        margin-left: 1.5em;
+        margin-bottom: calc(var(--reader-para-spacing) * 0.5);
+    }
+
+    /* --- 3.5 引用块 (Blockquotes & Quotes) --- */
+    :where(blockquote) {
+        margin: calc(var(--reader-para-spacing) * 1.2) 1.2em;
+        padding: 0.25em 0 0.25em 0.9em;
+        border-left: 3px solid currentColor;
+        border-left-color: rgba(127, 127, 127, 0.35);
+        opacity: 0.92;
+    }
+
+    :where(blockquote > p:last-child) {
+        margin-bottom: 0;
+    }
+
+    :where(q) {
+        quotes: "“" "”" "‘" "’";
+    }
+
+    /* --- 3.6 行内注记与上标下标 (Superscript & Subscript) --- */
+    /* 彻底修复 Chromium 默认 sup/sub 撑高整行 line-height 导致行间距突兀错位的经典排版 Bug */
+    :where(sub, sup) {
+        font-size: 75%;
+        line-height: 0;
+        position: relative;
+        vertical-align: baseline;
+    }
+
+    :where(sup) {
+        top: -0.45em;
+    }
+
+    :where(sub) {
+        bottom: -0.2em;
+    }
+
+    /* --- 3.7 代码与等宽字符 (Code, Pre & Monospace) --- */
+    :where(code, kbd, samp, var) {
+        font-family: ui-monospace, SFMono-Regular, "Roboto Mono", Menlo, Monaco, Consolas, monospace;
+        font-size: 0.88em;
+        font-variant-ligatures: none;
+        font-variant-numeric: tabular-nums slashed-zero;
+        hyphens: none;
+        -webkit-hyphens: none;
+    }
+
+    :where(:not(pre) > code, kbd, samp) {
+        background-color: rgba(127, 127, 127, 0.12);
+        padding: 0.15em 0.35em;
+        border-radius: 4px;
+    }
+
+    :where(kbd) {
+        border: 1px solid currentColor;
+        border-bottom-width: 2px;
+        opacity: 0.85;
+    }
+
+    :where(pre) {
+        font-family: ui-monospace, SFMono-Regular, "Roboto Mono", Menlo, Monaco, Consolas, monospace;
+        font-size: 0.88em;
+        max-width: 100%;
+        white-space: pre-wrap;
+        word-break: break-all;
+        overflow-x: auto;
+        tab-size: 2;
+        -webkit-tab-size: 2;
+        background-color: rgba(127, 127, 127, 0.08);
+        padding: 0.75em 1em;
+        border-radius: 6px;
+        margin: 0 0 var(--reader-para-spacing) 0;
+    }
+
+    /* --- 3.8 表格体系规范 (Tables) --- */
+    :where(table) {
+        max-width: 100%;
+        width: 100%;
+        border-collapse: collapse;
+        border-spacing: 0;
+        overflow-x: auto;
+        margin: calc(var(--reader-para-spacing) * 0.8) 0 var(--reader-para-spacing) 0;
+        font-variant-numeric: lining-nums tabular-nums;
+    }
+
+    :where(caption) {
+        caption-side: top;
+        text-align: left;
+        font-weight: 600;
+        margin-bottom: 0.5em;
+    }
+
+    :where(thead, tbody, tfoot, table > tr) {
+        vertical-align: top;
+    }
+
+    :where(tr) {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    :where(th, td) {
+        padding: 0.45em 0.7em;
+        border: 1px solid rgba(127, 127, 127, 0.25);
+    }
+
+    :where(th) {
+        font-weight: 600;
+        text-align: left;
+        background-color: rgba(127, 127, 127, 0.06);
+    }
+
+    /* --- 3.9 语义高亮与文本注记 (Semantic Formatting) --- */
+    /* 替换 Chromium 刺眼的明黄色，改用温和透光的高亮 */
+    :where(mark) {
+        background-color: rgba(255, 204, 0, 0.32);
+        color: inherit;
+        padding: 0.1em 0.25em;
+        border-radius: 3px;
+    }
+
+    :where(abbr[title]) {
+        text-decoration: underline dotted;
+        text-underline-offset: 3px;
+        cursor: help;
+    }
+
+    :where(del, s) {
+        opacity: 0.68;
+    }
+
+    :where(ins) {
+        text-decoration: underline;
+        opacity: 0.92;
+    }
+
+    /* --- 3.10 折叠手风琴与详情 (Details & Summary) --- */
+    :where(details) {
+        margin-bottom: var(--reader-para-spacing);
+        padding: 0.5em 0.75em;
+        border: 1px solid rgba(127, 127, 127, 0.2);
+        border-radius: 6px;
+    }
+
+    :where(summary) {
+        cursor: pointer;
+        font-weight: 600;
+        margin: -0.5em -0.75em;
+        padding: 0.5em 0.75em;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+
+    :where(details[open] > summary) {
+        border-bottom: 1px solid rgba(127, 127, 127, 0.18);
+        margin-bottom: 0.5em;
+    }
+
+    /* --- 3.11 媒体与插图自适应 (Images & Media) --- */
+    :where(img) {
+        max-width: 100%;
+        height: auto;
+        object-fit: contain;
+        display: block;
+        margin-left: auto;
+        margin-right: auto;
+        filter: brightness(var(--reader-img-brightness));
+        transition: filter 0.2s ease;
+    }
+
+    :where(svg) {
+        max-width: 100%;
+        height: auto;
+        filter: brightness(var(--reader-img-brightness));
+        transition: filter 0.2s ease;
+    }
+
+    :where(figure, figure.illust, .illust) {
+        margin: 1.5em auto;
+        text-align: center;
+    }
+
+    :where(figcaption) {
+        font-size: 0.85em;
+        opacity: 0.75;
+        margin-top: 0.5em;
+        text-align: center;
+    }
+
+    /* --- 3.12 链接样式中立化 --- */
+    a {
+        color: inherit;
+        text-decoration: none;
+    }
+
+/* ==========================================================================
+   4. 分栏分页与连续卷动模式 (Paged & Vertical Continuous Modes)
+   ========================================================================== */
+/* 水平多栏分页模式 (Multi-column Paged) */
+html.paged-mode {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none !important;
+}
+
+body.paged-mode {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow-x: hidden;
+    overflow-y: hidden;
+    touch-action: none;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    column-width: calc(var(--reader-viewport-width, 100vw));
+    column-gap: 0;
+    column-fill: auto;
+    scrollbar-width: none;
+    overscroll-behavior: none !important;
+}
+
+body.paged-mode::-webkit-scrollbar {
+    display: none;
+}
+
+/* 垂直连续滚动模式 (Vertical Continuous) */
+html.vertical-mode {
+    width: 100%;
+    height: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain !important;
+    overscroll-behavior-x: none !important;
+}
+
+/* 方案 A：流式自适应盒模型，width: auto 允许书籍 margin 自动压缩留白，彻底消灭横向过约束溢出 */
+body.vertical-mode {
+    width: auto;
+    max-width: 100%;
+    min-height: 100%;
+    margin: 0;
+    padding: 0;
+    overscroll-behavior-y: contain !important;
+    overscroll-behavior-x: none !important;
+    box-sizing: border-box;
+    column-width: auto;
+    column-gap: normal;
+}
+
+/* 水平分页下正文插图防截断最大高度限制 (为上下边距预留空间) */
+.paged-mode img,
+.paged-mode svg:not(:root),
+.paged-mode figure {
+    max-height: 100% !important;
+    max-width: 100% !important;
+    object-fit: contain !important;
+}
+
+/* ==========================================================================
+   5. 用户强制覆盖与样式过滤 (User Overrides & BookCssStyleFilter)
+   ========================================================================== */
+/* 覆盖字体族与字重 */
+body.override-font, body.override-font * {
+    font-family: var(--reader-font-family) !important;
+    font-weight: var(--reader-font-weight) !important;
+}
+
+/* 覆盖书籍排版间距与对齐 */
+body.override-layout p, body.override-layout div {
+    text-indent: var(--reader-indent) !important;
+    text-align: var(--reader-text-align) !important;
+    margin-bottom: var(--reader-para-spacing) !important;
+    letter-spacing: var(--reader-letter-spacing) !important;
+    word-spacing: var(--reader-word-spacing) !important;
+    hyphens: var(--reader-hyphens) !important;
+}
+
+/* 禁用书籍内部样式 6 大维度 (BookCssStyleFilter)
+   优化选择器范围：作用于正文排版节点，保护 code / svg 等富媒体元素 */
+body.filter-colors :is(p, div, span, h1, h2, h3, h4, h5, h6, li, a, blockquote) {
+    color: inherit !important;
+    background-color: transparent !important;
+}
+
+body.filter-colors hr {
+    border-color: currentColor !important;
+    opacity: 0.28 !important;
+}
+
+body.filter-colors :is(table, th, td, blockquote) {
+    border-color: rgba(127, 127, 127, 0.25) !important;
+}
+
+body.filter-fonts :is(p, div, span, h1, h2, h3, h4, h5, h6, li, a, blockquote) {
+    font-family: var(--reader-font-family) !important;
+}
+
+body.filter-sizes :is(p, div, span, h1, h2, h3, h4, h5, h6, li, a, blockquote) {
+    font-size: var(--reader-font-size) !important;
+    line-height: var(--reader-line-height) !important;
+}
+
+body.filter-margins p, body.filter-margins div {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+}
+
+body.filter-align p, body.filter-align div {
+    text-align: var(--reader-text-align) !important;
+}
+
+body.filter-decorations :is(p, div, span, h1, h2, h3, h4, h5, h6, a) {
+    text-decoration: none !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+
+/* ==========================================================================
+   7. 虚拟滑动窗口舞台系统 (Sliding Window Stage System)
+   ========================================================================== */
+/* 主舞台：处于正常主文档流，高度完全等于当前章节，彻底消灭所有额外空白 */
+#mr-active-stage {
+    width: auto;
+    max-width: 100%;
+    min-height: 100%;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    display: flow-root;
+}
+
+.paged-mode #mr-active-stage {
+    will-change: transform, opacity;
+}
+
+/* 翻页覆盖阴影条 (Cover 模式下边缘投影) */
+#mr-cover-shadow {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: transparent;
+    box-shadow: -8px 0 24px 2px rgba(0, 0, 0, 0.22);
+    pointer-events: none;
+    z-index: 9999;
+    opacity: 0;
+    transform: translate3d(-9999px, 0, 0);
+}
+
+/* 翻页暗化遮罩 (Cover 模式底层 Scrim) */
+#mr-page-scrim {
+    position: fixed;
+    inset: 0;
+    background: #000000;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 9998;
+}
+
+/* 零高度离线沙箱池：严格高度归零并裁切所有溢出，彻底杜绝 scrollHeight 被撑大 */
+#mr-offline-pool {
+    position: fixed;
+    top: 0;
+    left: -999999px;
+    width: 100%;
+    height: 0;
+    max-height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+section.mr-chapter {
+    box-sizing: border-box;
+    width: auto;
+    max-width: 100%;
+    display: flow-root; /* 建立独立 BFC，彻底杜绝首尾子元素外边距塌陷 (Margin Collapse) */
+}
+
+/* 离线沙箱池内的章节保持真实排版宽度，真实折行与预解码 */
+#mr-offline-pool section.mr-chapter {
+    box-sizing: border-box;
+    width: auto;
+    max-width: 100%;
+    display: flow-root;
+}
+
+/* ==========================================================================
+   无缝连续滚动模式 (Seamless Mode) 章节流与国风墨韵波纹分割线
+   ========================================================================== */
+body.vertical-mode.seamless-mode section.mr-chapter {
+    margin-bottom: 0;
+    padding-bottom: 0;
+}
+
+body.vertical-mode.seamless-mode section.mr-chapter:last-child {
+    margin-bottom: 0;
+}
+
+body.vertical-mode.seamless-mode section.mr-chapter[data-last-chapter="true"] {
+    padding-bottom: 96px;
+}
+
+/* 章节间分割线容器 (支持任意自定义 SVG，原生渲染 defs / mask / linearGradient 等全套特性) */
+.mr-chapter-divider {
+    display: none;
+    box-sizing: border-box;
+    width: 90%;
+    max-width: 440px;
+    margin: 48px auto;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+    color: var(--reader-fg, #2D241E);
+    --divider-ink: var(--reader-fg, #2D241E);
+    --divider-bg: var(--reader-bg, #FAF8F5);
+}
+
+body.vertical-mode.seamless-mode .mr-chapter-divider {
+    display: flex;
+}
+
+/* 最后一章禁止展示分割线 */
+body.vertical-mode.seamless-mode section.mr-chapter[data-last-chapter="true"] .mr-chapter-divider {
+    display: none !important;
+}
+
+/* 自适应缩放用户自定义或默认的分割线 SVG */
+.mr-chapter-divider svg,
+.mr-chapter-divider-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    overflow: visible;
+}
+
+
+
+

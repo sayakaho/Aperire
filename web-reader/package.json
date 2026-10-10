@@ -1,0 +1,13 @@
+{
+  "name": "aperire-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && bun build src/index.ts --outfile=../app/src/main/assets/reader/reader-bridge.js --target=browser --format=iife --minify"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}
