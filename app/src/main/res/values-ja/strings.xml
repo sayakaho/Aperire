@@ -36,6 +36,7 @@
     <string name="action_delete">削除</string>
     <string name="action_cancel">キャンセル</string>
     <string name="action_confirm">OK</string>
+    <string name="action_back">戻る</string>
     <string name="book_total_chapters">全 %1$d 章</string>
     <string name="bookshelf_unknown_book">不明な本</string>
     <string name="bookshelf_category_all">ALL</string>
@@ -84,6 +85,10 @@
     <string name="reader_prev_chapter">前の章</string>
     <string name="reader_next_chapter">次の章</string>
     <string name="reader_toc">目次</string>
+    <string name="reader_toc_collapse_all">すべて折りたたむ</string>
+    <string name="reader_toc_expand_all">すべて展開</string>
+    <string name="reader_toc_current_reading">読書中</string>
+    <string name="reader_toc_child_count">%1$d 話</string>
     <string name="reader_settings">表示設定</string>
     <string name="reader_cycle_theme">テーマ切替</string>
     <string name="reader_action_bookmark">しおり</string>
@@ -267,21 +272,18 @@
     <string name="reader_settings_keep_screen_on_desc">読書中に画面が自動消灯するのを防ぎます</string>
     <string name="reader_settings_haptic">ページ送りの触覚フィードバック</string>
     <string name="reader_settings_haptic_desc">ページ送り時に軽い振動フィードバックを提供します</string>
+    <string name="reader_settings_damped_pull_sensitivity">章めくり感度</string>
+    <string name="reader_settings_damped_pull_low">低</string>
+    <string name="reader_settings_damped_pull_medium">中</string>
+    <string name="reader_settings_damped_pull_high">高</string>
     <!-- Controls: Scroll Mode -->
     <string name="reader_settings_section_scroll_mode">スクロールモード設定</string>
-    <string name="reader_settings_isolated_chapters">独立した章</string>
-    <string name="reader_settings_isolated_chapters_desc">各章を個別に表示します。無効にすると縦スクロールはシームレスになり、横めくりは直接遷移します</string>
-    <string name="reader_settings_chapter_divider">章の区切り線</string>
-    <string name="reader_settings_chapter_divider_desc">連続スクロール時に章間で表示</string>
-    <string name="reader_settings_chapter_divider_none">区切り線なし</string>
-    <string name="reader_settings_chapter_divider_add_title">カスタム SVG を追加</string>
-    <string name="reader_settings_chapter_divider_input_placeholder">&lt;svg&gt;...&lt;/svg&gt; コードを貼り付け</string>
-    <string name="reader_settings_chapter_divider_add_button">追加</string>
-    <string name="reader_settings_chapter_divider_delete">削除</string>
     <string name="reader_settings_scroll_overlap">スクロール重複高さ</string>
     <string name="reader_settings_scroll_overlap_val">%1$d dp</string>
     <string name="reader_settings_scroll_overlap_min">0 dp</string>
     <string name="reader_settings_scroll_overlap_max">80 dp</string>
+    <string name="reader_settings_edge_fade_mask">エッジフェードマスク</string>
+    <string name="reader_settings_edge_fade_mask_desc">上下の境界をフェードアウトさせ、没入感を高めます</string>
     <string name="reader_settings_hide_scrollbar">スクロールバーを非表示</string>
     <string name="reader_settings_hide_scrollbar_desc">読書中に右側のスクロールバーを非表示にします</string>
     <!-- Controls: Page Turn Mode -->

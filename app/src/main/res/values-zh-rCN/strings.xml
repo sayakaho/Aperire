@@ -36,6 +36,7 @@
     <string name="action_delete">删除</string>
     <string name="action_cancel">取消</string>
     <string name="action_confirm">确定</string>
+    <string name="action_back">返回</string>
     <string name="book_total_chapters">共 %1$d 章</string>
     <string name="bookshelf_unknown_book">未知图书</string>
     <string name="bookshelf_category_all">ALL</string>
@@ -84,6 +85,10 @@
     <string name="reader_prev_chapter">上一章</string>
     <string name="reader_next_chapter">下一章</string>
     <string name="reader_toc">目录</string>
+    <string name="reader_toc_collapse_all">全部折叠</string>
+    <string name="reader_toc_expand_all">全部展开</string>
+    <string name="reader_toc_current_reading">在读</string>
+    <string name="reader_toc_child_count">%1$d 章节</string>
     <string name="reader_settings">排版设置</string>
     <string name="reader_cycle_theme">快速换肤</string>
     <string name="reader_action_bookmark">书签</string>
@@ -267,21 +272,18 @@
     <string name="reader_settings_keep_screen_on_desc">阅读时防止屏幕自动休眠</string>
     <string name="reader_settings_haptic">翻页触觉反馈</string>
     <string name="reader_settings_haptic_desc">翻页时提供轻微振动反馈</string>
+    <string name="reader_settings_damped_pull_sensitivity">阻尼切章灵敏度</string>
+    <string name="reader_settings_damped_pull_low">低</string>
+    <string name="reader_settings_damped_pull_medium">中</string>
+    <string name="reader_settings_damped_pull_high">高</string>
     <!-- Controls: Scroll Mode -->
     <string name="reader_settings_section_scroll_mode">滚动模式控制</string>
-    <string name="reader_settings_isolated_chapters">独立章节</string>
-    <string name="reader_settings_isolated_chapters_desc">保持单章独立阅读；关闭后垂直无缝连续、水平直接翻页</string>
-    <string name="reader_settings_chapter_divider">章节分割线</string>
-    <string name="reader_settings_chapter_divider_desc">仅在未开启独立章节时连续滚动展示</string>
-    <string name="reader_settings_chapter_divider_none">不使用分割线</string>
-    <string name="reader_settings_chapter_divider_add_title">添加自定义 SVG</string>
-    <string name="reader_settings_chapter_divider_input_placeholder">粘贴 &lt;svg&gt;...&lt;/svg&gt; 代码</string>
-    <string name="reader_settings_chapter_divider_add_button">添加</string>
-    <string name="reader_settings_chapter_divider_delete">删除</string>
     <string name="reader_settings_scroll_overlap">滚动重叠高度</string>
     <string name="reader_settings_scroll_overlap_val">%1$d dp</string>
     <string name="reader_settings_scroll_overlap_min">0 dp</string>
     <string name="reader_settings_scroll_overlap_max">80 dp</string>
+    <string name="reader_settings_edge_fade_mask">边缘渐隐遮罩</string>
+    <string name="reader_settings_edge_fade_mask_desc">正文上下边缘轻微渐隐淡出，提升滚动沉浸感</string>
     <string name="reader_settings_hide_scrollbar">隐藏滚动条</string>
     <string name="reader_settings_hide_scrollbar_desc">阅读时隐藏页面右侧滚动条</string>
     <!-- Controls: Page Turn Mode -->

@@ -43,6 +43,9 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -144,6 +147,7 @@ fun ReaderSettingsScreen(
         // =====================================================================
         Surface(
             shape = SheetShape,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             tonalElevation = 0.dp,
             shadowElevation = 8.dp,
             modifier = Modifier
@@ -197,7 +201,7 @@ fun ReaderSettingsScreen(
         )
 
         // =====================================================================
-        // 4. 顶栏：沉浸式返回操作条，半透明融入小说背景
+        // 4. 顶栏：沉浸式返回操作条，小说纸张专属垂直梯度羽化消融
         // =====================================================================
         TopAppBar(
             title = {
@@ -218,9 +222,20 @@ fun ReaderSettingsScreen(
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = themeBgColor.copy(alpha = 0.90f)
+                containerColor = Color.Transparent,
+                scrolledContainerColor = Color.Transparent
             ),
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.00f to themeBgColor,
+                            0.85f to themeBgColor,
+                            1.00f to Color.Transparent
+                        )
+                    )
+                }
         )
     }
 }

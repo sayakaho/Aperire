@@ -62,7 +62,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import com.dollchestra.aperire.ui.components.AperireScaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -279,10 +279,9 @@ fun BookDetailScreen(
             }
         }
 
-        Scaffold(
+        AperireScaffold(
             containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets.navigationBars,
-            modifier = Modifier.fillMaxSize()
+            contentWindowInsets = WindowInsets.navigationBars
         ) { innerPadding ->
             Box(
                 modifier = Modifier

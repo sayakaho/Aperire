@@ -36,6 +36,7 @@
     <string name="action_delete">Delete</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_confirm">OK</string>
+    <string name="action_back">Back</string>
     <string name="book_total_chapters">%1$d chapters</string>
     <string name="bookshelf_unknown_book">Unknown Book</string>
     <string name="bookshelf_category_all">ALL</string>
@@ -84,6 +85,10 @@
     <string name="reader_prev_chapter">Previous chapter</string>
     <string name="reader_next_chapter">Next chapter</string>
     <string name="reader_toc">Table of contents</string>
+    <string name="reader_toc_collapse_all">Collapse all</string>
+    <string name="reader_toc_expand_all">Expand all</string>
+    <string name="reader_toc_current_reading">Reading</string>
+    <string name="reader_toc_child_count">%1$d chapters</string>
     <string name="reader_settings">Formatting</string>
     <string name="reader_cycle_theme">Cycle theme</string>
     <string name="reader_action_bookmark">Bookmark</string>
@@ -267,21 +272,18 @@
     <string name="reader_settings_keep_screen_on_desc">Prevent screen from turning off while reading</string>
     <string name="reader_settings_haptic">Page Turn Haptics</string>
     <string name="reader_settings_haptic_desc">Provide light haptic feedback when turning pages</string>
+    <string name="reader_settings_damped_pull_sensitivity">Chapter Pull Sensitivity</string>
+    <string name="reader_settings_damped_pull_low">Low</string>
+    <string name="reader_settings_damped_pull_medium">Medium</string>
+    <string name="reader_settings_damped_pull_high">High</string>
     <!-- Controls: Scroll Mode -->
     <string name="reader_settings_section_scroll_mode">Scroll Mode Controls</string>
-    <string name="reader_settings_isolated_chapters">Isolated Chapters</string>
-    <string name="reader_settings_isolated_chapters_desc">Keep chapters separate with damped transition; disable for seamless vertical scroll and direct flipping</string>
-    <string name="reader_settings_chapter_divider">Chapter Divider</string>
-    <string name="reader_settings_chapter_divider_desc">Displayed between chapters in continuous scrolling</string>
-    <string name="reader_settings_chapter_divider_none">No Divider</string>
-    <string name="reader_settings_chapter_divider_add_title">Add Custom SVG</string>
-    <string name="reader_settings_chapter_divider_input_placeholder">Paste &lt;svg&gt;...&lt;/svg&gt; code</string>
-    <string name="reader_settings_chapter_divider_add_button">Add</string>
-    <string name="reader_settings_chapter_divider_delete">Delete</string>
     <string name="reader_settings_scroll_overlap">Scroll Overlap Height</string>
     <string name="reader_settings_scroll_overlap_val">%1$d dp</string>
     <string name="reader_settings_scroll_overlap_min">0 dp</string>
     <string name="reader_settings_scroll_overlap_max">80 dp</string>
+    <string name="reader_settings_edge_fade_mask">Edge Fade Mask</string>
+    <string name="reader_settings_edge_fade_mask_desc">Softly fade top and bottom edges for immersive scrolling</string>
     <string name="reader_settings_hide_scrollbar">Hide Scrollbar</string>
     <string name="reader_settings_hide_scrollbar_desc">Hide scrollbar on the right while reading</string>
     <!-- Controls: Page Turn Mode -->

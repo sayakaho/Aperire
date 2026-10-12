@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -24,10 +23,10 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import com.dollchestra.aperire.ui.components.AperireScaffold
+import com.dollchestra.aperire.ui.components.AperireTopAppBar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -114,11 +113,10 @@ fun CustomCssEditorScreen(
         editorInstance?.colorScheme = if (isDark) SchemeDarcula() else SchemeEclipse()
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
-        modifier = modifier.fillMaxSize(),
+    AperireScaffold(
+        modifier = modifier,
         topBar = {
-            TopAppBar(
+            AperireTopAppBar(
                 title = {
                     Text(
                         text = stringResource(R.string.css_editor_title),
@@ -126,14 +124,7 @@ fun CustomCssEditorScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                 },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.reader_settings_back)
-                        )
-                    }
-                },
+                onBack = onBack,
                 actions = {
                     IconButton(
                         onClick = {
@@ -167,10 +158,7 @@ fun CustomCssEditorScreen(
                             modifier = Modifier.padding(start = 4.dp)
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+                }
             )
         },
         bottomBar = {
