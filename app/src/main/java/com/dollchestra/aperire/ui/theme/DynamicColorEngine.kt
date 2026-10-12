@@ -124,24 +124,12 @@ fun rememberAppColorScheme(
         val style = settings.paletteStyle.toMaterialKolorStyle()
         val isExtended = settings.specVersion == ColorSpecVersion.Spec2025
 
-        val baseScheme = dynamicColorScheme(
+        dynamicColorScheme(
             seedColor = seedColor,
             isDark = isDark,
             isAmoled = isAmoled,
             style = style,
             isExtendedFidelity = isExtended
         )
-
-        // 将全局画布底色（surface / background）降阶映射为沉静低对比的 surfaceContainer，
-        // 浮岛卡片与列表条目使用 surfaceBright，形成通透醒目的现代 MD3E 层级。
-        // AMOLED 纯黑模式下维持纯黑基底以兼顾省电与极致对比度。
-        if (isAmoled) {
-            baseScheme
-        } else {
-            baseScheme.copy(
-                surface = baseScheme.surfaceContainer,
-                background = baseScheme.surfaceContainer
-            )
-        }
     }
 }
