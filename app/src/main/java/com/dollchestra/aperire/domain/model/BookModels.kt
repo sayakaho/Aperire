@@ -1,5 +1,12 @@
 package com.dollchestra.aperire.domain.model
 
+import kotlinx.serialization.json.Json
+
+private val tocJsonParser = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+}
+
 data class Book(
     val id: Long = 0,
     val bookUuid: String = "",
@@ -33,8 +40,20 @@ data class Book(
     val rights: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val lastReadAt: Long = System.currentTimeMillis(),
-    val fileLastModified: Long = 0L
-)
+    val fileLastModified: Long = 0L,
+    val tocJson: String? = null
+) {
+    val tocTree: List<TocNode>
+        get() = if (!tocJson.isNullOrEmpty()) {
+            try {
+                tocJsonParser.decodeFromString<List<TocNode>>(tocJson)
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+}
 
 data class Chapter(
     val id: Long = 0,

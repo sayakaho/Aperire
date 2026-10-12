@@ -11,6 +11,7 @@ import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.repository.BookRepository
 import android.graphics.Bitmap
 import com.dollchestra.aperire.domain.model.Bookmark
+import com.dollchestra.aperire.domain.model.TocNode
 import com.dollchestra.aperire.domain.model.matchesOffset
 import com.dollchestra.aperire.domain.model.extractSnippet
 import com.dollchestra.aperire.domain.model.ReadingProgress
@@ -167,9 +168,21 @@ class ReaderViewModel(
             val breakpoints = ReaderSeekMath.calculateBreakpoints(chapters, effectiveTotalBytes)
             val dividers = ReaderSeekMath.filterVisibleDividers(breakpoints, chapters.size)
 
+            val tocTree = book.tocTree.ifEmpty {
+                chapters.map { ch ->
+                    TocNode(
+                        id = "ch_${ch.index}",
+                        title = ch.title,
+                        level = 0,
+                        targetChapterIndex = ch.index
+                    )
+                }
+            }
+
             _uiState.value = ReaderUiState(
                 book = book,
                 chapters = chapters,
+                tocTree = tocTree,
                 chapterByteOffsets = offsets,
                 totalBytes = totalBytes,
                 currentChapterIndex = chapterIndex,

@@ -1,6 +1,8 @@
 package com.dollchestra.aperire.data.parser.epub
 
 import com.dollchestra.aperire.domain.model.Chapter
+import com.dollchestra.aperire.domain.model.TocNode
+import com.dollchestra.aperire.domain.reader.math.ReaderPathMath
 import com.dollchestra.aperire.domain.text.WordCounter
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
@@ -15,7 +17,8 @@ data class EpubTocItem(
 data class EpubChaptersResult(
     val chapters: List<Chapter>,
     val toc: List<EpubTocItem>,
-    val wordCount: Long
+    val wordCount: Long,
+    val tocTree: List<TocNode> = emptyList()
 )
 
 object EpubTocParser {
@@ -45,9 +48,12 @@ object EpubTocParser {
         val content = archive.readText(navItem.fullPath)
         val doc = Jsoup.parse(content)
 
-        val tocNav = doc.selectFirst("nav[epub\\:type=toc], nav[epub|type=toc], nav.toc")
-            ?: doc.selectFirst("nav:has(ol)")
-            ?: return emptyList()
+        val tocNav = doc.select("nav").firstOrNull { nav ->
+            nav.attr("epub:type").equals("toc", ignoreCase = true) ||
+            nav.attr("type").equals("toc", ignoreCase = true) ||
+            nav.hasClass("toc") ||
+            nav.id().equals("toc", ignoreCase = true)
+        } ?: doc.selectFirst("nav:has(ol)") ?: doc.selectFirst("nav") ?: return emptyList()
 
         val topOl = tocNav.selectFirst("> ol") ?: tocNav.selectFirst("ol") ?: return emptyList()
 
@@ -55,9 +61,9 @@ object EpubTocParser {
             val items = mutableListOf<EpubTocItem>()
             for (li in ol.children().filter { it.tagName().equals("li", ignoreCase = true) }) {
                 val a = li.selectFirst("> a, > span > a") ?: li.selectFirst("a")
-                val title = a?.text()?.trim() ?: li.selectFirst("> span")?.text()?.trim() ?: ""
+                val title = a?.text()?.trim() ?: li.selectFirst("> span, > h1, > h2, > h3")?.text()?.trim() ?: ""
                 val rawHref = a?.attr("href")?.trim() ?: ""
-                val subOl = li.selectFirst("> ol")
+                val subOl = li.selectFirst("> ol") ?: li.selectFirst("ol")
                 val subItems = if (subOl != null) parseOl(subOl) else emptyList()
 
                 if (title.isNotEmpty() && rawHref.isNotEmpty()) {
@@ -157,7 +163,7 @@ object EpubTocParser {
         val tocItemsBySpine = mutableMapOf<String, MutableList<EpubTocItem>>()
         for (item in flatToc) {
             val filePath = archive.extractEntryPath(item.href)
-            tocItemsBySpine.getOrPut(filePath) { mutableListOf() }.add(item)
+            tocItemsBySpine.getOrPut(filePath.lowercase()) { mutableListOf() }.add(item)
         }
 
         var totalWordCount = 0L
@@ -166,7 +172,7 @@ object EpubTocParser {
         val spineMetas = packageInfo.spine.mapIndexed { index, entryPath ->
             val normPath = EpubArchive.normalizePath(entryPath)
             val byteSize = archive.getEntrySize(normPath)
-            val tocItems = tocItemsBySpine[normPath] ?: emptyList()
+            val tocItems = tocItemsBySpine[normPath.lowercase()] ?: emptyList()
 
             if (!archive.hasEntry(normPath)) {
                 SpineItemMeta(normPath, null, null, false, byteSize, tocItems)
@@ -317,7 +323,98 @@ object EpubTocParser {
             }
         }
 
-        return EpubChaptersResult(chapters, tocTree, totalWordCount)
+        val normalizedTocTree = normalizeTocTree(tocTree)
+        val finalTocTree = if (normalizedTocTree.isNotEmpty()) {
+            buildTocTree(normalizedTocTree, chapters)
+        } else {
+            chapters.map { ch ->
+                TocNode(
+                    id = "ch_${ch.index}",
+                    title = ch.title,
+                    level = 0,
+                    targetChapterIndex = ch.index
+                )
+            }
+        }
+
+        return EpubChaptersResult(
+            chapters = chapters,
+            toc = tocTree,
+            wordCount = totalWordCount,
+            tocTree = finalTocTree
+        )
+    }
+
+    /**
+     * 将平级但语义上属于分类标题（无 href 且无直接子项）的节点，智能归纳为其后紧随子项的父级容器
+     */
+    fun normalizeTocTree(items: List<EpubTocItem>): List<EpubTocItem> {
+        val normalized = mutableListOf<EpubTocItem>()
+        var currentCategory: EpubTocItem? = null
+        val categoryChildren = mutableListOf<EpubTocItem>()
+
+        fun flushCategory() {
+            val cat = currentCategory ?: return
+            normalized.add(cat.copy(children = normalizeTocTree(categoryChildren)))
+            currentCategory = null
+            categoryChildren.clear()
+        }
+
+        for (item in items) {
+            val isCategoryHeading = item.href.isEmpty() && item.children.isEmpty()
+            if (isCategoryHeading) {
+                flushCategory()
+                currentCategory = item
+            } else {
+                if (currentCategory != null) {
+                    categoryChildren.add(item)
+                } else {
+                    normalized.add(item.copy(children = normalizeTocTree(item.children)))
+                }
+            }
+        }
+        flushCategory()
+        return normalized
+    }
+
+    /**
+     * 将解析出的 EpubTocItem 树转换为与底层 Chapter.index 双向绑定的 TocNode 树
+     */
+    fun buildTocTree(
+        tocItems: List<EpubTocItem>,
+        chapters: List<Chapter>,
+        level: Int = 0,
+        idPrefix: String = "toc"
+    ): List<TocNode> {
+        val result = mutableListOf<TocNode>()
+        for ((idx, item) in tocItems.withIndex()) {
+            val nodeId = "${idPrefix}_${level}_$idx"
+            val targetChapter = if (item.href.isNotEmpty()) {
+                ReaderPathMath.findChapterByPathOrAnchor(chapters, item.href)
+            } else {
+                null
+            }
+            val anchor = if (item.href.contains('#')) item.href.substringAfter('#') else null
+
+            val childNodes = buildTocTree(
+                tocItems = item.children,
+                chapters = chapters,
+                level = level + 1,
+                idPrefix = nodeId
+            )
+
+            result.add(
+                TocNode(
+                    id = nodeId,
+                    title = item.title,
+                    level = level,
+                    targetChapterIndex = targetChapter?.index,
+                    targetAnchor = anchor,
+                    children = childNodes
+                )
+            )
+        }
+        return result
     }
 
     private fun decodeUrl(url: String): String {

@@ -1,5 +1,8 @@
 package com.dollchestra.aperire.data.parser.epub
 
+import com.dollchestra.aperire.domain.model.Chapter
+import com.dollchestra.aperire.domain.model.TocNode
+import com.dollchestra.aperire.domain.model.findAncestorsForChapter
 import com.dollchestra.aperire.ui.reader.host.EpubAssetProvider
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
@@ -206,5 +209,236 @@ class EpubMetadataAndTocTest {
             assertEquals("第一章 C# 入门", result.chapters[0].title)
             assertEquals("Text/C#_Guide.xhtml#intro", result.chapters[0].resourcePath)
         }
+    }
+
+    @Test
+    fun testNormalizeTocTreeGroupsFlatCategoryHeadings() {
+        val rawToc = listOf(
+            EpubTocItem(title = "前言", href = "Text/preface.xhtml"),
+            EpubTocItem(title = "第1部 崛起", href = ""),
+            EpubTocItem(
+                title = "Episode 1 起步",
+                href = "Text/part1.xhtml",
+                children = listOf(
+                    EpubTocItem(title = "Chapter 1-1", href = "Text/c1.xhtml"),
+                    EpubTocItem(title = "Chapter 1-2", href = "Text/c2.xhtml")
+                )
+            ),
+            EpubTocItem(
+                title = "Episode 2 突破",
+                href = "Text/part2.xhtml",
+                children = listOf(
+                    EpubTocItem(title = "Chapter 2-1", href = "Text/c3.xhtml")
+                )
+            ),
+            EpubTocItem(title = "第2部 决战", href = ""),
+            EpubTocItem(title = "Episode 3 终局", href = "Text/part3.xhtml")
+        )
+
+        val normalized = EpubTocParser.normalizeTocTree(rawToc)
+        assertEquals(3, normalized.size)
+        assertEquals("前言", normalized[0].title)
+
+        val part1 = normalized[1]
+        assertEquals("第1部 崛起", part1.title)
+        assertEquals(2, part1.children.size)
+        assertEquals("Episode 1 起步", part1.children[0].title)
+        assertEquals(2, part1.children[0].children.size)
+        assertEquals("Episode 2 突破", part1.children[1].title)
+
+        val part2 = normalized[2]
+        assertEquals("第2部 决战", part2.title)
+        assertEquals(1, part2.children.size)
+        assertEquals("Episode 3 终局", part2.children[0].title)
+    }
+
+    @Test
+    fun testBuildTocTreeMapsToChapterIndicesCorrectly() {
+        val chapters = listOf(
+            Chapter(bookId = 1L, index = 0, title = "前言", resourcePath = "Text/preface.xhtml"),
+            Chapter(bookId = 1L, index = 1, title = "Episode 1 扉页", resourcePath = "Text/part1.xhtml"),
+            Chapter(bookId = 1L, index = 2, title = "Chapter 1-1", resourcePath = "Text/c1.xhtml")
+        )
+
+        val tocItems = listOf(
+            EpubTocItem(
+                title = "第1部",
+                href = "",
+                children = listOf(
+                    EpubTocItem(
+                        title = "Episode 1",
+                        href = "Text/part1.xhtml",
+                        children = listOf(
+                            EpubTocItem(title = "Chapter 1-1", href = "Text/c1.xhtml")
+                        )
+                    )
+                )
+            )
+        )
+
+        val tree = EpubTocParser.buildTocTree(tocItems, chapters)
+        assertEquals(1, tree.size)
+        val root = tree[0]
+        assertEquals("第1部", root.title)
+        assertEquals(0, root.level)
+        // 纯分类节点自身无直接章节对应，保留 null 并支持 isCategoryHeader / firstNavigableChapterIndex
+        assertEquals(null, root.targetChapterIndex)
+        assertEquals(true, root.isCategoryHeader)
+        assertEquals(1, root.firstNavigableChapterIndex)
+        assertEquals(1, root.children.size)
+
+        val ep1 = root.children[0]
+        assertEquals("Episode 1", ep1.title)
+        assertEquals(1, ep1.level)
+        assertEquals(1, ep1.targetChapterIndex)
+        assertEquals(1, ep1.children.size)
+
+        val ch1 = ep1.children[0]
+        assertEquals("Chapter 1-1", ch1.title)
+        assertEquals(2, ch1.level)
+        assertEquals(2, ch1.targetChapterIndex)
+        assertEquals(emptyList<TocNode>(), ch1.children)
+    }
+
+    @Test
+    fun testExtractTocFromNavWithFlatCategoryHeadingsAndNestedEpisodes() {
+        val navHtml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+            <body>
+                <nav epub:type="toc" id="toc">
+                    <h1>目次</h1>
+                    <ol>
+                        <li><a href="Text/preface.xhtml">前書</a></li>
+                        <li><a href="Text/toc.xhtml">目次</a></li>
+                        <li><span>第1部 ゴーストの登場</span></li>
+                        <li><a href="Text/part1.xhtml">Episode1</a>
+                            <ol>
+                                <li><a href="Text/chapter1.xhtml">Chapter1</a></li>
+                            </ol>
+                        </li>
+                        <li><span>第2部 秩序への抵抗</span></li>
+                        <li><a href="Text/part2.xhtml">Episode2</a>
+                            <ol>
+                                <li><a href="Text/chapter2.xhtml">Chapter2</a></li>
+                            </ol>
+                        </li>
+                    </ol>
+                </nav>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val tempZip = File.createTempFile("test_nav_ghostpunk_", ".epub").apply { deleteOnExit() }
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("OEBPS/nav.xhtml"))
+            zip.write(navHtml.toByteArray())
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(tempZip).use { archive ->
+            val navItem = EpubManifestItem(
+                id = "nav",
+                href = "nav.xhtml",
+                fullPath = "OEBPS/nav.xhtml",
+                mediaType = "application/xhtml+xml",
+                properties = "nav"
+            )
+            val pkg = EpubPackageInfo(
+                title = "Ghostpunk",
+                author = null,
+                description = null,
+                series = null,
+                seriesPosition = null,
+                bookUuid = "uuid",
+                coverPath = null,
+                opfDir = "OEBPS/",
+                manifest = mapOf("nav" to navItem),
+                spine = emptyList()
+            )
+
+            val toc = EpubTocParser.parseToc(archive, pkg)
+            assertEquals(6, toc.size)
+            assertEquals("前書", toc[0].title)
+            assertEquals("目次", toc[1].title)
+            assertEquals("第1部 ゴーストの登場", toc[2].title)
+            assertEquals("", toc[2].href)
+            assertEquals("Episode1", toc[3].title)
+            assertEquals(1, toc[3].children.size)
+
+            val normalized = EpubTocParser.normalizeTocTree(toc)
+            assertEquals(4, normalized.size)
+            assertEquals("前書", normalized[0].title)
+            assertEquals("目次", normalized[1].title)
+            assertEquals("第1部 ゴーストの登場", normalized[2].title)
+            assertEquals(1, normalized[2].children.size)
+            assertEquals("Episode1", normalized[2].children[0].title)
+            assertEquals("第2部 秩序への抵抗", normalized[3].title)
+            assertEquals(1, normalized[3].children.size)
+            assertEquals("Episode2", normalized[3].children[0].title)
+        }
+    }
+
+    @Test
+    fun testFindAncestorsWithCategoryHeader() {
+        val root = TocNode(
+            id = "cat_1",
+            title = "第1部",
+            level = 0,
+            targetChapterIndex = null,
+            children = listOf(
+                TocNode(
+                    id = "ep_1",
+                    title = "Episode 1",
+                    level = 1,
+                    targetChapterIndex = 1,
+                    children = listOf(
+                        TocNode(
+                            id = "ch_1",
+                            title = "Chapter 1-1",
+                            level = 2,
+                            targetChapterIndex = 2
+                        )
+                    )
+                )
+            )
+        )
+
+        val ancestorsForEp1 = root.findAncestors(1)
+        assertEquals(listOf("cat_1"), ancestorsForEp1)
+
+        val ancestorsForCh1 = root.findAncestors(2)
+        assertEquals(listOf("cat_1", "ep_1"), ancestorsForCh1)
+
+        val setForCh1 = listOf(root).findAncestorsForChapter(2)
+        assertEquals(setOf("cat_1", "ep_1"), setForCh1)
+    }
+
+    @Test
+    fun testFindAncestorsWhenParentSharesIndexWithFirstChild() {
+        val root = TocNode(
+            id = "vol_1",
+            title = "第一卷",
+            level = 0,
+            targetChapterIndex = 0,
+            children = listOf(
+                TocNode(
+                    id = "ch_0",
+                    title = "第一章",
+                    level = 1,
+                    targetChapterIndex = 0
+                ),
+                TocNode(
+                    id = "ch_1",
+                    title = "第二章",
+                    level = 1,
+                    targetChapterIndex = 1
+                )
+            )
+        )
+
+        // 当阅读第 0 章时，vol_1 必须作为 ch_0 的祖先节点返回，以便目录抽屉自动展开第一卷
+        val ancestors = listOf(root).findAncestorsForChapter(0)
+        assertEquals(setOf("vol_1"), ancestors)
     }
 }
