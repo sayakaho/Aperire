@@ -168,7 +168,7 @@ class ReaderViewModel(
             val breakpoints = ReaderSeekMath.calculateBreakpoints(chapters, effectiveTotalBytes)
             val dividers = ReaderSeekMath.filterVisibleDividers(breakpoints, chapters.size)
 
-            val tocTree = book.tocTree.ifEmpty {
+            val rawTocTree = book.tocTree.ifEmpty {
                 chapters.map { ch ->
                     TocNode(
                         id = "ch_${ch.index}",
@@ -177,6 +177,23 @@ class ReaderViewModel(
                         targetChapterIndex = ch.index
                     )
                 }
+            }
+
+            val firstChapter = chapters.firstOrNull()
+            val hasCoverChapter = firstChapter?.isCover == true
+            val hasCoverInToc = hasCoverChapter && rawTocTree.any { it.findAncestors(0) != null }
+
+            val tocTree = if (hasCoverChapter && !hasCoverInToc) {
+                listOf(
+                    TocNode(
+                        id = "toc_cover_0",
+                        title = firstChapter.title.ifBlank { "封面" },
+                        level = 0,
+                        targetChapterIndex = 0
+                    )
+                ) + rawTocTree
+            } else {
+                rawTocTree
             }
 
             _uiState.value = ReaderUiState(
