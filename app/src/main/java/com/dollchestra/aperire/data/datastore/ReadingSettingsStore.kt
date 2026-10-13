@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.map
 import com.dollchestra.aperire.domain.model.DoubleTapAction
 import com.dollchestra.aperire.domain.model.PageMode
 import com.dollchestra.aperire.domain.model.PageTurnAnimation
+import com.dollchestra.aperire.domain.model.DampedPullSensitivity
 import com.dollchestra.aperire.domain.model.ReadingSettings
 import com.dollchestra.aperire.domain.model.DEFAULT_CUSTOM_TAP_GRID_ACTIONS
 import com.dollchestra.aperire.domain.model.ReaderTapAction
@@ -27,7 +28,6 @@ import com.dollchestra.aperire.domain.model.TimeBatteryVariant
 import com.dollchestra.aperire.domain.model.ChapterTitleVariant
 import com.dollchestra.aperire.domain.model.ProgressVariant
 import com.dollchestra.aperire.domain.model.ReaderThemeItem
-import com.dollchestra.aperire.domain.model.CustomChapterDividerItem
 
 private val Context.dataStore by preferencesDataStore(name = "reading_settings")
 
@@ -50,15 +50,15 @@ class ReadingSettingsStore(private val context: Context) {
         val THEME_MANUAL_DARK_MODE = booleanPreferencesKey("theme_manual_dark_mode")
         val PAGE_MODE = stringPreferencesKey("page_mode")
 
-        // 翻页模式专属
+        // 翻页模式专属 (公共项)
+        val DAMPED_PULL_SENSITIVITY = stringPreferencesKey("damped_pull_sensitivity")
+
+        // 水平翻页模式专属
         val PAGE_TURN_ANIMATION = stringPreferencesKey("page_turn_animation")
 
-        // 章节组织与过渡
-        val ISOLATED_CHAPTERS = booleanPreferencesKey("isolated_chapters")
-        val CHAPTER_TRANSITION_MODE = stringPreferencesKey("chapter_transition_mode") // 兼容旧版本迁移
-        val SELECTED_CHAPTER_DIVIDER_ID = stringPreferencesKey("selected_chapter_divider_id")
-        val CUSTOM_CHAPTER_DIVIDERS_SERIALIZED = stringPreferencesKey("custom_chapter_dividers_serialized")
+        // 垂直滚动模式专属
         val SCROLL_OVERLAP_DP = floatPreferencesKey("scroll_overlap_dp")
+        val EDGE_FADE_MASK = booleanPreferencesKey("edge_fade_mask")
         val HIDE_SCROLL_BAR = booleanPreferencesKey("hide_scroll_bar")
 
         // 触控与点击翻页（通用）
@@ -143,28 +143,6 @@ class ReadingSettingsStore(private val context: Context) {
         }
     }
 
-    private fun parseCustomChapterDividers(raw: String?): List<CustomChapterDividerItem> {
-        if (raw.isNullOrBlank()) return emptyList()
-        return raw.split("\n").mapNotNull { line ->
-            val parts = line.split("|", limit = 2)
-            if (parts.size == 2) {
-                val id = parts[0]
-                val svg = runCatching {
-                    String(java.util.Base64.getDecoder().decode(parts[1]), Charsets.UTF_8)
-                }.getOrNull()
-                if (svg != null) CustomChapterDividerItem(id, svg) else null
-            } else null
-        }
-    }
-
-    private fun serializeCustomChapterDividers(dividers: List<CustomChapterDividerItem>): String {
-        val encoder = java.util.Base64.getEncoder()
-        return dividers.joinToString("\n") {
-            val encodedSvg = encoder.encodeToString(it.svg.toByteArray(Charsets.UTF_8))
-            "${it.id}|$encodedSvg"
-        }
-    }
-
     val settingsFlow: Flow<ReadingSettings> = context.dataStore.data
         .catch { exception ->
             if (exception is IOException) {
@@ -177,7 +155,6 @@ class ReadingSettingsStore(private val context: Context) {
         val themePresetName = preferences[Keys.THEME_PRESET] ?: ReadingThemePreset.Wheat.name
         val pageModeName = preferences[Keys.PAGE_MODE] ?: PageMode.Horizontal.name
         val pageTurnAnimationName = preferences[Keys.PAGE_TURN_ANIMATION] ?: PageTurnAnimation.Slide.name
-        val isolatedChapters = preferences[Keys.ISOLATED_CHAPTERS] ?: (preferences[Keys.CHAPTER_TRANSITION_MODE] == "DampedPull")
         val tapZoneLayoutName = preferences[Keys.TAP_ZONE_LAYOUT] ?: TapZoneLayout.LeftRight.name
         val doubleTapActionName = preferences[Keys.DOUBLE_TAP_ACTION] ?: DoubleTapAction.None.name
         val customTapGridActionsRaw = preferences[Keys.CUSTOM_TAP_GRID_ACTIONS]
@@ -230,8 +207,6 @@ class ReadingSettingsStore(private val context: Context) {
         val customThemes = parseCustomThemes(preferences[Keys.CUSTOM_THEMES_SERIALIZED])
         val themeFollowSystem = preferences[Keys.THEME_FOLLOW_SYSTEM] ?: true
         val themeManualDarkMode = preferences[Keys.THEME_MANUAL_DARK_MODE] ?: false
-        val selectedChapterDividerId = preferences[Keys.SELECTED_CHAPTER_DIVIDER_ID] ?: "wave"
-        val customChapterDividers = parseCustomChapterDividers(preferences[Keys.CUSTOM_CHAPTER_DIVIDERS_SERIALIZED])
 
         ReadingSettings(
             fontSizeSp = preferences[Keys.FONT_SIZE] ?: 19f,
@@ -256,11 +231,12 @@ class ReadingSettingsStore(private val context: Context) {
             themeFollowSystem = themeFollowSystem,
             themeManualDarkMode = themeManualDarkMode,
             pageMode = runCatching { PageMode.valueOf(pageModeName) }.getOrDefault(PageMode.Horizontal),
+            dampedPullSensitivity = runCatching {
+                DampedPullSensitivity.valueOf(preferences[Keys.DAMPED_PULL_SENSITIVITY] ?: "")
+            }.getOrDefault(DampedPullSensitivity.Medium),
             pageTurnAnimation = runCatching { PageTurnAnimation.valueOf(pageTurnAnimationName) }.getOrDefault(PageTurnAnimation.Slide),
-            isolatedChapters = isolatedChapters,
-            selectedChapterDividerId = selectedChapterDividerId,
-            customChapterDividers = customChapterDividers,
             scrollOverlapDp = preferences[Keys.SCROLL_OVERLAP_DP] ?: 40f,
+            edgeFadeMask = preferences[Keys.EDGE_FADE_MASK] ?: false,
             hideScrollBar = preferences[Keys.HIDE_SCROLL_BAR] ?: false,
             tapSidesToTurn = preferences[Keys.TAP_SIDES_TO_TURN] ?: true,
             swapTapZones = preferences[Keys.SWAP_TAP_ZONES] ?: false,
@@ -323,11 +299,10 @@ class ReadingSettingsStore(private val context: Context) {
             preferences[Keys.THEME_FOLLOW_SYSTEM] = settings.themeFollowSystem
             preferences[Keys.THEME_MANUAL_DARK_MODE] = settings.themeManualDarkMode
             preferences[Keys.PAGE_MODE] = settings.pageMode.name
+            preferences[Keys.DAMPED_PULL_SENSITIVITY] = settings.dampedPullSensitivity.name
             preferences[Keys.PAGE_TURN_ANIMATION] = settings.pageTurnAnimation.name
-            preferences[Keys.ISOLATED_CHAPTERS] = settings.isolatedChapters
-            preferences[Keys.SELECTED_CHAPTER_DIVIDER_ID] = settings.selectedChapterDividerId
-            preferences[Keys.CUSTOM_CHAPTER_DIVIDERS_SERIALIZED] = serializeCustomChapterDividers(settings.customChapterDividers)
             preferences[Keys.SCROLL_OVERLAP_DP] = settings.scrollOverlapDp
+            preferences[Keys.EDGE_FADE_MASK] = settings.edgeFadeMask
             preferences[Keys.HIDE_SCROLL_BAR] = settings.hideScrollBar
             preferences[Keys.TAP_SIDES_TO_TURN] = settings.tapSidesToTurn
             preferences[Keys.SWAP_TAP_ZONES] = settings.swapTapZones
@@ -374,50 +349,27 @@ class ReadingSettingsStore(private val context: Context) {
         }
     }
 
+    suspend fun updateDampedPullSensitivity(sensitivity: DampedPullSensitivity) {
+        context.dataStore.edit { preferences ->
+            preferences[Keys.DAMPED_PULL_SENSITIVITY] = sensitivity.name
+        }
+    }
+
     suspend fun updatePageTurnAnimation(animation: PageTurnAnimation) {
         context.dataStore.edit { preferences ->
             preferences[Keys.PAGE_TURN_ANIMATION] = animation.name
         }
     }
 
-    suspend fun updateIsolatedChapters(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
-            preferences[Keys.ISOLATED_CHAPTERS] = enabled
-        }
-    }
-
-    suspend fun updateSelectedChapterDividerId(id: String) {
-        context.dataStore.edit { preferences ->
-            preferences[Keys.SELECTED_CHAPTER_DIVIDER_ID] = id
-        }
-    }
-
-    suspend fun addCustomChapterDivider(svg: String): String {
-        val newId = "custom_${System.currentTimeMillis()}"
-        val newItem = CustomChapterDividerItem(newId, svg)
-        context.dataStore.edit { preferences ->
-            val existing = parseCustomChapterDividers(preferences[Keys.CUSTOM_CHAPTER_DIVIDERS_SERIALIZED])
-            val updated = existing + newItem
-            preferences[Keys.CUSTOM_CHAPTER_DIVIDERS_SERIALIZED] = serializeCustomChapterDividers(updated)
-            preferences[Keys.SELECTED_CHAPTER_DIVIDER_ID] = newId
-        }
-        return newId
-    }
-
-    suspend fun deleteCustomChapterDivider(id: String) {
-        context.dataStore.edit { preferences ->
-            val existing = parseCustomChapterDividers(preferences[Keys.CUSTOM_CHAPTER_DIVIDERS_SERIALIZED])
-            val updated = existing.filter { it.id != id }
-            preferences[Keys.CUSTOM_CHAPTER_DIVIDERS_SERIALIZED] = serializeCustomChapterDividers(updated)
-            if (preferences[Keys.SELECTED_CHAPTER_DIVIDER_ID] == id) {
-                preferences[Keys.SELECTED_CHAPTER_DIVIDER_ID] = "default"
-            }
-        }
-    }
-
     suspend fun updateScrollOverlapDp(overlapDp: Float) {
         context.dataStore.edit { preferences ->
             preferences[Keys.SCROLL_OVERLAP_DP] = overlapDp
+        }
+    }
+
+    suspend fun updateEdgeFadeMask(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[Keys.EDGE_FADE_MASK] = enabled
         }
     }
 

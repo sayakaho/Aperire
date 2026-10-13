@@ -53,7 +53,6 @@ function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 textAlign: cmd.textAlign,
                 hyphens: cmd.hyphens,
                 styleClasses: cmd.styleClasses,
-                divider: cmd.divider,
             });
             break;
         case 'UPDATE_GESTURES':
@@ -62,7 +61,6 @@ function handleReaderCommand(cmd: ReaderInboundCommand): void {
         case 'SET_PAGE_MODE':
             readerStore.update('layout', {
                 mode: cmd.mode === 'paged' ? 'paged' : 'vertical',
-                isolated: Boolean(cmd.isolated),
                 ...(cmd.animation ? { animation: cmd.animation } : {}),
                 ...(typeof cmd.scrollOverlapPx === 'number' ? { scrollOverlapPx: cmd.scrollOverlapPx } : {})
             });

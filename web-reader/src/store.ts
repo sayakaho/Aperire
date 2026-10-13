@@ -28,11 +28,9 @@ export const DEFAULT_READER_STATE: Readonly<ReaderState> = Object.freeze({
         lineHeight: 1.6,
         paraSpacingPx: 12,
         styleClasses: [],
-        divider: null,
     }),
     layout: Object.freeze({
         mode: 'paged',
-        isolated: false,
         animation: 'slide',
         scrollOverlapPx: 40,
     }),
@@ -193,10 +191,6 @@ export function isPaged(): boolean {
     return readerStore.getState().layout.mode === 'paged';
 }
 
-export function isIsolatedChapters(): boolean {
-    return readerStore.getState().layout.isolated;
-}
-
 export function getPageTurnAnimation(): PageTurnAnimationType {
     return readerStore.getState().layout.animation;
 }
@@ -215,7 +209,6 @@ export function initReaderState(cfg: InitialReaderConfig): void {
     }
     readerStore.update('layout', {
         mode: cfg.pageMode,
-        isolated: cfg.isolatedChapters,
         animation: cfg.pageTurnAnimation,
         scrollOverlapPx: typeof cfg.scrollOverlapPx === 'number' ? cfg.scrollOverlapPx : 40,
     });
@@ -239,6 +232,5 @@ export function initReaderState(cfg: InitialReaderConfig): void {
         textAlign: cfg.textAlign,
         hyphens: cfg.hyphens,
         styleClasses: cfg.styleClasses,
-        divider: cfg.divider,
     });
 }

@@ -8,14 +8,14 @@ import { getMetadata } from '../store';
  * 核心职责：
  * 1. 缓存已解析章节 DOM 条目 (StageEntry)
  * 2. 对同一章节并发 fetch 请求进行 Promise 级去重，消除重复网络请求
- * 3. 调度滑动窗口前向与后向章节预加载
+ * 3. 调度相邻章节预加载
  */
 /**
  * ChapterCache - 章节双级内存缓存与并发获取去重队列
  *
  * 核心架构：
  * 1. L1 原始文本层 (rawHtmlCache): 纯 HTML 字符串全书常驻，轻量且零 DOM 渲染开销
- * 2. L2 舞台 DOM 层 (stages): 仅在活跃视口滑动窗口内维护 StageEntry，随窗口滑动淘汰
+ * 2. L2 舞台 DOM 层 (stages): 维护当前章节与相邻预载 StageEntry，随切章淘汰
  * 3. 并发去重: 对同一章节并发 fetch 请求进行 Promise 级去重，消除重复网络请求
  */
 export class ChapterCache {

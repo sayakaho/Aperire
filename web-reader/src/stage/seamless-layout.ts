@@ -8,11 +8,10 @@ import type {
 } from './types';
 import { JUMP_TO_END_SENTINEL } from '../types';
 import { SpringPhysicsTokens } from '../motion/tokens';
-import { attachChapterDivider } from './divider';
 import { mountChapterStyles } from './parser';
-import { syncBodyClasses, findFirstVisibleBlock, ensureContainers, scrollByDelta, BLOCK_SELECTOR, type VisibleBlock } from '../utils';
+import { syncBodyClasses, findFirstVisibleBlock, ensureContainers, BLOCK_SELECTOR, type VisibleBlock } from '../utils';
 
-const SEAMLESS_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'mr-mode-isolated', 'seamless-mode', 'vertical-mode']);
+const SEAMLESS_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'vertical-mode']);
 
 function getPaddingTop(): number {
     const raw = getComputedStyle(document.documentElement).getPropertyValue('--reader-padding-top');
@@ -27,8 +26,8 @@ export function findTopVisibleBlock(container: HTMLElement): VisibleBlock | null
 }
 
 /**
- * SeamlessLayout - 垂直连续无缝滚动引擎
- * 专注于 3~5 章对称滑动窗口管理、向前插入上一章时的像素级高度滚动补偿与段落追踪
+ * SeamlessLayout - 垂直单章滚动引擎
+ * 专注于单章渲染、平滑按屏滚动、段落级进度探查与边界触达
  */
 export class SeamlessLayout implements LayoutEngine {
     private callbacks?: LayoutEngineCallbacks;
@@ -100,98 +99,15 @@ export class SeamlessLayout implements LayoutEngine {
         this.callbacks = callbacks;
     }
 
-    mount(entry: StageEntry, optionsOrIsolated?: LayoutMountOptions | boolean): void {
+    mount(entry: StageEntry, _options?: LayoutMountOptions | boolean): void {
         this.stopSmoothScroll();
-        const isolated = typeof optionsOrIsolated === 'boolean'
-            ? optionsOrIsolated
-            : (optionsOrIsolated?.isolated ?? true);
         const { activeStage, offlinePool } = ensureContainers();
 
-        if (isolated) {
-            activeStage.innerHTML = '';
-            offlinePool.innerHTML = '';
-            activeStage.appendChild(entry.section);
-            attachChapterDivider(entry.section, entry.chapterIndex);
-            mountChapterStyles(entry.chapterIndex, entry.styleElements);
-            syncBodyClasses(entry.newBodyClasses, SEAMLESS_PRESERVED_CLASSES);
-        } else {
-            if (entry.section.parentNode !== activeStage) {
-                this.mountSectionInActiveStage(entry.chapterIndex, entry.section, entry.styleElements);
-            }
-            syncBodyClasses(entry.newBodyClasses, SEAMLESS_PRESERVED_CLASSES);
-        }
-    }
-
-    mountSectionInActiveStage(
-        chapterIndex: number,
-        section: HTMLElement,
-        styleElements: (HTMLStyleElement | HTMLLinkElement)[]
-    ): void {
-        const { activeStage, offlinePool } = ensureContainers();
-        if (section.parentNode === activeStage) return;
-
-        mountChapterStyles(chapterIndex, styleElements);
-        attachChapterDivider(section, chapterIndex);
-
-        if (section.parentNode === offlinePool) {
-            offlinePool.removeChild(section);
-        }
-
-        const sections = Array.from(activeStage.querySelectorAll<HTMLElement>('section.mr-chapter'));
-        let insertBeforeNode: HTMLElement | null = null;
-        for (const sec of sections) {
-            const idxStr = sec.getAttribute('data-chapter-index');
-            if (idxStr !== null && parseInt(idxStr, 10) > chapterIndex) {
-                insertBeforeNode = sec;
-                break;
-            }
-        }
-
-        if (insertBeforeNode) {
-            // 向前挂载旧章：记录锚点顶部坐标并执行零跳动瞬时滚动补偿
-            // 临时禁用 overflowAnchor，防止 Chromium 原生滚动锚定与手动 scrollBy 双重补偿导致跳动
-            const prevOverflowAnchor = activeStage.style.overflowAnchor;
-            activeStage.style.overflowAnchor = 'none';
-
-            const topBefore = insertBeforeNode.getBoundingClientRect().top;
-            activeStage.insertBefore(section, insertBeforeNode);
-            const deltaY = insertBeforeNode.getBoundingClientRect().top - topBefore;
-            if (deltaY !== 0) {
-                window.scrollBy({ top: deltaY, behavior: 'instant' });
-            }
-
-            activeStage.style.overflowAnchor = prevOverflowAnchor;
-        } else {
-            activeStage.appendChild(section);
-        }
-    }
-
-    getHighestMountedChapterIndex(): number {
-        const { activeStage } = ensureContainers();
-        const sections = Array.from(activeStage.querySelectorAll<HTMLElement>('section.mr-chapter'));
-        let maxIdx = -1;
-        for (const sec of sections) {
-            const idxStr = sec.getAttribute('data-chapter-index');
-            if (idxStr !== null) {
-                const idx = parseInt(idxStr, 10);
-                if (idx > maxIdx) maxIdx = idx;
-            }
-        }
-        return maxIdx;
-    }
-
-    getLowestMountedChapterIndex(): number {
-        const { activeStage } = ensureContainers();
-        const sections = Array.from(activeStage.querySelectorAll<HTMLElement>('section.mr-chapter'));
-        let minIdx = 999999;
-        for (const sec of sections) {
-            const idxStr = sec.getAttribute('data-chapter-index');
-            if (idxStr !== null) {
-                const idx = parseInt(idxStr, 10);
-                if (idx < minIdx) minIdx = idx;
-            }
-        }
-        return minIdx === 999999 ? -1 : minIdx;
+        activeStage.innerHTML = '';
+        offlinePool.innerHTML = '';
+        activeStage.appendChild(entry.section);
+        mountChapterStyles(entry.chapterIndex, entry.styleElements);
+        syncBodyClasses(entry.newBodyClasses, SEAMLESS_PRESERVED_CLASSES);
     }
 
     scrollToChapter(
@@ -258,118 +174,34 @@ export class SeamlessLayout implements LayoutEngine {
         this.reportProgress(clampedY, maxScrollY, blockIndex, currentSection, targetIdx >= 0 ? targetIdx : undefined);
     }
 
-    checkScrollState(
-        contextOrIdx: ScrollStateContext | number,
-        maybeIsolated?: boolean,
-        maybeCallbacks?: {
-            onChapterChanged: (newChapterIndex: number) => void;
-            onPreload: (nextIdx?: number, prevIdx?: number) => void;
-        }
-    ): void {
+    checkScrollState(contextOrIdx: ScrollStateContext | number): void {
         const isContext = typeof contextOrIdx === 'object';
         const currentChapterIndex = isContext ? contextOrIdx.currentChapterIndex : contextOrIdx;
-        const isolated = isContext ? contextOrIdx.isolated : (maybeIsolated ?? true);
-        const callbacks = isContext ? {
-            onChapterChanged: contextOrIdx.onChapterChanged ?? (() => {}),
-            onPreload: contextOrIdx.onPreload ?? (() => {})
-        } : maybeCallbacks!;
         const currentY = window.scrollY;
         const totalHeight = document.documentElement.scrollHeight;
         const windowHeight = window.innerHeight;
 
-        if (!isolated) {
-            const { activeStage } = ensureContainers();
-            const sections = Array.from(activeStage.querySelectorAll<HTMLElement>('section.mr-chapter'));
+        const maxScrollY = Math.max(1, totalHeight - windowHeight);
+        const percent = Math.min(1.0, Math.max(0.0, currentY / maxScrollY));
 
-            let activeSection: HTMLElement | null = null;
-            let activeIdx = currentChapterIndex;
-
-            const viewportCenter = windowHeight / 3;
-            for (const sec of sections) {
-                const r = sec.getBoundingClientRect();
-                if (r.top <= viewportCenter && r.bottom > viewportCenter) {
-                    activeSection = sec;
-                    const idxStr = sec.getAttribute('data-chapter-index');
-                    if (idxStr !== null) {
-                        activeIdx = parseInt(idxStr, 10);
-                        break;
-                    }
-                }
-            }
-
-            if (!activeSection && sections.length > 0) {
-                let minDistance = 999999;
-                for (const sec of sections) {
-                    const r = sec.getBoundingClientRect();
-                    const dist = Math.abs(r.top);
-                    if (dist < minDistance) {
-                        minDistance = dist;
-                        activeSection = sec;
-                        const idxStr = sec.getAttribute('data-chapter-index');
-                        if (idxStr !== null) activeIdx = parseInt(idxStr, 10);
-                    }
-                }
-            }
-
-            const minChapterIndex = isContext ? (contextOrIdx.minChapterIndex ?? 0) : 0;
-            if (activeIdx !== currentChapterIndex && activeIdx >= minChapterIndex) {
-                callbacks.onChapterChanged(activeIdx);
-            }
-
-            if (activeSection) {
-                const chapterScrolled = Math.max(0, -activeSection.getBoundingClientRect().top);
-                const chapterMaxScroll = activeSection.offsetHeight > windowHeight
-                    ? (activeSection.offsetHeight - windowHeight)
-                    : Math.max(1, activeSection.offsetHeight);
-                const percent = Math.min(1.0, Math.max(0.0, chapterScrolled / chapterMaxScroll));
-
-                let blockIndex = 0;
-                const topBlock = findTopVisibleBlock(activeSection);
-                if (topBlock) {
-                    blockIndex = topBlock.index;
-                }
-
-                const step = windowHeight;
-                const totalPages = Math.max(1, Math.ceil(activeSection.offsetHeight / step));
-                const currentPage = Math.min(totalPages, Math.max(1, Math.floor(percent * totalPages) + 1));
-                this.callbacks?.onProgress({
-                    percent,
-                    blockIndex,
-                    chapterIndex: activeIdx,
-                    currentPage,
-                    totalPages
-                });
-
-                if (percent > 0.4) {
-                    callbacks.onPreload(activeIdx + 1, undefined);
-                } else if (percent < 0.25) {
-                    callbacks.onPreload(undefined, activeIdx - 1);
-                }
-            }
-        } else {
-            // 垂直单章隔离
-            const maxScrollY = Math.max(1, totalHeight - windowHeight);
-            const percent = Math.min(1.0, Math.max(0.0, currentY / maxScrollY));
-
-            let blockIndex = 0;
-            const { activeStage } = ensureContainers();
-            const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${currentChapterIndex}"]`);
-            if (currentSection) {
-                const topBlock = findTopVisibleBlock(currentSection);
-                if (topBlock) blockIndex = topBlock.index;
-            }
-
-            const step = windowHeight;
-            const totalPages = Math.max(1, Math.ceil(totalHeight / step));
-            const currentPage = Math.min(totalPages, Math.max(1, Math.floor(currentY / step) + 1));
-            this.callbacks?.onProgress({
-                percent,
-                blockIndex,
-                chapterIndex: currentChapterIndex,
-                currentPage,
-                totalPages
-            });
+        let blockIndex = 0;
+        const { activeStage } = ensureContainers();
+        const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${currentChapterIndex}"]`);
+        if (currentSection) {
+            const topBlock = findTopVisibleBlock(currentSection);
+            if (topBlock) blockIndex = topBlock.index;
         }
+
+        const step = windowHeight;
+        const totalPages = Math.max(1, Math.ceil(totalHeight / step));
+        const currentPage = Math.min(totalPages, Math.max(1, Math.floor(currentY / step) + 1));
+        this.callbacks?.onProgress({
+            percent,
+            blockIndex,
+            chapterIndex: currentChapterIndex,
+            currentPage,
+            totalPages
+        });
     }
 
     reportProgress(
@@ -422,7 +254,7 @@ export class SeamlessLayout implements LayoutEngine {
         }, true);
     }
 
-    turnNextPage(contextOrOverlap: TurnPageContext | number, maybeIsolated?: boolean): void {
+    turnNextPage(contextOrOverlap: TurnPageContext | number): void {
         const isContext = typeof contextOrOverlap === 'object';
         const scrollOverlapPx = isContext ? contextOrOverlap.scrollOverlapPx : contextOrOverlap;
         const scrollStep = Math.max(150, window.innerHeight - scrollOverlapPx);
@@ -442,7 +274,7 @@ export class SeamlessLayout implements LayoutEngine {
         this.triggerSmoothScroll(nextTarget);
     }
 
-    turnPrevPage(contextOrOverlap: TurnPageContext | number, maybeIsolated?: boolean): void {
+    turnPrevPage(contextOrOverlap: TurnPageContext | number): void {
         const isContext = typeof contextOrOverlap === 'object';
         const scrollOverlapPx = isContext ? contextOrOverlap.scrollOverlapPx : contextOrOverlap;
         const scrollStep = Math.max(150, window.innerHeight - scrollOverlapPx);
@@ -467,63 +299,20 @@ export class SeamlessLayout implements LayoutEngine {
         window.scrollTo({ top: maxScrollY, behavior: 'instant' });
     }
 
-    cleanupWindow(centerIndex: number, isolated: boolean, onRemoveStyles: (idx: number) => void): void {
+    cleanupWindow(centerIndex: number, onRemoveStyles: (idx: number) => void): void {
         const { activeStage } = ensureContainers();
         const sections = Array.from(activeStage.querySelectorAll<HTMLElement>('section.mr-chapter'));
-
-        if (isolated) {
-            for (const sec of sections) {
-                const idxStr = sec.getAttribute('data-chapter-index');
-                if (idxStr === null) continue;
-                const idx = parseInt(idxStr, 10);
-                if (isNaN(idx)) continue;
-                if (idx !== centerIndex) {
-                    if (sec.parentNode) {
-                        sec.parentNode.removeChild(sec);
-                    }
-                    onRemoveStyles(idx);
+        for (const sec of sections) {
+            const idxStr = sec.getAttribute('data-chapter-index');
+            if (idxStr === null) continue;
+            const idx = parseInt(idxStr, 10);
+            if (isNaN(idx)) continue;
+            if (idx !== centerIndex) {
+                if (sec.parentNode) {
+                    sec.parentNode.removeChild(sec);
                 }
+                onRemoveStyles(idx);
             }
-            return;
-        }
-
-        const anchor = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${centerIndex}"]`);
-        const topBefore = anchor ? anchor.getBoundingClientRect().top : 0;
-        let needsScrollCompensation = false;
-
-        // 卸载视口上方旧章时临时禁用 overflowAnchor，防止 Chromium 原生滚动锚定与手动 scrollByDelta 产生双重补偿跳动
-        const prevOverflowAnchor = activeStage.style.overflowAnchor;
-        activeStage.style.overflowAnchor = 'none';
-
-        try {
-            for (const sec of sections) {
-                const idxStr = sec.getAttribute('data-chapter-index');
-                if (idxStr === null) continue;
-                const idx = parseInt(idxStr, 10);
-                if (isNaN(idx)) continue;
-
-                if (idx < centerIndex - 2) {
-                    if (sec.parentNode) {
-                        sec.parentNode.removeChild(sec);
-                    }
-                    onRemoveStyles(idx);
-                    needsScrollCompensation = true;
-                } else if (idx > centerIndex + 2) {
-                    if (sec.parentNode) {
-                        sec.parentNode.removeChild(sec);
-                    }
-                    onRemoveStyles(idx);
-                }
-            }
-
-            if (anchor && needsScrollCompensation) {
-                const deltaY = anchor.getBoundingClientRect().top - topBefore;
-                if (deltaY !== 0) {
-                    scrollByDelta({ top: deltaY, behavior: 'instant' });
-                }
-            }
-        } finally {
-            activeStage.style.overflowAnchor = prevOverflowAnchor;
         }
     }
 }

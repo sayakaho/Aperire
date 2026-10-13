@@ -3,12 +3,10 @@ package com.dollchestra.aperire.ui.reader.host
 import android.content.Context
 import android.net.Uri
 import android.webkit.WebResourceResponse
-import com.dollchestra.aperire.data.parser.epub.ChapterDividers
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.parser.epub.EpubChapterPipeline
 import com.dollchestra.aperire.domain.model.Book
 import com.dollchestra.aperire.domain.model.Chapter
-import com.dollchestra.aperire.domain.model.CustomChapterDividerItem
 import com.dollchestra.aperire.domain.model.ReadingSettings
 import com.dollchestra.aperire.domain.model.reader.EpubSliceMapper
 import com.dollchestra.aperire.domain.model.reader.InitialReaderConfig
@@ -54,15 +52,6 @@ class EpubAssetProvider(
     private val archiveLock = Any()
 
     val virtualDomain: String = getVirtualDomain(book.bookUuid)
-
-    fun resolveDividerSvg(
-        selectedDividerId: String,
-        customDividers: List<CustomChapterDividerItem>
-    ): String = ChapterDividers.resolveDividerSvg(
-        context = context,
-        selectedDividerId = selectedDividerId,
-        customDividers = customDividers
-    )
 
     private fun resolveArchive(): EpubArchive? {
         if (archiveProvider != null) {
@@ -208,12 +197,6 @@ class EpubAssetProvider(
                 <link rel="stylesheet" type="text/css" href="${virtualDomain}__aperire_theme.css"/>
             """.trimIndent()
 
-            val dividerSvg = ChapterDividers.resolveDividerSvg(
-                context = context,
-                selectedDividerId = currentSettings.selectedChapterDividerId,
-                customDividers = currentSettings.customChapterDividers
-            )
-
             val chapterUrls = chaptersProvider().map { ch ->
                 val res = ch.primaryResourcePath ?: ch.resourcePath
                 if (res != null) "$virtualDomain${res.substringBefore('#')}" else null
@@ -227,7 +210,6 @@ class EpubAssetProvider(
                 bgHex = bgHex,
                 fgHex = fgHex,
                 isDark = isDark,
-                dividerSvg = dividerSvg,
                 scrollOverlapPx = currentSettings.scrollOverlapDp,
                 totalChapters = chaptersProvider().size,
                 minChapterIndex = ReaderSeekMath.resolveMinChapterIndex(chaptersProvider()),

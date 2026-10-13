@@ -24,9 +24,9 @@ object DampedOverscrollMath {
     const val DECAY_RANGE_FACTOR: Float = 1.50f
 
     /**
-     * 根据设备屏幕密度计算像素阈值
+     * 根据设备屏幕密度与 DP 阈值计算像素阈值
      */
-    fun thresholdPx(density: Float): Float = THRESHOLD_DP * density
+    fun thresholdPx(density: Float, thresholdDp: Float = THRESHOLD_DP): Float = thresholdDp * density
 
     /**
      * 根据像素阈值计算最大粘滞拉动距离

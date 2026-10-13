@@ -537,7 +537,7 @@ body.filter-decorations :is(p, div, span, h1, h2, h3, h4, h5, h6, a) {
 }
 
 /* ==========================================================================
-   7. 虚拟滑动窗口舞台系统 (Sliding Window Stage System)
+   7. 虚拟单章舞台系统 (Isolated Stage System)
    ========================================================================== */
 /* 主舞台：处于正常主文档流，高度完全等于当前章节，彻底消灭所有额外空白 */
 #mr-active-stage {
@@ -604,57 +604,6 @@ section.mr-chapter {
     width: auto;
     max-width: 100%;
     display: flow-root;
-}
-
-/* ==========================================================================
-   无缝连续滚动模式 (Seamless Mode) 章节流与国风墨韵波纹分割线
-   ========================================================================== */
-body.vertical-mode.seamless-mode section.mr-chapter {
-    margin-bottom: 0;
-    padding-bottom: 0;
-}
-
-body.vertical-mode.seamless-mode section.mr-chapter:last-child {
-    margin-bottom: 0;
-}
-
-body.vertical-mode.seamless-mode section.mr-chapter[data-last-chapter="true"] {
-    padding-bottom: 96px;
-}
-
-/* 章节间分割线容器 (支持任意自定义 SVG，原生渲染 defs / mask / linearGradient 等全套特性) */
-.mr-chapter-divider {
-    display: none;
-    box-sizing: border-box;
-    width: 90%;
-    max-width: 440px;
-    margin: 48px auto;
-    align-items: center;
-    justify-content: center;
-    pointer-events: none;
-    user-select: none;
-    -webkit-user-select: none;
-    color: var(--reader-fg, #2D241E);
-    --divider-ink: var(--reader-fg, #2D241E);
-    --divider-bg: var(--reader-bg, #FAF8F5);
-}
-
-body.vertical-mode.seamless-mode .mr-chapter-divider {
-    display: flex;
-}
-
-/* 最后一章禁止展示分割线 */
-body.vertical-mode.seamless-mode section.mr-chapter[data-last-chapter="true"] .mr-chapter-divider {
-    display: none !important;
-}
-
-/* 自适应缩放用户自定义或默认的分割线 SVG */
-.mr-chapter-divider svg,
-.mr-chapter-divider-svg {
-    width: 100%;
-    height: auto;
-    display: block;
-    overflow: visible;
 }
 
 

@@ -43,7 +43,7 @@ export function applyTypographyToDom(typography: TypographyState): void {
     }
 }
 
-export function applyLayoutClassesToDom(isPaged: boolean, isolated: boolean): void {
+export function applyLayoutClassesToDom(isPaged: boolean): void {
     const html = document.documentElement;
     const body = document.body;
     if (isPaged) {
@@ -60,11 +60,7 @@ export function applyLayoutClassesToDom(isPaged: boolean, isolated: boolean): vo
         if (body) {
             body.classList.remove('paged-mode');
             body.classList.add('vertical-mode');
-            if (!isolated) {
-                body.classList.add('seamless-mode');
-            } else {
-                body.classList.remove('seamless-mode');
-            }
+            body.classList.remove('seamless-mode');
         }
     }
 }
@@ -87,7 +83,7 @@ export function syncAllThemeToDom(): void {
     const state = readerStore.getState();
     applyPaletteToDom(state.palette);
     applyTypographyToDom(state.typography);
-    applyLayoutClassesToDom(state.layout.mode === 'paged', state.layout.isolated);
+    applyLayoutClassesToDom(state.layout.mode === 'paged');
 }
 
 // ==========================================
@@ -103,7 +99,7 @@ readerStore.subscribeKey('typography', (curr) => {
 });
 
 readerStore.subscribeKey('layout', (curr) => {
-    applyLayoutClassesToDom(curr.mode === 'paged', curr.isolated);
+    applyLayoutClassesToDom(curr.mode === 'paged');
 });
 
 // ==========================================

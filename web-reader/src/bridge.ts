@@ -53,7 +53,6 @@ export interface InboundApplyTypographyCommand {
     textAlign?: string;
     hyphens?: string;
     styleClasses?: string[];
-    divider?: string | null;
 }
 
 export interface InboundUpdateGesturesCommand {
@@ -64,7 +63,6 @@ export interface InboundUpdateGesturesCommand {
 export interface InboundSetPageModeCommand {
     type: 'SET_PAGE_MODE';
     mode: PageMode;
-    isolated: boolean;
     animation: PageTurnAnimationType;
     scrollOverlapPx?: number;
 }

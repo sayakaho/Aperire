@@ -53,7 +53,6 @@ class EpubEngineController(
     private var lastBgHex: String? = null
     private var lastFgHex: String? = null
     private var lastIsDark: Boolean = false
-    private var lastDividerSvg: String = ""
 
     val bridgeHandler = EpubBridgeHandler(onEvent = ::handleOutboundEvent)
 
@@ -102,7 +101,6 @@ class EpubEngineController(
                     bgHex = lastBgHex.orEmpty(),
                     fgHex = lastFgHex.orEmpty(),
                     isDark = lastIsDark,
-                    dividerSvg = lastDividerSvg,
                     force = false
                 )
             }
@@ -116,7 +114,7 @@ class EpubEngineController(
         return arrayOf<Any>(bgHex, fgHex, isDark).contentHashCode()
     }
 
-    internal fun computeTypographyHash(settings: ReadingSettings, dividerSvg: String): Int {
+    internal fun computeTypographyHash(settings: ReadingSettings): Int {
         return arrayOf<Any?>(
             settings.fontSizeSp,
             settings.lineHeightMultiplier,
@@ -132,10 +130,7 @@ class EpubEngineController(
             settings.overrideBookLayout,
             settings.disabledCssFilters,
             settings.chineseVariant,
-            settings.isMergeEmptyLinesEnabled,
-            settings.selectedChapterDividerId,
-            settings.customChapterDividers,
-            dividerSvg
+            settings.isMergeEmptyLinesEnabled
         ).contentDeepHashCode()
     }
 
@@ -144,7 +139,6 @@ class EpubEngineController(
         val scrollOverlapPx = settings.scrollOverlapDp.toFloat()
         return arrayOf<Any>(
             isPaged,
-            settings.isolatedChapters,
             settings.pageTurnAnimation,
             scrollOverlapPx
         ).contentHashCode()
@@ -160,7 +154,8 @@ class EpubEngineController(
             settings.customTapGridX2,
             settings.customTapGridY1,
             settings.customTapGridY2,
-            settings.customTapGridActions
+            settings.customTapGridActions,
+            settings.dampedPullSensitivity
         ).contentDeepHashCode()
     }
 
@@ -171,17 +166,15 @@ class EpubEngineController(
         settings: ReadingSettings,
         bgHex: String,
         fgHex: String,
-        isDark: Boolean,
-        dividerSvg: String
+        isDark: Boolean
     ) {
         lastSettings = settings
         lastBgHex = bgHex
         lastFgHex = fgHex
         lastIsDark = isDark
-        lastDividerSvg = dividerSvg
 
         lastPaletteHash = computePaletteHash(bgHex, fgHex, isDark)
-        lastTypographyHash = computeTypographyHash(settings, dividerSvg)
+        lastTypographyHash = computeTypographyHash(settings)
         lastPageModeHash = computePageModeHash(settings)
         lastGesturesHash = computeGesturesHash(settings)
     }
@@ -191,14 +184,12 @@ class EpubEngineController(
         bgHex: String,
         fgHex: String,
         isDark: Boolean,
-        dividerSvg: String,
         force: Boolean = false
     ) {
         lastSettings = settings
         lastBgHex = bgHex
         lastFgHex = fgHex
         lastIsDark = isDark
-        lastDividerSvg = dividerSvg
 
         val targetView = webView ?: return
 
@@ -217,14 +208,13 @@ class EpubEngineController(
         }
 
         // 2. 排版切片
-        val typographyHash = computeTypographyHash(settings, dividerSvg)
+        val typographyHash = computeTypographyHash(settings)
         if (force || lastTypographyHash != typographyHash) {
             lastTypographyHash = typographyHash
             EpubBridgeCommander.sendCommand(
                 targetView,
                 EpubSliceMapper.createTypographyCommand(
-                    settings = settings,
-                    dividerSvg = dividerSvg
+                    settings = settings
                 )
             )
         }

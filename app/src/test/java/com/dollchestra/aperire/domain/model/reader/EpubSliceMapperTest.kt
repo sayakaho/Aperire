@@ -4,6 +4,7 @@ import com.dollchestra.aperire.domain.model.PageMode
 import com.dollchestra.aperire.domain.model.PageTurnAnimation
 import com.dollchestra.aperire.domain.model.ReadingSettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -84,11 +85,10 @@ class EpubSliceMapperTest {
         assertEquals("#EEEEEE", paletteCmd.fgHex)
         assertEquals(0.82f, paletteCmd.imgBrightness, 0.001f)
 
-        val typographyCmd = EpubSliceMapper.createTypographyCommand(settings, "<svg>divider</svg>")
+        val typographyCmd = EpubSliceMapper.createTypographyCommand(settings)
         assertEquals(20f, typographyCmd.fontSizePx, 0.001f)
         assertEquals(1.6f, typographyCmd.lineHeight, 0.001f)
         assertEquals("serif", typographyCmd.fontFamily)
-        assertEquals("<svg>divider</svg>", typographyCmd.divider)
 
         val pageModeCmd = EpubSliceMapper.createPageModeCommand(settings, scrollOverlapPx = 48f)
         assertEquals("paged", pageModeCmd.mode)
@@ -143,7 +143,6 @@ class EpubSliceMapperTest {
             bgHex = "#FFFFFF",
             fgHex = "#000000",
             isDark = false,
-            dividerSvg = "<svg></svg>",
             scrollOverlapPx = 40f,
             totalChapters = 10,
             minChapterIndex = 0,
@@ -163,7 +162,6 @@ class EpubSliceMapperTest {
         assertEquals("slide", config.pageTurnAnimation)
         assertEquals("sans-serif", config.fontFamily)
         assertEquals(1.0f, config.imgBrightness, 0.001f)
-        assertEquals("<svg></svg>", config.divider)
         assertEquals(10, config.totalChapters)
         assertEquals(0, config.minChapterIndex)
         assertEquals(listOf("url1", "url2"), config.chapterUrls)

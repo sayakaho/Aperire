@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,6 +34,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,6 +46,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -53,6 +59,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
@@ -66,7 +73,10 @@ import com.dollchestra.aperire.domain.model.ReaderTapAction
 import com.dollchestra.aperire.domain.model.ReadingSettings
 import com.dollchestra.aperire.domain.model.TextType
 import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
+import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
+import com.dollchestra.aperire.ui.reader.shell.DampedPullDirection
+import com.dollchestra.aperire.ui.reader.shell.DampedPullIndicator
 import com.dollchestra.aperire.ui.reader.shell.ReaderAutoTurnEffect
 import com.dollchestra.aperire.ui.reader.shell.ReaderVolumeKeyEffect
 import com.dollchestra.aperire.ui.reader.canvas.resolveTapAction
@@ -484,6 +494,80 @@ fun TxtReaderCanvas(
                     }
                 }
 
+                val pullThresholdPx = DampedOverscrollMath.thresholdPx(density.density, settings.dampedPullSensitivity.thresholdDp)
+                val maxPullPx = DampedOverscrollMath.maxPullPx(pullThresholdPx)
+
+                var isDampedPulling by remember { mutableStateOf(false) }
+                var dampedPullProgress by remember { mutableFloatStateOf(0f) }
+                var dampedPullDirection by remember { mutableStateOf(DampedPullDirection.Up) }
+                var accumulatedPullDistance by remember { mutableFloatStateOf(0f) }
+                var hapticTriggered by remember { mutableStateOf(false) }
+                var lastTurnTime by remember { mutableLongStateOf(0L) }
+
+                val nestedScrollConnection = remember(uiState.currentChapterIndex, uiState.chapters.size, pullThresholdPx, maxPullPx) {
+                    object : NestedScrollConnection {
+                        override fun onPostScroll(
+                            consumed: Offset,
+                            available: Offset,
+                            source: NestedScrollSource
+                        ): Offset {
+                            if (source == NestedScrollSource.UserInput) {
+                                if (available.y < 0f && uiState.currentChapterIndex < uiState.chapters.size - 1) {
+                                    dampedPullDirection = DampedPullDirection.Up
+                                    accumulatedPullDistance = (accumulatedPullDistance - available.y).coerceIn(0f, maxPullPx)
+                                    isDampedPulling = accumulatedPullDistance > 0f
+                                    val prog = DampedOverscrollMath.progress(accumulatedPullDistance, pullThresholdPx)
+                                    dampedPullProgress = prog
+                                    if (prog >= 1f && !hapticTriggered) {
+                                        hapticTriggered = true
+                                        performBoundaryHaptic()
+                                    } else if (prog < 1f && hapticTriggered) {
+                                        hapticTriggered = false
+                                    }
+                                    return Offset(0f, available.y)
+                                } else if (available.y > 0f && uiState.currentChapterIndex > 0) {
+                                    dampedPullDirection = DampedPullDirection.Down
+                                    accumulatedPullDistance = (accumulatedPullDistance + available.y).coerceIn(0f, maxPullPx)
+                                    isDampedPulling = accumulatedPullDistance > 0f
+                                    val prog = DampedOverscrollMath.progress(accumulatedPullDistance, pullThresholdPx)
+                                    dampedPullProgress = prog
+                                    if (prog >= 1f && !hapticTriggered) {
+                                        hapticTriggered = true
+                                        performBoundaryHaptic()
+                                    } else if (prog < 1f && hapticTriggered) {
+                                        hapticTriggered = false
+                                    }
+                                    return Offset(0f, available.y)
+                                }
+                            }
+                            return Offset.Zero
+                        }
+
+                        override suspend fun onPreFling(available: Velocity): Velocity {
+                            val triggered = dampedPullProgress >= 1f
+                            val direction = dampedPullDirection
+                            isDampedPulling = false
+                            dampedPullProgress = 0f
+                            accumulatedPullDistance = 0f
+                            hapticTriggered = false
+
+                            if (triggered) {
+                                val now = System.currentTimeMillis()
+                                if (now - lastTurnTime > 500L) {
+                                    lastTurnTime = now
+                                    performTurnHaptic()
+                                    if (direction == DampedPullDirection.Up) {
+                                        onNextChapter()
+                                    } else {
+                                        onPrevChapter()
+                                    }
+                                }
+                            }
+                            return Velocity.Zero
+                        }
+                    }
+                }
+
                 // 统一音量键翻页
                 ReaderVolumeKeyEffect(
                     volumeDispatcher = volumeDispatcher,
@@ -550,6 +634,7 @@ fun TxtReaderCanvas(
                         modifier = Modifier
                             .fillMaxSize()
                             .displayCutoutPadding()
+                            .nestedScroll(nestedScrollConnection)
                             .padding(
                                 start = settings.pagePaddingLeftDp.dp,
                                 end = settings.pagePaddingRightDp.dp,
@@ -582,6 +667,21 @@ fun TxtReaderCanvas(
                             }
                         }
                     }
+
+                    DampedPullIndicator(
+                        progress = dampedPullProgress,
+                        visible = isDampedPulling,
+                        direction = dampedPullDirection,
+                        modifier = Modifier
+                            .align(if (dampedPullDirection == DampedPullDirection.Up) Alignment.BottomCenter else Alignment.TopCenter)
+                            .then(
+                                if (dampedPullDirection == DampedPullDirection.Up) {
+                                    Modifier.navigationBarsPadding().padding(bottom = 32.dp)
+                                } else {
+                                    Modifier.statusBarsPadding().padding(top = 32.dp)
+                                }
+                            )
+                    )
 
                     if (!settings.hideScrollBar && uiState.currentBlocks.isNotEmpty()) {
                         val totalItems = uiState.currentBlocks.size.coerceAtLeast(1)

@@ -48,7 +48,6 @@ data class InitialReaderConfig(
     val fontSizeSp: Float,
     val lineHeightMultiplier: Float,
     val pageMode: String,
-    val isolatedChapters: Boolean,
     val pageTurnAnimation: String,
     val paragraphSpacingDp: Float,
     val imgBrightness: Float,
@@ -61,7 +60,6 @@ data class InitialReaderConfig(
     val hyphens: String? = null,
     val scrollOverlapPx: Float? = null,
     val styleClasses: List<String> = emptyList(),
-    val divider: String? = null,
     val totalChapters: Int? = null,
     val minChapterIndex: Int? = null,
     val chapterUrls: List<String?>? = null,
@@ -96,8 +94,7 @@ sealed class ReaderInboundCommand {
         val indentEm: Float,
         val textAlign: String,
         val hyphens: String,
-        val styleClasses: List<String>,
-        val divider: String? = null
+        val styleClasses: List<String>
     ) : ReaderInboundCommand()
 
     @Serializable
@@ -110,7 +107,6 @@ sealed class ReaderInboundCommand {
     @SerialName("SET_PAGE_MODE")
     data class SetPageMode(
         val mode: String, // "paged" | "vertical"
-        val isolated: Boolean,
         val animation: String, // "slide" | "cover" | "fade" | "none"
         val scrollOverlapPx: Float = 40f
     ) : ReaderInboundCommand()

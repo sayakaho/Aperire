@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Swipe
 import androidx.compose.material.icons.filled.SwipeVertical
 import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -47,7 +46,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -74,6 +72,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.model.DoubleTapAction
 import com.dollchestra.aperire.domain.model.PageMode
 import com.dollchestra.aperire.domain.model.PageTurnAnimation
+import com.dollchestra.aperire.domain.model.DampedPullSensitivity
 import com.dollchestra.aperire.domain.model.ReadingSettings
 import com.dollchestra.aperire.domain.model.TapZoneLayout
 import com.dollchestra.aperire.domain.model.DEFAULT_CUSTOM_TAP_GRID_ACTIONS
@@ -101,12 +100,10 @@ internal fun ControlsSettingsSection(
     ControlsSettingsContent(
         settings = settings,
         onPageModeChange = viewModel::setPageMode,
+        onDampedPullSensitivityChange = viewModel::setDampedPullSensitivity,
         onPageTurnAnimationChange = viewModel::setPageTurnAnimation,
-        onIsolatedChaptersChange = viewModel::setIsolatedChapters,
-        onSelectChapterDividerId = viewModel::setSelectedChapterDividerId,
-        onAddCustomChapterDivider = viewModel::addCustomChapterDivider,
-        onDeleteCustomChapterDivider = viewModel::deleteCustomChapterDivider,
         onScrollOverlapChange = viewModel::setScrollOverlapDp,
+        onEdgeFadeMaskChange = viewModel::setEdgeFadeMask,
         onHideScrollBarChange = viewModel::setHideScrollBar,
         onTapSidesToTurnChange = viewModel::setTapSidesToTurn,
         onSwapTapZonesChange = viewModel::setSwapTapZones,
@@ -132,12 +129,10 @@ internal fun ControlsSettingsSection(
 internal fun ControlsSettingsContent(
     settings: ReadingSettings,
     onPageModeChange: (PageMode) -> Unit,
+    onDampedPullSensitivityChange: (DampedPullSensitivity) -> Unit,
     onPageTurnAnimationChange: (PageTurnAnimation) -> Unit,
-    onIsolatedChaptersChange: (Boolean) -> Unit,
-    onSelectChapterDividerId: (String) -> Unit = {},
-    onAddCustomChapterDivider: (String) -> Unit = {},
-    onDeleteCustomChapterDivider: (String) -> Unit = {},
     onScrollOverlapChange: (Float) -> Unit,
+    onEdgeFadeMaskChange: (Boolean) -> Unit,
     onHideScrollBarChange: (Boolean) -> Unit,
     onTapSidesToTurnChange: (Boolean) -> Unit,
     onSwapTapZonesChange: (Boolean) -> Unit,
@@ -157,18 +152,6 @@ internal fun ControlsSettingsContent(
     modifier: Modifier = Modifier
 ) {
     var showCustomGridEditor by remember { mutableStateOf(false) }
-    var showDividerSheet by remember { mutableStateOf(false) }
-
-    if (showDividerSheet) {
-        ChapterDividerBottomSheet(
-            selectedDividerId = settings.selectedChapterDividerId,
-            customDividers = settings.customChapterDividers,
-            onSelectDividerId = onSelectChapterDividerId,
-            onAddCustomDivider = onAddCustomChapterDivider,
-            onDeleteCustomDivider = onDeleteCustomChapterDivider,
-            onDismissRequest = { showDividerSheet = false }
-        )
-    }
 
     if (showCustomGridEditor) {
         CustomTapGridEditorDialog(
@@ -218,38 +201,54 @@ internal fun ControlsSettingsContent(
         }
 
         // -------------------------------------------------------------
-        // B. 翻页模式高级选项 (含公共项：章节边界过渡 + 模式专属项，紧随模式选择下方)
+        // B. 模式高级选项 (含公共项：阻尼切章灵敏度 + 水平动画 vs 垂直重叠/遮罩/滚动条)
         // -------------------------------------------------------------
         item {
             SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                // 公共项: 独立章节 (Switch 开关：开启保持单章独立并使用阻尼切章，关闭则垂直无缝连续、水平直接翻页)
-                item(key = "isolatedChapters") {
-                    SegmentedSwitchItem(
-                        title = stringResource(R.string.reader_settings_isolated_chapters),
-                        subtitle = stringResource(R.string.reader_settings_isolated_chapters_desc),
-                        checked = settings.isolatedChapters,
-                        onCheckedChange = onIsolatedChaptersChange
+                // 公共项：阻尼切章灵敏度 (Slider 3 档：低 / 中 / 高)
+                item(key = "dampedPullSensitivity") {
+                    val sensitivityOptions = DampedPullSensitivity.entries
+                    SegmentedSliderItem(
+                        title = stringResource(R.string.reader_settings_damped_pull_sensitivity),
+                        valueBadgeText = when (settings.dampedPullSensitivity) {
+                            DampedPullSensitivity.Low -> stringResource(R.string.reader_settings_damped_pull_low)
+                            DampedPullSensitivity.Medium -> stringResource(R.string.reader_settings_damped_pull_medium)
+                            DampedPullSensitivity.High -> stringResource(R.string.reader_settings_damped_pull_high)
+                        },
+                        value = settings.dampedPullSensitivity.ordinal.toFloat(),
+                        onValueChange = {
+                            val targetIndex = it.roundToInt().coerceIn(0, sensitivityOptions.lastIndex)
+                            onDampedPullSensitivityChange(sensitivityOptions[targetIndex])
+                        },
+                        valueRange = 0f..2f,
+                        steps = 1,
+                        minLabel = stringResource(R.string.reader_settings_damped_pull_low),
+                        maxLabel = stringResource(R.string.reader_settings_damped_pull_high)
                     )
                 }
 
-                // 模式专属动态选项 (水平翻页动画 vs 垂直滚屏重叠与滚动条)
                 animatedItems(targetState = settings.pageMode) { mode ->
                     when (mode) {
                         PageMode.Horizontal -> {
-                            // 水平翻页模式专属：翻页动画效果 (使用 SegmentedDropdownItem 下拉菜单)
+                            // 水平翻页模式专属：翻页动画效果 (下拉菜单: 覆盖 / 平移 / 淡入 / 无)
                             item(key = "pageTurnAnimation") {
                                 SegmentedDropdownItem(
                                     title = stringResource(R.string.reader_settings_animation),
                                     selectedValue = settings.pageTurnAnimation,
-                                    options = PageTurnAnimation.entries,
+                                    options = listOf(
+                                        PageTurnAnimation.Cover,
+                                        PageTurnAnimation.Slide,
+                                        PageTurnAnimation.Fade,
+                                        PageTurnAnimation.None
+                                    ),
                                     onOptionSelected = onPageTurnAnimationChange,
                                     labelProvider = { anim ->
                                         when (anim) {
-                                            PageTurnAnimation.Slide -> stringResource(R.string.reader_settings_anim_slide)
                                             PageTurnAnimation.Cover -> stringResource(R.string.reader_settings_anim_cover)
+                                            PageTurnAnimation.Slide -> stringResource(R.string.reader_settings_anim_slide)
                                             PageTurnAnimation.Fade -> stringResource(R.string.reader_settings_anim_fade)
-                                            PageTurnAnimation.Curl -> stringResource(R.string.reader_settings_anim_curl)
                                             PageTurnAnimation.None -> stringResource(R.string.reader_settings_anim_none)
+                                            PageTurnAnimation.Curl -> stringResource(R.string.reader_settings_anim_cover)
                                         }
                                     }
                                 )
@@ -257,16 +256,7 @@ internal fun ControlsSettingsContent(
                         }
 
                         PageMode.Vertical -> {
-                            // 垂直滚动模式专属：章节分割线、重叠高度 (0~80dp)、隐藏滚动条
-                            item(key = "chapterDivider") {
-                                SegmentedNavigationItem(
-                                    title = stringResource(R.string.reader_settings_chapter_divider),
-                                    subtitle = stringResource(R.string.reader_settings_chapter_divider_desc),
-                                    trailingIcon = Icons.Default.Tune,
-                                    onClick = { showDividerSheet = true }
-                                )
-                            }
-
+                            // 垂直滚动模式专属：重叠高度 (0~80dp)、边缘渐隐遮罩、隐藏滚动条
                             // 滚屏重叠高度 (Slider 0~80 dp, 步长 10dp)
                             item(key = "scrollOverlap") {
                                 SegmentedSliderItem(
@@ -281,6 +271,16 @@ internal fun ControlsSettingsContent(
                                     steps = 7,
                                     minLabel = stringResource(R.string.reader_settings_scroll_overlap_min),
                                     maxLabel = stringResource(R.string.reader_settings_scroll_overlap_max)
+                                )
+                            }
+
+                            // 边缘渐隐遮罩 (Switch)
+                            item(key = "edgeFadeMask") {
+                                SegmentedSwitchItem(
+                                    title = stringResource(R.string.reader_settings_edge_fade_mask),
+                                    subtitle = stringResource(R.string.reader_settings_edge_fade_mask_desc),
+                                    checked = settings.edgeFadeMask,
+                                    onCheckedChange = onEdgeFadeMaskChange
                                 )
                             }
 

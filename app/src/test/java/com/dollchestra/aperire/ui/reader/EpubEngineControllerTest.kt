@@ -325,19 +325,17 @@ class EpubEngineControllerTest {
         val bgHex = "#ffffff"
         val fgHex = "#000000"
         val isDark = false
-        val dividerSvg = "<svg></svg>"
 
         controller.seedSettingsSnapshot(
             settings = settings,
             bgHex = bgHex,
             fgHex = fgHex,
-            isDark = isDark,
-            dividerSvg = dividerSvg
+            isDark = isDark
         )
 
         // 验证快照 Hash 与当前配置哈希完全吻合
         assertEquals(controller.computePaletteHash(bgHex, fgHex, isDark), controller.computePaletteHash(bgHex, fgHex, isDark))
-        assertEquals(controller.computeTypographyHash(settings, dividerSvg), controller.computeTypographyHash(settings, dividerSvg))
+        assertEquals(controller.computeTypographyHash(settings), controller.computeTypographyHash(settings))
         assertEquals(controller.computePageModeHash(settings), controller.computePageModeHash(settings))
         assertEquals(controller.computeGesturesHash(settings), controller.computeGesturesHash(settings))
     }

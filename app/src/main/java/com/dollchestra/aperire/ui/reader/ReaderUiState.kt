@@ -4,6 +4,7 @@ import com.dollchestra.aperire.domain.model.Book
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.ReaderBlock
 import com.dollchestra.aperire.domain.model.ReadingSettings
+import com.dollchestra.aperire.domain.model.TocNode
 import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.model.reader.ReaderStatusBarMetrics
 
@@ -13,6 +14,7 @@ import com.dollchestra.aperire.domain.model.reader.ReaderStatusBarMetrics
 data class ReaderUiState(
     val book: Book? = null,
     val chapters: List<Chapter> = emptyList(),
+    val tocTree: List<TocNode> = emptyList(),
     val chapterByteOffsets: LongArray = LongArray(0),
     val totalBytes: Long = 1L,
     val currentChapterIndex: Int = 0,
@@ -38,6 +40,7 @@ data class ReaderUiState(
 
         if (book != other.book) return false
         if (chapters != other.chapters) return false
+        if (tocTree != other.tocTree) return false
         if (!chapterByteOffsets.contentEquals(other.chapterByteOffsets)) return false
         if (totalBytes != other.totalBytes) return false
         if (currentChapterIndex != other.currentChapterIndex) return false
@@ -61,6 +64,7 @@ data class ReaderUiState(
     override fun hashCode(): Int {
         var result = book?.hashCode() ?: 0
         result = 31 * result + chapters.hashCode()
+        result = 31 * result + tocTree.hashCode()
         result = 31 * result + chapterByteOffsets.contentHashCode()
         result = 31 * result + totalBytes.hashCode()
         result = 31 * result + currentChapterIndex

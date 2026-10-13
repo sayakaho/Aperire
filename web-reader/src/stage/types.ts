@@ -1,7 +1,7 @@
 /**
  * web-reader Layer 4: 舞台排版层专用内部契约与接口
  *
- * 专注于排版执行引擎 (LayoutEngine)、章节条目 (StageEntry) 与滑动窗口上下文。
+ * 专注于排版执行引擎 (LayoutEngine)、章节条目 (StageEntry) 与舞台排版上下文。
  * 此文件收拢 L4 内部协作契约，避免舞台实现细节下沉泄露至 L0 全局契约。
  */
 
@@ -18,14 +18,12 @@ export interface TurnPageContext {
     minChapterIndex?: number;
     totalChapters: number;
     scrollOverlapPx: number;
-    isolated: boolean;
     fromX?: number;
 }
 
 export interface ScrollStateContext {
     currentChapterIndex: number;
     minChapterIndex?: number;
-    isolated: boolean;
     onChapterChanged?: (newChapterIndex: number) => void;
     onPreload?: (nextIdx?: number, prevIdx?: number) => void;
 }
@@ -45,7 +43,6 @@ export interface LayoutEngineCallbacks {
 }
 
 export interface LayoutMountOptions {
-    isolated?: boolean;
 }
 
 export interface LayoutEngine {

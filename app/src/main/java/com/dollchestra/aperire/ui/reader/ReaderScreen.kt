@@ -25,6 +25,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +43,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -60,6 +63,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.ui.res.stringResource
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.model.PageMode
 import com.dollchestra.aperire.domain.model.matchesOffset
 import com.dollchestra.aperire.domain.model.reader.ReaderStatusBarMetrics
 import com.dollchestra.aperire.ui.theme.bookCoverShape
@@ -429,6 +433,33 @@ fun ReaderScreen(
                         animatedVisibilityScope = animatedVisibilityScope
                     )
 
+                    // 垂直滚动模式边缘渐隐遮罩
+                    if (settings.pageMode == PageMode.Vertical && settings.edgeFadeMask && !isCoverChapter) {
+                        val fadeHeight = 28.dp
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(fadeHeight)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(readingColors.background, Color.Transparent)
+                                    )
+                                )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(fadeHeight)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, readingColors.background)
+                                    )
+                                )
+                        )
+                    }
+
                     // 原生 Compose 阅读状态栏 (页眉页脚，置于阅读器界面层内)
                     ReaderStatusBarOverlay(
                         visible = !showControls && !uiState.isLoading && !isCoverChapter,
@@ -501,7 +532,7 @@ fun ReaderScreen(
             // 目录抽屉弹窗
             if (showChapterSheet) {
                 ChapterDrawerSheet(
-                    chapters = uiState.chapters,
+                    tocTree = uiState.tocTree,
                     currentChapterIndex = uiState.currentChapterIndex,
                     onSelectChapter = { index ->
                         viewModel.switchChapter(index)

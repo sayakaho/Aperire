@@ -12,9 +12,6 @@ class ReadingSettingsTest {
         val settings = ReadingSettings()
         assertEquals(PageMode.Horizontal, settings.pageMode)
         assertEquals(PageTurnAnimation.Slide, settings.pageTurnAnimation)
-        assertFalse(settings.isolatedChapters)
-        assertEquals("wave", settings.selectedChapterDividerId)
-        assertTrue(settings.customChapterDividers.isEmpty())
         assertEquals(40f, settings.scrollOverlapDp)
         assertFalse(settings.hideScrollBar)
 
@@ -72,7 +69,7 @@ class ReadingSettingsTest {
         assertEquals(24f, settings.pagePaddingBottomDp)
         assertEquals(18f, settings.pagePaddingLeftDp)
         assertEquals(18f, settings.pagePaddingRightDp)
-        assertEquals("parchment", settings.selectedThemeId)
+        assertEquals("wheat", settings.selectedThemeId)
         assertTrue(settings.customThemes.isEmpty())
         assertTrue(settings.themeFollowSystem)
         assertFalse(settings.themeManualDarkMode)

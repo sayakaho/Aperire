@@ -23,6 +23,7 @@ class ReaderWebView(context: Context) : WebView(context) {
     var isVerticalMode: Boolean = false
     var canPullPrev: Boolean = false
     var canPullNext: Boolean = false
+    var pullThresholdDp: Float = DampedOverscrollMath.THRESHOLD_DP
     var onOverscrollProgress: ((progress: Float, direction: String) -> Unit)? = null
     var onOverscrollRelease: ((triggered: Boolean, direction: String) -> Unit)? = null
     var onHapticTriggered: (() -> Unit)? = null
@@ -145,7 +146,7 @@ class ReaderWebView(context: Context) : WebView(context) {
 
                 if (isDampedActive) {
                     val density = resources.displayMetrics.density
-                    val threshold = DampedOverscrollMath.thresholdPx(density)
+                    val threshold = DampedOverscrollMath.thresholdPx(density, pullThresholdDp)
                     val maxPull = DampedOverscrollMath.maxPullPx(threshold)
                     val dir = overscrollDirection
                     val previousAccumulated = accumulatedOverscroll
@@ -211,7 +212,7 @@ class ReaderWebView(context: Context) : WebView(context) {
                 isFingerDown = false
                 if (isDampedActive) {
                     val density = resources.displayMetrics.density
-                    val threshold = DampedOverscrollMath.thresholdPx(density)
+                    val threshold = DampedOverscrollMath.thresholdPx(density, pullThresholdDp)
                     val progress = DampedOverscrollMath.progress(accumulatedOverscroll, threshold)
                     val triggered = progress >= 1.0f
                     val dir = overscrollDirection

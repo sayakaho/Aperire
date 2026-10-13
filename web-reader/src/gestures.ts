@@ -1,6 +1,6 @@
 import type { TapAction, TapConfig } from './types';
 import { Bridge } from './bridge';
-import { readerStore, getMetadata, isPaged, isIsolatedChapters } from './store';
+import { readerStore, getMetadata, isPaged } from './store';
 import { getScrollWidth, getScrollX, getScrollY } from './utils';
 import { stageManager } from './stage';
 import { DampedOverscrollTokens } from './motion/tokens';

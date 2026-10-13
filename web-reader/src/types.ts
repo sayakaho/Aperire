@@ -73,12 +73,10 @@ export interface TypographyState {
     textAlign?: string;
     hyphens?: string;
     styleClasses?: string[];
-    divider?: string | null;
 }
 
 export interface LayoutState {
     mode: PageMode;
-    isolated: boolean;
     animation: PageTurnAnimationType;
     scrollOverlapPx: number;
 }
@@ -110,7 +108,6 @@ export interface InitialReaderConfig {
     fontSizeSp: number;
     lineHeightMultiplier: number;
     pageMode: PageMode;
-    isolatedChapters: boolean;
     pageTurnAnimation: PageTurnAnimationType;
     paragraphSpacingDp: number;
     imgBrightness: number;
@@ -123,7 +120,6 @@ export interface InitialReaderConfig {
     hyphens?: string;
     scrollOverlapPx?: number;
     styleClasses?: string[];
-    divider?: string | null;
     totalChapters?: number;
     minChapterIndex?: number;
     chapterUrls?: (string | null)[];

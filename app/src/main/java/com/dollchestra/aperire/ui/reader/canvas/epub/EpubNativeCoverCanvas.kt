@@ -107,7 +107,7 @@ fun EpubNativeCoverCanvas(
     }
 
     val isVertical = settings.pageMode == PageMode.Vertical
-    val pullThresholdPx = DampedOverscrollMath.thresholdPx(density.density)
+    val pullThresholdPx = DampedOverscrollMath.thresholdPx(density.density, settings.dampedPullSensitivity.thresholdDp)
     val maxPullPx = DampedOverscrollMath.maxPullPx(pullThresholdPx)
 
     var isDampedPulling by remember { mutableStateOf(false) }

@@ -31,7 +31,6 @@ class EpubBridgeProtocolTest {
 
         val setPageMode = ReaderInboundCommand.SetPageMode(
             mode = "vertical",
-            isolated = false,
             animation = "slide",
             scrollOverlapPx = 50f
         )
@@ -88,7 +87,6 @@ class EpubBridgeProtocolTest {
             fontSizeSp = 19f,
             lineHeightMultiplier = 1.65f,
             pageMode = "paged",
-            isolatedChapters = false,
             pageTurnAnimation = "slide",
             paragraphSpacingDp = 12f,
             imgBrightness = 1.0f

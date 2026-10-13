@@ -14,6 +14,12 @@ enum class PageTurnAnimation {
     None    // 无动画秒切
 }
 
+enum class DampedPullSensitivity(val thresholdDp: Float) {
+    Low(56f),
+    Medium(72f),
+    High(96f)
+}
+
 enum class ReaderTapAction {
     PrevPage,
     NextPage,
@@ -89,11 +95,6 @@ data class ReaderThemeItem(
     val darkTextHex: String
 )
 
-data class CustomChapterDividerItem(
-    val id: String,
-    val svg: String
-)
-
 data class ReadingSettings(
     val fontSizeSp: Float = 19f,
     val lineHeightMultiplier: Float = 1.65f,
@@ -111,14 +112,15 @@ data class ReadingSettings(
     val themeManualDarkMode: Boolean = false,
     val pageMode: PageMode = PageMode.Horizontal,
 
-    // 翻页模式专属
+    // 翻页模式专属 (公共项)
+    val dampedPullSensitivity: DampedPullSensitivity = DampedPullSensitivity.Medium,
+
+    // 水平翻页模式专属
     val pageTurnAnimation: PageTurnAnimation = PageTurnAnimation.Slide,
 
-    // 章节组织与过渡（公共）
-    val isolatedChapters: Boolean = false,
-    val selectedChapterDividerId: String = "wave",
-    val customChapterDividers: List<CustomChapterDividerItem> = emptyList(),
+    // 垂直滚动模式专属
     val scrollOverlapDp: Float = 40f,
+    val edgeFadeMask: Boolean = false,
     val hideScrollBar: Boolean = false,
 
     // 触控与点击翻页（通用）

@@ -4,7 +4,7 @@ import { PagedLayout, findPagedVisibleBlock } from './paged-layout';
 import { SeamlessLayout, findTopVisibleBlock } from './seamless-layout';
 import { ChapterCache } from './cache';
 import { Bridge } from '../bridge';
-import { readerStore, getMetadata, isPaged, isIsolatedChapters, getScrollOverlapPx } from '../store';
+import { readerStore, getMetadata, isPaged, getScrollOverlapPx } from '../store';
 import { ensureImagesLoaded, ensureContainers } from '../utils';
 import { animateChapterTransition } from '../motion';
 
@@ -25,7 +25,6 @@ export interface StageEngine {
     checkScrollState(): void;
     reportProgress(current: number, max: number, blockIndex?: number, section?: HTMLElement | null, chapterIndex?: number): void;
     getCurrentChapterIndex(): number;
-    onIsolatedChaptersChanged?(isolated: boolean): void;
     turnNextPage?(fromX?: number): void;
     turnPrevPage?(fromX?: number): void;
     dragFollow?(dx: number): void;
@@ -43,7 +42,7 @@ export interface StageEngine {
  * 
  * 核心职责：
  * 1. 章节生命周期与全局单一信任源 (currentChapterIndex)；
- * 2. 调度 ChapterCache 预加载与滑动窗口淘汰；
+ * 2. 调度 ChapterCache 预加载与非当前章节缓存淘汰；
  * 3. 动态委派排版策略至 LayoutEngine (PagedLayout / SeamlessLayout)；
  * 4. 管理 NavigationAck (RequestId) 防倒流闭环。
  */
@@ -132,82 +131,22 @@ export class StageManager implements StageEngine {
         }
 
         const { activeStage } = ensureContainers();
-        const sections = Array.from(activeStage.querySelectorAll<HTMLElement>('section.mr-chapter'));
-        if (sections.length === 0) return minIdx;
-
-        if (isPaged() || sections.length === 1) {
-            const first = sections[0];
+        const first = activeStage.querySelector<HTMLElement>('section.mr-chapter');
+        if (first) {
             const parsed = parseInt(first.getAttribute('data-chapter-index') || '', 10);
             if (!isNaN(parsed) && parsed >= minIdx) {
                 this.currentChapterIndex = parsed;
                 return parsed;
             }
-            return minIdx;
         }
-
-        // 垂直多章无缝模式下：以视口中央偏上 (window.innerHeight / 3) 寻找相交 section
-        const viewportCenter = window.innerHeight / 3;
-        for (const sec of sections) {
-            const r = sec.getBoundingClientRect();
-            if (r.top <= viewportCenter && r.bottom > viewportCenter) {
-                const parsed = parseInt(sec.getAttribute('data-chapter-index') || '', 10);
-                if (!isNaN(parsed) && parsed >= minIdx) {
-                    this.currentChapterIndex = parsed;
-                    return parsed;
-                }
-            }
-        }
-
-        // 备选：距离视口基线最近的 section
-        let minDistance = Infinity;
-        let candidateIdx = minIdx;
-        for (const sec of sections) {
-            const r = sec.getBoundingClientRect();
-            const dist = Math.abs(r.top - viewportCenter);
-            if (dist < minDistance) {
-                minDistance = dist;
-                const parsed = parseInt(sec.getAttribute('data-chapter-index') || '', 10);
-                if (!isNaN(parsed) && parsed >= minIdx) {
-                    candidateIdx = parsed;
-                }
-            }
-        }
-        this.currentChapterIndex = candidateIdx;
-        return candidateIdx;
+        return minIdx;
     }
 
     // ==========================================
     // 统一数据加载与预加载流水线
     // ==========================================
 
-    private handlePreMount = async (entry: StageEntry): Promise<void> => {
-        // 垂直无缝滚动且非单章隔离时，预先解码图片后再插入活动舞台，消灭跳变
-        if (!isPaged() && !isIsolatedChapters()) {
-            const { offlinePool } = ensureContainers();
-            offlinePool.appendChild(entry.section);
-
-            await ensureImagesLoaded(entry.section);
-            if (!isPaged() && !isIsolatedChapters()) {
-                const highest = this.seamlessLayout.getHighestMountedChapterIndex();
-                const lowest = this.seamlessLayout.getLowestMountedChapterIndex();
-                if (
-                    entry.chapterIndex === highest + 1 ||
-                    entry.chapterIndex === lowest - 1 ||
-                    Math.abs(entry.chapterIndex - this.currentChapterIndex) <= 1
-                ) {
-                    this.seamlessLayout.mountSectionInActiveStage(entry.chapterIndex, entry.section, entry.styleElements);
-                } else {
-                    if (entry.section && entry.section.parentNode === offlinePool) {
-                        offlinePool.removeChild(entry.section);
-                    }
-                }
-            } else {
-                if (entry.section && entry.section.parentNode === offlinePool) {
-                    offlinePool.removeChild(entry.section);
-                }
-            }
-        }
-    };
+    private handlePreMount = async (_entry: StageEntry): Promise<void> => {};
 
     private loadChapterEntry(chapterIndex: number, fallbackUrl?: string): Promise<StageEntry | null> {
         return this.cache.loadChapterEntry(chapterIndex, fallbackUrl, this.handlePreMount);
@@ -218,20 +157,18 @@ export class StageManager implements StageEngine {
     }
 
     // ==========================================
-    // 章节生命周期与淘汰 (滑动窗口维护)
+    // 章节生命周期与淘汰 (单章/邻章缓存维护)
     // ==========================================
 
     private safeCleanupStages(centerIndex: number): void {
-        const isolated = isIsolatedChapters();
-        const maxDistance = isPaged() ? 1 : (isolated ? 0 : 2);
         if (!isPaged()) {
-            this.seamlessLayout.cleanupWindow(centerIndex, isolated, (idx) => {
+            this.seamlessLayout.cleanupWindow(centerIndex, (idx) => {
                 removeChapterStyles(idx);
                 this.cache.delete(idx);
             });
         }
         for (const [idx, entry] of this.cache.entries()) {
-            if (Math.abs(idx - centerIndex) > maxDistance) {
+            if (Math.abs(idx - centerIndex) > 1) {
                 if (entry.section && entry.section.parentNode) {
                     entry.section.parentNode.removeChild(entry.section);
                 }
@@ -315,7 +252,7 @@ export class StageManager implements StageEngine {
         if (!this.cache.hasRawHtml(chapterIndex)) {
             this.cache.setRawHtml(chapterIndex, document.documentElement.outerHTML);
         }
-        this.getActiveLayoutEngine().mount(entry, { isolated: isIsolatedChapters() });
+        this.getActiveLayoutEngine().mount(entry);
 
         const revealStage = () => {
             document.body.classList.add('mr-ready');
@@ -372,12 +309,10 @@ export class StageManager implements StageEngine {
             const entry = this.cache.get(chapterIndex)!;
             const engine = this.getActiveLayoutEngine();
 
-            engine.mount(entry, { isolated: isIsolatedChapters() });
+            engine.mount(entry);
             this.currentChapterIndex = chapterIndex;
             engine.scrollToChapter(entry.section, toEnd, initialProgress, initialBlockIndex);
-            if (isPaged() || isIsolatedChapters()) {
-                animateChapterTransition(entry.section, direction);
-            }
+            animateChapterTransition(entry.section, direction);
 
             return ensureImagesLoaded(entry.section).then(() => {
                 if (this.activeNavigationEpoch !== epoch || this.currentChapterIndex !== chapterIndex) return;
@@ -412,12 +347,10 @@ export class StageManager implements StageEngine {
             }
 
             const engine = this.getActiveLayoutEngine();
-            engine.mount(entry, { isolated: isIsolatedChapters() });
+            engine.mount(entry);
             this.currentChapterIndex = chapterIndex;
             engine.scrollToChapter(entry.section, toEnd, initialProgress, initialBlockIndex);
-            if (isPaged() || isIsolatedChapters()) {
-                animateChapterTransition(entry.section, direction);
-            }
+            animateChapterTransition(entry.section, direction);
 
             return ensureImagesLoaded(entry.section).then(() => {
                 if (this.activeNavigationEpoch !== epoch || this.currentChapterIndex !== chapterIndex) return;
@@ -480,29 +413,6 @@ export class StageManager implements StageEngine {
         this.getActiveLayoutEngine().checkScrollState({
             currentChapterIndex: this.currentChapterIndex,
             minChapterIndex,
-            isolated: isIsolatedChapters(),
-            onChapterChanged: (newIdx) => {
-                this.currentChapterIndex = newIdx;
-                const entry = this.cache.get(newIdx);
-                if (entry) {
-                    mountChapterStyles(newIdx, entry.styleElements);
-                }
-                Bridge.onChapterChanged(newIdx);
-                this.scheduleWindowPreload(newIdx);
-                this.safeCleanupStages(newIdx);
-            },
-            onPreload: (nextIdx, prevIdx) => {
-                if (nextIdx !== undefined) {
-                    if (nextIdx < totalChapters && !this.cache.has(nextIdx) && !this.cache.isLoading(nextIdx)) {
-                        this.loadChapterEntry(nextIdx);
-                    }
-                }
-                if (prevIdx !== undefined) {
-                    if (prevIdx >= minChapterIndex && !this.cache.has(prevIdx) && !this.cache.isLoading(prevIdx)) {
-                        this.loadChapterEntry(prevIdx);
-                    }
-                }
-            }
         });
     }
 
@@ -530,7 +440,6 @@ export class StageManager implements StageEngine {
             minChapterIndex,
             totalChapters,
             scrollOverlapPx: getScrollOverlapPx(),
-            isolated: isIsolatedChapters(),
             fromX,
         });
     }
@@ -542,7 +451,6 @@ export class StageManager implements StageEngine {
             minChapterIndex,
             totalChapters,
             scrollOverlapPx: getScrollOverlapPx(),
-            isolated: isIsolatedChapters(),
             fromX,
         });
     }
@@ -597,29 +505,8 @@ export class StageManager implements StageEngine {
     }
 
     // ==========================================
-    // 模式切换与隔离变化
+    // 模式切换
     // ==========================================
-
-    onIsolatedChaptersChanged(isolated: boolean): void {
-        if (isPaged()) {
-            this.pagedLayout.updateStageColumnBreaks();
-            return;
-        }
-
-        if (!isolated) {
-            const nextEntry = this.cache.get(this.currentChapterIndex + 1);
-            const prevEntry = this.cache.get(this.currentChapterIndex - 1);
-            if (nextEntry && nextEntry.section) {
-                this.seamlessLayout.mountSectionInActiveStage(this.currentChapterIndex + 1, nextEntry.section, nextEntry.styleElements);
-            }
-            if (prevEntry && prevEntry.section) {
-                this.seamlessLayout.mountSectionInActiveStage(this.currentChapterIndex - 1, prevEntry.section, prevEntry.styleElements);
-            }
-            this.scheduleWindowPreload(this.currentChapterIndex);
-        } else {
-            this.safeCleanupStages(this.currentChapterIndex);
-        }
-    }
 
     onPageModeChanged(wasPaged?: boolean): void {
         const currentIdx = this.getCurrentChapterIndex();
@@ -655,12 +542,9 @@ export class StageManager implements StageEngine {
         const entry = this.cache.get(currentIdx);
         if (entry) {
             const engine = this.getActiveLayoutEngine();
-            engine.mount(entry, { isolated: isIsolatedChapters() });
+            engine.mount(entry);
             engine.restoreProgress(0, currentBlockIndex, currentIdx);
             this.safeCleanupStages(currentIdx);
-            if (!isPaged() && !isIsolatedChapters()) {
-                this.scheduleWindowPreload(currentIdx);
-            }
         } else {
             this.isInitialized = false;
             this.initFirstChapter(currentIdx);
@@ -689,9 +573,6 @@ export const stageManager = new StageManager();
 
 readerStore.subscribeKey('layout', (curr, prev) => {
     if (!stageManager.isStageInitialized()) return;
-    if (curr.isolated !== prev.isolated) {
-        stageManager.onIsolatedChaptersChanged(curr.isolated);
-    }
     if ((curr.mode === 'paged') !== (prev.mode === 'paged')) {
         stageManager.onPageModeChanged(prev.mode === 'paged');
     }

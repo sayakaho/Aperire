@@ -125,10 +125,6 @@ fun EpubWebViewCanvas(
     var isDampedPulling by remember { mutableStateOf(false) }
 
     val controller = remember(book.id) {
-        val dividerValue = assetProvider.resolveDividerSvg(
-            selectedDividerId = settings.selectedChapterDividerId,
-            customDividers = settings.customChapterDividers
-        )
         EpubEngineController(
             onNavigationAck = { reqId, chIdx ->
                 currentOnNavigationAck?.invoke(reqId, chIdx)
@@ -180,8 +176,7 @@ fun EpubWebViewCanvas(
                 settings = settings,
                 bgHex = bgHex,
                 fgHex = fgHex,
-                isDark = readingColors.isDark,
-                dividerSvg = dividerValue
+                isDark = readingColors.isDark
             )
         }
     }
@@ -196,16 +191,11 @@ fun EpubWebViewCanvas(
         fgHex,
         readingColors.isDark
     ) {
-        val dividerValue = assetProvider.resolveDividerSvg(
-            selectedDividerId = settings.selectedChapterDividerId,
-            customDividers = settings.customChapterDividers
-        )
         controller.dispatchSettings(
             settings = settings,
             bgHex = bgHex,
             fgHex = fgHex,
-            isDark = readingColors.isDark,
-            dividerSvg = dividerValue
+            isDark = readingColors.isDark
         )
     }
 
@@ -289,6 +279,7 @@ fun EpubWebViewCanvas(
                 val isVertical = !isPaged
                 webView.isVerticalMode = isVertical
                 webView.overScrollMode = View.OVER_SCROLL_NEVER
+                webView.pullThresholdDp = settings.dampedPullSensitivity.thresholdDp
                 webView.canPullPrev = chapter.index > 0
                 webView.canPullNext = chapters.isEmpty() || chapter.index < chapters.size - 1
                 webView.onOverscrollProgress = { progress, direction ->

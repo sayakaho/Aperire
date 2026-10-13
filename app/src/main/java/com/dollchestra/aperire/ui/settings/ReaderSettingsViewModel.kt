@@ -7,6 +7,7 @@ import com.dollchestra.aperire.data.datastore.ReadingSettingsStore
 import com.dollchestra.aperire.domain.model.DoubleTapAction
 import com.dollchestra.aperire.domain.model.PageMode
 import com.dollchestra.aperire.domain.model.PageTurnAnimation
+import com.dollchestra.aperire.domain.model.DampedPullSensitivity
 import com.dollchestra.aperire.domain.model.ReaderTapAction
 import com.dollchestra.aperire.domain.model.ReadingSettings
 import com.dollchestra.aperire.domain.model.TapZoneLayout
@@ -37,39 +38,27 @@ class ReaderSettingsViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
+    fun setDampedPullSensitivity(sensitivity: DampedPullSensitivity) {
+        viewModelScope.launch {
+            settingsStore.updateDampedPullSensitivity(sensitivity)
+        }
+    }
+
     fun setPageTurnAnimation(animation: PageTurnAnimation) {
         viewModelScope.launch {
             settingsStore.updatePageTurnAnimation(animation)
         }
     }
 
-    fun setIsolatedChapters(enabled: Boolean) {
-        viewModelScope.launch {
-            settingsStore.updateIsolatedChapters(enabled)
-        }
-    }
-
-    fun setSelectedChapterDividerId(id: String) {
-        viewModelScope.launch {
-            settingsStore.updateSelectedChapterDividerId(id)
-        }
-    }
-
-    fun addCustomChapterDivider(svg: String) {
-        viewModelScope.launch {
-            settingsStore.addCustomChapterDivider(svg)
-        }
-    }
-
-    fun deleteCustomChapterDivider(id: String) {
-        viewModelScope.launch {
-            settingsStore.deleteCustomChapterDivider(id)
-        }
-    }
-
     fun setScrollOverlapDp(overlapDp: Float) {
         viewModelScope.launch {
             settingsStore.updateScrollOverlapDp(overlapDp)
+        }
+    }
+
+    fun setEdgeFadeMask(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.updateEdgeFadeMask(enabled)
         }
     }
 

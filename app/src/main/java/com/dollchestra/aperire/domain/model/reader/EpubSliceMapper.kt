@@ -91,8 +91,7 @@ object EpubSliceMapper {
     )
 
     fun createTypographyCommand(
-        settings: ReadingSettings,
-        dividerSvg: String? = null
+        settings: ReadingSettings
     ): ReaderInboundCommand.ApplyTypography = ReaderInboundCommand.ApplyTypography(
         fontSizePx = settings.fontSizeSp,
         lineHeight = settings.lineHeightMultiplier,
@@ -110,8 +109,7 @@ object EpubSliceMapper {
             disabledCssFilters = settings.disabledCssFilters,
             chineseVariant = settings.chineseVariant,
             isMergeEmptyLinesEnabled = settings.isMergeEmptyLinesEnabled
-        ),
-        divider = dividerSvg
+        )
     )
 
     fun createPageModeCommand(
@@ -119,7 +117,6 @@ object EpubSliceMapper {
         scrollOverlapPx: Float
     ): ReaderInboundCommand.SetPageMode = ReaderInboundCommand.SetPageMode(
         mode = mapPageMode(settings.pageMode),
-        isolated = settings.isolatedChapters,
         animation = mapPageTurnAnimation(settings.pageTurnAnimation),
         scrollOverlapPx = scrollOverlapPx
     )
@@ -137,7 +134,6 @@ object EpubSliceMapper {
         bgHex: String,
         fgHex: String,
         isDark: Boolean,
-        dividerSvg: String? = null,
         scrollOverlapPx: Float = 40f,
         totalChapters: Int? = null,
         minChapterIndex: Int? = null,
@@ -152,7 +148,6 @@ object EpubSliceMapper {
         fontSizeSp = settings.fontSizeSp,
         lineHeightMultiplier = settings.lineHeightMultiplier,
         pageMode = mapPageMode(settings.pageMode),
-        isolatedChapters = settings.isolatedChapters,
         pageTurnAnimation = mapPageTurnAnimation(settings.pageTurnAnimation),
         paragraphSpacingDp = settings.paragraphSpacingDp,
         imgBrightness = mapImageBrightness(isDark),
@@ -171,7 +166,6 @@ object EpubSliceMapper {
             chineseVariant = settings.chineseVariant,
             isMergeEmptyLinesEnabled = settings.isMergeEmptyLinesEnabled
         ),
-        divider = dividerSvg,
         totalChapters = totalChapters,
         minChapterIndex = minChapterIndex,
         chapterUrls = chapterUrls,
@@ -204,6 +198,6 @@ fun ReadingSettings.toTapConfig(): TapConfig {
         customTapGridY1 = customTapGridY1,
         customTapGridY2 = customTapGridY2,
         customTapGridActions = actionsStr,
-        pullThresholdDp = DampedOverscrollMath.THRESHOLD_DP
+        pullThresholdDp = this.dampedPullSensitivity.thresholdDp
     )
 }

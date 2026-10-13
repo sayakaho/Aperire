@@ -7,13 +7,12 @@ import type {
     LayoutEngineCallbacks
 } from './types';
 import { JUMP_TO_END_SENTINEL } from '../types';
-import { attachChapterDivider } from './divider';
 import { mountChapterStyles } from './parser';
 import { getPageTurnAnimation } from '../store';
 import { getScrollWidth, getScrollX, setScrollX, syncBodyClasses, findFirstVisibleBlock, ensureContainers, BLOCK_SELECTOR, type VisibleBlock } from '../utils';
 import { executePageTurnTransition, executeSpringBackTransition, resetAnimationLayers, applyDragFollow } from '../motion';
 
-const PAGED_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'mr-mode-isolated', 'paged-mode']);
+const PAGED_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'paged-mode']);
 
 /**
  * 在水平多栏排版下，以 O(log N) 二分探查当前可视列的第一个段落块
@@ -58,7 +57,6 @@ export class PagedLayout implements LayoutEngine {
         });
 
         activeStage.appendChild(entry.section);
-        attachChapterDivider(entry.section, entry.chapterIndex);
         mountChapterStyles(entry.chapterIndex, entry.styleElements);
         syncBodyClasses(entry.newBodyClasses, PAGED_PRESERVED_CLASSES);
         this.updateStageColumnBreaks();

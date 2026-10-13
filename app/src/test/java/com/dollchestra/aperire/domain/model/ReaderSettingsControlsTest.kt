@@ -14,12 +14,10 @@ class ReaderSettingsControlsTest {
 
         val vertical = initial.copy(
             pageMode = PageMode.Vertical,
-            isolatedChapters = true,
             scrollOverlapDp = 60f,
             hideScrollBar = true
         )
         assertEquals(PageMode.Vertical, vertical.pageMode)
-        assertTrue(vertical.isolatedChapters)
         assertEquals(60f, vertical.scrollOverlapDp)
         assertTrue(vertical.hideScrollBar)
 
