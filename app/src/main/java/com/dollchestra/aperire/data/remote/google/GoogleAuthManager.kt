@@ -17,16 +17,23 @@ import kotlinx.coroutines.withContext
  */
 class GoogleAuthManager(context: Context) {
 
+    companion object {
+        /**
+         * 默认 Google OAuth 2.0 Web/Server Client ID，供云端凭据校验使用
+         */
+        const val DEFAULT_SERVER_CLIENT_ID = "1046992832918-glcokvg4v56si3qhe7ie2dndfc0drgmq.apps.googleusercontent.com"
+    }
+
     private val credentialManager = CredentialManager.create(context.applicationContext)
 
     /**
      * 拉起 Credential Manager 凭据选择面板进行 Google 账号一键免密登录
      * @param activityContext 用于展示系统底部 Sheet 的 Activity 上下文
-     * @param serverClientId 可选 Web/Server Client ID（若已在 Google Cloud Console 配置）
+     * @param serverClientId 可选 Web/Server Client ID（默认使用内置 [DEFAULT_SERVER_CLIENT_ID]）
      */
     suspend fun signIn(
         activityContext: Context,
-        serverClientId: String = ""
+        serverClientId: String = DEFAULT_SERVER_CLIENT_ID
     ): Result<GoogleAccountProfile> = withContext(Dispatchers.Main) {
         try {
             val googleIdOptionBuilder = GetGoogleIdOption.Builder()

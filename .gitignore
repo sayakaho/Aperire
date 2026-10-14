@@ -15,6 +15,8 @@ node_modules/
 *.jks
 *.keystore
 *.p12
+keystore.properties
+!keystore/debug.keystore
 
 # Local configuration
 local.properties
@@ -52,6 +54,12 @@ app/schemas/
 docs/
 ARCHITECTURE.md
 AGENTS.md
+CLAUDE.md
+CLAUDE.local.md
 .agents/
 .claude/
+
+# Local sample & test books
+sample-books/
+test-books/
 
