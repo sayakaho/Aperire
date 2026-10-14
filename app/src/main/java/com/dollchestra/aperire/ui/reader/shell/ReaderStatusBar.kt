@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -214,7 +213,6 @@ fun ReaderStatusBarOverlay(
                     .fillMaxWidth()
                     .displayCutoutPadding()
                     .heightIn(min = settings.pagePaddingBottomDp.dp)
-                    .navigationBarsPadding()
                     .padding(
                         start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
                         end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,

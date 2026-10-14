@@ -247,11 +247,10 @@ fun ReaderScreen(
         showControls = false
     }
 
-    // 沉浸模式系统栏行为与生命周期管理：
-    // 在进入阅读器的第一时间（0ms）即刻进入沉浸隐藏，保证排版引擎一开始就拿到最终沉浸全屏尺寸，杜绝正文二次拉伸跳变
+    // 沉浸模式系统栏生命周期管理：隐藏系统栏实现全屏沉浸，采用 BEHAVIOR_DEFAULT 保证全面屏手势单次侧滑即刻响应返回
     DisposableEffect(insetsController) {
         insetsController?.apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             hide(WindowInsetsCompat.Type.systemBars())
         }
         onDispose {
@@ -259,7 +258,7 @@ fun ReaderScreen(
         }
     }
 
-    // 仅在用户主动唤醒/收起菜单时控制系统栏显隐
+    // 控制菜单唤醒时显隐系统栏
     LaunchedEffect(insetsController, showControls) {
         if (isExiting) return@LaunchedEffect
         insetsController?.let { controller ->
@@ -267,7 +266,7 @@ fun ReaderScreen(
                 controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
                 controller.show(WindowInsetsCompat.Type.systemBars())
             } else {
-                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
                 controller.hide(WindowInsetsCompat.Type.systemBars())
             }
         }
