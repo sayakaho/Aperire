@@ -3,6 +3,7 @@ package com.dollchestra.aperire.data.parser
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.Book
 import com.dollchestra.aperire.domain.model.BookFormat
+import com.dollchestra.aperire.domain.model.TocNode
 import com.dollchestra.aperire.domain.text.WordCounter
 import java.io.FileInputStream
 
@@ -50,7 +51,15 @@ object TxtParser : BookParser {
             charset = detectedCharset.name(),
             bookUuid = java.util.UUID.randomUUID().toString(),
             wordCount = chaptersResult.wordCount,
-            chapters = chaptersResult.chapters
+            chapters = chaptersResult.chapters,
+            tocTree = chaptersResult.chapters.map { ch ->
+                TocNode(
+                    id = "ch_${ch.index}",
+                    title = ch.title,
+                    level = 0,
+                    targetChapterIndex = ch.index
+                )
+            }
         )
     }
 

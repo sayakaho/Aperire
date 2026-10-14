@@ -48,7 +48,8 @@ data class BookEntity(
     val rights: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val lastReadAt: Long = System.currentTimeMillis(),
-    val fileLastModified: Long = 0L
+    val fileLastModified: Long = 0L,
+    val tocJson: String? = null
 ) {
     fun toDomain(): Book = Book(
         id = id,
@@ -83,7 +84,8 @@ data class BookEntity(
         rights = rights,
         createdAt = createdAt,
         lastReadAt = lastReadAt,
-        fileLastModified = fileLastModified
+        fileLastModified = fileLastModified,
+        tocJson = tocJson
     )
 
     companion object {
@@ -120,7 +122,8 @@ data class BookEntity(
             rights = book.rights,
             createdAt = book.createdAt,
             lastReadAt = book.lastReadAt,
-            fileLastModified = book.fileLastModified
+            fileLastModified = book.fileLastModified,
+            tocJson = book.tocJson
         )
     }
 }
