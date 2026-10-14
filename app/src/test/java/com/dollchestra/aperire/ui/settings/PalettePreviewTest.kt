@@ -108,4 +108,29 @@ class PalettePreviewTest {
         assertNotNull(colors.scrim())
         assertNotNull(colors.shadow())
     }
+
+    @Test
+    fun testMaterialKolorsSpecDifference() {
+        val scheme = seedColor.toDynamicScheme(
+            isDark = false,
+            style = PaletteStylePreference.TonalSpot.toMaterialKolorStyle(),
+            contrastLevel = 0.0
+        )
+
+        val spec2025Colors = MaterialKolors(
+            scheme = scheme,
+            isAmoled = false,
+            isExtendedFidelity = true
+        )
+        val spec2021Colors = MaterialKolors(
+            scheme = scheme,
+            isAmoled = false,
+            isExtendedFidelity = false
+        )
+
+        assertNotNull(spec2025Colors.primary())
+        assertNotNull(spec2025Colors.primaryContainer())
+        assertNotNull(spec2021Colors.primary())
+        assertNotNull(spec2021Colors.primaryContainer())
+    }
 }

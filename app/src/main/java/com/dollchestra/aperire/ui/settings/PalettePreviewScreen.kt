@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -159,22 +160,30 @@ fun PalettePreviewScreen(
     ) { innerPadding ->
         LazyColumn(
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
                 bottom = innerPadding.calculateBottomPadding() + 24.dp
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = innerPadding.calculateTopPadding())
         ) {
-            // 控制面板区域：调色盘风格与色彩规范版本
+            // 种子色标识区域（普通项，随列表正常滑出）
             item {
-                PreviewControlsSection(
+                SeedColorHeader(
+                    seedColor = currentSeedColor,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 10.dp)
+                )
+            }
+
+            // 控制面板区域：调色盘风格与色彩规范版本（紧凑吸顶控制坞）
+            stickyHeader {
+                StickyPreviewControlsBar(
                     selectedStyle = previewStyle,
                     onStyleSelected = { previewStyle = it },
                     selectedSpec = previewSpec,
-                    onSpecSelected = { previewSpec = it },
-                    seedColor = currentSeedColor
+                    onSpecSelected = { previewSpec = it }
                 )
             }
 
@@ -182,7 +191,8 @@ fun PalettePreviewScreen(
             item {
                 TonalPalettesSection(
                     dynamicScheme = dynamicScheme,
-                    onCopyColor = { hex -> copyColorToClipboard(context, hex) }
+                    onCopyColor = { hex -> copyColorToClipboard(context, hex) },
+                    modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
 
@@ -190,7 +200,8 @@ fun PalettePreviewScreen(
             item {
                 SemanticColorRolesSection(
                     colors = colors,
-                    onCopyColor = { hex -> copyColorToClipboard(context, hex) }
+                    onCopyColor = { hex -> copyColorToClipboard(context, hex) },
+                    modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
         }
@@ -198,69 +209,116 @@ fun PalettePreviewScreen(
 }
 
 /**
- * 顶部交互调试控制器
+ * 种子色展示标头（普通滚动项）
  */
 @Composable
-private fun PreviewControlsSection(
+private fun SeedColorHeader(
+    seedColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(seedColor)
+                .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = String.format("#%06X", 0xFFFFFF and seedColor.toArgb()),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+/**
+ * 紧凑吸顶控制坞（Sticky Preview Controls Bar）
+ *
+ * 剥离大标题以最高空间效率承载“色彩规范版本”与“调色盘风格”按键组。
+ * 支持自适应屏幕：窄屏双行紧凑叠放，宽屏/平板单行横向并排。
+ */
+@Composable
+private fun StickyPreviewControlsBar(
     selectedStyle: PaletteStylePreference,
     onStyleSelected: (PaletteStylePreference) -> Unit,
     selectedSpec: ColorSpecVersion,
     onSpecSelected: (ColorSpecVersion) -> Unit,
-    seedColor: Color
+    modifier: Modifier = Modifier
 ) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = Modifier.fillMaxWidth()
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier.fillMaxWidth()
     ) {
-        // 种子色标识
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Box(
+        Column(modifier = Modifier.fillMaxWidth()) {
+            BoxWithConstraints(
                 modifier = Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(seedColor)
-                    .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = String.format("#%06X", 0xFFFFFF and seedColor.toArgb()),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            Text(
-                text = selectedSpec.name,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                val isWide = maxWidth >= 600.dp
+                if (isWide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ButtonGroup(
+                            items = ColorSpecVersion.entries,
+                            selectedItem = selectedSpec,
+                            onItemSelected = onSpecSelected,
+                            variant = ButtonGroupVariant.Connected,
+                            modifier = Modifier.width(280.dp),
+                            itemLabel = { spec ->
+                                if (spec == ColorSpecVersion.Spec2025) "Spec 2025 (MD3E)" else "Spec 2021 (M3)"
+                            }
+                        )
+
+                        ButtonGroup(
+                            items = PaletteStylePreference.entries,
+                            selectedItem = selectedStyle,
+                            onItemSelected = onStyleSelected,
+                            variant = ButtonGroupVariant.Scrollable,
+                            modifier = Modifier.weight(1f),
+                            itemLabel = { stringResource(it.labelRes) }
+                        )
+                    }
+                } else {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        ButtonGroup(
+                            items = ColorSpecVersion.entries,
+                            selectedItem = selectedSpec,
+                            onItemSelected = onSpecSelected,
+                            variant = ButtonGroupVariant.Connected,
+                            itemLabel = { spec ->
+                                if (spec == ColorSpecVersion.Spec2025) "Spec 2025 (MD3E)" else "Spec 2021 (M3)"
+                            }
+                        )
+
+                        ButtonGroup(
+                            items = PaletteStylePreference.entries,
+                            selectedItem = selectedStyle,
+                            onItemSelected = onStyleSelected,
+                            variant = ButtonGroupVariant.Scrollable,
+                            itemLabel = { stringResource(it.labelRes) }
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                thickness = 0.5.dp
             )
         }
-
-        // 1. 色彩规范切换）
-        ButtonGroup(
-            title = stringResource(R.string.appearance_color_spec),
-            items = ColorSpecVersion.entries,
-            selectedItem = selectedSpec,
-            onItemSelected = onSpecSelected,
-            variant = ButtonGroupVariant.Connected,
-            itemLabel = { spec ->
-                if (spec == ColorSpecVersion.Spec2025) "Spec 2025 (MD3E)" else "Spec 2021 (M3)"
-            }
-        )
-
-        // 2. 调色盘风格切换
-        ButtonGroup(
-            title = stringResource(R.string.appearance_palette_style),
-            items = PaletteStylePreference.entries,
-            selectedItem = selectedStyle,
-            onItemSelected = onStyleSelected,
-            variant = ButtonGroupVariant.Scrollable,
-            itemLabel = { stringResource(it.labelRes) }
-        )
     }
 }
 
@@ -276,11 +334,12 @@ private val StandardTones = listOf(0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 98
 @Composable
 private fun TonalPalettesSection(
     dynamicScheme: DynamicScheme,
-    onCopyColor: (String) -> Unit
+    onCopyColor: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         shape = CardShape,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
@@ -467,11 +526,12 @@ private fun TonalPalettesLandscapeLayout(
 @Composable
 private fun SemanticColorRolesSection(
     colors: MaterialKolors,
-    onCopyColor: (String) -> Unit
+    onCopyColor: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         shape = CardShape,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
