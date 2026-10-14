@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -104,69 +105,80 @@ fun ReaderScreen(
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showChapterSheet by rememberSaveable { mutableStateOf(false) }
 
-    val tocDesc = stringResource(R.string.reader_toc)
-    val autoTurnDesc = stringResource(R.string.reader_action_auto_turn)
-    val bookmarkDesc = stringResource(R.string.reader_action_bookmark)
-    val themeDesc = stringResource(R.string.reader_cycle_theme)
-    val settingsDesc = stringResource(R.string.reader_settings)
+    // 阶梯式生命周期调度：首帧让出给导航容器几何形变，次帧激活正文画布，正文稳定后再闲时预热控制坞
+    var isCanvasWarmupAllowed by remember { mutableStateOf(false) }
+    var isControlsPrewarmed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        isCanvasWarmupAllowed = true
+        withFrameNanos { }
+        isControlsPrewarmed = true
+    }
 
+    val isActionsReady = showControls || isControlsPrewarmed
     val dockActions = remember(
+        isActionsReady,
         showChapterSheet,
         showSettingsSheet,
         settings.autoTurnEnabled,
-        isCurrentBookmarked,
-        tocDesc,
-        autoTurnDesc,
-        bookmarkDesc,
-        themeDesc,
-        settingsDesc
+        isCurrentBookmarked
     ) {
-        listOf(
-            DockActionItem.SheetLauncher(
-                id = "toc",
-                icon = Icons.AutoMirrored.Filled.MenuBook,
-                contentDescription = tocDesc,
-                isSheetOpen = showChapterSheet,
-                onClick = {
-                    showControls = false
-                    showChapterSheet = true
-                }
-            ),
-            DockActionItem.ToggleShortcut(
-                id = "auto_turn",
-                inactiveIcon = Icons.Default.PlayArrow,
-                activeIcon = Icons.Default.Pause,
-                contentDescription = autoTurnDesc,
-                isActive = settings.autoTurnEnabled,
-                onToggle = { viewModel.toggleAutoTurn() }
-            ),
-            DockActionItem.ToggleShortcut(
-                id = "bookmark",
-                inactiveIcon = Icons.Outlined.BookmarkBorder,
-                activeIcon = Icons.Default.Bookmark,
-                contentDescription = bookmarkDesc,
-                isActive = isCurrentBookmarked,
-                onToggle = { viewModel.toggleBookmarkAtCurrentOffset() }
-            ),
-            DockActionItem.ToggleShortcut(
-                id = "theme",
-                inactiveIcon = Icons.Default.Palette,
-                activeIcon = Icons.Default.Palette,
-                contentDescription = themeDesc,
-                isActive = false,
-                onToggle = { viewModel.cycleTheme() }
-            ),
-            DockActionItem.SheetLauncher(
-                id = "settings",
-                icon = Icons.Default.Tune,
-                contentDescription = settingsDesc,
-                isSheetOpen = showSettingsSheet,
-                onClick = {
-                    showControls = false
-                    showSettingsSheet = true
-                }
+        if (!isActionsReady) {
+            emptyList()
+        } else {
+            val tocDesc = context.getString(R.string.reader_toc)
+            val autoTurnDesc = context.getString(R.string.reader_action_auto_turn)
+            val bookmarkDesc = context.getString(R.string.reader_action_bookmark)
+            val themeDesc = context.getString(R.string.reader_cycle_theme)
+            val settingsDesc = context.getString(R.string.reader_settings)
+
+            listOf(
+                DockActionItem.SheetLauncher(
+                    id = "toc",
+                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                    contentDescription = tocDesc,
+                    isSheetOpen = showChapterSheet,
+                    onClick = {
+                        showControls = false
+                        showChapterSheet = true
+                    }
+                ),
+                DockActionItem.ToggleShortcut(
+                    id = "auto_turn",
+                    inactiveIcon = Icons.Default.PlayArrow,
+                    activeIcon = Icons.Default.Pause,
+                    contentDescription = autoTurnDesc,
+                    isActive = settings.autoTurnEnabled,
+                    onToggle = { viewModel.toggleAutoTurn() }
+                ),
+                DockActionItem.ToggleShortcut(
+                    id = "bookmark",
+                    inactiveIcon = Icons.Outlined.BookmarkBorder,
+                    activeIcon = Icons.Default.Bookmark,
+                    contentDescription = bookmarkDesc,
+                    isActive = isCurrentBookmarked,
+                    onToggle = { viewModel.toggleBookmarkAtCurrentOffset() }
+                ),
+                DockActionItem.ToggleShortcut(
+                    id = "theme",
+                    inactiveIcon = Icons.Default.Palette,
+                    activeIcon = Icons.Default.Palette,
+                    contentDescription = themeDesc,
+                    isActive = false,
+                    onToggle = { viewModel.cycleTheme() }
+                ),
+                DockActionItem.SheetLauncher(
+                    id = "settings",
+                    icon = Icons.Default.Tune,
+                    contentDescription = settingsDesc,
+                    isSheetOpen = showSettingsSheet,
+                    onClick = {
+                        showControls = false
+                        showSettingsSheet = true
+                    }
+                )
             )
-        )
+        }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -371,6 +383,7 @@ fun ReaderScreen(
                         renderEffect = if (blurPx > 0.5f) BlurEffect(blurPx, blurPx) else null
                     }
             ) {
+                if (isCanvasWarmupAllowed) {
                     val canvasState = remember(
                         uiState.book?.id,
                         uiState.currentChapterIndex,
@@ -467,6 +480,7 @@ fun ReaderScreen(
                         settings = settings
                     )
                 }
+            }
 
             // 唤醒菜单时轻触正文任意区域收起菜单；当开始退场时即刻放行后续手势，确保用户快速连击可随时打断并重新唤出
             AnimatedVisibility(
@@ -486,41 +500,42 @@ fun ReaderScreen(
                 )
             }
 
-            // 顶部悬浮栏
-            FloatingReaderTopBar(
-                visible = showControls,
-                title = uiState.book?.title ?: "",
-                onBack = handleBack,
-                onOpenDetail = uiState.book?.let { b -> { onNavigateToBookDetail?.invoke(b.id) } },
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
+            // 顶部悬浮栏与底部工具坞：闲时二次预热就绪或用户唤起菜单时才挂载，彻底卸下转场期的主线程装配开销
+            if (isActionsReady) {
+                FloatingReaderTopBar(
+                    visible = showControls,
+                    title = uiState.book?.title ?: "",
+                    onBack = handleBack,
+                    onOpenDetail = uiState.book?.let { b -> { onNavigateToBookDetail?.invoke(b.id) } },
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
 
-            // 底部悬浮工具坞
-            FloatingReaderDock(
-                visible = showControls,
-                currentChapterTitle = statusBarMetrics.chapterTitle,
-                currentProgressPercent = statusBarMetrics.progressPercent,
-                chapters = uiState.chapters,
-                chapterBreakpoints = uiState.chapterBreakpoints,
-                visibleDividers = uiState.visibleDividers,
-                canPrevChapter = uiState.currentChapterIndex > 0,
-                canNextChapter = uiState.currentChapterIndex < uiState.chapters.size - 1,
-                onProgressChange = { percent ->
-                    viewModel.seekToGlobalProgress(percent)
-                },
-                onPrevChapter = {
-                    if (uiState.currentChapterIndex > 0) {
-                        viewModel.switchChapter(uiState.currentChapterIndex - 1)
-                    }
-                },
-                onNextChapter = {
-                    if (uiState.currentChapterIndex < uiState.chapters.size - 1) {
-                        viewModel.switchChapter(uiState.currentChapterIndex + 1)
-                    }
-                },
-                actions = dockActions,
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
+                FloatingReaderDock(
+                    visible = showControls,
+                    currentChapterTitle = statusBarMetrics.chapterTitle,
+                    currentProgressPercent = statusBarMetrics.progressPercent,
+                    chapters = uiState.chapters,
+                    chapterBreakpoints = uiState.chapterBreakpoints,
+                    visibleDividers = uiState.visibleDividers,
+                    canPrevChapter = uiState.currentChapterIndex > 0,
+                    canNextChapter = uiState.currentChapterIndex < uiState.chapters.size - 1,
+                    onProgressChange = { percent ->
+                        viewModel.seekToGlobalProgress(percent)
+                    },
+                    onPrevChapter = {
+                        if (uiState.currentChapterIndex > 0) {
+                            viewModel.switchChapter(uiState.currentChapterIndex - 1)
+                        }
+                    },
+                    onNextChapter = {
+                        if (uiState.currentChapterIndex < uiState.chapters.size - 1) {
+                            viewModel.switchChapter(uiState.currentChapterIndex + 1)
+                        }
+                    },
+                    actions = dockActions,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
 
             // 设置面板弹窗 (全新统一 BottomSheet，支持多档悬停与全量 3 大分类配置)
             if (showSettingsSheet) {

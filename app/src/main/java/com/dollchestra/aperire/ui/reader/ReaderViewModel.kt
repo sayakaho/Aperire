@@ -164,42 +164,11 @@ class ReaderViewModel(
             val bookshelfSettings = runCatching { bookshelfSettingsStore.settingsFlow.first() }.getOrNull()
             val isSkeuomorphic = bookshelfSettings?.skeuomorphicCover ?: true
 
-            val effectiveTotalBytes = totalBytes.coerceAtLeast(1L)
-            val breakpoints = ReaderSeekMath.calculateBreakpoints(chapters, effectiveTotalBytes)
-            val dividers = ReaderSeekMath.filterVisibleDividers(breakpoints, chapters.size)
-
-            val rawTocTree = book.tocTree.ifEmpty {
-                chapters.map { ch ->
-                    TocNode(
-                        id = "ch_${ch.index}",
-                        title = ch.title,
-                        level = 0,
-                        targetChapterIndex = ch.index
-                    )
-                }
-            }
-
-            val firstChapter = chapters.firstOrNull()
-            val hasCoverChapter = firstChapter?.isCover == true
-            val hasCoverInToc = hasCoverChapter && rawTocTree.any { it.findAncestors(0) != null }
-
-            val tocTree = if (hasCoverChapter && !hasCoverInToc) {
-                listOf(
-                    TocNode(
-                        id = "toc_cover_0",
-                        title = firstChapter.title.ifBlank { "封面" },
-                        level = 0,
-                        targetChapterIndex = 0
-                    )
-                ) + rawTocTree
-            } else {
-                rawTocTree
-            }
-
+            // 阶段一：首屏极速发射核心正文数据，使排版画布与转场第一优先级就绪
             _uiState.value = ReaderUiState(
                 book = book,
                 chapters = chapters,
-                tocTree = tocTree,
+                tocTree = if (book.tocTree.isNotEmpty()) book.tocTree else emptyList(),
                 chapterByteOffsets = offsets,
                 totalBytes = totalBytes,
                 currentChapterIndex = chapterIndex,
@@ -211,9 +180,52 @@ class ReaderViewModel(
                 currentCharOffset = charOffset,
                 isLoading = false,
                 isSkeuomorphicCover = isSkeuomorphic,
-                chapterBreakpoints = breakpoints,
-                visibleDividers = dividers
+                chapterBreakpoints = FloatArray(0),
+                visibleDividers = emptyList()
             )
+
+            // 阶段二：后台异步预热控制坞分卷标尺与全量目录树，完全不阻塞首屏排版与动画
+            viewModelScope.launch(Dispatchers.Default) {
+                val effectiveTotalBytes = totalBytes.coerceAtLeast(1L)
+                val breakpoints = ReaderSeekMath.calculateBreakpoints(chapters, effectiveTotalBytes)
+                val dividers = ReaderSeekMath.filterVisibleDividers(breakpoints, chapters.size)
+
+                val rawTocTree = book.tocTree.ifEmpty {
+                    chapters.map { ch ->
+                        TocNode(
+                            id = "ch_${ch.index}",
+                            title = ch.title,
+                            level = 0,
+                            targetChapterIndex = ch.index
+                        )
+                    }
+                }
+
+                val firstChapter = chapters.firstOrNull()
+                val hasCoverChapter = firstChapter?.isCover == true
+                val hasCoverInToc = hasCoverChapter && rawTocTree.any { it.findAncestors(0) != null }
+
+                val fullTocTree = if (hasCoverChapter && !hasCoverInToc) {
+                    listOf(
+                        TocNode(
+                            id = "toc_cover_0",
+                            title = firstChapter.title.ifBlank { "封面" },
+                            level = 0,
+                            targetChapterIndex = 0
+                        )
+                    ) + rawTocTree
+                } else {
+                    rawTocTree
+                }
+
+                _uiState.update { current ->
+                    current.copy(
+                        chapterBreakpoints = breakpoints,
+                        visibleDividers = dividers,
+                        tocTree = fullTocTree
+                    )
+                }
+            }
         }
     }
 

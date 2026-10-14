@@ -267,110 +267,6 @@ fun FloatingReaderDock(
     actions: List<DockActionItem> = emptyList(),
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
-
-    var isDragging by remember { mutableStateOf(false) }
-    var dragProgress by remember { mutableFloatStateOf(0f) }
-    var pendingProgress by remember { mutableStateOf<Float?>(null) }
-    var lastSnappedIndex by remember { mutableStateOf<Int?>(null) }
-
-    LaunchedEffect(currentProgressPercent) {
-        pendingProgress = null
-    }
-
-    val displayProgress = if (isDragging) dragProgress else (pendingProgress ?: currentProgressPercent)
-
-    val activeChapterIndex = remember(displayProgress, chapters, chapterBreakpoints) {
-        if (chapters.isNotEmpty() && chapterBreakpoints.isNotEmpty()) {
-            ReaderSeekMath.findChapterIndex(displayProgress, chapterBreakpoints, chapters.size)
-        } else {
-            0
-        }
-    }
-
-    val prevChapter1 = remember(activeChapterIndex, chapters) {
-        chapters.getOrNull(activeChapterIndex - 1)
-    }
-    val nextChapter1 = remember(activeChapterIndex, chapters) {
-        chapters.getOrNull(activeChapterIndex + 1)
-    }
-
-    val activeDividers = remember(displayProgress, visibleDividers, chapterBreakpoints, chapters.size, isDragging) {
-        ReaderSeekMath.resolveActiveDividers(
-            currentProgress = displayProgress,
-            staticDividers = visibleDividers,
-            breakpoints = chapterBreakpoints,
-            chapterCount = chapters.size,
-            isDragging = isDragging
-        )
-    }
-
-    val infoIslandBgColor by animateColorAsState(
-        targetValue = if (isDragging) {
-            MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.96f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f)
-        },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "info_island_bg"
-    )
-
-    val infoIslandTextColor by animateColorAsState(
-        targetValue = if (isDragging) {
-            MaterialTheme.colorScheme.inverseOnSurface
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "info_island_text"
-    )
-
-    val infoIslandPercentColor by animateColorAsState(
-        targetValue = if (isDragging) {
-            MaterialTheme.colorScheme.inversePrimary
-        } else {
-            MaterialTheme.colorScheme.primary
-        },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "info_island_percent"
-    )
-
-    val infoIslandScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.05f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "info_island_scale"
-    )
-
-    // 标尺视差平滑转场动效规格 (向前滑动向左移出，向后滑动向右移出，物理传送带质感)
-    val tapeTransitionSpec: androidx.compose.animation.AnimatedContentTransitionScope<Int>.() -> androidx.compose.animation.ContentTransform = {
-        if (targetState > initialState) {
-            (slideInHorizontally(
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-                initialOffsetX = { (it * 0.45f).toInt() }
-            ) + fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)))
-            .togetherWith(
-                slideOutHorizontally(
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-                    targetOffsetX = { -(it * 0.45f).toInt() }
-                ) + fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
-            )
-        } else {
-            (slideInHorizontally(
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-                initialOffsetX = { -(it * 0.45f).toInt() }
-            ) + fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)))
-            .togetherWith(
-                slideOutHorizontally(
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-                    targetOffsetX = { (it * 0.45f).toInt() }
-                ) + fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
-            )
-        }
-    }
-
     AnimatedVisibility(
         visible = visible,
         enter = slideInVertically(
@@ -383,6 +279,110 @@ fun FloatingReaderDock(
         ) + fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
         modifier = modifier
     ) {
+        val haptic = LocalHapticFeedback.current
+
+        var isDragging by remember { mutableStateOf(false) }
+        var dragProgress by remember { mutableFloatStateOf(0f) }
+        var pendingProgress by remember { mutableStateOf<Float?>(null) }
+        var lastSnappedIndex by remember { mutableStateOf<Int?>(null) }
+
+        LaunchedEffect(currentProgressPercent) {
+            pendingProgress = null
+        }
+
+        val displayProgress = if (isDragging) dragProgress else (pendingProgress ?: currentProgressPercent)
+
+        val activeChapterIndex = remember(displayProgress, chapters, chapterBreakpoints) {
+            if (chapters.isNotEmpty() && chapterBreakpoints.isNotEmpty()) {
+                ReaderSeekMath.findChapterIndex(displayProgress, chapterBreakpoints, chapters.size)
+            } else {
+                0
+            }
+        }
+
+        val prevChapter1 = remember(activeChapterIndex, chapters) {
+            chapters.getOrNull(activeChapterIndex - 1)
+        }
+        val nextChapter1 = remember(activeChapterIndex, chapters) {
+            chapters.getOrNull(activeChapterIndex + 1)
+        }
+
+        val activeDividers = remember(displayProgress, visibleDividers, chapterBreakpoints, chapters.size, isDragging) {
+            ReaderSeekMath.resolveActiveDividers(
+                currentProgress = displayProgress,
+                staticDividers = visibleDividers,
+                breakpoints = chapterBreakpoints,
+                chapterCount = chapters.size,
+                isDragging = isDragging
+            )
+        }
+
+        val infoIslandBgColor by animateColorAsState(
+            targetValue = if (isDragging) {
+                MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.96f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f)
+            },
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            label = "info_island_bg"
+        )
+
+        val infoIslandTextColor by animateColorAsState(
+            targetValue = if (isDragging) {
+                MaterialTheme.colorScheme.inverseOnSurface
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            label = "info_island_text"
+        )
+
+        val infoIslandPercentColor by animateColorAsState(
+            targetValue = if (isDragging) {
+                MaterialTheme.colorScheme.inversePrimary
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            label = "info_island_percent"
+        )
+
+        val infoIslandScale by animateFloatAsState(
+            targetValue = if (isDragging) 1.05f else 1.0f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "info_island_scale"
+        )
+
+        // 标尺视差平滑转场动效规格 (向前滑动向左移出，向后滑动向右移出，物理传送带质感)
+        val tapeTransitionSpec: androidx.compose.animation.AnimatedContentTransitionScope<Int>.() -> androidx.compose.animation.ContentTransform = {
+            if (targetState > initialState) {
+                (slideInHorizontally(
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                    initialOffsetX = { (it * 0.45f).toInt() }
+                ) + fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)))
+                .togetherWith(
+                    slideOutHorizontally(
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                        targetOffsetX = { -(it * 0.45f).toInt() }
+                    ) + fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+                )
+            } else {
+                (slideInHorizontally(
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                    initialOffsetX = { -(it * 0.45f).toInt() }
+                ) + fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)))
+                .togetherWith(
+                    slideOutHorizontally(
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                        targetOffsetX = { (it * 0.45f).toInt() }
+                    ) + fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+                )
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()

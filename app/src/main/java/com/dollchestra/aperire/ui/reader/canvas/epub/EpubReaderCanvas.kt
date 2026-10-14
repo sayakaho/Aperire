@@ -12,7 +12,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import com.dollchestra.aperire.VolumeKeyDispatcher
@@ -65,16 +70,27 @@ fun EpubReaderCanvas(
         label = "epub_web_alpha"
     )
 
+    // 阶梯式激活：当首章为原生封面时，首帧优先让出给封面渲染，次帧通过 withFrameNanos 激活 WebView 预排版
+    var isWebWarmupReady by remember { mutableStateOf(!isInitialCover) }
+    LaunchedEffect(isInitialCover) {
+        if (isInitialCover && !isWebWarmupReady) {
+            withFrameNanos { }
+            isWebWarmupReady = true
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
-        EpubWebViewCanvas(
-            state = effectiveWebState,
-            volumeDispatcher = if (isInitialCover) null else volumeDispatcher,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    alpha = webViewAlpha
-                }
-        )
+        if (isWebWarmupReady) {
+            EpubWebViewCanvas(
+                state = effectiveWebState,
+                volumeDispatcher = if (isInitialCover) null else volumeDispatcher,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = webViewAlpha
+                    }
+            )
+        }
 
         AnimatedVisibility(
             visible = isInitialCover,

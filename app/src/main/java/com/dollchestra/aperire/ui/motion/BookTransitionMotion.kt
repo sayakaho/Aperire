@@ -30,11 +30,11 @@ object BookTransitionMotionDefaults {
     /**
      * 封面与阅读器容器的形变弹簧物理曲线
      * dampingRatio = 0.88f (弱弹性，快速平稳贴合)
-     * stiffness = Spring.StiffnessMediumLow
+     * stiffness = Spring.StiffnessMedium (1500f 高刚度轻快弹射，消除拖沓感)
      */
     val BoundsSpring: FiniteAnimationSpec<Rect> = spring(
         dampingRatio = 0.88f,
-        stiffness = Spring.StiffnessMediumLow
+        stiffness = Spring.StiffnessMedium
     )
 
     /** 封面端淡入淡出曲线：退场时 40ms 迅速浮现并滑向原位；进场时 60ms 极速消融（在半空中彻底消失，避免全屏残影） */
