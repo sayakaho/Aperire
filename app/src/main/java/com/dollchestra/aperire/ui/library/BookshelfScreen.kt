@@ -52,13 +52,13 @@ import com.dollchestra.aperire.domain.model.BookshelfViewMode
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Deselect
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
@@ -78,8 +78,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
+import com.dollchestra.aperire.ui.components.AperireConfirmDialog
 import com.dollchestra.aperire.ui.components.AperireScaffold
 import com.dollchestra.aperire.ui.components.AperireTopAppBar
+import com.dollchestra.aperire.ui.components.ExpressiveEmptyState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -466,38 +468,11 @@ fun BookshelfScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(32.dp)
-                    ) {
-                        Surface(
-                            shape = PillShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.size(72.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(36.dp),
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(20.dp))
-                        Text(
-                            text = stringResource(R.string.bookshelf_empty_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(R.string.bookshelf_empty_desc),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    ExpressiveEmptyState(
+                        icon = Icons.Default.Explore,
+                        title = stringResource(R.string.bookshelf_empty_title),
+                        description = stringResource(R.string.bookshelf_empty_desc)
+                    )
                 }
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -841,33 +816,24 @@ fun BookshelfScreen(
             stringResource(R.string.bookshelf_delete_multiple_confirm, count)
         }
 
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirmDialog = false },
-            icon = { Icon(Icons.Default.Delete, contentDescription = null) },
-            title = { Text(stringResource(R.string.bookshelf_delete_title)) },
-            text = { Text(confirmMessage) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val idsToDelete = selectedBookIds
-                        viewModel.deleteBooks(idsToDelete)
-                        selectedBookIds = emptySet()
-                        showDeleteConfirmDialog = false
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar(
-                                context.getString(R.string.bookshelf_delete_batch_success, count)
-                            )
-                        }
-                    }
-                ) {
-                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
+        AperireConfirmDialog(
+            title = stringResource(R.string.bookshelf_delete_title),
+            message = confirmMessage,
+            icon = Icons.Default.Delete,
+            isDestructive = true,
+            confirmText = stringResource(R.string.action_delete),
+            onConfirm = {
+                val idsToDelete = selectedBookIds
+                viewModel.deleteBooks(idsToDelete)
+                selectedBookIds = emptySet()
+                showDeleteConfirmDialog = false
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar(
+                        context.getString(R.string.bookshelf_delete_batch_success, count)
+                    )
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirmDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
+            onDismiss = { showDeleteConfirmDialog = false }
         )
     }
 

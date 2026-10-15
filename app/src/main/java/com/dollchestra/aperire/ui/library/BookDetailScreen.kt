@@ -51,7 +51,6 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,11 +61,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import com.dollchestra.aperire.ui.components.AperireConfirmDialog
 import com.dollchestra.aperire.ui.components.AperireScaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -156,7 +155,11 @@ fun BookDetailScreen(
     var showResetDialog by remember { mutableStateOf(false) }
 
     if (showResetDialog) {
-        BookDetailResetConfirmDialog(
+        AperireConfirmDialog(
+            title = stringResource(R.string.book_detail_reset_confirm_title),
+            message = stringResource(R.string.book_detail_reset_confirm_msg),
+            isDestructive = true,
+            confirmText = stringResource(R.string.action_confirm),
             onConfirm = {
                 viewModel.resetProgress()
                 showResetDialog = false
@@ -1027,36 +1030,6 @@ private fun MetadataRow(
             )
         }
     }
-}
-
-/**
- * 重置阅读进度二次确认对话框。
- *
- * 遵循 Material 3 警告对话框设计规范，确认操作标注为破坏性操作色彩（error）。
- *
- * @param onConfirm 确认重置的回调
- * @param onDismiss 取消或点击外部关闭对话框的回调
- */
-@Composable
-private fun BookDetailResetConfirmDialog(
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.book_detail_reset_confirm_title)) },
-        text = { Text(stringResource(R.string.book_detail_reset_confirm_msg)) },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(stringResource(R.string.action_confirm), color = MaterialTheme.colorScheme.error)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        }
-    )
 }
 
 /**

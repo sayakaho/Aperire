@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
@@ -33,8 +34,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import com.dollchestra.aperire.ui.components.AperireConfirmDialog
 import com.dollchestra.aperire.ui.components.AperireScaffold
 import com.dollchestra.aperire.ui.components.AperireTopAppBar
+import com.dollchestra.aperire.ui.components.ExpressiveEmptyState
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -178,12 +181,10 @@ fun CategoryManagementScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(horizontal = 32.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.bookshelf_settings_category_empty),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                ExpressiveEmptyState(
+                    icon = Icons.Default.Category,
+                    title = stringResource(R.string.bookshelf_settings_category_empty)
                 )
             }
         } else {
@@ -771,30 +772,18 @@ fun CategoryManagementScreen(
 
     // 删除分类确认对话框
     categoryToDelete?.let { target ->
-        AlertDialog(
-            onDismissRequest = { categoryToDelete = null },
-            icon = { Icon(Icons.Default.Delete, contentDescription = null) },
-            title = { Text(stringResource(R.string.bookshelf_settings_category_delete_title)) },
-            text = { Text(stringResource(R.string.bookshelf_settings_category_delete_confirm, target)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.deleteCategory(target)
-                        localCategories = localCategories.filter { it != target }
-                        categoryToDelete = null
-                    }
-                ) {
-                    Text(
-                        stringResource(R.string.action_delete),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+        AperireConfirmDialog(
+            title = stringResource(R.string.bookshelf_settings_category_delete_title),
+            message = stringResource(R.string.bookshelf_settings_category_delete_confirm, target),
+            icon = Icons.Default.Delete,
+            isDestructive = true,
+            confirmText = stringResource(R.string.action_delete),
+            onConfirm = {
+                viewModel.deleteCategory(target)
+                localCategories = localCategories.filter { it != target }
+                categoryToDelete = null
             },
-            dismissButton = {
-                TextButton(onClick = { categoryToDelete = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
+            onDismiss = { categoryToDelete = null }
         )
     }
 }
