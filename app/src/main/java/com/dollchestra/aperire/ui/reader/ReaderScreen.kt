@@ -2,6 +2,7 @@ package com.dollchestra.aperire.ui.reader
 
 import android.app.Activity
 import android.content.ContextWrapper
+import android.view.ViewTreeObserver
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -181,19 +182,6 @@ fun ReaderScreen(
         }
     }
 
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                viewModel.flushProgress()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-
     // 屏幕常亮与沉浸式系统栏控制
     val currentView = LocalView.current
     val window = remember(currentView) {
@@ -232,6 +220,54 @@ fun ReaderScreen(
         }
     }
 
+    val applySystemBars: (Boolean) -> Unit = remember(insetsController, currentView) {
+        { visible ->
+            currentView.post {
+                insetsController?.apply {
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                    if (visible) {
+                        show(WindowInsetsCompat.Type.systemBars())
+                    } else {
+                        hide(WindowInsetsCompat.Type.systemBars())
+                    }
+                }
+            }
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, currentView, applySystemBars, showControls, isExiting) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (!isExiting) {
+                    applySystemBars(showControls)
+                }
+            } else if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.flushProgress()
+            }
+        }
+        val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+            if (hasFocus && !isExiting) {
+                applySystemBars(showControls)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        currentView.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            currentView.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
+        }
+    }
+
+    // 路由动画就绪与沉浸同步：当当前页面在共享元素过渡中达到 Visible 前台状态时强制对齐沉浸状态
+    if (animatedVisibilityScope != null) {
+        LaunchedEffect(animatedVisibilityScope.transition.targetState, showControls, isExiting) {
+            if (animatedVisibilityScope.transition.targetState == EnterExitState.Visible && !isExiting) {
+                applySystemBars(showControls)
+            }
+        }
+    }
+
     val handleBack: () -> Unit = remember(onBack) {
         {
             if (!isExiting) {
@@ -247,28 +283,18 @@ fun ReaderScreen(
         showControls = false
     }
 
-    // 沉浸模式系统栏生命周期管理：隐藏系统栏实现全屏沉浸，采用 BEHAVIOR_DEFAULT 保证全面屏手势单次侧滑即刻响应返回
+    // 沉浸模式系统栏生命周期管理：首帧挂载沉浸，退场时安全释放恢复系统栏
     DisposableEffect(insetsController) {
-        insetsController?.apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-            hide(WindowInsetsCompat.Type.systemBars())
-        }
+        applySystemBars(false)
         onDispose {
             restoreSystemBars()
         }
     }
 
-    // 控制菜单唤醒时显隐系统栏
-    LaunchedEffect(insetsController, showControls) {
-        if (isExiting) return@LaunchedEffect
-        insetsController?.let { controller ->
-            if (showControls) {
-                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-                controller.show(WindowInsetsCompat.Type.systemBars())
-            } else {
-                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-                controller.hide(WindowInsetsCompat.Type.systemBars())
-            }
+    // 控制菜单唤醒/收起时联动显隐系统栏
+    LaunchedEffect(showControls) {
+        if (!isExiting) {
+            applySystemBars(showControls)
         }
     }
 
