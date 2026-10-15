@@ -50,6 +50,36 @@ data class BookshelfSettings(
     val sortBy: BookshelfSortBy = BookshelfSortBy.DateAdded,
     val sortOrder: BookshelfSortOrder = BookshelfSortOrder.Descending,
     val showCategoryCount: Boolean = false,
-    val customCategories: List<String> = emptyList()
+    val customCategories: List<String> = emptyList(),
+    val refreshAutoScan: Boolean = false,
+    val refreshCloudSync: Boolean = false
+)
+
+/**
+ * 存量书籍物理探针巡检与原位自愈结果
+ */
+data class BookshelfInspectionResult(
+    val totalChecked: Int = 0,
+    val healedCount: Int = 0,
+    val missingCount: Int = 0,
+    val missingBookIds: List<Long> = emptyList()
+)
+
+/**
+ * 云端同步操作结果状态
+ */
+sealed interface CloudSyncOutcome {
+    data object Skipped : CloudSyncOutcome
+    data object Success : CloudSyncOutcome
+    data class Failed(val message: String?) : CloudSyncOutcome
+}
+
+/**
+ * 下拉刷新三级任务聚合概要
+ */
+data class BookshelfRefreshSummary(
+    val inspection: BookshelfInspectionResult = BookshelfInspectionResult(),
+    val importedCount: Int = 0,
+    val cloudSyncOutcome: CloudSyncOutcome = CloudSyncOutcome.Skipped
 )
 

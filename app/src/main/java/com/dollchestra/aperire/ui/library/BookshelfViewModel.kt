@@ -6,23 +6,33 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.datastore.BookManagementSettingsStore
 import com.dollchestra.aperire.data.datastore.BookshelfSettingsStore
+import com.dollchestra.aperire.data.datastore.WebDavConfigStore
 import com.dollchestra.aperire.data.repository.BookRepository
+import com.dollchestra.aperire.data.repository.WebDavRepository
 import com.dollchestra.aperire.domain.model.Book
 import com.dollchestra.aperire.domain.model.BookshelfCategory
+import com.dollchestra.aperire.domain.model.BookshelfInspectionResult
+import com.dollchestra.aperire.domain.model.BookshelfRefreshSummary
 import com.dollchestra.aperire.domain.model.BookshelfSettings
 import com.dollchestra.aperire.domain.model.BookshelfSortBy
 import com.dollchestra.aperire.domain.model.BookshelfSortOrder
 import com.dollchestra.aperire.domain.model.Category
+import com.dollchestra.aperire.domain.model.CloudSyncOutcome
 import com.dollchestra.aperire.domain.model.ImportCandidateBook
 import com.dollchestra.aperire.domain.model.ImportCandidateGroup
 import com.dollchestra.aperire.domain.model.ImportConfirmState
 import com.dollchestra.aperire.domain.model.ReadingProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -36,6 +46,10 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val repository = BookRepository(application)
     private val settingsStore = BookshelfSettingsStore(application)
     private val bookManagementStore = BookManagementSettingsStore(application)
+    private val webDavRepository = WebDavRepository(
+        configStore = WebDavConfigStore(application),
+        bookRepository = repository
+    )
 
     private val _isInitialDataLoaded = MutableStateFlow(false)
     val isInitialDataLoaded: StateFlow<Boolean> = _isInitialDataLoaded.asStateFlow()
@@ -173,6 +187,104 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyMap()
     )
+
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    private val _refreshSummary = MutableSharedFlow<BookshelfRefreshSummary>()
+    val refreshSummary: SharedFlow<BookshelfRefreshSummary> = _refreshSummary.asSharedFlow()
+
+    private var refreshJob: Job? = null
+
+    /**
+     * 下拉刷新总调度入口
+     *
+     * 协调执行三级任务管道：
+     * T1: 存量图书物理探针巡检与原位自愈（基础必选）
+     * T2: 配置目录增量扫描与新书自动入库（可选项，由 refreshAutoScan 控制）
+     * T3: 云端同步拉取快照并合并阅读进度（可选项，由 refreshCloudSync 控制）
+     */
+    fun refreshBookshelf() {
+        if (_isRefreshing.value || _isImporting.value || refreshJob?.isActive == true) return
+
+        refreshJob = viewModelScope.launch {
+            _isRefreshing.value = true
+            try {
+                val currentBookshelfSettings = settingsStore.settingsFlow.first()
+                val currentMgmtSettings = bookManagementStore.settingsFlow.first()
+
+                coroutineScope {
+                    // 并发调度 T3（网络 I/O 与本地磁盘探针并发执行，大幅缩减总挂起耗时）
+                    val cloudDeferred = async {
+                        try {
+                            if (currentBookshelfSettings.refreshCloudSync) {
+                                val webDavConfig = webDavRepository.configFlow.first()
+                                if (webDavConfig.isValid) {
+                                    val syncResult = runCatching {
+                                        webDavRepository.syncOrPullSnapshot()
+                                    }.getOrNull()
+
+                                    if (syncResult != null && syncResult.isSuccess) {
+                                        if (!syncResult.getOrNull().isNullOrBlank()) {
+                                            CloudSyncOutcome.Success
+                                        } else {
+                                            CloudSyncOutcome.Skipped
+                                        }
+                                    } else {
+                                        CloudSyncOutcome.Failed(syncResult?.exceptionOrNull()?.message)
+                                    }
+                                } else {
+                                    CloudSyncOutcome.Skipped
+                                }
+                            } else {
+                                CloudSyncOutcome.Skipped
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            CloudSyncOutcome.Failed(e.message)
+                        }
+                    }
+
+                    // ===== T1: 基础必选（存量图书物理探针巡检与原位自愈） =====
+                    val inspection = runCatching {
+                        repository.inspectAndHealAllBooks()
+                    }.getOrDefault(BookshelfInspectionResult())
+
+                    // ===== T2: 可选项（配置目录增量扫描与新书自动入库） =====
+                    var importedCount = 0
+                    if (currentBookshelfSettings.refreshAutoScan && currentMgmtSettings.scanDirectories.isNotEmpty()) {
+                        runCatching {
+                            importedCount = repository.scanAndImport(currentMgmtSettings)
+                            if (importedCount > 0) {
+                                bookManagementStore.updateLastScanTimestamp(System.currentTimeMillis())
+                            }
+                        }
+                    }
+
+                    val cloudSyncOutcome = cloudDeferred.await()
+
+                    _refreshSummary.emit(
+                        BookshelfRefreshSummary(
+                            inspection = inspection,
+                            importedCount = importedCount,
+                            cloudSyncOutcome = cloudSyncOutcome
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _refreshSummary.emit(
+                    BookshelfRefreshSummary(
+                        cloudSyncOutcome = CloudSyncOutcome.Failed(e.message)
+                    )
+                )
+            } finally {
+                _isRefreshing.value = false
+            }
+        }
+    }
 
     private val _isImporting = MutableStateFlow(false)
     val isImporting: StateFlow<Boolean> = _isImporting.asStateFlow()

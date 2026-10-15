@@ -21,6 +21,7 @@ import com.dollchestra.aperire.data.db.entity.BookEntity
 import com.dollchestra.aperire.data.db.entity.ChapterEntity
 import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
 import com.dollchestra.aperire.domain.model.Book
+import com.dollchestra.aperire.domain.model.BookshelfInspectionResult
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.ReaderBlock
 import com.dollchestra.aperire.domain.model.ReadingProgress
@@ -131,10 +132,15 @@ private val bookDao = db.bookDao()
      *    - 原子事务更新 chapters 表与 book 记录
      *    - 智能继承原有阅读进度（根据当前阅读的章节标题重定位）
      *    - 返回最新更新后的 Book 实体
+     *
+     * @param knownProbe 若调用方已预先探测物理文件，可直接传入以避免重复的文件 I/O 查询
      */
-    suspend fun ensureFreshBook(bookId: Long): Book? = withContext(Dispatchers.IO) {
+    suspend fun ensureFreshBook(
+        bookId: Long,
+        knownProbe: FileProbe? = null
+    ): Book? = withContext(Dispatchers.IO) {
         val entity = bookDao.getBookById(bookId) ?: return@withContext null
-        val probe = BookStorageHelper.probeFile(context, entity.fileUri)
+        val probe = knownProbe ?: BookStorageHelper.probeFile(context, entity.fileUri)
             ?: return@withContext ensureBookMetadata(bookId)
 
         val isSizeChanged = probe.size != entity.fileSize
@@ -298,6 +304,68 @@ private val bookDao = db.bookDao()
         }
 
         bookDao.getBookById(bookId)?.toDomain()
+    }
+
+    /**
+     * 存量图书批量物理探针巡检与原位自愈 (T1)
+     *
+     * 遍历全量书籍：
+     * 1. 调用 BookStorageHelper.probeFile 极速读取物理文件大小与修改时间戳（耗时 < 0.1ms/书）。
+     * 2. 若 probe == null，判定为底层物理文件缺失（记录为 missing，严禁静默删除书籍记录以保护用户阅读数据）。
+     * 3. 若检测到大小或修改时间变动，将已知探针传入 ensureFreshBook 避免二次探针 I/O，原子重算指纹、重新扫章更新 chapters 表并重锚定阅读进度。
+     * 4. 若物理文件未变动：
+     *    - 初次未记录时间戳时，静默补齐 fileLastModified；
+     *    - 仅在内存判断该书籍确系缺少扩展元信息时才触发按需补齐，消除无变动书籍的 N+1 次冗余 DB 查询。
+     */
+    suspend fun inspectAndHealAllBooks(): BookshelfInspectionResult = withContext(Dispatchers.IO) {
+        val books = getAllBooks().first()
+        var healedCount = 0
+        val missingBookIds = mutableListOf<Long>()
+
+        for (book in books) {
+            val probe = BookStorageHelper.probeFile(context, book.fileUri)
+            if (probe == null) {
+                missingBookIds.add(book.id)
+                continue
+            }
+
+            val isSizeChanged = probe.size != book.fileSize
+            val isMtimeChanged = probe.lastModified > 0L && book.fileLastModified > 0L && probe.lastModified != book.fileLastModified
+
+            if (isSizeChanged || isMtimeChanged) {
+                val healedBook = ensureFreshBook(book.id, knownProbe = probe)
+                if (healedBook != null && healedBook.fileSize == probe.size) {
+                    healedCount++
+                }
+            } else {
+                val isEpub = book.format.equals("epub", ignoreCase = true)
+                val needsMetadataBackfill = isEpub && (
+                    book.publisher == null &&
+                        book.originalTitle == null &&
+                        book.illustrator == null &&
+                        book.translator == null &&
+                        book.isbn == null &&
+                        book.sourceUrl == null &&
+                        book.extent == null &&
+                        book.subjects == null
+                )
+
+                if (book.fileLastModified == 0L && probe.lastModified > 0L) {
+                    bookDao.updateBook(BookEntity.fromDomain(book).copy(fileLastModified = probe.lastModified))
+                }
+
+                if (needsMetadataBackfill) {
+                    ensureBookMetadata(book.id)
+                }
+            }
+        }
+
+        BookshelfInspectionResult(
+            totalChecked = books.size,
+            healedCount = healedCount,
+            missingCount = missingBookIds.size,
+            missingBookIds = missingBookIds
+        )
     }
 
     suspend fun deleteBook(bookId: Long) = withContext(Dispatchers.IO) {

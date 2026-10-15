@@ -34,6 +34,8 @@ class BookshelfSettingsStore(private val context: Context) {
         val SORT_BY = stringPreferencesKey("sort_by")
         val SORT_ORDER = stringPreferencesKey("sort_order")
         val SHOW_CATEGORY_COUNT = booleanPreferencesKey("show_category_count")
+        val REFRESH_AUTO_SCAN = booleanPreferencesKey("refresh_auto_scan")
+        val REFRESH_CLOUD_SYNC = booleanPreferencesKey("refresh_cloud_sync")
     }
 
     val settingsFlow: Flow<BookshelfSettings> = context.bookshelfDataStore.data.map { preferences ->
@@ -60,6 +62,8 @@ class BookshelfSettingsStore(private val context: Context) {
             ?: BookshelfSortOrder.Descending
 
         val showCount = preferences[Keys.SHOW_CATEGORY_COUNT] ?: false
+        val refreshAutoScan = preferences[Keys.REFRESH_AUTO_SCAN] ?: false
+        val refreshCloudSync = preferences[Keys.REFRESH_CLOUD_SYNC] ?: false
 
         val categoriesOrderStr = preferences[Keys.CATEGORIES_ORDER]
         val customCategories = if (categoriesOrderStr != null) {
@@ -79,7 +83,9 @@ class BookshelfSettingsStore(private val context: Context) {
             sortBy = sortBy,
             sortOrder = sortOrder,
             showCategoryCount = showCount,
-            customCategories = customCategories
+            customCategories = customCategories,
+            refreshAutoScan = refreshAutoScan,
+            refreshCloudSync = refreshCloudSync
         )
     }
 
@@ -149,6 +155,18 @@ class BookshelfSettingsStore(private val context: Context) {
     suspend fun updateShowCategoryCount(showCount: Boolean) {
         context.bookshelfDataStore.edit { preferences ->
             preferences[Keys.SHOW_CATEGORY_COUNT] = showCount
+        }
+    }
+
+    suspend fun updateRefreshAutoScan(enabled: Boolean) {
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.REFRESH_AUTO_SCAN] = enabled
+        }
+    }
+
+    suspend fun updateRefreshCloudSync(enabled: Boolean) {
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.REFRESH_CLOUD_SYNC] = enabled
         }
     }
 

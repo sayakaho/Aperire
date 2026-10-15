@@ -89,8 +89,12 @@ import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,6 +111,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.model.CloudSyncOutcome
 import com.dollchestra.aperire.ui.theme.CardShape
 import com.dollchestra.aperire.ui.theme.PillShape
 
@@ -156,6 +161,37 @@ fun BookshelfScreen(
     val roomCategories by viewModel.roomCategories.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val isInitialDataLoaded by viewModel.isInitialDataLoaded.collectAsState()
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val pullRefreshState = rememberPullToRefreshState()
+
+    val refreshHealedTemplate = stringResource(R.string.bookshelf_refresh_healed_count)
+    val refreshImportedTemplate = stringResource(R.string.bookshelf_refresh_imported_count)
+    val refreshMissingTemplate = stringResource(R.string.bookshelf_refresh_missing_count)
+    val refreshCloudSyncedMsg = stringResource(R.string.bookshelf_refresh_cloud_synced)
+    val refreshCloudFailedMsg = stringResource(R.string.bookshelf_refresh_cloud_failed)
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshSummary.collect { summary ->
+            val parts = mutableListOf<String>()
+            if (summary.importedCount > 0) {
+                parts.add(refreshImportedTemplate.format(summary.importedCount))
+            }
+            if (summary.inspection.healedCount > 0) {
+                parts.add(refreshHealedTemplate.format(summary.inspection.healedCount))
+            }
+            if (summary.inspection.missingCount > 0) {
+                parts.add(refreshMissingTemplate.format(summary.inspection.missingCount))
+            }
+            when (summary.cloudSyncOutcome) {
+                is CloudSyncOutcome.Success -> parts.add(refreshCloudSyncedMsg)
+                is CloudSyncOutcome.Failed -> parts.add(refreshCloudFailedMsg)
+                is CloudSyncOutcome.Skipped -> Unit
+            }
+            if (parts.isNotEmpty()) {
+                snackbarHostState.showSnackbar(parts.joinToString(" · "))
+            }
+        }
+    }
 
     var selectedBookIds by remember { mutableStateOf(emptySet<Long>()) }
     val isInSelectionMode = selectedBookIds.isNotEmpty()
@@ -458,14 +494,27 @@ fun BookshelfScreen(
             )
         }
     ) { innerPadding ->
-        Box(
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = { viewModel.refreshBookshelf() },
+            state = pullRefreshState,
+            enabled = !isInSelectionMode && !isImporting && importConfirmState == null && !showSortBottomSheet && !showImportDialog,
+            indicator = {
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = pullRefreshState,
+                    isRefreshing = isRefreshing,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
             if (isInitialDataLoaded && books.isEmpty() && !isImporting) {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
                     contentAlignment = Alignment.Center
                 ) {
                     ExpressiveEmptyState(

@@ -371,6 +371,31 @@ fun BookshelfSettingsScreen(
                     }
                 }
             }
+
+            // 4. 下拉刷新自愈与同步
+            item {
+                SectionHeader(title = stringResource(R.string.bookshelf_settings_refresh_title))
+
+                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                    item {
+                        SegmentedSwitchItem(
+                            title = stringResource(R.string.bookshelf_settings_refresh_auto_scan),
+                            subtitle = stringResource(R.string.bookshelf_settings_refresh_auto_scan_desc),
+                            checked = settings.refreshAutoScan,
+                            onCheckedChange = { viewModel.setRefreshAutoScan(it) }
+                        )
+                    }
+
+                    item {
+                        SegmentedSwitchItem(
+                            title = stringResource(R.string.bookshelf_settings_refresh_cloud_sync),
+                            subtitle = stringResource(R.string.bookshelf_settings_refresh_cloud_sync_desc),
+                            checked = settings.refreshCloudSync,
+                            onCheckedChange = { viewModel.setRefreshCloudSync(it) }
+                        )
+                    }
+                }
+            }
         }
     }
 }

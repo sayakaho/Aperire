@@ -59,6 +59,12 @@
     <string name="bookshelf_delete_multiple_confirm">選択した %1$d 冊の本を本棚から削除しますか？ローカルの解析キャッシュも削除されます。</string>
     <string name="bookshelf_set_category_batch_success">%1$d 冊の本のカテゴリを更新しました</string>
     <string name="bookshelf_delete_batch_success">%1$d 冊の本を削除しました</string>
+    <string name="bookshelf_refresh_up_to_date">本棚は最新の状態です</string>
+    <string name="bookshelf_refresh_healed_count">%1$d冊の変更を同期しました</string>
+    <string name="bookshelf_refresh_imported_count">%1$d冊の新刊を取り込みました</string>
+    <string name="bookshelf_refresh_missing_count">%1$d冊のファイルが見つかりません</string>
+    <string name="bookshelf_refresh_cloud_synced">クラウドの進捗を同期しました</string>
+    <string name="bookshelf_refresh_cloud_failed">クラウド同期に失敗しました</string>
 
     <!-- 履歴 -->
     <string name="history_title">読書履歴</string>
@@ -425,6 +431,11 @@
     <string name="bookshelf_settings_move_up">上へ</string>
     <string name="bookshelf_settings_move_down">下へ</string>
     <string name="bookshelf_settings_category_drag_handle">ドラッグして並べ替え</string>
+    <string name="bookshelf_settings_refresh_title">引っ張って更新</string>
+    <string name="bookshelf_settings_refresh_auto_scan">設定フォルダをスキャン</string>
+    <string name="bookshelf_settings_refresh_auto_scan_desc">更新時に新しい本を自動検出して取り込みます</string>
+    <string name="bookshelf_settings_refresh_cloud_sync">クラウド進捗を同期</string>
+    <string name="bookshelf_settings_refresh_cloud_sync_desc">更新時にクラウドから最新の読書進捗を同期します</string>
 
     <!-- Palette Preview -->
     <string name="appearance_palette_preview_entry">パレットプレビュー</string>
@@ -650,6 +661,9 @@
     <string name="accounts_google_signing_in">ログイン中…</string>
     <string name="accounts_google_desc">Google アカウントでログインすると、読書進捗を Google ドライブの専用プライベート領域に安全にバックアップできます。</string>
     <string name="accounts_google_connected_desc">Google ドライブのアプリ専用データ領域に接続済み</string>
+    <string name="accounts_google_account_label">Google アカウント</string>
+    <string name="accounts_google_scope_label">保存先スコープ</string>
+    <string name="accounts_google_scope_value">専用アプリデータ領域 (AppData サンドボックス)</string>
     <string name="accounts_section_server">WebDAV サーバー設定</string>
     <string name="accounts_server_url">サーバーURL</string>
     <string name="accounts_server_url_hint">https://dav.example.com/</string>

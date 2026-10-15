@@ -86,6 +86,18 @@ class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(ap
         }
     }
 
+    fun setRefreshAutoScan(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.updateRefreshAutoScan(enabled)
+        }
+    }
+
+    fun setRefreshCloudSync(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.updateRefreshCloudSync(enabled)
+        }
+    }
+
     fun renameCategory(oldName: String, newName: String) {
         viewModelScope.launch {
             repository.renameCategory(oldName, newName)

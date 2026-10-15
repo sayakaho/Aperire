@@ -59,6 +59,12 @@
     <string name="bookshelf_delete_multiple_confirm">确定要从书架中删除选中的 %1$d 本图书吗？本地解析缓存将被同步清除。</string>
     <string name="bookshelf_set_category_batch_success">已更新 %1$d 本图书的分类</string>
     <string name="bookshelf_delete_batch_success">已删除 %1$d 本图书</string>
+    <string name="bookshelf_refresh_up_to_date">书架已是最新状态</string>
+    <string name="bookshelf_refresh_healed_count">已同步 %1$d 本变动书籍</string>
+    <string name="bookshelf_refresh_imported_count">已发现并导入 %1$d 本新书</string>
+    <string name="bookshelf_refresh_missing_count">检测到 %1$d 本物理文件缺失</string>
+    <string name="bookshelf_refresh_cloud_synced">云端阅读进度已同步</string>
+    <string name="bookshelf_refresh_cloud_failed">云端同步失败</string>
 
     <!-- 历史 -->
     <string name="history_title">阅读历史</string>
@@ -425,6 +431,11 @@
     <string name="bookshelf_settings_move_up">上移</string>
     <string name="bookshelf_settings_move_down">下移</string>
     <string name="bookshelf_settings_category_drag_handle">长按拖动排序</string>
+    <string name="bookshelf_settings_refresh_title">下拉刷新</string>
+    <string name="bookshelf_settings_refresh_auto_scan">扫描配置目录</string>
+    <string name="bookshelf_settings_refresh_auto_scan_desc">下拉刷新时自动发现并导入新增书籍</string>
+    <string name="bookshelf_settings_refresh_cloud_sync">同步云端阅读进度</string>
+    <string name="bookshelf_settings_refresh_cloud_sync_desc">下拉刷新时拉取并合并云端最新阅读进度</string>
 
     <!-- Palette Preview -->
     <string name="appearance_palette_preview_entry">调色板全景预览</string>
@@ -650,6 +661,9 @@
     <string name="accounts_google_signing_in">正在登录…</string>
     <string name="accounts_google_desc">使用您的 Google 账号登录，可将阅读进度安全同步至 Google 云端硬盘专属私有空间。</string>
     <string name="accounts_google_connected_desc">已连接 Google 云端硬盘私有应用空间</string>
+    <string name="accounts_google_account_label">登录账号</string>
+    <string name="accounts_google_scope_label">存储作用域</string>
+    <string name="accounts_google_scope_value">专属应用私有空间 (AppData 沙盒隔离)</string>
     <string name="accounts_section_server">WebDAV 服务配置</string>
     <string name="accounts_server_url">服务器地址</string>
     <string name="accounts_server_url_hint">https://dav.example.com/</string>
