@@ -189,6 +189,37 @@ class EpubEngineControllerTest {
     }
 
     @Test
+    fun testImageLongPressEventRouting() {
+        var clickedUrl = ""
+        var clickedAlt: String? = null
+        var clickedWidth = 0
+        var clickedHeight = 0
+
+        val controller = EpubEngineController(
+            onImageLongPress = { url, alt, width, height ->
+                clickedUrl = url
+                clickedAlt = alt
+                clickedWidth = width
+                clickedHeight = height
+            }
+        )
+
+        controller.handleOutboundEvent(
+            ReaderOutboundEvent.ImageLongPress(
+                url = "https://book-test.epub.local/cover.jpg",
+                alt = "Alt text",
+                width = 600,
+                height = 800
+            )
+        )
+
+        assertEquals("https://book-test.epub.local/cover.jpg", clickedUrl)
+        assertEquals("Alt text", clickedAlt)
+        assertEquals(600, clickedWidth)
+        assertEquals(800, clickedHeight)
+    }
+
+    @Test
     fun testHapticEventRouting() {
         var hapticType = ""
         val controller = EpubEngineController(

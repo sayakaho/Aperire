@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.data.parser
 
 import com.dollchestra.aperire.domain.model.Book
+import com.dollchestra.aperire.domain.model.BookIllustration
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.ReaderBlock
 import com.dollchestra.aperire.domain.model.TocNode
@@ -21,6 +22,7 @@ data class ParsedBook(
     val wordCount: Long = 0L,
     val chapters: List<Chapter>,
     val tocTree: List<TocNode> = emptyList(),
+    val illustrations: List<BookIllustration> = emptyList(),
     val coverPath: String? = null,
     val originalTitle: String? = null,
     val subtitle: String? = null,

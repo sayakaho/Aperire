@@ -53,6 +53,7 @@ class EpubBridgeHandler(
             "DAMPED_PULL",
             "DAMPED_RELEASE",
             "TAP_CENTER",
+            "IMAGE_LONG_PRESS",
             "PREV_CHAPTER",
             "NEXT_CHAPTER",
             "HAPTIC",
@@ -87,6 +88,11 @@ class EpubBridgeHandler(
                     "DAMPED_PULL" -> com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.DampedPull>(safeJsonStr)
                     "DAMPED_RELEASE" -> com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.DampedRelease>(safeJsonStr)
                     "TAP_CENTER" -> ReaderOutboundEvent.TapCenter
+                    "IMAGE_LONG_PRESS" -> {
+                        val img = com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.ImageLongPress>(safeJsonStr)
+                        require(img.url.isNotEmpty()) { "IMAGE_LONG_PRESS url cannot be empty" }
+                        img
+                    }
                     "PREV_CHAPTER" -> ReaderOutboundEvent.PrevChapter
                     "NEXT_CHAPTER" -> ReaderOutboundEvent.NextChapter
                     "HAPTIC" -> com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.Haptic>(safeJsonStr)

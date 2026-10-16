@@ -25,6 +25,12 @@ export interface ReaderOutboundEventMap {
     DAMPED_PULL: { progress: number; direction: string };
     DAMPED_RELEASE: { triggered: boolean; direction: string };
     TAP_CENTER: Record<string, never>;
+    IMAGE_LONG_PRESS: {
+        url: string;
+        alt?: string;
+        width?: number;
+        height?: number;
+    };
     PREV_CHAPTER: Record<string, never>;
     NEXT_CHAPTER: Record<string, never>;
     HAPTIC: { type: 'boundary' | 'turn' };
@@ -79,6 +85,7 @@ export interface InboundNavigateToCommand {
      * 富文本阅读流下的段落/块索引 (blockIndex)，支持 Int.MAX_VALUE (2147483647) 作为跳转末尾哨兵
      */
     initialCharOffset?: number;
+    targetImagePath?: string;
 }
 
 export interface InboundRestoreProgressCommand {
@@ -90,6 +97,7 @@ export interface InboundRestoreProgressCommand {
      * 富文本阅读流下的段落/块索引 (blockIndex)，支持 Int.MAX_VALUE (2147483647) 作为跳转末尾哨兵
      */
     initialCharOffset?: number;
+    targetImagePath?: string;
 }
 
 export interface InboundTurnPageCommand {
@@ -157,6 +165,16 @@ export const Bridge = {
 
     onTapCenter(): void {
         this.sendEvent('TAP_CENTER');
+    },
+
+    onImageLongPress(url: string, alt?: string, width?: number, height?: number): void {
+        if (!url || typeof url !== 'string') return;
+        this.sendEvent('IMAGE_LONG_PRESS', {
+            url,
+            alt: alt || undefined,
+            width: width && width > 0 ? Math.round(width) : undefined,
+            height: height && height > 0 ? Math.round(height) : undefined
+        });
     },
 
     onPrevChapter(): void {

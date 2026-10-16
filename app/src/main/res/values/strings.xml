@@ -662,8 +662,8 @@
     <string name="accounts_google_desc">Sign in with your Google account to back up reading progress securely to Google Drive private AppData space.</string>
     <string name="accounts_google_connected_desc">Connected to Google Drive private AppData storage</string>
     <string name="accounts_google_account_label">Google Account</string>
-    <string name="accounts_google_scope_label">Storage Scope</string>
-    <string name="accounts_google_scope_value">Private AppData (Secure sandbox)</string>
+    <string name="accounts_google_scope_label">Storage Path (Private Sandbox)</string>
+    <string name="accounts_google_scope_value">Google Drive / AppData / Aperire /</string>
     <string name="accounts_section_server">WebDAV Configuration</string>
     <string name="accounts_server_url">Server URL</string>
     <string name="accounts_server_url_hint">https://dav.example.com/</string>
@@ -693,4 +693,11 @@
     <string name="accounts_last_upload">Last uploaded: %1$s</string>
     <string name="accounts_last_sync">Last synced: %1$s</string>
     <string name="accounts_never">Never</string>
+
+    <!-- Reader Image Viewer -->
+    <string name="reader_image_viewer_close">Close image viewer</string>
+    <string name="reader_image_jump_to_location">Jump to reading position</string>
+    <string name="reader_image_save">Save image</string>
+    <string name="reader_image_saved">Image saved to gallery</string>
+    <string name="reader_image_save_failed">Failed to save image</string>
 </resources>

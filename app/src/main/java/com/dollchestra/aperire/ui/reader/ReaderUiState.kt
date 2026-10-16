@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.reader
 
 import com.dollchestra.aperire.domain.model.Book
+import com.dollchestra.aperire.domain.model.BookIllustration
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.ReaderBlock
 import com.dollchestra.aperire.domain.model.ReadingSettings
@@ -15,12 +16,14 @@ data class ReaderUiState(
     val book: Book? = null,
     val chapters: List<Chapter> = emptyList(),
     val tocTree: List<TocNode> = emptyList(),
+    val illustrations: List<BookIllustration> = emptyList(),
     val chapterByteOffsets: LongArray = LongArray(0),
     val totalBytes: Long = 1L,
     val currentChapterIndex: Int = 0,
     val currentBlocks: List<ReaderBlock> = emptyList(),
     val initialCharOffset: Int = 0,
     val initialChapterProgress: Float = 0f,
+    val targetImagePath: String? = null,
     val seekRequestId: Long = 0L,
     val currentPage: Int = 1,
     val totalPages: Int = 0,
@@ -41,12 +44,14 @@ data class ReaderUiState(
         if (book != other.book) return false
         if (chapters != other.chapters) return false
         if (tocTree != other.tocTree) return false
+        if (illustrations != other.illustrations) return false
         if (!chapterByteOffsets.contentEquals(other.chapterByteOffsets)) return false
         if (totalBytes != other.totalBytes) return false
         if (currentChapterIndex != other.currentChapterIndex) return false
         if (currentBlocks != other.currentBlocks) return false
         if (initialCharOffset != other.initialCharOffset) return false
         if (initialChapterProgress != other.initialChapterProgress) return false
+        if (targetImagePath != other.targetImagePath) return false
         if (seekRequestId != other.seekRequestId) return false
         if (currentPage != other.currentPage) return false
         if (totalPages != other.totalPages) return false
@@ -65,12 +70,14 @@ data class ReaderUiState(
         var result = book?.hashCode() ?: 0
         result = 31 * result + chapters.hashCode()
         result = 31 * result + tocTree.hashCode()
+        result = 31 * result + illustrations.hashCode()
         result = 31 * result + chapterByteOffsets.contentHashCode()
         result = 31 * result + totalBytes.hashCode()
         result = 31 * result + currentChapterIndex
         result = 31 * result + currentBlocks.hashCode()
         result = 31 * result + initialCharOffset
         result = 31 * result + initialChapterProgress.hashCode()
+        result = 31 * result + (targetImagePath?.hashCode() ?: 0)
         result = 31 * result + seekRequestId.hashCode()
         result = 31 * result + currentPage
         result = 31 * result + totalPages

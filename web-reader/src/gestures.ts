@@ -10,6 +10,66 @@ function isInteractiveElement(target: EventTarget | null): boolean {
     return Boolean(target.closest('a, button, [role="button"], input, select, textarea'));
 }
 
+export interface ImageTargetInfo {
+    url: string;
+    alt?: string;
+    width?: number;
+    height?: number;
+}
+
+export function findImageTargetAtPoint(clientX: number, clientY: number): ImageTargetInfo | null {
+    if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') return null;
+    const el = document.elementFromPoint(clientX, clientY);
+    if (!el || !(el instanceof Element)) return null;
+
+    const imgEl = el.closest('img');
+    if (imgEl instanceof HTMLImageElement) {
+        const src = imgEl.currentSrc || imgEl.src;
+        if (!src) return null;
+        const rect = imgEl.getBoundingClientRect();
+        const displayW = rect.width;
+        const displayH = rect.height;
+        const naturalW = imgEl.naturalWidth || displayW;
+        const naturalH = imgEl.naturalHeight || displayH;
+        if (
+            displayW < 16 || displayH < 16 ||
+            (displayW < 48 && displayH < 48) ||
+            (naturalW > 0 && naturalH > 0 && naturalW < 48 && naturalH < 48)
+        ) {
+            return null;
+        }
+        return {
+            url: src,
+            alt: imgEl.alt || undefined,
+            width: naturalW || displayW,
+            height: naturalH || displayH,
+        };
+    }
+
+    const svgImg = el.closest('image');
+    if (svgImg instanceof SVGImageElement) {
+        const rawHref = svgImg.getAttribute('href') || svgImg.getAttribute('xlink:href');
+        if (!rawHref) return null;
+        const rect = svgImg.getBoundingClientRect();
+        if (rect.width < 16 || rect.height < 16 || (rect.width < 48 && rect.height < 48)) {
+            return null;
+        }
+        let resolvedUrl = rawHref;
+        try {
+            resolvedUrl = new URL(rawHref, document.baseURI).href;
+        } catch {
+            resolvedUrl = rawHref;
+        }
+        return {
+            url: resolvedUrl,
+            width: rect.width,
+            height: rect.height,
+        };
+    }
+
+    return null;
+}
+
 export function resolveTapAction(fractionX: number, fractionY: number, config: TapConfig): TapAction {
     if (!config.tapSidesToTurn) {
         return 'toggle';
@@ -111,6 +171,7 @@ export interface TouchState {
     dampedDirection: 'left' | 'right';
     dampedProgress: number;
     hapticTriggered: boolean;
+    consumed: boolean;
 }
 
 function createTouchState(touch: Touch): TouchState {
@@ -128,6 +189,7 @@ function createTouchState(touch: Touch): TouchState {
         dampedDirection: 'left',
         dampedProgress: 0,
         hapticTriggered: false,
+        consumed: false,
     };
 }
 
@@ -244,6 +306,14 @@ function handlePagedEnd(
     dy: number,
     duration: number
 ): void {
+    if (state.consumed) {
+        if (state.gestureMode === 'drag') {
+            stageManager.cancelDrag?.();
+            state.gestureMode = 'undecided';
+        }
+        return;
+    }
+
     if (state.gestureMode === 'damped') {
         const triggered = state.dampedProgress >= 1.0;
         Bridge.onDampedPullRelease(triggered, state.dampedDirection);
@@ -267,12 +337,16 @@ function handlePagedEnd(
  * 垂直阅读模式的抬手判定
  */
 function handleVerticalEnd(
+    state: TouchState,
     clientX: number,
     clientY: number,
     dx: number,
     dy: number,
     duration: number
 ): void {
+    if (state.consumed) {
+        return;
+    }
     // 垂直滚动模式下的点击手势：仅在短耗时且位移微小时判定
     tryDispatchTap(clientX, clientY, dx, dy, duration);
 }
@@ -280,7 +354,12 @@ function handleVerticalEnd(
 export function initGestures(): void {
     let touchState: TouchState | null = null;
     let holdTimer: ReturnType<typeof setTimeout> | null = null;
+    let imageLongPressTimer: ReturnType<typeof setTimeout> | null = null;
     let didHoldBrake = false;
+
+    document.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+    });
 
     document.addEventListener('touchstart', (e) => {
         didHoldBrake = false;
@@ -288,20 +367,41 @@ export function initGestures(): void {
             clearTimeout(holdTimer);
             holdTimer = null;
         }
+        if (imageLongPressTimer !== null) {
+            clearTimeout(imageLongPressTimer);
+            imageLongPressTimer = null;
+        }
 
         if (touchState === null && e.touches.length === 1) {
-            touchState = createTouchState(e.touches[0]);
+            const touch = e.touches[0];
+            touchState = createTouchState(touch);
             if (!isPaged()) {
                 holdTimer = setTimeout(() => {
                     didHoldBrake = true;
                     stageManager.stopScroll?.();
                 }, 180);
             }
+
+            const imgTarget = findImageTargetAtPoint(touch.clientX, touch.clientY);
+            if (imgTarget) {
+                imageLongPressTimer = setTimeout(() => {
+                    imageLongPressTimer = null;
+                    if (!touchState) return;
+                    touchState.consumed = true;
+                    if (touchState.gestureMode === 'drag') {
+                        stageManager.cancelDrag?.();
+                        touchState.gestureMode = 'undecided';
+                    }
+                    Bridge.onHaptic('boundary');
+                    Bridge.onImageLongPress(imgTarget.url, imgTarget.alt, imgTarget.width, imgTarget.height);
+                }, 500);
+            }
         }
     }, { passive: true });
 
     document.addEventListener('touchmove', (e) => {
         if (!touchState) return;
+        if (touchState.consumed) return;
 
         let targetTouch: Touch | null = null;
         for (let i = 0; i < e.touches.length; i++) {
@@ -316,6 +416,13 @@ export function initGestures(): void {
         const dx = currentX - touchState.startX;
         const absDx = Math.abs(dx);
         const absDy = Math.abs(targetTouch.clientY - touchState.startY);
+
+        if (absDx > 10 || absDy > 10) {
+            if (imageLongPressTimer !== null) {
+                clearTimeout(imageLongPressTimer);
+                imageLongPressTimer = null;
+            }
+        }
 
         if (!isPaged() && (absDx > 10 || absDy > 10)) {
             if (holdTimer !== null) {
@@ -338,6 +445,10 @@ export function initGestures(): void {
             clearTimeout(holdTimer);
             holdTimer = null;
         }
+        if (imageLongPressTimer !== null) {
+            clearTimeout(imageLongPressTimer);
+            imageLongPressTimer = null;
+        }
         didHoldBrake = false;
         if (!touchState) return;
         try {
@@ -356,6 +467,10 @@ export function initGestures(): void {
         if (holdTimer !== null) {
             clearTimeout(holdTimer);
             holdTimer = null;
+        }
+        if (imageLongPressTimer !== null) {
+            clearTimeout(imageLongPressTimer);
+            imageLongPressTimer = null;
         }
         if (!touchState) return;
         try {
@@ -381,7 +496,7 @@ export function initGestures(): void {
                         didHoldBrake = false;
                         return;
                     }
-                    handleVerticalEnd(clientX, clientY, dx, dy, duration);
+                    handleVerticalEnd(touchState, clientX, clientY, dx, dy, duration);
                 }
             } else if (e.touches.length === 0) {
                 if (touchState.gestureMode === 'damped') {

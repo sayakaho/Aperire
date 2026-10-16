@@ -73,7 +73,8 @@ function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 cmd.toEnd,
                 cmd.initialProgress,
                 cmd.initialCharOffset,
-                cmd.requestId
+                cmd.requestId,
+                cmd.targetImagePath
             ).catch((err: any) => {
                 console.error('[WebReader] NAVIGATE_TO failed:', err);
                 Bridge.reportError(err?.message || String(err), err?.stack);
@@ -87,7 +88,8 @@ function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 cmd.initialProgress,
                 cmd.initialCharOffset,
                 cmd.requestId,
-                cmd.chapterIndex
+                cmd.chapterIndex,
+                cmd.targetImagePath
             ).catch((err: any) => {
                 console.error('[WebReader] RESTORE_PROGRESS failed:', err);
                 Bridge.reportError(err?.message || String(err), err?.stack);

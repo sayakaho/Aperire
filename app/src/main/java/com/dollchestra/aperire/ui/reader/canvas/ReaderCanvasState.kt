@@ -19,6 +19,7 @@ data class ReaderCanvasState(
     val onResolveArchive: (() -> EpubArchive?)? = null,
     val onResolveCoverBitmap: (suspend (reqWidth: Int, reqHeight: Int) -> Bitmap?)? = null,
     val onToggleControls: () -> Unit,
+    val onImageLongPress: ((url: String, alt: String?, width: Int, height: Int) -> Unit)? = null,
     val onPrevChapter: () -> Unit,
     val onNextChapter: () -> Unit,
     val onChapterIndexChanged: ((Int) -> Unit)? = null,

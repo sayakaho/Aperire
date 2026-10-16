@@ -48,8 +48,19 @@ export interface LayoutMountOptions {
 export interface LayoutEngine {
     setCallbacks?(callbacks: LayoutEngineCallbacks): void;
     mount(entry: StageEntry, options?: LayoutMountOptions): void;
-    scrollToChapter(section: HTMLElement, toEnd: boolean, initialProgress?: number, initialBlockIndex?: number): void;
-    restoreProgress(progress: number, blockIndex?: number, chapterIndex?: number): void;
+    scrollToChapter(
+        section: HTMLElement,
+        toEnd: boolean,
+        initialProgress?: number,
+        initialBlockIndex?: number,
+        targetImagePath?: string
+    ): void;
+    restoreProgress(
+        progress: number,
+        blockIndex?: number,
+        chapterIndex?: number,
+        targetImagePath?: string
+    ): void;
     checkScrollState(context: ScrollStateContext): void;
     reportProgress(current: number, max: number, blockIndex?: number, section?: HTMLElement | null, chapterIndex?: number): void;
     turnNextPage(context: TurnPageContext): void;

@@ -9,7 +9,7 @@ import type {
 import { JUMP_TO_END_SENTINEL } from '../types';
 import { SpringPhysicsTokens } from '../motion/tokens';
 import { mountChapterStyles } from './parser';
-import { syncBodyClasses, findFirstVisibleBlock, ensureContainers, BLOCK_SELECTOR, type VisibleBlock } from '../utils';
+import { syncBodyClasses, findFirstVisibleBlock, findImageElementByPath, ensureContainers, BLOCK_SELECTOR, type VisibleBlock } from '../utils';
 
 const SEAMLESS_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'vertical-mode']);
 
@@ -114,13 +114,17 @@ export class SeamlessLayout implements LayoutEngine {
         section: HTMLElement,
         toEnd: boolean,
         initialProgress: number = 0,
-        initialBlockIndex?: number
+        initialBlockIndex?: number,
+        targetImagePath?: string
     ): void {
         if (toEnd) {
             this.scrollToEnd();
-        } else if (typeof initialBlockIndex === 'number' && initialBlockIndex > 0) {
+        } else if (
+            (typeof targetImagePath === 'string' && targetImagePath.length > 0) ||
+            (typeof initialBlockIndex === 'number' && initialBlockIndex > 0)
+        ) {
             const chIdx = parseInt(section.getAttribute('data-chapter-index') || '-1', 10);
-            this.restoreProgress(initialProgress, initialBlockIndex, chIdx);
+            this.restoreProgress(initialProgress, initialBlockIndex, chIdx, targetImagePath);
         } else if (initialProgress > 0) {
             const chapterMaxScroll = Math.max(1, section.offsetHeight - window.innerHeight);
             const targetY = section.offsetTop + Math.floor(chapterMaxScroll * initialProgress);
@@ -136,18 +140,34 @@ export class SeamlessLayout implements LayoutEngine {
     restoreProgress(
         progress: number,
         blockIndex?: number,
-        currentChapterIndex?: number
+        currentChapterIndex?: number,
+        targetImagePath?: string
     ): void {
         const maxScrollY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
         const { activeStage } = ensureContainers();
         const targetIdx = currentChapterIndex ?? -1;
-        const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${targetIdx}"]`);
+        const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${targetIdx}"]`)
+            || activeStage.querySelector<HTMLElement>('section.mr-chapter');
 
         // 跳转末尾哨兵
         if (blockIndex === JUMP_TO_END_SENTINEL) {
             window.scrollTo({ top: maxScrollY, behavior: 'instant' });
             this.reportProgress(maxScrollY, maxScrollY, 0, currentSection, targetIdx >= 0 ? targetIdx : undefined);
             return;
+        }
+
+        // 1. 若指定了目标插图路径，直接靶向定位该图片 DOM 节点所在的垂直位置
+        if (currentSection && targetImagePath) {
+            const targetImg = findImageElementByPath(currentSection, targetImagePath);
+            if (targetImg) {
+                const imgTop = targetImg.getBoundingClientRect().top + window.scrollY;
+                const topPadding = getPaddingTop();
+                const targetY = Math.max(0, imgTop - topPadding);
+                const clampedY = Math.min(maxScrollY, targetY);
+                window.scrollTo({ top: clampedY, behavior: 'instant' });
+                this.reportProgress(clampedY, maxScrollY, blockIndex ?? 0, currentSection, targetIdx >= 0 ? targetIdx : undefined);
+                return;
+            }
         }
 
         if (currentSection && typeof blockIndex === 'number' && blockIndex > 0) {

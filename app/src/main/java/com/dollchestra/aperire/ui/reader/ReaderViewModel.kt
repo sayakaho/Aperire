@@ -218,11 +218,14 @@ class ReaderViewModel(
                     rawTocTree
                 }
 
+                val parsedIllustrations = book.illustrations
+
                 _uiState.update { current ->
                     current.copy(
                         chapterBreakpoints = breakpoints,
                         visibleDividers = dividers,
-                        tocTree = fullTocTree
+                        tocTree = fullTocTree,
+                        illustrations = parsedIllustrations
                     )
                 }
             }
@@ -236,7 +239,7 @@ class ReaderViewModel(
             watchdogJob?.cancel()
             watchdogJob = null
             if (_uiState.value.seekRequestId == requestId) {
-                _uiState.update { it.copy(seekRequestId = 0L) }
+                _uiState.update { it.copy(seekRequestId = 0L, targetImagePath = null) }
             }
         }
     }
@@ -250,7 +253,12 @@ class ReaderViewModel(
         }
     }
 
-    fun switchChapter(chapterIndex: Int, targetCharOffset: Int = 0, targetChapterProgress: Float = 0f) {
+    fun switchChapter(
+        chapterIndex: Int,
+        targetCharOffset: Int = 0,
+        targetChapterProgress: Float = 0f,
+        targetImagePath: String? = null
+    ) {
         val total = _uiState.value.chapters.size
         require(chapterIndex in 0 until total) { "Chapter index $chapterIndex out of bounds [0, $total)" }
 
@@ -266,7 +274,7 @@ class ReaderViewModel(
                 activePendingEpoch = 0L
                 pendingTargetChapter = -1
                 if (_uiState.value.seekRequestId == epoch) {
-                    _uiState.update { it.copy(seekRequestId = 0L) }
+                    _uiState.update { it.copy(seekRequestId = 0L, targetImagePath = null) }
                 }
             }
         }
@@ -292,6 +300,7 @@ class ReaderViewModel(
                     currentChapterIndex = chapterIndex,
                     initialCharOffset = if (isCover) 0 else targetCharOffset,
                     initialChapterProgress = if (isCover) 0f else targetChapterProgress,
+                    targetImagePath = if (isCover) null else targetImagePath,
                     currentProgressPercent = percent,
                     currentChapterProgress = if (isCover) 0f else targetChapterProgress,
                     currentCharOffset = if (isCover || targetCharOffset == Int.MAX_VALUE) 0 else targetCharOffset,

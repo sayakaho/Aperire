@@ -154,6 +154,28 @@ class EpubBridgeHandlerTest {
     }
 
     @Test
+    fun testImageLongPressEventDispatch() {
+        var receivedEvent: ReaderOutboundEvent? = null
+        val handler = EpubBridgeHandler(
+            onEvent = { receivedEvent = it },
+            dispatchToMain = { it() }
+        )
+
+        handler.onNativeEvent(
+            type = "IMAGE_LONG_PRESS",
+            payloadJson = """{"url":"https://book-123.epub.local/images/pic.png","alt":"Illustration","width":1080,"height":1920}"""
+        )
+
+        assertNotNull(receivedEvent)
+        assertTrue(receivedEvent is ReaderOutboundEvent.ImageLongPress)
+        val img = receivedEvent as ReaderOutboundEvent.ImageLongPress
+        assertEquals("https://book-123.epub.local/images/pic.png", img.url)
+        assertEquals("Illustration", img.alt)
+        assertEquals(1080, img.width)
+        assertEquals(1920, img.height)
+    }
+
+    @Test
     fun testUnknownEventDispatch() {
         var receivedEvent: ReaderOutboundEvent? = null
         val handler = EpubBridgeHandler(

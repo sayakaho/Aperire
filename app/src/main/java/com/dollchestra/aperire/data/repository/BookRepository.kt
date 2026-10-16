@@ -84,14 +84,15 @@ private val bookDao = db.bookDao()
             return@withContext entity.toDomain()
         }
 
-        val needsBackfill = entity.publisher == null &&
+        val needsBackfill = (entity.publisher == null &&
                 entity.originalTitle == null &&
                 entity.illustrator == null &&
                 entity.translator == null &&
                 entity.isbn == null &&
                 entity.sourceUrl == null &&
                 entity.extent == null &&
-                entity.subjects == null
+                entity.subjects == null) ||
+                entity.illustrationsJson == null
 
         if (needsBackfill) {
             try {
@@ -111,7 +112,8 @@ private val bookDao = db.bookDao()
                         language = epubInfo.language ?: entity.language,
                         subjects = epubInfo.subjects ?: entity.subjects,
                         rights = epubInfo.rights ?: entity.rights,
-                        tocJson = if (epubInfo.tocTree.isNotEmpty()) Json.encodeToString(epubInfo.tocTree) else entity.tocJson
+                        tocJson = if (epubInfo.tocTree.isNotEmpty()) Json.encodeToString(epubInfo.tocTree) else entity.tocJson,
+                        illustrationsJson = Json.encodeToString(epubInfo.illustrations)
                     )
                     bookDao.updateBook(updated)
                     return@withContext updated.toDomain()
@@ -191,6 +193,7 @@ private val bookDao = db.bookDao()
                         wordCount = info.wordCount,
                         chapters = info.chapters,
                         tocTree = info.tocTree,
+                        illustrations = info.illustrations,
                         coverPath = info.coverPath,
                         originalTitle = info.originalTitle,
                         subtitle = info.subtitle,
@@ -298,7 +301,8 @@ private val bookDao = db.bookDao()
                 publishDate = parsed.publishDate ?: entity.publishDate,
                 isbn = parsed.isbn ?: entity.isbn,
                 language = parsed.language ?: entity.language,
-                tocJson = if (parsed.tocTree.isNotEmpty()) Json.encodeToString(parsed.tocTree) else entity.tocJson
+                tocJson = if (parsed.tocTree.isNotEmpty()) Json.encodeToString(parsed.tocTree) else entity.tocJson,
+                illustrationsJson = if (extension.equals("epub", ignoreCase = true)) Json.encodeToString(parsed.illustrations) else entity.illustrationsJson
             )
             bookDao.updateBook(updatedEntity)
         }
@@ -340,14 +344,15 @@ private val bookDao = db.bookDao()
             } else {
                 val isEpub = book.format.equals("epub", ignoreCase = true)
                 val needsMetadataBackfill = isEpub && (
-                    book.publisher == null &&
+                    (book.publisher == null &&
                         book.originalTitle == null &&
                         book.illustrator == null &&
                         book.translator == null &&
                         book.isbn == null &&
                         book.sourceUrl == null &&
                         book.extent == null &&
-                        book.subjects == null
+                        book.subjects == null) ||
+                        book.illustrationsJson == null
                 )
 
                 if (book.fileLastModified == 0L && probe.lastModified > 0L) {
@@ -537,6 +542,7 @@ private val bookDao = db.bookDao()
                         wordCount = info.wordCount,
                         chapters = info.chapters,
                         tocTree = info.tocTree,
+                        illustrations = info.illustrations,
                         coverPath = info.coverPath,
                         originalTitle = info.originalTitle,
                         subtitle = info.subtitle,
@@ -601,7 +607,8 @@ private val bookDao = db.bookDao()
                     subjects = parsed.subjects,
                     rights = parsed.rights,
                     fileLastModified = BookStorageHelper.probeFile(context, effectiveSourceUri)?.lastModified ?: 0L,
-                    tocJson = if (parsed.tocTree.isNotEmpty()) Json.encodeToString(parsed.tocTree) else null
+                    tocJson = if (parsed.tocTree.isNotEmpty()) Json.encodeToString(parsed.tocTree) else null,
+                    illustrationsJson = if (extension.equals("epub", ignoreCase = true)) Json.encodeToString(parsed.illustrations) else null
                 )
                 val bookId = bookDao.insertBook(bookEntity)
 
@@ -720,7 +727,8 @@ private val bookDao = db.bookDao()
                 subjects = parsed.subjects,
                 rights = parsed.rights,
                 fileLastModified = targetFile.lastModified(),
-                tocJson = if (parsed.tocTree.isNotEmpty()) Json.encodeToString(parsed.tocTree) else null
+                tocJson = if (parsed.tocTree.isNotEmpty()) Json.encodeToString(parsed.tocTree) else null,
+                illustrationsJson = if (extension.equals("epub", ignoreCase = true)) Json.encodeToString(parsed.illustrations) else null
             )
             val bookId = bookDao.insertBook(bookEntity)
 

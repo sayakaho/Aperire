@@ -290,7 +290,8 @@ export class StageManager implements StageEngine {
         toEnd: boolean,
         initialProgress: number = 0,
         initialBlockIndex?: number,
-        requestId?: number
+        requestId?: number,
+        targetImagePath?: string
     ): Promise<void> {
         const meta = getMetadata();
         const minIdx = meta.minChapterIndex;
@@ -311,12 +312,12 @@ export class StageManager implements StageEngine {
 
             engine.mount(entry);
             this.currentChapterIndex = chapterIndex;
-            engine.scrollToChapter(entry.section, toEnd, initialProgress, initialBlockIndex);
+            engine.scrollToChapter(entry.section, toEnd, initialProgress, initialBlockIndex, targetImagePath);
             animateChapterTransition(entry.section, direction);
 
             return ensureImagesLoaded(entry.section).then(() => {
                 if (this.activeNavigationEpoch !== epoch || this.currentChapterIndex !== chapterIndex) return;
-                engine.scrollToChapter(entry.section, toEnd, initialProgress, initialBlockIndex);
+                engine.scrollToChapter(entry.section, toEnd, initialProgress, initialBlockIndex, targetImagePath);
                 requestAnimationFrame(() => {
                     if (this.activeNavigationEpoch !== epoch) return;
                     this.notifyNavigationComplete(requestId, chapterIndex, true);
@@ -331,7 +332,7 @@ export class StageManager implements StageEngine {
         if (loadingPromise) {
             return loadingPromise.then(() => {
                 if (this.activeNavigationEpoch !== epoch) return;
-                return this.loadChapterSpa(url, chapterIndex, direction, toEnd, initialProgress, initialBlockIndex, requestId);
+                return this.loadChapterSpa(url, chapterIndex, direction, toEnd, initialProgress, initialBlockIndex, requestId, targetImagePath);
             });
         }
 
@@ -349,12 +350,12 @@ export class StageManager implements StageEngine {
             const engine = this.getActiveLayoutEngine();
             engine.mount(entry);
             this.currentChapterIndex = chapterIndex;
-            engine.scrollToChapter(entry.section, toEnd, initialProgress, initialBlockIndex);
+            engine.scrollToChapter(entry.section, toEnd, initialProgress, initialBlockIndex, targetImagePath);
             animateChapterTransition(entry.section, direction);
 
             return ensureImagesLoaded(entry.section).then(() => {
                 if (this.activeNavigationEpoch !== epoch || this.currentChapterIndex !== chapterIndex) return;
-                engine.scrollToChapter(entry.section, toEnd, initialProgress, initialBlockIndex);
+                engine.scrollToChapter(entry.section, toEnd, initialProgress, initialBlockIndex, targetImagePath);
                 requestAnimationFrame(() => {
                     if (this.activeNavigationEpoch !== epoch) return;
                     this.notifyNavigationComplete(requestId, chapterIndex, true);
@@ -373,7 +374,8 @@ export class StageManager implements StageEngine {
         progress: number,
         blockIndex?: number,
         requestId?: number,
-        chapterIndex?: number
+        chapterIndex?: number,
+        targetImagePath?: string
     ): Promise<void> {
         const meta = getMetadata();
         const minIdx = meta.minChapterIndex;
@@ -394,7 +396,7 @@ export class StageManager implements StageEngine {
             if (this.activeNavigationEpoch !== epoch) return;
             requestAnimationFrame(() => {
                 if (this.activeNavigationEpoch !== epoch) return;
-                engine.restoreProgress(progress, blockIndex, this.currentChapterIndex);
+                engine.restoreProgress(progress, blockIndex, this.currentChapterIndex, targetImagePath);
                 if (requestId && requestId > 0) {
                     this.notifyNavigationComplete(requestId, this.currentChapterIndex, true);
                 }

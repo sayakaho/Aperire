@@ -9,7 +9,7 @@ import type {
 import { JUMP_TO_END_SENTINEL } from '../types';
 import { mountChapterStyles } from './parser';
 import { getPageTurnAnimation } from '../store';
-import { getScrollWidth, getScrollX, setScrollX, syncBodyClasses, findFirstVisibleBlock, ensureContainers, BLOCK_SELECTOR, type VisibleBlock } from '../utils';
+import { getScrollWidth, getScrollX, setScrollX, syncBodyClasses, findFirstVisibleBlock, findImageElementByPath, ensureContainers, BLOCK_SELECTOR, type VisibleBlock } from '../utils';
 import { executePageTurnTransition, executeSpringBackTransition, resetAnimationLayers, applyDragFollow } from '../motion';
 
 const PAGED_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'paged-mode']);
@@ -66,23 +66,35 @@ export class PagedLayout implements LayoutEngine {
         section: HTMLElement,
         toEnd: boolean,
         initialProgress: number = 0,
-        initialBlockIndex?: number
+        initialBlockIndex?: number,
+        targetImagePath?: string
     ): void {
         const step = window.innerWidth;
         const maxScroll = Math.max(0, getScrollWidth() - step);
+        const chIdx = parseInt(section.getAttribute('data-chapter-index') || '-1', 10);
+        const validChIdx = !isNaN(chIdx) && chIdx >= 0 ? chIdx : undefined;
 
         if (toEnd) {
             setScrollX(maxScroll, 'instant');
-            this.reportProgress(maxScroll, maxScroll, undefined, section);
-        } else if (initialProgress > 0 || (typeof initialBlockIndex === 'number' && initialBlockIndex >= 0)) {
-            this.restoreProgress(initialProgress, initialBlockIndex);
+            this.reportProgress(maxScroll, maxScroll, undefined, section, validChIdx);
+        } else if (
+            (typeof targetImagePath === 'string' && targetImagePath.length > 0) ||
+            initialProgress > 0 ||
+            (typeof initialBlockIndex === 'number' && initialBlockIndex >= 0)
+        ) {
+            this.restoreProgress(initialProgress, initialBlockIndex, validChIdx, targetImagePath);
         } else {
             setScrollX(0, 'instant');
-            this.reportProgress(0, Math.max(1, maxScroll), 0, section);
+            this.reportProgress(0, Math.max(1, maxScroll), 0, section, validChIdx);
         }
     }
 
-    restoreProgress(progress: number, blockIndex?: number, chapterIndex?: number): void {
+    restoreProgress(
+        progress: number,
+        blockIndex?: number,
+        chapterIndex?: number,
+        targetImagePath?: string
+    ): void {
         const step = window.innerWidth;
         const maxScrollX = Math.max(0, getScrollWidth() - step);
         const { activeStage } = ensureContainers();
@@ -93,6 +105,19 @@ export class PagedLayout implements LayoutEngine {
             setScrollX(maxScrollX, 'instant');
             this.reportProgress(maxScrollX, maxScrollX, blockIndex, currentSection, chapterIndex);
             return;
+        }
+
+        // 1. 若指定了目标插图路径，直接靶向定位该图片 DOM 节点所在的分页列
+        if (currentSection && targetImagePath) {
+            const targetImg = findImageElementByPath(currentSection, targetImagePath);
+            if (targetImg) {
+                const imgLeft = targetImg.getBoundingClientRect().left + getScrollX();
+                const targetPage = Math.max(0, Math.floor((imgLeft + 2) / step));
+                const targetX = Math.min(maxScrollX, targetPage * step);
+                setScrollX(targetX, 'instant');
+                this.reportProgress(targetX, maxScrollX, blockIndex ?? 0, currentSection, chapterIndex);
+                return;
+            }
         }
 
         if (currentSection && typeof blockIndex === 'number' && blockIndex > 0) {

@@ -1,11 +1,23 @@
 package com.dollchestra.aperire.domain.model
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 private val tocJsonParser = Json {
     ignoreUnknownKeys = true
     isLenient = true
 }
+
+@Serializable
+data class BookIllustration(
+    val path: String,
+    val chapterIndex: Int,
+    val chapterTitle: String = "",
+    val alt: String? = null,
+    val width: Int = 0,
+    val height: Int = 0,
+    val blockIndex: Int = 0
+)
 
 data class Book(
     val id: Long = 0,
@@ -41,12 +53,24 @@ data class Book(
     val createdAt: Long = System.currentTimeMillis(),
     val lastReadAt: Long = System.currentTimeMillis(),
     val fileLastModified: Long = 0L,
-    val tocJson: String? = null
+    val tocJson: String? = null,
+    val illustrationsJson: String? = null
 ) {
     val tocTree: List<TocNode>
         get() = if (!tocJson.isNullOrEmpty()) {
             try {
                 tocJsonParser.decodeFromString<List<TocNode>>(tocJson)
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+
+    val illustrations: List<BookIllustration>
+        get() = if (!illustrationsJson.isNullOrEmpty()) {
+            try {
+                tocJsonParser.decodeFromString<List<BookIllustration>>(illustrationsJson)
             } catch (_: Exception) {
                 emptyList()
             }

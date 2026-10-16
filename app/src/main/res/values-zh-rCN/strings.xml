@@ -662,8 +662,8 @@
     <string name="accounts_google_desc">使用您的 Google 账号登录，可将阅读进度安全同步至 Google 云端硬盘专属私有空间。</string>
     <string name="accounts_google_connected_desc">已连接 Google 云端硬盘私有应用空间</string>
     <string name="accounts_google_account_label">登录账号</string>
-    <string name="accounts_google_scope_label">存储作用域</string>
-    <string name="accounts_google_scope_value">专属应用私有空间 (AppData 沙盒隔离)</string>
+    <string name="accounts_google_scope_label">存储路径 (应用私有沙盒)</string>
+    <string name="accounts_google_scope_value">Google Drive / AppData / Aperire /</string>
     <string name="accounts_section_server">WebDAV 服务配置</string>
     <string name="accounts_server_url">服务器地址</string>
     <string name="accounts_server_url_hint">https://dav.example.com/</string>
@@ -693,4 +693,11 @@
     <string name="accounts_last_upload">上次上传：%1$s</string>
     <string name="accounts_last_sync">上次同步：%1$s</string>
     <string name="accounts_never">从未</string>
+
+    <!-- 阅读器大图查看器 -->
+    <string name="reader_image_viewer_close">关闭图片查看器</string>
+    <string name="reader_image_jump_to_location">跳转到对应阅读位置</string>
+    <string name="reader_image_save">保存图片</string>
+    <string name="reader_image_saved">图片已保存至系统相册</string>
+    <string name="reader_image_save_failed">保存图片失败</string>
 </resources>

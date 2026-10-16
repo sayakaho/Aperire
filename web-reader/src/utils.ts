@@ -1,7 +1,7 @@
 import { THEME_MANAGED_CLASSES } from './types';
 
 /** 段落级内容块 CSS 选择器，用于二分进度探查与 blockIndex 定位 */
-export const BLOCK_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, blockquote, pre, div.paragraph, div.image-wrapper, div.center, div.illust, figure, img';
+export const BLOCK_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, blockquote, pre, div.paragraph, div.image-wrapper, div.center, div.illust, figure, img, svg:has(image)';
 
 /** 统一段落块可见性探查结果 */
 export interface VisibleBlock {
@@ -216,8 +216,51 @@ export function ensureImagesLoaded(container?: HTMLElement | null, timeoutMs = 1
 }
 
 // ==========================================
-// 4. 段落二分探查工具
+// 4. 段落二分探查与图片元素靶向定位工具
 // ==========================================
+
+/**
+ * 在章节容器内按规范化路径查找对应的 <img> 或 <image> 元素
+ */
+export function findImageElementByPath(
+    container: HTMLElement | null | undefined,
+    targetImagePath?: string | null
+): Element | null {
+    if (!container || !targetImagePath) return null;
+    const cleanTarget = targetImagePath
+        .split('?')[0]
+        .split('#')[0]
+        .replace(/^https?:\/\/[^/]+\//i, '')
+        .replace(/^\/+/, '')
+        .toLowerCase();
+    if (!cleanTarget) return null;
+
+    const candidates = container.querySelectorAll('img[src], image[href], image');
+    for (let i = 0; i < candidates.length; i++) {
+        const el = candidates[i];
+        const rawSrc = el.getAttribute('src')
+            || el.getAttribute('href')
+            || el.getAttribute('xlink:href')
+            || '';
+        if (!rawSrc) continue;
+        let decoded = rawSrc;
+        try {
+            decoded = decodeURIComponent(rawSrc);
+        } catch {
+            decoded = rawSrc;
+        }
+        const normSrc = decoded
+            .split('?')[0]
+            .split('#')[0]
+            .replace(/^https?:\/\/[^/]+\//i, '')
+            .replace(/^\/+/, '')
+            .toLowerCase();
+        if (normSrc === cleanTarget || normSrc.endsWith('/' + cleanTarget)) {
+            return el;
+        }
+    }
+    return null;
+}
 
 /**
  * 通用 O(log N) 二分查找：在容器内找到第一个满足可见性谓词的段落块

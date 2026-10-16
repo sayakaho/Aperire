@@ -5,6 +5,7 @@ import com.dollchestra.aperire.data.parser.epub.EpubMetadataParser
 import com.dollchestra.aperire.data.parser.epub.EpubTocItem
 import com.dollchestra.aperire.data.parser.epub.EpubTocParser
 import com.dollchestra.aperire.domain.model.BookFormat
+import com.dollchestra.aperire.domain.model.BookIllustration
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.TocNode
 import java.io.File
@@ -21,6 +22,7 @@ data class EpubBookInfo(
     val chapters: List<Chapter>,
     val toc: List<EpubTocItem> = emptyList(),
     val tocTree: List<TocNode> = emptyList(),
+    val illustrations: List<BookIllustration> = emptyList(),
     val coverPath: String? = null,
     val originalTitle: String? = null,
     val subtitle: String? = null,
@@ -56,6 +58,7 @@ object EpubParser : BookParser {
             wordCount = epubInfo.wordCount,
             chapters = epubInfo.chapters,
             tocTree = epubInfo.tocTree,
+            illustrations = epubInfo.illustrations,
             coverPath = epubInfo.coverPath,
             originalTitle = epubInfo.originalTitle,
             subtitle = epubInfo.subtitle,
@@ -97,6 +100,7 @@ object EpubParser : BookParser {
             chapters = result.chapters,
             toc = result.toc,
             tocTree = result.tocTree,
+            illustrations = result.illustrations,
             coverPath = pkg.coverPath,
             originalTitle = pkg.originalTitle,
             subtitle = pkg.subtitle,

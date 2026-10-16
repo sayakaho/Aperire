@@ -1,15 +1,22 @@
 package com.dollchestra.aperire.data.parser.epub
 
+import com.dollchestra.aperire.domain.model.BookIllustration
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.TocNode
 import com.dollchestra.aperire.domain.model.findAncestorsForChapter
 import com.dollchestra.aperire.ui.reader.host.EpubAssetProvider
+import com.dollchestra.aperire.ui.reader.shell.ReaderImagePreview
+import com.dollchestra.aperire.ui.reader.shell.resolveGalleryItems
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -440,5 +447,156 @@ class EpubMetadataAndTocTest {
         // 当阅读第 0 章时，vol_1 必须作为 ch_0 的祖先节点返回，以便目录抽屉自动展开第一卷
         val ancestors = listOf(root).findAncestorsForChapter(0)
         assertEquals(setOf("vol_1"), ancestors)
+    }
+
+    private fun createFakePngHeader(width: Int, height: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+        out.write(byteArrayOf(0, 0, 0, 13, 'I'.code.toByte(), 'H'.code.toByte(), 'D'.code.toByte(), 'R'.code.toByte()))
+        out.write(ByteBuffer.allocate(4).putInt(width).array())
+        out.write(ByteBuffer.allocate(4).putInt(height).array())
+        out.write(ByteArray(16))
+        return out.toByteArray()
+    }
+
+    @Test
+    fun testIllustrationsExtractionFiltersSmallDividersAndRepeatedOrnaments() {
+        assertTrue(EpubTocParser.isQualifyingIllustration(800, 1200))
+        assertFalse(EpubTocParser.isQualifyingIllustration(48, 48))
+        assertFalse(EpubTocParser.isQualifyingIllustration(800, 30))
+
+        val tempZip = File.createTempFile("test_epub_illust_", ".epub").apply { deleteOnExit() }
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("OEBPS/content.opf"))
+            zip.write(
+                """
+                <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+                    <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Illust Book</dc:title></metadata>
+                    <manifest>
+                        <item id="c1" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/>
+                        <item id="c2" href="Text/ch2.xhtml" media-type="application/xhtml+xml"/>
+                        <item id="c3" href="Text/ch3.xhtml" media-type="application/xhtml+xml"/>
+                    </manifest>
+                    <spine>
+                        <itemref idref="c1"/>
+                        <itemref idref="c2"/>
+                        <itemref idref="c3"/>
+                    </spine>
+                </package>
+                """.trimIndent().toByteArray()
+            )
+            zip.closeEntry()
+
+            // 合规插图 1 & 2
+            zip.putNextEntry(ZipEntry("OEBPS/Images/illust1.png"))
+            zip.write(createFakePngHeader(800, 1200))
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry("OEBPS/Images/illust2.png"))
+            zip.write(createFakePngHeader(900, 1300))
+            zip.closeEntry()
+
+            // 小图标 (32x32)
+            zip.putNextEntry(ZipEntry("OEBPS/Images/gaiji.png"))
+            zip.write(createFakePngHeader(32, 32))
+            zip.closeEntry()
+
+            // 细长分割线 (800x24)
+            zip.putNextEntry(ZipEntry("OEBPS/Images/divider.png"))
+            zip.write(createFakePngHeader(800, 24))
+            zip.closeEntry()
+
+            // 3 章重复出现的章节头徽标 (300x300)
+            zip.putNextEntry(ZipEntry("OEBPS/Images/header_ornament.png"))
+            zip.write(createFakePngHeader(300, 300))
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry("OEBPS/Text/ch1.xhtml"))
+            zip.write(
+                """
+                <html><body>
+                    <h1>第一章</h1>
+                    <img src="../Images/header_ornament.png"/>
+                    <img src="../Images/gaiji.png"/>
+                    <img src="../Images/illust1.png" alt="插画一"/>
+                </body></html>
+                """.trimIndent().toByteArray()
+            )
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry("OEBPS/Text/ch2.xhtml"))
+            zip.write(
+                """
+                <html><body>
+                    <h1>第二章</h1>
+                    <img src="../Images/header_ornament.png"/>
+                    <img src="../Images/divider.png"/>
+                    <figure>
+                        <img src="../Images/illust2.png"/>
+                        <figcaption>插画二说明</figcaption>
+                    </figure>
+                </body></html>
+                """.trimIndent().toByteArray()
+            )
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry("OEBPS/Text/ch3.xhtml"))
+            zip.write(
+                """
+                <html><body>
+                    <h1>第三章</h1>
+                    <img src="../Images/header_ornament.png"/>
+                </body></html>
+                """.trimIndent().toByteArray()
+            )
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(tempZip).use { archive ->
+            val pkg = EpubMetadataParser.parsePackage(archive, "Illust Book")
+            val result = EpubTocParser.buildChapters(1L, pkg, archive)
+
+            assertEquals(2, result.illustrations.size)
+            assertEquals("OEBPS/Images/illust1.png", result.illustrations[0].path)
+            assertEquals(0, result.illustrations[0].chapterIndex)
+            assertEquals("第一章", result.illustrations[0].chapterTitle)
+            assertEquals("插画一", result.illustrations[0].alt)
+            assertEquals(800, result.illustrations[0].width)
+            assertEquals(1200, result.illustrations[0].height)
+
+            assertEquals("OEBPS/Images/illust2.png", result.illustrations[1].path)
+            assertEquals(1, result.illustrations[1].chapterIndex)
+            assertEquals("第二章", result.illustrations[1].chapterTitle)
+            assertEquals("插画二说明", result.illustrations[1].alt)
+            assertEquals(900, result.illustrations[1].width)
+            assertEquals(1300, result.illustrations[1].height)
+        }
+    }
+
+    @Test
+    fun testResolveGalleryItemsMatchesClickedUrlToBookIllustrations() {
+        val illustrations = listOf(
+            BookIllustration("OEBPS/Images/p1.jpg", 0, "序章", "图1", 800, 1200),
+            BookIllustration("OEBPS/Images/p2.jpg", 1, "第一章", "图2", 800, 1200),
+            BookIllustration("OEBPS/Images/p3.jpg", 2, "第二章", "图3", 800, 1200)
+        )
+        val preview = ReaderImagePreview(
+            url = "https://book-abc.epub.local/OEBPS/Images/p2.jpg",
+            alt = "图2",
+            width = 800,
+            height = 1200
+        )
+
+        val (items, initialIdx) = resolveGalleryItems(
+            preview = preview,
+            bookId = 1L,
+            illustrations = illustrations,
+            currentChapterIndex = 1,
+            currentChapterTitle = "第一章"
+        )
+        assertEquals(3, items.size)
+        assertEquals(1, initialIdx)
+        assertEquals("第一章", items[initialIdx].chapterTitle)
+        assertTrue(items[initialIdx].key.startsWith("1_"))
     }
 }

@@ -427,55 +427,12 @@ class EpubChapterPipeline(
         val cacheKey = if (bookId != 0L) "$bookId:$normalized" else normalized
         imageDimensionsCache.get(cacheKey)?.let { return it }
 
-        val ext = normalized.substringAfterLast('.', "").lowercase()
-        val dims: Pair<Int, Int>? = if (ext == "svg") {
-            resolveSvgDimensions(archive, normalized)
-        } else {
-            archive.useEntryStream(normalized) { stream ->
-                ImageHeaderParser.parseDimensions(stream)
-                    ?: runCatching {
-                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeStream(stream, null, opts)
-                        if (opts.outWidth > 0 && opts.outHeight > 0) {
-                            Pair(opts.outWidth, opts.outHeight)
-                        } else null
-                    }.getOrNull()
-            }
-        }
+        val dims = ImageHeaderParser.resolveArchiveImageDimensions(archive, normalized)
 
         if (dims != null && dims.first > 0 && dims.second > 0) {
             imageDimensionsCache.put(cacheKey, dims)
         }
         return dims
-    }
-
-    private fun resolveSvgDimensions(archive: EpubArchive, imagePath: String): Pair<Int, Int>? {
-        return archive.useEntryStream(imagePath) { stream ->
-            val reader = stream.bufferedReader()
-            val buffer = CharArray(2048)
-            val readCount = reader.read(buffer)
-            if (readCount > 0) {
-                val header = String(buffer, 0, readCount)
-                val viewBoxMatch = SVG_VIEWBOX_REGEX.find(header)
-                if (viewBoxMatch != null) {
-                    val w = viewBoxMatch.groupValues[1].toFloatOrNull()?.toInt()
-                    val h = viewBoxMatch.groupValues[2].toFloatOrNull()?.toInt()
-                    if (w != null && h != null && w > 0 && h > 0) {
-                        return@useEntryStream Pair(w, h)
-                    }
-                }
-                val widthMatch = SVG_WIDTH_REGEX.find(header)
-                val heightMatch = SVG_HEIGHT_REGEX.find(header)
-                if (widthMatch != null && heightMatch != null) {
-                    val w = widthMatch.groupValues[1].toFloatOrNull()?.toInt()
-                    val h = heightMatch.groupValues[2].toFloatOrNull()?.toInt()
-                    if (w != null && h != null && w > 0 && h > 0) {
-                        return@useEntryStream Pair(w, h)
-                    }
-                }
-            }
-            null
-        }
     }
 
     companion object {
@@ -520,6 +477,54 @@ class EpubChapterPipeline(
  * 零 Android Framework 依赖，零像素分配，耗时 < 0.1ms，脱机单元测试友好
  */
 internal object ImageHeaderParser {
+    fun resolveArchiveImageDimensions(archive: EpubArchive, normalizedPath: String): Pair<Int, Int>? {
+        val ext = normalizedPath.substringAfterLast('.', "").lowercase()
+        return if (ext == "svg") {
+            resolveSvgDimensions(archive, normalizedPath)
+        } else {
+            archive.useEntryStream(normalizedPath) { stream ->
+                parseDimensions(stream)
+            } ?: archive.useEntryStream(normalizedPath) { stream ->
+                runCatching {
+                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeStream(stream, null, opts)
+                    if (opts.outWidth > 0 && opts.outHeight > 0) {
+                        Pair(opts.outWidth, opts.outHeight)
+                    } else null
+                }.getOrNull()
+            }
+        }
+    }
+
+    private fun resolveSvgDimensions(archive: EpubArchive, imagePath: String): Pair<Int, Int>? {
+        return archive.useEntryStream(imagePath) { stream ->
+            val reader = stream.bufferedReader()
+            val buffer = CharArray(2048)
+            val readCount = reader.read(buffer)
+            if (readCount > 0) {
+                val header = String(buffer, 0, readCount)
+                val viewBoxMatch = EpubChapterPipeline.SVG_VIEWBOX_REGEX.find(header)
+                if (viewBoxMatch != null) {
+                    val w = viewBoxMatch.groupValues[1].toFloatOrNull()?.toInt()
+                    val h = viewBoxMatch.groupValues[2].toFloatOrNull()?.toInt()
+                    if (w != null && h != null && w > 0 && h > 0) {
+                        return@useEntryStream Pair(w, h)
+                    }
+                }
+                val widthMatch = EpubChapterPipeline.SVG_WIDTH_REGEX.find(header)
+                val heightMatch = EpubChapterPipeline.SVG_HEIGHT_REGEX.find(header)
+                if (widthMatch != null && heightMatch != null) {
+                    val w = widthMatch.groupValues[1].toFloatOrNull()?.toInt()
+                    val h = heightMatch.groupValues[2].toFloatOrNull()?.toInt()
+                    if (w != null && h != null && w > 0 && h > 0) {
+                        return@useEntryStream Pair(w, h)
+                    }
+                }
+            }
+            null
+        }
+    }
+
     fun parseDimensions(stream: InputStream): Pair<Int, Int>? {
         val data = ByteArray(4096)
         var totalRead = 0

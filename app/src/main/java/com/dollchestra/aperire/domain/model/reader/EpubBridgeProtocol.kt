@@ -120,7 +120,8 @@ sealed class ReaderInboundCommand {
         val direction: String, // "next" | "prev" | "jump"
         val toEnd: Boolean,
         val initialProgress: Float = 0f,
-        val initialCharOffset: Int = 0
+        val initialCharOffset: Int = 0,
+        val targetImagePath: String? = null
     ) : ReaderInboundCommand()
 
     @Serializable
@@ -129,7 +130,8 @@ sealed class ReaderInboundCommand {
         val requestId: Long = 0L,
         val chapterIndex: Int,
         val initialProgress: Float,
-        val initialCharOffset: Int = 0
+        val initialCharOffset: Int = 0,
+        val targetImagePath: String? = null
     ) : ReaderInboundCommand()
 
     @Serializable
@@ -194,6 +196,15 @@ sealed class ReaderOutboundEvent {
     @Serializable
     @SerialName("TAP_CENTER")
     data object TapCenter : ReaderOutboundEvent()
+
+    @Serializable
+    @SerialName("IMAGE_LONG_PRESS")
+    data class ImageLongPress(
+        val url: String,
+        val alt: String? = null,
+        val width: Int = 0,
+        val height: Int = 0
+    ) : ReaderOutboundEvent()
 
     @Serializable
     @SerialName("PREV_CHAPTER")

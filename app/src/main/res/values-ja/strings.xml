@@ -662,8 +662,8 @@
     <string name="accounts_google_desc">Google アカウントでログインすると、読書進捗を Google ドライブの専用プライベート領域に安全にバックアップできます。</string>
     <string name="accounts_google_connected_desc">Google ドライブのアプリ専用データ領域に接続済み</string>
     <string name="accounts_google_account_label">Google アカウント</string>
-    <string name="accounts_google_scope_label">保存先スコープ</string>
-    <string name="accounts_google_scope_value">専用アプリデータ領域 (AppData サンドボックス)</string>
+    <string name="accounts_google_scope_label">保存先パス (専用サンドボックス)</string>
+    <string name="accounts_google_scope_value">Google Drive / AppData / Aperire /</string>
     <string name="accounts_section_server">WebDAV サーバー設定</string>
     <string name="accounts_server_url">サーバーURL</string>
     <string name="accounts_server_url_hint">https://dav.example.com/</string>
@@ -693,4 +693,11 @@
     <string name="accounts_last_upload">最終アップロード日時：%1$s</string>
     <string name="accounts_last_sync">最終同期日時：%1$s</string>
     <string name="accounts_never">なし</string>
+
+    <!-- 読書ビューア画像拡大表示 -->
+    <string name="reader_image_viewer_close">画像ビューアを閉じる</string>
+    <string name="reader_image_jump_to_location">該当する読書位置へ移動</string>
+    <string name="reader_image_save">画像を保存</string>
+    <string name="reader_image_saved">画像をギャラリーに保存しました</string>
+    <string name="reader_image_save_failed">画像の保存に失敗しました</string>
 </resources>

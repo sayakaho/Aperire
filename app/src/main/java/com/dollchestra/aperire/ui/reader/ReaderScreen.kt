@@ -63,7 +63,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.ui.res.stringResource
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.model.PageMode
 import com.dollchestra.aperire.domain.model.matchesOffset
@@ -75,6 +74,8 @@ import com.dollchestra.aperire.ui.reader.shell.ChapterDrawerSheet
 import com.dollchestra.aperire.ui.reader.shell.DockActionItem
 import com.dollchestra.aperire.ui.reader.shell.FloatingReaderDock
 import com.dollchestra.aperire.ui.reader.shell.FloatingReaderTopBar
+import com.dollchestra.aperire.ui.reader.shell.ReaderImagePreview
+import com.dollchestra.aperire.ui.reader.shell.ReaderImageViewer
 import com.dollchestra.aperire.ui.reader.shell.ReaderSettingsSheet
 import com.dollchestra.aperire.ui.reader.shell.ReaderStatusBarOverlay
 import com.dollchestra.aperire.ui.theme.LocalReadingColors
@@ -105,6 +106,7 @@ fun ReaderScreen(
     var showControls by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showChapterSheet by rememberSaveable { mutableStateOf(false) }
+    var activeImagePreview by remember { mutableStateOf<ReaderImagePreview?>(null) }
 
     // 阶梯式生命周期调度：首帧让出给导航容器几何形变，次帧激活正文画布，正文稳定后再闲时预热控制坞
     var isCanvasWarmupAllowed by remember { mutableStateOf(false) }
@@ -277,8 +279,8 @@ fun ReaderScreen(
         }
     }
 
-    // 仅在控制菜单打开且无弹窗时拦截返回键以收起菜单，弹窗返回手势完整交由 ModalBottomSheet 自身的退场动画闭环承接
-    val handleControlsBack = showControls && !showSettingsSheet && !showChapterSheet
+    // 仅在控制菜单打开且无弹窗无大图时拦截返回键以收起菜单，弹窗返回手势完整交由 ModalBottomSheet 自身的退场动画闭环承接
+    val handleControlsBack = showControls && !showSettingsSheet && !showChapterSheet && activeImagePreview == null
     BackHandler(enabled = handleControlsBack) {
         showControls = false
     }
@@ -291,10 +293,10 @@ fun ReaderScreen(
         }
     }
 
-    // 控制菜单唤醒/收起时联动显隐系统栏
-    LaunchedEffect(showControls) {
+    // 控制菜单唤醒/收起与大图预览时联动显隐系统栏
+    LaunchedEffect(showControls, activeImagePreview) {
         if (!isExiting) {
-            applySystemBars(showControls)
+            applySystemBars(showControls && activeImagePreview == null)
         }
     }
 
@@ -415,6 +417,7 @@ fun ReaderScreen(
                         uiState.seekRequestId,
                         uiState.initialCharOffset,
                         uiState.initialChapterProgress,
+                        uiState.targetImagePath,
                         uiState.isLoading,
                         uiState.isSkeuomorphicCover,
                         settings,
@@ -429,6 +432,15 @@ fun ReaderScreen(
                                 viewModel.loadCoverBitmap(reqWidth, reqHeight)
                             },
                             onToggleControls = { showControls = !showControls },
+                            onImageLongPress = { url, alt, width, height ->
+                                showControls = false
+                                activeImagePreview = ReaderImagePreview(
+                                    url = url,
+                                    alt = alt,
+                                    width = width,
+                                    height = height
+                                )
+                            },
                             onPrevChapter = {
                                 if (uiState.currentChapterIndex > 0) {
                                     viewModel.switchChapterToLastPage(uiState.currentChapterIndex - 1)
@@ -581,6 +593,25 @@ fun ReaderScreen(
                     onDismiss = { showChapterSheet = false }
                 )
             }
+
+            // 全屏插图查看器
+            ReaderImageViewer(
+                preview = activeImagePreview,
+                bookId = uiState.book?.id ?: 0L,
+                illustrations = uiState.illustrations,
+                currentChapterIndex = uiState.currentChapterIndex,
+                currentChapterTitle = statusBarMetrics.chapterTitle,
+                onResolveArchive = viewModel::getOrCreateEpubArchive,
+                onJumpToLocation = { chapterIndex, blockIndex, imagePath ->
+                    activeImagePreview = null
+                    viewModel.switchChapter(
+                        chapterIndex = chapterIndex,
+                        targetCharOffset = blockIndex,
+                        targetImagePath = imagePath
+                    )
+                },
+                onDismiss = { activeImagePreview = null }
+            )
         }
     }
 }

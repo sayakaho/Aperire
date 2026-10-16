@@ -1,4 +1,13 @@
 // 补齐 Bun 无头单测环境下对 DOM 全局对象的轻量 Mock
+if (typeof (globalThis as any).Element === 'undefined') {
+    (globalThis as any).Element = class Element {};
+}
+if (typeof (globalThis as any).HTMLImageElement === 'undefined') {
+    (globalThis as any).HTMLImageElement = class HTMLImageElement extends (globalThis as any).Element {};
+}
+if (typeof (globalThis as any).SVGImageElement === 'undefined') {
+    (globalThis as any).SVGImageElement = class SVGImageElement extends (globalThis as any).Element {};
+}
 if (typeof (globalThis as any).window === 'undefined') {
     (globalThis as any).window = {
         innerWidth: 360,
@@ -16,7 +25,7 @@ if (typeof (globalThis as any).document === 'undefined') {
 }
 
 import { describe, it, expect } from 'bun:test';
-import { resolveTapAction } from './gestures';
+import { resolveTapAction, findImageTargetAtPoint } from './gestures';
 import type { TapConfig } from './types';
 
 describe('WebReader Gestures resolveTapAction Golden Pair Tests', () => {
@@ -124,5 +133,47 @@ describe('WebReader Gestures resolveTapAction Golden Pair Tests', () => {
         // Out-of-bounds coordinate clamping
         expect(resolveTapAction(-0.5, -0.5, config)).toBe('prev');
         expect(resolveTapAction(1.5, 1.5, config)).toBe('next');
+    });
+
+    it('should detect image target and filter small icons', () => {
+        const dummyImg = Object.assign(new (globalThis as any).HTMLImageElement(), {
+            currentSrc: 'https://book.epub.local/images/cover.jpg',
+            src: 'https://book.epub.local/images/cover.jpg',
+            alt: 'Cover Image',
+            naturalWidth: 800,
+            naturalHeight: 1200,
+            getBoundingClientRect: () => ({ width: 400, height: 600 }),
+            closest: (sel: string) => sel === 'img' ? dummyImg : null
+        });
+
+        const origElementFromPoint = (globalThis as any).document.elementFromPoint;
+        (globalThis as any).document.elementFromPoint = (x: number, y: number) => {
+            if (x === 100 && y === 100) return dummyImg;
+            return null;
+        };
+
+        const target = findImageTargetAtPoint(100, 100);
+        expect(target).not.toBeNull();
+        expect(target?.url).toBe('https://book.epub.local/images/cover.jpg');
+        expect(target?.alt).toBe('Cover Image');
+        expect(target?.width).toBe(800);
+        expect(target?.height).toBe(1200);
+
+        expect(findImageTargetAtPoint(0, 0)).toBeNull();
+
+        // Small icon filtering
+        const smallIcon = Object.assign(new (globalThis as any).HTMLImageElement(), {
+            currentSrc: 'https://book.epub.local/images/icon.png',
+            src: 'https://book.epub.local/images/icon.png',
+            alt: '',
+            naturalWidth: 16,
+            naturalHeight: 16,
+            getBoundingClientRect: () => ({ width: 16, height: 16 }),
+            closest: (sel: string) => sel === 'img' ? smallIcon : null
+        });
+        (globalThis as any).document.elementFromPoint = () => smallIcon;
+        expect(findImageTargetAtPoint(50, 50)).toBeNull();
+
+        (globalThis as any).document.elementFromPoint = origElementFromPoint;
     });
 });

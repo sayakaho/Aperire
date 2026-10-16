@@ -55,12 +55,14 @@ fun EpubWebViewCanvas(
     val settings = state.settings
     val initialCharOffset = state.uiState.initialCharOffset
     val initialChapterProgress = state.uiState.initialChapterProgress
+    val targetImagePath = state.uiState.targetImagePath
     val seekRequestId = state.uiState.seekRequestId
     val onPrevChapter = state.onPrevChapter
     val onNextChapter = state.onNextChapter
     val onChapterIndexChanged = state.onChapterIndexChanged
     val onSelectChapter = state.onSelectChapter
     val onToggleControls = state.onToggleControls
+    val onImageLongPress = state.onImageLongPress
     val onProgressUpdate = state.onProgressUpdate
     val onPageProgressChanged = state.onPageProgressChanged
     val onNavigationAck = state.onNavigationAck
@@ -76,6 +78,7 @@ fun EpubWebViewCanvas(
     val currentOnChapterIndexChanged by rememberUpdatedState(onChapterIndexChanged)
     val currentOnSelectChapter by rememberUpdatedState(onSelectChapter)
     val currentOnToggleControls by rememberUpdatedState(onToggleControls)
+    val currentOnImageLongPress by rememberUpdatedState(onImageLongPress)
     val currentOnProgressUpdate by rememberUpdatedState(onProgressUpdate)
     val currentOnPageProgressChanged by rememberUpdatedState(onPageProgressChanged)
     val currentOnNavigationAck by rememberUpdatedState(onNavigationAck)
@@ -147,6 +150,9 @@ fun EpubWebViewCanvas(
             onToggleControls = {
                 currentOnToggleControls()
             },
+            onImageLongPress = { url, alt, width, height ->
+                currentOnImageLongPress?.invoke(url, alt, width, height)
+            },
             onDampedPullProgress = { progress, direction ->
                 if (currentSettings.pageMode == PageMode.Horizontal) {
                     dampedPullProgress = progress
@@ -206,6 +212,7 @@ fun EpubWebViewCanvas(
         seekRequestId,
         initialCharOffset,
         initialChapterProgress,
+        targetImagePath,
         controller
     ) {
         // 关键防幽灵守卫：若 seekRequestId 归零且页面首屏已完成加载，
@@ -219,7 +226,8 @@ fun EpubWebViewCanvas(
             virtualDomain = virtualDomain,
             seekRequestId = seekRequestId,
             initialProgress = initialChapterProgress,
-            initialCharOffset = initialCharOffset
+            initialCharOffset = initialCharOffset,
+            targetImagePath = targetImagePath
         )
     }
 

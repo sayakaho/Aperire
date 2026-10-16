@@ -1,10 +1,12 @@
 package com.dollchestra.aperire.data.parser.epub
 
+import com.dollchestra.aperire.domain.model.BookIllustration
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.TocNode
 import com.dollchestra.aperire.domain.reader.math.ReaderPathMath
 import com.dollchestra.aperire.domain.text.WordCounter
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 
@@ -18,7 +20,8 @@ data class EpubChaptersResult(
     val chapters: List<Chapter>,
     val toc: List<EpubTocItem>,
     val wordCount: Long,
-    val tocTree: List<TocNode> = emptyList()
+    val tocTree: List<TocNode> = emptyList(),
+    val illustrations: List<BookIllustration> = emptyList()
 )
 
 object EpubTocParser {
@@ -142,13 +145,21 @@ object EpubTocParser {
         return result
     }
 
+    private data class RawSpineImage(
+        val resolvedPath: String,
+        val alt: String?,
+        val localBlockIndex: Int = 0
+    )
+
     private data class SpineItemMeta(
         val path: String,
         val htmlTitle: String?,
         val heading: String?,
         val isCover: Boolean,
         val byteSize: Long,
-        val tocItems: List<EpubTocItem>
+        val tocItems: List<EpubTocItem>,
+        val rawImages: List<RawSpineImage> = emptyList(),
+        val blockCount: Int = 0
     )
 
     fun buildChapters(
@@ -168,7 +179,7 @@ object EpubTocParser {
 
         var totalWordCount = 0L
 
-        // 1. 全局预先扫描全部 Spine 文件的 Header / Title / 尺寸信息
+        // 1. 全局预先扫描全部 Spine 文件的 Header / Title / 尺寸与候选图片信息
         val spineMetas = packageInfo.spine.mapIndexed { index, entryPath ->
             val normPath = EpubArchive.normalizePath(entryPath)
             val byteSize = archive.getEntrySize(normPath)
@@ -193,11 +204,16 @@ object EpubTocParser {
 
                     val isCover = index == 0 && (
                         normPath.contains("cover", ignoreCase = true) ||
-                        (packageInfo.coverPath != null && normPath.equals(EpubArchive.normalizePath(packageInfo.coverPath), ignoreCase = true)) ||
+                        (packageInfo.coverPath != null && doc.select("img, image").any { el ->
+                            val src = el.attr("src").ifEmpty { el.attr("href") }.ifEmpty { el.attr("xlink:href") }
+                            src.isNotEmpty() && packageInfo.coverPath.contains(src.substringAfterLast('/'), ignoreCase = true)
+                        }) ||
                         (doc.selectFirst("img, image") != null && (doc.body()?.text()?.trim()?.length ?: 0) < 20)
                     )
 
-                    SpineItemMeta(normPath, htmlTitle, heading, isCover, byteSize, tocItems)
+                    val (rawImages, blockCount) = extractRawImagesFromDoc(doc, normPath)
+
+                    SpineItemMeta(normPath, htmlTitle, heading, isCover, byteSize, tocItems, rawImages, blockCount)
                 } catch (_: Exception) {
                     SpineItemMeta(normPath, null, null, false, byteSize, tocItems)
                 }
@@ -337,12 +353,195 @@ object EpubTocParser {
             }
         }
 
+        val illustrations = buildIllustrations(
+            archive = archive,
+            packageInfo = packageInfo,
+            chapters = chapters,
+            spineMetas = spineMetas
+        )
+
         return EpubChaptersResult(
             chapters = chapters,
             toc = tocTree,
             wordCount = totalWordCount,
-            tocTree = finalTocTree
+            tocTree = finalTocTree,
+            illustrations = illustrations
         )
+    }
+
+    private val DECORATIVE_TOKEN_REGEX = Regex(
+        """\b(gaiji|emoji|ornament|divider|icon|line|logo|badge|bullet)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val SUPPORTED_BITMAP_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif")
+
+    private const val MIN_ILLUSTRATION_DIMENSION = 120
+    private const val MIN_ILLUSTRATION_AREA = 36_000L
+    private const val MAX_ILLUSTRATION_ASPECT_RATIO = 5.5f
+    private const val MAX_REPEATED_SPINE_OCCURRENCES = 3
+
+    internal fun isQualifyingIllustration(width: Int, height: Int): Boolean {
+        if (width < MIN_ILLUSTRATION_DIMENSION || height < MIN_ILLUSTRATION_DIMENSION) return false
+        if (width.toLong() * height.toLong() < MIN_ILLUSTRATION_AREA) return false
+        val maxDim = maxOf(width, height).toFloat()
+        val minDim = minOf(width, height).toFloat()
+        if (maxDim / minDim > MAX_ILLUSTRATION_ASPECT_RATIO) return false
+        return true
+    }
+
+    private fun isDecorativeImageElement(el: Element): Boolean {
+        if (el.attr("role").equals("presentation", ignoreCase = true) ||
+            el.attr("aria-hidden").equals("true", ignoreCase = true)
+        ) {
+            return true
+        }
+        val declaredW = el.attr("width").removeSuffix("px").trim().toIntOrNull()
+        val declaredH = el.attr("height").removeSuffix("px").trim().toIntOrNull()
+        if ((declaredW != null && declaredW in 1 until MIN_ILLUSTRATION_DIMENSION) ||
+            (declaredH != null && declaredH in 1 until MIN_ILLUSTRATION_DIMENSION)
+        ) {
+            return true
+        }
+        val combinedClass = "${el.className()} ${el.parent()?.className().orEmpty()}"
+        if (DECORATIVE_TOKEN_REGEX.containsMatchIn(combinedClass)) {
+            return true
+        }
+        return false
+    }
+
+    private const val READER_BLOCK_SELECTOR =
+        "p, h1, h2, h3, h4, h5, h6, blockquote, pre, div.paragraph, div.image-wrapper, div.center, div.illust, figure, img, svg:has(image)"
+
+    private fun extractRawImagesFromDoc(doc: Document, spineNormPath: String): Pair<List<RawSpineImage>, Int> {
+        val baseDir = if (spineNormPath.contains('/')) {
+            spineNormPath.substringBeforeLast('/') + "/"
+        } else {
+            ""
+        }
+        val blocks = doc.body()?.select(READER_BLOCK_SELECTOR).orEmpty()
+        val result = mutableListOf<RawSpineImage>()
+        for (el in doc.select("img[src], image[href], image[xlink:href]")) {
+            if (isDecorativeImageElement(el)) continue
+            val rawSrc = el.attr("src")
+                .ifEmpty { el.attr("href") }
+                .ifEmpty { el.attr("xlink:href") }
+                .trim()
+            if (rawSrc.isEmpty() ||
+                rawSrc.startsWith("data:", ignoreCase = true) ||
+                rawSrc.startsWith("http://", ignoreCase = true) ||
+                rawSrc.startsWith("https://", ignoreCase = true)
+            ) {
+                continue
+            }
+            val cleanSrc = decodeUrl(rawSrc.substringBefore('#').substringBefore('?')).trim()
+            if (cleanSrc.isEmpty()) continue
+            val resolvedPath = if (cleanSrc.startsWith("/")) {
+                EpubArchive.normalizePath(cleanSrc)
+            } else {
+                EpubArchive.resolveRelative(baseDir, cleanSrc)
+            }
+            val altText = el.attr("alt").trim().ifEmpty {
+                el.parents().firstOrNull { it.tagName().equals("figure", ignoreCase = true) }
+                    ?.selectFirst("figcaption")?.text()?.trim()
+            }?.ifEmpty { null }
+            val blockIdx = blocks.indexOf(el).takeIf { it >= 0 }
+                ?: el.parents().firstNotNullOfOrNull { parent -> blocks.indexOf(parent).takeIf { it >= 0 } }
+                ?: 0
+            result.add(RawSpineImage(resolvedPath = resolvedPath, alt = altText, localBlockIndex = blockIdx))
+        }
+        return result to blocks.size
+    }
+
+    private fun buildIllustrations(
+        archive: EpubArchive,
+        packageInfo: EpubPackageInfo,
+        chapters: List<Chapter>,
+        spineMetas: List<SpineItemMeta>
+    ): List<BookIllustration> {
+        val spineMetaByPath = spineMetas.associateBy { it.path.lowercase() }
+        val spineFrequency = mutableMapOf<String, Int>()
+        for (meta in spineMetas) {
+            val uniquePaths = meta.rawImages.map { it.resolvedPath.lowercase() }.toSet()
+            for (p in uniquePaths) {
+                spineFrequency[p] = (spineFrequency[p] ?: 0) + 1
+            }
+        }
+
+        val normCoverPath = packageInfo.coverPath?.let { EpubArchive.normalizePath(it) }
+        val dimsCache = mutableMapOf<String, Pair<Int, Int>?>()
+        val addedPaths = mutableSetOf<String>()
+        val illustrations = mutableListOf<BookIllustration>()
+
+        for (chapter in chapters) {
+            val spinePaths = chapter.resourcePaths
+                .map { archive.extractEntryPath(it) }
+                .distinctBy { it.lowercase() }
+
+            var chapterBlockOffset = 0
+            for (spinePath in spinePaths) {
+                val meta = spineMetaByPath[spinePath.lowercase()] ?: continue
+                for (rawImg in meta.rawImages) {
+                    val pathKey = rawImg.resolvedPath.lowercase()
+                    if (pathKey in addedPaths) continue
+
+                    val isCoverImage = normCoverPath != null && pathKey == normCoverPath.lowercase()
+                    val occurrences = spineFrequency[pathKey] ?: 0
+                    if (!isCoverImage && occurrences >= MAX_REPEATED_SPINE_OCCURRENCES) {
+                        continue
+                    }
+
+                    val ext = rawImg.resolvedPath.substringAfterLast('.', "").lowercase()
+                    if (ext !in SUPPORTED_BITMAP_EXTENSIONS) continue
+
+                    if (!archive.hasEntry(rawImg.resolvedPath)) continue
+
+                    val dims = dimsCache.getOrPut(pathKey) {
+                        ImageHeaderParser.resolveArchiveImageDimensions(archive, rawImg.resolvedPath)
+                    } ?: continue
+
+                    if (!isQualifyingIllustration(dims.first, dims.second)) continue
+
+                    addedPaths.add(pathKey)
+                    illustrations.add(
+                        BookIllustration(
+                            path = rawImg.resolvedPath,
+                            chapterIndex = chapter.index,
+                            chapterTitle = chapter.title,
+                            alt = rawImg.alt,
+                            width = dims.first,
+                            height = dims.second,
+                            blockIndex = chapterBlockOffset + rawImg.localBlockIndex
+                        )
+                    )
+                }
+                chapterBlockOffset += meta.blockCount
+            }
+        }
+
+        // 若 OPF 声明了独立封面图但未被任何正文章节引用，将其补入画廊首位
+        if (normCoverPath != null && normCoverPath.lowercase() !in addedPaths && archive.hasEntry(normCoverPath)) {
+            val coverExt = normCoverPath.substringAfterLast('.', "").lowercase()
+            if (coverExt in SUPPORTED_BITMAP_EXTENSIONS) {
+                val dims = ImageHeaderParser.resolveArchiveImageDimensions(archive, normCoverPath)
+                if (dims != null && isQualifyingIllustration(dims.first, dims.second)) {
+                    val firstChapterTitle = chapters.firstOrNull()?.title.orEmpty()
+                    illustrations.add(
+                        0,
+                        BookIllustration(
+                            path = normCoverPath,
+                            chapterIndex = 0,
+                            chapterTitle = firstChapterTitle,
+                            alt = null,
+                            width = dims.first,
+                            height = dims.second
+                        )
+                    )
+                }
+            }
+        }
+
+        return illustrations
     }
 
     /**

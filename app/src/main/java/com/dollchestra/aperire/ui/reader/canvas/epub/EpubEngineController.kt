@@ -30,6 +30,7 @@ class EpubEngineController(
     private val onPrevChapter: () -> Unit = {},
     private val onNextChapter: () -> Unit = {},
     private val onToggleControls: () -> Unit = {},
+    private val onImageLongPress: (url: String, alt: String?, width: Int, height: Int) -> Unit = { _, _, _, _ -> },
     private val onDampedPullProgress: (progress: Float, direction: String) -> Unit = { _, _ -> },
     private val onDampedPullRelease: (triggered: Boolean, direction: String) -> Unit = { _, _ -> },
     private val onHaptic: (type: String) -> Unit = {}
@@ -62,7 +63,8 @@ class EpubEngineController(
         val virtualDomain: String,
         val seekRequestId: Long,
         val initialProgress: Float,
-        val initialCharOffset: Int
+        val initialCharOffset: Int,
+        val targetImagePath: String? = null
     )
 
     internal var pendingDispatch: PendingChapterDispatch? = null
@@ -77,7 +79,8 @@ class EpubEngineController(
                 virtualDomain = pending.virtualDomain,
                 seekRequestId = pending.seekRequestId,
                 initialProgress = pending.initialProgress,
-                initialCharOffset = pending.initialCharOffset
+                initialCharOffset = pending.initialCharOffset,
+                targetImagePath = pending.targetImagePath
             )
         }
     }
@@ -252,7 +255,8 @@ class EpubEngineController(
         virtualDomain: String,
         seekRequestId: Long,
         initialProgress: Float,
-        initialCharOffset: Int
+        initialCharOffset: Int,
+        targetImagePath: String? = null
     ) {
         val minIdx = ReaderSeekMath.resolveMinChapterIndex(chapters)
         if (chapter.index < minIdx) {
@@ -270,7 +274,8 @@ class EpubEngineController(
                 virtualDomain = virtualDomain,
                 seekRequestId = seekRequestId,
                 initialProgress = initialProgress,
-                initialCharOffset = initialCharOffset
+                initialCharOffset = initialCharOffset,
+                targetImagePath = targetImagePath
             )
             return
         }
@@ -306,7 +311,8 @@ class EpubEngineController(
                         requestId = seekRequestId,
                         chapterIndex = chapter.index,
                         initialProgress = initialProgress,
-                        initialCharOffset = initialCharOffset
+                        initialCharOffset = initialCharOffset,
+                        targetImagePath = targetImagePath
                     )
                 )
             } else {
@@ -321,7 +327,8 @@ class EpubEngineController(
                         direction = direction,
                         toEnd = toEnd,
                         initialProgress = initialProgress,
-                        initialCharOffset = initialCharOffset
+                        initialCharOffset = initialCharOffset,
+                        targetImagePath = targetImagePath
                     )
                 )
             }
@@ -396,6 +403,9 @@ class EpubEngineController(
             }
             is ReaderOutboundEvent.TapCenter -> {
                 onToggleControls()
+            }
+            is ReaderOutboundEvent.ImageLongPress -> {
+                onImageLongPress(event.url, event.alt, event.width, event.height)
             }
             is ReaderOutboundEvent.PrevChapter -> {
                 onPrevChapter()
