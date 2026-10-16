@@ -8,8 +8,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -47,7 +49,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,12 +56,17 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +79,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.remote.webdav.CloudServiceType
 import com.dollchestra.aperire.data.remote.webdav.WebDavConnectionState
+import com.dollchestra.aperire.ui.components.AperireConfirmDialog
+import com.dollchestra.aperire.ui.components.ExpressiveUserAvatar
 import com.dollchestra.aperire.ui.components.SectionHeader
 import com.dollchestra.aperire.ui.components.SegmentedGroup
 import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
@@ -80,6 +88,10 @@ import com.dollchestra.aperire.ui.components.StandardButtonGroupRow
 import com.dollchestra.aperire.ui.motion.MotionTokens
 import com.dollchestra.aperire.ui.theme.CardShape
 import com.dollchestra.aperire.ui.theme.PillShape
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
  * 账号与云端同步设置界面
@@ -207,175 +219,175 @@ fun AccountsSettingsScreen(
 }
 
 /**
+ * 状态指示微胶囊数据载体
+ */
+private data class AccountStatusBadge(
+    val containerColor: Color,
+    val contentColor: Color,
+    val text: String,
+    val icon: ImageVector? = null,
+    val isGoogle: Boolean = false
+)
+
+/**
  * 顶部用户头像与已连接云服务信息 Hero 区域
+ *
+ * 彻底去卡片化设计，直接平铺在画板背景 Surface 上；
+ * 恒定代表当前用户的全局账号身份与头像，不随下方具体服务的切换而发生跳变；
+ * 居中单容器搭载 Material 3 Expressive Cookie Shape Morphing 动态心跳；
+ * 状态与服务标识内敛于微胶囊，技术性端点 URL 下沉至配置卡片。
  */
 @Composable
 private fun AccountProfileHero(
-    uiState: AccountsUiState
+    uiState: AccountsUiState,
+    onAvatarClick: () -> Unit = {}
 ) {
-    val isGoogle = uiState.selectedService == CloudServiceType.GoogleDrive
-    val isConfigured = if (isGoogle) uiState.googleProfile.isConfigured else uiState.config.isValid
-    val username = if (isGoogle) {
-        if (uiState.googleProfile.isConfigured) {
-            uiState.googleProfile.displayName.ifBlank { uiState.googleProfile.email }
-        } else {
-            stringResource(R.string.accounts_user_guest)
-        }
-    } else {
-        if (uiState.config.isValid) uiState.config.username else stringResource(R.string.accounts_user_guest)
+    val username = uiState.userProfile.displayName.ifBlank {
+        stringResource(R.string.accounts_user_guest)
     }
 
-    Surface(
-        shape = CardShape,
-        color = MaterialTheme.colorScheme.surfaceBright,
-        modifier = Modifier.fillMaxWidth()
+    val coroutineScope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    var isManualHeartbeat by remember { mutableStateOf(false) }
+
+    val isSystemBusy = uiState.isTesting || uiState.isGoogleSigningIn || uiState.isUploading || uiState.isSyncing
+    val isHeartbeating = isSystemBusy || isManualHeartbeat
+
+    val badge = when {
+        uiState.isTesting -> AccountStatusBadge(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            text = stringResource(R.string.accounts_status_connecting),
+            icon = Icons.Default.Dns
+        )
+        uiState.isGoogleSigningIn -> AccountStatusBadge(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            text = stringResource(R.string.accounts_google_signing_in)
+        )
+        uiState.isUploading -> AccountStatusBadge(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            text = stringResource(R.string.accounts_uploading),
+            icon = Icons.Default.CloudUpload
+        )
+        uiState.isSyncing -> AccountStatusBadge(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            text = stringResource(R.string.accounts_syncing),
+            icon = Icons.Default.CloudDownload
+        )
+        uiState.connectionState is WebDavConnectionState.Error -> AccountStatusBadge(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            text = (uiState.connectionState as WebDavConnectionState.Error).message,
+            icon = Icons.Default.Dns
+        )
+        !uiState.userProfile.isConfigured -> AccountStatusBadge(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = stringResource(R.string.accounts_no_service_connected)
+        )
+        else -> null
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp, bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
+        // 1. 居中单容器动态心跳头像 (使用通用的 ExpressiveUserAvatar)
+        ExpressiveUserAvatar(
+            avatarUri = uiState.userProfile.avatarUri,
+            size = 92.dp,
+            isHeartbeating = isHeartbeating,
+            enableCookieShape = true,
+            isConfigured = uiState.userProfile.isConfigured,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onAvatarClick()
+                if (!isManualHeartbeat && !isSystemBusy) {
+                    coroutineScope.launch {
+                        isManualHeartbeat = true
+                        delay(2200)
+                        isManualHeartbeat = false
+                    }
+                }
+            }
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // 2. 居中主昵称 / 状态标题
+        Text(
+            text = username,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center
+        )
+
+        // 3. 仅在未连接或进行中时展示轻量提示胶囊 (已连接时彻底去胶囊化保持纯净)
+        if (badge != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                shape = PillShape,
+                color = badge.containerColor
             ) {
-                // 大尺寸用户头像
-                Surface(
-                    shape = CircleShape,
-                    color = if (isConfigured) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.size(68.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (isGoogle && uiState.googleProfile.isConfigured) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_google),
-                                contentDescription = null,
-                                tint = Color.Unspecified,
-                                modifier = Modifier.size(38.dp)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.AccountCircle,
-                                contentDescription = null,
-                                tint = if (isConfigured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(46.dp)
-                            )
-                        }
+                    if (isSystemBusy) {
+                        CircularProgressIndicator(
+                            strokeWidth = 1.8.dp,
+                            color = badge.contentColor,
+                            trackColor = Color.Transparent,
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    } else if (badge.icon != null) {
+                        Icon(
+                            imageVector = badge.icon,
+                            contentDescription = null,
+                            tint = badge.contentColor,
+                            modifier = Modifier.size(14.dp)
+                        )
                     }
-                }
 
-                Spacer(modifier = Modifier.width(16.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = username,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = badge.text,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = badge.contentColor
                     )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    // 状态指示胶囊与服务标识
-                    val (badgeColor, textColor, statusText) = when {
-                        !isGoogle && uiState.isTesting -> Triple(
-                            MaterialTheme.colorScheme.tertiaryContainer,
-                            MaterialTheme.colorScheme.onTertiaryContainer,
-                            stringResource(R.string.accounts_status_connecting)
-                        )
-                        isGoogle && uiState.isGoogleSigningIn -> Triple(
-                            MaterialTheme.colorScheme.tertiaryContainer,
-                            MaterialTheme.colorScheme.onTertiaryContainer,
-                            stringResource(R.string.accounts_google_signing_in)
-                        )
-                        isGoogle && uiState.googleProfile.isConfigured -> Triple(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            MaterialTheme.colorScheme.onPrimaryContainer,
-                            stringResource(R.string.accounts_user_connected_service, "Google Drive")
-                        )
-                        !isGoogle && uiState.connectionState is WebDavConnectionState.Connected -> Triple(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            MaterialTheme.colorScheme.onPrimaryContainer,
-                            stringResource(R.string.accounts_user_connected_service, "WebDAV")
-                        )
-                        !isGoogle && uiState.config.isValid -> Triple(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
-                            MaterialTheme.colorScheme.onPrimaryContainer,
-                            "WebDAV"
-                        )
-                        else -> Triple(
-                            MaterialTheme.colorScheme.surfaceContainerHighest,
-                            MaterialTheme.colorScheme.onSurfaceVariant,
-                            stringResource(R.string.accounts_no_service_connected)
-                        )
-                    }
-
-                    Surface(
-                        shape = PillShape,
-                        color = badgeColor
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                        ) {
-                            if ((!isGoogle && uiState.isTesting) || (isGoogle && uiState.isGoogleSigningIn)) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 1.5.dp,
-                                    modifier = Modifier
-                                        .size(12.dp)
-                                        .padding(end = 4.dp)
-                                )
-                            }
-                            Text(
-                                text = statusText,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Medium,
-                                color = textColor
-                            )
-                        }
-                    }
                 }
             }
+        }
 
-            // 已连接的节点信息/邮箱与最后同步/上传时间
-            if (isConfigured) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    val endpointOrEmail = if (isGoogle) {
-                        uiState.googleProfile.email
-                    } else {
-                        stringResource(R.string.accounts_connected_endpoint, uiState.config.serverUrl)
-                    }
-                    Text(
-                        text = endpointOrEmail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (uiState.lastUploadTime > 0) {
-                            val uploadAgo = DateUtils.getRelativeTimeSpanString(uiState.lastUploadTime).toString()
-                            Text(
-                                text = stringResource(R.string.accounts_last_upload, uploadAgo),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.outline
-                            )
-                        }
-                        if (uiState.lastSyncTime > 0) {
-                            val syncAgo = DateUtils.getRelativeTimeSpanString(uiState.lastSyncTime).toString()
-                            Text(
-                                text = stringResource(R.string.accounts_last_sync, syncAgo),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.outline
-                            )
-                        }
-                    }
-                }
+        // 4. 辅助安全感副文本 (最后同步/上传时间，技术性 URL 下沉到下方配置卡片)
+        val syncSubtext = when {
+            uiState.lastSyncTime > 0 && uiState.lastSyncTime >= uiState.lastUploadTime -> {
+                val syncAgo = DateUtils.getRelativeTimeSpanString(uiState.lastSyncTime).toString()
+                stringResource(R.string.accounts_last_sync, syncAgo)
             }
+            uiState.lastUploadTime > 0 -> {
+                val uploadAgo = DateUtils.getRelativeTimeSpanString(uiState.lastUploadTime).toString()
+                stringResource(R.string.accounts_last_upload, uploadAgo)
+            }
+            else -> null
+        }
+
+        if (syncSubtext != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = syncSubtext,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
@@ -466,6 +478,24 @@ private fun WebDavConfigurationContent(
     onClearConfig: () -> Unit
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
+    var showClearConfirmDialog by remember { mutableStateOf(false) }
+
+    if (showClearConfirmDialog) {
+        AperireConfirmDialog(
+            title = stringResource(R.string.accounts_clear_config),
+            message = uiState.config.serverUrl.ifBlank { stringResource(R.string.accounts_service_webdav) },
+            isDestructive = true,
+            confirmText = stringResource(R.string.action_confirm),
+            dismissText = stringResource(R.string.action_cancel),
+            onConfirm = {
+                showClearConfirmDialog = false
+                onClearConfig()
+            },
+            onDismiss = {
+                showClearConfirmDialog = false
+            }
+        )
+    }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -543,32 +573,41 @@ private fun WebDavConfigurationContent(
                 if (uiState.isTesting) {
                     CircularProgressIndicator(
                         strokeWidth = 2.dp,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(16.dp),
+                        trackColor = Color.Transparent,
+                        strokeCap = StrokeCap.Round
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                 }
                 Text(stringResource(R.string.accounts_test_connection))
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (uiState.config.isValid) {
-                    TextButton(
-                        onClick = onClearConfig,
-                        shape = PillShape
-                    ) {
-                        Text(
-                            text = stringResource(R.string.accounts_clear_config),
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
+            val isSavedAndMatching = uiState.savedConfig.isValid && uiState.config == uiState.savedConfig
 
-                Button(
-                    onClick = onSaveConfig,
-                    enabled = uiState.config.isValid,
-                    shape = PillShape
-                ) {
-                    Text(stringResource(R.string.accounts_save_config))
+            Button(
+                onClick = {
+                    if (isSavedAndMatching) {
+                        showClearConfirmDialog = true
+                    } else {
+                        onSaveConfig()
+                    }
+                },
+                enabled = if (isSavedAndMatching) true else uiState.config.isValid,
+                shape = PillShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isSavedAndMatching) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    contentColor = if (isSavedAndMatching) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
+                )
+            ) {
+                AnimatedContent(
+                    targetState = isSavedAndMatching,
+                    label = "webdav_save_clear_button_text"
+                ) { isMatching ->
+                    Text(
+                        text = stringResource(
+                            if (isMatching) R.string.accounts_clear_config else R.string.accounts_save_config
+                        )
+                    )
                 }
             }
         }
@@ -577,6 +616,10 @@ private fun WebDavConfigurationContent(
 
 /**
  * Google Drive 账号与配置内容
+ *
+ * 彻底消除多余 Google 图标与冗余信息复读：
+ * - 已连接状态：去除重复头像与大 Logo，聚焦呈现“登录账号”、“存储作用域 (AppData 沙盒)”与退出操作；
+ * - 未连接状态：采用极简单动作卡 (Minimalist CTA)，去除悬浮大 Logo，仅保留说明与唯一标准登录按钮。
  */
 @Composable
 private fun GoogleDriveConfigurationContent(
@@ -587,46 +630,43 @@ private fun GoogleDriveConfigurationContent(
     val isConnected = uiState.googleProfile.isConfigured
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(20.dp)
     ) {
         if (isConnected) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_google),
-                    contentDescription = null,
-                    tint = Color.Unspecified,
-                    modifier = Modifier.size(32.dp)
+            // 1. 登录账号条目
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.accounts_google_account_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-
-                Spacer(modifier = Modifier.width(14.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = uiState.googleProfile.displayName.ifBlank { uiState.googleProfile.email },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = uiState.googleProfile.email,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = uiState.googleProfile.email.ifBlank { uiState.googleProfile.displayName },
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
 
-            Text(
-                text = stringResource(R.string.accounts_google_connected_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            // 2. 存储路径说明条目
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.accounts_google_scope_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = stringResource(R.string.accounts_google_scope_value),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
 
+            // 3. 账号管理退出操作
             Row(
                 horizontalArrangement = Arrangement.End,
                 modifier = Modifier.fillMaxWidth()
@@ -642,39 +682,29 @@ private fun GoogleDriveConfigurationContent(
                 }
             }
         } else {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp)
+            // 未连接状态：极简单动作卡 (去除大 Logo 装饰，排版靠左通透)
+            Text(
+                text = stringResource(R.string.accounts_google_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_google),
-                    contentDescription = null,
-                    tint = Color.Unspecified,
-                    modifier = Modifier.size(40.dp)
-                )
-
-                Text(
-                    text = stringResource(R.string.accounts_google_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
-
                 Button(
                     onClick = onSignIn,
                     enabled = !uiState.isGoogleSigningIn,
-                    shape = PillShape,
-                    modifier = Modifier.padding(top = 4.dp)
+                    shape = PillShape
                 ) {
                     if (uiState.isGoogleSigningIn) {
                         CircularProgressIndicator(
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(16.dp),
-                            color = MaterialTheme.colorScheme.onPrimary
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            trackColor = Color.Transparent,
+                            strokeCap = StrokeCap.Round
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(stringResource(R.string.accounts_google_signing_in))

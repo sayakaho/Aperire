@@ -23,9 +23,9 @@ import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoStories
-import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,17 +41,22 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import com.dollchestra.aperire.data.datastore.GoogleAccountStore
 import com.dollchestra.aperire.data.datastore.WebDavConfigStore
+import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
 import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
+import com.dollchestra.aperire.domain.model.resolveUserProfile
+import com.dollchestra.aperire.ui.components.ExpressiveSegmentedListItem
+import com.dollchestra.aperire.ui.components.ExpressiveUserAvatar
 import com.dollchestra.aperire.ui.components.SegmentedGroup
 import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
-import com.dollchestra.aperire.ui.theme.CardShape
 import com.dollchestra.aperire.ui.theme.PillShape
 
 /**
@@ -62,15 +67,15 @@ enum class SettingsCategory(
     @get:StringRes val descRes: Int,
     val icon: ImageVector
 ) {
-    BookManagement(
-        titleRes = R.string.settings_category_book_management,
-        descRes = R.string.settings_category_book_management_desc,
-        icon = Icons.AutoMirrored.Filled.LibraryBooks
-    ),
     Appearance(
         titleRes = R.string.settings_category_appearance,
         descRes = R.string.settings_category_appearance_desc,
         icon = Icons.Default.Palette
+    ),
+    BookManagement(
+        titleRes = R.string.settings_category_book_management,
+        descRes = R.string.settings_category_book_management_desc,
+        icon = Icons.AutoMirrored.Filled.LibraryBooks
     ),
     Bookshelf(
         titleRes = R.string.settings_category_bookshelf,
@@ -85,7 +90,7 @@ enum class SettingsCategory(
     DataAndBackup(
         titleRes = R.string.settings_category_data,
         descRes = R.string.settings_category_data_desc,
-        icon = Icons.Default.CloudSync
+        icon = Icons.Default.Storage
     ),
     About(
         titleRes = R.string.settings_category_about,
@@ -165,7 +170,7 @@ fun SettingsScreen(
 }
 
 /**
- * 顶部云端同步账号卡片
+ * 顶部云端同步账号分段卡片 (统一用户身份与已登录服务 Pills)
  */
 @Composable
 private fun SettingsAccountCard(
@@ -173,73 +178,98 @@ private fun SettingsAccountCard(
 ) {
     val context = LocalContext.current
     val configStore = remember(context) { WebDavConfigStore(context) }
+    val googleAccountStore = remember(context) { GoogleAccountStore(context) }
     val webDavConfig by configStore.configFlow.collectAsState(initial = WebDavConfig())
-    val isConfigured = webDavConfig.isValid
+    val googleProfile by googleAccountStore.profileFlow.collectAsState(initial = GoogleAccountProfile())
 
-    Surface(
-        onClick = onClick,
-        shape = CardShape,
-        color = MaterialTheme.colorScheme.surfaceBright,
+    val userProfile = remember(googleProfile, webDavConfig) {
+        resolveUserProfile(googleProfile, webDavConfig)
+    }
+
+    val hasLoggedInService = googleProfile.isConfigured || webDavConfig.isValid
+
+    val titleText = if (hasLoggedInService && userProfile.displayName.isNotBlank()) {
+        userProfile.displayName
+    } else {
+        stringResource(R.string.settings_account_title)
+    }
+
+    SegmentedGroup(
+        outerCorner = 22.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = if (isConfigured) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.size(48.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.AccountCircle,
-                        contentDescription = null,
-                        tint = if (isConfigured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(30.dp)
+        item(key = "account_card") {
+            ExpressiveSegmentedListItem(
+                onClick = onClick,
+                leadingContent = {
+                    ExpressiveUserAvatar(
+                        avatarUri = userProfile.avatarUri,
+                        size = 44.dp,
+                        enableCookieShape = false,
+                        isConfigured = userProfile.isConfigured
                     )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                },
+                content = {
                     Text(
-                        text = stringResource(R.string.settings_account_title),
+                        text = titleText,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        shape = PillShape,
-                        color = if (isConfigured) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f)
-                    ) {
+                },
+                supportingContent = {
+                    if (hasLoggedInService) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 2.dp)
+                        ) {
+                            if (googleProfile.isConfigured) {
+                                Surface(
+                                    shape = PillShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = "Google Drive",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            if (webDavConfig.isValid) {
+                                Surface(
+                                    shape = PillShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = "WebDAV",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
                         Text(
-                            text = if (isConfigured) "WebDAV" else stringResource(R.string.settings_account_status_guest),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isConfigured) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            text = stringResource(R.string.settings_account_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                },
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.outline
+                    )
                 }
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = if (isConfigured) webDavConfig.username else stringResource(R.string.settings_account_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.outline
             )
         }
     }

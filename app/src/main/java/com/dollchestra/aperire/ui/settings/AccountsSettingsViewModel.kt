@@ -17,6 +17,8 @@ import com.dollchestra.aperire.data.remote.webdav.WebDavConnectionState
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.WebDavRepository
 import com.dollchestra.aperire.domain.model.ReadingProgress
+import com.dollchestra.aperire.domain.model.UserProfile
+import com.dollchestra.aperire.domain.model.resolveUserProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,8 +29,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
 data class AccountsUiState(
+    val userProfile: UserProfile = UserProfile(),
     val selectedService: CloudServiceType = CloudServiceType.WebDAV,
     val config: WebDavConfig = WebDavConfig(),
+    val savedConfig: WebDavConfig = WebDavConfig(),
     val googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
     val connectionState: WebDavConnectionState = WebDavConnectionState.Disconnected,
     val lastUploadTime: Long = 0L,
@@ -82,8 +86,14 @@ class AccountsSettingsViewModel(
     }
 
     val uiState: StateFlow<AccountsUiState> = combine(
-        combine(_selectedService, _uiConfig, _connectionState, googleAccountStore.profileFlow) { service, config, conn, google ->
-            Tuple4(service, config, conn, google)
+        combine(
+            _selectedService,
+            _uiConfig,
+            _connectionState,
+            googleAccountStore.profileFlow,
+            repository.configFlow
+        ) { service, config, conn, google, savedConfig ->
+            Tuple5(service, config, conn, google, savedConfig)
         },
         combine(
             repository.lastUploadTimeFlow,
@@ -97,14 +107,17 @@ class AccountsSettingsViewModel(
             Tuple5(testing, uploading, syncing, signingIn, msg)
         }
     ) { baseState, times, tuple ->
-        val isGoogle = baseState.a == CloudServiceType.GoogleDrive
+        val profile = resolveUserProfile(baseState.d, baseState.e)
+        val isGoogleSelected = baseState.a == CloudServiceType.GoogleDrive
         AccountsUiState(
+            userProfile = profile,
             selectedService = baseState.a,
             config = baseState.b,
+            savedConfig = baseState.e,
             connectionState = baseState.c,
             googleProfile = baseState.d,
-            lastUploadTime = if (isGoogle) times.c else times.a,
-            lastSyncTime = if (isGoogle) times.d else times.b,
+            lastUploadTime = if (isGoogleSelected) times.c else times.a,
+            lastSyncTime = if (isGoogleSelected) times.d else times.b,
             isTesting = tuple.a,
             isUploading = tuple.b,
             isSyncing = tuple.c,
