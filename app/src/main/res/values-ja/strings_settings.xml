@@ -1,0 +1,113 @@
+<resources>
+    <!-- 設定カテゴリー (Settings Categories) -->
+    <string name="settings_global_title">設定</string>
+    <string name="settings_account_title">クラウド同期</string>
+    <string name="settings_account_desc">ログインして読書進捗と本棚を端末間で同期</string>
+    <string name="settings_category_book_management">書籍管理</string>
+    <string name="settings_category_book_management_desc">スキャンフォルダ、除外ルール、自動追加</string>
+    <string name="settings_category_appearance">外観</string>
+    <string name="settings_category_appearance_desc">ダークモード、ダイナミックカラー、テーマスタイル</string>
+    <string name="settings_category_bookshelf">本棚</string>
+    <string name="settings_category_bookshelf_desc">レイアウト表示、並び替え、カテゴリ管理</string>
+    <string name="settings_category_reader">リーダー</string>
+    <string name="settings_category_reader_desc">組版、読書テーマ、ページめくり操作</string>
+    <string name="settings_category_data">ストレージとキャッシュ</string>
+    <string name="settings_category_data_desc">ストレージ内訳、キャッシュ削除、バックアップ</string>
+    <string name="settings_category_about">アプリについて</string>
+    <string name="settings_category_about_desc">バージョン情報、オープンソースライセンス、更新確認</string>
+
+    <!-- 外観とテーマ設定 (Appearance & Themes) -->
+    <string name="appearance_title">外観</string>
+    <string name="appearance_theme_mode">テーマ</string>
+    <string name="appearance_theme_mode_system">システム</string>
+    <string name="appearance_theme_mode_light">ライト</string>
+    <string name="appearance_theme_mode_dark">ダーク</string>
+    <string name="appearance_theme_mode_toggle">テーマモード（%1$s）</string>
+    <string name="appearance_amoled_black">ピュアブラック</string>
+    <string name="appearance_amoled_black_desc">ダークモード時に純黒背景を使用し、OLED画面の電力を節約</string>
+    <string name="appearance_seed_color_custom">カスタムカラー</string>
+    <string name="appearance_seed_color_dialog_title">カスタムテーマカラー</string>
+    <string name="appearance_color_system_title">カラースタイル</string>
+    <string name="appearance_palette_style">パレットスタイル</string>
+    <string name="appearance_palette_tonal_spot">Tonal Spot</string>
+    <string name="appearance_palette_neutral">Neutral</string>
+    <string name="appearance_palette_vibrant">Vibrant</string>
+    <string name="appearance_palette_expressive">Expressive</string>
+    <string name="appearance_palette_rainbow">Rainbow</string>
+    <string name="appearance_palette_fruit_salad">Fruit Salad</string>
+    <string name="appearance_palette_monochrome">Monochrome</string>
+    <string name="appearance_palette_fidelity">Fidelity</string>
+    <string name="appearance_palette_content">Content</string>
+    <string name="appearance_color_spec">カラー仕様</string>
+
+    <!-- パレットプレビュー (Palette Preview) -->
+    <string name="appearance_palette_preview_entry">パレット詳細プレビュー</string>
+    <string name="appearance_palette_preview_entry_desc">現在のテーマから生成された色階とセマンティックカラーを確認</string>
+    <string name="palette_preview_title">パレットプレビュー</string>
+    <string name="palette_preview_tonal_title">基礎色階 (Tonal Palettes)</string>
+    <string name="palette_preview_tonal_desc">テーマカラーから生成された 14 段階の明度階調 (0–100)</string>
+    <string name="palette_preview_roles_title">セマンティックカラー (Color Roles)</string>
+    <string name="palette_preview_roles_desc">サーフェスコンテナ、アクセント、固定色のマッピング</string>
+    <string name="palette_preview_copied">%1$s をコピーしました</string>
+
+    <!-- ストレージとキャッシュ明細 (Storage & Cache Breakdown) -->
+    <string name="data_backup_title">ストレージとキャッシュ</string>
+    <string name="data_backup_unit_mb">MB</string>
+    <string name="data_backup_storage_breakdown">ストレージ内訳</string>
+    <string name="data_backup_storage_all_selected">全 4 項目を選択中</string>
+    <string name="data_backup_storage_selected_count">%1$d 項目を選択中</string>
+    <string name="storage_category_books">書籍元ファイル</string>
+    <string name="storage_category_covers">表紙キャッシュ</string>
+    <string name="storage_category_records">読書記録</string>
+    <string name="storage_category_app_data">アプリデータ・設定</string>
+
+    <!-- アカウントとクラウド同期 (Cloud Sync & Accounts) -->
+    <string name="accounts_title">クラウド同期</string>
+    <string name="accounts_user_guest">未接続</string>
+    <string name="accounts_no_service_connected">クラウドサービス未接続</string>
+    <string name="accounts_status_connecting">接続テスト中…</string>
+    <string name="accounts_section_services">クラウドサービスの選択</string>
+    <string name="accounts_service_webdav">WebDAV</string>
+    <string name="accounts_service_google_drive">Google Drive</string>
+    <string name="accounts_google_sign_in">Google でログイン</string>
+    <string name="accounts_google_sign_out">Google アカウントからログアウト</string>
+    <string name="accounts_google_signing_in">ログイン中…</string>
+    <string name="accounts_google_desc">Google アカウントでログインし、読書進捗を Google ドライブのアプリ専用領域に同期</string>
+    <string name="accounts_google_account_label">現在のアカウント</string>
+    <string name="accounts_google_scope_label">保存先</string>
+    <string name="accounts_google_scope_value">Google Drive / AppData / Aperire /</string>
+    <string name="accounts_server_url">サーバーURL</string>
+    <string name="accounts_server_url_hint">https://dav.example.com/</string>
+    <string name="accounts_username">ユーザー名</string>
+    <string name="accounts_username_hint">ログインメールまたはユーザー名</string>
+    <string name="accounts_password">パスワード</string>
+    <string name="accounts_password_hint">WebDAV専用パスワード</string>
+    <string name="accounts_root_dir">リモートディレクトリ</string>
+    <string name="accounts_test_connection">接続テスト</string>
+    <string name="accounts_save_config">設定を保存</string>
+    <string name="accounts_clear_config">切断して設定をクリア</string>
+    <string name="accounts_section_actions">クラウドデータ管理</string>
+    <string name="accounts_action_upload_title">クラウドへアップロード</string>
+    <string name="accounts_action_upload_desc">ローカルデータでクラウドのバックアップを上書き</string>
+    <string name="accounts_action_sync_title">クラウドから復元</string>
+    <string name="accounts_action_sync_desc">クラウドデータをダウンロードしてローカルを更新</string>
+    <string name="accounts_uploading">アップロード中…</string>
+    <string name="accounts_syncing">同期中…</string>
+    <string name="accounts_last_upload">前回のアップロード：%1$s</string>
+    <string name="accounts_last_sync">前回の同期：%1$s</string>
+
+    <!-- アプリについて・ライセンス (About & Legal) -->
+    <string name="about_title">アプリについて</string>
+    <string name="about_version_format">バージョン %1$s (%2$d)</string>
+    <string name="about_section_project">プロジェクトと更新</string>
+    <string name="about_source_code">ソースコード</string>
+    <string name="about_source_code_desc">GitHub でソースコードを表示</string>
+    <string name="about_check_update">アップデートを確認</string>
+    <string name="about_check_update_desc">最新バージョンを利用中</string>
+    <string name="about_section_legal">ライセンスと規約</string>
+    <string name="about_licenses">オープンソースライセンス</string>
+    <string name="about_licenses_desc">使用しているサードパーティ製ライブラリ</string>
+    <string name="about_privacy_policy">プライバシーポリシー</string>
+    <string name="about_privacy_policy_desc">データ保存とプライバシー保護に関する声明</string>
+    <string name="about_tagline">Jetpack Compose と Material 3 Expressive で構築</string>
+</resources>

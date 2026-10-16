@@ -58,6 +58,7 @@ CLAUDE.md
 CLAUDE.local.md
 .agents/
 .claude/
+skills-lock.json
 
 # Local sample & test books
 sample-books/

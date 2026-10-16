@@ -1,0 +1,187 @@
+<resources>
+    <!-- 本棚ホームと表示 (Bookshelf Home) -->
+    <string name="bookshelf_title">本棚</string>
+    <string name="bookshelf_unknown_book">不明な本</string>
+    <string name="book_total_chapters">全 %1$d 章</string>
+    <string name="bookshelf_empty_title">本がありません</string>
+    <string name="bookshelf_empty_desc">右上のボタンからローカルのTXTまたはEPUBファイルを追加</string>
+    <string name="bookshelf_parsing">章を解析中…</string>
+
+    <!-- 一括操作と選択 (Batch Actions & Selection) -->
+    <string name="bookshelf_action_sort">並び替え</string>
+    <string name="bookshelf_sort_sheet_title">並び替え</string>
+    <string name="bookshelf_selection_count">%1$d 件選択中</string>
+    <string name="bookshelf_action_select_all">すべて選択</string>
+    <string name="bookshelf_action_deselect_all">選択を解除</string>
+    <string name="bookshelf_action_close_selection">選択を終了</string>
+    <string name="bookshelf_book_action_set_category">カテゴリを設定</string>
+    <string name="bookshelf_book_action_delete">書籍を削除</string>
+    <string name="bookshelf_delete_title">書籍を削除</string>
+    <string name="bookshelf_delete_confirm">「%1$s」を本棚から削除しますか？元のファイルは削除されません。</string>
+    <string name="bookshelf_delete_multiple_confirm">選択した %1$d 冊の本を本棚から削除しますか？元のファイルは削除されません。</string>
+    <string name="bookshelf_delete_batch_success">%1$d 冊の本を削除しました</string>
+    <string name="bookshelf_set_category_batch_success">%1$d 冊の本のカテゴリを更新しました</string>
+
+    <!-- 本棚カテゴリー (Categories) -->
+    <string name="bookshelf_category_all">ALL</string>
+    <string name="bookshelf_category_author">作者</string>
+    <string name="bookshelf_category_series">シリーズ</string>
+    <string name="bookshelf_category_add">新規</string>
+    <string name="bookshelf_add_category_title">新規カテゴリ</string>
+    <string name="bookshelf_add_category_hint">カテゴリ名を入力</string>
+    <string name="bookshelf_set_category_title">カテゴリを選択</string>
+    <string name="bookshelf_no_custom_categories">カスタムカテゴリがありません</string>
+
+    <!-- プルダウン更新と同期状態 (Refresh & Sync Status) -->
+    <string name="bookshelf_refresh_healed_count">%1$d 冊の本を更新しました</string>
+    <string name="bookshelf_refresh_imported_count">%1$d 冊の新しい本を追加しました</string>
+    <string name="bookshelf_refresh_missing_count">%1$d 冊の書籍ファイルが見つかりません</string>
+    <string name="bookshelf_refresh_cloud_synced">クラウド進捗を同期しました</string>
+    <string name="bookshelf_refresh_cloud_failed">クラウド同期に失敗しました</string>
+
+    <!-- 読書履歴 (Reading History) -->
+    <string name="history_title">読書履歴</string>
+    <string name="history_empty_title">履歴がありません</string>
+    <string name="history_empty_desc">読んだ本がここに表示されます</string>
+    <string name="book_status_unread">未読</string>
+    <string name="book_progress_percent_format">%1$d%% 読了</string>
+
+    <!-- 書籍の詳細 (Book Details) -->
+    <string name="book_detail_title">書籍の詳細</string>
+    <string name="bookshelf_action_detail">詳細</string>
+    <string name="book_detail_section_metadata">出版情報</string>
+    <string name="book_detail_section_toc">目次</string>
+    <string name="book_detail_section_history">読書履歴</string>
+    <string name="book_detail_section_file">ローカルファイル</string>
+    <string name="book_detail_author">作者</string>
+    <string name="book_detail_illustrator">イラスト</string>
+    <string name="book_detail_translator">訳者</string>
+    <string name="book_detail_publisher">出版社</string>
+    <string name="book_detail_publish_date">出版日</string>
+    <string name="book_detail_extent">ボリューム</string>
+    <string name="book_detail_source_url">ソースリンク</string>
+    <string name="book_detail_isbn">ISBN</string>
+    <string name="book_detail_language">言語</string>
+    <string name="book_detail_subjects">タグ</string>
+    <string name="book_detail_rights">著作権</string>
+    <string name="book_detail_expand_all_chapters">全 %1$d 章を展開</string>
+    <string name="book_detail_collapse_chapters">目次を折りたたむ</string>
+    <string name="book_detail_reading_now">読書中</string>
+    <string name="book_detail_progress_percent">進捗：%1$d%%</string>
+    <string name="book_detail_last_read">前回の読書：%1$s</string>
+    <string name="book_detail_bookmarks_highlights">%1$d 件のしおり · %2$d 件のハイライト</string>
+    <string name="book_detail_reset_progress">読書進捗をリセット</string>
+    <string name="book_detail_reset_confirm_title">読書進捗をリセット</string>
+    <string name="book_detail_reset_confirm_msg">読書進捗をリセットして最初に戻りますか？</string>
+    <string name="book_detail_file_name">ファイル名</string>
+    <string name="book_detail_file_size">ファイルサイズ</string>
+    <string name="book_detail_file_format">ファイル形式</string>
+    <string name="book_detail_word_count">推定文字数</string>
+    <string name="book_detail_word_count_unit">%1$d 文字</string>
+    <string name="book_detail_word_count_unit_k">%1$.1f 万字</string>
+    <string name="book_detail_charset">文字コード</string>
+    <string name="book_detail_file_hash">ハッシュ値</string>
+    <string name="book_detail_import_date">インポート日時</string>
+    <string name="book_detail_sandbox_path">保存先パス</string>
+    <string name="book_detail_copied">クリップボードにコピーしました</string>
+    <string name="book_detail_more_actions">その他のオプション</string>
+    <string name="book_detail_copy_title">書名をコピー</string>
+    <string name="book_detail_expand_description">全文を表示</string>
+    <string name="book_detail_collapse_description">折りたたむ</string>
+
+    <!-- 本棚設定 (Bookshelf Settings) -->
+    <string name="bookshelf_settings_title">本棚</string>
+    <string name="bookshelf_settings_layout_title">表示とレイアウト</string>
+    <string name="bookshelf_settings_view_grid">グリッド</string>
+    <string name="bookshelf_settings_view_list">リスト</string>
+    <string name="bookshelf_settings_grid_columns">グリッド列数</string>
+    <string name="bookshelf_settings_columns_adaptive">自動</string>
+    <string name="bookshelf_settings_columns_two">2 列</string>
+    <string name="bookshelf_settings_columns_three">3 列</string>
+    <string name="bookshelf_settings_columns_count_format">%1$d 列</string>
+    <string name="bookshelf_settings_cover_only">カバーのみ表示</string>
+    <string name="bookshelf_settings_skeuomorphic_cover">スキューモーフィック表紙</string>
+    <string name="bookshelf_settings_direct_reading">タップで直接読書</string>
+    <string name="bookshelf_settings_show_progress_indicator">読書進捗を表示</string>
+    <string name="bookshelf_settings_show_card_shadow">カードの影</string>
+    <string name="bookshelf_settings_sort_title">並び替えと順序</string>
+    <string name="bookshelf_settings_sort_book_title">タイトル</string>
+    <string name="bookshelf_settings_sort_author">著者</string>
+    <string name="bookshelf_settings_sort_series">シリーズ</string>
+    <string name="bookshelf_settings_sort_date_added">追加日時</string>
+    <string name="bookshelf_settings_sort_publish_date">出版日</string>
+    <string name="bookshelf_settings_sort_order">順序</string>
+    <string name="bookshelf_settings_sort_descending">降順</string>
+    <string name="bookshelf_settings_sort_ascending">昇順</string>
+    <string name="bookshelf_settings_category_title">カテゴリ管理</string>
+    <string name="bookshelf_settings_show_count">書籍数を表示</string>
+    <string name="bookshelf_settings_show_count_desc">カテゴリチップに合計書籍数を表示します</string>
+    <string name="bookshelf_settings_manage_categories">カスタムカテゴリの管理</string>
+    <string name="bookshelf_settings_manage_categories_desc">カテゴリの名前変更、並び替え、削除</string>
+    <string name="bookshelf_settings_category_empty">カスタムカテゴリがありません</string>
+    <string name="bookshelf_settings_category_rename">名前変更</string>
+    <string name="bookshelf_settings_category_rename_title">カテゴリ名の変更</string>
+    <string name="bookshelf_settings_category_delete_title">カテゴリの削除</string>
+    <string name="bookshelf_settings_category_delete_confirm">カテゴリ「%1$s」を削除しますか？本棚の書籍は削除されません。</string>
+    <string name="bookshelf_settings_category_drag_handle">ドラッグして並べ替え</string>
+    <string name="bookshelf_settings_refresh_title">プルダウン更新</string>
+    <string name="bookshelf_settings_refresh_auto_scan">フォルダを自動スキャン</string>
+    <string name="bookshelf_settings_refresh_auto_scan_desc">更新時に新しい本をスキャンして追加</string>
+    <string name="bookshelf_settings_refresh_cloud_sync">クラウド進捗を同期</string>
+    <string name="bookshelf_settings_refresh_cloud_sync_desc">更新時にクラウドの最新進捗を同期</string>
+
+    <!-- 書籍のインポートとフォルダスキャン (Bookshelf Import & Scan) -->
+    <string name="bookshelf_import_cd">本を追加</string>
+    <string name="bookshelf_import_sheet_title">書籍の追加</string>
+    <string name="bookshelf_import_from_file_title">ファイルを選択</string>
+    <string name="bookshelf_import_from_file_desc">端末内のTXTまたはEPUBファイルを選択</string>
+    <string name="bookshelf_import_from_directory_title">フォルダをスキャン</string>
+    <string name="bookshelf_import_from_directory_desc">設定されたフォルダとルールに従って新着書籍を追加</string>
+    <string name="bookshelf_import_settings_title">インポート設定</string>
+    <string name="bookshelf_import_settings_desc">スキャン先フォルダとファイル除外ルールを管理</string>
+    <string name="bookshelf_import_no_directory_hint">先にスキャン先フォルダを追加してください</string>
+    <string name="bookshelf_import_scan_result">%1$d 冊の新しい本を追加しました</string>
+    <string name="bookshelf_import_scan_none">新しい本は見つかりませんでした</string>
+    <string name="bookshelf_import_permission_revoked">フォルダの権限が切れました。再許可してください</string>
+    <string name="bookshelf_sync_scanning">フォルダをスキャン中…</string>
+    <string name="bookshelf_sync_scanned_count">%1$d 冊の本が見つかりました…</string>
+    <string name="book_management_dir_permission_revoked">権限が切れました。タップして再許可</string>
+
+    <!-- 書籍管理設定とフィルター (Book Management Settings) -->
+    <string name="book_management_title">書籍管理</string>
+    <string name="book_management_section_scan_dirs">スキャンフォルダ</string>
+    <string name="book_management_scan_dirs_empty">スキャンフォルダが追加されていません</string>
+    <string name="book_management_add_scan_dir">スキャンフォルダを追加</string>
+    <string name="book_management_remove_dir">フォルダを解除</string>
+    <string name="book_management_section_excluded_dirs">除外フォルダ</string>
+    <string name="book_management_excluded_dirs_empty">除外フォルダはありません</string>
+    <string name="book_management_add_excluded_dir">除外フォルダを追加</string>
+    <string name="book_management_section_filters">ファイルフィルタ</string>
+    <string name="book_management_extensions_title">ファイル形式</string>
+    <string name="book_management_min_size_title">最小ファイルサイズ</string>
+    <string name="book_management_min_size_desc">このサイズ未満のファイルを無視（説明テキストなど）</string>
+    <string name="book_management_size_unlimited">制限なし (0 KB)</string>
+    <string name="book_management_size_kb">%1$d KB</string>
+    <string name="book_management_size_mb">%1$d MB</string>
+    <string name="book_management_section_scan_controls">スキャン制御</string>
+    <string name="book_management_auto_scan_title">起動時に自動スキャン</string>
+    <string name="book_management_auto_scan_desc">アプリ起動時にフォルダ内の新しい本をバックグラウンドで自動追加</string>
+    <string name="book_management_single_file_direct_import_title">単一ファイルを直接読書</string>
+    <string name="book_management_single_file_direct_import_desc">1冊のみ手動で追加する場合、確認をスキップしてすぐに読書を開始</string>
+    <string name="book_management_scan_now_button">今すぐスキャン</string>
+    <string name="book_management_last_scan_never">未スキャン</string>
+    <string name="book_management_last_scan_prefix">前回スキャン: %1$s</string>
+    <string name="book_management_scan_triggered">スキャンを開始しました</string>
+    <string name="book_import_confirm_title">書籍の追加確認</string>
+    <string name="book_import_selected_count">%1$d / %2$d 冊を選択中</string>
+    <string name="book_import_select_all">全選択</string>
+    <string name="book_import_invert_selection">反転</string>
+    <string name="book_import_select_none">選択解除</string>
+    <string name="book_import_category_section">カテゴリに追加</string>
+    <string name="book_import_action_confirm">インポート (%1$d)</string>
+    <string name="book_import_already_exists">本棚に追加済み</string>
+    <string name="book_import_files_group">選択中の書籍</string>
+    <string name="book_import_badge_count">%1$d 冊</string>
+    <string name="book_import_badge_selected">%1$d / %2$d 冊</string>
+    <string name="book_import_badge_all">全選択 (%1$d)</string>
+</resources>

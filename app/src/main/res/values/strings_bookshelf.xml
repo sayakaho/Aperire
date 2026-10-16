@@ -1,0 +1,187 @@
+<resources>
+    <!-- Bookshelf Home -->
+    <string name="bookshelf_title">Bookshelf</string>
+    <string name="bookshelf_unknown_book">Unknown Book</string>
+    <string name="book_total_chapters">%1$d chapters</string>
+    <string name="bookshelf_empty_title">No books yet</string>
+    <string name="bookshelf_empty_desc">Tap top-right to import local TXT or EPUB books</string>
+    <string name="bookshelf_parsing">Parsing chapters…</string>
+
+    <!-- Batch Actions & Selection -->
+    <string name="bookshelf_action_sort">Sort</string>
+    <string name="bookshelf_sort_sheet_title">Sort by</string>
+    <string name="bookshelf_selection_count">%1$d selected</string>
+    <string name="bookshelf_action_select_all">Select all</string>
+    <string name="bookshelf_action_deselect_all">Deselect all</string>
+    <string name="bookshelf_action_close_selection">Exit selection</string>
+    <string name="bookshelf_book_action_set_category">Set Categories</string>
+    <string name="bookshelf_book_action_delete">Remove Book</string>
+    <string name="bookshelf_delete_title">Remove Book</string>
+    <string name="bookshelf_delete_confirm">Remove \"%1$s\" from bookshelf? Local source files will not be deleted.</string>
+    <string name="bookshelf_delete_multiple_confirm">Remove the selected %1$d books from bookshelf? Local source files will not be deleted.</string>
+    <string name="bookshelf_delete_batch_success">Removed %1$d books</string>
+    <string name="bookshelf_set_category_batch_success">Updated categories for %1$d books</string>
+
+    <!-- Categories -->
+    <string name="bookshelf_category_all">ALL</string>
+    <string name="bookshelf_category_author">Author</string>
+    <string name="bookshelf_category_series">Series</string>
+    <string name="bookshelf_category_add">New</string>
+    <string name="bookshelf_add_category_title">New Category</string>
+    <string name="bookshelf_add_category_hint">Category name</string>
+    <string name="bookshelf_set_category_title">Select Category</string>
+    <string name="bookshelf_no_custom_categories">No custom categories yet</string>
+
+    <!-- Refresh & Sync Status -->
+    <string name="bookshelf_refresh_healed_count">Updated %1$d book(s)</string>
+    <string name="bookshelf_refresh_imported_count">Imported %1$d new book(s)</string>
+    <string name="bookshelf_refresh_missing_count">%1$d book source file(s) missing</string>
+    <string name="bookshelf_refresh_cloud_synced">Cloud progress synced</string>
+    <string name="bookshelf_refresh_cloud_failed">Cloud sync failed</string>
+
+    <!-- Reading History -->
+    <string name="history_title">History</string>
+    <string name="history_empty_title">No reading history</string>
+    <string name="history_empty_desc">Read books will appear here</string>
+    <string name="book_status_unread">Unread</string>
+    <string name="book_progress_percent_format">Read %1$d%%</string>
+
+    <!-- Book Details -->
+    <string name="book_detail_title">Book Details</string>
+    <string name="bookshelf_action_detail">Details</string>
+    <string name="book_detail_section_metadata">Publication Info</string>
+    <string name="book_detail_section_toc">Table of Contents</string>
+    <string name="book_detail_section_history">Reading History</string>
+    <string name="book_detail_section_file">Local File</string>
+    <string name="book_detail_author">Author</string>
+    <string name="book_detail_illustrator">Illustrator</string>
+    <string name="book_detail_translator">Translator</string>
+    <string name="book_detail_publisher">Publisher</string>
+    <string name="book_detail_publish_date">Publication Date</string>
+    <string name="book_detail_extent">Length</string>
+    <string name="book_detail_source_url">Source Link</string>
+    <string name="book_detail_isbn">ISBN</string>
+    <string name="book_detail_language">Language</string>
+    <string name="book_detail_subjects">Tags</string>
+    <string name="book_detail_rights">Copyright</string>
+    <string name="book_detail_expand_all_chapters">Expand all %1$d chapters</string>
+    <string name="book_detail_collapse_chapters">Collapse table of contents</string>
+    <string name="book_detail_reading_now">Reading</string>
+    <string name="book_detail_progress_percent">Progress: %1$d%%</string>
+    <string name="book_detail_last_read">Last read: %1$s</string>
+    <string name="book_detail_bookmarks_highlights">%1$d bookmarks · %2$d highlights</string>
+    <string name="book_detail_reset_progress">Reset Reading Progress</string>
+    <string name="book_detail_reset_confirm_title">Reset Reading Progress</string>
+    <string name="book_detail_reset_confirm_msg">Clear reading progress and return to the beginning?</string>
+    <string name="book_detail_file_name">File Name</string>
+    <string name="book_detail_file_size">File Size</string>
+    <string name="book_detail_file_format">File Format</string>
+    <string name="book_detail_word_count">Estimated Words</string>
+    <string name="book_detail_word_count_unit">%1$d words</string>
+    <string name="book_detail_word_count_unit_k">%1$.1fk words</string>
+    <string name="book_detail_charset">Text Encoding</string>
+    <string name="book_detail_file_hash">Hash</string>
+    <string name="book_detail_import_date">Import Date</string>
+    <string name="book_detail_sandbox_path">Storage Path</string>
+    <string name="book_detail_copied">Copied to clipboard</string>
+    <string name="book_detail_more_actions">More options</string>
+    <string name="book_detail_copy_title">Copy title</string>
+    <string name="book_detail_expand_description">Expand full text</string>
+    <string name="book_detail_collapse_description">Collapse</string>
+
+    <!-- Bookshelf Settings -->
+    <string name="bookshelf_settings_title">Bookshelf</string>
+    <string name="bookshelf_settings_layout_title">View &amp; Layout</string>
+    <string name="bookshelf_settings_view_grid">Grid</string>
+    <string name="bookshelf_settings_view_list">List</string>
+    <string name="bookshelf_settings_grid_columns">Grid Columns</string>
+    <string name="bookshelf_settings_columns_adaptive">Adaptive</string>
+    <string name="bookshelf_settings_columns_two">2 Columns</string>
+    <string name="bookshelf_settings_columns_three">3 Columns</string>
+    <string name="bookshelf_settings_columns_count_format">%1$d Columns</string>
+    <string name="bookshelf_settings_cover_only">Cover Only</string>
+    <string name="bookshelf_settings_skeuomorphic_cover">Skeuomorphic Book Cover</string>
+    <string name="bookshelf_settings_direct_reading">Tap to Read Directly</string>
+    <string name="bookshelf_settings_show_progress_indicator">Show Reading Progress</string>
+    <string name="bookshelf_settings_show_card_shadow">Card Shadow</string>
+    <string name="bookshelf_settings_sort_title">Sort &amp; Order</string>
+    <string name="bookshelf_settings_sort_book_title">Title</string>
+    <string name="bookshelf_settings_sort_author">Author</string>
+    <string name="bookshelf_settings_sort_series">Series</string>
+    <string name="bookshelf_settings_sort_date_added">Date Added</string>
+    <string name="bookshelf_settings_sort_publish_date">Publication Date</string>
+    <string name="bookshelf_settings_sort_order">Sort Order</string>
+    <string name="bookshelf_settings_sort_descending">Descending</string>
+    <string name="bookshelf_settings_sort_ascending">Ascending</string>
+    <string name="bookshelf_settings_category_title">Category Management</string>
+    <string name="bookshelf_settings_show_count">Show Book Count</string>
+    <string name="bookshelf_settings_show_count_desc">Display total book count on category chips</string>
+    <string name="bookshelf_settings_manage_categories">Manage Custom Categories</string>
+    <string name="bookshelf_settings_manage_categories_desc">Rename, reorder, or delete custom categories</string>
+    <string name="bookshelf_settings_category_empty">No custom categories yet</string>
+    <string name="bookshelf_settings_category_rename">Rename</string>
+    <string name="bookshelf_settings_category_rename_title">Rename Category</string>
+    <string name="bookshelf_settings_category_delete_title">Delete Category</string>
+    <string name="bookshelf_settings_category_delete_confirm">Delete category \"%1$s\"? Books under this category will remain on your bookshelf.</string>
+    <string name="bookshelf_settings_category_drag_handle">Drag to reorder</string>
+    <string name="bookshelf_settings_refresh_title">Pull-to-Refresh</string>
+    <string name="bookshelf_settings_refresh_auto_scan">Auto-scan Directories</string>
+    <string name="bookshelf_settings_refresh_auto_scan_desc">Scan and import new books on refresh</string>
+    <string name="bookshelf_settings_refresh_cloud_sync">Sync Cloud Progress</string>
+    <string name="bookshelf_settings_refresh_cloud_sync_desc">Sync latest cloud progress on refresh</string>
+
+    <!-- Bookshelf Import & Scan -->
+    <string name="bookshelf_import_cd">Import books</string>
+    <string name="bookshelf_import_sheet_title">Import Books</string>
+    <string name="bookshelf_import_from_file_title">Select File</string>
+    <string name="bookshelf_import_from_file_desc">Manually select local TXT or EPUB files</string>
+    <string name="bookshelf_import_from_directory_title">Scan Directory</string>
+    <string name="bookshelf_import_from_directory_desc">Auto-import new books using configured folders and rules</string>
+    <string name="bookshelf_import_settings_title">Import Settings</string>
+    <string name="bookshelf_import_settings_desc">Manage scan directories and file filter rules</string>
+    <string name="bookshelf_import_no_directory_hint">Please add a scan directory first</string>
+    <string name="bookshelf_import_scan_result">Imported %1$d new book(s)</string>
+    <string name="bookshelf_import_scan_none">No new books found</string>
+    <string name="bookshelf_import_permission_revoked">Folder permission expired. Please re-authorize</string>
+    <string name="bookshelf_sync_scanning">Scanning directories…</string>
+    <string name="bookshelf_sync_scanned_count">Found %1$d books…</string>
+    <string name="book_management_dir_permission_revoked">Permission expired. Tap to re-authorize</string>
+
+    <!-- Book Management Settings -->
+    <string name="book_management_title">Book Management</string>
+    <string name="book_management_section_scan_dirs">Scan Directories</string>
+    <string name="book_management_scan_dirs_empty">No scan directories added yet</string>
+    <string name="book_management_add_scan_dir">Add Scan Directory</string>
+    <string name="book_management_remove_dir">Remove directory</string>
+    <string name="book_management_section_excluded_dirs">Excluded Directories</string>
+    <string name="book_management_excluded_dirs_empty">No excluded directories</string>
+    <string name="book_management_add_excluded_dir">Add Excluded Directory</string>
+    <string name="book_management_section_filters">File Filters</string>
+    <string name="book_management_extensions_title">File Formats</string>
+    <string name="book_management_min_size_title">Minimum File Size</string>
+    <string name="book_management_min_size_desc">Ignore files smaller than this size (such as readme notes)</string>
+    <string name="book_management_size_unlimited">No limit (0 KB)</string>
+    <string name="book_management_size_kb">%1$d KB</string>
+    <string name="book_management_size_mb">%1$d MB</string>
+    <string name="book_management_section_scan_controls">Scan Controls</string>
+    <string name="book_management_auto_scan_title">Auto-scan on Launch</string>
+    <string name="book_management_auto_scan_desc">Automatically import new books in the background when the app launches</string>
+    <string name="book_management_single_file_direct_import_title">Direct Reading for Single File</string>
+    <string name="book_management_single_file_direct_import_desc">Skip confirmation and open book directly when importing a single file</string>
+    <string name="book_management_scan_now_button">Scan Now</string>
+    <string name="book_management_last_scan_never">Never scanned</string>
+    <string name="book_management_last_scan_prefix">Last scanned: %1$s</string>
+    <string name="book_management_scan_triggered">Scan started</string>
+    <string name="book_import_confirm_title">Confirm Import</string>
+    <string name="book_import_selected_count">Selected %1$d of %2$d</string>
+    <string name="book_import_select_all">Select All</string>
+    <string name="book_import_invert_selection">Invert</string>
+    <string name="book_import_select_none">Deselect All</string>
+    <string name="book_import_category_section">Add to Category</string>
+    <string name="book_import_action_confirm">Import (%1$d)</string>
+    <string name="book_import_already_exists">Already in Bookshelf</string>
+    <string name="book_import_files_group">Selected Books</string>
+    <string name="book_import_badge_count">%1$d books</string>
+    <string name="book_import_badge_selected">%1$d / %2$d</string>
+    <string name="book_import_badge_all">All (%1$d)</string>
+</resources>

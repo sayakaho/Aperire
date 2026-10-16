@@ -1,0 +1,113 @@
+<resources>
+    <!-- Settings Categories -->
+    <string name="settings_global_title">Settings</string>
+    <string name="settings_account_title">Cloud Sync</string>
+    <string name="settings_account_desc">Sign in to sync reading progress and bookshelf across devices</string>
+    <string name="settings_category_book_management">Book Management</string>
+    <string name="settings_category_book_management_desc">Scan directories, filter rules, auto-import</string>
+    <string name="settings_category_appearance">Appearance</string>
+    <string name="settings_category_appearance_desc">Dark mode, dynamic colors, theme styles</string>
+    <string name="settings_category_bookshelf">Bookshelf</string>
+    <string name="settings_category_bookshelf_desc">View layout, sorting, category management</string>
+    <string name="settings_category_reader">Reader</string>
+    <string name="settings_category_reader_desc">Typography, page themes, page turn controls</string>
+    <string name="settings_category_data">Storage &amp; Cache</string>
+    <string name="settings_category_data_desc">Storage breakdown, cache cleanup, backup</string>
+    <string name="settings_category_about">About</string>
+    <string name="settings_category_about_desc">Version info, open-source licenses, check for updates</string>
+
+    <!-- Appearance & Themes -->
+    <string name="appearance_title">Appearance</string>
+    <string name="appearance_theme_mode">Theme</string>
+    <string name="appearance_theme_mode_system">System</string>
+    <string name="appearance_theme_mode_light">Light</string>
+    <string name="appearance_theme_mode_dark">Dark</string>
+    <string name="appearance_theme_mode_toggle">Theme mode (%1$s)</string>
+    <string name="appearance_amoled_black">Pure Black Dark Mode</string>
+    <string name="appearance_amoled_black_desc">Use pure black background in dark mode, saving power on OLED screens</string>
+    <string name="appearance_seed_color_custom">Custom Color</string>
+    <string name="appearance_seed_color_dialog_title">Custom Theme Color</string>
+    <string name="appearance_color_system_title">Color Style</string>
+    <string name="appearance_palette_style">Palette Style</string>
+    <string name="appearance_palette_tonal_spot">Tonal Spot</string>
+    <string name="appearance_palette_neutral">Neutral</string>
+    <string name="appearance_palette_vibrant">Vibrant</string>
+    <string name="appearance_palette_expressive">Expressive</string>
+    <string name="appearance_palette_rainbow">Rainbow</string>
+    <string name="appearance_palette_fruit_salad">Fruit Salad</string>
+    <string name="appearance_palette_monochrome">Monochrome</string>
+    <string name="appearance_palette_fidelity">Fidelity</string>
+    <string name="appearance_palette_content">Content</string>
+    <string name="appearance_color_spec">Color Specification</string>
+
+    <!-- Palette Preview -->
+    <string name="appearance_palette_preview_entry">Palette Details Preview</string>
+    <string name="appearance_palette_preview_entry_desc">View tonal palettes and semantic color roles generated for current theme</string>
+    <string name="palette_preview_title">Palette Preview</string>
+    <string name="palette_preview_tonal_title">Tonal Palettes</string>
+    <string name="palette_preview_tonal_desc">14-level lightness tonal scale (0–100) generated from theme color</string>
+    <string name="palette_preview_roles_title">Semantic Color Roles</string>
+    <string name="palette_preview_roles_desc">Surface containers, accents, and fixed role mappings</string>
+    <string name="palette_preview_copied">Copied %1$s</string>
+
+    <!-- Storage & Cache Breakdown -->
+    <string name="data_backup_title">Storage &amp; Cache</string>
+    <string name="data_backup_unit_mb">MB</string>
+    <string name="data_backup_storage_breakdown">Storage Breakdown</string>
+    <string name="data_backup_storage_all_selected">All 4 items selected</string>
+    <string name="data_backup_storage_selected_count">%1$d items selected</string>
+    <string name="storage_category_books">Book Source Files</string>
+    <string name="storage_category_covers">Cover Cache</string>
+    <string name="storage_category_records">Reading Records</string>
+    <string name="storage_category_app_data">App Data &amp; Settings</string>
+
+    <!-- Cloud Sync & Accounts -->
+    <string name="accounts_title">Cloud Sync</string>
+    <string name="accounts_user_guest">Not Connected</string>
+    <string name="accounts_no_service_connected">No cloud service connected</string>
+    <string name="accounts_status_connecting">Testing connection…</string>
+    <string name="accounts_section_services">Select Cloud Service</string>
+    <string name="accounts_service_webdav">WebDAV</string>
+    <string name="accounts_service_google_drive">Google Drive</string>
+    <string name="accounts_google_sign_in">Sign in with Google</string>
+    <string name="accounts_google_sign_out">Sign out of Google</string>
+    <string name="accounts_google_signing_in">Signing in…</string>
+    <string name="accounts_google_desc">Sign in with Google to sync reading progress to Google Drive AppData space</string>
+    <string name="accounts_google_account_label">Current Account</string>
+    <string name="accounts_google_scope_label">Storage Location</string>
+    <string name="accounts_google_scope_value">Google Drive / AppData / Aperire /</string>
+    <string name="accounts_server_url">Server URL</string>
+    <string name="accounts_server_url_hint">https://dav.example.com/</string>
+    <string name="accounts_username">Username</string>
+    <string name="accounts_username_hint">Login email or username</string>
+    <string name="accounts_password">Password</string>
+    <string name="accounts_password_hint">WebDAV application password</string>
+    <string name="accounts_root_dir">Remote Directory</string>
+    <string name="accounts_test_connection">Test Connection</string>
+    <string name="accounts_save_config">Save Configuration</string>
+    <string name="accounts_clear_config">Disconnect &amp; Clear Settings</string>
+    <string name="accounts_section_actions">Cloud Data Management</string>
+    <string name="accounts_action_upload_title">Upload to Cloud</string>
+    <string name="accounts_action_upload_desc">Overwrite cloud backup with local data</string>
+    <string name="accounts_action_sync_title">Restore from Cloud</string>
+    <string name="accounts_action_sync_desc">Download cloud data and update local library</string>
+    <string name="accounts_uploading">Uploading…</string>
+    <string name="accounts_syncing">Syncing…</string>
+    <string name="accounts_last_upload">Last uploaded: %1$s</string>
+    <string name="accounts_last_sync">Last synced: %1$s</string>
+
+    <!-- About & Legal -->
+    <string name="about_title">About</string>
+    <string name="about_version_format">Version %1$s (%2$d)</string>
+    <string name="about_section_project">Project &amp; Updates</string>
+    <string name="about_source_code">Source Code</string>
+    <string name="about_source_code_desc">View source on GitHub</string>
+    <string name="about_check_update">Check for Updates</string>
+    <string name="about_check_update_desc">Currently running the latest version</string>
+    <string name="about_section_legal">Licenses &amp; Legal</string>
+    <string name="about_licenses">Open Source Licenses</string>
+    <string name="about_licenses_desc">Third-party software libraries and dependencies</string>
+    <string name="about_privacy_policy">Privacy Policy</string>
+    <string name="about_privacy_policy_desc">Data storage and privacy protection statement</string>
+    <string name="about_tagline">Built with Jetpack Compose &amp; Material 3 Expressive</string>
+</resources>

@@ -1,0 +1,113 @@
+<resources>
+    <!-- 设置主页与分组入口 (Settings Categories) -->
+    <string name="settings_global_title">设置</string>
+    <string name="settings_account_title">云端同步</string>
+    <string name="settings_account_desc">登录以同步多端阅读进度、书签与书架</string>
+    <string name="settings_category_book_management">书籍管理</string>
+    <string name="settings_category_book_management_desc">扫描目录、过滤规则与自动导入</string>
+    <string name="settings_category_appearance">外观</string>
+    <string name="settings_category_appearance_desc">深色模式、动态取色与主题风格</string>
+    <string name="settings_category_bookshelf">书架</string>
+    <string name="settings_category_bookshelf_desc">视图布局、排序方式与分类管理</string>
+    <string name="settings_category_reader">阅读器</string>
+    <string name="settings_category_reader_desc">正文排版、页面主题与翻页控制</string>
+    <string name="settings_category_data">存储与缓存</string>
+    <string name="settings_category_data_desc">空间占用明细、缓存清理与备份</string>
+    <string name="settings_category_about">关于</string>
+    <string name="settings_category_about_desc">版本信息、开源许可、检查更新</string>
+
+    <!-- 外观与主题设置 (Appearance & Themes) -->
+    <string name="appearance_title">外观</string>
+    <string name="appearance_theme_mode">主题</string>
+    <string name="appearance_theme_mode_system">跟随系统</string>
+    <string name="appearance_theme_mode_light">浅色</string>
+    <string name="appearance_theme_mode_dark">深色</string>
+    <string name="appearance_theme_mode_toggle">主题模式（%1$s）</string>
+    <string name="appearance_amoled_black">纯黑深色模式</string>
+    <string name="appearance_amoled_black_desc">深色模式下使用纯黑背景，适合 OLED 屏幕省电</string>
+    <string name="appearance_seed_color_custom">自定义颜色</string>
+    <string name="appearance_seed_color_dialog_title">自定义主题色</string>
+    <string name="appearance_color_system_title">色彩风格</string>
+    <string name="appearance_palette_style">配色风格</string>
+    <string name="appearance_palette_tonal_spot">Tonal Spot</string>
+    <string name="appearance_palette_neutral">Neutral</string>
+    <string name="appearance_palette_vibrant">Vibrant</string>
+    <string name="appearance_palette_expressive">Expressive</string>
+    <string name="appearance_palette_rainbow">Rainbow</string>
+    <string name="appearance_palette_fruit_salad">Fruit Salad</string>
+    <string name="appearance_palette_monochrome">Monochrome</string>
+    <string name="appearance_palette_fidelity">Fidelity</string>
+    <string name="appearance_palette_content">Content</string>
+    <string name="appearance_color_spec">色彩规范</string>
+
+    <!-- 色板预览 (Palette Preview) -->
+    <string name="appearance_palette_preview_entry">色板详情预览</string>
+    <string name="appearance_palette_preview_entry_desc">查看当前主题生成的色阶与语义色彩映射</string>
+    <string name="palette_preview_title">色板预览</string>
+    <string name="palette_preview_tonal_title">基础色阶 (Tonal Palettes)</string>
+    <string name="palette_preview_tonal_desc">由主题色生成的 14 级明度色阶 (0–100)</string>
+    <string name="palette_preview_roles_title">语义角色 (Color Roles)</string>
+    <string name="palette_preview_roles_desc">表面容器、强调色与固定角色映射</string>
+    <string name="palette_preview_copied">已复制 %1$s</string>
+
+    <!-- 存储与缓存明细 (Storage & Cache Breakdown) -->
+    <string name="data_backup_title">存储与缓存</string>
+    <string name="data_backup_unit_mb">MB</string>
+    <string name="data_backup_storage_breakdown">存储占用明细</string>
+    <string name="data_backup_storage_all_selected">已选全部 4 项</string>
+    <string name="data_backup_storage_selected_count">已选 %1$d 项</string>
+    <string name="storage_category_books">书籍源文件</string>
+    <string name="storage_category_covers">封面缓存</string>
+    <string name="storage_category_records">阅读记录</string>
+    <string name="storage_category_app_data">应用数据与设置</string>
+
+    <!-- 账号与云端同步 (Cloud Sync & Accounts) -->
+    <string name="accounts_title">云端同步</string>
+    <string name="accounts_user_guest">未连接账号</string>
+    <string name="accounts_no_service_connected">未连接云端服务</string>
+    <string name="accounts_status_connecting">正在测试连接…</string>
+    <string name="accounts_section_services">选择云端服务</string>
+    <string name="accounts_service_webdav">WebDAV</string>
+    <string name="accounts_service_google_drive">Google Drive</string>
+    <string name="accounts_google_sign_in">使用 Google 账号登录</string>
+    <string name="accounts_google_sign_out">退出 Google 账号</string>
+    <string name="accounts_google_signing_in">正在登录…</string>
+    <string name="accounts_google_desc">登录 Google 账号，将阅读进度同步至 Google Drive 应用专属空间</string>
+    <string name="accounts_google_account_label">当前账号</string>
+    <string name="accounts_google_scope_label">存储位置</string>
+    <string name="accounts_google_scope_value">Google Drive / AppData / Aperire /</string>
+    <string name="accounts_server_url">服务器地址</string>
+    <string name="accounts_server_url_hint">https://dav.example.com/</string>
+    <string name="accounts_username">用户名</string>
+    <string name="accounts_username_hint">登录邮箱或用户名</string>
+    <string name="accounts_password">密码</string>
+    <string name="accounts_password_hint">WebDAV 授权专用密码</string>
+    <string name="accounts_root_dir">远程目录</string>
+    <string name="accounts_test_connection">测试连接</string>
+    <string name="accounts_save_config">保存配置</string>
+    <string name="accounts_clear_config">断开并清除配置</string>
+    <string name="accounts_section_actions">云端数据管理</string>
+    <string name="accounts_action_upload_title">上传至云端</string>
+    <string name="accounts_action_upload_desc">用本地数据覆盖云端备份</string>
+    <string name="accounts_action_sync_title">从云端恢复</string>
+    <string name="accounts_action_sync_desc">下载云端数据并更新至本地</string>
+    <string name="accounts_uploading">正在上传…</string>
+    <string name="accounts_syncing">正在同步…</string>
+    <string name="accounts_last_upload">上次上传：%1$s</string>
+    <string name="accounts_last_sync">上次同步：%1$s</string>
+
+    <!-- 关于与许可 (About & Legal) -->
+    <string name="about_title">关于</string>
+    <string name="about_version_format">版本 %1$s (%2$d)</string>
+    <string name="about_section_project">项目与更新</string>
+    <string name="about_source_code">源码仓库</string>
+    <string name="about_source_code_desc">在 GitHub 上查看项目源码</string>
+    <string name="about_check_update">检查更新</string>
+    <string name="about_check_update_desc">当前已是最新版本</string>
+    <string name="about_section_legal">许可与协议</string>
+    <string name="about_licenses">开源许可</string>
+    <string name="about_licenses_desc">第三方开源库与组件依赖</string>
+    <string name="about_privacy_policy">隐私政策</string>
+    <string name="about_privacy_policy_desc">数据存储与隐私保护声明</string>
+    <string name="about_tagline">基于 Jetpack Compose 与 Material 3 Expressive 构建</string>
+</resources>
