@@ -5,17 +5,17 @@ import android.content.ContextWrapper
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -31,24 +31,35 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntSize
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.data.datastore.AppearanceSettingsStore
 import com.dollchestra.aperire.domain.model.AppearanceSettings
+import com.dollchestra.aperire.domain.model.DarkModePreference
+import com.dollchestra.aperire.ui.motion.rememberAospStageTransitionController
+import com.dollchestra.aperire.ui.motion.windowCornerRadius
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -150,19 +161,56 @@ fun MainScreen(
     var selectedTab by rememberSaveable { mutableStateOf(MainNavTab.Bookshelf) }
     var showSearchSheet by remember { mutableStateOf(false) }
 
-    var tabBackProgress by remember { mutableFloatStateOf(0f) }
-    var isTabPredictiveBacking by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current.density
+    val systemDark = isSystemInDarkTheme()
+    val isDarkTheme = when (appearanceSettings.darkMode) {
+        DarkModePreference.Light -> false
+        DarkModePreference.Dark -> true
+        DarkModePreference.System -> systemDark
+    }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val windowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
+    val fallbackSize = remember(windowInfo) {
+        IntSize(windowInfo.containerSize.width, windowInfo.containerSize.height)
+    }
+    val tabStageController = rememberAospStageTransitionController()
 
-    PredictiveBackHandler(enabled = selectedTab != MainNavTab.Bookshelf) { progress ->
+    PredictiveBackHandler(enabled = selectedTab != MainNavTab.Bookshelf && !tabStageController.isActive) { progress ->
+        var started = false
+        val closingTab = selectedTab
         try {
-            isTabPredictiveBacking = true
             progress.collect { backEvent ->
-                tabBackProgress = backEvent.progress
+                if (!started) {
+                    started = true
+                    val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else fallbackSize
+                    tabStageController.startPredictiveGesture(
+                        enteringBottomKey = MainNavTab.Bookshelf.name,
+                        closingTopKey = closingTab.name,
+                        touchY = backEvent.touchY,
+                        swipeEdge = backEvent.swipeEdge,
+                        size = effectiveSize,
+                        density = density,
+                        cornerRadius = currentView.windowCornerRadius(),
+                        darkTheme = isDarkTheme,
+                    )
+                }
+                tabStageController.updatePredictiveGesture(
+                    progress = backEvent.progress,
+                    touchY = backEvent.touchY,
+                )
             }
-            selectedTab = MainNavTab.Bookshelf
-        } finally {
-            isTabPredictiveBacking = false
-            tabBackProgress = 0f
+            if (started) {
+                tabStageController.commitPredictiveBack {
+                    selectedTab = MainNavTab.Bookshelf
+                }
+            } else {
+                selectedTab = MainNavTab.Bookshelf
+            }
+        } catch (e: CancellationException) {
+            tabStageController.cancelPredictiveBack()
+            throw e
         }
     }
 
@@ -172,9 +220,7 @@ fun MainScreen(
         books.filter { it.lastReadAt > 0 }.maxByOrNull { it.lastReadAt } ?: books.firstOrNull()
     }
 
-    val context = LocalContext.current
     val appearanceStore = remember { AppearanceSettingsStore(context.applicationContext) }
-    val coroutineScope = rememberCoroutineScope()
     val onToggleTheme: () -> Unit = {
         coroutineScope.launch {
             appearanceStore.updateDarkMode(appearanceSettings.darkMode.next())
@@ -187,57 +233,80 @@ fun MainScreen(
         )
     }
 
+    val visibleTabs by remember {
+        derivedStateOf {
+            if (tabStageController.isPredictiveActive && selectedTab != MainNavTab.Bookshelf) {
+                listOf(MainNavTab.Bookshelf, selectedTab)
+            } else {
+                listOf(selectedTab)
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceContainer)
+            .onSizeChanged { containerSize = it }
     ) {
-        // 主内容区（Tab 切换）
-        Crossfade(
-            targetState = selectedTab,
-            animationSpec = tween(220),
-            label = "main_tab_crossfade",
-            modifier = if (isTabPredictiveBacking) {
-                Modifier.graphicsLayer {
-                    alpha = (1f - tabBackProgress * 0.4f).coerceIn(0f, 1f)
-                    scaleX = 1f - tabBackProgress * 0.05f
-                    scaleY = 1f - tabBackProgress * 0.05f
+        // 主内容区 Tab 舞台
+        visibleTabs.forEachIndexed { index, tab ->
+            key(tab.name) {
+                if (index > 0 && tabStageController.scrimAlpha > 0f) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawRect(Color.Black, alpha = tabStageController.scrimAlpha)
+                    }
                 }
-            } else {
-                Modifier
-            }
-        ) { tab ->
-            when (tab) {
-                MainNavTab.Bookshelf -> BookshelfScreen(
-                    viewModel = bookshelfViewModel,
-                    onOpenBook = onOpenBook,
-                    onOpenBookDetail = onOpenBookDetail,
-                    onNavigateToBookManagement = onNavigateToBookManagement,
-                    actions = themeToggleAction,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope
-                )
-                MainNavTab.History -> HistoryScreen(
-                    viewModel = bookshelfViewModel,
-                    onOpenBook = onOpenBook,
-                    actions = themeToggleAction,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope
-                )
-                MainNavTab.Settings -> SettingsScreen(
-                    onNavigateToCategory = { category ->
-                        when (category) {
-                            SettingsCategory.BookManagement -> onNavigateToBookManagement()
-                            SettingsCategory.Appearance -> onNavigateToAppearance()
-                            SettingsCategory.Bookshelf -> onNavigateToBookshelfSettings()
-                            SettingsCategory.Reader -> onNavigateToReaderSettings()
-                            SettingsCategory.DataAndBackup -> onNavigateToDataBackup()
-                            SettingsCategory.About -> onNavigateToAbout()
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val transform = tabStageController.transformFor(tab.name)
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            scaleX = transform.scale
+                            scaleY = transform.scale
+                            translationX = transform.translationX
+                            translationY = transform.translationY
+                            alpha = transform.alpha
+                            if (transform.cornerRadius > 0.5f) {
+                                shape = RoundedCornerShape(transform.cornerRadius)
+                                clip = true
+                            }
                         }
-                    },
-                    onAccountClick = onNavigateToAccounts,
-                    actions = themeToggleAction
-                )
+                ) {
+                    when (tab) {
+                        MainNavTab.Bookshelf -> BookshelfScreen(
+                            viewModel = bookshelfViewModel,
+                            onOpenBook = onOpenBook,
+                            onOpenBookDetail = onOpenBookDetail,
+                            onNavigateToBookManagement = onNavigateToBookManagement,
+                            actions = themeToggleAction,
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope
+                        )
+                        MainNavTab.History -> HistoryScreen(
+                            viewModel = bookshelfViewModel,
+                            onOpenBook = onOpenBook,
+                            actions = themeToggleAction,
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope
+                        )
+                        MainNavTab.Settings -> SettingsScreen(
+                            onNavigateToCategory = { category ->
+                                when (category) {
+                                    SettingsCategory.BookManagement -> onNavigateToBookManagement()
+                                    SettingsCategory.Appearance -> onNavigateToAppearance()
+                                    SettingsCategory.Bookshelf -> onNavigateToBookshelfSettings()
+                                    SettingsCategory.Reader -> onNavigateToReaderSettings()
+                                    SettingsCategory.DataAndBackup -> onNavigateToDataBackup()
+                                    SettingsCategory.About -> onNavigateToAbout()
+                                }
+                            },
+                            onAccountClick = onNavigateToAccounts,
+                            actions = themeToggleAction
+                        )
+                    }
+                }
             }
         }
 
@@ -265,7 +334,11 @@ fun MainScreen(
         // 底部 MD3 Expressive 悬浮导航坞 (左搜索、中导航、右继续阅读)
         MainFloatingNavBar(
             selectedTab = selectedTab,
-            onTabSelected = { selectedTab = it },
+            onTabSelected = { targetTab ->
+                if (!tabStageController.isActive) {
+                    selectedTab = targetTab
+                }
+            },
             onSearchClick = { showSearchSheet = true },
             onResumeClick = {
                 lastReadBook?.let { b ->

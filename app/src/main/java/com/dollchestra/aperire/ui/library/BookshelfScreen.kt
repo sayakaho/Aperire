@@ -5,7 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.dollchestra.aperire.ui.components.BookCard
 import com.dollchestra.aperire.ui.theme.BUNKOBON_ASPECT_RATIO
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -25,6 +25,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -203,8 +204,16 @@ fun BookshelfScreen(
 
     val haptic = LocalHapticFeedback.current
 
-    BackHandler(enabled = isInSelectionMode) {
-        selectedBookIds = emptySet()
+    var selectionBackProgress by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    PredictiveBackHandler(enabled = isInSelectionMode) { progress ->
+        try {
+            progress.collect { backEvent ->
+                selectionBackProgress = backEvent.progress
+            }
+            selectedBookIds = emptySet()
+        } finally {
+            selectionBackProgress = 0f
+        }
     }
 
     val toggleBookSelection: (Long) -> Unit = { bookId ->
@@ -289,7 +298,17 @@ fun BookshelfScreen(
                                    )
                                )
                     ) {
-                        IconButton(onClick = { selectedBookIds = emptySet() }) {
+                        IconButton(
+                            onClick = { selectedBookIds = emptySet() },
+                            modifier = Modifier.graphicsLayer {
+                                if (selectionBackProgress > 0f) {
+                                    val s = 1f - selectionBackProgress * 0.25f
+                                    scaleX = s
+                                    scaleY = s
+                                    alpha = (1f - selectionBackProgress * 0.85f).coerceIn(0f, 1f)
+                                }
+                            }
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = stringResource(R.string.bookshelf_action_close_selection)
@@ -312,7 +331,13 @@ fun BookshelfScreen(
                             Text(
                                 text = stringResource(R.string.bookshelf_selection_count, selectedBookIds.size),
                                 style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.graphicsLayer {
+                                    if (selectionBackProgress > 0f) {
+                                        alpha = (1f - selectionBackProgress * 0.75f).coerceIn(0f, 1f)
+                                        translationX = -selectionBackProgress * 16.dp.toPx()
+                                    }
+                                }
                             )
                         } else {
                             Text(
@@ -345,7 +370,21 @@ fun BookshelfScreen(
                         },
                         label = "bookshelf_top_bar_actions"
                     ) { inSelection ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = if (inSelection) {
+                                Modifier.graphicsLayer {
+                                    if (selectionBackProgress > 0f) {
+                                        val s = 1f - selectionBackProgress * 0.15f
+                                        scaleX = s
+                                        scaleY = s
+                                        alpha = (1f - selectionBackProgress * 0.85f).coerceIn(0f, 1f)
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            }
+                        ) {
                             if (inSelection) {
                                 val allSelected = books.isNotEmpty() && selectedBookIds.size >= books.size
                                 TooltipBox(

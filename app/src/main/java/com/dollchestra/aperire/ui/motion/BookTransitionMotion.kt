@@ -73,7 +73,7 @@ object BookTransitionMotionDefaults {
 
 /**
  * 为书籍封面挂载共享边界 (sharedBounds)。
- * 适用于 GridBookCard、ListBookCard。
+ * 仅在开书/退书处于封面章节（isOpeningAsCover = true）时启用 1:1 封面位图共享过渡。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -84,16 +84,14 @@ fun Modifier.bookCoverSharedBounds(
     animatedVisibilityScope: AnimatedVisibilityScope?,
     isOpeningAsCover: Boolean = false
 ): Modifier {
-    if (sharedTransitionScope == null || animatedVisibilityScope == null) return this
-    val enterTransition = if (isOpeningAsCover) EnterTransition.None else BookTransitionMotionDefaults.CoverEnterFade
-    val exitTransition = if (isOpeningAsCover) ExitTransition.None else BookTransitionMotionDefaults.CoverExitFade
+    if (!isOpeningAsCover || sharedTransitionScope == null || animatedVisibilityScope == null) return this
     return with(sharedTransitionScope) {
         this@bookCoverSharedBounds.sharedBounds(
             sharedContentState = rememberSharedContentState(key = BookTransitionMotionDefaults.coverKey(bookId)),
             animatedVisibilityScope = animatedVisibilityScope,
             clipInOverlayDuringTransition = OverlayClip(coverShape),
-            enter = enterTransition,
-            exit = exitTransition,
+            enter = EnterTransition.None,
+            exit = ExitTransition.None,
             boundsTransform = { _, _ -> BookTransitionMotionDefaults.BoundsSpring },
             zIndexInOverlay = 1f
         )

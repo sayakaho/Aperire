@@ -9,7 +9,7 @@ import android.os.Build
 import android.provider.MediaStore
 import android.util.Base64
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.collection.LruCache
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -71,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -176,8 +177,23 @@ fun ReaderImageViewer(
         exit = fadeOut(tween(150)),
         modifier = modifier
     ) {
-        BackHandler(enabled = preview != null) {
-            onDismiss()
+        var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
+        var predictiveSwipeEdge by remember { mutableIntStateOf(0) }
+
+        PredictiveBackHandler(enabled = preview != null) { progress ->
+            var dismissed = false
+            try {
+                progress.collect { backEvent ->
+                    predictiveBackProgress = backEvent.progress
+                    predictiveSwipeEdge = backEvent.swipeEdge
+                }
+                dismissed = true
+                onDismiss()
+            } finally {
+                if (!dismissed) {
+                    predictiveBackProgress = 0f
+                }
+            }
         }
 
         val pagerState = rememberPagerState(
@@ -194,6 +210,7 @@ fun ReaderImageViewer(
         LaunchedEffect(preview?.url, galleryItems.size, initialIndex) {
             isCurrentPageZoomed = false
             dismissDragY.snapTo(0f)
+            predictiveBackProgress = 0f
             if (preview != null && galleryItems.isNotEmpty()) {
                 val isFullList = galleryItems.size > 1
                 if (!hasAlignedFullGallery || isFullList) {
@@ -218,7 +235,8 @@ fun ReaderImageViewer(
 
         val dismissThresholdPx = with(density) { 110.dp.toPx() }
         val pullProgress = (dismissDragY.value / dismissThresholdPx).coerceIn(0f, 1f)
-        val backdropAlpha = (1f - pullProgress * 0.75f).coerceIn(0f, 1f)
+        val combinedDismissProgress = maxOf(pullProgress, predictiveBackProgress)
+        val backdropAlpha = (1f - combinedDismissProgress * 0.75f).coerceIn(0f, 1f)
         val currentItem = galleryItems.getOrNull(pagerState.currentPage)
 
         Box(
@@ -278,15 +296,17 @@ fun ReaderImageViewer(
             // 1. 主图横向画廊视口
             HorizontalPager(
                 state = pagerState,
-                userScrollEnabled = !isCurrentPageZoomed && dismissDragY.value <= 2f,
+                userScrollEnabled = !isCurrentPageZoomed && dismissDragY.value <= 2f && predictiveBackProgress <= 0.01f,
                 beyondViewportPageCount = 1,
                 key = { page -> galleryItems[page].key },
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val dragScale = 1f - pullProgress * 0.12f
+                        val dragScale = 1f - combinedDismissProgress * 0.14f
                         scaleX = dragScale
                         scaleY = dragScale
+                        val edgeDirection = if (predictiveSwipeEdge == 0) 1f else -1f
+                        translationX = edgeDirection * predictiveBackProgress * 36.dp.toPx()
                         translationY = dismissDragY.value
                     }
             ) { pageIndex ->
@@ -313,7 +333,7 @@ fun ReaderImageViewer(
 
             // 2. 顶部悬浮控制栏 (关闭、章节标题与页码、保存原图)
             AnimatedVisibility(
-                visible = showHud && dismissDragY.value <= 10f,
+                visible = showHud && dismissDragY.value <= 10f && predictiveBackProgress <= 0.05f,
                 enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { -it / 2 },
                 exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 2 },
                 modifier = Modifier.align(Alignment.TopCenter)
@@ -411,7 +431,7 @@ fun ReaderImageViewer(
 
             // 3. 底部说明文字与缩略图卡片画廊栏
             AnimatedVisibility(
-                visible = showHud && dismissDragY.value <= 10f && (!currentItem?.alt.isNullOrBlank() || galleryItems.size > 1),
+                visible = showHud && dismissDragY.value <= 10f && predictiveBackProgress <= 0.05f && (!currentItem?.alt.isNullOrBlank() || galleryItems.size > 1),
                 enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { it / 2 },
                 exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 2 },
                 modifier = Modifier.align(Alignment.BottomCenter)

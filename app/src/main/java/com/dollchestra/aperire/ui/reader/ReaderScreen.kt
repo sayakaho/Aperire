@@ -3,7 +3,7 @@ package com.dollchestra.aperire.ui.reader
 import android.app.Activity
 import android.content.ContextWrapper
 import android.view.ViewTreeObserver
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
@@ -90,7 +90,9 @@ fun ReaderScreen(
     onBack: () -> Unit,
     onNavigateToBookDetail: ((Long) -> Unit)? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    isParentTransitioning: Boolean = false,
+    onCoverChapterChanged: (Boolean) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val settings by viewModel.settings.collectAsState()
@@ -279,10 +281,18 @@ fun ReaderScreen(
         }
     }
 
-    // 仅在控制菜单打开且无弹窗无大图时拦截返回键以收起菜单，弹窗返回手势完整交由 ModalBottomSheet 自身的退场动画闭环承接
+    // 仅在控制菜单打开且无弹窗无大图时以预测式返回手势拦截并跟手收起顶底栏，弹窗返回手势完整交由 ModalBottomSheet 自身的退场动画闭环承接
     val handleControlsBack = showControls && !showSettingsSheet && !showChapterSheet && activeImagePreview == null
-    BackHandler(enabled = handleControlsBack) {
-        showControls = false
+    var controlsBackProgress by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(enabled = handleControlsBack) { progress ->
+        try {
+            progress.collect { backEvent ->
+                controlsBackProgress = backEvent.progress
+            }
+            showControls = false
+        } finally {
+            controlsBackProgress = 0f
+        }
     }
 
     // 沉浸模式系统栏生命周期管理：首帧挂载沉浸，退场时安全释放恢复系统栏
@@ -293,9 +303,11 @@ fun ReaderScreen(
         }
     }
 
-    // 控制菜单唤醒/收起与大图预览时联动显隐系统栏
-    LaunchedEffect(showControls, activeImagePreview) {
-        if (!isExiting) {
+    // 控制菜单唤醒/收起、大图预览与跨页预测式返回时联动显隐系统栏
+    LaunchedEffect(showControls, activeImagePreview, isParentTransitioning) {
+        if (isParentTransitioning) {
+            restoreSystemBars()
+        } else if (!isExiting) {
             applySystemBars(showControls && activeImagePreview == null)
         }
     }
@@ -310,6 +322,10 @@ fun ReaderScreen(
             isOpeningAsCover
         }
 
+        LaunchedEffect(isCoverChapter) {
+            onCoverChapterChanged(isCoverChapter)
+        }
+
         // 状态栏与导航栏图标深浅色跟随阅读主题自适应 (封面页强制浅色图标)
         LaunchedEffect(insetsController, readingColors.isDark, isCoverChapter) {
             insetsController?.let { controller ->
@@ -319,15 +335,7 @@ fun ReaderScreen(
             }
         }
 
-        val containerModifier = Modifier
-            .fillMaxSize()
-            .readerContainerSharedBounds(
-                bookId = viewModel.bookId,
-                transitionShape = transitionCoverShape,
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-                enabled = !isCoverChapter
-            )
+        val containerModifier = Modifier.fillMaxSize()
 
         val targetBgColor = if (isCoverChapter) Color.Black else readingColors.background
         val animatedBgColor by animateColorAsState(
@@ -544,7 +552,17 @@ fun ReaderScreen(
                     title = uiState.book?.title ?: "",
                     onBack = handleBack,
                     onOpenDetail = uiState.book?.let { b -> { onNavigateToBookDetail?.invoke(b.id) } },
-                    modifier = Modifier.align(Alignment.TopCenter)
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .graphicsLayer {
+                            if (controlsBackProgress > 0f) {
+                                alpha = (1f - controlsBackProgress * 0.85f).coerceIn(0f, 1f)
+                                translationY = -controlsBackProgress * 36.dp.toPx()
+                                val s = 1f - controlsBackProgress * 0.04f
+                                scaleX = s
+                                scaleY = s
+                            }
+                        }
                 )
 
                 FloatingReaderDock(
@@ -570,7 +588,17 @@ fun ReaderScreen(
                         }
                     },
                     actions = dockActions,
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .graphicsLayer {
+                            if (controlsBackProgress > 0f) {
+                                alpha = (1f - controlsBackProgress * 0.85f).coerceIn(0f, 1f)
+                                translationY = controlsBackProgress * 56.dp.toPx()
+                                val s = 1f - controlsBackProgress * 0.06f
+                                scaleX = s
+                                scaleY = s
+                            }
+                        }
                 )
             }
 
