@@ -100,7 +100,9 @@ import com.dollchestra.aperire.ui.settings.CustomCssEditorScreen
 import com.dollchestra.aperire.ui.settings.DataBackupSettingsScreen
 import com.dollchestra.aperire.ui.settings.PalettePreviewScreen
 import com.dollchestra.aperire.ui.settings.ReaderSettingsScreen
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -193,6 +195,10 @@ private fun deserializeRoute(raw: String): Any {
     }
 }
 
+/**
+ * 应用根级导航图，管理常规页面栈与全屏阅读器双舞台架构。
+ * 针对封面章节与正文阅读器分别采用可寻址共享元素（[SeekableTransitionState]）与 AOSP 原生双阶段预测式返回。
+ */
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalTransitionApi::class)
 @Composable
 fun AperireNavGraph(
@@ -459,10 +465,8 @@ fun AperireNavGraph(
 
         if (atCover) {
             isCoverPredictiveSeeking = true
-            var seekStarted = false
             try {
                 progressFlow.collect { backEvent ->
-                    seekStarted = true
                     coverTransitionState.seekTo(
                         fraction = backEvent.progress.coerceIn(0f, 1f),
                         targetState = false,
@@ -470,17 +474,11 @@ fun AperireNavGraph(
                 }
                 activeReaderEntry = null
                 isNonCoverReaderOpen = false
-                if (seekStarted) {
-                    coverTransitionState.animateTo(false)
-                } else {
-                    coverTransitionState.animateTo(false)
-                }
+                coverTransitionState.animateTo(false)
                 cleanupReaderEntry(readerEntry)
             } catch (e: CancellationException) {
-                try {
+                withContext(NonCancellable) {
                     coverTransitionState.animateTo(true)
-                } finally {
-                    isCoverPredictiveSeeking = false
                 }
                 throw e
             } finally {

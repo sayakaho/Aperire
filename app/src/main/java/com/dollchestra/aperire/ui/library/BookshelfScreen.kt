@@ -98,6 +98,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -204,7 +205,7 @@ fun BookshelfScreen(
 
     val haptic = LocalHapticFeedback.current
 
-    var selectionBackProgress by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var selectionBackProgress by remember { mutableFloatStateOf(0f) }
     PredictiveBackHandler(enabled = isInSelectionMode) { progress ->
         try {
             progress.collect { backEvent ->

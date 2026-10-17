@@ -49,6 +49,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntSize
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -171,7 +172,7 @@ fun MainScreen(
         DarkModePreference.System -> systemDark
     }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
-    val windowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
+    val windowInfo = LocalWindowInfo.current
     val fallbackSize = remember(windowInfo) {
         IntSize(windowInfo.containerSize.width, windowInfo.containerSize.height)
     }
