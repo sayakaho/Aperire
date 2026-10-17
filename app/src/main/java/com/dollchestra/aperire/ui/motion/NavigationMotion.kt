@@ -142,6 +142,12 @@ internal class AospStageTransitionController(
     val isActive: Boolean
         get() = mode != Mode.Idle
 
+    val isAnimating: Boolean
+        get() = mode == Mode.ForwardOpen ||
+            mode == Mode.BackwardClose ||
+            mode == Mode.PredictiveCommit ||
+            mode == Mode.PredictiveCancel
+
     val isPredictiveActive: Boolean
         get() = mode == Mode.PredictiveGesture || mode == Mode.PredictiveCommit || mode == Mode.PredictiveCancel
 

@@ -448,8 +448,8 @@ fun AperireNavGraph(
         }
     }
 
-    // 手势拦截锁：当正在执行预测式释放动画或常规页面过渡时，严格阻断手势重入
-    val isPredictiveBackLocked = stageController.isActive || isCoverPredictiveSeeking
+    // 手势拦截锁：当正在执行预测式释放动画或常规页面过渡时，严格阻断手势重入（手势跟手阶段 PredictiveGesture 不计入锁定）
+    val isPredictiveBackLocked = stageController.isAnimating
 
     // 阅读器返回手势拦截（封面页：SeekableTransitionState；正文页：AOSP 双阶段状态机）
     PredictiveBackHandler(enabled = activeReaderEntry != null && !isPredictiveBackLocked) { progressFlow ->

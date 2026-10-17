@@ -177,7 +177,7 @@ fun MainScreen(
     }
     val tabStageController = rememberAospStageTransitionController()
 
-    PredictiveBackHandler(enabled = selectedTab != MainNavTab.Bookshelf && !tabStageController.isActive) { progress ->
+    PredictiveBackHandler(enabled = selectedTab != MainNavTab.Bookshelf && !tabStageController.isAnimating) { progress ->
         var started = false
         val closingTab = selectedTab
         try {
