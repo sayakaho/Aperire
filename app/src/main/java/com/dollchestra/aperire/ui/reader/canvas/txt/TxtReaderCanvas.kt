@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -156,7 +155,7 @@ fun TxtReaderCanvas(
     when (settings.pageMode) {
         PageMode.Horizontal -> {
             BoxWithConstraints(
-                modifier = modifier.fillMaxSize().displayCutoutPadding()
+                modifier = modifier.fillMaxSize()
             ) {
                 val widthPx = constraints.maxWidth
                 val heightPx = constraints.maxHeight
@@ -633,14 +632,7 @@ fun TxtReaderCanvas(
                         contentPadding = PaddingValues(0.dp),
                         modifier = Modifier
                             .fillMaxSize()
-                            .displayCutoutPadding()
                             .nestedScroll(nestedScrollConnection)
-                            .padding(
-                                start = settings.pagePaddingLeftDp.dp,
-                                end = settings.pagePaddingRightDp.dp,
-                                top = settings.pagePaddingTopDp.dp,
-                                bottom = settings.pagePaddingBottomDp.dp
-                            )
                     ) {
                         items(uiState.currentBlocks) { block ->
                             BlockContentView(block = block, settings = settings)
@@ -718,14 +710,7 @@ fun PageContentView(
     settings: ReadingSettings
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(
-                start = settings.pagePaddingLeftDp.dp,
-                end = settings.pagePaddingRightDp.dp,
-                top = settings.pagePaddingTopDp.dp,
-                bottom = settings.pagePaddingBottomDp.dp
-            ),
+        modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Top
     ) {

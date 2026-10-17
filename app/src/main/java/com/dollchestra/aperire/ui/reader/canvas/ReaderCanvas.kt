@@ -45,7 +45,8 @@ fun ReaderCanvas(
     state: ReaderCanvasState,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pageWrapper: @Composable (@Composable () -> Unit) -> Unit = { it() }
 ) {
     val book = state.uiState.book ?: return
     val volumeDispatcher = LocalVolumeKeyDispatcher.current
@@ -56,13 +57,16 @@ fun ReaderCanvas(
             volumeDispatcher = volumeDispatcher,
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
-            modifier = modifier
+            modifier = modifier,
+            pageWrapper = pageWrapper
         )
     } else {
-        TxtReaderCanvas(
-            state = state,
-            volumeDispatcher = volumeDispatcher,
-            modifier = modifier
-        )
+        pageWrapper {
+            TxtReaderCanvas(
+                state = state,
+                volumeDispatcher = volumeDispatcher,
+                modifier = modifier
+            )
+        }
     }
 }

@@ -38,7 +38,8 @@ fun EpubReaderCanvas(
     volumeDispatcher: VolumeKeyDispatcher?,
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pageWrapper: @Composable (@Composable () -> Unit) -> Unit = { it() }
 ) {
     val book = state.uiState.book ?: return
     val currentChapter = state.uiState.chapters.getOrNull(state.uiState.currentChapterIndex) ?: return
@@ -81,16 +82,18 @@ fun EpubReaderCanvas(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (isWebWarmupReady) {
-            EpubWebViewCanvas(
-                state = effectiveWebState,
-                volumeDispatcher = if (isInitialCover) null else volumeDispatcher,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = webViewAlpha
-                    }
-            )
+        pageWrapper {
+            if (isWebWarmupReady) {
+                EpubWebViewCanvas(
+                    state = effectiveWebState,
+                    volumeDispatcher = if (isInitialCover) null else volumeDispatcher,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = webViewAlpha
+                        }
+                )
+            }
         }
 
         AnimatedVisibility(

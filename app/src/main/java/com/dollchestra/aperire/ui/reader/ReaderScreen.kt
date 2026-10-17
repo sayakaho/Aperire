@@ -488,41 +488,42 @@ fun ReaderScreen(
                         state = canvasState,
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = animatedVisibilityScope
-                    )
+                    ) { pageContent ->
+                        ReaderStatusBarOverlay(
+                            visible = !showControls && !uiState.isLoading && !isCoverChapter,
+                            metrics = statusBarMetrics,
+                            settings = settings
+                        ) {
+                            pageContent()
 
-                    // 垂直滚动模式边缘渐隐遮罩
-                    if (settings.pageMode == PageMode.Vertical && settings.edgeFadeMask && !isCoverChapter) {
-                        val fadeHeight = 28.dp
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .height(fadeHeight)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(readingColors.background, Color.Transparent)
-                                    )
+                            // 垂直滚动模式边缘渐隐遮罩（贴合内部正文版芯上下边缘）
+                            if (settings.pageMode == PageMode.Vertical && settings.edgeFadeMask && !isCoverChapter) {
+                                val fadeHeight = 28.dp
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .fillMaxWidth()
+                                        .height(fadeHeight)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(readingColors.background, Color.Transparent)
+                                            )
+                                        )
                                 )
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .height(fadeHeight)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color.Transparent, readingColors.background)
-                                    )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(fadeHeight)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(Color.Transparent, readingColors.background)
+                                            )
+                                        )
                                 )
-                        )
+                            }
+                        }
                     }
-
-                    // 原生 Compose 阅读状态栏 (页眉页脚，置于阅读器界面层内)
-                    ReaderStatusBarOverlay(
-                        visible = !showControls && !uiState.isLoading && !isCoverChapter,
-                        metrics = statusBarMetrics,
-                        settings = settings
-                    )
                 }
             }
 

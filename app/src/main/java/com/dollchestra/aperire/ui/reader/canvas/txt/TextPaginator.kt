@@ -32,14 +32,10 @@ class TextPaginator(
         settings: ReadingSettings
     ): List<ReaderPage> {
         val density = constraints.density.density
-        val paddingLeftPx = (settings.pagePaddingLeftDp * density).toInt()
-        val paddingRightPx = (settings.pagePaddingRightDp * density).toInt()
-        val paddingTopPx = (settings.pagePaddingTopDp * density).toInt()
-        val paddingBottomPx = (settings.pagePaddingBottomDp * density).toInt()
         val paragraphSpacingPx = (settings.paragraphSpacingDp * density).toInt()
 
-        val usableWidth = (constraints.containerWidthPx - paddingLeftPx - paddingRightPx).coerceAtLeast(100)
-        val maxPageHeight = (constraints.containerHeightPx - paddingTopPx - paddingBottomPx).coerceAtLeast(100)
+        val usableWidth = constraints.containerWidthPx.coerceAtLeast(100)
+        val maxPageHeight = constraints.containerHeightPx.coerceAtLeast(100)
 
         val pages = mutableListOf<ReaderPage>()
         var currentPageBlocks = mutableListOf<ReaderBlock>()

@@ -6,7 +6,6 @@ import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -326,15 +325,7 @@ fun EpubWebViewCanvas(
                 webView.removeJavascriptInterface("ReaderBridge")
                 EpubWebViewPool.recycle(webView)
             },
-            modifier = Modifier
-                .fillMaxSize()
-                .displayCutoutPadding()
-                .padding(
-                    start = settings.pagePaddingLeftDp.dp,
-                    end = settings.pagePaddingRightDp.dp,
-                    top = settings.pagePaddingTopDp.dp,
-                    bottom = settings.pagePaddingBottomDp.dp
-                )
+            modifier = Modifier.fillMaxSize()
         )
 
         val isHorizontal = currentSettings.pageMode == PageMode.Horizontal

@@ -5,13 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -19,10 +18,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -88,30 +87,31 @@ internal fun parseBatteryState(intent: Intent?): BatteryState {
 }
 
 /**
- * 阅读器原生 Compose 页眉页脚覆盖图层 (Reader Status Bar Overlay)
+ * 阅读器原生 Compose 页面版芯与页眉页脚骨架 (ReaderStatusBarOverlay)
  *
- * 遵循“Compose Controls the Chrome, Canvas Adapts by Format”原则：
- * - 纯净叠加在视口上下边缘，完美兼容纯文本 TXT 与 EpubWebViewCanvas；
- * - 实时监听系统电量广播与时钟刷新，根据 [settings] 插槽动态派发；
- * - 自动自适应当前阅读基底文字色与弱化透明度；
- * - 呼出悬浮菜单时顺畅淡出，沉浸阅读时优雅呈现。
+ * 遵循“Compose Controls the Chrome, Canvas Purely Rasterizes”原则：
+ * - 外层优先扣除物理屏幕摄像头挖孔安全区 ([displayCutoutPadding])；
+ * - 顶部与底部由 Native 占用上、下页边距（[ReadingSettings.pagePaddingTopDp] / [ReadingSettings.pagePaddingBottomDp]），并在其中承载页眉与页脚组件；
+ * - 中间区域扣除左、右页边距后作为纯净内部版芯空间，交由 [content]（WebView 或 TXT Canvas）直接 100% 铺满；
+ * - 呼出悬浮菜单时仅对页眉页脚做透明度渐隐，骨架占位高度恒定不变，杜绝内部画布重排。
  */
 @Composable
 fun ReaderStatusBarOverlay(
     visible: Boolean,
     metrics: ReaderStatusBarMetrics,
     settings: ReadingSettings,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
 ) {
     val context = LocalContext.current
     val readingColors = LocalReadingColors.current
 
     // 系统时钟（基于 ACTION_TIME_TICK 广播，仅当状态栏可见时注册监听）
     var currentTime by remember { mutableStateOf(getFormattedTime()) }
-    
+
     DisposableEffect(visible, context) {
         if (!visible) return@DisposableEffect onDispose {}
-        
+
         currentTime = getFormattedTime()
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -169,78 +169,84 @@ fun ReaderStatusBarOverlay(
     val alpha = if (settings.statusBarDimmed) 0.55f else 0.88f
     val contentColor = readingColors.onBackground.copy(alpha = alpha)
     val fontSize = settings.statusBarFontSizeSp.sp
+    val statusBarAlpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 150),
+        label = "reader_status_bar_alpha"
+    )
 
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(),
-        exit = fadeOut(tween(150)),
-        modifier = modifier.fillMaxSize()
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .displayCutoutPadding()
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween
+        // 顶部页眉行 (Native 上页边距区 + 页眉槽位，高度严格由 pagePaddingTopDp 控制)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(settings.pagePaddingTopDp.dp)
+                .padding(
+                    start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
+                    end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
+                )
+                .graphicsLayer { this.alpha = statusBarAlpha },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // 顶部页眉行 (Header)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .displayCutoutPadding()
-                    .statusBarsPadding()
-                    .padding(
-                        start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
-                        end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
-                        top = STATUS_BAR_HEADER_TOP_PADDING,
-                        bottom = 6.dp
-                    ),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StatusBarRowContent(
-                    leftComponent = settings.headerLeftComponent,
-                    centerComponent = settings.headerCenterComponent,
-                    rightComponent = settings.headerRightComponent,
-                    metrics = metrics,
-                    systemState = systemState,
-                    settings = settings,
-                    contentColor = contentColor,
-                    fontSize = fontSize
-                )
-            }
+            StatusBarRowContent(
+                leftComponent = settings.headerLeftComponent,
+                centerComponent = settings.headerCenterComponent,
+                rightComponent = settings.headerRightComponent,
+                metrics = metrics,
+                systemState = systemState,
+                settings = settings,
+                contentColor = contentColor,
+                fontSize = fontSize
+            )
+        }
 
-            // 底部页脚行 (Footer)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .displayCutoutPadding()
-                    .heightIn(min = settings.pagePaddingBottomDp.dp)
-                    .padding(
-                        start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
-                        end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
-                        top = 4.dp,
-                        bottom = STATUS_BAR_FOOTER_BOTTOM_PADDING
-                    ),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StatusBarRowContent(
-                    leftComponent = settings.footerLeftComponent,
-                    centerComponent = settings.footerCenterComponent,
-                    rightComponent = settings.footerRightComponent,
-                    metrics = metrics,
-                    systemState = systemState,
-                    settings = settings,
-                    contentColor = contentColor,
-                    fontSize = fontSize
+        // 中央正文版芯容器 (扣除左右页边距后，内部画布直接铺满)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(
+                    start = settings.pagePaddingLeftDp.dp,
+                    end = settings.pagePaddingRightDp.dp
                 )
-            }
+        ) {
+            content()
+        }
+
+        // 底部页脚行 (Native 下页边距区 + 页脚槽位，高度严格由 pagePaddingBottomDp 控制)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(settings.pagePaddingBottomDp.dp)
+                .padding(
+                    start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
+                    end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
+                )
+                .graphicsLayer { this.alpha = statusBarAlpha },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            StatusBarRowContent(
+                leftComponent = settings.footerLeftComponent,
+                centerComponent = settings.footerCenterComponent,
+                rightComponent = settings.footerRightComponent,
+                metrics = metrics,
+                systemState = systemState,
+                settings = settings,
+                contentColor = contentColor,
+                fontSize = fontSize
+            )
         }
     }
 }
 
 // 现代全面屏圆角与边角防裁切安全间距
 private val STATUS_BAR_CORNER_SAFETY_PADDING = 10.dp
-private val STATUS_BAR_HEADER_TOP_PADDING = 8.dp
-private val STATUS_BAR_FOOTER_BOTTOM_PADDING = 2.dp
 
 /**
  * 状态栏行内容布局：
