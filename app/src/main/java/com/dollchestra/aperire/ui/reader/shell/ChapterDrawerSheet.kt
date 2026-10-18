@@ -1,8 +1,6 @@
 package com.dollchestra.aperire.ui.reader.shell
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,7 +9,9 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,21 +22,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -44,12 +44,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,15 +59,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.model.TocNode
@@ -77,7 +76,9 @@ import com.dollchestra.aperire.ui.icons.MyLocationIcon
 import com.dollchestra.aperire.ui.motion.MotionTokens
 import com.dollchestra.aperire.ui.theme.PillShape
 import com.dollchestra.aperire.ui.theme.SheetShape
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 private data class FlatTocItem(
     val node: TocNode,
@@ -110,6 +111,52 @@ private fun flattenAllNodes(nodes: List<TocNode>): List<FlatTocItem> {
         traverse(topNode, 0)
     }
     return result
+}
+
+private const val PRE_JUMP_WINDOW_ITEMS = 8
+
+/**
+ * 列表跨距平滑跳转：
+ * 1. 目标已在当前可见视口内：直接按真实像素偏移执行 SmoothPlacement 临界阻尼弹簧滚动；
+ * 2. 目标在视口外但距离较近（≤ 8 项）：直接启动短程平滑滚动；
+ * 3. 目标跨距较大（> 8 项）：先无感预锚定至目标前/后 8 项处跳过中间无意义重组，再执行短程物理弹簧落位。
+ */
+private suspend fun LazyListState.smoothJumpToItem(targetIndex: Int) {
+    if (targetIndex < 0) return
+
+    val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+    if (visibleItem != null) {
+        if (visibleItem.offset != 0) {
+            animateScrollBy(
+                value = visibleItem.offset.toFloat(),
+                animationSpec = MotionTokens.SmoothPlacementFloat
+            )
+        }
+        return
+    }
+
+    val currentFirst = firstVisibleItemIndex
+    val delta = targetIndex - currentFirst
+    if (abs(delta) > PRE_JUMP_WINDOW_ITEMS) {
+        val preJumpIndex = if (delta > 0) {
+            (targetIndex - PRE_JUMP_WINDOW_ITEMS).coerceAtLeast(0)
+        } else {
+            targetIndex + PRE_JUMP_WINDOW_ITEMS
+        }
+        scrollToItem(preJumpIndex)
+    }
+
+    val settledVisibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+    if (settledVisibleItem != null) {
+        if (settledVisibleItem.offset != 0) {
+            animateScrollBy(
+                value = settledVisibleItem.offset.toFloat(),
+                animationSpec = MotionTokens.SmoothPlacementFloat
+            )
+        }
+    } else {
+        animateScrollToItem(targetIndex)
+    }
 }
 
 private suspend fun ScrollState.animateCenterToTab(tabIndex: Int, totalTabs: Int, animate: Boolean = true) {
@@ -160,58 +207,20 @@ fun ChapterDrawerSheet(
         }
     }
 
-    val initialTopId = remember(flatItems, topNodes, currentChapterIndex) {
-        val currentTop = flatItems.firstOrNull { it.node.targetChapterIndex == currentChapterIndex }?.topLevelId
-        currentTop ?: topNodes.firstOrNull()?.id
+    val activeTopNodeId = remember(flatItems, currentChapterIndex) {
+        flatItems.firstOrNull { it.node.targetChapterIndex == currentChapterIndex }?.topLevelId
     }
-    var selectedTopNodeId by remember { mutableStateOf(initialTopId) }
-    var isProgrammaticScroll by remember { mutableStateOf(false) }
+    var activeScrollJob by remember { mutableStateOf<Job?>(null) }
 
-    // 初始进入定位当前阅读章节，并同步选中顶层节点
+    // 初始进入定位当前阅读章节，并将顶层导航栏对齐至在读分卷
     LaunchedEffect(currentChapterIndex) {
         val targetPos = currentReadingPos
         if (targetPos >= 0) {
             listState.scrollToItem((targetPos - 2).coerceAtLeast(0))
-            val currentTopId = flatItems[targetPos].topLevelId
-            selectedTopNodeId = currentTopId
-            if (showTopRail) {
-                val tabIndex = topNodes.indexOfFirst { it.id == currentTopId }
+            if (showTopRail && activeTopNodeId != null) {
+                val tabIndex = topNodes.indexOfFirst { it.id == activeTopNodeId }
                 topRailScrollState.animateCenterToTab(tabIndex, topNodes.size, animate = false)
             }
-        }
-    }
-
-    // 垂直列表滑动反向联动顶层节点导航栏
-    val currentTopNodeInView by remember(flatItems) {
-        derivedStateOf {
-            val firstVisible = listState.firstVisibleItemIndex
-            if (firstVisible in flatItems.indices) {
-                flatItems[firstVisible].topLevelId
-            } else {
-                null
-            }
-        }
-    }
-
-    // 垂直滑动过程中仅平滑过渡滑块目标，绝不打断垂直手势
-    LaunchedEffect(currentTopNodeInView) {
-        val newTopId = currentTopNodeInView
-        if (!isProgrammaticScroll && newTopId != null && newTopId != selectedTopNodeId) {
-            selectedTopNodeId = newTopId
-        }
-    }
-
-    // 仅当垂直滑动彻底停下来后，才平滑对齐水平分卷栏至当前卷
-    LaunchedEffect(listState, showTopRail) {
-        if (showTopRail) {
-            snapshotFlow { listState.isScrollInProgress }
-                .collect { isScrolling ->
-                    if (!isScrolling && !isProgrammaticScroll) {
-                        val currentId = selectedTopNodeId
-                        val tabIndex = topNodes.indexOfFirst { it.id == currentId }
-                        topRailScrollState.animateCenterToTab(tabIndex, topNodes.size)
-                    }
-                }
         }
     }
 
@@ -223,6 +232,37 @@ fun ChapterDrawerSheet(
             } else {
                 val visibleIndices = listState.layoutInfo.visibleItemsInfo.map { it.index }
                 visibleIndices.isNotEmpty() && !visibleIndices.contains(currentReadingPos)
+            }
+        }
+    }
+
+    // 拦截目录列表向下的未消费滚动（触顶后继续下拉或惯性滑行），先交由列表自身的 OverscrollEffect 产生顶部弹性拉伸，再阻断向上传递给 ModalBottomSheet
+    val listOverscrollEffect = rememberOverscrollEffect()
+    val listNestedScrollConnection = remember(listOverscrollEffect) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                return if (available.y > 0f) {
+                    listOverscrollEffect?.applyToScroll(available, source) { Offset.Zero }
+                    Offset(x = 0f, y = available.y)
+                } else {
+                    Offset.Zero
+                }
+            }
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity
+            ): Velocity {
+                return if (available.y > 0f) {
+                    listOverscrollEffect?.applyToFling(available) { Velocity.Zero }
+                    Velocity(x = 0f, y = available.y)
+                } else {
+                    Velocity.Zero
+                }
             }
         }
     }
@@ -270,25 +310,19 @@ fun ChapterDrawerSheet(
                     }
                 }
 
-                // 最外层节点（分卷/大部/序言等宏观篇章）物理连续滑块导航条（存在宏观结构时自适应激活）
+                // 最外层节点（分卷/大部/序言等宏观篇章）快速定位栏（存在宏观结构时自适应激活）
                 if (showTopRail) {
                     TopNodeRail(
                         topNodes = topNodes,
-                        selectedId = selectedTopNodeId,
+                        activeTopNodeId = activeTopNodeId,
                         scrollState = topRailScrollState,
                         onSelectTopNode = { targetNode ->
-                            coroutineScope.launch {
-                                isProgrammaticScroll = true
-                                selectedTopNodeId = targetNode.id
-
-                                val tabIndex = topNodes.indexOfFirst { it.id == targetNode.id }
-                                topRailScrollState.animateCenterToTab(tabIndex, topNodes.size)
-
-                                val targetIndex = flatItems.indexOfFirst { it.node.id == targetNode.id }
-                                if (targetIndex >= 0) {
-                                    listState.animateScrollToItem(targetIndex)
+                            val targetIndex = flatItems.indexOfFirst { it.node.id == targetNode.id }
+                            if (targetIndex >= 0) {
+                                activeScrollJob?.cancel()
+                                activeScrollJob = coroutineScope.launch {
+                                    listState.smoothJumpToItem(targetIndex)
                                 }
-                                isProgrammaticScroll = false
                             }
                         },
                         modifier = Modifier.padding(bottom = 6.dp)
@@ -316,7 +350,10 @@ fun ChapterDrawerSheet(
                 // 树状章节流
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxWidth()
+                    overscrollEffect = listOverscrollEffect,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .nestedScroll(listNestedScrollConnection)
                 ) {
                     items(flatItems, key = { it.node.id }) { item ->
                         val node = item.node
@@ -433,10 +470,19 @@ fun ChapterDrawerSheet(
             ) {
                 FloatingActionButton(
                     onClick = {
-                        coroutineScope.launch {
-                            val targetPos = currentReadingPos
-                            if (targetPos >= 0) {
-                                listState.animateScrollToItem((targetPos - 2).coerceAtLeast(0))
+                        val targetPos = currentReadingPos
+                        if (targetPos >= 0) {
+                            activeScrollJob?.cancel()
+                            activeScrollJob = coroutineScope.launch {
+                                launch {
+                                    listState.smoothJumpToItem((targetPos - 2).coerceAtLeast(0))
+                                }
+                                if (showTopRail && activeTopNodeId != null) {
+                                    val tabIndex = topNodes.indexOfFirst { it.id == activeTopNodeId }
+                                    launch {
+                                        topRailScrollState.animateCenterToTab(tabIndex, topNodes.size)
+                                    }
+                                }
                             }
                         }
                     },
@@ -457,19 +503,18 @@ fun ChapterDrawerSheet(
 }
 
 /**
- * 最外层节点（分卷/大部）物理连续滑块胶囊轨 (Sliding Pill Indicator Track)
- * 采用全常驻非虚拟化 Row + 物理弹簧驱动的底层连续滑块 + 左右边缘渐隐羽化
+ * 最外层节点（分卷/大部）快速定位栏
+ * 仅对当前在读章节所属分卷渲染强调色胶囊背景，点击任意分卷仅触发下方目录滚动定位
  */
 @Composable
 private fun TopNodeRail(
     topNodes: List<TocNode>,
-    selectedId: String?,
+    activeTopNodeId: String?,
     scrollState: ScrollState,
     onSelectTopNode: (TocNode) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    val itemBounds = remember { mutableStateMapOf<String, Pair<Dp, Dp>>() }
 
     // 动态边缘羽化响应：仅在有超出内容且偏离边界时产生羽化，最左/最右侧时自然贴边消除羽化
     val fadeDistancePx = with(density) { 18.dp.toPx() }
@@ -485,22 +530,6 @@ private fun TopNodeRail(
             else ((scrollState.maxValue - scrollState.value) / fadeDistancePx).coerceIn(0f, 1f)
         }
     }
-
-    val currentBounds = itemBounds[selectedId]
-    val targetOffset = currentBounds?.first ?: 0.dp
-    val targetWidth = currentBounds?.second ?: 0.dp
-
-    // 物理弹簧驱动的滑块 X 轴位移与宽度形变 (Squash & Stretch)
-    val indicatorOffset by animateDpAsState(
-        targetValue = targetOffset,
-        animationSpec = MotionTokens.bouncyInteractive(),
-        label = "IndicatorOffset"
-    )
-    val indicatorWidth by animateDpAsState(
-        targetValue = targetWidth,
-        animationSpec = MotionTokens.bouncyInteractive(),
-        label = "IndicatorWidth"
-    )
 
     // 外层容器：带智能响应式动态边缘流体羽化遮罩 (Responsive Edge-Faded Gradient)
     val hasEdgeFade = leftFadeFraction > 0f || rightFadeFraction > 0f
@@ -535,56 +564,24 @@ private fun TopNodeRail(
             .horizontalScroll(scrollState)
             .padding(horizontal = 6.dp, vertical = 4.dp)
     ) {
-        // 1. 底层连续滑动的物理实体胶囊 (Sliding Pill Indicator)
-        if (currentBounds != null && indicatorWidth > 0.dp) {
-            Box(
-                modifier = Modifier
-                    .offset(x = indicatorOffset)
-                    .width(indicatorWidth)
-                    .height(34.dp)
-                    .background(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = PillShape
-                    )
-            )
-        }
-
-        // 2. 上层各分卷文本条目（文字色彩随滑块覆盖平滑反转）
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             topNodes.forEach { node ->
-                val isSelected = node.id == selectedId
-
-                val textColor by animateColorAsState(
-                    targetValue = if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    animationSpec = MotionTokens.snappyToggle(),
-                    label = "RailTextColor"
-                )
+                val isCurrentReading = node.id == activeTopNodeId
 
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .height(34.dp)
-                        .onGloballyPositioned { coords ->
-                            val pos = coords.positionInParent()
-                            with(density) {
-                                val leftDp = pos.x.toDp()
-                                val widthDp = coords.size.width.toDp()
-                                val newBounds = Pair(leftDp, widthDp)
-                                if (itemBounds[node.id] != newBounds) {
-                                    itemBounds[node.id] = newBounds
-                                }
-                            }
-                        }
                         .clip(PillShape)
                         .background(
-                            color = if (isSelected) Color.Transparent else MaterialTheme.colorScheme.surfaceBright.copy(alpha = 0.55f),
+                            color = if (isCurrentReading) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceBright.copy(alpha = 0.55f)
+                            },
                             shape = PillShape
                         )
                         .clickable { onSelectTopNode(node) }
@@ -594,7 +591,11 @@ private fun TopNodeRail(
                         text = node.title,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = textColor
+                        color = if (isCurrentReading) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     )
                 }
             }
