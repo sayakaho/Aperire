@@ -97,6 +97,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import com.dollchestra.aperire.ui.theme.DockMetrics
 import com.dollchestra.aperire.ui.theme.DockShape
 import com.dollchestra.aperire.ui.theme.ElevationTokens
 import com.dollchestra.aperire.ui.theme.PillShape
@@ -427,7 +428,12 @@ fun MainFloatingNavBar(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = safeBottomInset)
+                .padding(
+                    start = DockMetrics.HorizontalMargin,
+                    end = DockMetrics.HorizontalMargin,
+                    top = DockMetrics.ContentGap,
+                    bottom = safeBottomInset
+                )
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -473,7 +479,7 @@ fun MainFloatingNavBar(
                     color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
                     tonalElevation = ElevationTokens.ElevatedDock.tonal,
                     shadowElevation = ElevationTokens.ElevatedDock.shadow,
-                    modifier = Modifier.height(58.dp)
+                    modifier = Modifier.height(DockMetrics.Height)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

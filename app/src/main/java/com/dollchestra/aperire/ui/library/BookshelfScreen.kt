@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.lazy.LazyColumn
@@ -121,6 +122,7 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.model.CloudSyncOutcome
 import com.dollchestra.aperire.ui.theme.CardShape
+import com.dollchestra.aperire.ui.theme.DockMetrics
 import com.dollchestra.aperire.ui.theme.PillShape
 
 private fun getFileInfoFromUri(context: Context, uri: Uri): Triple<Uri, String, Long> {
@@ -172,11 +174,9 @@ fun BookshelfScreen(
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val pullRefreshState = rememberPullToRefreshState()
 
-    // 底部悬浮导航坞为独立叠加层，Scaffold 无法感知其高度，此处按同一安全区基准推算其占位
     val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val mandatoryGesturesBottom = WindowInsets.mandatorySystemGestures.asPaddingValues().calculateBottomPadding()
     val safeBottomInset = if (navBarsBottom > mandatoryGesturesBottom) navBarsBottom else mandatoryGesturesBottom
-    val snackbarBottomPadding = safeBottomInset + 58.dp + 12.dp
 
     val showSnackbar: suspend (String) -> Unit = { message ->
         snackbarHostState.showSnackbar(message = message, withDismissAction = true)
@@ -277,12 +277,6 @@ fun BookshelfScreen(
     }
 
     AperireScaffold(
-        snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = snackbarBottomPadding)
-            )
-        },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AperireTopAppBar(
@@ -552,99 +546,125 @@ fun BookshelfScreen(
             )
         }
     ) { innerPadding ->
-        PullToRefreshBox(
-            isRefreshing = isRefreshing,
-            onRefresh = { viewModel.refreshBookshelf() },
-            state = pullRefreshState,
-            enabled = !isInSelectionMode && !isImporting && importConfirmState == null && !showSortBottomSheet && !showImportDialog && !isPinchingGrid,
-            indicator = {
-                PullToRefreshDefaults.LoadingIndicator(
-                    state = pullRefreshState,
-                    isRefreshing = isRefreshing,
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            if (isInitialDataLoaded && books.isEmpty() && !isImporting) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                    contentAlignment = Alignment.Center
-                ) {
-                    ExpressiveEmptyState(
-                        icon = Icons.Default.Explore,
-                        title = stringResource(R.string.bookshelf_empty_title),
-                        description = stringResource(R.string.bookshelf_empty_desc)
+        Box(modifier = Modifier.fillMaxSize()) {
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = { viewModel.refreshBookshelf() },
+                state = pullRefreshState,
+                enabled = !isInSelectionMode && !isImporting && importConfirmState == null && !showSortBottomSheet && !showImportDialog && !isPinchingGrid,
+                indicator = {
+                    PullToRefreshDefaults.LoadingIndicator(
+                        state = pullRefreshState,
+                        isRefreshing = isRefreshing,
+                        modifier = Modifier.align(Alignment.TopCenter)
                     )
-                }
-            } else {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val availableWidth = maxWidth
-                    val adaptiveColumns = when {
-                        availableWidth < 600.dp -> 3 // 竖屏标准手机默认 3 列排版
-                        availableWidth < 840.dp -> 4 // 折叠屏 / 小平板 4 列
-                        availableWidth < 1200.dp -> 6 // 平板 6 列
-                        else -> 8 // 超大屏 8 列
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (isInitialDataLoaded && books.isEmpty() && !isImporting) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ExpressiveEmptyState(
+                            icon = Icons.Default.Explore,
+                            title = stringResource(R.string.bookshelf_empty_title),
+                            description = stringResource(R.string.bookshelf_empty_desc)
+                        )
                     }
-                    val columnCount = if (settings.gridColumns in 2..8) {
-                        settings.gridColumns
-                    } else {
-                        adaptiveColumns
-                    }
+                } else {
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val availableWidth = maxWidth
+                        val adaptiveColumns = when {
+                            availableWidth < 600.dp -> 3 // 竖屏标准手机默认 3 列排版
+                            availableWidth < 840.dp -> 4 // 折叠屏 / 小平板 4 列
+                            availableWidth < 1200.dp -> 6 // 平板 6 列
+                            else -> 8 // 超大屏 8 列
+                        }
+                        val columnCount = if (settings.gridColumns in 2..8) {
+                            settings.gridColumns
+                        } else {
+                            adaptiveColumns
+                        }
 
-                    val pinchToZoomModifier = Modifier.pointerInput(columnCount, availableWidth) {
-                        awaitEachGesture {
-                            var zoomAccumulator = 1f
+                        val pinchToZoomModifier = Modifier.pointerInput(columnCount, availableWidth) {
+                            awaitEachGesture {
+                                var zoomAccumulator = 1f
 
-                            while (true) {
-                                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                                val downCount = event.changes.count { it.pressed }
+                                while (true) {
+                                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                    val downCount = event.changes.count { it.pressed }
 
-                                if (downCount >= 2) {
-                                    if (!isPinchingGrid) {
-                                        isPinchingGrid = true
-                                    }
-                                    // 关键：消费双指事件，彻底阻断位移泄漏至父级嵌套滚动与下拉刷新
-                                    event.changes.forEach { it.consume() }
-
-                                    val zoomChange = event.calculateZoom()
-                                    zoomAccumulator *= zoomChange
-
-                                    if (zoomAccumulator > 1.28f) {
-                                        if (columnCount > 2) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            viewModel.setGridColumns(columnCount - 1)
-                                            zoomAccumulator = 1f
+                                    if (downCount >= 2) {
+                                        if (!isPinchingGrid) {
+                                            isPinchingGrid = true
                                         }
-                                    } else if (zoomAccumulator < 0.78f) {
-                                        val maxAllowed = if (availableWidth >= 840.dp) 8 else 5
-                                        if (columnCount < maxAllowed) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            viewModel.setGridColumns(columnCount + 1)
-                                            zoomAccumulator = 1f
+                                        // 关键：消费双指事件，彻底阻断位移泄漏至父级嵌套滚动与下拉刷新
+                                        event.changes.forEach { it.consume() }
+
+                                        val zoomChange = event.calculateZoom()
+                                        zoomAccumulator *= zoomChange
+
+                                        if (zoomAccumulator > 1.28f) {
+                                            if (columnCount > 2) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                viewModel.setGridColumns(columnCount - 1)
+                                                zoomAccumulator = 1f
+                                            }
+                                        } else if (zoomAccumulator < 0.78f) {
+                                            val maxAllowed = if (availableWidth >= 840.dp) 8 else 5
+                                            if (columnCount < maxAllowed) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                viewModel.setGridColumns(columnCount + 1)
+                                                zoomAccumulator = 1f
+                                            }
                                         }
-                                    }
-                                } else if (downCount == 0) {
-                                    if (isPinchingGrid) {
+                                    } else if (downCount == 0) {
+                                        if (isPinchingGrid) {
+                                            isPinchingGrid = false
+                                        }
+                                        break
+                                    } else if (isPinchingGrid && downCount == 1) {
+                                        // 双指捏合后手指先后离屏的残余过渡帧，消费并平滑复位，杜绝跳变为单指微拖拽
+                                        event.changes.forEach { it.consume() }
                                         isPinchingGrid = false
+                                        break
                                     }
-                                    break
-                                } else if (isPinchingGrid && downCount == 1) {
-                                    // 双指捏合后手指先后离屏的残余过渡帧，消费并平滑复位，杜绝跳变为单指微拖拽
-                                    event.changes.forEach { it.consume() }
-                                    isPinchingGrid = false
-                                    break
                                 }
                             }
                         }
-                    }
 
-                    if (!isInitialDataLoaded) {
-                        if (settings.viewMode == BookshelfViewMode.Grid) {
+                        if (!isInitialDataLoaded) {
+                            if (settings.viewMode == BookshelfViewMode.Grid) {
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(columnCount),
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 50.dp, bottom = 108.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .then(pinchToZoomModifier)
+                                ) {
+                                    items(columnCount * 2) {
+                                        GridSkeletonCard(coverOnly = settings.coverOnly)
+                                    }
+                                }
+                            } else {
+                                LazyColumn(
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 50.dp, bottom = 108.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    items(6) {
+                                        ListSkeletonCard()
+                                    }
+                                }
+                            }
+                        } else if (settings.viewMode == BookshelfViewMode.Grid) {
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(columnCount),
                                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 50.dp, bottom = 108.dp),
@@ -654,8 +674,35 @@ fun BookshelfScreen(
                                     .fillMaxSize()
                                     .then(pinchToZoomModifier)
                             ) {
-                                items(columnCount * 2) {
-                                    GridSkeletonCard(coverOnly = settings.coverOnly)
+                                items(books, key = { it.id }) { book ->
+                                    val lastChapter = readingProgressMap[book.id]?.chapterIndex ?: 0
+                                    val isOpeningAsCover = book.format.equals("epub", ignoreCase = true) && lastChapter == 0
+                                    val progress = readingProgressMap[book.id]?.progressPercent ?: 0f
+                                    val isSelected = book.id in selectedBookIds
+                                    BookCard(
+                                        book = book,
+                                        onClick = {
+                                            if (isInSelectionMode) {
+                                                toggleBookSelection(book.id)
+                                            } else if (settings.directReading) {
+                                                onOpenBook(book.id, lastChapter, isOpeningAsCover)
+                                            } else {
+                                                onOpenBookDetail(book.id)
+                                            }
+                                        },
+                                        onLongClick = { onBookLongClick(book.id) },
+                                        viewMode = BookshelfViewMode.Grid,
+                                        coverOnly = settings.coverOnly,
+                                        skeuomorphicCover = settings.skeuomorphicCover,
+                                        progressPercent = progress,
+                                        twoLineTitle = settings.twoLineTitle,
+                                        isOpeningAsCover = isOpeningAsCover,
+                                        isSelected = isSelected,
+                                        isInSelectionMode = isInSelectionMode,
+                                        sharedTransitionScope = sharedTransitionScope,
+                                        animatedVisibilityScope = animatedVisibilityScope,
+                                        modifier = Modifier.animateItem()
+                                    )
                                 }
                             }
                         } else {
@@ -664,164 +711,121 @@ fun BookshelfScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                items(6) {
-                                    ListSkeletonCard()
+                                items(books, key = { it.id }) { book ->
+                                    val lastChapter = readingProgressMap[book.id]?.chapterIndex ?: 0
+                                    val isOpeningAsCover = book.format.equals("epub", ignoreCase = true) && lastChapter == 0
+                                    val progress = readingProgressMap[book.id]?.progressPercent ?: 0f
+                                    val isSelected = book.id in selectedBookIds
+                                    BookCard(
+                                        book = book,
+                                        onClick = {
+                                            if (isInSelectionMode) {
+                                                toggleBookSelection(book.id)
+                                            } else if (settings.directReading) {
+                                                onOpenBook(book.id, lastChapter, isOpeningAsCover)
+                                            } else {
+                                                onOpenBookDetail(book.id)
+                                            }
+                                        },
+                                        onLongClick = { onBookLongClick(book.id) },
+                                        viewMode = BookshelfViewMode.List,
+                                        progressPercent = progress,
+                                        isOpeningAsCover = isOpeningAsCover,
+                                        skeuomorphicCover = settings.skeuomorphicCover,
+                                        showProgressIndicator = settings.showProgressIndicator,
+                                        showCardShadow = settings.showCardShadow,
+                                        isSelected = isSelected,
+                                        isInSelectionMode = isInSelectionMode,
+                                        sharedTransitionScope = sharedTransitionScope,
+                                        animatedVisibilityScope = animatedVisibilityScope
+                                    )
                                 }
                             }
                         }
-                    } else if (settings.viewMode == BookshelfViewMode.Grid) {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(columnCount),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 50.dp, bottom = 108.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .then(pinchToZoomModifier)
-                        ) {
-                            items(books, key = { it.id }) { book ->
-                                val lastChapter = readingProgressMap[book.id]?.chapterIndex ?: 0
-                                val isOpeningAsCover = book.format.equals("epub", ignoreCase = true) && lastChapter == 0
-                                val progress = readingProgressMap[book.id]?.progressPercent ?: 0f
-                                val isSelected = book.id in selectedBookIds
-                                BookCard(
-                                    book = book,
-                                    onClick = {
-                                        if (isInSelectionMode) {
-                                            toggleBookSelection(book.id)
-                                        } else if (settings.directReading) {
-                                            onOpenBook(book.id, lastChapter, isOpeningAsCover)
-                                        } else {
-                                            onOpenBookDetail(book.id)
-                                        }
-                                    },
-                                    onLongClick = { onBookLongClick(book.id) },
-                                    viewMode = BookshelfViewMode.Grid,
-                                    coverOnly = settings.coverOnly,
-                                    skeuomorphicCover = settings.skeuomorphicCover,
-                                    progressPercent = progress,
-                                    twoLineTitle = settings.twoLineTitle,
-                                    isOpeningAsCover = isOpeningAsCover,
-                                    isSelected = isSelected,
-                                    isInSelectionMode = isInSelectionMode,
-                                    sharedTransitionScope = sharedTransitionScope,
-                                    animatedVisibilityScope = animatedVisibilityScope,
-                                    modifier = Modifier.animateItem()
-                                )
-                            }
-                        }
-                    } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 50.dp, bottom = 108.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            items(books, key = { it.id }) { book ->
-                                val lastChapter = readingProgressMap[book.id]?.chapterIndex ?: 0
-                                val isOpeningAsCover = book.format.equals("epub", ignoreCase = true) && lastChapter == 0
-                                val progress = readingProgressMap[book.id]?.progressPercent ?: 0f
-                                val isSelected = book.id in selectedBookIds
-                                BookCard(
-                                    book = book,
-                                    onClick = {
-                                        if (isInSelectionMode) {
-                                            toggleBookSelection(book.id)
-                                        } else if (settings.directReading) {
-                                            onOpenBook(book.id, lastChapter, isOpeningAsCover)
-                                        } else {
-                                            onOpenBookDetail(book.id)
-                                        }
-                                    },
-                                    onLongClick = { onBookLongClick(book.id) },
-                                    viewMode = BookshelfViewMode.List,
-                                    progressPercent = progress,
-                                    isOpeningAsCover = isOpeningAsCover,
-                                    skeuomorphicCover = settings.skeuomorphicCover,
-                                    showProgressIndicator = settings.showProgressIndicator,
-                                    showCardShadow = settings.showCardShadow,
-                                    isSelected = isSelected,
-                                    isInSelectionMode = isInSelectionMode,
-                                    sharedTransitionScope = sharedTransitionScope,
-                                    animatedVisibilityScope = animatedVisibilityScope
-                                )
-                            }
-                        }
                     }
                 }
-            }
 
-            val categoryDockModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                with(sharedTransitionScope) {
-                    with(animatedVisibilityScope) {
-                        Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.TopStart)
-                            .renderInSharedTransitionScopeOverlay(
-                                zIndexInOverlay = 1f
-                            )
-                            .animateEnterExit(
-                                enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                                        slideInVertically(
-                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                            initialOffsetY = { -it / 3 }
-                                        ),
-                                exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                                        slideOutVertically(
-                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                            targetOffsetY = { -it / 3 }
-                                        )
-                            )
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                val categoryDockModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+                    with(sharedTransitionScope) {
+                        with(animatedVisibilityScope) {
+                            Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.TopStart)
+                                .renderInSharedTransitionScopeOverlay(
+                                    zIndexInOverlay = 1f
+                                )
+                                .animateEnterExit(
+                                    enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
+                                            slideInVertically(
+                                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                                initialOffsetY = { -it / 3 }
+                                            ),
+                                    exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
+                                            slideOutVertically(
+                                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                                targetOffsetY = { -it / 3 }
+                                            )
+                                )
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        }
                     }
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopStart)
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
                 }
-            } else {
-                Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopStart)
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-            }
 
-            // 悬浮分类坞：置于上层，书架内容向上滚动时在其背后若隐若现透出
-            Box(
-                modifier = categoryDockModifier
-            ) {
-                BookshelfCategoryFloatingDock(
-                    categories = allCategories,
-                    selectedCategory = selectedCategory,
-                    onCategorySelect = { viewModel.selectCategory(it) },
-                    onAddCategoryClick = { showAddCategoryDialog = true },
-                    showBookCount = settings.showCategoryCount,
-                    bookCountProvider = { category -> categoryBookCounts[category.key] ?: 0 }
-                )
-            }
-
-            if (isImporting && importConfirmState == null) {
-                Surface(
-                    color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
-                    modifier = Modifier.fillMaxSize()
+                // 悬浮分类坞：置于上层，书架内容向上滚动时在其背后若隐若现透出
+                Box(
+                    modifier = categoryDockModifier
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Surface(
-                            shape = CardShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            tonalElevation = 6.dp,
-                            modifier = Modifier.padding(24.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
+                    BookshelfCategoryFloatingDock(
+                        categories = allCategories,
+                        selectedCategory = selectedCategory,
+                        onCategorySelect = { viewModel.selectCategory(it) },
+                        onAddCategoryClick = { showAddCategoryDialog = true },
+                        showBookCount = settings.showCategoryCount,
+                        bookCountProvider = { category -> categoryBookCounts[category.key] ?: 0 }
+                    )
+                }
+
+                if (isImporting && importConfirmState == null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Surface(
+                                shape = CardShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                tonalElevation = 6.dp,
                                 modifier = Modifier.padding(24.dp)
                             ) {
-                                CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                                Spacer(modifier = Modifier.width(16.dp))
-                                Text(
-                                    text = stringResource(R.string.bookshelf_parsing),
-                                    style = MaterialTheme.typography.bodyLarge
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(24.dp)
+                                ) {
+                                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                                    Spacer(modifier = Modifier.width(16.dp))
+                                    Text(
+                                        text = stringResource(R.string.bookshelf_parsing),
+                                        style = MaterialTheme.typography.bodyLarge
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = safeBottomInset + DockMetrics.Height + DockMetrics.ContentGap)
+                    .zIndex(2f)
+            )
         }
     }
 
