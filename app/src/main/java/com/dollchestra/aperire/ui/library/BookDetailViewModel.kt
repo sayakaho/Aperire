@@ -8,6 +8,8 @@ import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.domain.model.Book
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.ReadingProgress
+import com.dollchestra.aperire.domain.model.TocNode
+import com.dollchestra.aperire.domain.model.buildFullTocTree
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,10 +61,10 @@ data class BookDetailUiState(
     val metadataItems: List<BookDetailMetadataItem> = emptyList(),
     val fileItems: List<BookDetailFileItem> = emptyList(),
     val chapters: List<Chapter> = emptyList(),
+    val tocTree: List<TocNode> = emptyList(),
     val progress: ReadingProgress? = null,
     val bookmarkCount: Int = 0,
     val highlightCount: Int = 0,
-    val isTocExpanded: Boolean = false,
     val isDescriptionExpanded: Boolean = false
 )
 
@@ -91,6 +93,7 @@ class BookDetailViewModel(
 
             val metadataItems = book?.let { buildMetadataItems(it) }.orEmpty()
             val fileItems = book?.let { buildFileItems(getApplication(), it) }.orEmpty()
+            val tocTree = book?.let { buildFullTocTree(it.tocTree, chapters) }.orEmpty()
 
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
@@ -98,15 +101,12 @@ class BookDetailViewModel(
                 metadataItems = metadataItems,
                 fileItems = fileItems,
                 chapters = chapters,
+                tocTree = tocTree,
                 progress = progress,
                 bookmarkCount = bookmarks.size,
                 highlightCount = highlights.size
             )
         }
-    }
-
-    fun toggleTocExpanded() {
-        _uiState.value = _uiState.value.copy(isTocExpanded = !_uiState.value.isTocExpanded)
     }
 
     fun toggleDescriptionExpanded() {

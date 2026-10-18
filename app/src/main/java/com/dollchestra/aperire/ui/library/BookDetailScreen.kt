@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -104,22 +105,28 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.model.Book
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.ReadingProgress
+import com.dollchestra.aperire.domain.model.TocNode
 import com.dollchestra.aperire.ui.components.BookCover
 import com.dollchestra.aperire.ui.components.CoverBlurBackdrop
 import com.dollchestra.aperire.ui.components.CoverBlurScrim
 import com.dollchestra.aperire.ui.components.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.components.SectionHeader
 import com.dollchestra.aperire.ui.components.SegmentedGroup
+import com.dollchestra.aperire.ui.components.TocListPane
+import com.dollchestra.aperire.ui.components.TopNodeRail
 import com.dollchestra.aperire.ui.components.expressiveSegmentedColors
+import com.dollchestra.aperire.ui.components.flattenAllNodes
 import com.dollchestra.aperire.ui.components.formatRelativeTime
 import com.dollchestra.aperire.ui.components.rememberCoverBitmap
 import com.dollchestra.aperire.ui.components.segmentedListItemShapes
+import com.dollchestra.aperire.ui.components.smoothJumpToItem
 import com.dollchestra.aperire.ui.motion.MotionTokens
 import com.dollchestra.aperire.ui.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.theme.CardShape
 import com.dollchestra.aperire.ui.theme.DockShape
 import com.dollchestra.aperire.ui.theme.ElevationTokens
 import com.dollchestra.aperire.ui.theme.PillShape
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -322,15 +329,14 @@ fun BookDetailScreen(
                     metadataItems = uiState.metadataItems,
                     fileItems = uiState.fileItems,
                     chapters = uiState.chapters,
+                    tocTree = uiState.tocTree,
                     currentChapterIndex = currentChapterIndex,
                     progressPercent = progressPercent,
                     progress = uiState.progress,
                     bookmarkCount = uiState.bookmarkCount,
                     highlightCount = uiState.highlightCount,
                     isDescriptionExpanded = uiState.isDescriptionExpanded,
-                    isTocExpanded = uiState.isTocExpanded,
                     onToggleDescription = { handleToggleDescription() },
-                    onToggleToc = { viewModel.toggleTocExpanded() },
                     onSelectChapter = { index -> onOpenReader(book.id, index) },
                     currentSheetTopPx = currentSheetTopPx,
                     bottomPadding = innerPadding.calculateBottomPadding(),
@@ -537,7 +543,7 @@ private fun BookDetailHeroSection(
  * 采用实体大圆角表面容器承载，支持手势吸顶钉死与内部独立滚动的双层联动机制。
  * 内部列表统一采用 Material 3 Expressive 分段列表规范，顺序排布：
  * 1. 书籍简介与 OPF 元信息（含支持平滑回滚的展开/折叠长文本）
- * 2. 目录概览（就地平铺展开，高亮当前阅读章节）
+ * 2. 目录概览（内嵌独立滚动卡片，高亮当前阅读章节并支持分卷导航）
  * 3. 阅读历史与数据统计（进度指示条、时间统计与重置操作）
  * 4. 本地文件属性与沙箱存储元数据
  *
@@ -545,15 +551,14 @@ private fun BookDetailHeroSection(
  * @param metadataItems 预先由 ViewModel 提取并结构化的图书元信息列表
  * @param fileItems 预先由 ViewModel 格式化的文件系统及沙箱存储信息列表
  * @param chapters 目录章节列表
+ * @param tocTree 图书完整大纲目录树
  * @param currentChapterIndex 当前阅读所处的章节索引
  * @param progressPercent 当前阅读进度百分比（0.0 .. 1.0）
  * @param progress 阅读进度详情实体
  * @param bookmarkCount 关联书签数
  * @param highlightCount 关联高亮数
  * @param isDescriptionExpanded 简介是否展开全文
- * @param isTocExpanded 目录是否展开全部
  * @param onToggleDescription 切换简介展开状态回调
- * @param onToggleToc 切换目录展开状态回调
  * @param onSelectChapter 点击章节跳转阅读回调
  * @param currentSheetTopPx 内容区容器当前的绝对垂直偏移（Y 坐标）
  * @param bottomPadding 屏幕底部内边距
@@ -567,15 +572,14 @@ private fun BookDetailSheet(
     metadataItems: List<BookDetailMetadataItem>,
     fileItems: List<BookDetailFileItem>,
     chapters: List<Chapter>,
+    tocTree: List<TocNode>,
     currentChapterIndex: Int,
     progressPercent: Float,
     progress: ReadingProgress?,
     bookmarkCount: Int,
     highlightCount: Int,
     isDescriptionExpanded: Boolean,
-    isTocExpanded: Boolean,
     onToggleDescription: () -> Unit,
-    onToggleToc: () -> Unit,
     onSelectChapter: (Int) -> Unit,
     currentSheetTopPx: Float,
     bottomPadding: Dp,
@@ -584,6 +588,30 @@ private fun BookDetailSheet(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val topNodes = remember(tocTree) { tocTree }
+    val hasMacroStructure = remember(tocTree) {
+        tocTree.any { it.hasChildren || it.targetChapterIndex == null }
+    }
+    val showTopRail = hasMacroStructure && topNodes.size > 1
+
+    val flatItems = remember(tocTree) {
+        flattenAllNodes(tocTree)
+    }
+
+    val totalChapters = remember(flatItems) {
+        val navigableCount = flatItems.count { it.node.targetChapterIndex != null }
+        if (navigableCount > 0) navigableCount else flatItems.size
+    }
+
+    val activeTopNodeId = remember(flatItems, currentChapterIndex) {
+        flatItems.firstOrNull { it.node.targetChapterIndex == currentChapterIndex }?.topLevelId
+    }
+
+    val tocListState = rememberLazyListState()
+    val topRailScrollState = rememberScrollState()
+    var tocScrollJob by remember { mutableStateOf<Job?>(null) }
 
     Surface(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -687,96 +715,59 @@ private fun BookDetailSheet(
                     }
                 }
 
-                // ==================== 板块二：目录概览 (就地展开) ====================
+                // ==================== 板块二：目录概览 ====================
                 item(key = "section_header_toc") {
                     SectionHeader(
-                        title = "${stringResource(R.string.book_detail_section_toc)} (${chapters.size})"
+                        title = "${stringResource(R.string.book_detail_section_toc)} ($totalChapters)"
                     )
                 }
 
-                if (chapters.isNotEmpty()) {
-                    val maxPreviewCount = 5
-                    val displayChapters = if (isTocExpanded || chapters.size <= maxPreviewCount) {
-                        chapters
-                    } else {
-                        chapters.take(maxPreviewCount)
-                    }
-
-                    val totalSegmentCount = displayChapters.size + if (chapters.size > maxPreviewCount) 1 else 0
-
-                    items(displayChapters.size, key = { "ch_${displayChapters[it].id}" }) { idx ->
-                        val chapter = displayChapters[idx]
-                        val isReadingNow = chapter.index == currentChapterIndex && progressPercent > 0f
-
-                        SegmentedListItem(
-                            selected = isReadingNow,
-                            onClick = { onSelectChapter(chapter.index) },
-                            shapes = segmentedListItemShapes(index = idx, count = totalSegmentCount),
-                            colors = ListItemDefaults.expressiveSegmentedColors(),
-                            leadingContent = {
-                                Text(
-                                    text = "${chapter.index + 1}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (isReadingNow) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.width(32.dp)
-                                )
-                            },
-                            trailingContent = if (isReadingNow) {
-                                {
-                                    AssistChip(
-                                        onClick = {},
-                                        label = { Text(stringResource(R.string.book_detail_reading_now), style = MaterialTheme.typography.labelSmall) },
-                                        shape = PillShape,
-                                        colors = AssistChipDefaults.assistChipColors(
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            labelColor = MaterialTheme.colorScheme.onPrimary
-                                        )
-                                    )
+                if (showTopRail) {
+                    item(key = "toc_top_rail") {
+                        TopNodeRail(
+                            topNodes = topNodes,
+                            activeTopNodeId = activeTopNodeId,
+                            scrollState = topRailScrollState,
+                            onSelectTopNode = { targetNode ->
+                                val targetIndex = flatItems.indexOfFirst { it.node.id == targetNode.id }
+                                if (targetIndex >= 0) {
+                                    tocScrollJob?.cancel()
+                                    tocScrollJob = coroutineScope.launch {
+                                        tocListState.smoothJumpToItem(targetIndex)
+                                    }
                                 }
-                            } else null,
-                            content = {
-                                Text(
-                                    text = chapter.title.ifEmpty { "第 ${chapter.index + 1} 章" },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (isReadingNow) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.padding(bottom = 6.dp)
                         )
                     }
+                }
 
-                    if (chapters.size > maxPreviewCount) {
-                        item(key = "toc_toggle_action") {
-                            SegmentedListItem(
-                                selected = false,
-                                onClick = onToggleToc,
-                                shapes = segmentedListItemShapes(index = displayChapters.size, count = totalSegmentCount),
-                                colors = ListItemDefaults.expressiveSegmentedColors(),
-                                content = {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = if (isTocExpanded) stringResource(R.string.book_detail_collapse_chapters)
-                                            else stringResource(R.string.book_detail_expand_all_chapters, chapters.size),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Icon(
-                                            imageVector = if (isTocExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
+                if (flatItems.isNotEmpty()) {
+                    item(key = "toc_card") {
+                        val cardHeight = if (flatItems.size < 8) {
+                            (flatItems.size * 44 + 16).dp
+                        } else {
+                            360.dp
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(cardHeight)
+                                .clip(CardShape)
+                                .background(MaterialTheme.colorScheme.surfaceBright)
+                        ) {
+                            TocListPane(
+                                flatItems = flatItems,
+                                currentChapterIndex = currentChapterIndex,
+                                onSelectChapter = onSelectChapter,
+                                listState = tocListState,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                showLocateFab = false,
+                                topNodes = topNodes,
+                                activeTopNodeId = activeTopNodeId,
+                                topRailScrollState = topRailScrollState,
+                                isolateNestedScroll = false,
+                                modifier = Modifier.fillMaxSize()
                             )
                         }
                     }

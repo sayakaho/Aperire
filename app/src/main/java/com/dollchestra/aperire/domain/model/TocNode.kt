@@ -52,3 +52,37 @@ fun List<TocNode>.findAncestorsForChapter(chapterIndex: Int): Set<String> {
     }
     return result
 }
+
+/**
+ * 整合图书原始大纲与章节列表，生成包含可选封面节点的完整目录树。
+ */
+fun buildFullTocTree(bookTocTree: List<TocNode>, chapters: List<Chapter>): List<TocNode> {
+    val rawTocTree = bookTocTree.ifEmpty {
+        chapters.map { ch ->
+            TocNode(
+                id = "ch_${ch.index}",
+                title = ch.title,
+                level = 0,
+                targetChapterIndex = ch.index
+            )
+        }
+    }
+
+    val firstChapter = chapters.firstOrNull()
+    val hasCoverChapter = firstChapter?.isCover == true
+    val hasCoverInToc = hasCoverChapter && rawTocTree.any { it.findAncestors(0) != null }
+
+    return if (hasCoverChapter && !hasCoverInToc) {
+        listOf(
+            TocNode(
+                id = "toc_cover_0",
+                title = firstChapter.title.ifBlank { "封面" },
+                level = 0,
+                targetChapterIndex = 0
+            )
+        ) + rawTocTree
+    } else {
+        rawTocTree
+    }
+}
+

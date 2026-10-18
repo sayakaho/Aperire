@@ -12,6 +12,7 @@ import com.dollchestra.aperire.data.repository.BookRepository
 import android.graphics.Bitmap
 import com.dollchestra.aperire.domain.model.Bookmark
 import com.dollchestra.aperire.domain.model.TocNode
+import com.dollchestra.aperire.domain.model.buildFullTocTree
 import com.dollchestra.aperire.domain.model.matchesOffset
 import com.dollchestra.aperire.domain.model.extractSnippet
 import com.dollchestra.aperire.domain.model.ReadingProgress
@@ -190,33 +191,7 @@ class ReaderViewModel(
                 val breakpoints = ReaderSeekMath.calculateBreakpoints(chapters, effectiveTotalBytes)
                 val dividers = ReaderSeekMath.filterVisibleDividers(breakpoints, chapters.size)
 
-                val rawTocTree = book.tocTree.ifEmpty {
-                    chapters.map { ch ->
-                        TocNode(
-                            id = "ch_${ch.index}",
-                            title = ch.title,
-                            level = 0,
-                            targetChapterIndex = ch.index
-                        )
-                    }
-                }
-
-                val firstChapter = chapters.firstOrNull()
-                val hasCoverChapter = firstChapter?.isCover == true
-                val hasCoverInToc = hasCoverChapter && rawTocTree.any { it.findAncestors(0) != null }
-
-                val fullTocTree = if (hasCoverChapter && !hasCoverInToc) {
-                    listOf(
-                        TocNode(
-                            id = "toc_cover_0",
-                            title = firstChapter.title.ifBlank { "封面" },
-                            level = 0,
-                            targetChapterIndex = 0
-                        )
-                    ) + rawTocTree
-                } else {
-                    rawTocTree
-                }
+                val fullTocTree = buildFullTocTree(book.tocTree, chapters)
 
                 val parsedIllustrations = book.illustrations
 
