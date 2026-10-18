@@ -2,6 +2,7 @@ package com.dollchestra.aperire.ui.library
 
 import android.app.Application
 import android.net.Uri
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.datastore.BookManagementSettingsStore
@@ -30,6 +31,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -232,11 +234,12 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
         refreshJob = viewModelScope.launch {
             _isRefreshing.value = true
+            val startedAt = SystemClock.elapsedRealtime()
             try {
                 val currentBookshelfSettings = settingsStore.settingsFlow.first()
                 val currentMgmtSettings = bookManagementStore.settingsFlow.first()
 
-                coroutineScope {
+                val summary = coroutineScope {
                     // 并发调度 T3（网络 I/O 与本地磁盘探针并发执行，大幅缩减总挂起耗时）
                     val cloudDeferred = async {
                         try {
@@ -285,19 +288,19 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                         }
                     }
 
-                    val cloudSyncOutcome = cloudDeferred.await()
-
-                    _refreshSummary.emit(
-                        BookshelfRefreshSummary(
-                            inspection = inspection,
-                            importedCount = importedCount,
-                            cloudSyncOutcome = cloudSyncOutcome
-                        )
+                    BookshelfRefreshSummary(
+                        inspection = inspection,
+                        importedCount = importedCount,
+                        cloudSyncOutcome = cloudDeferred.await()
                     )
                 }
+
+                awaitMinimumRefreshVisible(startedAt)
+                _refreshSummary.emit(summary)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                awaitMinimumRefreshVisible(startedAt)
                 _refreshSummary.emit(
                     BookshelfRefreshSummary(
                         cloudSyncOutcome = CloudSyncOutcome.Failed(e.message)
@@ -307,6 +310,15 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 _isRefreshing.value = false
             }
         }
+    }
+
+    /**
+     * 无变化时刷新会瞬间完成，指示器来不及展开便回弹。此处保证刷新指示器的最短可见窗口，
+     * 使“已完成检查”的状态可被用户感知；实际耗时超过窗口时不做任何额外等待。
+     */
+    private suspend fun awaitMinimumRefreshVisible(startedAt: Long) {
+        val remaining = REFRESH_MIN_VISIBLE_MS - (SystemClock.elapsedRealtime() - startedAt)
+        if (remaining > 0) delay(remaining)
     }
 
     private val _isImporting = MutableStateFlow(false)
@@ -669,5 +681,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 repository.setBookCategories(id, categoryIds)
             }
         }
+    }
+
+    private companion object {
+        const val REFRESH_MIN_VISIBLE_MS = 600L
     }
 }

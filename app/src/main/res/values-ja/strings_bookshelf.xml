@@ -38,6 +38,7 @@
     <string name="bookshelf_refresh_missing_count">%1$d 冊の書籍ファイルが見つかりません</string>
     <string name="bookshelf_refresh_cloud_synced">クラウド進捗を同期しました</string>
     <string name="bookshelf_refresh_cloud_failed">クラウド同期に失敗しました</string>
+    <string name="bookshelf_refresh_up_to_date">本棚は最新です</string>
 
     <!-- 読書履歴 (Reading History) -->
     <string name="history_title">読書履歴</string>

@@ -38,6 +38,7 @@
     <string name="bookshelf_refresh_missing_count">%1$d book source file(s) missing</string>
     <string name="bookshelf_refresh_cloud_synced">Cloud progress synced</string>
     <string name="bookshelf_refresh_cloud_failed">Cloud sync failed</string>
+    <string name="bookshelf_refresh_up_to_date">Bookshelf is up to date</string>
 
     <!-- Reading History -->
     <string name="history_title">History</string>

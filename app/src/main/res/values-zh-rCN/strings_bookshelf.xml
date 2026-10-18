@@ -38,6 +38,7 @@
     <string name="bookshelf_refresh_missing_count">%1$d 本书籍源文件缺失</string>
     <string name="bookshelf_refresh_cloud_synced">云端进度已同步</string>
     <string name="bookshelf_refresh_cloud_failed">云端同步失败</string>
+    <string name="bookshelf_refresh_up_to_date">书架已是最新</string>
 
     <!-- 阅读历史 (Reading History) -->
     <string name="history_title">阅读历史</string>

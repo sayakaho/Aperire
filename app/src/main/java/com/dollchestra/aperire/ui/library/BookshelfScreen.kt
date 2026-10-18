@@ -39,7 +39,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -169,11 +172,22 @@ fun BookshelfScreen(
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val pullRefreshState = rememberPullToRefreshState()
 
+    // 底部悬浮导航坞为独立叠加层，Scaffold 无法感知其高度，此处按同一安全区基准推算其占位
+    val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val mandatoryGesturesBottom = WindowInsets.mandatorySystemGestures.asPaddingValues().calculateBottomPadding()
+    val safeBottomInset = if (navBarsBottom > mandatoryGesturesBottom) navBarsBottom else mandatoryGesturesBottom
+    val snackbarBottomPadding = safeBottomInset + 58.dp + 12.dp
+
+    val showSnackbar: suspend (String) -> Unit = { message ->
+        snackbarHostState.showSnackbar(message = message, withDismissAction = true)
+    }
+
     val refreshHealedTemplate = stringResource(R.string.bookshelf_refresh_healed_count)
     val refreshImportedTemplate = stringResource(R.string.bookshelf_refresh_imported_count)
     val refreshMissingTemplate = stringResource(R.string.bookshelf_refresh_missing_count)
     val refreshCloudSyncedMsg = stringResource(R.string.bookshelf_refresh_cloud_synced)
     val refreshCloudFailedMsg = stringResource(R.string.bookshelf_refresh_cloud_failed)
+    val refreshUpToDateMsg = stringResource(R.string.bookshelf_refresh_up_to_date)
 
     LaunchedEffect(Unit) {
         viewModel.refreshSummary.collect { summary ->
@@ -193,7 +207,9 @@ fun BookshelfScreen(
                 is CloudSyncOutcome.Skipped -> Unit
             }
             if (parts.isNotEmpty()) {
-                snackbarHostState.showSnackbar(parts.joinToString(" · "))
+                showSnackbar(parts.joinToString(" · "))
+            } else {
+                showSnackbar(refreshUpToDateMsg)
             }
         }
     }
@@ -264,9 +280,7 @@ fun BookshelfScreen(
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .padding(bottom = 88.dp)
+                modifier = Modifier.padding(bottom = snackbarBottomPadding)
             )
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -943,7 +957,7 @@ fun BookshelfScreen(
                         selectedBookIds = emptySet()
                         showCategoryAssignmentDialog = false
                         coroutineScope.launch {
-                            snackbarHostState.showSnackbar(
+                            showSnackbar(
                                 context.getString(R.string.bookshelf_set_category_batch_success, count)
                             )
                         }
@@ -981,7 +995,7 @@ fun BookshelfScreen(
                 selectedBookIds = emptySet()
                 showDeleteConfirmDialog = false
                 coroutineScope.launch {
-                    snackbarHostState.showSnackbar(
+                    showSnackbar(
                         context.getString(R.string.bookshelf_delete_batch_success, count)
                     )
                 }
@@ -1018,19 +1032,19 @@ fun BookshelfScreen(
                 viewModel.prepareImportFromDirectory(
                     onNoDirectories = {
                         coroutineScope.launch {
-                            snackbarHostState.showSnackbar(noDirHint)
+                            showSnackbar(noDirHint)
                             onNavigateToBookManagement()
                         }
                     },
                     onPermissionRevoked = {
                         coroutineScope.launch {
-                            snackbarHostState.showSnackbar(permissionRevokedMsg)
+                            showSnackbar(permissionRevokedMsg)
                             onNavigateToBookManagement()
                         }
                     },
                     onNoFilesFound = {
                         coroutineScope.launch {
-                            snackbarHostState.showSnackbar(scanNoneMsg)
+                            showSnackbar(scanNoneMsg)
                         }
                     }
                 )
@@ -1056,7 +1070,7 @@ fun BookshelfScreen(
             onConfirmImport = { selectedBooks, categoryIds ->
                 viewModel.executeConfirmedImport(selectedBooks, categoryIds) { count ->
                     coroutineScope.launch {
-                        snackbarHostState.showSnackbar(scanResultTemplate.format(count))
+                        showSnackbar(scanResultTemplate.format(count))
                     }
                 }
             }
