@@ -153,6 +153,43 @@ internal fun normalizeAvatarUrl(url: String, targetSizePx: Int = 384): String {
 }
 
 /**
+ * 后台预热用户头像位图至内存缓存，消除首次进入设置页时的磁盘/网络解码闪烁
+ */
+internal suspend fun preloadAvatarBitmap(context: Context, avatarUri: String?) {
+    val normalizedUri = avatarUri?.takeIf { it.isNotBlank() }?.let { normalizeAvatarUrl(it) } ?: return
+    if (avatarMemoryCache[normalizedUri] != null) return
+
+    val appContext = context.applicationContext
+    if (normalizedUri.startsWith("http://", ignoreCase = true) || normalizedUri.startsWith("https://", ignoreCase = true)) {
+        val (diskBitmap, isFresh) = withContext(Dispatchers.IO) {
+            val cacheFile = getAvatarCacheFile(appContext, normalizedUri)
+            val bitmap = decodeDiskAvatar(cacheFile)
+            val fresh = if (bitmap != null) {
+                System.currentTimeMillis() - cacheFile.lastModified() < AVATAR_CACHE_MAX_AGE_MS
+            } else false
+            Pair(bitmap, fresh)
+        }
+        if (diskBitmap != null) {
+            avatarMemoryCache.put(normalizedUri, diskBitmap)
+            if (isFresh) return
+        }
+        val remoteBitmap = withContext(Dispatchers.IO) {
+            downloadAndCacheAvatar(appContext, normalizedUri)
+        }
+        if (remoteBitmap != null) {
+            avatarMemoryCache.put(normalizedUri, remoteBitmap)
+        }
+    } else {
+        val localBitmap = withContext(Dispatchers.IO) {
+            decodeLocalAvatar(appContext, normalizedUri)
+        }
+        if (localBitmap != null) {
+            avatarMemoryCache.put(normalizedUri, localBitmap)
+        }
+    }
+}
+
+/**
  * 跨界面通用的异步用户头像位图加载器（带内存+磁盘双级缓存）
  */
 @Composable

@@ -882,9 +882,18 @@ fun BookCover(
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val context = LocalContext.current
-    val coverBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = coverPath, key2 = bookId) {
-        if (coverPath == "") return@produceState
-        val targetRelative = if (!coverPath.isNullOrEmpty()) coverPath else if (bookId != null) "covers/$bookId.jpg" else null
+    val targetRelative = remember(coverPath, bookId) {
+        when {
+            coverPath == "" -> null
+            !coverPath.isNullOrEmpty() -> coverPath
+            bookId != null -> "covers/$bookId.jpg"
+            else -> null
+        }
+    }
+    val initialBitmap = remember(targetRelative) {
+        targetRelative?.let { coverMemoryCache[it] }
+    }
+    val coverBitmap by produceState<ImageBitmap?>(initialValue = initialBitmap, key1 = targetRelative) {
         if (targetRelative != null) {
             val cached = coverMemoryCache[targetRelative]
             if (cached != null) {

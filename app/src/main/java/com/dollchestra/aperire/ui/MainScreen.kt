@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
@@ -216,6 +217,9 @@ fun MainScreen(
     }
 
     val books by bookshelfViewModel.books.collectAsState()
+    val googleProfile by bookshelfViewModel.googleProfile.collectAsState()
+    val webDavConfig by bookshelfViewModel.webDavConfig.collectAsState()
+    val tabSaveableStateHolder = rememberSaveableStateHolder()
 
     val lastReadBook = remember(books) {
         books.filter { it.lastReadAt > 0 }.maxByOrNull { it.lastReadAt } ?: books.firstOrNull()
@@ -275,37 +279,41 @@ fun MainScreen(
                             }
                         }
                 ) {
-                    when (tab) {
-                        MainNavTab.Bookshelf -> BookshelfScreen(
-                            viewModel = bookshelfViewModel,
-                            onOpenBook = onOpenBook,
-                            onOpenBookDetail = onOpenBookDetail,
-                            onNavigateToBookManagement = onNavigateToBookManagement,
-                            actions = themeToggleAction,
-                            sharedTransitionScope = sharedTransitionScope,
-                            animatedVisibilityScope = animatedVisibilityScope
-                        )
-                        MainNavTab.History -> HistoryScreen(
-                            viewModel = bookshelfViewModel,
-                            onOpenBook = onOpenBook,
-                            actions = themeToggleAction,
-                            sharedTransitionScope = sharedTransitionScope,
-                            animatedVisibilityScope = animatedVisibilityScope
-                        )
-                        MainNavTab.Settings -> SettingsScreen(
-                            onNavigateToCategory = { category ->
-                                when (category) {
-                                    SettingsCategory.BookManagement -> onNavigateToBookManagement()
-                                    SettingsCategory.Appearance -> onNavigateToAppearance()
-                                    SettingsCategory.Bookshelf -> onNavigateToBookshelfSettings()
-                                    SettingsCategory.Reader -> onNavigateToReaderSettings()
-                                    SettingsCategory.DataAndBackup -> onNavigateToDataBackup()
-                                    SettingsCategory.About -> onNavigateToAbout()
-                                }
-                            },
-                            onAccountClick = onNavigateToAccounts,
-                            actions = themeToggleAction
-                        )
+                    tabSaveableStateHolder.SaveableStateProvider(tab.name) {
+                        when (tab) {
+                            MainNavTab.Bookshelf -> BookshelfScreen(
+                                viewModel = bookshelfViewModel,
+                                onOpenBook = onOpenBook,
+                                onOpenBookDetail = onOpenBookDetail,
+                                onNavigateToBookManagement = onNavigateToBookManagement,
+                                actions = themeToggleAction,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope
+                            )
+                            MainNavTab.History -> HistoryScreen(
+                                viewModel = bookshelfViewModel,
+                                onOpenBook = onOpenBook,
+                                actions = themeToggleAction,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope
+                            )
+                            MainNavTab.Settings -> SettingsScreen(
+                                googleProfile = googleProfile,
+                                webDavConfig = webDavConfig,
+                                onNavigateToCategory = { category ->
+                                    when (category) {
+                                        SettingsCategory.BookManagement -> onNavigateToBookManagement()
+                                        SettingsCategory.Appearance -> onNavigateToAppearance()
+                                        SettingsCategory.Bookshelf -> onNavigateToBookshelfSettings()
+                                        SettingsCategory.Reader -> onNavigateToReaderSettings()
+                                        SettingsCategory.DataAndBackup -> onNavigateToDataBackup()
+                                        SettingsCategory.About -> onNavigateToAbout()
+                                    }
+                                },
+                                onAccountClick = onNavigateToAccounts,
+                                actions = themeToggleAction
+                            )
+                        }
                     }
                 }
             }

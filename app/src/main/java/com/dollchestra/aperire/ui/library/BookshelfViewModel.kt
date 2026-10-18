@@ -6,7 +6,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.datastore.BookManagementSettingsStore
 import com.dollchestra.aperire.data.datastore.BookshelfSettingsStore
+import com.dollchestra.aperire.data.datastore.GoogleAccountStore
 import com.dollchestra.aperire.data.datastore.WebDavConfigStore
+import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
+import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.WebDavRepository
 import com.dollchestra.aperire.domain.model.Book
@@ -22,6 +25,7 @@ import com.dollchestra.aperire.domain.model.ImportCandidateBook
 import com.dollchestra.aperire.domain.model.ImportCandidateGroup
 import com.dollchestra.aperire.domain.model.ImportConfirmState
 import com.dollchestra.aperire.domain.model.ReadingProgress
+import com.dollchestra.aperire.ui.components.preloadAvatarBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -46,9 +50,23 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val repository = BookRepository(application)
     private val settingsStore = BookshelfSettingsStore(application)
     private val bookManagementStore = BookManagementSettingsStore(application)
+    private val webDavConfigStore = WebDavConfigStore(application)
+    private val googleAccountStore = GoogleAccountStore(application)
     private val webDavRepository = WebDavRepository(
-        configStore = WebDavConfigStore(application),
+        configStore = webDavConfigStore,
         bookRepository = repository
+    )
+
+    val webDavConfig: StateFlow<WebDavConfig> = webDavConfigStore.configFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = WebDavConfig()
+    )
+
+    val googleProfile: StateFlow<GoogleAccountProfile> = googleAccountStore.profileFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = GoogleAccountProfile()
     )
 
     private val _isInitialDataLoaded = MutableStateFlow(false)
@@ -58,6 +76,11 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     val books: StateFlow<List<Book>> = _books.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            googleProfile.collect { profile ->
+                preloadAvatarBitmap(getApplication(), profile.profilePictureUri)
+            }
+        }
         viewModelScope.launch {
             // 同步 DataStore 自定义分类到 Room 数据库
             settingsStore.customCategoriesFlow.collect { customCats ->
@@ -83,19 +106,19 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
     val settings: StateFlow<BookshelfSettings> = settingsStore.settingsFlow.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = BookshelfSettings()
     )
 
     val selectedCategory: StateFlow<BookshelfCategory> = settingsStore.selectedCategoryFlow.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = BookshelfCategory.All
     )
 
     val customCategories: StateFlow<List<BookshelfCategory.Custom>> = settingsStore.customCategoriesFlow.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = emptyList()
     )
 
@@ -103,19 +126,19 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         BookshelfCategory.BUILT_IN + custom
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = BookshelfCategory.BUILT_IN
     )
 
     val roomCategories: StateFlow<List<Category>> = repository.getAllCategories().stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = emptyList()
     )
 
     val historyBooks: StateFlow<List<Book>> = repository.getAllBooks().stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = emptyList()
     )
 
@@ -178,13 +201,13 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         countMap
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = emptyMap()
     )
 
     val readingProgressMap: StateFlow<Map<Long, ReadingProgress>> = repository.getAllProgress().stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = emptyMap()
     )
 

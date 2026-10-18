@@ -44,12 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import com.dollchestra.aperire.data.datastore.GoogleAccountStore
-import com.dollchestra.aperire.data.datastore.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
 import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
 import com.dollchestra.aperire.domain.model.resolveUserProfile
@@ -110,6 +105,8 @@ enum class SettingsCategory(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
+    googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
+    webDavConfig: WebDavConfig = WebDavConfig(),
     onNavigateToCategory: (SettingsCategory) -> Unit = {},
     onAccountClick: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
@@ -146,7 +143,11 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. 顶部账号项（云端同步）
-            SettingsAccountCard(onClick = onAccountClick)
+            SettingsAccountCard(
+                googleProfile = googleProfile,
+                webDavConfig = webDavConfig,
+                onClick = onAccountClick
+            )
 
             // 2. 分段列表项组（Segmented List Items）
             SegmentedGroup(
@@ -174,14 +175,10 @@ fun SettingsScreen(
  */
 @Composable
 private fun SettingsAccountCard(
+    googleProfile: GoogleAccountProfile,
+    webDavConfig: WebDavConfig,
     onClick: () -> Unit
 ) {
-    val context = LocalContext.current
-    val configStore = remember(context) { WebDavConfigStore(context) }
-    val googleAccountStore = remember(context) { GoogleAccountStore(context) }
-    val webDavConfig by configStore.configFlow.collectAsState(initial = WebDavConfig())
-    val googleProfile by googleAccountStore.profileFlow.collectAsState(initial = GoogleAccountProfile())
-
     val userProfile = remember(googleProfile, webDavConfig) {
         resolveUserProfile(googleProfile, webDavConfig)
     }
