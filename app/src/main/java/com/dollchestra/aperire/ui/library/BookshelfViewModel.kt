@@ -318,6 +318,12 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun setGridColumns(columns: Int) {
+        viewModelScope.launch {
+            settingsStore.updateGridColumns(columns)
+        }
+    }
+
     fun addCategory(categoryName: String) {
         val trimmed = categoryName.trim()
         if (trimmed.isEmpty()) return

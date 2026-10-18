@@ -96,12 +96,13 @@
     <string name="bookshelf_settings_view_list">リスト</string>
     <string name="bookshelf_settings_grid_columns">グリッド列数</string>
     <string name="bookshelf_settings_columns_adaptive">自動</string>
-    <string name="bookshelf_settings_columns_two">2 列</string>
-    <string name="bookshelf_settings_columns_three">3 列</string>
     <string name="bookshelf_settings_columns_count_format">%1$d 列</string>
     <string name="bookshelf_settings_cover_only">カバーのみ表示</string>
+    <string name="bookshelf_settings_two_line_title">タイトルを2行で表示</string>
+    <string name="bookshelf_settings_two_line_title_desc">グリッド表示時に長いタイトルを省略せず2行で表示します</string>
     <string name="bookshelf_settings_skeuomorphic_cover">スキューモーフィック表紙</string>
     <string name="bookshelf_settings_direct_reading">タップで直接読書</string>
+    <string name="bookshelf_settings_direct_reading_desc">オフの場合は書籍をタップすると詳細画面を開きます</string>
     <string name="bookshelf_settings_show_progress_indicator">読書進捗を表示</string>
     <string name="bookshelf_settings_show_card_shadow">カードの影</string>
     <string name="bookshelf_settings_sort_title">並び替えと順序</string>

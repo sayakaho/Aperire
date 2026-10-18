@@ -5,10 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.datastore.BookshelfSettingsStore
 import com.dollchestra.aperire.data.repository.BookRepository
-import com.dollchestra.aperire.domain.model.BookshelfGridColumns
 import com.dollchestra.aperire.domain.model.BookshelfSettings
-import com.dollchestra.aperire.domain.model.BookshelfSortBy
-import com.dollchestra.aperire.domain.model.BookshelfSortOrder
 import com.dollchestra.aperire.domain.model.BookshelfViewMode
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -62,21 +59,15 @@ class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(ap
         }
     }
 
-    fun setGridColumns(columns: BookshelfGridColumns) {
+    fun setGridColumns(columns: Int) {
         viewModelScope.launch {
             settingsStore.updateGridColumns(columns)
         }
     }
 
-    fun setSortBy(sortBy: BookshelfSortBy) {
+    fun setTwoLineTitle(enabled: Boolean) {
         viewModelScope.launch {
-            settingsStore.updateSortBy(sortBy)
-        }
-    }
-
-    fun setSortOrder(order: BookshelfSortOrder) {
-        viewModelScope.launch {
-            settingsStore.updateSortOrder(order)
+            settingsStore.updateTwoLineTitle(enabled)
         }
     }
 

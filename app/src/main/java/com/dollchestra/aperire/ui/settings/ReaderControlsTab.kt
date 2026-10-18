@@ -151,6 +151,7 @@ internal fun ControlsSettingsContent(
     onKeepScreenOnChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val defaultSettings = remember { ReadingSettings() }
     var showCustomGridEditor by remember { mutableStateOf(false) }
 
     if (showCustomGridEditor) {
@@ -221,6 +222,7 @@ internal fun ControlsSettingsContent(
                             onDampedPullSensitivityChange(sensitivityOptions[targetIndex])
                         },
                         valueRange = 0f..2f,
+                        defaultValue = defaultSettings.dampedPullSensitivity.ordinal.toFloat(),
                         steps = 1,
                         minLabel = stringResource(R.string.reader_settings_damped_pull_low),
                         maxLabel = stringResource(R.string.reader_settings_damped_pull_high)
@@ -268,6 +270,7 @@ internal fun ControlsSettingsContent(
                                     value = settings.scrollOverlapDp,
                                     onValueChange = { onScrollOverlapChange(((it / 10f).roundToInt() * 10).toFloat()) },
                                     valueRange = 0f..80f,
+                                    defaultValue = defaultSettings.scrollOverlapDp,
                                     steps = 7,
                                     minLabel = stringResource(R.string.reader_settings_scroll_overlap_min),
                                     maxLabel = stringResource(R.string.reader_settings_scroll_overlap_max)
@@ -378,6 +381,7 @@ internal fun ControlsSettingsContent(
                             value = settings.autoTurnIntervalSeconds.toFloat(),
                             onValueChange = { onAutoTurnIntervalChange(it.roundToInt()) },
                             valueRange = 3f..30f,
+                            defaultValue = defaultSettings.autoTurnIntervalSeconds.toFloat(),
                             steps = 26,
                             minLabel = stringResource(R.string.reader_settings_auto_turn_interval_min),
                             maxLabel = stringResource(R.string.reader_settings_auto_turn_interval_max)

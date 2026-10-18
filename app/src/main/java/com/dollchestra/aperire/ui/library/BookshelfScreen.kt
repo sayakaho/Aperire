@@ -43,13 +43,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import com.dollchestra.aperire.domain.model.BookshelfGridColumns
 import com.dollchestra.aperire.domain.model.BookshelfViewMode
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -202,6 +205,7 @@ fun BookshelfScreen(
     var showAddCategoryDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var showSortBottomSheet by remember { mutableStateOf(false) }
+    var isPinchingGrid by remember { mutableStateOf(false) }
 
     val haptic = LocalHapticFeedback.current
 
@@ -538,7 +542,7 @@ fun BookshelfScreen(
             isRefreshing = isRefreshing,
             onRefresh = { viewModel.refreshBookshelf() },
             state = pullRefreshState,
-            enabled = !isInSelectionMode && !isImporting && importConfirmState == null && !showSortBottomSheet && !showImportDialog,
+            enabled = !isInSelectionMode && !isImporting && importConfirmState == null && !showSortBottomSheet && !showImportDialog && !isPinchingGrid,
             indicator = {
                 PullToRefreshDefaults.LoadingIndicator(
                     state = pullRefreshState,
@@ -566,14 +570,62 @@ fun BookshelfScreen(
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val availableWidth = maxWidth
-                    val columnCount = when (settings.gridColumns) {
-                        BookshelfGridColumns.Two -> 2
-                        BookshelfGridColumns.Three -> 3
-                        BookshelfGridColumns.Adaptive -> when {
-                            availableWidth < 600.dp -> 3 // 竖屏标准手机默认 3 列排版
-                            availableWidth < 840.dp -> 4 // 折叠屏 / 小平板 4 列
-                            availableWidth < 1200.dp -> 6 // 平板 6 列
-                            else -> 8 // 超大屏 8 列
+                    val adaptiveColumns = when {
+                        availableWidth < 600.dp -> 3 // 竖屏标准手机默认 3 列排版
+                        availableWidth < 840.dp -> 4 // 折叠屏 / 小平板 4 列
+                        availableWidth < 1200.dp -> 6 // 平板 6 列
+                        else -> 8 // 超大屏 8 列
+                    }
+                    val columnCount = if (settings.gridColumns in 2..8) {
+                        settings.gridColumns
+                    } else {
+                        adaptiveColumns
+                    }
+
+                    val pinchToZoomModifier = Modifier.pointerInput(columnCount, availableWidth) {
+                        awaitEachGesture {
+                            var zoomAccumulator = 1f
+
+                            while (true) {
+                                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                val downCount = event.changes.count { it.pressed }
+
+                                if (downCount >= 2) {
+                                    if (!isPinchingGrid) {
+                                        isPinchingGrid = true
+                                    }
+                                    // 关键：消费双指事件，彻底阻断位移泄漏至父级嵌套滚动与下拉刷新
+                                    event.changes.forEach { it.consume() }
+
+                                    val zoomChange = event.calculateZoom()
+                                    zoomAccumulator *= zoomChange
+
+                                    if (zoomAccumulator > 1.28f) {
+                                        if (columnCount > 2) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            viewModel.setGridColumns(columnCount - 1)
+                                            zoomAccumulator = 1f
+                                        }
+                                    } else if (zoomAccumulator < 0.78f) {
+                                        val maxAllowed = if (availableWidth >= 840.dp) 8 else 5
+                                        if (columnCount < maxAllowed) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            viewModel.setGridColumns(columnCount + 1)
+                                            zoomAccumulator = 1f
+                                        }
+                                    }
+                                } else if (downCount == 0) {
+                                    if (isPinchingGrid) {
+                                        isPinchingGrid = false
+                                    }
+                                    break
+                                } else if (isPinchingGrid && downCount == 1) {
+                                    // 双指捏合后手指先后离屏的残余过渡帧，消费并平滑复位，杜绝跳变为单指微拖拽
+                                    event.changes.forEach { it.consume() }
+                                    isPinchingGrid = false
+                                    break
+                                }
+                            }
                         }
                     }
 
@@ -584,7 +636,9 @@ fun BookshelfScreen(
                                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 50.dp, bottom = 108.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(pinchToZoomModifier)
                             ) {
                                 items(columnCount * 2) {
                                     GridSkeletonCard(coverOnly = settings.coverOnly)
@@ -607,30 +661,38 @@ fun BookshelfScreen(
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 50.dp, bottom = 108.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(pinchToZoomModifier)
                         ) {
                             items(books, key = { it.id }) { book ->
                                 val lastChapter = readingProgressMap[book.id]?.chapterIndex ?: 0
                                 val isOpeningAsCover = book.format.equals("epub", ignoreCase = true) && lastChapter == 0
+                                val progress = readingProgressMap[book.id]?.progressPercent ?: 0f
                                 val isSelected = book.id in selectedBookIds
                                 BookCard(
                                     book = book,
                                     onClick = {
                                         if (isInSelectionMode) {
                                             toggleBookSelection(book.id)
-                                        } else {
+                                        } else if (settings.directReading) {
                                             onOpenBook(book.id, lastChapter, isOpeningAsCover)
+                                        } else {
+                                            onOpenBookDetail(book.id)
                                         }
                                     },
                                     onLongClick = { onBookLongClick(book.id) },
                                     viewMode = BookshelfViewMode.Grid,
                                     coverOnly = settings.coverOnly,
                                     skeuomorphicCover = settings.skeuomorphicCover,
+                                    progressPercent = progress,
+                                    twoLineTitle = settings.twoLineTitle,
                                     isOpeningAsCover = isOpeningAsCover,
                                     isSelected = isSelected,
                                     isInSelectionMode = isInSelectionMode,
                                     sharedTransitionScope = sharedTransitionScope,
-                                    animatedVisibilityScope = animatedVisibilityScope
+                                    animatedVisibilityScope = animatedVisibilityScope,
+                                    modifier = Modifier.animateItem()
                                 )
                             }
                         }
@@ -650,8 +712,10 @@ fun BookshelfScreen(
                                     onClick = {
                                         if (isInSelectionMode) {
                                             toggleBookSelection(book.id)
-                                        } else {
+                                        } else if (settings.directReading) {
                                             onOpenBook(book.id, lastChapter, isOpeningAsCover)
+                                        } else {
+                                            onOpenBookDetail(book.id)
                                         }
                                     },
                                     onLongClick = { onBookLongClick(book.id) },

@@ -76,6 +76,7 @@ import kotlin.math.roundToInt
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.domain.model.ReaderThemeItem
+import com.dollchestra.aperire.domain.model.ReadingSettings
 
 /**
  * 页面排版与主题 (Page & Theme)
@@ -88,6 +89,7 @@ internal fun PageThemeSettingsSection(
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
+    val defaultSettings = remember { ReadingSettings() }
 
     val builtInThemes = rememberBuiltInReaderThemes()
 
@@ -441,6 +443,7 @@ internal fun PageThemeSettingsSection(
                         value = marginTopDp,
                         onValueChange = { viewModel.setMarginTopDp(((it / 2f).roundToInt() * 2).toFloat()) },
                         valueRange = 12f..64f,
+                        defaultValue = defaultSettings.pagePaddingTopDp,
                         steps = 25,
                         minLabel = stringResource(R.string.reader_settings_margin_vertical_min),
                         maxLabel = stringResource(R.string.reader_settings_margin_vertical_max)
@@ -455,6 +458,7 @@ internal fun PageThemeSettingsSection(
                         value = marginBottomDp,
                         onValueChange = { viewModel.setMarginBottomDp(((it / 2f).roundToInt() * 2).toFloat()) },
                         valueRange = 12f..64f,
+                        defaultValue = defaultSettings.pagePaddingBottomDp,
                         steps = 25,
                         minLabel = stringResource(R.string.reader_settings_margin_vertical_min),
                         maxLabel = stringResource(R.string.reader_settings_margin_vertical_max)
@@ -469,6 +473,7 @@ internal fun PageThemeSettingsSection(
                         value = marginLeftDp,
                         onValueChange = { viewModel.setMarginLeftDp(((it / 2f).roundToInt() * 2).toFloat()) },
                         valueRange = 8f..48f,
+                        defaultValue = defaultSettings.pagePaddingLeftDp,
                         steps = 19,
                         minLabel = stringResource(R.string.reader_settings_margin_horizontal_min),
                         maxLabel = stringResource(R.string.reader_settings_margin_horizontal_max)
@@ -483,6 +488,7 @@ internal fun PageThemeSettingsSection(
                         value = marginRightDp,
                         onValueChange = { viewModel.setMarginRightDp(((it / 2f).roundToInt() * 2).toFloat()) },
                         valueRange = 8f..48f,
+                        defaultValue = defaultSettings.pagePaddingRightDp,
                         steps = 19,
                         minLabel = stringResource(R.string.reader_settings_margin_horizontal_min),
                         maxLabel = stringResource(R.string.reader_settings_margin_horizontal_max)

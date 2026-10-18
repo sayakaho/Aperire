@@ -94,6 +94,7 @@ fun ReaderStatusBarSection(
     viewModel: ReaderSettingsViewModel,
     modifier: Modifier = Modifier
 ) {
+    val defaultSettings = remember { ReadingSettings() }
     // 槽位全局坐标探测器（用于拖拽吸附判定）
     val slotBounds = remember { mutableStateMapOf<StatusBarSlot, Rect>() }
 
@@ -329,6 +330,7 @@ fun ReaderStatusBarSection(
                             value = settings.standardPageCharCount.toFloat(),
                             onValueChange = { viewModel.setStandardPageCharCount(it.roundToInt()) },
                             valueRange = 300f..2000f,
+                            defaultValue = defaultSettings.standardPageCharCount.toFloat(),
                             steps = 33,
                             minLabel = stringResource(R.string.status_bar_standard_page_chars_min),
                             maxLabel = stringResource(R.string.status_bar_standard_page_chars_max)
@@ -349,6 +351,7 @@ fun ReaderStatusBarSection(
                         value = settings.statusBarFontSizeSp,
                         onValueChange = { viewModel.setStatusBarFontSize(it.roundToInt().toFloat()) },
                         valueRange = 10f..14f,
+                        defaultValue = defaultSettings.statusBarFontSizeSp,
                         steps = 3,
                         minLabel = stringResource(R.string.status_bar_font_size_min),
                         maxLabel = stringResource(R.string.status_bar_font_size_max)

@@ -3,7 +3,6 @@ package com.dollchestra.aperire.ui.settings
 import androidx.annotation.StringRes
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.model.BookCssStyleFilter
-import com.dollchestra.aperire.domain.model.BookshelfGridColumns
 import com.dollchestra.aperire.domain.model.BookshelfSortBy
 import com.dollchestra.aperire.domain.model.BookshelfSortOrder
 import com.dollchestra.aperire.domain.model.BookshelfViewMode
@@ -45,14 +44,6 @@ val BookshelfViewMode.labelRes: Int
     get() = when (this) {
         BookshelfViewMode.Grid -> R.string.bookshelf_settings_view_grid
         BookshelfViewMode.List -> R.string.bookshelf_settings_view_list
-    }
-
-@get:StringRes
-val BookshelfGridColumns.labelRes: Int
-    get() = when (this) {
-        BookshelfGridColumns.Adaptive -> R.string.bookshelf_settings_columns_adaptive
-        BookshelfGridColumns.Two -> R.string.bookshelf_settings_columns_two
-        BookshelfGridColumns.Three -> R.string.bookshelf_settings_columns_three
     }
 
 @get:StringRes

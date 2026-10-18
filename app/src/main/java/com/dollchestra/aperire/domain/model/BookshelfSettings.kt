@@ -9,15 +9,6 @@ enum class BookshelfViewMode {
 }
 
 /**
- * 书架网格列数
- */
-enum class BookshelfGridColumns(val count: Int) {
-    Adaptive(0),
-    Two(2),
-    Three(3)
-}
-
-/**
  * 默认排序依据
  */
 enum class BookshelfSortBy {
@@ -46,7 +37,8 @@ data class BookshelfSettings(
     val skeuomorphicCover: Boolean = true,
     val showProgressIndicator: Boolean = true,
     val showCardShadow: Boolean = false,
-    val gridColumns: BookshelfGridColumns = BookshelfGridColumns.Adaptive,
+    val gridColumns: Int = 0,
+    val twoLineTitle: Boolean = false,
     val sortBy: BookshelfSortBy = BookshelfSortBy.DateAdded,
     val sortOrder: BookshelfSortOrder = BookshelfSortOrder.Descending,
     val showCategoryCount: Boolean = false,

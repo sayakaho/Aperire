@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -162,6 +163,7 @@ fun BookCard(
     skeuomorphicCover: Boolean = true,
     showProgressIndicator: Boolean = true,
     showCardShadow: Boolean = false,
+    twoLineTitle: Boolean = false,
     listCardHeight: androidx.compose.ui.unit.Dp = 140.dp,
     progressPercent: Float = 0f,
     isOpeningAsCover: Boolean = false,
@@ -181,6 +183,8 @@ fun BookCard(
                 coverOnly = coverOnly,
                 skeuomorphicCover = skeuomorphicCover,
                 isOpeningAsCover = isOpeningAsCover,
+                progressPercent = progressPercent,
+                twoLineTitle = twoLineTitle,
                 isSelected = isSelected,
                 isInSelectionMode = isInSelectionMode,
                 onClick = onClick,
@@ -356,6 +360,8 @@ fun GridBookCard(
     onLongClick: (() -> Unit)? = null,
     skeuomorphicCover: Boolean = true,
     isOpeningAsCover: Boolean = false,
+    progressPercent: Float = 0f,
+    twoLineTitle: Boolean = false,
     isSelected: Boolean = false,
     isInSelectionMode: Boolean = false,
     sharedTransitionScope: SharedTransitionScope? = null,
@@ -507,14 +513,35 @@ fun GridBookCard(
                     text = book.title,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
+                    maxLines = if (twoLineTitle) 2 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = stringResource(R.string.book_total_chapters, book.totalChapters),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val authorText = if (!book.author.isNullOrBlank()) {
+                        book.author
+                    } else {
+                        book.format.uppercase()
+                    }
+                    Text(
+                        text = authorText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    CircularProgressIndicator(
+                        progress = { progressPercent.coerceIn(0f, 1f) },
+                        modifier = Modifier.size(13.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                    )
+                }
             }
         }
     }

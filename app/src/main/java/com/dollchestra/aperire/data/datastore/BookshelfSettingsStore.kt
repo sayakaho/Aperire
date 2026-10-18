@@ -3,11 +3,11 @@ package com.dollchestra.aperire.data.datastore
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dollchestra.aperire.domain.model.BookshelfCategory
-import com.dollchestra.aperire.domain.model.BookshelfGridColumns
 import com.dollchestra.aperire.domain.model.BookshelfSettings
 import com.dollchestra.aperire.domain.model.BookshelfSortBy
 import com.dollchestra.aperire.domain.model.BookshelfSortOrder
@@ -30,7 +30,8 @@ class BookshelfSettingsStore(private val context: Context) {
         val SKEUOMORPHIC_COVER = booleanPreferencesKey("skeuomorphic_cover")
         val SHOW_PROGRESS_INDICATOR = booleanPreferencesKey("show_progress_indicator")
         val SHOW_CARD_SHADOW = booleanPreferencesKey("show_card_shadow")
-        val GRID_COLUMNS = stringPreferencesKey("grid_columns")
+        val GRID_COLUMNS = intPreferencesKey("grid_columns")
+        val TWO_LINE_TITLE = booleanPreferencesKey("two_line_title")
         val SORT_BY = stringPreferencesKey("sort_by")
         val SORT_ORDER = stringPreferencesKey("sort_order")
         val SHOW_CATEGORY_COUNT = booleanPreferencesKey("show_category_count")
@@ -49,9 +50,8 @@ class BookshelfSettingsStore(private val context: Context) {
         val showProgressIndicator = preferences[Keys.SHOW_PROGRESS_INDICATOR] ?: true
         val showCardShadow = preferences[Keys.SHOW_CARD_SHADOW] ?: false
 
-        val gridColumnsStr = preferences[Keys.GRID_COLUMNS]
-        val gridColumns = gridColumnsStr?.let { runCatching { BookshelfGridColumns.valueOf(it) }.getOrNull() }
-            ?: BookshelfGridColumns.Adaptive
+        val gridColumns = preferences[Keys.GRID_COLUMNS] ?: 0
+        val twoLineTitle = preferences[Keys.TWO_LINE_TITLE] ?: false
 
         val sortByStr = preferences[Keys.SORT_BY]
         val sortBy = sortByStr?.let { runCatching { BookshelfSortBy.valueOf(it) }.getOrNull() }
@@ -80,6 +80,7 @@ class BookshelfSettingsStore(private val context: Context) {
             showProgressIndicator = showProgressIndicator,
             showCardShadow = showCardShadow,
             gridColumns = gridColumns,
+            twoLineTitle = twoLineTitle,
             sortBy = sortBy,
             sortOrder = sortOrder,
             showCategoryCount = showCount,
@@ -134,9 +135,15 @@ class BookshelfSettingsStore(private val context: Context) {
         }
     }
 
-    suspend fun updateGridColumns(columns: BookshelfGridColumns) {
+    suspend fun updateGridColumns(columns: Int) {
         context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.GRID_COLUMNS] = columns.name
+            preferences[Keys.GRID_COLUMNS] = columns
+        }
+    }
+
+    suspend fun updateTwoLineTitle(enabled: Boolean) {
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.TWO_LINE_TITLE] = enabled
         }
     }
 

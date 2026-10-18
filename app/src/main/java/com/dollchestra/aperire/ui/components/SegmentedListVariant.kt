@@ -7,13 +7,16 @@ package com.dollchestra.aperire.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -37,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -73,8 +77,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.ui.theme.PillShape
+import kotlin.math.abs
 
 // =============================================================================
 // 常量
@@ -95,6 +101,10 @@ private val TransitionFloatSpring = spring<Float>(
     stiffness = Spring.StiffnessMediumLow
 )
 private val TransitionOffsetSpring = spring<IntOffset>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = Spring.StiffnessMediumLow
+)
+private val TransitionSizeSpring = spring<IntSize>(
     dampingRatio = Spring.DampingRatioNoBouncy,
     stiffness = Spring.StiffnessMediumLow
 )
@@ -703,7 +713,7 @@ fun SegmentedRadioItem(
 /**
  * 分段列表滑块条目。
  *
- * 呈现主标题、可选副标题、当前数值徽章、连续/离散滑块及两端极值标注。
+ * 呈现主标题、可选副标题、当前数值徽章、偏离默认值时的快速恢复默认按钮、连续/离散滑块及两端极值标注。
  * 外部由 [SegmentedGroup] 统一提供外壳背景与切分圆角，内部专注于业务布局。
  *
  * @param title 条目标题。
@@ -711,12 +721,14 @@ fun SegmentedRadioItem(
  * @param value 当前滑块浮点值。
  * @param onValueChange 滑块变动回调。
  * @param valueRange 允许的取值区间。
+ * @param defaultValue 该滑块配置的默认基准值，偏离时将呈现快速重置按钮。
  * @param modifier 修饰符。
  * @param subtitle 可选副标题说明文本。
  * @param steps 滑块内部离散步进数。
  * @param minLabel 最小值标注说明。
  * @param maxLabel 最大值标注说明。
  * @param enabled 是否处于可用交互状态。
+ * @param onResetToDefault 可选的重置回调。为 null 时默认直接调用 [onValueChange] 传入 [defaultValue]。
  */
 @Composable
 fun SegmentedSliderItem(
@@ -725,15 +737,31 @@ fun SegmentedSliderItem(
     value: Float,
     onValueChange: (Float) -> Unit,
     valueRange: ClosedFloatingPointRange<Float>,
+    defaultValue: Float,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     steps: Int = 0,
     minLabel: String = "",
     maxLabel: String = "",
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    onResetToDefault: (() -> Unit)? = null
 ) {
     val shape = LocalSegmentedShape.current ?: StandaloneShape
     val containerColor = defaultSegmentedContainerColor()
+    val haptic = LocalHapticFeedback.current
+
+    val isModified = remember(value, defaultValue) {
+        abs(value - defaultValue) > 0.001f
+    }
+
+    val handleReset = {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (onResetToDefault != null) {
+            onResetToDefault()
+        } else {
+            onValueChange(defaultValue)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -754,17 +782,51 @@ fun SegmentedSliderItem(
                 }
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Surface(
-                shape = PillShape,
-                color = MaterialTheme.colorScheme.secondaryContainer
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = valueBadgeText,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                )
+                AnimatedVisibility(
+                    visible = enabled && isModified,
+                    enter = fadeIn(TransitionFloatSpring) + expandHorizontally(
+                        animationSpec = TransitionSizeSpring,
+                        expandFrom = Alignment.End
+                    ),
+                    exit = fadeOut(TransitionFloatSpring) + shrinkHorizontally(
+                        animationSpec = TransitionSizeSpring,
+                        shrinkTowards = Alignment.End
+                    )
+                ) {
+                    Surface(
+                        onClick = handleReset,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.RestartAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = PillShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        text = valueBadgeText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                    )
+                }
             }
         }
 

@@ -4,6 +4,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.settings.labelRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BookshelfSettingsTest {
@@ -13,11 +14,12 @@ class BookshelfSettingsTest {
         val defaultSettings = BookshelfSettings()
         assertEquals(BookshelfViewMode.Grid, defaultSettings.viewMode)
         assertFalse(defaultSettings.coverOnly)
-        org.junit.Assert.assertTrue(defaultSettings.directReading)
-        org.junit.Assert.assertTrue(defaultSettings.skeuomorphicCover)
-        org.junit.Assert.assertTrue(defaultSettings.showProgressIndicator)
+        assertTrue(defaultSettings.directReading)
+        assertTrue(defaultSettings.skeuomorphicCover)
+        assertTrue(defaultSettings.showProgressIndicator)
         assertFalse(defaultSettings.showCardShadow)
-        assertEquals(BookshelfGridColumns.Adaptive, defaultSettings.gridColumns)
+        assertEquals(0, defaultSettings.gridColumns)
+        assertFalse(defaultSettings.twoLineTitle)
         assertEquals(BookshelfSortBy.DateAdded, defaultSettings.sortBy)
         assertEquals(BookshelfSortOrder.Descending, defaultSettings.sortOrder)
         assertFalse(defaultSettings.showCategoryCount)
@@ -30,17 +32,6 @@ class BookshelfSettingsTest {
     fun viewModeEnum_hasCorrectStringResources() {
         assertEquals(R.string.bookshelf_settings_view_grid, BookshelfViewMode.Grid.labelRes)
         assertEquals(R.string.bookshelf_settings_view_list, BookshelfViewMode.List.labelRes)
-    }
-
-    @Test
-    fun gridColumnsEnum_hasCorrectCountsAndResources() {
-        assertEquals(0, BookshelfGridColumns.Adaptive.count)
-        assertEquals(2, BookshelfGridColumns.Two.count)
-        assertEquals(3, BookshelfGridColumns.Three.count)
-
-        assertEquals(R.string.bookshelf_settings_columns_adaptive, BookshelfGridColumns.Adaptive.labelRes)
-        assertEquals(R.string.bookshelf_settings_columns_two, BookshelfGridColumns.Two.labelRes)
-        assertEquals(R.string.bookshelf_settings_columns_three, BookshelfGridColumns.Three.labelRes)
     }
 
     @Test

@@ -96,12 +96,13 @@
     <string name="bookshelf_settings_view_list">List</string>
     <string name="bookshelf_settings_grid_columns">Grid Columns</string>
     <string name="bookshelf_settings_columns_adaptive">Adaptive</string>
-    <string name="bookshelf_settings_columns_two">2 Columns</string>
-    <string name="bookshelf_settings_columns_three">3 Columns</string>
     <string name="bookshelf_settings_columns_count_format">%1$d Columns</string>
     <string name="bookshelf_settings_cover_only">Cover Only</string>
+    <string name="bookshelf_settings_two_line_title">Allow Two-Line Title</string>
+    <string name="bookshelf_settings_two_line_title_desc">Display long book titles across two lines in grid mode</string>
     <string name="bookshelf_settings_skeuomorphic_cover">Skeuomorphic Book Cover</string>
     <string name="bookshelf_settings_direct_reading">Tap to Read Directly</string>
+    <string name="bookshelf_settings_direct_reading_desc">Open book details when disabled</string>
     <string name="bookshelf_settings_show_progress_indicator">Show Reading Progress</string>
     <string name="bookshelf_settings_show_card_shadow">Card Shadow</string>
     <string name="bookshelf_settings_sort_title">Sort &amp; Order</string>

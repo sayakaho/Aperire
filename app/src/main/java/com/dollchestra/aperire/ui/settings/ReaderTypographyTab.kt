@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.model.BookCssStyleFilter
+import com.dollchestra.aperire.domain.model.ReadingSettings
 import com.dollchestra.aperire.ui.components.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.components.SectionHeader
 import com.dollchestra.aperire.ui.components.SegmentedDropdownItem
@@ -54,6 +55,7 @@ internal fun TypographySettingsSection(
     onNavigateToCustomCss: () -> Unit = {}
 ) {
     val settings by viewModel.settings.collectAsState()
+    val defaultSettings = remember { ReadingSettings() }
 
     var showFontDialog by remember { mutableStateOf(false) }
     var showDisableCssDialog by remember { mutableStateOf(false) }
@@ -126,6 +128,7 @@ internal fun TypographySettingsSection(
                                 value = settings.fontSizeSp,
                                 onValueChange = { viewModel.setFontSizeSp((it * 2f).roundToInt() / 2f) },
                                 valueRange = 12f..36f,
+                                defaultValue = defaultSettings.fontSizeSp,
                                 steps = 47,
                                 minLabel = stringResource(R.string.reader_settings_font_size_min),
                                 maxLabel = stringResource(R.string.reader_settings_font_size_max)
@@ -140,6 +143,7 @@ internal fun TypographySettingsSection(
                                 value = settings.fontWeight.toFloat(),
                                 onValueChange = { viewModel.setFontWeight(((it / 10f).roundToInt() * 10).coerceIn(100, 900)) },
                                 valueRange = 100f..900f,
+                                defaultValue = defaultSettings.fontWeight.toFloat(),
                                 steps = 79,
                                 minLabel = stringResource(R.string.reader_settings_weight_thin),
                                 maxLabel = stringResource(R.string.reader_settings_weight_black)
@@ -181,6 +185,7 @@ internal fun TypographySettingsSection(
                                 value = settings.lineHeightMultiplier,
                                 onValueChange = { viewModel.setLineHeightMultiplier((it * 20f).roundToInt() / 20f) },
                                 valueRange = 1.2f..2.4f,
+                                defaultValue = defaultSettings.lineHeightMultiplier,
                                 steps = 23,
                                 minLabel = stringResource(R.string.reader_settings_line_height_min),
                                 maxLabel = stringResource(R.string.reader_settings_line_height_max)
@@ -195,6 +200,7 @@ internal fun TypographySettingsSection(
                                 value = settings.paragraphSpacingDp,
                                 onValueChange = { viewModel.setParagraphSpacingDp(((it / 2f).roundToInt() * 2).toFloat()) },
                                 valueRange = 0f..32f,
+                                defaultValue = defaultSettings.paragraphSpacingDp,
                                 steps = 15,
                                 minLabel = stringResource(R.string.reader_settings_paragraph_spacing_min),
                                 maxLabel = stringResource(R.string.reader_settings_paragraph_spacing_max)
@@ -209,6 +215,7 @@ internal fun TypographySettingsSection(
                                 value = settings.letterSpacingSp,
                                 onValueChange = { viewModel.setLetterSpacingSp((it * 2f).roundToInt() / 2f) },
                                 valueRange = -1f..5f,
+                                defaultValue = defaultSettings.letterSpacingSp,
                                 steps = 11,
                                 minLabel = stringResource(R.string.reader_settings_letter_spacing_min),
                                 maxLabel = stringResource(R.string.reader_settings_letter_spacing_max)
@@ -223,6 +230,7 @@ internal fun TypographySettingsSection(
                                 value = settings.wordSpacingSp,
                                 onValueChange = { viewModel.setWordSpacingSp((it * 2f).roundToInt() / 2f) },
                                 valueRange = 0f..8f,
+                                defaultValue = defaultSettings.wordSpacingSp,
                                 steps = 15,
                                 minLabel = stringResource(R.string.reader_settings_word_spacing_min),
                                 maxLabel = stringResource(R.string.reader_settings_word_spacing_max)
@@ -237,6 +245,7 @@ internal fun TypographySettingsSection(
                                 value = settings.indentChars,
                                 onValueChange = { viewModel.setIndentChars(it.roundToInt().toFloat()) },
                                 valueRange = 0f..4f,
+                                defaultValue = defaultSettings.indentChars,
                                 steps = 3,
                                 minLabel = stringResource(R.string.reader_settings_indent_min),
                                 maxLabel = stringResource(R.string.reader_settings_indent_max)
