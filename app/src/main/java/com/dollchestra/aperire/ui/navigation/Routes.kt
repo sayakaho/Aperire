@@ -2,45 +2,104 @@ package com.dollchestra.aperire.ui.navigation
 
 import kotlinx.serialization.Serializable
 
+/**
+ * 全局导航路由顶层密封契约。
+ * 区分独立全屏阅读器舞台路由（[ReaderRoute]）与常规页面栈路由（[RegularRoute]）。
+ */
+sealed interface AperireRoute
+
+/**
+ * 常规页面栈（Regular Stack）路由密封契约。
+ */
+sealed interface RegularRoute : AperireRoute
+
 @Serializable
-object BookshelfRoute
+data object BookshelfRoute : RegularRoute
 
 @Serializable
 data class ReaderRoute(
     val bookId: Long,
     val initialChapterIndex: Int? = null,
-    val isOpeningAsCover: Boolean = false
-)
+    val isOpeningAsCover: Boolean = false,
+) : AperireRoute
 
 @Serializable
-data class BookDetailRoute(val bookId: Long)
+data class BookDetailRoute(val bookId: Long) : RegularRoute
 
 @Serializable
-object AppearanceSettingsRoute
+data object AppearanceSettingsRoute : RegularRoute
 
 @Serializable
-object PalettePreviewRoute
+data object PalettePreviewRoute : RegularRoute
 
 @Serializable
-object BookManagementSettingsRoute
+data object BookManagementSettingsRoute : RegularRoute
 
 @Serializable
-object BookshelfSettingsRoute
+data object BookshelfSettingsRoute : RegularRoute
 
 @Serializable
-object CategoryManagementRoute
+data object CategoryManagementRoute : RegularRoute
 
 @Serializable
-object DataBackupSettingsRoute
+data object DataBackupSettingsRoute : RegularRoute
 
 @Serializable
-object AccountsSettingsRoute
+data object AccountsSettingsRoute : RegularRoute
 
 @Serializable
-object ReaderSettingsRoute
+data object ReaderSettingsRoute : RegularRoute
 
 @Serializable
-object CustomCssEditorRoute
+data object CustomCssEditorRoute : RegularRoute
 
 @Serializable
-object AboutSettingsRoute
+data object AboutSettingsRoute : RegularRoute
+
+internal fun AperireRoute.serialize(): String = when (this) {
+    BookshelfRoute -> "BookshelfRoute"
+    is ReaderRoute -> "ReaderRoute:$bookId:${initialChapterIndex ?: -1}:$isOpeningAsCover"
+    is BookDetailRoute -> "BookDetailRoute:$bookId"
+    AppearanceSettingsRoute -> "AppearanceSettingsRoute"
+    PalettePreviewRoute -> "PalettePreviewRoute"
+    BookManagementSettingsRoute -> "BookManagementSettingsRoute"
+    BookshelfSettingsRoute -> "BookshelfSettingsRoute"
+    CategoryManagementRoute -> "CategoryManagementRoute"
+    DataBackupSettingsRoute -> "DataBackupSettingsRoute"
+    AccountsSettingsRoute -> "AccountsSettingsRoute"
+    ReaderSettingsRoute -> "ReaderSettingsRoute"
+    CustomCssEditorRoute -> "CustomCssEditorRoute"
+    AboutSettingsRoute -> "AboutSettingsRoute"
+}
+
+internal fun deserializeRoute(raw: String): AperireRoute {
+    val parts = raw.split(":")
+    return when (parts.getOrNull(0)) {
+        "ReaderRoute" -> {
+            val bookId = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+            val chapter = parts.getOrNull(2)?.toIntOrNull()?.takeIf { it >= 0 }
+            val isCover = parts.getOrNull(3)?.toBooleanStrictOrNull() ?: false
+            ReaderRoute(bookId = bookId, initialChapterIndex = chapter, isOpeningAsCover = isCover)
+        }
+        else -> deserializeRegularRoute(raw)
+    }
+}
+
+internal fun deserializeRegularRoute(raw: String): RegularRoute {
+    val parts = raw.split(":")
+    return when (parts.getOrNull(0)) {
+        "BookshelfRoute" -> BookshelfRoute
+        "BookDetailRoute" -> BookDetailRoute(parts.getOrNull(1)?.toLongOrNull() ?: 0L)
+        "AppearanceSettingsRoute" -> AppearanceSettingsRoute
+        "PalettePreviewRoute" -> PalettePreviewRoute
+        "BookManagementSettingsRoute" -> BookManagementSettingsRoute
+        "BookshelfSettingsRoute" -> BookshelfSettingsRoute
+        "CategoryManagementRoute" -> CategoryManagementRoute
+        "DataBackupSettingsRoute" -> DataBackupSettingsRoute
+        "AccountsSettingsRoute" -> AccountsSettingsRoute
+        "ReaderSettingsRoute" -> ReaderSettingsRoute
+        "CustomCssEditorRoute" -> CustomCssEditorRoute
+        "AboutSettingsRoute" -> AboutSettingsRoute
+        else -> BookshelfRoute
+    }
+}

@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.motion
+package com.dollchestra.aperire.ui.navigation
 
 import android.content.Context
 import android.os.Build
@@ -17,6 +17,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -25,15 +28,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
@@ -119,6 +131,7 @@ internal class AospStageTransitionController(
         private set
 
     private var animationJob: Job? = null
+    private var pendingCloseFinish: (() -> Unit)? = null
 
     private var bounds = Rect.Zero
     private var offsetPx = 0f
@@ -143,14 +156,25 @@ internal class AospStageTransitionController(
     val isActive: Boolean
         get() = mode != Mode.Idle || bottomKey != null
 
-    val isAnimating: Boolean
-        get() = mode == Mode.ForwardOpen ||
-            mode == Mode.BackwardClose ||
-            mode == Mode.PredictiveCommit ||
-            mode == Mode.PredictiveCancel
+    val isClosing: Boolean
+        get() = mode == Mode.BackwardClose || mode == Mode.PredictiveCommit
 
     val isPredictiveActive: Boolean
         get() = mode == Mode.PredictiveGesture || mode == Mode.PredictiveCommit || mode == Mode.PredictiveCancel
+
+    /**
+     * 若当前存在尚未结束的退场动画（[Mode.BackwardClose] 或 [Mode.PredictiveCommit]），
+     * 立即同步执行其收尾回调并重置状态机，防止连续快速返回或新路由压栈时丢失出栈清理。
+     */
+    fun completePendingCloseNow(): Boolean {
+        val finish = pendingCloseFinish ?: return false
+        pendingCloseFinish = null
+        animationJob?.cancel()
+        animationJob = null
+        finish.invoke()
+        reset()
+        return true
+    }
 
     fun transformFor(key: String): PageLayerTransform = when (key) {
         topKey -> topTransform
@@ -161,7 +185,7 @@ internal class AospStageTransitionController(
     /**
      * 启动 AOSP 标准前进动画（activity_open_enter + activity_open_exit）：
      * - 顶层新页（enteringTopKey）：从 +96dp 滑入 0dp（450ms fast_out_extra_slow_in），延迟 50ms 后 83ms 线性淡入。
-     * - 底层旧页（exitingBottomKey）：从 0dp 滑向 -96dp（450ms fast_out_extra_slow_in），自 120ms 起平滑淡出，避免在终点突兀闪现消失。
+     * - 底层旧页（exitingBottomKey）：从 0dp 滑向 -96dp（450ms fast_out_extra_slow_in），自 120ms 起平滑淡出。
      */
     fun startForwardOpen(
         exitingBottomKey: String,
@@ -169,6 +193,7 @@ internal class AospStageTransitionController(
         density: Float,
         isRtl: Boolean = false,
     ) {
+        completePendingCloseNow()
         animationJob?.cancel()
         val dir = if (isRtl) -1f else 1f
         val shift = ACTIVITY_OFFSET_DP * density * dir
@@ -224,7 +249,9 @@ internal class AospStageTransitionController(
         isRtl: Boolean = false,
         onFinished: () -> Unit,
     ) {
+        completePendingCloseNow()
         animationJob?.cancel()
+        pendingCloseFinish = onFinished
         val dir = if (isRtl) -1f else 1f
         val shift = ACTIVITY_OFFSET_DP * density * dir
         bottomKey = enteringBottomKey
@@ -261,7 +288,9 @@ internal class AospStageTransitionController(
                 translationX = shift,
                 alpha = 0f,
             )
-            onFinished()
+            val finish = pendingCloseFinish
+            pendingCloseFinish = null
+            finish?.invoke()
             reset()
         }
     }
@@ -279,7 +308,8 @@ internal class AospStageTransitionController(
         cornerRadius: Float,
         darkTheme: Boolean,
     ) {
-        if (mode == Mode.PredictiveCommit || size.width <= 0 || size.height <= 0) return
+        if (size.width <= 0 || size.height <= 0) return
+        completePendingCloseNow()
         animationJob?.cancel()
         bounds = Rect(0f, 0f, size.width.toFloat(), size.height.toFloat())
         offsetPx = ACTIVITY_OFFSET_DP * density
@@ -328,6 +358,7 @@ internal class AospStageTransitionController(
             return
         }
         mode = Mode.PredictiveCommit
+        pendingCloseFinish = onCommitted
         val startClosing = currentClosingRect
         val startEntering = currentEnteringRect
         val targetShiftX = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -offsetPx else offsetPx
@@ -387,7 +418,9 @@ internal class AospStageTransitionController(
             )
             bottomTransform = PageLayerTransform.Identity
             scrimAlpha = 0f
-            onCommitted()
+            val finish = pendingCloseFinish
+            pendingCloseFinish = null
+            finish?.invoke()
             reset()
         }
     }
@@ -397,7 +430,6 @@ internal class AospStageTransitionController(
      */
     fun cancelPredictiveBack() {
         if (mode != Mode.PredictiveGesture) {
-            reset()
             return
         }
         mode = Mode.PredictiveCancel
@@ -420,9 +452,58 @@ internal class AospStageTransitionController(
         }
     }
 
+    /**
+     * 统一桥接系统 [BackEventCompat] 进度流至双阶段预测式返回状态机。
+     */
+    suspend fun collectPredictiveBackGesture(
+        progressFlow: Flow<BackEventCompat>,
+        enteringBottomKey: String,
+        closingTopKey: String,
+        size: IntSize,
+        density: Float,
+        cornerRadius: Float,
+        darkTheme: Boolean,
+        onCommitted: () -> Unit,
+        onClickFallback: () -> Unit,
+    ) {
+        var gestureStarted = false
+        try {
+            progressFlow.collect { backEvent ->
+                if (!gestureStarted) {
+                    gestureStarted = true
+                    startPredictiveGesture(
+                        enteringBottomKey = enteringBottomKey,
+                        closingTopKey = closingTopKey,
+                        touchY = backEvent.touchY,
+                        swipeEdge = backEvent.swipeEdge,
+                        size = size,
+                        density = density,
+                        cornerRadius = cornerRadius,
+                        darkTheme = darkTheme,
+                    )
+                }
+                updatePredictiveGesture(
+                    progress = backEvent.progress,
+                    touchY = backEvent.touchY,
+                )
+            }
+            if (gestureStarted) {
+                commitPredictiveBack(onCommitted)
+            } else {
+                onClickFallback()
+            }
+        } catch (e: CancellationException) {
+            if (gestureStarted) {
+                cancelPredictiveBack()
+            }
+            throw e
+        }
+    }
+
     fun reset() {
         animationJob?.cancel()
         animationJob = null
+        pendingCloseFinish = null
         mode = Mode.Idle
         bottomKey = null
         topKey = null
@@ -478,19 +559,64 @@ internal fun rememberAospStageTransitionController(): AospStageTransitionControl
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     return remember(context, scope) {
-        createAospStageTransitionController(context, scope)
+        val interpolator = AnimationUtils.loadInterpolator(context, activityInterpolatorResource())
+        AospStageTransitionController(
+            scope = scope,
+            emphasizedEasing = Easing { interpolator.getInterpolation(it) },
+        )
     }
 }
 
-internal fun createAospStageTransitionController(
-    context: Context,
-    scope: CoroutineScope,
-): AospStageTransitionController {
-    val interpolator = AnimationUtils.loadInterpolator(context, activityInterpolatorResource())
-    return AospStageTransitionController(
-        scope = scope,
-        emphasizedEasing = Easing { interpolator.getInterpolation(it) },
+/**
+ * 舞台页面图层修饰符：在 Draw 阶段应用 [AospStageTransitionController] 的几何变换与动态圆角裁切，
+ * 并在非交互态下屏蔽无障碍语义与指针事件。
+ */
+internal fun Modifier.stagePageLayer(
+    controller: AospStageTransitionController,
+    pageKey: String,
+    isInteractive: Boolean = true,
+): Modifier = this
+    .graphicsLayer {
+        val transform = controller.transformFor(pageKey)
+        transformOrigin = TransformOrigin(0f, 0f)
+        scaleX = transform.scale
+        scaleY = transform.scale
+        translationX = transform.translationX
+        translationY = transform.translationY
+        alpha = transform.alpha
+        if (transform.cornerRadius > 0.5f) {
+            shape = RoundedCornerShape(transform.cornerRadius)
+            clip = true
+        }
+    }
+    .then(
+        if (!isInteractive) {
+            Modifier
+                .clearAndSetSemantics { }
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(PointerEventPass.Initial)
+                                .changes
+                                .forEach { it.consume() }
+                        }
+                    }
+                }
+        } else {
+            Modifier
+        }
     )
+
+/**
+ * 舞台层间预测式返回半透明遮罩。
+ */
+@Composable
+internal fun StageScrim(controller: AospStageTransitionController) {
+    if (controller.scrimAlpha > 0f) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(Color.Black, alpha = controller.scrimAlpha)
+        }
+    }
 }
 
 private fun Rect.scaleCentered(scale: Float): Rect {

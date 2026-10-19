@@ -13,7 +13,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -40,12 +39,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -59,9 +54,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.data.datastore.AppearanceSettingsStore
 import com.dollchestra.aperire.domain.model.AppearanceSettings
 import com.dollchestra.aperire.domain.model.DarkModePreference
-import com.dollchestra.aperire.ui.motion.rememberAospStageTransitionController
-import com.dollchestra.aperire.ui.motion.windowCornerRadius
-import kotlin.coroutines.cancellation.CancellationException
+import com.dollchestra.aperire.ui.navigation.StageScrim
+import com.dollchestra.aperire.ui.navigation.rememberAospStageTransitionController
+import com.dollchestra.aperire.ui.navigation.stagePageLayer
+import com.dollchestra.aperire.ui.navigation.windowCornerRadius
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -124,6 +120,7 @@ fun MainScreen(
     onNavigateToAccounts: () -> Unit = {},
     bookshelfViewModel: BookshelfViewModel = viewModel(),
     appearanceSettings: AppearanceSettings = AppearanceSettings(),
+    isTopActive: Boolean = true,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
@@ -180,41 +177,22 @@ fun MainScreen(
     }
     val tabStageController = rememberAospStageTransitionController()
 
-    PredictiveBackHandler(enabled = selectedTab != MainNavTab.Bookshelf && !tabStageController.isAnimating) { progress ->
-        var started = false
+    PredictiveBackHandler(enabled = isTopActive && selectedTab != MainNavTab.Bookshelf) { progress ->
+        tabStageController.completePendingCloseNow()
+        if (selectedTab == MainNavTab.Bookshelf) return@PredictiveBackHandler
         val closingTab = selectedTab
-        try {
-            progress.collect { backEvent ->
-                if (!started) {
-                    started = true
-                    val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else fallbackSize
-                    tabStageController.startPredictiveGesture(
-                        enteringBottomKey = MainNavTab.Bookshelf.name,
-                        closingTopKey = closingTab.name,
-                        touchY = backEvent.touchY,
-                        swipeEdge = backEvent.swipeEdge,
-                        size = effectiveSize,
-                        density = density,
-                        cornerRadius = currentView.windowCornerRadius(),
-                        darkTheme = isDarkTheme,
-                    )
-                }
-                tabStageController.updatePredictiveGesture(
-                    progress = backEvent.progress,
-                    touchY = backEvent.touchY,
-                )
-            }
-            if (started) {
-                tabStageController.commitPredictiveBack {
-                    selectedTab = MainNavTab.Bookshelf
-                }
-            } else {
-                selectedTab = MainNavTab.Bookshelf
-            }
-        } catch (e: CancellationException) {
-            tabStageController.cancelPredictiveBack()
-            throw e
-        }
+        val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else fallbackSize
+        tabStageController.collectPredictiveBackGesture(
+            progressFlow = progress,
+            enteringBottomKey = MainNavTab.Bookshelf.name,
+            closingTopKey = closingTab.name,
+            size = effectiveSize,
+            density = density,
+            cornerRadius = currentView.windowCornerRadius(),
+            darkTheme = isDarkTheme,
+            onCommitted = { selectedTab = MainNavTab.Bookshelf },
+            onClickFallback = { selectedTab = MainNavTab.Bookshelf },
+        )
     }
 
     val books by bookshelfViewModel.books.collectAsState()
@@ -258,27 +236,16 @@ fun MainScreen(
         // 主内容区 Tab 舞台
         visibleTabs.forEachIndexed { index, tab ->
             key(tab.name) {
-                if (index > 0 && tabStageController.scrimAlpha > 0f) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawRect(Color.Black, alpha = tabStageController.scrimAlpha)
-                    }
+                if (index > 0) {
+                    StageScrim(tabStageController)
                 }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            val transform = tabStageController.transformFor(tab.name)
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            scaleX = transform.scale
-                            scaleY = transform.scale
-                            translationX = transform.translationX
-                            translationY = transform.translationY
-                            alpha = transform.alpha
-                            if (transform.cornerRadius > 0.5f) {
-                                shape = RoundedCornerShape(transform.cornerRadius)
-                                clip = true
-                            }
-                        }
+                        .stagePageLayer(
+                            controller = tabStageController,
+                            pageKey = tab.name,
+                        )
                 ) {
                     tabSaveableStateHolder.SaveableStateProvider(tab.name) {
                         when (tab) {
@@ -345,6 +312,7 @@ fun MainScreen(
         MainFloatingNavBar(
             selectedTab = selectedTab,
             onTabSelected = { targetTab ->
+                tabStageController.completePendingCloseNow()
                 if (!tabStageController.isActive) {
                     selectedTab = targetTab
                 }

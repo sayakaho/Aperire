@@ -8,7 +8,6 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.navigation.compose.rememberNavController
 import com.dollchestra.aperire.data.datastore.AppearanceSettingsStore
 import com.dollchestra.aperire.ui.navigation.AperireNavGraph
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
@@ -68,9 +67,7 @@ class MainActivity : ComponentActivity(), VolumeKeyDispatcher {
 
             AperireTheme(appearanceSettings = appearanceSettings) {
                 CompositionLocalProvider(LocalVolumeKeyDispatcher provides this) {
-                    val navController = rememberNavController()
                     AperireNavGraph(
-                        navController = navController,
                         bookshelfViewModel = bookshelfViewModel,
                         appearanceSettings = appearanceSettings
                     )
