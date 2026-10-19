@@ -18,6 +18,8 @@ import org.jsoup.Jsoup
 import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.entity.BookEntity
+import com.dollchestra.aperire.data.db.entity.BookshelfBuiltInCounts
+import com.dollchestra.aperire.data.db.entity.CategoryBookCount
 import com.dollchestra.aperire.data.db.entity.ChapterEntity
 import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
 import com.dollchestra.aperire.data.db.entity.ReadingSessionEntity
@@ -1036,6 +1038,14 @@ class BookRepository(private val context: Context) {
     }
 
     // --- 分类相关 ---
+
+    fun getBookshelfBuiltInCounts(): Flow<BookshelfBuiltInCounts> {
+        return bookDao.observeBookshelfBuiltInCounts()
+    }
+
+    fun getCategoryBookCounts(): Flow<List<CategoryBookCount>> {
+        return categoryDao.observeCategoryBookCounts()
+    }
 
     fun getAllCategories(): Flow<List<Category>> {
         return categoryDao.getAllCategories().map { list -> list.map { it.toDomain() } }

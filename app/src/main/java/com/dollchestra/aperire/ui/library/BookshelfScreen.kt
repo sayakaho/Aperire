@@ -770,8 +770,7 @@ fun BookshelfScreen(
                         selectedCategory = selectedCategory,
                         onCategorySelect = { viewModel.selectCategory(it) },
                         onAddCategoryClick = { showAddCategoryDialog = true },
-                        showBookCount = settings.showCategoryCount,
-                        bookCountProvider = { category -> categoryBookCounts[category.key] ?: 0 }
+                        counts = if (settings.showCategoryCount) categoryBookCounts else emptyMap()
                     )
                 }
 

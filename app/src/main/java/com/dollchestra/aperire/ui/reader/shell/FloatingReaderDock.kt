@@ -212,7 +212,6 @@ fun FloatingReaderTopBar(
             Surface(
                 shape = PillShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
-                tonalElevation = ElevationTokens.FloatingBar.tonal,
                 shadowElevation = ElevationTokens.FloatingBar.shadow,
                 modifier = Modifier
                     .widthIn(max = 640.dp)
@@ -401,7 +400,6 @@ fun FloatingReaderDock(
                 Surface(
                     shape = PillShape,
                     color = infoIslandBgColor,
-                    tonalElevation = if (isDragging) ElevationTokens.FloatingBar.tonal else 2.dp,
                     shadowElevation = if (isDragging) ElevationTokens.FloatingBar.shadow else 3.dp,
                     modifier = Modifier
                         .graphicsLayer {
@@ -710,7 +708,6 @@ fun FloatingReaderDock(
                     Surface(
                         shape = DockShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                        tonalElevation = ElevationTokens.ModalDock.tonal,
                         shadowElevation = ElevationTokens.ModalDock.shadow,
                         modifier = Modifier
                             .widthIn(max = 480.dp)

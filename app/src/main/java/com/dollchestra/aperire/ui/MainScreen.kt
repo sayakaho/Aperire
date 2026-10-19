@@ -445,7 +445,6 @@ fun MainFloatingNavBar(
                 Surface(
                     shape = DockShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
-                    tonalElevation = ElevationTokens.ElevatedDock.tonal,
                     shadowElevation = ElevationTokens.ElevatedDock.shadow,
                     modifier = Modifier.height(DockMetrics.Height)
                 ) {

@@ -8,6 +8,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
 import com.dollchestra.aperire.data.db.entity.BookEntity
+import com.dollchestra.aperire.data.db.entity.CategoryBookCount
 import com.dollchestra.aperire.data.db.entity.CategoryEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -71,4 +72,7 @@ interface CategoryDao {
 
     @Query("SELECT * FROM book_category_cross_ref")
     fun getAllBookCategoryCrossRefs(): Flow<List<BookCategoryCrossRef>>
+
+    @Query("SELECT categoryId, COUNT(*) AS bookCount FROM book_category_cross_ref GROUP BY categoryId")
+    fun observeCategoryBookCounts(): Flow<List<CategoryBookCount>>
 }

@@ -78,6 +78,20 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val _books = MutableStateFlow<List<Book>>(emptyList())
     val books: StateFlow<List<Book>> = _books.asStateFlow()
 
+    /** 点击瞬间即生效的分类选择，待 DataStore 回写并读回一致值后清除 */
+    private val pendingCategory = MutableStateFlow<BookshelfCategory?>(null)
+
+    val selectedCategory: StateFlow<BookshelfCategory> =
+        combine(settingsStore.selectedCategoryFlow, pendingCategory) { stored, pending ->
+            // 在同一收集器内清理，保证 pending 的移除与 stored 的观测来自同一次发射
+            if (pending != null && pending == stored) pendingCategory.value = null
+            pending ?: stored
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = BookshelfCategory.All
+        )
+
     init {
         viewModelScope.launch {
             googleProfile.collect { profile ->
@@ -96,7 +110,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 repository.getAllBooks(),
                 repository.getAllCategories(),
                 repository.getAllBookCategoryCrossRefs(),
-                settingsStore.selectedCategoryFlow,
+                selectedCategory,
                 settingsStore.settingsFlow
             ) { allBooks, categories, crossRefs, selectedCat, currentSettings ->
                 filterAndSortBooks(allBooks, categories, crossRefs, selectedCat, currentSettings)
@@ -111,12 +125,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = BookshelfSettings()
-    )
-
-    val selectedCategory: StateFlow<BookshelfCategory> = settingsStore.selectedCategoryFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = BookshelfCategory.All
     )
 
     val customCategories: StateFlow<List<BookshelfCategory.Custom>> = settingsStore.customCategoriesFlow.stateIn(
@@ -185,23 +193,23 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     val categoryBookCounts: StateFlow<Map<String, Int>> = combine(
-        repository.getAllBooks(),
+        repository.getBookshelfBuiltInCounts(),
+        repository.getCategoryBookCounts(),
         repository.getAllCategories(),
-        repository.getAllBookCategoryCrossRefs(),
         settingsStore.customCategoriesFlow
-    ) { allBooks, categories, crossRefs, customCats ->
-        val countMap = mutableMapOf<String, Int>()
-        countMap[BookshelfCategory.All.key] = allBooks.size
-        countMap[BookshelfCategory.Author.key] = allBooks.count { !it.author.isNullOrBlank() }
-        countMap[BookshelfCategory.Series.key] = allBooks.count { !it.series.isNullOrBlank() }
-
-        val categoryIdToCount = crossRefs.groupingBy { it.categoryId }.eachCount()
+    ) { builtIn, customCounts, categories, customCats ->
+        val counts = mutableMapOf(
+            BookshelfCategory.All.key to builtIn.totalBooks,
+            BookshelfCategory.Author.key to builtIn.booksWithAuthor,
+            BookshelfCategory.Series.key to builtIn.booksWithSeries
+        )
+        val countByCategoryId = customCounts.associate { it.categoryId to it.bookCount }
+        val categoryIdByName = categories.associate { it.name to it.id }
         customCats.forEach { customCat ->
-            val entity = categories.find { it.name == customCat.name }
-            val count = if (entity != null) categoryIdToCount[entity.id] ?: 0 else 0
-            countMap[customCat.key] = count
+            val categoryId = categoryIdByName[customCat.name]
+            counts[customCat.key] = if (categoryId != null) countByCategoryId[categoryId] ?: 0 else 0
         }
-        countMap
+        counts
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
@@ -337,6 +345,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectCategory(category: BookshelfCategory) {
+        pendingCategory.value = category
         viewModelScope.launch {
             settingsStore.selectCategory(category)
         }

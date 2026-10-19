@@ -1202,7 +1202,6 @@ private fun BookDetailFloatingTopBar(
             Surface(
                 shape = DockShape,
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                tonalElevation = ElevationTokens.ElevatedDock.tonal,
                 shadowElevation = ElevationTokens.ElevatedDock.shadow,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1278,7 +1277,6 @@ private fun BookDetailFloatingTopBar(
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.82f),
-                    tonalElevation = ElevationTokens.CompactDock.tonal,
                     shadowElevation = ElevationTokens.CompactDock.shadow,
                     modifier = Modifier.size(44.dp)
                 ) {
@@ -1295,7 +1293,6 @@ private fun BookDetailFloatingTopBar(
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.82f),
-                    tonalElevation = ElevationTokens.CompactDock.tonal,
                     shadowElevation = ElevationTokens.CompactDock.shadow,
                     modifier = Modifier.size(44.dp)
                 ) {
