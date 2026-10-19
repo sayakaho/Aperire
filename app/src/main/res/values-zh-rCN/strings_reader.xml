@@ -9,6 +9,8 @@
     <string name="reader_cycle_theme">切换主题</string>
     <string name="reader_action_bookmark">书签</string>
     <string name="reader_action_auto_turn">自动翻页</string>
+    <string name="reader_action_gallery">插图</string>
+    <string name="reader_no_illustrations">本书暂无插图</string>
     <string name="reader_empty_chapter">本章暂无内容</string>
     <string name="reader_end_of_book">已读完全书</string>
 

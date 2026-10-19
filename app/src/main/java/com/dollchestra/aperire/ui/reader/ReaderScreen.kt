@@ -3,6 +3,7 @@ package com.dollchestra.aperire.ui.reader
 import android.app.Activity
 import android.content.ContextWrapper
 import android.view.ViewTreeObserver
+import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -55,10 +56,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.Toc
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -123,28 +124,50 @@ fun ReaderScreen(
     val dockActions = remember(
         isActionsReady,
         showChapterSheet,
+        activeImagePreview,
         showSettingsSheet,
         settings.autoTurnEnabled,
-        isCurrentBookmarked
+        isCurrentBookmarked,
+        uiState.illustrations
     ) {
         if (!isActionsReady) {
             emptyList()
         } else {
             val tocDesc = context.getString(R.string.reader_toc)
+            val galleryDesc = context.getString(R.string.reader_action_gallery)
             val autoTurnDesc = context.getString(R.string.reader_action_auto_turn)
             val bookmarkDesc = context.getString(R.string.reader_action_bookmark)
-            val themeDesc = context.getString(R.string.reader_cycle_theme)
             val settingsDesc = context.getString(R.string.reader_settings)
 
             listOf(
                 DockActionItem.SheetLauncher(
                     id = "toc",
-                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                    icon = Icons.AutoMirrored.Filled.Toc,
                     contentDescription = tocDesc,
                     isSheetOpen = showChapterSheet,
                     onClick = {
                         showControls = false
                         showChapterSheet = true
+                    }
+                ),
+                DockActionItem.SheetLauncher(
+                    id = "gallery",
+                    icon = Icons.Default.PhotoLibrary,
+                    contentDescription = galleryDesc,
+                    isSheetOpen = activeImagePreview != null,
+                    onClick = {
+                        val firstIllust = uiState.illustrations.firstOrNull()
+                        if (firstIllust != null) {
+                            showControls = false
+                            activeImagePreview = ReaderImagePreview(
+                                url = firstIllust.path,
+                                alt = firstIllust.alt,
+                                width = firstIllust.width,
+                                height = firstIllust.height
+                            )
+                        } else {
+                            Toast.makeText(context, context.getString(R.string.reader_no_illustrations), Toast.LENGTH_SHORT).show()
+                        }
                     }
                 ),
                 DockActionItem.ToggleShortcut(
@@ -162,14 +185,6 @@ fun ReaderScreen(
                     contentDescription = bookmarkDesc,
                     isActive = isCurrentBookmarked,
                     onToggle = { viewModel.toggleBookmarkAtCurrentOffset() }
-                ),
-                DockActionItem.ToggleShortcut(
-                    id = "theme",
-                    inactiveIcon = Icons.Default.Palette,
-                    activeIcon = Icons.Default.Palette,
-                    contentDescription = themeDesc,
-                    isActive = false,
-                    onToggle = { viewModel.cycleTheme() }
                 ),
                 DockActionItem.SheetLauncher(
                     id = "settings",

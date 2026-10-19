@@ -9,6 +9,8 @@
     <string name="reader_cycle_theme">Cycle theme</string>
     <string name="reader_action_bookmark">Bookmark</string>
     <string name="reader_action_auto_turn">Auto-turn</string>
+    <string name="reader_action_gallery">Illustrations</string>
+    <string name="reader_no_illustrations">No illustrations in this book</string>
     <string name="reader_empty_chapter">This chapter has no content</string>
     <string name="reader_end_of_book">End of book</string>
 

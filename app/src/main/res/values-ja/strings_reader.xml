@@ -9,6 +9,8 @@
     <string name="reader_cycle_theme">テーマ切替</string>
     <string name="reader_action_bookmark">しおり</string>
     <string name="reader_action_auto_turn">自動めくり</string>
+    <string name="reader_action_gallery">挿絵</string>
+    <string name="reader_no_illustrations">この本には挿絵がありません</string>
     <string name="reader_empty_chapter">この章には内容がありません</string>
     <string name="reader_end_of_book">読了</string>
 
