@@ -10,11 +10,16 @@ import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.ReadingProgress
 import com.dollchestra.aperire.domain.model.TocNode
 import com.dollchestra.aperire.domain.model.buildFullTocTree
+import com.dollchestra.aperire.ui.components.FlatTocItem
+import com.dollchestra.aperire.ui.components.flattenAllNodes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -62,20 +67,41 @@ data class BookDetailUiState(
     val fileItems: List<BookDetailFileItem> = emptyList(),
     val chapters: List<Chapter> = emptyList(),
     val tocTree: List<TocNode> = emptyList(),
+    val flatItems: List<FlatTocItem> = emptyList(),
+    val totalChapters: Int = 0,
     val progress: ReadingProgress? = null,
     val bookmarkCount: Int = 0,
     val highlightCount: Int = 0,
     val isDescriptionExpanded: Boolean = false
 )
 
+private data class ProcessedDetailData(
+    val metadataItems: List<BookDetailMetadataItem>,
+    val fileItems: List<BookDetailFileItem>,
+    val tocTree: List<TocNode>,
+    val flatItems: List<FlatTocItem>,
+    val totalChapters: Int
+)
+
 class BookDetailViewModel(
     application: Application,
-    val bookId: Long
+    val bookId: Long,
+    initialBook: Book? = BookRepository.getCachedBook(bookId)
 ) : AndroidViewModel(application) {
 
     private val repository = BookRepository(application)
 
-    private val _uiState = MutableStateFlow(BookDetailUiState())
+    private val _uiState = MutableStateFlow(
+        run {
+            val book = initialBook ?: BookRepository.getCachedBook(bookId)
+            BookDetailUiState(
+                isLoading = book == null,
+                book = book,
+                metadataItems = book?.let { buildMetadataItems(it) }.orEmpty(),
+                fileItems = book?.let { buildFileItems(application, it) }.orEmpty()
+            )
+        }
+    )
     val uiState: StateFlow<BookDetailUiState> = _uiState.asStateFlow()
 
     init {
@@ -84,24 +110,46 @@ class BookDetailViewModel(
 
     fun loadData() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true)
-            val book = repository.ensureBookMetadata(bookId)
-            val chapters = repository.getChapters(bookId)
-            val progress = repository.getProgress(bookId)
-            val bookmarks = repository.getBookmarks(bookId).first()
-            val highlights = repository.getHighlights(bookId).first()
+            if (_uiState.value.book == null) {
+                _uiState.value = _uiState.value.copy(isLoading = true)
+            }
 
-            val metadataItems = book?.let { buildMetadataItems(it) }.orEmpty()
-            val fileItems = book?.let { buildFileItems(getApplication(), it) }.orEmpty()
-            val tocTree = book?.let { buildFullTocTree(it.tocTree, chapters) }.orEmpty()
+            // 5 路独立数据库 IO 并行异步并发拉取，消除累加串行等待
+            val bookDeferred = async(Dispatchers.IO) { repository.ensureBookMetadata(bookId) }
+            val chaptersDeferred = async(Dispatchers.IO) { repository.getChapters(bookId) }
+            val progressDeferred = async(Dispatchers.IO) { repository.getProgress(bookId) }
+            val bookmarksDeferred = async(Dispatchers.IO) { repository.getBookmarks(bookId).first() }
+            val highlightsDeferred = async(Dispatchers.IO) { repository.getHighlights(bookId).first() }
+
+            val book = bookDeferred.await()
+            val chapters = chaptersDeferred.await()
+            val progress = progressDeferred.await()
+            val bookmarks = bookmarksDeferred.await()
+            val highlights = highlightsDeferred.await()
+
+            val app = getApplication<Application>()
+            // 纯计算逻辑与目录树扁平化全部转移至后台线程池，主线程零算力消耗
+            val processed = withContext(Dispatchers.Default) {
+                val meta = book?.let { buildMetadataItems(it) }.orEmpty()
+                val files = book?.let { buildFileItems(app, it) }.orEmpty()
+                val tree = book?.let { buildFullTocTree(it.tocTree, chapters) }.orEmpty()
+                val flats = flattenAllNodes(tree)
+                val total = run {
+                    val navigableCount = flats.count { it.node.targetChapterIndex != null }
+                    if (navigableCount > 0) navigableCount else flats.size
+                }
+                ProcessedDetailData(meta, files, tree, flats, total)
+            }
 
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
                 book = book,
-                metadataItems = metadataItems,
-                fileItems = fileItems,
+                metadataItems = processed.metadataItems,
+                fileItems = processed.fileItems,
                 chapters = chapters,
-                tocTree = tocTree,
+                tocTree = processed.tocTree,
+                flatItems = processed.flatItems,
+                totalChapters = processed.totalChapters,
                 progress = progress,
                 bookmarkCount = bookmarks.size,
                 highlightCount = highlights.size

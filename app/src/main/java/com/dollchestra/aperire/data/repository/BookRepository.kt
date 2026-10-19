@@ -54,19 +54,45 @@ import com.dollchestra.aperire.domain.model.BookManagementSettings
 
 class BookRepository(private val context: Context) {
 
+    companion object {
+        private val bookMemoryCache = java.util.concurrent.ConcurrentHashMap<Long, Book>()
+
+        fun getCachedBook(bookId: Long): Book? = bookMemoryCache[bookId]
+
+        fun putCachedBook(book: Book) {
+            bookMemoryCache[book.id] = book
+        }
+
+        fun putCachedBooks(books: List<Book>) {
+            for (book in books) {
+                bookMemoryCache[book.id] = book
+            }
+        }
+
+        fun evictCachedBook(bookId: Long) {
+            bookMemoryCache.remove(bookId)
+        }
+    }
+
     private val db = AppDatabase.getInstance(context)
-private val bookDao = db.bookDao()
+    private val bookDao = db.bookDao()
     private val categoryDao = db.categoryDao()
     private val bookmarkDao = db.bookmarkDao()
     private val highlightDao = db.highlightDao()
     private val readingSessionDao = db.readingSessionDao()
 
     fun getAllBooks(): Flow<List<Book>> {
-        return bookDao.getAllBooks().map { list -> list.map { it.toDomain() } }
+        return bookDao.getAllBooks().map { list ->
+            val domainBooks = list.map { it.toDomain() }
+            putCachedBooks(domainBooks)
+            domainBooks
+        }
     }
 
     suspend fun getInitialBooks(limit: Int = 20): List<Book> = withContext(Dispatchers.IO) {
-        bookDao.getInitialBooks(limit).map { it.toDomain() }
+        val domainBooks = bookDao.getInitialBooks(limit).map { it.toDomain() }
+        putCachedBooks(domainBooks)
+        domainBooks
     }
 
     fun getAllProgress(): Flow<Map<Long, ReadingProgress>> {
@@ -76,7 +102,7 @@ private val bookDao = db.bookDao()
     }
 
     suspend fun getBook(bookId: Long): Book? = withContext(Dispatchers.IO) {
-        bookDao.getBookById(bookId)?.toDomain()
+        getCachedBook(bookId) ?: bookDao.getBookById(bookId)?.toDomain()?.also { putCachedBook(it) }
     }
 
     /**
@@ -85,18 +111,13 @@ private val bookDao = db.bookDao()
     suspend fun ensureBookMetadata(bookId: Long): Book? = withContext(Dispatchers.IO) {
         val entity = bookDao.getBookById(bookId) ?: return@withContext null
         if (!entity.format.equals("epub", ignoreCase = true)) {
-            return@withContext entity.toDomain()
+            val domain = entity.toDomain()
+            putCachedBook(domain)
+            return@withContext domain
         }
 
-        val needsBackfill = (entity.publisher == null &&
-                entity.originalTitle == null &&
-                entity.illustrator == null &&
-                entity.translator == null &&
-                entity.isbn == null &&
-                entity.sourceUrl == null &&
-                entity.extent == null &&
-                entity.subjects == null) ||
-                entity.illustrationsJson == null
+        // 仅在未执行过新版元数据与插图探针（illustrationsJson 为 null）时触发一次性回填
+        val needsBackfill = entity.illustrationsJson == null
 
         if (needsBackfill) {
             try {
@@ -120,13 +141,22 @@ private val bookDao = db.bookDao()
                         illustrationsJson = Json.encodeToString(epubInfo.illustrations)
                     )
                     bookDao.updateBook(updated)
-                    return@withContext updated.toDomain()
+                    val domain = updated.toDomain()
+                    putCachedBook(domain)
+                    return@withContext domain
                 }
             } catch (_: Exception) {
-                // Ignore archive open error and fallback to domain entity
+                // 标记已尝试过补齐，避免后续进入重复解压解析
+                val fallback = entity.copy(illustrationsJson = "[]")
+                bookDao.updateBook(fallback)
+                val domain = fallback.toDomain()
+                putCachedBook(domain)
+                return@withContext domain
             }
         }
-        entity.toDomain()
+        val domain = entity.toDomain()
+        putCachedBook(domain)
+        domain
     }
 
     /**
@@ -391,6 +421,7 @@ private val bookDao = db.bookDao()
                 }
             }
             bookDao.deleteBook(bookId)
+            evictCachedBook(bookId)
         }
     }
 

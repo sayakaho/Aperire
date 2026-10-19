@@ -1,8 +1,10 @@
 package com.dollchestra.aperire.ui.library
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Patterns
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -68,6 +70,7 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -85,10 +88,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -118,6 +126,7 @@ import com.dollchestra.aperire.ui.components.expressiveSegmentedColors
 import com.dollchestra.aperire.ui.components.flattenAllNodes
 import com.dollchestra.aperire.ui.components.formatRelativeTime
 import com.dollchestra.aperire.ui.components.rememberCoverBitmap
+import com.dollchestra.aperire.ui.components.rememberCoverBlurBitmap
 import com.dollchestra.aperire.ui.components.segmentedListItemShapes
 import com.dollchestra.aperire.ui.components.smoothJumpToItem
 import com.dollchestra.aperire.ui.motion.MotionTokens
@@ -158,6 +167,28 @@ fun BookDetailScreen(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
+    val currentView = LocalView.current
+    val window = remember(currentView) {
+        var ctx = currentView.context
+        while (ctx is ContextWrapper) {
+            if (ctx is Activity) return@remember ctx.window
+            ctx = ctx.baseContext
+        }
+        null
+    }
+    val insetsController = remember(window, currentView) {
+        window?.let { WindowCompat.getInsetsController(it, currentView) }
+    }
+
+    DisposableEffect(insetsController, currentView) {
+        insetsController?.apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            show(WindowInsetsCompat.Type.systemBars())
+        }
+        currentView.requestApplyInsets()
+        onDispose {}
+    }
+
     val uiState by viewModel.uiState.collectAsState()
     var showResetDialog by remember { mutableStateOf(false) }
 
@@ -192,7 +223,7 @@ fun BookDetailScreen(
         val currentChapterIndex = uiState.progress?.chapterIndex ?: 0
         val progressPercent = uiState.progress?.progressPercent ?: 0f
 
-        val coverBitmap by rememberCoverBitmap(
+        val coverBlurBitmap by rememberCoverBlurBitmap(
             bookId = book.id,
             coverPath = book.coverPath,
             bookUuid = book.bookUuid
@@ -204,8 +235,19 @@ fun BookDetailScreen(
         // 吸顶锚点高度：状态栏 + 浮动胶囊高度 (48dp) + 浮动胶囊上外边距 (8dp) + 呼吸留白 (14dp)
         val minSheetTopPx = with(density) { (statusBarTop + 70.dp).toPx() }
 
-        // 动态记录海报展台自然展开高度
-        var heroHeightPx by remember { mutableFloatStateOf(0f) }
+        // 依据当前图书元数据动态预估初始海报展台高度，消灭首帧 0f 造成的吸顶突跳与二次排版
+        val initialHeroHeightPx = remember(book, statusBarTop, density) {
+            with(density) {
+                var baseDp = statusBarTop + 60.dp + 181.dp + 16.dp + 20.dp
+                baseDp += if (book.title.length > 18) 56.dp else 28.dp
+                if (!book.subtitle.isNullOrBlank()) baseDp += 24.dp
+                if (!book.originalTitle.isNullOrBlank()) baseDp += 20.dp
+                if (!book.author.isNullOrBlank() || !book.illustrator.isNullOrBlank() || !book.translator.isNullOrBlank()) baseDp += 26.dp
+                if (!book.series.isNullOrBlank() || !book.publicationType.isNullOrBlank()) baseDp += 40.dp
+                baseDp.toPx()
+            }
+        }
+        var heroHeightPx by remember(book.id) { mutableFloatStateOf(initialHeroHeightPx) }
 
         // 海报最大可折叠距离 (从海报底部到吸顶锚点的滑动跨度)
         val maxCollapsePx by remember {
@@ -221,17 +263,6 @@ fun BookDetailScreen(
         val collapseProgress by remember {
             derivedStateOf {
                 if (maxCollapsePx > 0f) (collapseOffsetPx / maxCollapsePx).coerceIn(0f, 1f) else 0f
-            }
-        }
-
-        // Sheet 顶边缘绝对 Y 坐标 (自海报底部向上推进，到达 minSheetTopPx 即吸顶钉死！)
-        val currentSheetTopPx by remember {
-            derivedStateOf {
-                if (heroHeightPx <= 0f) {
-                    minSheetTopPx
-                } else {
-                    (heroHeightPx - collapseOffsetPx).coerceAtLeast(minSheetTopPx)
-                }
             }
         }
 
@@ -300,7 +331,8 @@ fun BookDetailScreen(
             ) {
                 // ==================== Layer 0: 最底层全屏封面模糊背景 ====================
                 CoverBlurBackdrop(
-                    coverBitmap = coverBitmap,
+                    coverBitmap = coverBlurBitmap,
+                    isPreblurred = coverBlurBitmap != null,
                     alignment = Alignment.TopCenter,
                     scrim = CoverBlurScrim.ReaderDark(
                         dimColor = Color.Black,
@@ -309,39 +341,47 @@ fun BookDetailScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // ==================== Layer 1: 顶部海报展台 (Hero Section) ====================
-                BookDetailHeroSection(
-                    book = book,
+                // ==================== Layer 1 & 2: 单次测量自适应展台与 Sheet 内容区 ====================
+                BookDetailCollapsingStage(
                     collapseOffsetPx = collapseOffsetPx,
-                    collapseProgress = collapseProgress,
-                    statusBarTop = statusBarTop,
+                    minSheetTopPx = minSheetTopPx,
                     onHeroHeightMeasured = { height ->
-                        if (heroHeightPx == 0f) {
+                        if (heroHeightPx != height) {
                             heroHeightPx = height
                         }
                     },
-                    animatedVisibilityScope = animatedVisibilityScope
-                )
-
-                // ==================== Layer 2: 实体大圆角 Sheet 内容区 (Content Section) ====================
-                BookDetailSheet(
-                    book = book,
-                    metadataItems = uiState.metadataItems,
-                    fileItems = uiState.fileItems,
-                    chapters = uiState.chapters,
-                    tocTree = uiState.tocTree,
-                    currentChapterIndex = currentChapterIndex,
-                    progressPercent = progressPercent,
-                    progress = uiState.progress,
-                    bookmarkCount = uiState.bookmarkCount,
-                    highlightCount = uiState.highlightCount,
-                    isDescriptionExpanded = uiState.isDescriptionExpanded,
-                    onToggleDescription = { handleToggleDescription() },
-                    onSelectChapter = { index -> onOpenReader(book.id, index) },
-                    currentSheetTopPx = currentSheetTopPx,
-                    bottomPadding = innerPadding.calculateBottomPadding(),
-                    statusBarTop = statusBarTop,
-                    listState = listState
+                    heroContent = {
+                        BookDetailHeroSection(
+                            book = book,
+                            collapseOffsetPx = collapseOffsetPx,
+                            collapseProgress = collapseProgress,
+                            statusBarTop = statusBarTop,
+                            animatedVisibilityScope = animatedVisibilityScope
+                        )
+                    },
+                    sheetContent = {
+                        BookDetailSheet(
+                            book = book,
+                            metadataItems = uiState.metadataItems,
+                            fileItems = uiState.fileItems,
+                            chapters = uiState.chapters,
+                            tocTree = uiState.tocTree,
+                            flatItems = uiState.flatItems,
+                            totalChapters = uiState.totalChapters,
+                            currentChapterIndex = currentChapterIndex,
+                            progressPercent = progressPercent,
+                            progress = uiState.progress,
+                            bookmarkCount = uiState.bookmarkCount,
+                            highlightCount = uiState.highlightCount,
+                            isDescriptionExpanded = uiState.isDescriptionExpanded,
+                            onToggleDescription = { handleToggleDescription() },
+                            onSelectChapter = { index -> onOpenReader(book.id, index) },
+                            bottomPadding = innerPadding.calculateBottomPadding(),
+                            statusBarTop = statusBarTop,
+                            listState = listState
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize()
                 )
 
                 // ==================== 顶部独立悬浮灵动导航栏 (Floating TopBar) ====================
@@ -359,6 +399,56 @@ fun BookDetailScreen(
 }
 
 /**
+ * 展台与可滑动分段内容区的单次测量自适应布局容器 (Single-pass Collapsing Layout)。
+ *
+ * 核心架构优势：
+ * 1. 在首帧测量阶段（Measure Pass）直接测量海报展台的自然展开高度，并立即作为 Sheet 放置的基准 Y 偏移；
+ * 2. 彻底消灭 [onGloballyPositioned] 导致的“首帧 0f 吸顶遮挡海报、第二帧突跳下移”的双帧视觉抖动与二次全量排版；
+ * 3. 动态兼顾任意书籍的多行主标题、副标题、外文标题、创作者及系列徽章等不定高元素。
+ */
+@Composable
+private fun BookDetailCollapsingStage(
+    collapseOffsetPx: Float,
+    minSheetTopPx: Float,
+    heroContent: @Composable () -> Unit,
+    sheetContent: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    onHeroHeightMeasured: (Float) -> Unit = {}
+) {
+    Layout(
+        content = {
+            heroContent()
+            sheetContent()
+        },
+        modifier = modifier
+    ) { measurables, constraints ->
+        val heroPlaceable = if (measurables.isNotEmpty()) {
+            measurables[0].measure(constraints.copy(minHeight = 0))
+        } else null
+
+        val measuredHeroHeight = heroPlaceable?.height?.toFloat() ?: 0f
+        if (measuredHeroHeight > 0f) {
+            onHeroHeightMeasured(measuredHeroHeight)
+        }
+
+        val sheetPlaceable = if (measurables.size > 1) {
+            measurables[1].measure(constraints.copy(minHeight = 0))
+        } else null
+
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            heroPlaceable?.placeRelative(0, 0)
+
+            val sheetTop = if (measuredHeroHeight > 0f) {
+                (measuredHeroHeight - collapseOffsetPx).coerceAtLeast(minSheetTopPx).roundToInt()
+            } else {
+                minSheetTopPx.roundToInt()
+            }
+            sheetPlaceable?.placeRelative(0, sheetTop)
+        }
+    }
+}
+
+/**
  * 核心组件一：顶部海报展台（Hero Section）。
  *
  * 位于内容区 Sheet 下方，固定展示于页面上半部。随用户向上滑动产生平缓微视差位移（-0.4x），
@@ -368,7 +458,6 @@ fun BookDetailScreen(
  * @param collapseOffsetPx 当前折叠位移量（像素）
  * @param collapseProgress 归一化折叠进度（0f 完全展开 .. 1f 完全吸顶）
  * @param statusBarTop 系统状态栏顶部安全边距
- * @param onHeroHeightMeasured 海报展台自然展开高度初次测量完成时的回调，用于计算吸顶滑动跨度
  * @param animatedVisibilityScope 页面转场动画作用域，用于封面元素共享过渡
  * @param modifier 组件修饰符
  */
@@ -379,7 +468,6 @@ private fun BookDetailHeroSection(
     collapseOffsetPx: Float,
     collapseProgress: Float,
     statusBarTop: Dp,
-    onHeroHeightMeasured: (Float) -> Unit,
     animatedVisibilityScope: AnimatedVisibilityScope?,
     modifier: Modifier = Modifier
 ) {
@@ -387,9 +475,6 @@ private fun BookDetailHeroSection(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .fillMaxWidth()
-            .onGloballyPositioned { coordinates ->
-                onHeroHeightMeasured(coordinates.size.height.toFloat())
-            }
             .graphicsLayer {
                 // 微视差平缓向上滑退 (负向位移 -0.40x)，避免向下倒错位移
                 translationY = -collapseOffsetPx * 0.40f
@@ -552,6 +637,8 @@ private fun BookDetailHeroSection(
  * @param fileItems 预先由 ViewModel 格式化的文件系统及沙箱存储信息列表
  * @param chapters 目录章节列表
  * @param tocTree 图书完整大纲目录树
+ * @param flatItems 扁平化后的全量目录节点清单
+ * @param totalChapters 可导航有效章节总数
  * @param currentChapterIndex 当前阅读所处的章节索引
  * @param progressPercent 当前阅读进度百分比（0.0 .. 1.0）
  * @param progress 阅读进度详情实体
@@ -560,7 +647,6 @@ private fun BookDetailHeroSection(
  * @param isDescriptionExpanded 简介是否展开全文
  * @param onToggleDescription 切换简介展开状态回调
  * @param onSelectChapter 点击章节跳转阅读回调
- * @param currentSheetTopPx 内容区容器当前的绝对垂直偏移（Y 坐标）
  * @param bottomPadding 屏幕底部内边距
  * @param statusBarTop 状态栏顶部内边距
  * @param listState 内部 LazyColumn 的滚动状态，供回滚动画与视差联动读取
@@ -573,6 +659,8 @@ private fun BookDetailSheet(
     fileItems: List<BookDetailFileItem>,
     chapters: List<Chapter>,
     tocTree: List<TocNode>,
+    flatItems: List<com.dollchestra.aperire.ui.components.FlatTocItem>,
+    totalChapters: Int,
     currentChapterIndex: Int,
     progressPercent: Float,
     progress: ReadingProgress?,
@@ -581,7 +669,6 @@ private fun BookDetailSheet(
     isDescriptionExpanded: Boolean,
     onToggleDescription: () -> Unit,
     onSelectChapter: (Int) -> Unit,
-    currentSheetTopPx: Float,
     bottomPadding: Dp,
     statusBarTop: Dp,
     listState: LazyListState,
@@ -596,15 +683,6 @@ private fun BookDetailSheet(
     }
     val showTopRail = hasMacroStructure && topNodes.size > 1
 
-    val flatItems = remember(tocTree) {
-        flattenAllNodes(tocTree)
-    }
-
-    val totalChapters = remember(flatItems) {
-        val navigableCount = flatItems.count { it.node.targetChapterIndex != null }
-        if (navigableCount > 0) navigableCount else flatItems.size
-    }
-
     val activeTopNodeId = remember(flatItems, currentChapterIndex) {
         flatItems.firstOrNull { it.node.targetChapterIndex == currentChapterIndex }?.topLevelId
     }
@@ -617,9 +695,7 @@ private fun BookDetailSheet(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         tonalElevation = ElevationTokens.Card.tonal,
         shadowElevation = 10.dp,
-        modifier = modifier
-            .fillMaxWidth()
-            .offset { IntOffset(0, currentSheetTopPx.roundToInt()) }
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // 原生 M3 风格常驻固定拖动手柄
@@ -915,6 +991,16 @@ private fun rememberLinkifiedText(
     linkColor: Color = MaterialTheme.colorScheme.primary
 ): AnnotatedString {
     return remember(text, linkColor) {
+        val hasPotentialUrl = text.contains("http://", ignoreCase = true) ||
+                text.contains("https://", ignoreCase = true) ||
+                text.contains("ftp://", ignoreCase = true) ||
+                text.contains("www.", ignoreCase = true)
+        val hasPotentialEmail = text.contains('@')
+
+        if (!hasPotentialUrl && !hasPotentialEmail) {
+            return@remember AnnotatedString(text)
+        }
+
         val linkStyles = TextLinkStyles(style = SpanStyle(color = linkColor))
         buildAnnotatedString {
             append(text)

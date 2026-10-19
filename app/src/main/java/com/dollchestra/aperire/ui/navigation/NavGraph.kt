@@ -76,6 +76,7 @@ import androidx.navigation.NavHostController
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
+import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.domain.model.AppearanceSettings
 import com.dollchestra.aperire.domain.model.DarkModePreference
 import com.dollchestra.aperire.ui.MainScreen
@@ -302,10 +303,33 @@ fun AperireNavGraph(
         }
     }
 
-    val openReader: (ReaderRoute) -> Unit = remember(regularStack, stageController, density, isRtl, scope, coverTransitionState) {
+    val removeRegularEntryAndCleanup: (AperireNavEntry) -> Unit = remember(regularStack, saveableStateHolder) {
+        { entry ->
+            regularStack.remove(entry)
+            saveableStateHolder.removeState(entry.key)
+            entry.clear()
+        }
+    }
+
+    val openReader: (ReaderRoute) -> Unit = remember(
+        regularStack,
+        stageController,
+        density,
+        isRtl,
+        scope,
+        coverTransitionState,
+        removeRegularEntryAndCleanup,
+        isReaderSuspendedByDetail
+    ) {
         { route ->
             stageController.reset()
-            isReaderSuspendedByDetail = false
+            if (isReaderSuspendedByDetail) {
+                isReaderSuspendedByDetail = false
+                val detailEntry = regularStack.find { it.route is BookDetailRoute }
+                if (detailEntry != null) {
+                    removeRegularEntryAndCleanup(detailEntry)
+                }
+            }
             retainedReaderEntry?.let { old ->
                 if (activeReaderEntry?.key != old.key) {
                     saveableStateHolder.removeState(old.key)
@@ -379,7 +403,15 @@ fun AperireNavGraph(
         }
     }
 
-    val pushRegularRoute: (Any) -> Unit = remember(regularStack, stageController, density, isRtl, openReader) {
+    val pushRegularRoute: (Any) -> Unit = remember(
+        regularStack,
+        stageController,
+        density,
+        isRtl,
+        openReader,
+        activeReaderEntry,
+        isReaderSuspendedByDetail
+    ) {
         { route ->
             if (route is ReaderRoute) {
                 openReader(route)
@@ -392,21 +424,18 @@ fun AperireNavGraph(
                     application = application,
                 )
                 regularStack.add(newEntry)
+                val exitingKey = if (isReaderSuspendedByDetail && activeReaderEntry != null) {
+                    activeReaderEntry!!.key
+                } else {
+                    previousTop.key
+                }
                 stageController.startForwardOpen(
-                    exitingBottomKey = previousTop.key,
+                    exitingBottomKey = exitingKey,
                     enteringTopKey = newEntry.key,
                     density = density,
                     isRtl = isRtl,
                 )
             }
-        }
-    }
-
-    val removeRegularEntryAndCleanup: (AperireNavEntry) -> Unit = remember(regularStack, saveableStateHolder) {
-        { entry ->
-            regularStack.remove(entry)
-            saveableStateHolder.removeState(entry.key)
-            entry.clear()
         }
     }
 
@@ -417,11 +446,26 @@ fun AperireNavGraph(
         isRtl,
         removeRegularEntryAndCleanup,
         closeReaderByClick,
+        isReaderSuspendedByDetail,
+        activeReaderEntry,
     ) {
         {
-            if (activeReaderEntry != null) {
+            if (isReaderSuspendedByDetail && regularStack.size > 1 && !stageController.isAnimating) {
+                val closingTop = regularStack.last()
+                val enteringKey = activeReaderEntry?.key ?: regularStack[regularStack.lastIndex - 1].key
+                stageController.startBackwardClose(
+                    enteringBottomKey = enteringKey,
+                    exitingTopKey = closingTop.key,
+                    density = density,
+                    isRtl = isRtl,
+                    onFinished = {
+                        removeRegularEntryAndCleanup(closingTop)
+                        isReaderSuspendedByDetail = false
+                    },
+                )
+            } else if (activeReaderEntry != null && !isReaderSuspendedByDetail) {
                 closeReaderByClick()
-            } else if (regularStack.size > 1 && !stageController.isActive) {
+            } else if (regularStack.size > 1 && !stageController.isAnimating) {
                 val closingTop = regularStack.last()
                 val enteringBottom = regularStack[regularStack.lastIndex - 1]
                 stageController.startBackwardClose(
@@ -431,11 +475,6 @@ fun AperireNavGraph(
                     isRtl = isRtl,
                     onFinished = {
                         removeRegularEntryAndCleanup(closingTop)
-                        if (isReaderSuspendedByDetail && regularStack.size == 1 && retainedReaderEntry != null) {
-                            isReaderSuspendedByDetail = false
-                            activeReaderEntry = retainedReaderEntry
-                            isNonCoverReaderOpen = !isCurrentReaderAtCover
-                        }
                     },
                 )
             }
@@ -445,6 +484,7 @@ fun AperireNavGraph(
     val currentRegularStack by rememberUpdatedState(regularStack.toList())
     val currentActiveReader by rememberUpdatedState(activeReaderEntry)
     val currentReaderAtCover by rememberUpdatedState(isCurrentReaderAtCover)
+    val currentIsReaderSuspendedByDetail by rememberUpdatedState(isReaderSuspendedByDetail)
 
     DisposableEffect(Unit) {
         onDispose {
@@ -458,7 +498,7 @@ fun AperireNavGraph(
     val isPredictiveBackLocked = stageController.isAnimating
 
     // 阅读器返回手势拦截（封面页：SeekableTransitionState；正文页：AOSP 双阶段状态机）
-    PredictiveBackHandler(enabled = activeReaderEntry != null && !isPredictiveBackLocked) { progressFlow ->
+    PredictiveBackHandler(enabled = activeReaderEntry != null && !isReaderSuspendedByDetail && !isPredictiveBackLocked) { progressFlow ->
         val readerEntry = currentActiveReader ?: return@PredictiveBackHandler
         val enteringBottom = currentRegularStack.lastOrNull() ?: return@PredictiveBackHandler
         val atCover = currentReaderAtCover
@@ -523,11 +563,17 @@ fun AperireNavGraph(
     }
 
     // 常规页面栈 AOSP 双阶段预测式返回拦截
-    PredictiveBackHandler(enabled = activeReaderEntry == null && regularStack.size > 1 && !isPredictiveBackLocked) { progressFlow ->
+    PredictiveBackHandler(enabled = (activeReaderEntry == null || isReaderSuspendedByDetail) && regularStack.size > 1 && !isPredictiveBackLocked) { progressFlow ->
         val stackSnapshot = currentRegularStack
-        if (currentActiveReader != null || stackSnapshot.size <= 1) return@PredictiveBackHandler
+        val reader = currentActiveReader
+        val suspended = currentIsReaderSuspendedByDetail
+        if (stackSnapshot.size <= 1) return@PredictiveBackHandler
         val closingEntry = stackSnapshot.last()
-        val enteringEntry = stackSnapshot[stackSnapshot.lastIndex - 1]
+        val enteringBottomKey = if (suspended && stackSnapshot.size == 2 && reader != null) {
+            reader.key
+        } else {
+            stackSnapshot[stackSnapshot.lastIndex - 1].key
+        }
 
         var gestureStarted = false
         try {
@@ -536,7 +582,7 @@ fun AperireNavGraph(
                     gestureStarted = true
                     val effectiveSize = if (stageSize.width > 0 && stageSize.height > 0) stageSize else fallbackStageSize
                     stageController.startPredictiveGesture(
-                        enteringBottomKey = enteringEntry.key,
+                        enteringBottomKey = enteringBottomKey,
                         closingTopKey = closingEntry.key,
                         touchY = backEvent.touchY,
                         swipeEdge = backEvent.swipeEdge,
@@ -554,10 +600,8 @@ fun AperireNavGraph(
             if (gestureStarted) {
                 stageController.commitPredictiveBack {
                     removeRegularEntryAndCleanup(closingEntry)
-                    if (isReaderSuspendedByDetail && regularStack.size == 1 && retainedReaderEntry != null) {
+                    if (isReaderSuspendedByDetail) {
                         isReaderSuspendedByDetail = false
-                        activeReaderEntry = retainedReaderEntry
-                        isNonCoverReaderOpen = !isCurrentReaderAtCover
                     }
                 }
             } else {
@@ -576,10 +620,10 @@ fun AperireNavGraph(
             val bKey = stageController.bottomKey
             val tKey = stageController.topKey
             when {
-                reader != null && stageController.isActive && bKey != null -> {
+                reader != null && !isReaderSuspendedByDetail && stageController.isActive && bKey != null -> {
                     listOfNotNull(stack.find { it.key == bKey } ?: stack.lastOrNull())
                 }
-                reader != null && !isCurrentReaderAtCover && !stageController.isActive -> {
+                reader != null && !isReaderSuspendedByDetail && !isCurrentReaderAtCover && !stageController.isActive -> {
                     emptyList()
                 }
                 stageController.isActive && bKey != null && tKey != null -> {
@@ -618,7 +662,12 @@ fun AperireNavGraph(
             ) {
                 val coverSharedVisibilityScope = this
                 Box(modifier = Modifier.fillMaxSize()) {
-                    visibleRegularEntries.forEachIndexed { index, entry ->
+                    val baseEntries = if (isReaderSuspendedByDetail) {
+                        visibleRegularEntries.filter { it.key != regularStack.lastOrNull()?.key }
+                    } else {
+                        visibleRegularEntries
+                    }
+                    baseEntries.forEachIndexed { index, entry ->
                         key(entry.key) {
                             if (index > 0 && stageController.scrimAlpha > 0f) {
                                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -627,7 +676,7 @@ fun AperireNavGraph(
                             }
 
                             val isInteractive = activeReaderEntry == null &&
-                                !stageController.isActive &&
+                                !stageController.isAnimating &&
                                 !isCoverPredictiveSeeking &&
                                 entry.key == regularStack.lastOrNull()?.key
 
@@ -683,7 +732,7 @@ fun AperireNavGraph(
             }
 
             // 正文阅读器与底层常规页面进行预测式返回时的中间 Scrim 遮罩
-            if (isReaderOpen && !isCurrentReaderAtCover && stageController.scrimAlpha > 0f) {
+            if ((isReaderOpen || isReaderSuspendedByDetail) && !isCurrentReaderAtCover && stageController.scrimAlpha > 0f) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawRect(Color.Black, alpha = stageController.scrimAlpha)
                 }
@@ -704,7 +753,8 @@ fun AperireNavGraph(
                 if (currentReader != null) {
                     val isReaderTransitioningOut = (stageController.isActive && stageController.topKey == currentReader.key) ||
                         isCoverPredictiveSeeking ||
-                        activeReaderEntry == null
+                        activeReaderEntry == null ||
+                        isReaderSuspendedByDetail
 
                     key(currentReader.key) {
                         Box(
@@ -723,6 +773,23 @@ fun AperireNavGraph(
                                         clip = true
                                     }
                                 }
+                                .then(
+                                    if (isReaderSuspendedByDetail) {
+                                        Modifier
+                                            .clearAndSetSemantics { }
+                                            .pointerInput(Unit) {
+                                                awaitPointerEventScope {
+                                                    while (true) {
+                                                        awaitPointerEvent(PointerEventPass.Initial)
+                                                            .changes
+                                                            .forEach { it.consume() }
+                                                    }
+                                                }
+                                            }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                         ) {
                             CompositionLocalProvider(LocalViewModelStoreOwner provides currentReader) {
                                 saveableStateHolder.SaveableStateProvider(key = currentReader.key) {
@@ -745,8 +812,6 @@ fun AperireNavGraph(
                                         onBack = closeReaderByClick,
                                         onNavigateToBookDetail = { bookId ->
                                             isReaderSuspendedByDetail = true
-                                            activeReaderEntry = null
-                                            isNonCoverReaderOpen = false
                                             pushRegularRoute(BookDetailRoute(bookId))
                                         },
                                         sharedTransitionScope = sharedTransitionScope,
@@ -775,6 +840,69 @@ fun AperireNavGraph(
                     }
                 }
             }
+
+            // 层级 3：在全屏阅读器之上打开的常规页面（如从阅读器进入的书籍详情页）
+            if (isReaderSuspendedByDetail) {
+                val topDetailEntry = visibleRegularEntries.find { it.key == regularStack.lastOrNull()?.key }
+                if (topDetailEntry != null) {
+                    key(topDetailEntry.key) {
+                        if (stageController.scrimAlpha > 0f) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawRect(Color.Black, alpha = stageController.scrimAlpha)
+                            }
+                        }
+
+                        val isInteractive = !stageController.isAnimating && !isCoverPredictiveSeeking
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    val transform = stageController.transformFor(topDetailEntry.key)
+                                    transformOrigin = TransformOrigin(0f, 0f)
+                                    scaleX = transform.scale
+                                    scaleY = transform.scale
+                                    translationX = transform.translationX
+                                    translationY = transform.translationY
+                                    alpha = transform.alpha
+                                    if (transform.cornerRadius > 0.5f) {
+                                        shape = RoundedCornerShape(transform.cornerRadius)
+                                        clip = true
+                                    }
+                                }
+                                .then(
+                                    if (!isInteractive) {
+                                        Modifier
+                                            .clearAndSetSemantics { }
+                                            .pointerInput(Unit) {
+                                                awaitPointerEventScope {
+                                                    while (true) {
+                                                        awaitPointerEvent(PointerEventPass.Initial)
+                                                            .changes
+                                                            .forEach { it.consume() }
+                                                    }
+                                                }
+                                            }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                        ) {
+                            RenderRegularEntry(
+                                entry = topDetailEntry,
+                                saveableStateHolder = saveableStateHolder,
+                                application = application,
+                                bookshelfViewModel = bookshelfViewModel,
+                                appearanceSettings = appearanceSettings,
+                                navigateTo = pushRegularRoute,
+                                popBackStack = popRegularRouteByClick,
+                                sharedTransitionScope = sharedTransitionScope,
+                                coverAnimatedVisibilityScope = null,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -790,7 +918,7 @@ private fun RenderRegularEntry(
     navigateTo: (Any) -> Unit,
     popBackStack: () -> Unit,
     sharedTransitionScope: SharedTransitionScope,
-    coverAnimatedVisibilityScope: AnimatedVisibilityScope,
+    coverAnimatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
     CompositionLocalProvider(LocalViewModelStoreOwner provides entry) {
         saveableStateHolder.SaveableStateProvider(key = entry.key) {
@@ -836,7 +964,9 @@ private fun RenderRegularEntry(
                         object : ViewModelProvider.Factory {
                             @Suppress("UNCHECKED_CAST")
                             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                                return BookDetailViewModel(application, route.bookId) as T
+                                val initialBook = BookRepository.getCachedBook(route.bookId)
+                                    ?: bookshelfViewModel.books.value.find { it.id == route.bookId }
+                                return BookDetailViewModel(application, route.bookId, initialBook) as T
                             }
                         }
                     }

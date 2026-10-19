@@ -238,15 +238,19 @@ fun ReaderScreen(
         }
     }
 
-    val applySystemBars: (Boolean) -> Unit = remember(insetsController, currentView) {
+    val applySystemBars: (Boolean) -> Unit = remember(insetsController, currentView, isParentTransitioning, isExiting) {
         { visible ->
-            currentView.post {
-                insetsController?.apply {
-                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-                    if (visible) {
-                        show(WindowInsetsCompat.Type.systemBars())
-                    } else {
-                        hide(WindowInsetsCompat.Type.systemBars())
+            if (isParentTransitioning || isExiting) {
+                restoreSystemBars()
+            } else {
+                currentView.post {
+                    insetsController?.apply {
+                        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                        if (visible) {
+                            show(WindowInsetsCompat.Type.systemBars())
+                        } else {
+                            hide(WindowInsetsCompat.Type.systemBars())
+                        }
                     }
                 }
             }
@@ -277,6 +281,7 @@ fun ReaderScreen(
             viewModel.pauseReadingSession()
         } else {
             viewModel.resumeReadingSession()
+            applySystemBars(showControls)
         }
     }
 
@@ -321,8 +326,8 @@ fun ReaderScreen(
         }
     }
 
-    // 仅在控制菜单打开且无弹窗无大图时以预测式返回手势拦截并跟手收起顶底栏，弹窗返回手势完整交由 ModalBottomSheet 自身的退场动画闭环承接
-    val handleControlsBack = showControls && !showSettingsSheet && !showChapterSheet && activeImagePreview == null
+    // 仅在控制菜单打开且无弹窗无大图且非后台挂起时以预测式返回手势拦截并跟手收起顶底栏
+    val handleControlsBack = showControls && !showSettingsSheet && !showChapterSheet && activeImagePreview == null && !isParentTransitioning
     var controlsBackProgress by remember { mutableFloatStateOf(0f) }
     PredictiveBackHandler(enabled = handleControlsBack) { progress ->
         try {
@@ -592,7 +597,12 @@ fun ReaderScreen(
                     visible = showControls,
                     title = uiState.book?.title ?: "",
                     onBack = handleBack,
-                    onOpenDetail = uiState.book?.let { b -> { onNavigateToBookDetail?.invoke(b.id) } },
+                    onOpenDetail = uiState.book?.let { b ->
+                        {
+                            showControls = false
+                            onNavigateToBookDetail?.invoke(b.id)
+                        }
+                    },
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .graphicsLayer {

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
@@ -140,7 +141,7 @@ internal class AospStageTransitionController(
     private val linearInterpolator = LinearInterpolator()
 
     val isActive: Boolean
-        get() = mode != Mode.Idle
+        get() = mode != Mode.Idle || bottomKey != null
 
     val isAnimating: Boolean
         get() = mode == Mode.ForwardOpen ||
@@ -160,7 +161,7 @@ internal class AospStageTransitionController(
     /**
      * 启动 AOSP 标准前进动画（activity_open_enter + activity_open_exit）：
      * - 顶层新页（enteringTopKey）：从 +96dp 滑入 0dp（450ms fast_out_extra_slow_in），延迟 50ms 后 83ms 线性淡入。
-     * - 底层旧页（exitingBottomKey）：从 0dp 滑向 -96dp（450ms fast_out_extra_slow_in），保持完全不透明。
+     * - 底层旧页（exitingBottomKey）：从 0dp 滑向 -96dp（450ms fast_out_extra_slow_in），自 120ms 起平滑淡出，避免在终点突兀闪现消失。
      */
     fun startForwardOpen(
         exitingBottomKey: String,
@@ -191,16 +192,22 @@ internal class AospStageTransitionController(
                 val slideFraction = emphasizedEasing.transform(rawFraction)
                 val elapsedMs = rawFraction * ACTIVITY_TRANSITION_MILLIS
                 val enterAlpha = ((elapsedMs - 50f) / 83f).coerceIn(0f, 1f)
+                val exitAlpha = (1f - ((elapsedMs - 120f) / 260f)).coerceIn(0f, 1f)
 
                 bottomTransform = PageLayerTransform(
                     translationX = -shift * slideFraction,
-                    alpha = 1f,
+                    alpha = exitAlpha,
                 )
                 topTransform = PageLayerTransform(
                     translationX = shift * (1f - slideFraction),
                     alpha = enterAlpha,
                 )
             }
+            topTransform = PageLayerTransform.Identity
+            bottomTransform = PageLayerTransform(translationX = -shift, alpha = 0f)
+            mode = Mode.Idle
+            // 错峰延迟重置：新页 450ms 完成平滑落位后，延后 200ms 再卸载旧页，消灭同步析构卡顿与掉帧
+            delay(200)
             reset()
         }
     }
