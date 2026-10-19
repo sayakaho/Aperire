@@ -94,6 +94,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -181,11 +182,16 @@ fun BookDetailScreen(
     }
 
     DisposableEffect(insetsController, currentView) {
+        val rootInsets = ViewCompat.getRootWindowInsets(currentView)
+        val systemBarsVisible = rootInsets?.isVisible(WindowInsetsCompat.Type.statusBars()) == true &&
+            rootInsets.isVisible(WindowInsetsCompat.Type.navigationBars())
         insetsController?.apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-            show(WindowInsetsCompat.Type.systemBars())
+            if (!systemBarsVisible) {
+                show(WindowInsetsCompat.Type.systemBars())
+                currentView.requestApplyInsets()
+            }
         }
-        currentView.requestApplyInsets()
         onDispose {}
     }
 
@@ -259,10 +265,16 @@ fun BookDetailScreen(
         // 折叠手势位移偏移量 (0f 初始海报完全展开 .. maxCollapsePx 彻底吸顶锁定)
         var collapseOffsetPx by remember { mutableFloatStateOf(0f) }
 
-        // 归一化折叠进度 (0f .. 1f)
+        // 归一化折叠进度 (0f .. 1f)：未发生折叠偏移时短路返回 0f，避免首帧 Measure 回写 heroHeightPx 触发重组
         val collapseProgress by remember {
             derivedStateOf {
-                if (maxCollapsePx > 0f) (collapseOffsetPx / maxCollapsePx).coerceIn(0f, 1f) else 0f
+                if (collapseOffsetPx <= 0f) {
+                    0f
+                } else if (maxCollapsePx > 0f) {
+                    (collapseOffsetPx / maxCollapsePx).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
             }
         }
 
@@ -274,7 +286,7 @@ fun BookDetailScreen(
             }
         }
 
-        val nestedScrollConnection = remember(maxCollapsePx) {
+        val nestedScrollConnection = remember {
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     val dy = available.y
@@ -431,18 +443,24 @@ private fun BookDetailCollapsingStage(
             onHeroHeightMeasured(measuredHeroHeight)
         }
 
+        val sheetTop = if (measuredHeroHeight > 0f) {
+            (measuredHeroHeight - collapseOffsetPx).coerceAtLeast(minSheetTopPx).roundToInt()
+        } else {
+            minSheetTopPx.roundToInt()
+        }
+        val sheetHeight = (constraints.maxHeight - sheetTop).coerceAtLeast(0)
+
         val sheetPlaceable = if (measurables.size > 1) {
-            measurables[1].measure(constraints.copy(minHeight = 0))
+            measurables[1].measure(
+                constraints.copy(
+                    minHeight = sheetHeight,
+                    maxHeight = sheetHeight
+                )
+            )
         } else null
 
         layout(constraints.maxWidth, constraints.maxHeight) {
             heroPlaceable?.placeRelative(0, 0)
-
-            val sheetTop = if (measuredHeroHeight > 0f) {
-                (measuredHeroHeight - collapseOffsetPx).coerceAtLeast(minSheetTopPx).roundToInt()
-            } else {
-                minSheetTopPx.roundToInt()
-            }
             sheetPlaceable?.placeRelative(0, sheetTop)
         }
     }
@@ -687,7 +705,13 @@ private fun BookDetailSheet(
         flatItems.firstOrNull { it.node.targetChapterIndex == currentChapterIndex }?.topLevelId
     }
 
-    val tocListState = rememberLazyListState()
+    val initialTocIndex = remember(flatItems, currentChapterIndex) {
+        val pos = flatItems.indexOfFirst { it.node.targetChapterIndex == currentChapterIndex }
+        if (pos >= 0) (pos - 2).coerceAtLeast(0) else 0
+    }
+    val tocListState = remember(flatItems.isNotEmpty()) {
+        LazyListState(firstVisibleItemIndex = initialTocIndex)
+    }
     val topRailScrollState = rememberScrollState()
     var tocScrollJob by remember { mutableStateOf<Job?>(null) }
 
@@ -720,7 +744,7 @@ private fun BookDetailSheet(
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    bottom = bottomPadding + 48.dp + statusBarTop + 70.dp
+                    bottom = bottomPadding + 32.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                 modifier = Modifier.fillMaxSize()

@@ -26,6 +26,9 @@ interface HighlightDao {
     @Query("SELECT * FROM highlights WHERE bookId = :bookId ORDER BY chapterIndex ASC, startCharOffset ASC")
     fun getHighlightsForBook(bookId: Long): Flow<List<HighlightEntity>>
 
+    @Query("SELECT COUNT(*) FROM highlights WHERE bookId = :bookId")
+    suspend fun getHighlightCountForBook(bookId: Long): Int
+
     @Query("SELECT * FROM highlights WHERE bookId = :bookId AND chapterIndex = :chapterIndex ORDER BY startCharOffset ASC")
     fun getHighlightsForChapter(bookId: Long, chapterIndex: Int): Flow<List<HighlightEntity>>
 

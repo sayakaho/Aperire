@@ -56,8 +56,8 @@ data class Book(
     val tocJson: String? = null,
     val illustrationsJson: String? = null
 ) {
-    val tocTree: List<TocNode>
-        get() = if (!tocJson.isNullOrEmpty()) {
+    val tocTree: List<TocNode> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (!tocJson.isNullOrEmpty()) {
             try {
                 tocJsonParser.decodeFromString<List<TocNode>>(tocJson)
             } catch (_: Exception) {
@@ -66,9 +66,10 @@ data class Book(
         } else {
             emptyList()
         }
+    }
 
-    val illustrations: List<BookIllustration>
-        get() = if (!illustrationsJson.isNullOrEmpty()) {
+    val illustrations: List<BookIllustration> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (!illustrationsJson.isNullOrEmpty()) {
             try {
                 tocJsonParser.decodeFromString<List<BookIllustration>>(illustrationsJson)
             } catch (_: Exception) {
@@ -77,6 +78,7 @@ data class Book(
         } else {
             emptyList()
         }
+    }
 }
 
 data class Chapter(

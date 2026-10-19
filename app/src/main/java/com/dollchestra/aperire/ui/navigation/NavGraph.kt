@@ -966,7 +966,14 @@ private fun RenderRegularEntry(
                             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                                 val initialBook = BookRepository.getCachedBook(route.bookId)
                                     ?: bookshelfViewModel.books.value.find { it.id == route.bookId }
-                                return BookDetailViewModel(application, route.bookId, initialBook) as T
+                                val initialProgress = BookRepository.getCachedProgress(route.bookId)
+                                    ?: bookshelfViewModel.readingProgressMap.value[route.bookId]
+                                return BookDetailViewModel(
+                                    application = application,
+                                    bookId = route.bookId,
+                                    initialBook = initialBook,
+                                    initialProgress = initialProgress
+                                ) as T
                             }
                         }
                     }

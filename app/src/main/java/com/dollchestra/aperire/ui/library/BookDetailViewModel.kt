@@ -13,11 +13,9 @@ import com.dollchestra.aperire.domain.model.buildFullTocTree
 import com.dollchestra.aperire.ui.components.FlatTocItem
 import com.dollchestra.aperire.ui.components.flattenAllNodes
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -75,6 +73,14 @@ data class BookDetailUiState(
     val isDescriptionExpanded: Boolean = false
 )
 
+private data class IoLoadedDetailData(
+    val book: Book?,
+    val chapters: List<Chapter>,
+    val progress: ReadingProgress?,
+    val bookmarkCount: Int,
+    val highlightCount: Int
+)
+
 private data class ProcessedDetailData(
     val metadataItems: List<BookDetailMetadataItem>,
     val fileItems: List<BookDetailFileItem>,
@@ -86,7 +92,8 @@ private data class ProcessedDetailData(
 class BookDetailViewModel(
     application: Application,
     val bookId: Long,
-    initialBook: Book? = BookRepository.getCachedBook(bookId)
+    initialBook: Book? = BookRepository.getCachedBook(bookId),
+    initialProgress: ReadingProgress? = BookRepository.getCachedProgress(bookId)
 ) : AndroidViewModel(application) {
 
     private val repository = BookRepository(application)
@@ -94,11 +101,30 @@ class BookDetailViewModel(
     private val _uiState = MutableStateFlow(
         run {
             val book = initialBook ?: BookRepository.getCachedBook(bookId)
+            val cachedChapters = BookRepository.getCachedChapters(bookId).orEmpty()
+            val progress = initialProgress ?: BookRepository.getCachedProgress(bookId)
+            val initialTree = if (book != null && (cachedChapters.isNotEmpty() || book.tocTree.isNotEmpty())) {
+                buildFullTocTree(book.tocTree, cachedChapters)
+            } else {
+                emptyList()
+            }
+            val initialFlats = if (initialTree.isNotEmpty()) flattenAllNodes(initialTree) else emptyList()
+            val initialTotal = if (initialFlats.isNotEmpty()) {
+                val navigableCount = initialFlats.count { it.node.targetChapterIndex != null }
+                if (navigableCount > 0) navigableCount else initialFlats.size
+            } else {
+                book?.totalChapters ?: 0
+            }
             BookDetailUiState(
                 isLoading = book == null,
                 book = book,
                 metadataItems = book?.let { buildMetadataItems(it) }.orEmpty(),
-                fileItems = book?.let { buildFileItems(application, it) }.orEmpty()
+                fileItems = book?.let { buildFileItems(application, it) }.orEmpty(),
+                chapters = cachedChapters,
+                tocTree = initialTree,
+                flatItems = initialFlats,
+                totalChapters = initialTotal,
+                progress = progress
             )
         }
     )
@@ -110,31 +136,52 @@ class BookDetailViewModel(
 
     fun loadData() {
         viewModelScope.launch {
-            if (_uiState.value.book == null) {
-                _uiState.value = _uiState.value.copy(isLoading = true)
+            val current = _uiState.value
+            if (current.book == null) {
+                _uiState.value = current.copy(isLoading = true)
             }
 
-            // 5 路独立数据库 IO 并行异步并发拉取，消除累加串行等待
-            val bookDeferred = async(Dispatchers.IO) { repository.ensureBookMetadata(bookId) }
-            val chaptersDeferred = async(Dispatchers.IO) { repository.getChapters(bookId) }
-            val progressDeferred = async(Dispatchers.IO) { repository.getProgress(bookId) }
-            val bookmarksDeferred = async(Dispatchers.IO) { repository.getBookmarks(bookId).first() }
-            val highlightsDeferred = async(Dispatchers.IO) { repository.getHighlights(bookId).first() }
-
-            val book = bookDeferred.await()
-            val chapters = chaptersDeferred.await()
-            val progress = progressDeferred.await()
-            val bookmarks = bookmarksDeferred.await()
-            val highlights = highlightsDeferred.await()
-
             val app = getApplication<Application>()
-            // 纯计算逻辑与目录树扁平化全部转移至后台线程池，主线程零算力消耗
+            val (book, chapters, progress, bookmarkCount, highlightCount) = withContext(Dispatchers.IO) {
+                val loadedBook = repository.ensureBookMetadata(bookId)
+                val loadedChapters = repository.getChapters(bookId)
+                val loadedProgress = repository.getProgress(bookId)
+                val bCount = repository.getBookmarkCount(bookId)
+                val hCount = repository.getHighlightCount(bookId)
+                IoLoadedDetailData(loadedBook, loadedChapters, loadedProgress, bCount, hCount)
+            }
+
             val processed = withContext(Dispatchers.Default) {
-                val meta = book?.let { buildMetadataItems(it) }.orEmpty()
-                val files = book?.let { buildFileItems(app, it) }.orEmpty()
-                val tree = book?.let { buildFullTocTree(it.tocTree, chapters) }.orEmpty()
-                val flats = flattenAllNodes(tree)
-                val total = run {
+                val stateSnapshot = _uiState.value
+                val reuseMetaAndFiles = stateSnapshot.book === book &&
+                    stateSnapshot.metadataItems.isNotEmpty() &&
+                    stateSnapshot.fileItems.isNotEmpty()
+                val meta = if (reuseMetaAndFiles) {
+                    stateSnapshot.metadataItems
+                } else {
+                    book?.let { buildMetadataItems(it) }.orEmpty()
+                }
+                val files = if (reuseMetaAndFiles) {
+                    stateSnapshot.fileItems
+                } else {
+                    book?.let { buildFileItems(app, it) }.orEmpty()
+                }
+                val reuseToc = stateSnapshot.book === book &&
+                    stateSnapshot.chapters === chapters &&
+                    stateSnapshot.flatItems.isNotEmpty()
+                val tree = if (reuseToc) {
+                    stateSnapshot.tocTree
+                } else {
+                    book?.let { buildFullTocTree(it.tocTree, chapters) }.orEmpty()
+                }
+                val flats = if (reuseToc) {
+                    stateSnapshot.flatItems
+                } else {
+                    flattenAllNodes(tree)
+                }
+                val total = if (reuseToc) {
+                    stateSnapshot.totalChapters
+                } else {
                     val navigableCount = flats.count { it.node.targetChapterIndex != null }
                     if (navigableCount > 0) navigableCount else flats.size
                 }
@@ -151,8 +198,8 @@ class BookDetailViewModel(
                 flatItems = processed.flatItems,
                 totalChapters = processed.totalChapters,
                 progress = progress,
-                bookmarkCount = bookmarks.size,
-                highlightCount = highlights.size
+                bookmarkCount = bookmarkCount,
+                highlightCount = highlightCount
             )
         }
     }

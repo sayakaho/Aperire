@@ -290,25 +290,11 @@ fun BookshelfScreen(
                                         dampingRatio = Spring.DampingRatioMediumBouncy,
                                         stiffness = Spring.StiffnessMediumLow
                                     )
-                                ) +
-                                expandHorizontally(
-                                    expandFrom = Alignment.Start,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
                                 ),
                         exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
                                scaleOut(
                                    targetScale = 0.6f,
                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                               ) +
-                               shrinkHorizontally(
-                                   shrinkTowards = Alignment.Start,
-                                   animationSpec = spring(
-                                       dampingRatio = Spring.DampingRatioNoBouncy,
-                                       stiffness = Spring.StiffnessMediumLow
-                                   )
                                )
                     ) {
                         IconButton(
@@ -442,7 +428,6 @@ fun BookshelfScreen(
                                     ) {
                                         IconButton(
                                             onClick = {
-                                                selectedBookIds = emptySet()
                                                 onOpenBookDetail(singleBookId)
                                             }
                                         ) {

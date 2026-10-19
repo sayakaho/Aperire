@@ -56,6 +56,8 @@ class BookRepository(private val context: Context) {
 
     companion object {
         private val bookMemoryCache = java.util.concurrent.ConcurrentHashMap<Long, Book>()
+        private val chaptersMemoryCache = java.util.concurrent.ConcurrentHashMap<Long, List<Chapter>>()
+        private val progressMemoryCache = java.util.concurrent.ConcurrentHashMap<Long, ReadingProgress>()
 
         fun getCachedBook(bookId: Long): Book? = bookMemoryCache[bookId]
 
@@ -69,8 +71,22 @@ class BookRepository(private val context: Context) {
             }
         }
 
+        fun getCachedChapters(bookId: Long): List<Chapter>? = chaptersMemoryCache[bookId]
+
+        fun putCachedChapters(bookId: Long, chapters: List<Chapter>) {
+            chaptersMemoryCache[bookId] = chapters
+        }
+
+        fun getCachedProgress(bookId: Long): ReadingProgress? = progressMemoryCache[bookId]
+
+        fun putCachedProgress(progress: ReadingProgress) {
+            progressMemoryCache[progress.bookId] = progress
+        }
+
         fun evictCachedBook(bookId: Long) {
             bookMemoryCache.remove(bookId)
+            chaptersMemoryCache.remove(bookId)
+            progressMemoryCache.remove(bookId)
         }
     }
 
@@ -97,7 +113,11 @@ class BookRepository(private val context: Context) {
 
     fun getAllProgress(): Flow<Map<Long, ReadingProgress>> {
         return bookDao.getAllProgress().map { list ->
-            list.associate { it.bookId to it.toDomain() }
+            list.associate {
+                val domain = it.toDomain()
+                putCachedProgress(domain)
+                it.bookId to domain
+            }
         }
     }
 
@@ -109,6 +129,11 @@ class BookRepository(private val context: Context) {
      * 获取书籍并在缺失扩展元信息时自动从沙箱 EPUB 文件补齐并持久化保存
      */
     suspend fun ensureBookMetadata(bookId: Long): Book? = withContext(Dispatchers.IO) {
+        val cached = getCachedBook(bookId)
+        if (cached != null && (!cached.format.equals("epub", ignoreCase = true) || cached.illustrationsJson != null)) {
+            return@withContext cached
+        }
+
         val entity = bookDao.getBookById(bookId) ?: return@withContext null
         if (!entity.format.equals("epub", ignoreCase = true)) {
             val domain = entity.toDomain()
@@ -341,7 +366,9 @@ class BookRepository(private val context: Context) {
             bookDao.updateBook(updatedEntity)
         }
 
-        bookDao.getBookById(bookId)?.toDomain()
+        chaptersMemoryCache.remove(bookId)
+        progressMemoryCache.remove(bookId)
+        bookDao.getBookById(bookId)?.toDomain()?.also { putCachedBook(it) }
     }
 
     /**
@@ -426,7 +453,9 @@ class BookRepository(private val context: Context) {
     }
 
     suspend fun getChapters(bookId: Long): List<Chapter> = withContext(Dispatchers.IO) {
-        bookDao.getChapters(bookId).map { it.toDomain() }
+        getCachedChapters(bookId) ?: bookDao.getChapters(bookId).map { it.toDomain() }.also {
+            putCachedChapters(bookId, it)
+        }
     }
 
 
@@ -954,11 +983,13 @@ class BookRepository(private val context: Context) {
     }
 
     fun observeProgress(bookId: Long): Flow<ReadingProgress?> {
-        return bookDao.observeProgress(bookId).map { it?.toDomain() }
+        return bookDao.observeProgress(bookId).map {
+            it?.toDomain()?.also { domain -> putCachedProgress(domain) }
+        }
     }
 
     suspend fun getProgress(bookId: Long): ReadingProgress? = withContext(Dispatchers.IO) {
-        bookDao.getProgress(bookId)?.toDomain()
+        getCachedProgress(bookId) ?: bookDao.getProgress(bookId)?.toDomain()?.also { putCachedProgress(it) }
     }
 
     fun observeReadingHistory(): Flow<List<ReadingHistoryEntry>> {
@@ -976,6 +1007,7 @@ class BookRepository(private val context: Context) {
         progress: ReadingProgress,
         readAt: Long = System.currentTimeMillis()
     ) = withContext(Dispatchers.IO) {
+        putCachedProgress(progress)
         db.withTransaction {
             bookDao.upsertProgress(ReadingProgressEntity.fromDomain(progress))
             bookDao.updateLastRead(progress.bookId, readAt)
@@ -987,16 +1019,16 @@ class BookRepository(private val context: Context) {
      */
     suspend fun resetProgress(bookId: Long) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        bookDao.upsertProgress(
-            ReadingProgressEntity(
-                bookId = bookId,
-                chapterIndex = 0,
-                charOffset = 0,
-                chapterProgress = 0f,
-                progressPercent = 0f,
-                updatedAt = now
-            )
+        val resetEntity = ReadingProgressEntity(
+            bookId = bookId,
+            chapterIndex = 0,
+            charOffset = 0,
+            chapterProgress = 0f,
+            progressPercent = 0f,
+            updatedAt = now
         )
+        putCachedProgress(resetEntity.toDomain())
+        bookDao.upsertProgress(resetEntity)
     }
 
     // --- 分类相关 ---
@@ -1103,6 +1135,10 @@ class BookRepository(private val context: Context) {
         return bookmarkDao.getBookmarksForBook(bookId).map { list -> list.map { it.toDomain() } }
     }
 
+    suspend fun getBookmarkCount(bookId: Long): Int = withContext(Dispatchers.IO) {
+        bookmarkDao.getBookmarkCountForBook(bookId)
+    }
+
     suspend fun addBookmark(bookmark: Bookmark): Long = withContext(Dispatchers.IO) {
         bookmarkDao.insertBookmark(BookmarkEntity.fromDomain(bookmark))
     }
@@ -1115,6 +1151,10 @@ class BookRepository(private val context: Context) {
 
     fun getHighlights(bookId: Long): Flow<List<Highlight>> {
         return highlightDao.getHighlightsForBook(bookId).map { list -> list.map { it.toDomain() } }
+    }
+
+    suspend fun getHighlightCount(bookId: Long): Int = withContext(Dispatchers.IO) {
+        highlightDao.getHighlightCountForBook(bookId)
     }
 
     fun getHighlightsForChapter(bookId: Long, chapterIndex: Int): Flow<List<Highlight>> {

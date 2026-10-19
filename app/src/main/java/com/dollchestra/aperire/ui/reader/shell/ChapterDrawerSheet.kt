@@ -54,7 +54,17 @@ fun ChapterDrawerSheet(
         setOf(SheetValue.Hidden, SheetValue.Expanded)
     )
     val coroutineScope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
+    val flatItems = remember(tocTree) {
+        flattenAllNodes(tocTree)
+    }
+
+    val initialTocIndex = remember(flatItems, currentChapterIndex) {
+        val pos = flatItems.indexOfFirst { it.node.targetChapterIndex == currentChapterIndex }
+        if (pos >= 0) (pos - 2).coerceAtLeast(0) else 0
+    }
+    val listState = remember(flatItems.isNotEmpty()) {
+        androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = initialTocIndex)
+    }
     val topRailScrollState = rememberScrollState()
 
     val topNodes = remember(tocTree) { tocTree }
@@ -62,10 +72,6 @@ fun ChapterDrawerSheet(
         tocTree.any { it.hasChildren || it.targetChapterIndex == null }
     }
     val showTopRail = hasMacroStructure && topNodes.size > 1
-
-    val flatItems = remember(tocTree) {
-        flattenAllNodes(tocTree)
-    }
 
     val totalChapters = remember(flatItems) {
         val navigableCount = flatItems.count { it.node.targetChapterIndex != null }

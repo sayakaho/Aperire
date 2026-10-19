@@ -239,11 +239,10 @@ fun TocListPane(
     LaunchedEffect(currentChapterIndex, flatItems) {
         val targetPos = currentReadingPos
         if (targetPos >= 0) {
-            // 当阅读位置较深时轻微错峰，避开进场首帧与转场动画初期的密集重组
-            if (targetPos > 5) {
-                kotlinx.coroutines.delay(120)
+            val targetScrollIndex = (targetPos - 2).coerceAtLeast(0)
+            if (listState.firstVisibleItemIndex != targetScrollIndex) {
+                listState.scrollToItem(targetScrollIndex)
             }
-            listState.scrollToItem((targetPos - 2).coerceAtLeast(0))
             if (topRailScrollState != null && activeTopNodeId != null && topNodes.isNotEmpty()) {
                 val tabIndex = topNodes.indexOfFirst { it.id == activeTopNodeId }
                 topRailScrollState.animateCenterToTab(tabIndex, topNodes.size, animate = false)
