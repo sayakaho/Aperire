@@ -406,16 +406,16 @@ class ReaderViewModelTest {
 
         val progress = ReadingProgress(
             bookId = 1L,
-            chapterIndex = chapterIndex,
-            charOffset = 0,
-            chapterProgress = 0f,
-            progressPercent = percent
+            resumeChapterIndex = chapterIndex,
+            resumeCharOffset = 0,
+            resumeChapterProgress = 0f,
+            resumeProgressPercent = percent
         )
 
-        assertEquals(2, progress.chapterIndex)
-        assertEquals(0, progress.charOffset)
-        assertEquals(0f, progress.chapterProgress, 0.0001f)
-        assertEquals(0.5f, progress.progressPercent, 0.0001f)
+        assertEquals(2, progress.resumeChapterIndex)
+        assertEquals(0, progress.resumeCharOffset)
+        assertEquals(0f, progress.resumeChapterProgress, 0.0001f)
+        assertEquals(0.5f, progress.resumeProgressPercent, 0.0001f)
     }
 
     @Test

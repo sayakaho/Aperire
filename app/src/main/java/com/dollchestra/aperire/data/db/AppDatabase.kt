@@ -31,7 +31,7 @@ import com.dollchestra.aperire.data.db.entity.ReadingSessionEntity
         BookmarkEntity::class,
         HighlightEntity::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -286,6 +286,30 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE reading_progress RENAME COLUMN chapterIndex TO resumeChapterIndex")
+                db.execSQL("ALTER TABLE reading_progress RENAME COLUMN charOffset TO resumeCharOffset")
+                db.execSQL("ALTER TABLE reading_progress RENAME COLUMN chapterProgress TO resumeChapterProgress")
+                db.execSQL("ALTER TABLE reading_progress RENAME COLUMN progressPercent TO resumeProgressPercent")
+                db.execSQL("ALTER TABLE reading_progress ADD COLUMN readChapterIndex INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE reading_progress ADD COLUMN readCharOffset INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE reading_progress ADD COLUMN readChapterProgress REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE reading_progress ADD COLUMN readProgressPercent REAL NOT NULL DEFAULT 0")
+
+                // 升级前的唯一进度即用户实际到达的位置，直接作为已读位置基线
+                db.execSQL(
+                    """
+                    UPDATE reading_progress
+                    SET readChapterIndex = resumeChapterIndex,
+                        readCharOffset = resumeCharOffset,
+                        readChapterProgress = resumeChapterProgress,
+                        readProgressPercent = resumeProgressPercent
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -303,7 +327,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_9_10,
                         MIGRATION_10_11,
                         MIGRATION_11_12,
-                        MIGRATION_12_13
+                        MIGRATION_12_13,
+                        MIGRATION_13_14
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

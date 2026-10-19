@@ -105,12 +105,22 @@ data class Chapter(
 }
 
 
+/**
+ * 书籍阅读进度。
+ *
+ * [resume*] 表示最后停留位置，用于下次打开书籍时精确续读；
+ * [read*] 表示实质阅读到达的最远位置，仅在连续阅读达标后推进，单调不减，用于书架与详情页的完成度展示。
+ */
 data class ReadingProgress(
     val bookId: Long,
-    val chapterIndex: Int,
-    val charOffset: Int,
-    val chapterProgress: Float = 0f,
-    val progressPercent: Float,
+    val resumeChapterIndex: Int,
+    val resumeCharOffset: Int,
+    val resumeChapterProgress: Float = 0f,
+    val resumeProgressPercent: Float,
+    val readChapterIndex: Int = 0,
+    val readCharOffset: Int = 0,
+    val readChapterProgress: Float = 0f,
+    val readProgressPercent: Float = 0f,
     val updatedAt: Long = System.currentTimeMillis()
 )
 

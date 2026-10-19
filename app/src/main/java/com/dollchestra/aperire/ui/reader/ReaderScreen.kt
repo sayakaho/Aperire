@@ -501,7 +501,7 @@ fun ReaderScreen(
                             },
                             onNextChapter = {
                                 if (uiState.currentChapterIndex < uiState.chapters.size - 1) {
-                                    viewModel.switchChapter(uiState.currentChapterIndex + 1)
+                                    viewModel.switchChapter(uiState.currentChapterIndex + 1, isJump = false)
                                 }
                             },
                             onChapterIndexChanged = { newIndex ->
@@ -630,12 +630,12 @@ fun ReaderScreen(
                     },
                     onPrevChapter = {
                         if (uiState.currentChapterIndex > 0) {
-                            viewModel.switchChapter(uiState.currentChapterIndex - 1)
+                            viewModel.switchChapter(uiState.currentChapterIndex - 1, isJump = false)
                         }
                     },
                     onNextChapter = {
                         if (uiState.currentChapterIndex < uiState.chapters.size - 1) {
-                            viewModel.switchChapter(uiState.currentChapterIndex + 1)
+                            viewModel.switchChapter(uiState.currentChapterIndex + 1, isJump = false)
                         }
                     },
                     actions = dockActions,

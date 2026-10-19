@@ -121,9 +121,9 @@ fun HistoryScreen(
                     }
                     items(section.entries, key = { it.book.id }) { entry ->
                         val book = entry.book
-                        val lastChapter = readingProgressMap[book.id]?.chapterIndex ?: 0
+                        val lastChapter = readingProgressMap[book.id]?.resumeChapterIndex ?: 0
                         val isOpeningAsCover = book.format.equals("epub", ignoreCase = true) && lastChapter == 0
-                        val progress = readingProgressMap[book.id]?.progressPercent ?: 0f
+                        val progress = readingProgressMap[book.id]?.readProgressPercent ?: 0f
                         BookCard(
                             book = book,
                             onClick = { onOpenBook(book.id, lastChapter, isOpeningAsCover) },

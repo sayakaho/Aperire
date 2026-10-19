@@ -36,6 +36,9 @@ class AppDatabaseTest {
 
         assertEquals(12, AppDatabase.MIGRATION_12_13.startVersion)
         assertEquals(13, AppDatabase.MIGRATION_12_13.endVersion)
+
+        assertEquals(13, AppDatabase.MIGRATION_13_14.startVersion)
+        assertEquals(14, AppDatabase.MIGRATION_13_14.endVersion)
     }
 
     @Test

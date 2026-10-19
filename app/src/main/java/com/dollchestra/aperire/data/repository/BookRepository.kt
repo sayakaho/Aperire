@@ -287,14 +287,14 @@ class BookRepository(private val context: Context) {
         val oldProgress = bookDao.getProgress(bookId)
         val oldChapters = bookDao.getChapters(bookId)
         val currentChapterTitle = oldProgress?.let { prog ->
-            oldChapters.getOrNull(prog.chapterIndex)?.title
+            oldChapters.getOrNull(prog.resumeChapterIndex)?.title
         }
 
         val newChapterIndex = if (!currentChapterTitle.isNullOrBlank()) {
             val matchedIndex = parsed.chapters.indexOfFirst { it.title == currentChapterTitle }
-            if (matchedIndex != -1) matchedIndex else oldProgress.chapterIndex.coerceIn(0, (parsed.chapters.size - 1).coerceAtLeast(0))
+            if (matchedIndex != -1) matchedIndex else oldProgress.resumeChapterIndex.coerceIn(0, (parsed.chapters.size - 1).coerceAtLeast(0))
         } else {
-            oldProgress?.chapterIndex?.coerceIn(0, (parsed.chapters.size - 1).coerceAtLeast(0)) ?: 0
+            oldProgress?.resumeChapterIndex?.coerceIn(0, (parsed.chapters.size - 1).coerceAtLeast(0)) ?: 0
         }
 
         // 4. 原子事务写回数据库
@@ -319,8 +319,8 @@ class BookRepository(private val context: Context) {
             if (oldProgress != null) {
                 bookDao.upsertProgress(
                     oldProgress.copy(
-                        chapterIndex = newChapterIndex,
-                        chapterProgress = if (newChapterIndex == oldProgress.chapterIndex) oldProgress.chapterProgress else 0f
+                        resumeChapterIndex = newChapterIndex,
+                        resumeChapterProgress = if (newChapterIndex == oldProgress.resumeChapterIndex) oldProgress.resumeChapterProgress else 0f
                     )
                 )
             }
@@ -692,9 +692,9 @@ class BookRepository(private val context: Context) {
                 bookDao.upsertProgress(
                     ReadingProgressEntity(
                         bookId = bookId,
-                        chapterIndex = 0,
-                        charOffset = 0,
-                        progressPercent = 0f
+                        resumeChapterIndex = 0,
+                        resumeCharOffset = 0,
+                        resumeProgressPercent = 0f
                     )
                 )
 
@@ -812,9 +812,9 @@ class BookRepository(private val context: Context) {
             bookDao.upsertProgress(
                 ReadingProgressEntity(
                     bookId = bookId,
-                    chapterIndex = 0,
-                    charOffset = 0,
-                    progressPercent = 0f
+                    resumeChapterIndex = 0,
+                    resumeCharOffset = 0,
+                    resumeProgressPercent = 0f
                 )
             )
 
@@ -1015,16 +1015,20 @@ class BookRepository(private val context: Context) {
     }
 
     /**
-     * 仅重置阅读位置，不触碰 `lastReadAt` 与阅读历史。
+     * 仅重置阅读位置与已读位置，不触碰 `lastReadAt` 与阅读历史。
      */
     suspend fun resetProgress(bookId: Long) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val resetEntity = ReadingProgressEntity(
             bookId = bookId,
-            chapterIndex = 0,
-            charOffset = 0,
-            chapterProgress = 0f,
-            progressPercent = 0f,
+            resumeChapterIndex = 0,
+            resumeCharOffset = 0,
+            resumeChapterProgress = 0f,
+            resumeProgressPercent = 0f,
+            readChapterIndex = 0,
+            readCharOffset = 0,
+            readChapterProgress = 0f,
+            readProgressPercent = 0f,
             updatedAt = now
         )
         putCachedProgress(resetEntity.toDomain())

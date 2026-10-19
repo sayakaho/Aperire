@@ -226,8 +226,8 @@ fun BookDetailScreen(
         val coroutineScope = rememberCoroutineScope()
         val context = LocalContext.current
 
-        val currentChapterIndex = uiState.progress?.chapterIndex ?: 0
-        val progressPercent = uiState.progress?.progressPercent ?: 0f
+        val currentChapterIndex = uiState.progress?.resumeChapterIndex ?: 0
+        val progressPercent = uiState.progress?.readProgressPercent ?: 0f
 
         val coverBlurBitmap by rememberCoverBlurBitmap(
             bookId = book.id,

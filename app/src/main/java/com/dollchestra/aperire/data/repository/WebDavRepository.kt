@@ -68,9 +68,9 @@ class WebDavRepository(
                     author = book.author,
                     format = book.format,
                     remoteFileName = "${book.title.replace('/', '_')}-${hash.take(8)}.${book.format}",
-                    chapterIndex = progress?.chapterIndex ?: 0,
-                    chapterProgress = progress?.chapterProgress ?: 0f,
-                    progressPercent = progress?.progressPercent ?: 0f,
+                    chapterIndex = progress?.resumeChapterIndex ?: 0,
+                    chapterProgress = progress?.resumeChapterProgress ?: 0f,
+                    progressPercent = progress?.resumeProgressPercent ?: 0f,
                     lastReadTime = book.lastReadAt
                 )
             }
@@ -174,10 +174,14 @@ class WebDavRepository(
                     booksRepo.saveProgress(
                         ReadingProgress(
                             bookId = localBook.id,
-                            chapterIndex = record.chapterIndex,
-                            charOffset = 0,
-                            progressPercent = record.progressPercent,
-                            chapterProgress = record.chapterProgress,
+                            resumeChapterIndex = record.chapterIndex,
+                            resumeCharOffset = 0,
+                            resumeProgressPercent = record.progressPercent,
+                            resumeChapterProgress = record.chapterProgress,
+                            readChapterIndex = maxOf(localProgress?.readChapterIndex ?: 0, record.chapterIndex),
+                            readCharOffset = localProgress?.readCharOffset ?: 0,
+                            readChapterProgress = localProgress?.readChapterProgress ?: 0f,
+                            readProgressPercent = maxOf(localProgress?.readProgressPercent ?: 0f, record.progressPercent),
                             updatedAt = record.lastReadTime
                         ),
                         readAt = record.lastReadTime

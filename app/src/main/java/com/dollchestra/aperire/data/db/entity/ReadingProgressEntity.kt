@@ -19,28 +19,40 @@ import com.dollchestra.aperire.domain.model.ReadingProgress
 data class ReadingProgressEntity(
     @PrimaryKey
     val bookId: Long,
-    val chapterIndex: Int,
-    val charOffset: Int,
-    val chapterProgress: Float = 0f,
-    val progressPercent: Float,
+    val resumeChapterIndex: Int,
+    val resumeCharOffset: Int,
+    val resumeChapterProgress: Float = 0f,
+    val resumeProgressPercent: Float,
+    val readChapterIndex: Int = 0,
+    val readCharOffset: Int = 0,
+    val readChapterProgress: Float = 0f,
+    val readProgressPercent: Float = 0f,
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     fun toDomain(): ReadingProgress = ReadingProgress(
         bookId = bookId,
-        chapterIndex = chapterIndex,
-        charOffset = charOffset,
-        chapterProgress = chapterProgress,
-        progressPercent = progressPercent,
+        resumeChapterIndex = resumeChapterIndex,
+        resumeCharOffset = resumeCharOffset,
+        resumeChapterProgress = resumeChapterProgress,
+        resumeProgressPercent = resumeProgressPercent,
+        readChapterIndex = readChapterIndex,
+        readCharOffset = readCharOffset,
+        readChapterProgress = readChapterProgress,
+        readProgressPercent = readProgressPercent,
         updatedAt = updatedAt
     )
 
     companion object {
         fun fromDomain(progress: ReadingProgress): ReadingProgressEntity = ReadingProgressEntity(
             bookId = progress.bookId,
-            chapterIndex = progress.chapterIndex,
-            charOffset = progress.charOffset,
-            chapterProgress = progress.chapterProgress,
-            progressPercent = progress.progressPercent,
+            resumeChapterIndex = progress.resumeChapterIndex,
+            resumeCharOffset = progress.resumeCharOffset,
+            resumeChapterProgress = progress.resumeChapterProgress,
+            resumeProgressPercent = progress.resumeProgressPercent,
+            readChapterIndex = progress.readChapterIndex,
+            readCharOffset = progress.readCharOffset,
+            readChapterProgress = progress.readChapterProgress,
+            readProgressPercent = progress.readProgressPercent,
             updatedAt = progress.updatedAt
         )
     }

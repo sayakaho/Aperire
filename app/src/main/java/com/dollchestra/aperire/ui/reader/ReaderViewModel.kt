@@ -99,12 +99,15 @@ class ReaderViewModel(
     @Volatile
     private var sessionEndChapterIndex: Int = 0
 
+    private val readTracker = ContinuousReadingTracker()
+
     /**
      * 标记阅读界面处于前台，书籍就绪后开始计时。
      */
     fun resumeReadingSession() {
         sessionResumeRequested = true
         beginReadingSessionIfReady()
+        readTracker.restartContinuousWindow(System.currentTimeMillis())
     }
 
     /**
@@ -112,6 +115,7 @@ class ReaderViewModel(
      */
     fun pauseReadingSession() {
         sessionResumeRequested = false
+        readTracker.restartContinuousWindow(System.currentTimeMillis(), active = false)
         val startedAt = sessionStartedAt ?: return
         sessionStartedAt = null
         val endedAt = System.currentTimeMillis()
@@ -156,10 +160,36 @@ class ReaderViewModel(
         if (state.isLoading || state.chapters.isEmpty()) return null
         return ReadingProgress(
             bookId = bookId,
-            chapterIndex = state.currentChapterIndex,
-            charOffset = state.currentCharOffset,
-            chapterProgress = state.currentChapterProgress,
-            progressPercent = state.currentProgressPercent
+            resumeChapterIndex = state.currentChapterIndex,
+            resumeCharOffset = state.currentCharOffset,
+            resumeChapterProgress = state.currentChapterProgress,
+            resumeProgressPercent = state.currentProgressPercent,
+            readChapterIndex = readTracker.readChapterIndex,
+            readCharOffset = readTracker.readCharOffset,
+            readChapterProgress = readTracker.readChapterProgress,
+            readProgressPercent = readTracker.readProgressPercent
+        )
+    }
+
+    private fun resetContinuousReading() {
+        readTracker.restartContinuousWindow(
+            now = System.currentTimeMillis(),
+            active = sessionResumeRequested
+        )
+    }
+
+    private fun commitReadProgressIfEligible(
+        chapterIndex: Int,
+        charOffset: Int,
+        chapterProgress: Float,
+        percent: Float
+    ) {
+        readTracker.tryCommit(
+            now = System.currentTimeMillis(),
+            chapterIndex = chapterIndex,
+            charOffset = charOffset,
+            chapterProgress = chapterProgress,
+            progressPercent = percent
         )
     }
 
@@ -200,13 +230,20 @@ class ReaderViewModel(
             val chapters = repository.getChapters(bookId)
             val progress = repository.getProgress(bookId)
 
+            readTracker.restore(
+                chapterIndex = progress?.readChapterIndex ?: 0,
+                charOffset = progress?.readCharOffset ?: 0,
+                chapterProgress = progress?.readChapterProgress ?: 0f,
+                progressPercent = progress?.readProgressPercent ?: 0f
+            )
+
             val (offsets, totalBytes) = ReaderSeekMath.calculateOffsets(chapters)
 
-            val targetChapter = initialChapterIndex ?: progress?.chapterIndex
+            val targetChapter = initialChapterIndex ?: progress?.resumeChapterIndex
             val chapterIndex = targetChapter?.coerceIn(0, (chapters.size - 1).coerceAtLeast(0)) ?: 0
-            val isCustomChapter = initialChapterIndex != null && initialChapterIndex != progress?.chapterIndex
-            val charOffset = if (isCustomChapter) 0 else (progress?.charOffset ?: 0)
-            val chapterProgress = if (isCustomChapter) 0f else (progress?.chapterProgress ?: 0f)
+            val isCustomChapter = initialChapterIndex != null && initialChapterIndex != progress?.resumeChapterIndex
+            val charOffset = if (isCustomChapter) 0 else (progress?.resumeCharOffset ?: 0)
+            val chapterProgress = if (isCustomChapter) 0f else (progress?.resumeChapterProgress ?: 0f)
 
             val isEpub = book.format.equals("epub", ignoreCase = true)
             val blocks = if (!isEpub && chapters.isNotEmpty()) {
@@ -218,7 +255,7 @@ class ReaderViewModel(
             val progressPercent = if (isCustomChapter) {
                 ReaderSeekMath.calculateGlobalProgress(chapterIndex, chapterProgress, offsets, totalBytes)
             } else {
-                progress?.progressPercent ?: 0f
+                progress?.resumeProgressPercent ?: 0f
             }
 
             val bookshelfSettings = runCatching { bookshelfSettingsStore.settingsFlow.first() }.getOrNull()
@@ -283,9 +320,9 @@ class ReaderViewModel(
     fun switchChapterToLastPage(chapterIndex: Int) {
         val isCover = _uiState.value.chapters.getOrNull(chapterIndex)?.isCover == true
         if (isCover) {
-            switchChapter(chapterIndex, targetCharOffset = 0, targetChapterProgress = 0f)
+            switchChapter(chapterIndex, targetCharOffset = 0, targetChapterProgress = 0f, isJump = false)
         } else {
-            switchChapter(chapterIndex, targetCharOffset = Int.MAX_VALUE, targetChapterProgress = 1.0f)
+            switchChapter(chapterIndex, targetCharOffset = Int.MAX_VALUE, targetChapterProgress = 1.0f, isJump = false)
         }
     }
 
@@ -293,10 +330,15 @@ class ReaderViewModel(
         chapterIndex: Int,
         targetCharOffset: Int = 0,
         targetChapterProgress: Float = 0f,
-        targetImagePath: String? = null
+        targetImagePath: String? = null,
+        isJump: Boolean = true
     ) {
         val total = _uiState.value.chapters.size
         require(chapterIndex in 0 until total) { "Chapter index $chapterIndex out of bounds [0, $total)" }
+
+        if (isJump) {
+            resetContinuousReading()
+        }
 
         val epoch = currentEpoch.incrementAndGet()
         activePendingEpoch = epoch
@@ -536,13 +578,18 @@ class ReaderViewModel(
             )
         }
         updateSessionChapter(chapterIndex)
+        commitReadProgressIfEligible(chapterIndex, charOffset, chapterProgress, percent)
 
         val progress = ReadingProgress(
             bookId = bookId,
-            chapterIndex = chapterIndex,
-            charOffset = charOffset,
-            chapterProgress = chapterProgress,
-            progressPercent = percent
+            resumeChapterIndex = chapterIndex,
+            resumeCharOffset = charOffset,
+            resumeChapterProgress = chapterProgress,
+            resumeProgressPercent = percent,
+            readChapterIndex = readTracker.readChapterIndex,
+            readCharOffset = readTracker.readCharOffset,
+            readChapterProgress = readTracker.readChapterProgress,
+            readProgressPercent = readTracker.readProgressPercent
         )
 
         val now = System.currentTimeMillis()

@@ -352,7 +352,7 @@ fun MainScreen(
             onSearchClick = { showSearchSheet = true },
             onResumeClick = {
                 lastReadBook?.let { b ->
-                    val lastChapter = bookshelfViewModel.readingProgressMap.value[b.id]?.chapterIndex ?: 0
+                    val lastChapter = bookshelfViewModel.readingProgressMap.value[b.id]?.resumeChapterIndex ?: 0
                     val isOpeningAsCover = b.format.equals("epub", ignoreCase = true) && lastChapter == 0
                     onOpenBook(b.id, lastChapter, isOpeningAsCover)
                 }
@@ -368,7 +368,7 @@ fun MainScreen(
                 onSelectBook = { bookId ->
                     showSearchSheet = false
                     val b = books.find { it.id == bookId }
-                    val lastChapter = bookshelfViewModel.readingProgressMap.value[bookId]?.chapterIndex ?: 0
+                    val lastChapter = bookshelfViewModel.readingProgressMap.value[bookId]?.resumeChapterIndex ?: 0
                     val isOpeningAsCover = b?.format.equals("epub", ignoreCase = true) && lastChapter == 0
                     onOpenBook(bookId, lastChapter, isOpeningAsCover)
                 },
