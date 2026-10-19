@@ -44,6 +44,10 @@
     <string name="history_title">読書履歴</string>
     <string name="history_empty_title">履歴がありません</string>
     <string name="history_empty_desc">読んだ本がここに表示されます</string>
+    <string name="history_section_within_hour">1 時間以内</string>
+    <string name="history_section_within_day">1 日以内</string>
+    <string name="history_section_within_week">1 週間以内</string>
+    <string name="history_section_within_month">1 か月以内</string>
     <string name="book_status_unread">未読</string>
     <string name="book_progress_percent_format">%1$d%% 読了</string>
 

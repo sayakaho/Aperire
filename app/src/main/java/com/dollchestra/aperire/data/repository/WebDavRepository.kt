@@ -177,8 +177,10 @@ class WebDavRepository(
                             chapterIndex = record.chapterIndex,
                             charOffset = 0,
                             progressPercent = record.progressPercent,
-                            chapterProgress = record.chapterProgress
-                        )
+                            chapterProgress = record.chapterProgress,
+                            updatedAt = record.lastReadTime
+                        ),
+                        readAt = record.lastReadTime
                     )
                 }
             }

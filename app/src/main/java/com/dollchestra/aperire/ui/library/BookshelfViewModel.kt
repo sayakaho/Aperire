@@ -25,6 +25,7 @@ import com.dollchestra.aperire.domain.model.CloudSyncOutcome
 import com.dollchestra.aperire.domain.model.ImportCandidateBook
 import com.dollchestra.aperire.domain.model.ImportCandidateGroup
 import com.dollchestra.aperire.domain.model.ImportConfirmState
+import com.dollchestra.aperire.domain.model.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.model.ReadingProgress
 import com.dollchestra.aperire.ui.components.preloadAvatarBitmap
 import kotlinx.coroutines.CancellationException
@@ -138,7 +139,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         initialValue = emptyList()
     )
 
-    val historyBooks: StateFlow<List<Book>> = repository.getAllBooks().stateIn(
+    val readingHistory: StateFlow<List<ReadingHistoryEntry>> = repository.observeReadingHistory().stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = emptyList()

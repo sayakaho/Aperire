@@ -254,6 +254,32 @@ fun ReaderScreen(
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> viewModel.resumeReadingSession()
+                Lifecycle.Event.ON_STOP -> viewModel.pauseReadingSession()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        viewModel.resumeReadingSession()
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.pauseReadingSession()
+        }
+    }
+
+    // 阅读器被书籍详情页挂起时仍留在组合内，需由转场状态显式暂停会话计时
+    LaunchedEffect(isParentTransitioning) {
+        if (isParentTransitioning) {
+            viewModel.pauseReadingSession()
+        } else {
+            viewModel.resumeReadingSession()
+        }
+    }
+
     DisposableEffect(lifecycleOwner, currentView, applySystemBars, showControls, isExiting) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {

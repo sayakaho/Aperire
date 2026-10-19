@@ -10,6 +10,7 @@ import com.dollchestra.aperire.data.db.dao.BookDao
 import com.dollchestra.aperire.data.db.dao.BookmarkDao
 import com.dollchestra.aperire.data.db.dao.CategoryDao
 import com.dollchestra.aperire.data.db.dao.HighlightDao
+import com.dollchestra.aperire.data.db.dao.ReadingSessionDao
 import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
 import com.dollchestra.aperire.data.db.entity.BookEntity
 import com.dollchestra.aperire.data.db.entity.BookmarkEntity
@@ -17,18 +18,20 @@ import com.dollchestra.aperire.data.db.entity.CategoryEntity
 import com.dollchestra.aperire.data.db.entity.ChapterEntity
 import com.dollchestra.aperire.data.db.entity.HighlightEntity
 import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
+import com.dollchestra.aperire.data.db.entity.ReadingSessionEntity
 
 @Database(
     entities = [
         BookEntity::class,
         ChapterEntity::class,
         ReadingProgressEntity::class,
+        ReadingSessionEntity::class,
         CategoryEntity::class,
         BookCategoryCrossRef::class,
         BookmarkEntity::class,
         HighlightEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -37,6 +40,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun highlightDao(): HighlightDao
+    abstract fun readingSessionDao(): ReadingSessionDao
 
     companion object {
         @Volatile
@@ -241,6 +245,47 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `reading_sessions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `bookId` INTEGER NOT NULL,
+                        `startedAt` INTEGER NOT NULL,
+                        `endedAt` INTEGER NOT NULL,
+                        `startChapterIndex` INTEGER NOT NULL,
+                        `endChapterIndex` INTEGER NOT NULL,
+                        FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_sessions_bookId` ON `reading_sessions` (`bookId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_sessions_endedAt` ON `reading_sessions` (`endedAt`)")
+
+                // 存量进度回填为零时长会话，保证升级前的阅读痕迹仍可出现在历史中
+                db.execSQL(
+                    """
+                    INSERT INTO reading_sessions (bookId, startedAt, endedAt, startChapterIndex, endChapterIndex)
+                    SELECT bookId, updatedAt, updatedAt, chapterIndex, chapterIndex
+                    FROM reading_progress
+                    WHERE chapterIndex > 0 OR charOffset > 0 OR progressPercent > 0
+                    """.trimIndent()
+                )
+
+                // 从未产生有效阅读进度的书籍不应被判定为已读
+                db.execSQL(
+                    """
+                    UPDATE books SET lastReadAt = 0
+                    WHERE id NOT IN (
+                        SELECT bookId FROM reading_progress
+                        WHERE chapterIndex > 0 OR charOffset > 0 OR progressPercent > 0
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -257,7 +302,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_8_9,
                         MIGRATION_9_10,
                         MIGRATION_10_11,
-                        MIGRATION_11_12
+                        MIGRATION_11_12,
+                        MIGRATION_12_13
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

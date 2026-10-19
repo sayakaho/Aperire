@@ -20,11 +20,14 @@ import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.entity.BookEntity
 import com.dollchestra.aperire.data.db.entity.ChapterEntity
 import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
+import com.dollchestra.aperire.data.db.entity.ReadingSessionEntity
 import com.dollchestra.aperire.domain.model.Book
 import com.dollchestra.aperire.domain.model.BookshelfInspectionResult
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.ReaderBlock
+import com.dollchestra.aperire.domain.model.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.model.ReadingProgress
+import com.dollchestra.aperire.domain.model.ReadingSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -56,6 +59,7 @@ private val bookDao = db.bookDao()
     private val categoryDao = db.categoryDao()
     private val bookmarkDao = db.bookmarkDao()
     private val highlightDao = db.highlightDao()
+    private val readingSessionDao = db.readingSessionDao()
 
     fun getAllBooks(): Flow<List<Book>> {
         return bookDao.getAllBooks().map { list -> list.map { it.toDomain() } }
@@ -926,11 +930,42 @@ private val bookDao = db.bookDao()
         bookDao.getProgress(bookId)?.toDomain()
     }
 
-    suspend fun saveProgress(progress: ReadingProgress) = withContext(Dispatchers.IO) {
+    fun observeReadingHistory(): Flow<List<ReadingHistoryEntry>> {
+        return readingSessionDao.observeHistory().map { list -> list.map { it.toDomain() } }
+    }
+
+    suspend fun recordReadingSession(session: ReadingSession) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            readingSessionDao.insertSession(ReadingSessionEntity.fromDomain(session))
+            bookDao.updateLastRead(session.bookId, session.endedAt)
+        }
+    }
+
+    suspend fun saveProgress(
+        progress: ReadingProgress,
+        readAt: Long = System.currentTimeMillis()
+    ) = withContext(Dispatchers.IO) {
         db.withTransaction {
             bookDao.upsertProgress(ReadingProgressEntity.fromDomain(progress))
-            bookDao.updateLastRead(progress.bookId, System.currentTimeMillis())
+            bookDao.updateLastRead(progress.bookId, readAt)
         }
+    }
+
+    /**
+     * 仅重置阅读位置，不触碰 `lastReadAt` 与阅读历史。
+     */
+    suspend fun resetProgress(bookId: Long) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        bookDao.upsertProgress(
+            ReadingProgressEntity(
+                bookId = bookId,
+                chapterIndex = 0,
+                charOffset = 0,
+                chapterProgress = 0f,
+                progressPercent = 0f,
+                updatedAt = now
+            )
+        )
     }
 
     // --- 分类相关 ---

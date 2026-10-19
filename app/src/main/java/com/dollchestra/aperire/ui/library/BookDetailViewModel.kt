@@ -115,16 +115,7 @@ class BookDetailViewModel(
 
     fun resetProgress() {
         viewModelScope.launch {
-            repository.saveProgress(
-                ReadingProgress(
-                    bookId = bookId,
-                    chapterIndex = 0,
-                    charOffset = 0,
-                    chapterProgress = 0f,
-                    progressPercent = 0f,
-                    updatedAt = System.currentTimeMillis()
-                )
-            )
+            repository.resetProgress(bookId)
             val progress = repository.getProgress(bookId)
             _uiState.value = _uiState.value.copy(progress = progress)
         }

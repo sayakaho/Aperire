@@ -51,7 +51,7 @@ data class Book(
     val subjects: String? = null,
     val rights: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
-    val lastReadAt: Long = System.currentTimeMillis(),
+    val lastReadAt: Long = 0L,
     val fileLastModified: Long = 0L,
     val tocJson: String? = null,
     val illustrationsJson: String? = null

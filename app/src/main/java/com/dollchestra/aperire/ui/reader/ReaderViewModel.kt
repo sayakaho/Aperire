@@ -17,6 +17,7 @@ import com.dollchestra.aperire.domain.model.matchesOffset
 import com.dollchestra.aperire.domain.model.extractSnippet
 import com.dollchestra.aperire.domain.model.ReadingProgress
 import com.dollchestra.aperire.domain.model.ReadingSettings
+import com.dollchestra.aperire.domain.model.ReadingSession
 import com.dollchestra.aperire.domain.model.ReadingThemePreset
 import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +62,7 @@ class ReaderViewModel(
     companion object {
         private const val TAG = "ReaderViewModel"
         const val NAVIGATION_WATCHDOG_TIMEOUT_MS = 5000L
+        private const val MIN_READING_SESSION_DURATION_MS = 10_000L
 
         fun provideFactory(
             application: Application,
@@ -84,6 +86,63 @@ class ReaderViewModel(
     private val bookmarkMutex = Mutex()
     private var epubArchive: EpubArchive? = null
     private val archiveLock = Any()
+
+    @Volatile
+    private var sessionResumeRequested = false
+
+    @Volatile
+    private var sessionStartedAt: Long? = null
+
+    @Volatile
+    private var sessionStartChapterIndex: Int = 0
+
+    @Volatile
+    private var sessionEndChapterIndex: Int = 0
+
+    /**
+     * 标记阅读界面处于前台，书籍就绪后开始计时。
+     */
+    fun resumeReadingSession() {
+        sessionResumeRequested = true
+        beginReadingSessionIfReady()
+    }
+
+    /**
+     * 结束当前阅读会话并落库，仅保留达到最小时长的有效会话。
+     */
+    fun pauseReadingSession() {
+        sessionResumeRequested = false
+        val startedAt = sessionStartedAt ?: return
+        sessionStartedAt = null
+        val endedAt = System.currentTimeMillis()
+        if (endedAt - startedAt < MIN_READING_SESSION_DURATION_MS) return
+
+        val session = ReadingSession(
+            bookId = bookId,
+            startedAt = startedAt,
+            endedAt = endedAt,
+            startChapterIndex = sessionStartChapterIndex,
+            endChapterIndex = sessionEndChapterIndex
+        )
+        backgroundScope.launch {
+            runCatching { repository.recordReadingSession(session) }
+        }
+    }
+
+    private fun beginReadingSessionIfReady() {
+        if (!sessionResumeRequested || sessionStartedAt != null) return
+        val state = _uiState.value
+        if (state.isLoading || state.chapters.isEmpty()) return
+        sessionStartedAt = System.currentTimeMillis()
+        sessionStartChapterIndex = state.currentChapterIndex
+        sessionEndChapterIndex = state.currentChapterIndex
+    }
+
+    private fun updateSessionChapter(chapterIndex: Int) {
+        if (sessionStartedAt != null) {
+            sessionEndChapterIndex = chapterIndex
+        }
+    }
 
     fun getOrCreateEpubArchive(): EpubArchive? {
         val uri = _uiState.value.book?.fileUri ?: return null
@@ -184,6 +243,8 @@ class ReaderViewModel(
                 chapterBreakpoints = FloatArray(0),
                 visibleDividers = emptyList()
             )
+
+            beginReadingSessionIfReady()
 
             // 阶段二：后台异步预热控制坞分卷标尺与全量目录树，完全不阻塞首屏排版与动画
             viewModelScope.launch(Dispatchers.Default) {
@@ -474,6 +535,7 @@ class ReaderViewModel(
                 currentCharOffset = charOffset
             )
         }
+        updateSessionChapter(chapterIndex)
 
         val progress = ReadingProgress(
             bookId = bookId,
@@ -512,6 +574,7 @@ class ReaderViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        pauseReadingSession()
         watchdogJob?.cancel()
         watchdogJob = null
         val pending = currentReadingProgress()

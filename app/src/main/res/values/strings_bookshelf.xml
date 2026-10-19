@@ -44,6 +44,10 @@
     <string name="history_title">History</string>
     <string name="history_empty_title">No reading history</string>
     <string name="history_empty_desc">Read books will appear here</string>
+    <string name="history_section_within_hour">Within an hour</string>
+    <string name="history_section_within_day">Within a day</string>
+    <string name="history_section_within_week">Within a week</string>
+    <string name="history_section_within_month">Within a month</string>
     <string name="book_status_unread">Unread</string>
     <string name="book_progress_percent_format">Read %1$d%%</string>
 

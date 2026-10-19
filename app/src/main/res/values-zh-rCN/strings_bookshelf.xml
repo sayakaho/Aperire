@@ -44,6 +44,10 @@
     <string name="history_title">阅读历史</string>
     <string name="history_empty_title">暂无阅读记录</string>
     <string name="history_empty_desc">阅读过的书籍将显示在这里</string>
+    <string name="history_section_within_hour">1 小时内</string>
+    <string name="history_section_within_day">1 天内</string>
+    <string name="history_section_within_week">1 周内</string>
+    <string name="history_section_within_month">1 月内</string>
     <string name="book_status_unread">未读</string>
     <string name="book_progress_percent_format">已读 %1$d%%</string>
 

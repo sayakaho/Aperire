@@ -828,7 +828,11 @@ private fun BookDetailSheet(
                                 },
                                 content = {
                                     Text(
-                                        text = "${sdf.format(Date(book.lastReadAt))} (${formatRelativeTime(book.lastReadAt)})",
+                                        text = if (book.lastReadAt > 0) {
+                                            "${sdf.format(Date(book.lastReadAt))} (${formatRelativeTime(book.lastReadAt)})"
+                                        } else {
+                                            stringResource(R.string.book_status_unread)
+                                        },
                                         style = MaterialTheme.typography.bodyMedium
                                     )
                                 }

@@ -1,0 +1,89 @@
+package com.dollchestra.aperire.domain.model
+
+import java.time.Instant
+import java.time.ZoneId
+
+/**
+ * 阅读历史中按书籍去重后的条目，[lastReadAt] 为该书籍最近一次会话的结束时刻。
+ */
+data class ReadingHistoryEntry(
+    val book: Book,
+    val lastReadAt: Long
+)
+
+/**
+ * 近期阅读记录的时间分桶。
+ */
+enum class ReadingHistoryBucket {
+    WithinHour,
+    WithinDay,
+    WithinWeek,
+    WithinMonth
+}
+
+/**
+ * 阅读历史的展示分区。
+ */
+sealed interface ReadingHistorySection {
+    val entries: List<ReadingHistoryEntry>
+
+    /** 距今一个月以内，按相对时间分桶。 */
+    data class Relative(
+        val bucket: ReadingHistoryBucket,
+        override val entries: List<ReadingHistoryEntry>
+    ) : ReadingHistorySection
+
+    /** 距今超过一个月，按自然月分组；[monthStart] 为该月首日的毫秒时刻。 */
+    data class Month(
+        val monthStart: Long,
+        override val entries: List<ReadingHistoryEntry>
+    ) : ReadingHistorySection
+}
+
+private const val HOUR_MS = 60L * 60L * 1000L
+private const val DAY_MS = 24L * HOUR_MS
+private const val WEEK_MS = 7L * DAY_MS
+private const val MONTH_MS = 30L * DAY_MS
+
+/**
+ * 将历史条目按 [now] 切分为相对时间分区与自然月分区，分区内保持最近阅读优先。
+ */
+fun buildReadingHistorySections(
+    entries: List<ReadingHistoryEntry>,
+    now: Long,
+    zone: ZoneId
+): List<ReadingHistorySection> {
+    val relativeGroups = LinkedHashMap<ReadingHistoryBucket, MutableList<ReadingHistoryEntry>>()
+    val monthGroups = LinkedHashMap<Long, MutableList<ReadingHistoryEntry>>()
+
+    for (entry in entries.sortedByDescending { it.lastReadAt }) {
+        val elapsed = now - entry.lastReadAt
+        when {
+            elapsed < HOUR_MS -> relativeGroups.getOrPut(ReadingHistoryBucket.WithinHour) { mutableListOf() }.add(entry)
+            elapsed < DAY_MS -> relativeGroups.getOrPut(ReadingHistoryBucket.WithinDay) { mutableListOf() }.add(entry)
+            elapsed < WEEK_MS -> relativeGroups.getOrPut(ReadingHistoryBucket.WithinWeek) { mutableListOf() }.add(entry)
+            elapsed < MONTH_MS -> relativeGroups.getOrPut(ReadingHistoryBucket.WithinMonth) { mutableListOf() }.add(entry)
+            else -> monthGroups.getOrPut(monthStartOf(entry.lastReadAt, zone)) { mutableListOf() }.add(entry)
+        }
+    }
+
+    return buildList {
+        ReadingHistoryBucket.entries.forEach { bucket ->
+            relativeGroups[bucket]?.let { add(ReadingHistorySection.Relative(bucket, it)) }
+        }
+        monthGroups.entries
+            .sortedByDescending { it.key }
+            .forEach { (monthStart, monthEntries) ->
+                add(ReadingHistorySection.Month(monthStart, monthEntries))
+            }
+    }
+}
+
+private fun monthStartOf(timestamp: Long, zone: ZoneId): Long =
+    Instant.ofEpochMilli(timestamp)
+        .atZone(zone)
+        .toLocalDate()
+        .withDayOfMonth(1)
+        .atStartOfDay(zone)
+        .toInstant()
+        .toEpochMilli()
