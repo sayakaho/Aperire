@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.datastore.BookshelfSettingsStore
 import com.dollchestra.aperire.data.repository.BookRepository
+import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.domain.model.BookshelfSettings
 import com.dollchestra.aperire.domain.model.BookshelfViewMode
 import kotlinx.coroutines.flow.SharingStarted
@@ -14,7 +15,7 @@ import kotlinx.coroutines.launch
 
 class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository = BookRepository(application)
+    private val repository = RepositoryProvider.bookRepository(application)
     private val settingsStore = BookshelfSettingsStore(application)
 
     val settings: StateFlow<BookshelfSettings> = settingsStore.settingsFlow.stateIn(

@@ -125,4 +125,21 @@
     <string name="about_privacy_policy">プライバシーポリシー</string>
     <string name="about_privacy_policy_desc">データ保存とプライバシー保護に関する声明</string>
     <string name="about_tagline">Jetpack Compose と Material 3 Expressive で構築</string>
+    <string name="accounts_msg_config_saved">設定を保存しました</string>
+    <string name="accounts_msg_config_cleared">接続を解除し設定を削除しました</string>
+    <string name="accounts_msg_config_incomplete">サーバー URL・ユーザー名・パスワードをすべて入力してください</string>
+    <string name="accounts_msg_connection_ok">接続に成功しました</string>
+    <string name="accounts_msg_connection_failed">接続に失敗しました: %1$s</string>
+    <string name="accounts_msg_google_signed_in">Google アカウントでサインインしました</string>
+    <string name="accounts_msg_google_sign_in_failed">Google サインインに失敗しました: %1$s</string>
+    <string name="accounts_msg_google_signed_out">Google アカウントからサインアウトしました</string>
+    <string name="accounts_msg_google_required">先に Google アカウントでサインインしてください</string>
+    <string name="accounts_msg_upload_google_ok">スナップショットを Google Drive にアップロードしました</string>
+    <string name="accounts_msg_upload_failed">アップロードに失敗しました: %1$s</string>
+    <string name="accounts_msg_upload_ok">スナップショットをアップロードしました</string>
+    <string name="accounts_msg_sync_google_ok">Google Drive から同期しました</string>
+    <string name="accounts_msg_sync_google_empty">Google Drive にスナップショットがありません</string>
+    <string name="accounts_msg_sync_google_failed">Google Drive からの同期に失敗しました: %1$s</string>
+    <string name="accounts_msg_sync_ok">クラウドから同期しました</string>
+    <string name="accounts_msg_sync_failed">同期に失敗しました: %1$s</string>
 </resources>

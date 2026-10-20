@@ -152,11 +152,12 @@ class ReadingSettingsStore(private val context: Context) {
             }
         }
         .map { preferences ->
-        val themePresetName = preferences[Keys.THEME_PRESET] ?: ReadingThemePreset.Wheat.name
-        val pageModeName = preferences[Keys.PAGE_MODE] ?: PageMode.Horizontal.name
-        val pageTurnAnimationName = preferences[Keys.PAGE_TURN_ANIMATION] ?: PageTurnAnimation.Slide.name
-        val tapZoneLayoutName = preferences[Keys.TAP_ZONE_LAYOUT] ?: TapZoneLayout.LeftRight.name
-        val doubleTapActionName = preferences[Keys.DOUBLE_TAP_ACTION] ?: DoubleTapAction.None.name
+        val default = ReadingSettings.DEFAULT
+        val themePresetName = preferences[Keys.THEME_PRESET] ?: default.themePreset.name
+        val pageModeName = preferences[Keys.PAGE_MODE] ?: default.pageMode.name
+        val pageTurnAnimationName = preferences[Keys.PAGE_TURN_ANIMATION] ?: default.pageTurnAnimation.name
+        val tapZoneLayoutName = preferences[Keys.TAP_ZONE_LAYOUT] ?: default.tapZoneLayout.name
+        val doubleTapActionName = preferences[Keys.DOUBLE_TAP_ACTION] ?: default.doubleTapAction.name
         val customTapGridActionsRaw = preferences[Keys.CUSTOM_TAP_GRID_ACTIONS]
         val customTapGridActions = if (!customTapGridActionsRaw.isNullOrBlank()) {
             val names = customTapGridActionsRaw.split(",")
@@ -165,26 +166,26 @@ class ReadingSettingsStore(private val context: Context) {
                     runCatching { ReaderTapAction.valueOf(name.trim()) }.getOrDefault(ReaderTapAction.ToggleControls)
                 }
             } else {
-                DEFAULT_CUSTOM_TAP_GRID_ACTIONS
+                default.customTapGridActions
             }
         } else {
-            DEFAULT_CUSTOM_TAP_GRID_ACTIONS
+            default.customTapGridActions
         }
 
-        val headerLeft = parseStatusBarComponent(preferences[Keys.HEADER_LEFT_COMPONENT], StatusBarComponent.ChapterTitle)
-        val headerCenter = parseStatusBarComponent(preferences[Keys.HEADER_CENTER_COMPONENT], null)
-        val headerRight = parseStatusBarComponent(preferences[Keys.HEADER_RIGHT_COMPONENT], null)
-        val footerLeft = parseStatusBarComponent(preferences[Keys.FOOTER_LEFT_COMPONENT], StatusBarComponent.ReadingProgress)
-        val footerCenter = parseStatusBarComponent(preferences[Keys.FOOTER_CENTER_COMPONENT], null)
-        val footerRight = parseStatusBarComponent(preferences[Keys.FOOTER_RIGHT_COMPONENT], StatusBarComponent.TimeAndBattery)
+        val headerLeft = parseStatusBarComponent(preferences[Keys.HEADER_LEFT_COMPONENT], default.headerLeftComponent)
+        val headerCenter = parseStatusBarComponent(preferences[Keys.HEADER_CENTER_COMPONENT], default.headerCenterComponent)
+        val headerRight = parseStatusBarComponent(preferences[Keys.HEADER_RIGHT_COMPONENT], default.headerRightComponent)
+        val footerLeft = parseStatusBarComponent(preferences[Keys.FOOTER_LEFT_COMPONENT], default.footerLeftComponent)
+        val footerCenter = parseStatusBarComponent(preferences[Keys.FOOTER_CENTER_COMPONENT], default.footerCenterComponent)
+        val footerRight = parseStatusBarComponent(preferences[Keys.FOOTER_RIGHT_COMPONENT], default.footerRightComponent)
 
         val timeBatteryVariant = runCatching {
             TimeBatteryVariant.valueOf(preferences[Keys.TIME_BATTERY_VARIANT] ?: "")
-        }.getOrDefault(TimeBatteryVariant.TimeAndIcon)
+        }.getOrDefault(default.timeBatteryVariant)
 
         val chapterTitleVariant = runCatching {
             ChapterTitleVariant.valueOf(preferences[Keys.CHAPTER_TITLE_VARIANT] ?: "")
-        }.getOrDefault(ChapterTitleVariant.TitleOnly)
+        }.getOrDefault(default.chapterTitleVariant)
 
         val progressVariant = runCatching {
             val raw = preferences[Keys.PROGRESS_VARIANT] ?: ""
@@ -193,25 +194,25 @@ class ReadingSettingsStore(private val context: Context) {
                 "TotalPercentageDecimal", "TotalPercentageInteger", "ChapterPages", "TotalPercentage", "ChapterAndPercentage", "RemainingPages" -> ProgressVariant.TotalPercentage
                 else -> ProgressVariant.valueOf(raw)
             }
-        }.getOrDefault(ProgressVariant.TotalPercentage)
+        }.getOrDefault(default.progressVariant)
 
-        val statusBarFontSizeSp = preferences[Keys.STATUS_BAR_FONT_SIZE] ?: 11f
-        val statusBarDimmed = preferences[Keys.STATUS_BAR_DIMMED] ?: true
-        val standardPageCharCount = preferences[Keys.STANDARD_PAGE_CHAR_COUNT] ?: 800
+        val statusBarFontSizeSp = preferences[Keys.STATUS_BAR_FONT_SIZE] ?: default.statusBarFontSizeSp
+        val statusBarDimmed = preferences[Keys.STATUS_BAR_DIMMED] ?: default.statusBarDimmed
+        val standardPageCharCount = preferences[Keys.STANDARD_PAGE_CHAR_COUNT] ?: default.standardPageCharCount
 
-        val paddingTop = preferences[Keys.PADDING_TOP] ?: preferences[Keys.PADDING_VERTICAL] ?: 24f
-        val paddingBottom = preferences[Keys.PADDING_BOTTOM] ?: preferences[Keys.PADDING_VERTICAL] ?: 24f
-        val paddingLeft = preferences[Keys.PADDING_LEFT] ?: preferences[Keys.PADDING_HORIZONTAL] ?: 18f
-        val paddingRight = preferences[Keys.PADDING_RIGHT] ?: preferences[Keys.PADDING_HORIZONTAL] ?: 18f
-        val selectedThemeId = preferences[Keys.SELECTED_THEME_ID] ?: preferences[Keys.THEME_PRESET]?.lowercase() ?: "parchment"
+        val paddingTop = preferences[Keys.PADDING_TOP] ?: preferences[Keys.PADDING_VERTICAL] ?: default.pagePaddingTopDp
+        val paddingBottom = preferences[Keys.PADDING_BOTTOM] ?: preferences[Keys.PADDING_VERTICAL] ?: default.pagePaddingBottomDp
+        val paddingLeft = preferences[Keys.PADDING_LEFT] ?: preferences[Keys.PADDING_HORIZONTAL] ?: default.pagePaddingLeftDp
+        val paddingRight = preferences[Keys.PADDING_RIGHT] ?: preferences[Keys.PADDING_HORIZONTAL] ?: default.pagePaddingRightDp
+        val selectedThemeId = preferences[Keys.SELECTED_THEME_ID] ?: preferences[Keys.THEME_PRESET]?.lowercase() ?: default.selectedThemeId
         val customThemes = parseCustomThemes(preferences[Keys.CUSTOM_THEMES_SERIALIZED])
-        val themeFollowSystem = preferences[Keys.THEME_FOLLOW_SYSTEM] ?: true
-        val themeManualDarkMode = preferences[Keys.THEME_MANUAL_DARK_MODE] ?: false
+        val themeFollowSystem = preferences[Keys.THEME_FOLLOW_SYSTEM] ?: default.themeFollowSystem
+        val themeManualDarkMode = preferences[Keys.THEME_MANUAL_DARK_MODE] ?: default.themeManualDarkMode
 
         ReadingSettings(
-            fontSizeSp = preferences[Keys.FONT_SIZE] ?: 19f,
-            lineHeightMultiplier = preferences[Keys.LINE_HEIGHT_MULTIPLIER] ?: 1.65f,
-            paragraphSpacingDp = preferences[Keys.PARAGRAPH_SPACING] ?: 12f,
+            fontSizeSp = preferences[Keys.FONT_SIZE] ?: default.fontSizeSp,
+            lineHeightMultiplier = preferences[Keys.LINE_HEIGHT_MULTIPLIER] ?: default.lineHeightMultiplier,
+            paragraphSpacingDp = preferences[Keys.PARAGRAPH_SPACING] ?: default.paragraphSpacingDp,
             pagePaddingHorizontalDp = paddingLeft,
             pagePaddingVerticalDp = paddingTop,
             pagePaddingTopDp = paddingTop,
@@ -224,49 +225,49 @@ class ReadingSettingsStore(private val context: Context) {
                 "Grass", "Bamboo" -> ReadingThemePreset.Grass
                 "DeepSea" -> ReadingThemePreset.DeepSea
                 "Sunset", "Aurora" -> ReadingThemePreset.Sunset
-                else -> runCatching { ReadingThemePreset.valueOf(themePresetName) }.getOrDefault(ReadingThemePreset.Wheat)
+                else -> runCatching { ReadingThemePreset.valueOf(themePresetName) }.getOrDefault(default.themePreset)
             },
             selectedThemeId = selectedThemeId,
             customThemes = customThemes,
             themeFollowSystem = themeFollowSystem,
             themeManualDarkMode = themeManualDarkMode,
-            pageMode = runCatching { PageMode.valueOf(pageModeName) }.getOrDefault(PageMode.Horizontal),
+            pageMode = runCatching { PageMode.valueOf(pageModeName) }.getOrDefault(default.pageMode),
             dampedPullSensitivity = runCatching {
                 DampedPullSensitivity.valueOf(preferences[Keys.DAMPED_PULL_SENSITIVITY] ?: "")
-            }.getOrDefault(DampedPullSensitivity.Medium),
-            pageTurnAnimation = runCatching { PageTurnAnimation.valueOf(pageTurnAnimationName) }.getOrDefault(PageTurnAnimation.Slide),
-            scrollOverlapDp = preferences[Keys.SCROLL_OVERLAP_DP] ?: 40f,
-            edgeFadeMask = preferences[Keys.EDGE_FADE_MASK] ?: false,
-            hideScrollBar = preferences[Keys.HIDE_SCROLL_BAR] ?: false,
-            tapSidesToTurn = preferences[Keys.TAP_SIDES_TO_TURN] ?: true,
-            swapTapZones = preferences[Keys.SWAP_TAP_ZONES] ?: false,
-            oneHandedMode = preferences[Keys.ONE_HANDED_MODE] ?: false,
-            tapZoneLayout = runCatching { TapZoneLayout.valueOf(tapZoneLayoutName) }.getOrDefault(TapZoneLayout.LeftRight),
-            customTapGridX1 = preferences[Keys.CUSTOM_TAP_GRID_X1] ?: 0.33f,
-            customTapGridX2 = preferences[Keys.CUSTOM_TAP_GRID_X2] ?: 0.67f,
-            customTapGridY1 = preferences[Keys.CUSTOM_TAP_GRID_Y1] ?: 0.33f,
-            customTapGridY2 = preferences[Keys.CUSTOM_TAP_GRID_Y2] ?: 0.67f,
+            }.getOrDefault(default.dampedPullSensitivity),
+            pageTurnAnimation = runCatching { PageTurnAnimation.valueOf(pageTurnAnimationName) }.getOrDefault(default.pageTurnAnimation),
+            scrollOverlapDp = preferences[Keys.SCROLL_OVERLAP_DP] ?: default.scrollOverlapDp,
+            edgeFadeMask = preferences[Keys.EDGE_FADE_MASK] ?: default.edgeFadeMask,
+            hideScrollBar = preferences[Keys.HIDE_SCROLL_BAR] ?: default.hideScrollBar,
+            tapSidesToTurn = preferences[Keys.TAP_SIDES_TO_TURN] ?: default.tapSidesToTurn,
+            swapTapZones = preferences[Keys.SWAP_TAP_ZONES] ?: default.swapTapZones,
+            oneHandedMode = preferences[Keys.ONE_HANDED_MODE] ?: default.oneHandedMode,
+            tapZoneLayout = runCatching { TapZoneLayout.valueOf(tapZoneLayoutName) }.getOrDefault(default.tapZoneLayout),
+            customTapGridX1 = preferences[Keys.CUSTOM_TAP_GRID_X1] ?: default.customTapGridX1,
+            customTapGridX2 = preferences[Keys.CUSTOM_TAP_GRID_X2] ?: default.customTapGridX2,
+            customTapGridY1 = preferences[Keys.CUSTOM_TAP_GRID_Y1] ?: default.customTapGridY1,
+            customTapGridY2 = preferences[Keys.CUSTOM_TAP_GRID_Y2] ?: default.customTapGridY2,
             customTapGridActions = customTapGridActions,
-            autoTurnEnabled = preferences[Keys.AUTO_TURN_ENABLED] ?: false,
-            autoTurnIntervalSeconds = preferences[Keys.AUTO_TURN_INTERVAL_SECONDS] ?: 5,
-            doubleTapAction = runCatching { DoubleTapAction.valueOf(doubleTapActionName) }.getOrDefault(DoubleTapAction.None),
-            volumeKeyTurn = preferences[Keys.VOLUME_KEY_TURN] ?: true,
-            reverseVolumeKeys = preferences[Keys.REVERSE_VOLUME_KEYS] ?: false,
-            hapticFeedback = preferences[Keys.HAPTIC_FEEDBACK] ?: false,
-            boundaryHapticFeedback = preferences[Keys.BOUNDARY_HAPTIC_FEEDBACK] ?: true,
-            keepScreenOn = preferences[Keys.KEEP_SCREEN_ON] ?: true,
-            overrideBookFont = preferences[Keys.OVERRIDE_BOOK_FONT] ?: false,
-            fontPreset = preferences[Keys.FONT_PRESET] ?: "system",
-            fontWeight = preferences[Keys.FONT_WEIGHT] ?: 400,
-            overrideBookLayout = preferences[Keys.OVERRIDE_BOOK_LAYOUT] ?: false,
-            letterSpacingSp = preferences[Keys.LETTER_SPACING] ?: 0f,
-            wordSpacingSp = preferences[Keys.WORD_SPACING] ?: 0f,
-            indentChars = preferences[Keys.INDENT_CHARS] ?: 2f,
-            textAlign = preferences[Keys.TEXT_ALIGN] ?: "justify",
-            isHyphenationEnabled = preferences[Keys.IS_HYPHENATION_ENABLED] ?: true,
-            disabledCssFilters = preferences[Keys.DISABLED_CSS_FILTERS] ?: emptySet(),
-            chineseVariant = preferences[Keys.CHINESE_VARIANT] ?: 0,
-            isMergeEmptyLinesEnabled = preferences[Keys.IS_MERGE_EMPTY_LINES_ENABLED] ?: true,
+            autoTurnEnabled = preferences[Keys.AUTO_TURN_ENABLED] ?: default.autoTurnEnabled,
+            autoTurnIntervalSeconds = preferences[Keys.AUTO_TURN_INTERVAL_SECONDS] ?: default.autoTurnIntervalSeconds,
+            doubleTapAction = runCatching { DoubleTapAction.valueOf(doubleTapActionName) }.getOrDefault(default.doubleTapAction),
+            volumeKeyTurn = preferences[Keys.VOLUME_KEY_TURN] ?: default.volumeKeyTurn,
+            reverseVolumeKeys = preferences[Keys.REVERSE_VOLUME_KEYS] ?: default.reverseVolumeKeys,
+            hapticFeedback = preferences[Keys.HAPTIC_FEEDBACK] ?: default.hapticFeedback,
+            boundaryHapticFeedback = preferences[Keys.BOUNDARY_HAPTIC_FEEDBACK] ?: default.boundaryHapticFeedback,
+            keepScreenOn = preferences[Keys.KEEP_SCREEN_ON] ?: default.keepScreenOn,
+            overrideBookFont = preferences[Keys.OVERRIDE_BOOK_FONT] ?: default.overrideBookFont,
+            fontPreset = preferences[Keys.FONT_PRESET] ?: default.fontPreset,
+            fontWeight = preferences[Keys.FONT_WEIGHT] ?: default.fontWeight,
+            overrideBookLayout = preferences[Keys.OVERRIDE_BOOK_LAYOUT] ?: default.overrideBookLayout,
+            letterSpacingSp = preferences[Keys.LETTER_SPACING] ?: default.letterSpacingSp,
+            wordSpacingSp = preferences[Keys.WORD_SPACING] ?: default.wordSpacingSp,
+            indentChars = preferences[Keys.INDENT_CHARS] ?: default.indentChars,
+            textAlign = preferences[Keys.TEXT_ALIGN] ?: default.textAlign,
+            isHyphenationEnabled = preferences[Keys.IS_HYPHENATION_ENABLED] ?: default.isHyphenationEnabled,
+            disabledCssFilters = preferences[Keys.DISABLED_CSS_FILTERS] ?: default.disabledCssFilters,
+            chineseVariant = preferences[Keys.CHINESE_VARIANT] ?: default.chineseVariant,
+            isMergeEmptyLinesEnabled = preferences[Keys.IS_MERGE_EMPTY_LINES_ENABLED] ?: default.isMergeEmptyLinesEnabled,
             headerLeftComponent = headerLeft,
             headerCenterComponent = headerCenter,
             headerRightComponent = headerRight,
@@ -730,7 +731,7 @@ class ReadingSettingsStore(private val context: Context) {
     suspend fun updateMarginTopDp(margin: Float) {
         context.dataStore.edit { preferences ->
             if (preferences[Keys.PADDING_BOTTOM] == null) {
-                preferences[Keys.PADDING_BOTTOM] = preferences[Keys.PADDING_VERTICAL] ?: 24f
+                preferences[Keys.PADDING_BOTTOM] = preferences[Keys.PADDING_VERTICAL] ?: ReadingSettings.DEFAULT.pagePaddingBottomDp
             }
             preferences[Keys.PADDING_TOP] = margin
         }
@@ -739,7 +740,7 @@ class ReadingSettingsStore(private val context: Context) {
     suspend fun updateMarginBottomDp(margin: Float) {
         context.dataStore.edit { preferences ->
             if (preferences[Keys.PADDING_TOP] == null) {
-                preferences[Keys.PADDING_TOP] = preferences[Keys.PADDING_VERTICAL] ?: 24f
+                preferences[Keys.PADDING_TOP] = preferences[Keys.PADDING_VERTICAL] ?: ReadingSettings.DEFAULT.pagePaddingTopDp
             }
             preferences[Keys.PADDING_BOTTOM] = margin
         }
@@ -748,7 +749,7 @@ class ReadingSettingsStore(private val context: Context) {
     suspend fun updateMarginLeftDp(margin: Float) {
         context.dataStore.edit { preferences ->
             if (preferences[Keys.PADDING_RIGHT] == null) {
-                preferences[Keys.PADDING_RIGHT] = preferences[Keys.PADDING_HORIZONTAL] ?: 18f
+                preferences[Keys.PADDING_RIGHT] = preferences[Keys.PADDING_HORIZONTAL] ?: ReadingSettings.DEFAULT.pagePaddingRightDp
             }
             preferences[Keys.PADDING_LEFT] = margin
         }
@@ -757,7 +758,7 @@ class ReadingSettingsStore(private val context: Context) {
     suspend fun updateMarginRightDp(margin: Float) {
         context.dataStore.edit { preferences ->
             if (preferences[Keys.PADDING_LEFT] == null) {
-                preferences[Keys.PADDING_LEFT] = preferences[Keys.PADDING_HORIZONTAL] ?: 18f
+                preferences[Keys.PADDING_LEFT] = preferences[Keys.PADDING_HORIZONTAL] ?: ReadingSettings.DEFAULT.pagePaddingLeftDp
             }
             preferences[Keys.PADDING_RIGHT] = margin
         }

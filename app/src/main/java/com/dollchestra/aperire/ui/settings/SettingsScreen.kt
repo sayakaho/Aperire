@@ -47,7 +47,7 @@ import com.dollchestra.aperire.R
 import androidx.compose.runtime.remember
 import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
 import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
-import com.dollchestra.aperire.domain.model.resolveUserProfile
+import com.dollchestra.aperire.data.repository.resolveUserProfile
 import com.dollchestra.aperire.ui.components.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.components.ExpressiveUserAvatar
 import com.dollchestra.aperire.ui.components.SegmentedGroup

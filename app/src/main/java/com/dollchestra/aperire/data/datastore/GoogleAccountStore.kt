@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
+import com.dollchestra.aperire.data.security.CryptoEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -33,11 +34,17 @@ class GoogleAccountStore(private val context: Context) {
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
         .map { prefs ->
+            val rawToken = prefs[Keys.ID_TOKEN]
+            val resolvedToken = when {
+                rawToken == null -> ""
+                CryptoEngine.isEncrypted(rawToken) -> CryptoEngine.decryptOrNull(rawToken) ?: ""
+                else -> rawToken // 兼容历史未加密的明文 Token
+            }
             GoogleAccountProfile(
                 email = prefs[Keys.EMAIL] ?: "",
                 displayName = prefs[Keys.DISPLAY_NAME] ?: "",
                 profilePictureUri = prefs[Keys.PROFILE_PICTURE_URI],
-                idToken = prefs[Keys.ID_TOKEN] ?: "",
+                idToken = resolvedToken,
                 isConnected = prefs[Keys.IS_CONNECTED] ?: false
             )
         }
@@ -59,7 +66,7 @@ class GoogleAccountStore(private val context: Context) {
             } else {
                 prefs.remove(Keys.PROFILE_PICTURE_URI)
             }
-            prefs[Keys.ID_TOKEN] = profile.idToken
+            prefs[Keys.ID_TOKEN] = CryptoEngine.encrypt(profile.idToken)
             prefs[Keys.IS_CONNECTED] = profile.isConnected
         }
     }

@@ -1,13 +1,13 @@
 package com.dollchestra.aperire.data.datastore
 
 import android.content.Context
-import android.util.Base64
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
+import com.dollchestra.aperire.data.security.CryptoEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -93,11 +93,16 @@ class WebDavConfigStore(private val context: Context) {
         }
     }
 
-    private fun encodePassword(raw: String): String =
-        if (raw.isEmpty()) ""
-        else Base64.encodeToString(raw.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+    private fun encodePassword(raw: String): String = CryptoEngine.encrypt(raw)
 
-    private fun decodePassword(encoded: String): String =
-        if (encoded.isEmpty()) ""
-        else runCatching { String(Base64.decode(encoded, Base64.NO_WRAP), Charsets.UTF_8) }.getOrDefault("")
+    private fun decodePassword(encoded: String): String {
+        if (encoded.isEmpty()) return ""
+        if (CryptoEngine.isEncrypted(encoded)) {
+            return CryptoEngine.decryptOrNull(encoded) ?: ""
+        }
+        // 兼容历史存量 Base64 编码
+        return runCatching {
+            String(android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP), Charsets.UTF_8)
+        }.getOrDefault(encoded)
+    }
 }

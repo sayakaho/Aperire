@@ -98,10 +98,14 @@ data class Chapter(
 
     val isCover: Boolean
         get() = index == 0 && (
-            title.contains("封面", ignoreCase = true) ||
-            title.contains("cover", ignoreCase = true) ||
-            resourcePaths.any { it.contains("cover", ignoreCase = true) }
+            COVER_TITLE_MARKERS.any { title.contains(it, ignoreCase = true) } ||
+            resourcePaths.any { path -> COVER_TITLE_MARKERS.any { path.contains(it, ignoreCase = true) } }
         )
+
+    private companion object {
+        /** 各语种书籍中常见的封面章节标题与资源名标记 */
+        val COVER_TITLE_MARKERS = listOf("封面", "cover", "表紙", "表纸")
+    }
 }
 
 

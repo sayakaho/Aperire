@@ -1,5 +1,12 @@
 package com.dollchestra.aperire.data.remote.webdav
 
+import com.dollchestra.aperire.data.remote.RemoteAuthException
+import com.dollchestra.aperire.data.remote.RemoteBodyException
+import com.dollchestra.aperire.data.remote.RemoteForbiddenException
+import com.dollchestra.aperire.data.remote.RemoteHttpException
+import com.dollchestra.aperire.data.remote.RemoteNetworkException
+import com.dollchestra.aperire.data.remote.RemoteNotFoundException
+import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
@@ -13,7 +20,6 @@ import okio.BufferedSink
 import okio.source
 import java.io.File
 import java.io.FileOutputStream
-import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
@@ -44,7 +50,7 @@ class WebDavClient(
      */
     suspend fun testConnection(config: WebDavConfig): Result<Unit> = withContext(Dispatchers.IO) {
         if (!config.isValid) {
-            return@withContext Result.failure(IllegalArgumentException("WebDAV 配置未完整填入"))
+            return@withContext Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
         }
 
         try {
@@ -59,14 +65,14 @@ class WebDavClient(
             okHttpClient.newCall(request).execute().use { response ->
                 when {
                     response.isSuccessful || response.code == 207 -> Result.success(Unit)
-                    response.code == 401 -> Result.failure(IOException("认证失败：用户名或密码错误 (401)"))
-                    response.code == 403 -> Result.failure(IOException("访问被拒绝 (403)"))
-                    response.code == 404 -> Result.failure(IOException("目标服务器路径不存在 (404)"))
-                    else -> Result.failure(IOException("服务器响应异常：HTTP ${response.code} ${response.message}"))
+                    response.code == 401 -> Result.failure(RemoteAuthException("Authentication failed (401)"))
+                    response.code == 403 -> Result.failure(RemoteForbiddenException("Access denied (403)"))
+                    response.code == 404 -> Result.failure(RemoteNotFoundException("Remote path not found (404)"))
+                    else -> Result.failure(RemoteHttpException(response.code, response.message))
                 }
             }
         } catch (e: Exception) {
-            Result.failure(IOException("无法连接到 WebDAV 服务器：${e.localizedMessage ?: e.message}", e))
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
 
@@ -108,11 +114,11 @@ class WebDavClient(
                 if (response.isSuccessful || response.code == 201 || response.code == 405) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(IOException("创建远端目录失败：HTTP ${response.code} ${response.message}"))
+                    Result.failure(RemoteHttpException(response.code, response.message))
                 }
             }
         } catch (e: Exception) {
-            Result.failure(IOException("检查/创建远端目录失败：${e.localizedMessage ?: e.message}", e))
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
 
@@ -126,7 +132,7 @@ class WebDavClient(
         content: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
         if (!config.isValid) {
-            return@withContext Result.failure(IllegalArgumentException("WebDAV 配置不完整"))
+            return@withContext Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
         }
 
         // 确保根工作目录存在
@@ -153,11 +159,11 @@ class WebDavClient(
                 if (response.isSuccessful || response.code == 201 || response.code == 204) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(IOException("上传失败：HTTP ${response.code} ${response.message}"))
+                    Result.failure(RemoteHttpException(response.code, response.message))
                 }
             }
         } catch (e: Exception) {
-            Result.failure(IOException("上传到 WebDAV 异常：${e.localizedMessage ?: e.message}", e))
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
 
@@ -170,7 +176,7 @@ class WebDavClient(
         relativePath: String
     ): Result<String?> = withContext(Dispatchers.IO) {
         if (!config.isValid) {
-            return@withContext Result.failure(IllegalArgumentException("WebDAV 配置不完整"))
+            return@withContext Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
         }
 
         val rootDir = config.normalizedRootDir
@@ -193,12 +199,12 @@ class WebDavClient(
                         Result.success(bodyString)
                     }
                     response.code == 404 -> Result.success(null) // 文件不存在，合法的空状态
-                    response.code == 401 -> Result.failure(IOException("认证失败 (401)"))
-                    else -> Result.failure(IOException("下载失败：HTTP ${response.code} ${response.message}"))
+                    response.code == 401 -> Result.failure(RemoteAuthException("Authentication failed (401)"))
+                    else -> Result.failure(RemoteHttpException(response.code, response.message))
                 }
             }
         } catch (e: Exception) {
-            Result.failure(IOException("从 WebDAV 下载异常：${e.localizedMessage ?: e.message}", e))
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
 
@@ -210,7 +216,7 @@ class WebDavClient(
         relativePath: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
         if (!config.isValid) {
-            return@withContext Result.failure(IllegalArgumentException("WebDAV 配置不完整"))
+            return@withContext Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
         }
 
         val rootDir = config.normalizedRootDir
@@ -230,11 +236,11 @@ class WebDavClient(
                 if (response.isSuccessful || response.code == 204 || response.code == 404) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(IOException("删除失败：HTTP ${response.code} ${response.message}"))
+                    Result.failure(RemoteHttpException(response.code, response.message))
                 }
             }
         } catch (e: Exception) {
-            Result.failure(IOException("WebDAV 删除文件异常：${e.localizedMessage ?: e.message}", e))
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
 
@@ -247,7 +253,7 @@ class WebDavClient(
         relativeDirPath: String
     ): Result<List<String>> = withContext(Dispatchers.IO) {
         if (!config.isValid) {
-            return@withContext Result.failure(IllegalArgumentException("WebDAV 配置不完整"))
+            return@withContext Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
         }
 
         val rootDir = config.normalizedRootDir
@@ -274,7 +280,7 @@ class WebDavClient(
                     return@withContext Result.success(emptyList())
                 }
                 if (!response.isSuccessful && response.code != 207) {
-                    return@withContext Result.failure(IOException("列出文件失败：HTTP ${response.code} ${response.message}"))
+                    return@withContext Result.failure(RemoteHttpException(response.code, response.message))
                 }
 
                 val xmlBody = response.body?.string().orEmpty()
@@ -298,7 +304,7 @@ class WebDavClient(
                 Result.success(resultFiles)
             }
         } catch (e: Exception) {
-            Result.failure(IOException("列出 WebDAV 目录异常：${e.localizedMessage ?: e.message}", e))
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
 
@@ -312,7 +318,7 @@ class WebDavClient(
         inputStreamProvider: () -> InputStream
     ): Result<Unit> = withContext(Dispatchers.IO) {
         if (!config.isValid) {
-            return@withContext Result.failure(IllegalArgumentException("WebDAV 配置不完整"))
+            return@withContext Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
         }
 
         val rootDir = config.normalizedRootDir
@@ -353,11 +359,11 @@ class WebDavClient(
                 if (response.isSuccessful || response.code == 201 || response.code == 204) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(IOException("上传二进制文件失败：HTTP ${response.code} ${response.message}"))
+                    Result.failure(RemoteHttpException(response.code, response.message))
                 }
             }
         } catch (e: Exception) {
-            Result.failure(IOException("上传文件到 WebDAV 异常：${e.localizedMessage ?: e.message}", e))
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
 
@@ -371,7 +377,7 @@ class WebDavClient(
         targetFile: File
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         if (!config.isValid) {
-            return@withContext Result.failure(IllegalArgumentException("WebDAV 配置不完整"))
+            return@withContext Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
         }
 
         val rootDir = config.normalizedRootDir
@@ -390,7 +396,7 @@ class WebDavClient(
             okHttpClient.newCall(request).execute().use { response ->
                 when {
                     response.isSuccessful -> {
-                        val body = response.body ?: return@withContext Result.failure(IOException("响应体为空"))
+                        val body = response.body ?: return@withContext Result.failure(RemoteBodyException("Empty response body"))
                         targetFile.parentFile?.mkdirs()
                         body.byteStream().use { input ->
                             FileOutputStream(targetFile).use { output ->
@@ -400,11 +406,11 @@ class WebDavClient(
                         Result.success(true)
                     }
                     response.code == 404 -> Result.success(false)
-                    else -> Result.failure(IOException("下载二进制文件失败：HTTP ${response.code} ${response.message}"))
+                    else -> Result.failure(RemoteHttpException(response.code, response.message))
                 }
             }
         } catch (e: Exception) {
-            Result.failure(IOException("从 WebDAV 下载文件异常：${e.localizedMessage ?: e.message}", e))
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
 }

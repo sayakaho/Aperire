@@ -10,6 +10,7 @@ import com.dollchestra.aperire.data.datastore.ReadingSettingsStore
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.repository.BookRepository
 import android.graphics.Bitmap
+import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.domain.model.Bookmark
 import com.dollchestra.aperire.domain.model.TocNode
 import com.dollchestra.aperire.domain.model.buildFullTocTree
@@ -54,9 +55,9 @@ class ReaderViewModel(
     ) : this(
         bookId = bookId,
         initialChapterIndex = initialChapterIndex,
-        repository = BookRepository(application),
-        settingsStore = ReadingSettingsStore(application),
-        bookshelfSettingsStore = BookshelfSettingsStore(application)
+        repository = RepositoryProvider.bookRepository(application),
+        settingsStore = RepositoryProvider.readingSettingsStore(application),
+        bookshelfSettingsStore = RepositoryProvider.bookshelfSettingsStore(application)
     )
 
     companion object {

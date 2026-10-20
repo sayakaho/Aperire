@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.data.remote.google
 
+import com.dollchestra.aperire.data.remote.RemoteBodyException
 import android.content.Context
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -68,7 +69,7 @@ class GoogleAuthManager(context: Context) {
                     )
                 )
             } else {
-                Result.failure(IllegalStateException("返回的凭据类型不受支持"))
+                Result.failure(RemoteBodyException("Unsupported credential type returned"))
             }
         } catch (e: GetCredentialCancellationException) {
             Result.failure(e)

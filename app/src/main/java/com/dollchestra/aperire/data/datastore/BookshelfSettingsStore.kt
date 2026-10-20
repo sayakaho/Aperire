@@ -40,36 +40,37 @@ class BookshelfSettingsStore(private val context: Context) {
     }
 
     val settingsFlow: Flow<BookshelfSettings> = context.bookshelfDataStore.data.map { preferences ->
+        val default = BookshelfSettings.DEFAULT
         val viewModeStr = preferences[Keys.VIEW_MODE]
         val viewMode = viewModeStr?.let { runCatching { BookshelfViewMode.valueOf(it) }.getOrNull() }
-            ?: BookshelfViewMode.Grid
+            ?: default.viewMode
 
-        val coverOnly = preferences[Keys.COVER_ONLY] ?: false
-        val directReading = preferences[Keys.DIRECT_READING] ?: true
-        val skeuomorphicCover = preferences[Keys.SKEUOMORPHIC_COVER] ?: true
-        val showProgressIndicator = preferences[Keys.SHOW_PROGRESS_INDICATOR] ?: true
-        val showCardShadow = preferences[Keys.SHOW_CARD_SHADOW] ?: false
+        val coverOnly = preferences[Keys.COVER_ONLY] ?: default.coverOnly
+        val directReading = preferences[Keys.DIRECT_READING] ?: default.directReading
+        val skeuomorphicCover = preferences[Keys.SKEUOMORPHIC_COVER] ?: default.skeuomorphicCover
+        val showProgressIndicator = preferences[Keys.SHOW_PROGRESS_INDICATOR] ?: default.showProgressIndicator
+        val showCardShadow = preferences[Keys.SHOW_CARD_SHADOW] ?: default.showCardShadow
 
-        val gridColumns = preferences[Keys.GRID_COLUMNS] ?: 0
-        val twoLineTitle = preferences[Keys.TWO_LINE_TITLE] ?: false
+        val gridColumns = preferences[Keys.GRID_COLUMNS] ?: default.gridColumns
+        val twoLineTitle = preferences[Keys.TWO_LINE_TITLE] ?: default.twoLineTitle
 
         val sortByStr = preferences[Keys.SORT_BY]
         val sortBy = sortByStr?.let { runCatching { BookshelfSortBy.valueOf(it) }.getOrNull() }
-            ?: BookshelfSortBy.DateAdded
+            ?: default.sortBy
 
         val sortOrderStr = preferences[Keys.SORT_ORDER]
         val sortOrder = sortOrderStr?.let { runCatching { BookshelfSortOrder.valueOf(it) }.getOrNull() }
-            ?: BookshelfSortOrder.Descending
+            ?: default.sortOrder
 
-        val showCount = preferences[Keys.SHOW_CATEGORY_COUNT] ?: false
-        val refreshAutoScan = preferences[Keys.REFRESH_AUTO_SCAN] ?: false
-        val refreshCloudSync = preferences[Keys.REFRESH_CLOUD_SYNC] ?: false
+        val showCount = preferences[Keys.SHOW_CATEGORY_COUNT] ?: default.showCategoryCount
+        val refreshAutoScan = preferences[Keys.REFRESH_AUTO_SCAN] ?: default.refreshAutoScan
+        val refreshCloudSync = preferences[Keys.REFRESH_CLOUD_SYNC] ?: default.refreshCloudSync
 
         val categoriesOrderStr = preferences[Keys.CATEGORIES_ORDER]
         val customCategories = if (categoriesOrderStr != null) {
             if (categoriesOrderStr.isEmpty()) emptyList() else categoriesOrderStr.split("\n").filter { it.isNotBlank() }
         } else {
-            preferences[Keys.CUSTOM_CATEGORIES]?.toList()?.sorted() ?: emptyList()
+            preferences[Keys.CUSTOM_CATEGORIES]?.toList()?.sorted() ?: default.customCategories
         }
 
         BookshelfSettings(

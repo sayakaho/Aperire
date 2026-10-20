@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.datastore.BookManagementSettingsStore
 import com.dollchestra.aperire.data.repository.BookRepository
+import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.domain.model.BookManagementSettings
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +20,7 @@ import kotlinx.coroutines.launch
 
 class BookManagementSettingsViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository = BookRepository(application)
+    private val repository = RepositoryProvider.bookRepository(application)
     private val settingsStore = BookManagementSettingsStore(application)
 
     val settings: StateFlow<BookManagementSettings> = settingsStore.settingsFlow.stateIn(

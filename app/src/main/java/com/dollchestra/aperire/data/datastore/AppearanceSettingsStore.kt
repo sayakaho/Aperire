@@ -1,6 +1,8 @@
 package com.dollchestra.aperire.data.datastore
 
 import android.content.Context
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -26,26 +28,38 @@ class AppearanceSettingsStore(private val context: Context) {
     }
 
     val settingsFlow: Flow<AppearanceSettings> = context.appearanceDataStore.data.map { preferences ->
-        val darkModeName = preferences[Keys.DARK_MODE] ?: DarkModePreference.System.name
-        val amoledDark = preferences[Keys.AMOLED_DARK] ?: false
-        val seedColorHex = preferences[Keys.SEED_COLOR_HEX] ?: SYSTEM_DYNAMIC_COLOR_HEX
-        val paletteStyleName = preferences[Keys.PALETTE_STYLE] ?: PaletteStylePreference.TonalSpot.name
-        val specVersionName = preferences[Keys.SPEC_VERSION] ?: ColorSpecVersion.Spec2025.name
+        preferences.toAppearanceSettings()
+    }
 
-        val settings = AppearanceSettings(
+    private fun Preferences.toAppearanceSettings(): AppearanceSettings {
+        val darkModeName = this[Keys.DARK_MODE] ?: DarkModePreference.System.name
+        val amoledDark = this[Keys.AMOLED_DARK] ?: false
+        val seedColorHex = this[Keys.SEED_COLOR_HEX] ?: SYSTEM_DYNAMIC_COLOR_HEX
+        val paletteStyleName = this[Keys.PALETTE_STYLE] ?: PaletteStylePreference.TonalSpot.name
+        val specVersionName = this[Keys.SPEC_VERSION] ?: ColorSpecVersion.Spec2025.name
+
+        return AppearanceSettings(
             darkMode = runCatching { DarkModePreference.valueOf(darkModeName) }.getOrDefault(DarkModePreference.System),
             amoledDark = amoledDark,
             seedColorHex = seedColorHex,
             paletteStyle = runCatching { PaletteStylePreference.valueOf(paletteStyleName) }.getOrDefault(PaletteStylePreference.TonalSpot),
             specVersion = runCatching { ColorSpecVersion.valueOf(specVersionName) }.getOrDefault(ColorSpecVersion.Spec2025)
         )
-        saveSettingsSync(context, settings)
-        settings
+    }
+
+    /**
+     * 提交配置变更，并在提交成功后同步冷启动首帧镜像。
+     *
+     * 镜像直接取自本次 `edit` 返回的已提交快照，避免重新订阅数据流而读到旧值；
+     * 且严格后置于提交成功，确保提交失败时镜像不会领先于真实配置。
+     */
+    private suspend fun editAndMirror(block: suspend (MutablePreferences) -> Unit) {
+        val committed = context.appearanceDataStore.edit(block)
+        saveSettingsSync(context, committed.toAppearanceSettings())
     }
 
     suspend fun updateSettings(settings: AppearanceSettings) {
-        saveSettingsSync(context, settings)
-        context.appearanceDataStore.edit { preferences ->
+        editAndMirror { preferences ->
             preferences[Keys.DARK_MODE] = settings.darkMode.name
             preferences[Keys.AMOLED_DARK] = settings.amoledDark
             preferences[Keys.SEED_COLOR_HEX] = settings.seedColorHex
@@ -55,31 +69,31 @@ class AppearanceSettingsStore(private val context: Context) {
     }
 
     suspend fun updateDarkMode(mode: DarkModePreference) {
-        context.appearanceDataStore.edit { preferences ->
+        editAndMirror { preferences ->
             preferences[Keys.DARK_MODE] = mode.name
         }
     }
 
     suspend fun updateAmoledDark(enabled: Boolean) {
-        context.appearanceDataStore.edit { preferences ->
+        editAndMirror { preferences ->
             preferences[Keys.AMOLED_DARK] = enabled
         }
     }
 
     suspend fun updateSeedColor(hex: String) {
-        context.appearanceDataStore.edit { preferences ->
+        editAndMirror { preferences ->
             preferences[Keys.SEED_COLOR_HEX] = hex
         }
     }
 
     suspend fun updatePaletteStyle(style: PaletteStylePreference) {
-        context.appearanceDataStore.edit { preferences ->
+        editAndMirror { preferences ->
             preferences[Keys.PALETTE_STYLE] = style.name
         }
     }
 
     suspend fun updateSpecVersion(version: ColorSpecVersion) {
-        context.appearanceDataStore.edit { preferences ->
+        editAndMirror { preferences ->
             preferences[Keys.SPEC_VERSION] = version.name
         }
     }

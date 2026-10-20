@@ -1,14 +1,6 @@
 package com.dollchestra.aperire.data.remote.webdav
 
 /**
- * 支持的云同步服务类型
- */
-enum class CloudServiceType {
-    WebDAV,
-    GoogleDrive
-}
-
-/**
  * WebDAV 客户端连接配置
  */
 data class WebDavConfig(

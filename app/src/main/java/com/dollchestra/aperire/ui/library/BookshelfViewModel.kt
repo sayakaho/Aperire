@@ -12,6 +12,7 @@ import com.dollchestra.aperire.data.datastore.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
 import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
 import com.dollchestra.aperire.data.repository.BookRepository
+import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.data.repository.WebDavRepository
 import com.dollchestra.aperire.domain.model.Book
 import com.dollchestra.aperire.domain.model.BookshelfCategory
@@ -50,16 +51,13 @@ import kotlinx.coroutines.launch
 
 class BookshelfViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository = BookRepository(application)
-    private val settingsStore = BookshelfSettingsStore(application)
-    private val bookManagementStore = BookManagementSettingsStore(application)
-    private val webDavConfigStore = WebDavConfigStore(application)
-    private val googleAccountStore = GoogleAccountStore(application)
-    private val webDavRepository = WebDavRepository(
-        context = application,
-        configStore = webDavConfigStore,
-        bookRepository = repository
-    )
+    private val repository = RepositoryProvider.bookRepository(application)
+    private val settingsStore = RepositoryProvider.bookshelfSettingsStore(application)
+    private val bookManagementStore = RepositoryProvider.bookManagementSettingsStore(application)
+    private val webDavConfigStore = RepositoryProvider.webDavConfigStore(application)
+    private val googleAccountStore = RepositoryProvider.googleAccountStore(application)
+    private val webDavRepository = RepositoryProvider.webDavRepository(application)
+    private val cloudSyncRepository = RepositoryProvider.cloudSyncRepository(application)
 
     val webDavConfig: StateFlow<WebDavConfig> = webDavConfigStore.configFlow.stateIn(
         scope = viewModelScope,
@@ -254,23 +252,35 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     val cloudDeferred = async {
                         try {
                             if (currentBookshelfSettings.refreshCloudSync) {
-                                val webDavConfig = webDavRepository.configFlow.first()
-                                if (webDavConfig.isValid) {
-                                    val syncResult = runCatching {
-                                        webDavRepository.syncOrPullSnapshot()
-                                    }.getOrNull()
-
-                                    if (syncResult != null && syncResult.isSuccess) {
+                                val googleProfile = googleProfile.value
+                                if (googleProfile.isConfigured) {
+                                    val syncResult = cloudSyncRepository.pullSnapshotFromGoogle(googleProfile.idToken)
+                                    if (syncResult.isSuccess) {
                                         if (!syncResult.getOrNull().isNullOrBlank()) {
                                             CloudSyncOutcome.Success
                                         } else {
                                             CloudSyncOutcome.Skipped
                                         }
                                     } else {
-                                        CloudSyncOutcome.Failed(syncResult?.exceptionOrNull()?.message)
+                                        CloudSyncOutcome.Failed(syncResult.exceptionOrNull()?.message)
                                     }
                                 } else {
-                                    CloudSyncOutcome.Skipped
+                                    val webDavConfig = webDavRepository.configFlow.first()
+                                    if (webDavConfig.isValid) {
+                                        val syncResult = cloudSyncRepository.pullSnapshotFromWebDav()
+
+                                        if (syncResult.isSuccess) {
+                                            if (!syncResult.getOrNull().isNullOrBlank()) {
+                                                CloudSyncOutcome.Success
+                                            } else {
+                                                CloudSyncOutcome.Skipped
+                                            }
+                                        } else {
+                                            CloudSyncOutcome.Failed(syncResult.exceptionOrNull()?.message)
+                                        }
+                                    } else {
+                                        CloudSyncOutcome.Skipped
+                                    }
                                 }
                             } else {
                                 CloudSyncOutcome.Skipped

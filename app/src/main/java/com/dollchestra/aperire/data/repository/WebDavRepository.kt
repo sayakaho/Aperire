@@ -1,6 +1,8 @@
 package com.dollchestra.aperire.data.repository
 
+import com.dollchestra.aperire.data.remote.RemoteBodyException
 import android.content.Context
+import android.util.Log
 import com.dollchestra.aperire.data.datastore.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.sync.RemoteBinaryGateway
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
@@ -13,10 +15,14 @@ import java.io.InputStream
 
 class WebDavRepository(
     private val configStore: WebDavConfigStore,
-    private val bookRepository: BookRepository? = null,
-    private val syncCoordinator: SyncCoordinator? = null,
+    private val bookRepository: BookRepository,
+    private val syncCoordinator: SyncCoordinator,
     private val client: WebDavClient = WebDavClient()
 ) {
+    private companion object {
+        const val TAG = "WebDavRepository"
+    }
+
     constructor(
         context: Context,
         configStore: WebDavConfigStore = WebDavConfigStore(context),
@@ -57,16 +63,15 @@ class WebDavRepository(
     suspend fun uploadSnapshot(customContent: String? = null): Result<Unit> {
         val config = configFlow.first()
         if (!config.isValid) {
-            return Result.failure(IllegalStateException("WebDAV 配置未完善"))
+            return Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
         }
 
         val payload = when {
             customContent != null -> customContent
-            syncCoordinator != null -> syncCoordinator.buildSnapshotPayload()
-            else -> buildInitialSnapshotPayload()
+            else -> syncCoordinator.buildSnapshotPayload()
         }
 
-        if (customContent == null && syncCoordinator != null) {
+        if (customContent == null) {
             syncCoordinator.uploadLocalBookAssetsIfNeeded(createGateway(config))
         }
 
@@ -89,7 +94,7 @@ class WebDavRepository(
     suspend fun syncOrPullSnapshot(): Result<String?> {
         val config = configFlow.first()
         if (!config.isValid) {
-            return Result.failure(IllegalStateException("WebDAV 配置未完善"))
+            return Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
         }
 
         val downloadResult = client.downloadText(
@@ -100,7 +105,7 @@ class WebDavRepository(
         if (downloadResult.isSuccess) {
             configStore.recordSync()
             val content = downloadResult.getOrNull()
-            if (!content.isNullOrBlank() && syncCoordinator != null) {
+            if (!content.isNullOrBlank()) {
                 syncCoordinator.mergeRemoteSnapshotToLocal(
                     content = content,
                     gateway = createGateway(config)
@@ -141,11 +146,16 @@ class WebDavRepository(
      * 删除已被新版本更替或已被删除的孤儿旧版本文件（GC 垃圾回收）
      */
     private suspend fun pruneOrphanRemoteBooks(config: WebDavConfig) {
-        val booksRepo = bookRepository ?: return
-        runCatching {
+        val booksRepo = bookRepository
+        try {
             val remoteFilesResult = client.listFiles(config, "books")
-            val remoteFiles = remoteFilesResult.getOrNull() ?: return
-            if (remoteFiles.isEmpty()) return
+            val remoteFiles = remoteFilesResult.getOrNull()
+            if (remoteFiles.isNullOrEmpty()) {
+                remoteFilesResult.exceptionOrNull()?.let {
+                    Log.w(TAG, "Remote orphan scan skipped: failed to list /books", it)
+                }
+                return
+            }
 
             val localBooks = booksRepo.getAllBooks().first()
             val activeHashes = localBooks.mapNotNull { it.fileHash }.toSet()
@@ -161,18 +171,8 @@ class WebDavRepository(
                     }
                 }
             }
+        } catch (e: Exception) {
+            Log.w(TAG, "Remote orphan pruning failed", e)
         }
-    }
-
-    private fun buildInitialSnapshotPayload(): String {
-        val now = System.currentTimeMillis()
-        return """
-            {
-              "version": 2,
-              "appName": "Aperire",
-              "clientTimestamp": $now,
-              "description": "Aperire Cloud Sync Placeholder"
-            }
-        """.trimIndent()
     }
 }

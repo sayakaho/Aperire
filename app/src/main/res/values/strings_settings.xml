@@ -125,4 +125,21 @@
     <string name="about_privacy_policy">Privacy Policy</string>
     <string name="about_privacy_policy_desc">Data storage and privacy protection statement</string>
     <string name="about_tagline">Built with Jetpack Compose &amp; Material 3 Expressive</string>
+    <string name="accounts_msg_config_saved">Configuration saved</string>
+    <string name="accounts_msg_config_cleared">Disconnected and cleared configuration</string>
+    <string name="accounts_msg_config_incomplete">Enter the full server URL, username, and password</string>
+    <string name="accounts_msg_connection_ok">Connection successful</string>
+    <string name="accounts_msg_connection_failed">Connection failed: %1$s</string>
+    <string name="accounts_msg_google_signed_in">Signed in to Google</string>
+    <string name="accounts_msg_google_sign_in_failed">Google sign-in failed: %1$s</string>
+    <string name="accounts_msg_google_signed_out">Signed out of Google</string>
+    <string name="accounts_msg_google_required">Sign in to Google first</string>
+    <string name="accounts_msg_upload_google_ok">Snapshot uploaded to Google Drive</string>
+    <string name="accounts_msg_upload_failed">Upload failed: %1$s</string>
+    <string name="accounts_msg_upload_ok">Snapshot uploaded</string>
+    <string name="accounts_msg_sync_google_ok">Synced from Google Drive</string>
+    <string name="accounts_msg_sync_google_empty">No snapshot found on Google Drive</string>
+    <string name="accounts_msg_sync_google_failed">Sync from Google Drive failed: %1$s</string>
+    <string name="accounts_msg_sync_ok">Synced from cloud</string>
+    <string name="accounts_msg_sync_failed">Sync failed: %1$s</string>
 </resources>

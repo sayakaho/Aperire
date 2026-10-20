@@ -198,4 +198,9 @@ data class ReadingSettings(
         StatusBarSlot.FooterCenter -> footerCenterComponent
         StatusBarSlot.FooterRight -> footerRightComponent
     }
+
+    companion object {
+        /** 全工程唯一的设置默认值基准 */
+        val DEFAULT = ReadingSettings()
+    }
 }

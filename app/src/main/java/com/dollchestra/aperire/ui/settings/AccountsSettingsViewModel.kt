@@ -2,32 +2,38 @@ package com.dollchestra.aperire.ui.settings
 
 import android.app.Application
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.dollchestra.aperire.data.datastore.GoogleAccountStore
-import com.dollchestra.aperire.data.datastore.SyncSettingsStore
-import com.dollchestra.aperire.data.datastore.WebDavConfigStore
+import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.remote.RemoteHttpException
+import com.dollchestra.aperire.data.remote.RemoteSyncException
 import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
-import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
-import com.dollchestra.aperire.data.remote.sync.RemoteBinaryGateway
-import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
-import com.dollchestra.aperire.data.remote.webdav.CloudServiceType
 import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
 import com.dollchestra.aperire.data.remote.webdav.WebDavConnectionState
 import com.dollchestra.aperire.data.repository.BookRepository
+import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.data.repository.WebDavRepository
+import com.dollchestra.aperire.data.repository.resolveUserProfile
+import com.dollchestra.aperire.domain.model.CloudServiceType
 import com.dollchestra.aperire.domain.model.SyncSettings
 import com.dollchestra.aperire.domain.model.UserProfile
-import com.dollchestra.aperire.domain.model.resolveUserProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.io.File
-import java.io.InputStream
+
+
+/**
+ * 面向用户的一次性提示：资源 ID 与可选格式化参数。
+ */
+data class UiMessage(
+    @param:StringRes val resId: Int,
+    val arg: String? = null
+)
 
 data class AccountsUiState(
     val userProfile: UserProfile = UserProfile(),
@@ -43,7 +49,7 @@ data class AccountsUiState(
     val isUploading: Boolean = false,
     val isSyncing: Boolean = false,
     val isGoogleSigningIn: Boolean = false,
-    val userMessage: String? = null
+    val userMessage: UiMessage? = null
 )
 
 class AccountsSettingsViewModel(
@@ -53,23 +59,14 @@ class AccountsSettingsViewModel(
 
     constructor(application: Application) : this(
         application = application,
-        repository = WebDavRepository(
-            context = application,
-            configStore = WebDavConfigStore(application),
-            bookRepository = BookRepository(application)
-        )
+        repository = RepositoryProvider.webDavRepository(application)
     )
 
-    private val bookRepository = BookRepository(application)
-    private val googleAccountStore = GoogleAccountStore(application)
-    private val syncSettingsStore = SyncSettingsStore(application)
-    private val syncCoordinator = SyncCoordinator(
-        context = application,
-        bookRepository = bookRepository,
-        syncSettingsStore = syncSettingsStore
-    )
+    private val bookRepository = RepositoryProvider.bookRepository(application)
+    private val googleAccountStore = RepositoryProvider.googleAccountStore(application)
+    private val syncSettingsStore = RepositoryProvider.syncSettingsStore(application)
+    private val cloudSyncRepository = RepositoryProvider.cloudSyncRepository(application)
     private val googleAuthManager = GoogleAuthManager(application)
-    private val googleDriveClient = GoogleDriveClient()
 
     private val _selectedService = MutableStateFlow(CloudServiceType.WebDAV)
     private val _uiConfig = MutableStateFlow(WebDavConfig())
@@ -77,7 +74,7 @@ class AccountsSettingsViewModel(
     private val _isUploading = MutableStateFlow(false)
     private val _isSyncing = MutableStateFlow(false)
     private val _isGoogleSigningIn = MutableStateFlow(false)
-    private val _userMessage = MutableStateFlow<String?>(null)
+    private val _userMessage = MutableStateFlow<UiMessage?>(null)
     private val _connectionState = MutableStateFlow<WebDavConnectionState>(WebDavConnectionState.Disconnected)
 
     init {
@@ -200,7 +197,7 @@ class AccountsSettingsViewModel(
     fun saveConfig() {
         viewModelScope.launch {
             repository.saveConfig(_uiConfig.value)
-            _userMessage.value = "配置已保存"
+            _userMessage.value = UiMessage(R.string.accounts_msg_config_saved)
         }
     }
 
@@ -209,7 +206,7 @@ class AccountsSettingsViewModel(
             repository.clearConfig()
             _uiConfig.value = WebDavConfig()
             _connectionState.value = WebDavConnectionState.Disconnected
-            _userMessage.value = "已断开并清除配置"
+            _userMessage.value = UiMessage(R.string.accounts_msg_config_cleared)
         }
     }
 
@@ -217,7 +214,7 @@ class AccountsSettingsViewModel(
         if (_isTesting.value) return
         val config = _uiConfig.value
         if (!config.isValid) {
-            _userMessage.value = "请先填写完整的服务器地址、账号和密码"
+            _userMessage.value = UiMessage(R.string.accounts_msg_config_incomplete)
             return
         }
 
@@ -229,12 +226,12 @@ class AccountsSettingsViewModel(
 
             result.onSuccess {
                 _connectionState.value = WebDavConnectionState.Connected()
-                _userMessage.value = "连接成功！"
+                _userMessage.value = UiMessage(R.string.accounts_msg_connection_ok)
                 repository.saveConfig(config)
             }.onFailure { err ->
                 val errorMsg = err.localizedMessage ?: err.message ?: "未知错误"
                 _connectionState.value = WebDavConnectionState.Error(errorMsg)
-                _userMessage.value = "连接失败：$errorMsg"
+                _userMessage.value = UiMessage(R.string.accounts_msg_connection_failed, errorMsg)
             }
         }
     }
@@ -248,11 +245,11 @@ class AccountsSettingsViewModel(
 
             result.onSuccess { profile ->
                 googleAccountStore.saveProfile(profile)
-                _userMessage.value = "Google 账号已成功登录"
+                _userMessage.value = UiMessage(R.string.accounts_msg_google_signed_in)
             }.onFailure { err ->
                 if (err !is androidx.credentials.exceptions.GetCredentialCancellationException) {
                     val errorMsg = err.localizedMessage ?: err.message ?: "未知错误"
-                    _userMessage.value = "Google 登录失败：$errorMsg"
+                    _userMessage.value = UiMessage(R.string.accounts_msg_google_sign_in_failed, errorMsg)
                 }
             }
         }
@@ -262,7 +259,7 @@ class AccountsSettingsViewModel(
         viewModelScope.launch {
             googleAuthManager.signOut()
             googleAccountStore.clearProfile()
-            _userMessage.value = "已退出 Google 账号"
+            _userMessage.value = UiMessage(R.string.accounts_msg_google_signed_out)
         }
     }
 
@@ -274,27 +271,23 @@ class AccountsSettingsViewModel(
                 val profile = uiState.value.googleProfile
                 if (!profile.isConfigured) {
                     _isUploading.value = false
-                    _userMessage.value = "请先登录 Google 账号"
+                    _userMessage.value = UiMessage(R.string.accounts_msg_google_required)
                     return@launch
                 }
-                val gateway = createGoogleGateway(profile.idToken)
-                syncCoordinator.uploadLocalBookAssetsIfNeeded(gateway)
-                val payload = syncCoordinator.buildSnapshotPayload()
-                val result = googleDriveClient.uploadText(profile.idToken, "sync_metadata.json", payload)
+                val result = cloudSyncRepository.uploadSnapshotToGoogle(profile.idToken)
                 _isUploading.value = false
                 result.onSuccess {
-                    googleAccountStore.recordUpload()
-                    _userMessage.value = "上传快照到 Google Drive 成功"
+                    _userMessage.value = UiMessage(R.string.accounts_msg_upload_google_ok)
                 }.onFailure { err ->
-                    _userMessage.value = "上传快照失败：${err.localizedMessage ?: err.message}"
+                    _userMessage.value = UiMessage(R.string.accounts_msg_upload_failed, err.describe())
                 }
             } else {
-                val result = repository.uploadSnapshot()
+                val result = cloudSyncRepository.uploadSnapshotToWebDav()
                 _isUploading.value = false
                 result.onSuccess {
-                    _userMessage.value = "上传快照成功"
+                    _userMessage.value = UiMessage(R.string.accounts_msg_upload_ok)
                 }.onFailure { err ->
-                    _userMessage.value = "上传快照失败：${err.localizedMessage ?: err.message}"
+                    _userMessage.value = UiMessage(R.string.accounts_msg_upload_failed, err.describe())
                 }
             }
         }
@@ -308,76 +301,48 @@ class AccountsSettingsViewModel(
                 val profile = uiState.value.googleProfile
                 if (!profile.isConfigured) {
                     _isSyncing.value = false
-                    _userMessage.value = "请先登录 Google 账号"
+                    _userMessage.value = UiMessage(R.string.accounts_msg_google_required)
                     return@launch
                 }
-                val result = googleDriveClient.downloadText(profile.idToken, "sync_metadata.json")
+                val result = cloudSyncRepository.pullSnapshotFromGoogle(profile.idToken)
                 result.onSuccess { content ->
                     if (!content.isNullOrBlank()) {
-                        syncCoordinator.mergeRemoteSnapshotToLocal(
-                            content = content,
-                            gateway = createGoogleGateway(profile.idToken)
-                        )
                         _isSyncing.value = false
-                        googleAccountStore.recordSync()
-                        _userMessage.value = "从 Google Drive 同步数据成功"
+                        _userMessage.value = UiMessage(R.string.accounts_msg_sync_google_ok)
                     } else {
                         _isSyncing.value = false
-                        _userMessage.value = "Google Drive 暂无同步快照"
+                        _userMessage.value = UiMessage(R.string.accounts_msg_sync_google_empty)
                     }
                 }.onFailure { err ->
                     _isSyncing.value = false
-                    _userMessage.value = "从 Google Drive 同步失败：${err.localizedMessage ?: err.message}"
+                    _userMessage.value = UiMessage(R.string.accounts_msg_sync_google_failed, err.describe())
                 }
             } else {
-                val result = repository.syncOrPullSnapshot()
+                val result = cloudSyncRepository.pullSnapshotFromWebDav()
                 _isSyncing.value = false
                 result.onSuccess {
-                    _userMessage.value = "从云端同步数据成功"
+                    _userMessage.value = UiMessage(R.string.accounts_msg_sync_ok)
                 }.onFailure { err ->
-                    _userMessage.value = "同步失败：${err.localizedMessage ?: err.message}"
+                    _userMessage.value = UiMessage(R.string.accounts_msg_sync_failed, err.describe())
                 }
             }
         }
-    }
-
-    private fun createGoogleGateway(accessToken: String): RemoteBinaryGateway = object : RemoteBinaryGateway {
-        private var cachedAllNames: Set<String>? = null
-
-        private suspend fun ensureNames(): Set<String> {
-            return cachedAllNames ?: googleDriveClient.listFileNames(accessToken).getOrDefault(emptySet()).also {
-                cachedAllNames = it
-            }
-        }
-
-        override suspend fun listBookFiles(): Set<String> =
-            ensureNames().filter { it.startsWith("book_") }.map { it.removePrefix("book_") }.toSet()
-
-        override suspend fun listCoverFiles(): Set<String> =
-            ensureNames().filter { it.startsWith("cover_") }.map { it.removePrefix("cover_") }.toSet()
-
-        override suspend fun uploadBookFile(
-            fileName: String,
-            contentLength: Long,
-            streamProvider: () -> InputStream
-        ): Result<Unit> = googleDriveClient.uploadBinary(accessToken, "book_$fileName", contentLength, streamProvider)
-
-        override suspend fun uploadCoverFile(
-            fileName: String,
-            contentLength: Long,
-            streamProvider: () -> InputStream
-        ): Result<Unit> = googleDriveClient.uploadBinary(accessToken, "cover_$fileName", contentLength, streamProvider)
-
-        override suspend fun downloadBookFile(fileName: String, targetFile: File): Result<Boolean> =
-            googleDriveClient.downloadBinary(accessToken, "book_$fileName", targetFile)
-
-        override suspend fun downloadCoverFile(fileName: String, targetFile: File): Result<Boolean> =
-            googleDriveClient.downloadBinary(accessToken, "cover_$fileName", targetFile)
     }
 
     fun clearUserMessage() {
         _userMessage.value = null
     }
+}
+
+/**
+ * 将结构化远端异常转换为展示所需的简短技术描述（非本地化文案）。
+ *
+ * HTTP 类故障显式携带状态码，便于用户区分认证失败与服务端错误。
+ */
+private fun Throwable.describe(): String = when (this) {
+    is RemoteHttpException -> "HTTP $statusCode ${statusMessage.ifBlank { message ?: "" }}".trim()
+    is RemoteSyncException -> message ?: javaClass.simpleName
+    else -> message ?: javaClass.simpleName
 }
 
 private data class Tuple4<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)

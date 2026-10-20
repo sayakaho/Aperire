@@ -1,5 +1,9 @@
 package com.dollchestra.aperire.data.remote.google
 
+import com.dollchestra.aperire.data.remote.RemoteAuthException
+import com.dollchestra.aperire.data.remote.RemoteBodyException
+import com.dollchestra.aperire.data.remote.RemoteHttpException
+import com.dollchestra.aperire.data.remote.RemoteNetworkException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType
@@ -15,7 +19,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
@@ -44,7 +47,7 @@ class GoogleDriveClient(
      * 在 AppData 空间查找指定文件名的文件 ID
      */
     suspend fun findFileId(accessToken: String, fileName: String): Result<String?> = withContext(Dispatchers.IO) {
-        if (accessToken.isBlank()) return@withContext Result.failure(IllegalArgumentException("Access token 为空"))
+        if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
         val url = "$API_BASE_URL?spaces=appDataFolder&q=name='$fileName'&fields=files(id,name)"
         val request = Request.Builder()
             .url(url)
@@ -64,13 +67,13 @@ class GoogleDriveClient(
                         Result.success(null)
                     }
                 } else if (response.code == 401) {
-                    Result.failure(IOException("Google 授权凭据已失效或已过期 (401)"))
+                    Result.failure(RemoteAuthException("Google credentials expired (401)"))
                 } else {
-                    Result.failure(IOException("查询 Google Drive 失败：HTTP ${response.code} ${response.message}"))
+                    Result.failure(RemoteHttpException(response.code, response.message))
                 }
             }
         } catch (e: Exception) {
-            Result.failure(IOException("访问 Google Drive 异常：${e.localizedMessage ?: e.message}", e))
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
 
@@ -82,10 +85,13 @@ class GoogleDriveClient(
         fileName: String,
         content: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (accessToken.isBlank()) return@withContext Result.failure(IllegalArgumentException("Access token 为空"))
+        if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
 
         val existingIdResult = findFileId(accessToken, fileName)
-        if (existingIdResult.isFailure) return@withContext Result.failure(existingIdResult.exceptionOrNull()!!)
+        if (existingIdResult.isFailure) {
+            val error = requireNotNull(existingIdResult.exceptionOrNull()) { "Failure without exception" }
+            return@withContext Result.failure(error)
+        }
         val existingId = existingIdResult.getOrNull()
 
         try {
@@ -101,7 +107,7 @@ class GoogleDriveClient(
 
                 okHttpClient.newCall(request).execute().use { response ->
                     if (response.isSuccessful) Result.success(Unit)
-                    else Result.failure(IOException("更新 Google Drive 快照失败：HTTP ${response.code} ${response.message}"))
+                    else Result.failure(RemoteHttpException(response.code, response.message))
                 }
             } else {
                 // 新建文件 (Multipart)
@@ -125,11 +131,11 @@ class GoogleDriveClient(
 
                 okHttpClient.newCall(request).execute().use { response ->
                     if (response.isSuccessful || response.code == 201) Result.success(Unit)
-                    else Result.failure(IOException("创建 Google Drive 快照失败：HTTP ${response.code} ${response.message}"))
+                    else Result.failure(RemoteHttpException(response.code, response.message))
                 }
             }
         } catch (e: Exception) {
-            Result.failure(IOException("上传 Google Drive 异常：${e.localizedMessage ?: e.message}", e))
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
 
@@ -140,10 +146,13 @@ class GoogleDriveClient(
         accessToken: String,
         fileName: String
     ): Result<String?> = withContext(Dispatchers.IO) {
-        if (accessToken.isBlank()) return@withContext Result.failure(IllegalArgumentException("Access token 为空"))
+        if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
 
         val fileIdResult = findFileId(accessToken, fileName)
-        if (fileIdResult.isFailure) return@withContext Result.failure(fileIdResult.exceptionOrNull()!!)
+        if (fileIdResult.isFailure) {
+            val error = requireNotNull(fileIdResult.exceptionOrNull()) { "Failure without exception" }
+            return@withContext Result.failure(error)
+        }
         val fileId = fileIdResult.getOrNull() ?: return@withContext Result.success(null)
 
         val url = "$API_BASE_URL/$fileId?alt=media"
@@ -158,11 +167,11 @@ class GoogleDriveClient(
                 when {
                     response.isSuccessful -> Result.success(response.body?.string())
                     response.code == 404 -> Result.success(null)
-                    else -> Result.failure(IOException("下载 Google Drive 文件失败：HTTP ${response.code} ${response.message}"))
+                    else -> Result.failure(RemoteHttpException(response.code, response.message))
                 }
             }
         } catch (e: Exception) {
-            Result.failure(IOException("下载 Google Drive 文件异常：${e.localizedMessage ?: e.message}", e))
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
 
@@ -170,7 +179,7 @@ class GoogleDriveClient(
      * 列出 AppData 空间中的所有文件名集合
      */
     suspend fun listFileNames(accessToken: String): Result<Set<String>> = withContext(Dispatchers.IO) {
-        if (accessToken.isBlank()) return@withContext Result.failure(IllegalArgumentException("Access token 为空"))
+        if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
         val url = "$API_BASE_URL?spaces=appDataFolder&pageSize=1000&fields=files(id,name)"
         val request = Request.Builder()
             .url(url)
@@ -193,11 +202,11 @@ class GoogleDriveClient(
                     }
                     Result.success(names)
                 } else {
-                    Result.failure(IOException("列出 Google Drive 文件失败：HTTP ${response.code} ${response.message}"))
+                    Result.failure(RemoteHttpException(response.code, response.message))
                 }
             }
         } catch (e: Exception) {
-            Result.failure(IOException("列出 Google Drive 文件异常：${e.localizedMessage ?: e.message}", e))
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
 
@@ -210,10 +219,13 @@ class GoogleDriveClient(
         contentLength: Long = -1L,
         inputStreamProvider: () -> InputStream
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (accessToken.isBlank()) return@withContext Result.failure(IllegalArgumentException("Access token 为空"))
+        if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
 
         val existingIdResult = findFileId(accessToken, fileName)
-        if (existingIdResult.isFailure) return@withContext Result.failure(existingIdResult.exceptionOrNull()!!)
+        if (existingIdResult.isFailure) {
+            val error = requireNotNull(existingIdResult.exceptionOrNull()) { "Failure without exception" }
+            return@withContext Result.failure(error)
+        }
         val existingId = existingIdResult.getOrNull()
 
         val streamBody = object : RequestBody() {
@@ -237,7 +249,7 @@ class GoogleDriveClient(
 
                 okHttpClient.newCall(request).execute().use { response ->
                     if (response.isSuccessful) Result.success(Unit)
-                    else Result.failure(IOException("更新 Google Drive 文件失败：HTTP ${response.code} ${response.message}"))
+                    else Result.failure(RemoteHttpException(response.code, response.message))
                 }
             } else {
                 val url = "$UPLOAD_BASE_URL?uploadType=multipart"
@@ -260,11 +272,11 @@ class GoogleDriveClient(
 
                 okHttpClient.newCall(request).execute().use { response ->
                     if (response.isSuccessful || response.code == 201) Result.success(Unit)
-                    else Result.failure(IOException("创建 Google Drive 文件失败：HTTP ${response.code} ${response.message}"))
+                    else Result.failure(RemoteHttpException(response.code, response.message))
                 }
             }
         } catch (e: Exception) {
-            Result.failure(IOException("上传二进制文件到 Google Drive 异常：${e.localizedMessage ?: e.message}", e))
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
 
@@ -276,10 +288,13 @@ class GoogleDriveClient(
         fileName: String,
         targetFile: File
     ): Result<Boolean> = withContext(Dispatchers.IO) {
-        if (accessToken.isBlank()) return@withContext Result.failure(IllegalArgumentException("Access token 为空"))
+        if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
 
         val fileIdResult = findFileId(accessToken, fileName)
-        if (fileIdResult.isFailure) return@withContext Result.failure(fileIdResult.exceptionOrNull()!!)
+        if (fileIdResult.isFailure) {
+            val error = requireNotNull(fileIdResult.exceptionOrNull()) { "Failure without exception" }
+            return@withContext Result.failure(error)
+        }
         val fileId = fileIdResult.getOrNull() ?: return@withContext Result.success(false)
 
         val url = "$API_BASE_URL/$fileId?alt=media"
@@ -293,7 +308,7 @@ class GoogleDriveClient(
             okHttpClient.newCall(request).execute().use { response ->
                 when {
                     response.isSuccessful -> {
-                        val body = response.body ?: return@withContext Result.failure(IOException("响应体为空"))
+                        val body = response.body ?: return@withContext Result.failure(RemoteBodyException("Empty response body"))
                         targetFile.parentFile?.mkdirs()
                         body.byteStream().use { input ->
                             FileOutputStream(targetFile).use { output ->
@@ -303,11 +318,11 @@ class GoogleDriveClient(
                         Result.success(true)
                     }
                     response.code == 404 -> Result.success(false)
-                    else -> Result.failure(IOException("下载 Google Drive 二进制文件失败：HTTP ${response.code} ${response.message}"))
+                    else -> Result.failure(RemoteHttpException(response.code, response.message))
                 }
             }
         } catch (e: Exception) {
-            Result.failure(IOException("下载 Google Drive 二进制文件异常：${e.localizedMessage ?: e.message}", e))
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
 }

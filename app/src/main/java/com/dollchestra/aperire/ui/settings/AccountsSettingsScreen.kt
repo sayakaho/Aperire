@@ -84,8 +84,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.data.remote.webdav.CloudServiceType
 import com.dollchestra.aperire.data.remote.webdav.WebDavConnectionState
+import com.dollchestra.aperire.domain.model.CloudServiceType
 import com.dollchestra.aperire.domain.model.SyncSettings
 import com.dollchestra.aperire.ui.components.AperireConfirmDialog
 import com.dollchestra.aperire.ui.components.ExpressiveUserAvatar
@@ -119,7 +119,12 @@ fun AccountsSettingsScreen(
     // 提示信息消费
     LaunchedEffect(uiState.userMessage) {
         uiState.userMessage?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
+            val text = if (msg.arg != null) {
+                context.getString(msg.resId, msg.arg)
+            } else {
+                context.getString(msg.resId)
+            }
+            snackbarHostState.showSnackbar(text)
             viewModel.clearUserMessage()
         }
     }

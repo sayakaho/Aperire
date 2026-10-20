@@ -10,6 +10,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import com.dollchestra.aperire.data.parser.epub.CoverBitmapDecoder
 import com.dollchestra.aperire.data.parser.ParsedBook
 import com.dollchestra.aperire.data.parser.TxtParser
@@ -26,14 +27,18 @@ import com.dollchestra.aperire.data.db.entity.ReadingSessionEntity
 import com.dollchestra.aperire.domain.model.Book
 import com.dollchestra.aperire.domain.model.BookshelfInspectionResult
 import com.dollchestra.aperire.domain.model.Chapter
+import com.dollchestra.aperire.domain.model.FileDescriptorOpenFailedException
 import com.dollchestra.aperire.domain.model.ReaderBlock
 import com.dollchestra.aperire.domain.model.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.model.ReadingProgress
 import com.dollchestra.aperire.domain.model.ReadingSession
+import com.dollchestra.aperire.domain.model.StoragePermissionRevokedException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
@@ -58,6 +63,8 @@ import com.dollchestra.aperire.domain.model.BookManagementSettings
 class BookRepository(private val context: Context) {
 
     companion object {
+        private const val TAG = "BookRepository"
+
         private val bookMemoryCache = java.util.concurrent.ConcurrentHashMap<Long, Book>()
         private val chaptersMemoryCache = java.util.concurrent.ConcurrentHashMap<Long, List<Chapter>>()
         private val progressMemoryCache = java.util.concurrent.ConcurrentHashMap<Long, ReadingProgress>()
@@ -96,9 +103,15 @@ class BookRepository(private val context: Context) {
     private val db = AppDatabase.getInstance(context)
     private val bookDao = db.bookDao()
     private val categoryDao = db.categoryDao()
-    private val bookmarkDao = db.bookmarkDao()
-    private val highlightDao = db.highlightDao()
     private val readingSessionDao = db.readingSessionDao()
+    private val categoryRepository = CategoryRepository(context)
+    private val annotationRepository = AnnotationRepository(context)
+    private val contentLoader = BookContentLoader(context)
+
+    /**
+     * 串行化「查重 → 文件处理 → 落库」临界区，避免自动扫描与手动导入并发写入重复记录。
+     */
+    private val importMutex = Mutex()
 
     fun getAllBooks(): Flow<List<Book>> {
         return bookDao.getAllBooks().map { list ->
@@ -173,11 +186,9 @@ class BookRepository(private val context: Context) {
                     putCachedBook(domain)
                     return@withContext domain
                 }
-            } catch (_: Exception) {
-                // 标记已尝试过补齐，避免后续进入重复解压解析
-                val fallback = entity.copy(illustrationsJson = "[]")
-                bookDao.updateBook(fallback)
-                val domain = fallback.toDomain()
+            } catch (e: Exception) {
+                Log.w(TAG, "EPUB metadata backfill failed for book $bookId (${entity.fileUri}); will retry on next open", e)
+                val domain = entity.toDomain()
                 putCachedBook(domain)
                 return@withContext domain
             }
@@ -235,6 +246,8 @@ class BookRepository(private val context: Context) {
                     calculateFastFingerprint(it)
                 }
             }
+        }.onFailure {
+            Log.w(TAG, "Fingerprint recompute failed for book $bookId (${entity.fileUri})", it)
         }.getOrNull() ?: entity.fileHash
 
         // 2. 重新解析图书内容与章节
@@ -242,35 +255,7 @@ class BookRepository(private val context: Context) {
             if (extension == "epub") {
                 val pfd = BookStorageHelper.openFileDescriptor(context, entity.fileUri)
                 EpubArchive.open(pfd).use { archive ->
-                    val info = EpubParser.parseEpub(archive, bookId, cleanTitle)
-                    ParsedBook(
-                        title = info.title.ifEmpty { cleanTitle },
-                        format = "epub",
-                        charset = "UTF-8",
-                        author = info.author,
-                        description = info.description,
-                        series = info.series,
-                        seriesPosition = info.seriesPosition,
-                        bookUuid = entity.bookUuid,
-                        wordCount = info.wordCount,
-                        chapters = info.chapters,
-                        tocTree = info.tocTree,
-                        illustrations = info.illustrations,
-                        coverPath = info.coverPath,
-                        originalTitle = info.originalTitle,
-                        subtitle = info.subtitle,
-                        illustrator = info.illustrator,
-                        translator = info.translator,
-                        publisher = info.publisher,
-                        publishDate = info.publishDate,
-                        extent = info.extent,
-                        publicationType = info.publicationType,
-                        sourceUrl = info.sourceUrl,
-                        isbn = info.isbn,
-                        language = info.language,
-                        subjects = info.subjects,
-                        rights = info.rights
-                    )
+                    EpubParser.parseEpub(archive, bookId, cleanTitle).copy(bookUuid = entity.bookUuid)
                 }
             } else {
                 TxtParser.parseBook(
@@ -280,6 +265,8 @@ class BookRepository(private val context: Context) {
                     fallbackTitle = cleanTitle
                 )
             }
+        }.onFailure {
+            Log.e(TAG, "Content re-parse failed for changed book $bookId (${entity.fileUri})", it)
         }.getOrNull()
 
         if (parsed == null) {
@@ -524,6 +511,18 @@ class BookRepository(private val context: Context) {
         sourceUri: String? = null,
         isReference: Boolean = true
     ): Long = withContext(Dispatchers.IO) {
+        importMutex.withLock {
+            importBookLocked(uri, displayName, categoryName, sourceUri, isReference)
+        }
+    }
+
+    private suspend fun importBookLocked(
+        uri: Uri,
+        displayName: String,
+        categoryName: String?,
+        sourceUri: String?,
+        isReference: Boolean
+    ): Long {
         val effectiveSourceUri = sourceUri ?: uri.toString()
 
         // 1. 优先通过 sourceUri 进行精准命中
@@ -533,7 +532,7 @@ class BookRepository(private val context: Context) {
                 val category = getOrCreateCategory(categoryName)
                 categoryDao.insertBookCategoryCrossRef(BookCategoryCrossRef(bookId = existingBySource.id, categoryId = category.id))
             }
-            return@withContext existingBySource.id
+            return existingBySource.id
         }
 
         val extension = displayName.substringAfterLast('.', "").lowercase()
@@ -568,7 +567,7 @@ class BookRepository(private val context: Context) {
                     val category = getOrCreateCategory(categoryName)
                     categoryDao.insertBookCategoryCrossRef(BookCategoryCrossRef(bookId = existingByFile.id, categoryId = category.id))
                 }
-                return@withContext existingByFile.id
+                return existingByFile.id
             }
 
             val tempUuid = java.util.UUID.randomUUID().toString()
@@ -577,7 +576,8 @@ class BookRepository(private val context: Context) {
             val finalBookUuid: String
 
             if (extension.equals("epub", ignoreCase = true)) {
-                val pfdForParse = context.contentResolver.openFileDescriptor(uri, "r")!!
+                val pfdForParse = context.contentResolver.openFileDescriptor(uri, "r")
+                    ?: throw FileDescriptorOpenFailedException(uri.toString())
                 EpubArchive.open(pfdForParse).use { archive ->
                     val info = EpubParser.parseEpub(archive, 0L, cleanTitle)
                     val rawUuid = info.bookUuid?.ifBlank { null } ?: tempUuid
@@ -597,38 +597,14 @@ class BookRepository(private val context: Context) {
                         }
                     }
 
-                    parsed = ParsedBook(
-                        title = info.title.ifEmpty { cleanTitle },
-                        format = "epub",
-                        charset = "UTF-8",
-                        author = info.author,
-                        description = info.description,
-                        series = info.series,
-                        seriesPosition = info.seriesPosition,
-                        bookUuid = finalBookUuid,
-                        wordCount = info.wordCount,
-                        chapters = info.chapters,
-                        tocTree = info.tocTree,
-                        illustrations = info.illustrations,
-                        coverPath = info.coverPath,
-                        originalTitle = info.originalTitle,
-                        subtitle = info.subtitle,
-                        illustrator = info.illustrator,
-                        translator = info.translator,
-                        publisher = info.publisher,
-                        publishDate = info.publishDate,
-                        extent = info.extent,
-                        publicationType = info.publicationType,
-                        sourceUrl = info.sourceUrl,
-                        isbn = info.isbn,
-                        language = info.language,
-                        subjects = info.subjects,
-                        rights = info.rights
-                    )
+                    parsed = EpubParser.parseEpub(archive, 0L, cleanTitle).copy(bookUuid = finalBookUuid)
                 }
             } else {
                 parsed = TxtParser.parseBook(
-                    inputStreamProvider = { context.contentResolver.openInputStream(uri)!! },
+                    inputStreamProvider = {
+                        context.contentResolver.openInputStream(uri)
+                            ?: throw StoragePermissionRevokedException(uri.toString())
+                    },
                     fileSize = fileSize,
                     bookId = 0L,
                     fallbackTitle = cleanTitle
@@ -642,7 +618,7 @@ class BookRepository(private val context: Context) {
                 }
             }
 
-            return@withContext db.withTransaction {
+            return db.withTransaction {
                 val bookEntity = BookEntity(
                     bookUuid = finalBookUuid,
                     title = parsed.title,
@@ -719,7 +695,8 @@ class BookRepository(private val context: Context) {
             val rawInput = if (uri.scheme == "file") {
                 FileInputStream(File(requireNotNull(uri.path)))
             } else {
-                context.contentResolver.openInputStream(uri)!!
+                context.contentResolver.openInputStream(uri)
+                    ?: throw StoragePermissionRevokedException(uri.toString())
             }
             rawInput.use { input ->
                 FileOutputStream(targetFile).use { output ->
@@ -741,7 +718,7 @@ class BookRepository(private val context: Context) {
                     val category = getOrCreateCategory(categoryName)
                     categoryDao.insertBookCategoryCrossRef(BookCategoryCrossRef(bookId = existingByFile.id, categoryId = category.id))
                 }
-                return@withContext existingByFile.id
+                return existingByFile.id
             }
 
             val tempUuid = java.util.UUID.randomUUID().toString()
@@ -767,7 +744,7 @@ class BookRepository(private val context: Context) {
                 }
             }
 
-            return@withContext db.withTransaction {
+            return db.withTransaction {
             val bookEntity = BookEntity(
                 bookUuid = finalBookUuid,
                 title = parsed.title,
@@ -920,75 +897,16 @@ class BookRepository(private val context: Context) {
         importedCount
     }
 
-    suspend fun getOrExtractCoverFile(bookId: Long): File? = withContext(Dispatchers.IO) {
-        val book = bookDao.getBookById(bookId) ?: return@withContext null
-        if (book.coverPath == "") return@withContext null
+    suspend fun getOrExtractCoverFile(bookId: Long): File? = contentLoader.getOrExtractCoverFile(bookId)
 
-        val targetRelative = if (!book.coverPath.isNullOrEmpty()) {
-            book.coverPath
-        } else {
-            "covers/${book.bookUuid}.jpg"
-        }
-        val coverFile = File(context.filesDir, targetRelative)
-        if (coverFile.exists() && coverFile.length() > 0) return@withContext coverFile
+    suspend fun loadCoverBitmap(bookId: Long, reqWidth: Int, reqHeight: Int): Bitmap? =
+        contentLoader.loadCoverBitmap(bookId, reqWidth, reqHeight)
 
-        if (book.format.equals("epub", ignoreCase = true)) {
-            coverFile.parentFile?.mkdirs()
-            EpubArchive.open(context, book.fileUri).use { archive ->
-                val success = EpubParser.extractCover(archive, coverFile)
-                if (success && coverFile.exists() && coverFile.length() > 0) {
-                    if (book.coverPath != targetRelative) {
-                        bookDao.updateCoverPath(book.id, targetRelative)
-                    }
-                    return@withContext coverFile
-                } else {
-                    if (book.coverPath == null) {
-                        bookDao.updateCoverPath(book.id, "")
-                    }
-                }
-            }
-        }
-        null
-    }
+    suspend fun loadChapterBlocks(bookId: Long, chapterIndex: Int): List<ReaderBlock> =
+        contentLoader.loadChapterBlocks(bookId, chapterIndex)
 
-    suspend fun loadCoverBitmap(bookId: Long, reqWidth: Int, reqHeight: Int): Bitmap? = withContext(Dispatchers.IO) {
-        val file = getOrExtractCoverFile(bookId) ?: return@withContext null
-        CoverBitmapDecoder.decodeSampled(file, reqWidth, reqHeight)
-    }
-
-    suspend fun loadChapterBlocks(bookId: Long, chapterIndex: Int): List<ReaderBlock> = withContext(Dispatchers.IO) {
-        val book = bookDao.getBookById(bookId) ?: error("Book $bookId not found")
-        val chapter = bookDao.getChapter(bookId, chapterIndex) ?: error("Chapter $chapterIndex for book $bookId not found")
-
-        val parser = BookParserRegistry.getParser(book.format)
-        parser.loadChapterBlocks(context, book.toDomain(), chapter.toDomain())
-    }
-
-    suspend fun getChapterSnippet(bookId: Long, chapterIndex: Int, maxLength: Int = 50): String = withContext(Dispatchers.IO) {
-        val book = bookDao.getBookById(bookId) ?: return@withContext ""
-        val chapter = bookDao.getChapter(bookId, chapterIndex)?.toDomain() ?: return@withContext ""
-
-        if (book.format.equals("epub", ignoreCase = true)) {
-            val paths = chapter.resourcePaths.ifEmpty { listOfNotNull(chapter.primaryResourcePath ?: chapter.resourcePath) }
-            if (paths.isEmpty()) return@withContext ""
-            EpubArchive.open(context, book.fileUri).use { archive ->
-                for (path in paths) {
-                    val entryName = path.substringBefore('#')
-                    if (!archive.hasEntry(entryName)) continue
-                    val html = archive.readText(entryName)
-                    val text = Jsoup.parse(html).body()?.text() ?: ""
-                    val cleanText = text.trim()
-                    if (cleanText.isNotEmpty()) {
-                        return@withContext cleanText.take(maxLength)
-                    }
-                }
-            }
-            ""
-        } else {
-            val blocks = loadChapterBlocks(bookId, chapterIndex)
-            blocks.filterIsInstance<ReaderBlock.Text>().firstOrNull()?.content?.take(maxLength)?.toString() ?: ""
-        }
-    }
+    suspend fun getChapterSnippet(bookId: Long, chapterIndex: Int, maxLength: Int = 50): String =
+        contentLoader.getChapterSnippet(bookId, chapterIndex, maxLength)
 
     fun observeProgress(bookId: Long): Flow<ReadingProgress?> {
         return bookDao.observeProgress(bookId).map {
@@ -1033,11 +951,11 @@ class BookRepository(private val context: Context) {
         progress: ReadingProgress,
         readAt: Long = System.currentTimeMillis()
     ) = withContext(Dispatchers.IO) {
-        putCachedProgress(progress)
         db.withTransaction {
             bookDao.upsertProgress(ReadingProgressEntity.fromDomain(progress))
             bookDao.updateLastRead(progress.bookId, readAt)
         }
+        putCachedProgress(progress)
     }
 
     /**
@@ -1057,173 +975,81 @@ class BookRepository(private val context: Context) {
             readProgressPercent = 0f,
             updatedAt = now
         )
+        db.withTransaction {
+            bookDao.upsertProgress(resetEntity)
+        }
         putCachedProgress(resetEntity.toDomain())
-        bookDao.upsertProgress(resetEntity)
     }
 
     // --- 分类相关 ---
 
-    fun getBookshelfBuiltInCounts(): Flow<BookshelfBuiltInCounts> {
-        return bookDao.observeBookshelfBuiltInCounts()
-    }
+    fun getBookshelfBuiltInCounts(): Flow<BookshelfBuiltInCounts> = categoryRepository.getBookshelfBuiltInCounts()
 
-    fun getCategoryBookCounts(): Flow<List<CategoryBookCount>> {
-        return categoryDao.observeCategoryBookCounts()
-    }
+    fun getCategoryBookCounts(): Flow<List<CategoryBookCount>> = categoryRepository.getCategoryBookCounts()
 
-    fun getAllCategories(): Flow<List<Category>> {
-        return categoryDao.getAllCategories().map { list -> list.map { it.toDomain() } }
-    }
+    fun getAllCategories(): Flow<List<Category>> = categoryRepository.getAllCategories()
 
-    fun getAllBookCategoryCrossRefs(): Flow<List<BookCategoryCrossRef>> {
-        return categoryDao.getAllBookCategoryCrossRefs()
-    }
+    fun getAllBookCategoryCrossRefs(): Flow<List<BookCategoryCrossRef>> = categoryRepository.getAllBookCategoryCrossRefs()
 
-    suspend fun getOrCreateCategory(name: String, order: Int = 0): CategoryEntity = withContext(Dispatchers.IO) {
-        val trimmed = name.trim()
-        val existing = categoryDao.getCategoryByName(trimmed)
-        if (existing != null) {
-            existing
-        } else {
-            val id = categoryDao.insertCategory(CategoryEntity(name = trimmed, displayOrder = order))
-            categoryDao.getCategoryById(id) ?: CategoryEntity(id = id, name = trimmed, displayOrder = order)
-        }
-    }
+    suspend fun getOrCreateCategory(name: String, order: Int = 0): CategoryEntity =
+        categoryRepository.getOrCreateCategory(name, order)
 
-    suspend fun addCategory(name: String, order: Int = 0): Long = withContext(Dispatchers.IO) {
-        val trimmed = name.trim()
-        require(trimmed.isNotEmpty()) { "Category name must not be empty" }
-        categoryDao.insertCategory(CategoryEntity(name = trimmed, displayOrder = order))
-    }
+    suspend fun addCategory(name: String, order: Int = 0): Long = categoryRepository.addCategory(name, order)
 
-    suspend fun updateCategory(category: Category): Int = withContext(Dispatchers.IO) {
-        categoryDao.updateCategory(CategoryEntity.fromDomain(category))
-    }
+    suspend fun updateCategory(category: Category): Int = categoryRepository.updateCategory(category)
 
-    suspend fun deleteCategory(categoryId: Long): Int = withContext(Dispatchers.IO) {
-        categoryDao.deleteCategory(categoryId)
-    }
+    suspend fun deleteCategory(categoryId: Long): Int = categoryRepository.deleteCategory(categoryId)
 
-    suspend fun deleteCategoryByName(name: String): Int = withContext(Dispatchers.IO) {
-        categoryDao.deleteCategoryByName(name.trim())
-    }
+    suspend fun deleteCategoryByName(name: String): Int = categoryRepository.deleteCategoryByName(name)
 
-    suspend fun renameCategory(oldName: String, newName: String) = withContext(Dispatchers.IO) {
-        val trimmedOld = oldName.trim()
-        val trimmedNew = newName.trim()
-        if (trimmedOld.isEmpty() || trimmedNew.isEmpty() || trimmedOld == trimmedNew) return@withContext
-        val existing = categoryDao.getCategoryByName(trimmedOld)
-        if (existing != null) {
-            categoryDao.updateCategory(existing.copy(name = trimmedNew))
-        }
-    }
+    suspend fun renameCategory(oldName: String, newName: String) = categoryRepository.renameCategory(oldName, newName)
 
-    suspend fun setBookCategories(bookId: Long, categoryIds: List<Long>) = withContext(Dispatchers.IO) {
-        categoryDao.deleteCategoriesForBook(bookId)
-        val refs = categoryIds.map { BookCategoryCrossRef(bookId = bookId, categoryId = it) }
-        if (refs.isNotEmpty()) {
-            categoryDao.insertBookCategoryCrossRefs(refs)
-        }
-    }
+    suspend fun setBookCategories(bookId: Long, categoryIds: List<Long>) =
+        categoryRepository.setBookCategories(bookId, categoryIds)
 
-    suspend fun addBookToCategory(bookId: Long, categoryId: Long) = withContext(Dispatchers.IO) {
-        categoryDao.insertBookCategoryCrossRef(BookCategoryCrossRef(bookId = bookId, categoryId = categoryId))
-    }
+    suspend fun addBookToCategory(bookId: Long, categoryId: Long) =
+        categoryRepository.addBookToCategory(bookId, categoryId)
 
-    suspend fun removeBookFromCategory(bookId: Long, categoryId: Long) = withContext(Dispatchers.IO) {
-        categoryDao.deleteBookCategoryCrossRef(bookId, categoryId)
-    }
+    suspend fun removeBookFromCategory(bookId: Long, categoryId: Long) =
+        categoryRepository.removeBookFromCategory(bookId, categoryId)
 
-    fun getCategoriesForBook(bookId: Long): Flow<List<Category>> {
-        return categoryDao.getCategoriesForBook(bookId).map { list -> list.map { it.toDomain() } }
-    }
+    fun getCategoriesForBook(bookId: Long): Flow<List<Category>> = categoryRepository.getCategoriesForBook(bookId)
 
-    fun getBooksForCategory(categoryId: Long): Flow<List<Book>> {
-        return categoryDao.getBooksForCategory(categoryId).map { list -> list.map { it.toDomain() } }
-    }
+    fun getBooksForCategory(categoryId: Long): Flow<List<Book>> = categoryRepository.getBooksForCategory(categoryId)
 
-    suspend fun syncCategoriesFromDataStore(categoryNames: List<String>) = withContext(Dispatchers.IO) {
-        val existingCategories = categoryDao.getAllCategories().first()
-        val nameSet = categoryNames.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-
-        // 清理数据库中已被移除的分类（外键自动级联删除 cross refs）
-        existingCategories.forEach { entity ->
-            if (entity.name !in nameSet) {
-                categoryDao.deleteCategory(entity.id)
-            }
-        }
-
-        // 新增未存在的分类或更新排序
-        categoryNames.forEachIndexed { index, name ->
-            val trimmed = name.trim()
-            if (trimmed.isNotEmpty()) {
-                val existing = categoryDao.getCategoryByName(trimmed)
-                if (existing == null) {
-                    categoryDao.insertCategory(CategoryEntity(name = trimmed, displayOrder = index))
-                } else if (existing.displayOrder != index) {
-                    categoryDao.updateCategory(existing.copy(displayOrder = index))
-                }
-            }
-        }
-    }
+    suspend fun syncCategoriesFromDataStore(categoryNames: List<String>) =
+        categoryRepository.syncCategoriesFromDataStore(categoryNames)
 
     // --- 书签相关 ---
 
-    suspend fun getAllBookmarks(): List<Bookmark> = withContext(Dispatchers.IO) {
-        bookmarkDao.getAllBookmarks().map { it.toDomain() }
-    }
+    suspend fun getAllBookmarks(): List<Bookmark> = annotationRepository.getAllBookmarks()
 
-    suspend fun insertBookmarks(bookmarks: List<Bookmark>) = withContext(Dispatchers.IO) {
-        if (bookmarks.isEmpty()) return@withContext
-        bookmarkDao.insertBookmarks(bookmarks.map { BookmarkEntity.fromDomain(it) })
-    }
+    suspend fun insertBookmarks(bookmarks: List<Bookmark>) = annotationRepository.insertBookmarks(bookmarks)
 
-    fun getBookmarks(bookId: Long): Flow<List<Bookmark>> {
-        return bookmarkDao.getBookmarksForBook(bookId).map { list -> list.map { it.toDomain() } }
-    }
+    fun getBookmarks(bookId: Long): Flow<List<Bookmark>> = annotationRepository.getBookmarks(bookId)
 
-    suspend fun getBookmarkCount(bookId: Long): Int = withContext(Dispatchers.IO) {
-        bookmarkDao.getBookmarkCountForBook(bookId)
-    }
+    suspend fun getBookmarkCount(bookId: Long): Int = annotationRepository.getBookmarkCount(bookId)
 
-    suspend fun addBookmark(bookmark: Bookmark): Long = withContext(Dispatchers.IO) {
-        bookmarkDao.insertBookmark(BookmarkEntity.fromDomain(bookmark))
-    }
+    suspend fun addBookmark(bookmark: Bookmark): Long = annotationRepository.addBookmark(bookmark)
 
-    suspend fun deleteBookmark(id: Long): Int = withContext(Dispatchers.IO) {
-        bookmarkDao.deleteBookmark(id)
-    }
+    suspend fun deleteBookmark(id: Long): Int = annotationRepository.deleteBookmark(id)
 
     // --- 高亮划线与笔记相关 ---
 
-    suspend fun getAllHighlights(): List<Highlight> = withContext(Dispatchers.IO) {
-        highlightDao.getAllHighlights().map { it.toDomain() }
-    }
+    suspend fun getAllHighlights(): List<Highlight> = annotationRepository.getAllHighlights()
 
-    suspend fun insertHighlights(highlights: List<Highlight>) = withContext(Dispatchers.IO) {
-        if (highlights.isEmpty()) return@withContext
-        highlightDao.insertHighlights(highlights.map { HighlightEntity.fromDomain(it) })
-    }
+    suspend fun insertHighlights(highlights: List<Highlight>) = annotationRepository.insertHighlights(highlights)
 
-    fun getHighlights(bookId: Long): Flow<List<Highlight>> {
-        return highlightDao.getHighlightsForBook(bookId).map { list -> list.map { it.toDomain() } }
-    }
+    fun getHighlights(bookId: Long): Flow<List<Highlight>> = annotationRepository.getHighlights(bookId)
 
-    suspend fun getHighlightCount(bookId: Long): Int = withContext(Dispatchers.IO) {
-        highlightDao.getHighlightCountForBook(bookId)
-    }
+    suspend fun getHighlightCount(bookId: Long): Int = annotationRepository.getHighlightCount(bookId)
 
-    fun getHighlightsForChapter(bookId: Long, chapterIndex: Int): Flow<List<Highlight>> {
-        return highlightDao.getHighlightsForChapter(bookId, chapterIndex).map { list -> list.map { it.toDomain() } }
-    }
+    fun getHighlightsForChapter(bookId: Long, chapterIndex: Int): Flow<List<Highlight>> =
+        annotationRepository.getHighlightsForChapter(bookId, chapterIndex)
 
-    suspend fun addHighlight(highlight: Highlight): Long = withContext(Dispatchers.IO) {
-        highlightDao.insertHighlight(HighlightEntity.fromDomain(highlight))
-    }
+    suspend fun addHighlight(highlight: Highlight): Long = annotationRepository.addHighlight(highlight)
 
-    suspend fun deleteHighlight(id: Long): Int = withContext(Dispatchers.IO) {
-        highlightDao.deleteHighlight(id)
-    }
+    suspend fun deleteHighlight(id: Long): Int = annotationRepository.deleteHighlight(id)
 
     // --- 云同步书籍文件与元数据入库 ---
 

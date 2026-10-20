@@ -125,4 +125,21 @@
     <string name="about_privacy_policy">隐私政策</string>
     <string name="about_privacy_policy_desc">数据存储与隐私保护声明</string>
     <string name="about_tagline">基于 Jetpack Compose 与 Material 3 Expressive 构建</string>
+    <string name="accounts_msg_config_saved">配置已保存</string>
+    <string name="accounts_msg_config_cleared">已断开并清除配置</string>
+    <string name="accounts_msg_config_incomplete">请先填写完整的服务器地址、账号和密码</string>
+    <string name="accounts_msg_connection_ok">连接成功</string>
+    <string name="accounts_msg_connection_failed">连接失败：%1$s</string>
+    <string name="accounts_msg_google_signed_in">Google 账号已登录</string>
+    <string name="accounts_msg_google_sign_in_failed">Google 登录失败：%1$s</string>
+    <string name="accounts_msg_google_signed_out">已退出 Google 账号</string>
+    <string name="accounts_msg_google_required">请先登录 Google 账号</string>
+    <string name="accounts_msg_upload_google_ok">快照已上传到 Google Drive</string>
+    <string name="accounts_msg_upload_failed">上传失败：%1$s</string>
+    <string name="accounts_msg_upload_ok">快照已上传</string>
+    <string name="accounts_msg_sync_google_ok">已从 Google Drive 同步</string>
+    <string name="accounts_msg_sync_google_empty">Google Drive 暂无同步快照</string>
+    <string name="accounts_msg_sync_google_failed">Google Drive 同步失败：%1$s</string>
+    <string name="accounts_msg_sync_ok">已从云端同步</string>
+    <string name="accounts_msg_sync_failed">同步失败：%1$s</string>
 </resources>

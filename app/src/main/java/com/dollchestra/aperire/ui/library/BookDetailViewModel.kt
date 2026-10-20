@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.repository.BookRepository
+import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.domain.model.Book
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.ReadingProgress
@@ -96,7 +97,7 @@ class BookDetailViewModel(
     initialProgress: ReadingProgress? = BookRepository.getCachedProgress(bookId)
 ) : AndroidViewModel(application) {
 
-    private val repository = BookRepository(application)
+    private val repository = RepositoryProvider.bookRepository(application)
 
     private val _uiState = MutableStateFlow(
         run {

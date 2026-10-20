@@ -3,6 +3,7 @@ package com.dollchestra.aperire.data.remote.sync
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.util.Log
 import com.dollchestra.aperire.data.datastore.AppearanceSettingsStore
 import com.dollchestra.aperire.data.datastore.BookManagementSettingsStore
 import com.dollchestra.aperire.data.datastore.BookshelfSettingsStore
@@ -46,6 +47,10 @@ class SyncCoordinator(
     private val bookshelfSettingsStore: BookshelfSettingsStore = BookshelfSettingsStore(context),
     private val bookManagementSettingsStore: BookManagementSettingsStore = BookManagementSettingsStore(context)
 ) {
+    private companion object {
+        const val TAG = "SyncCoordinator"
+    }
+
     val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
@@ -82,14 +87,16 @@ class SyncCoordinator(
 
     suspend fun buildSnapshotMetadata(settings: SyncSettings): SyncMetadata {
         val books = bookRepository.getAllBooks().first()
-        val validBooks = books.filter { !it.fileHash.isNullOrBlank() }
-        val bookIdToHash = validBooks.associate { it.id to it.fileHash!! }
+        val booksWithHash = books.mapNotNull { book ->
+            val hash = book.fileHash?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            book to hash
+        }
+        val bookIdToHash = booksWithHash.associate { (book, hash) -> book.id to hash }
 
         // 1. 阅读进度
         val progressRecords = if (settings.syncReadingProgress) {
             val progressMap = bookRepository.getAllProgress().first()
-            validBooks.map { book ->
-                val hash = book.fileHash!!
+            booksWithHash.map { (book, hash) ->
                 val prog = progressMap[book.id]
                 SyncProgressRecord(
                     fileHash = hash,
@@ -202,8 +209,7 @@ class SyncCoordinator(
 
         // 6. 书籍资源与元数据清单
         val booksManifest = if (settings.syncBookFiles) {
-            validBooks.map { book ->
-                val hash = book.fileHash!!
+            booksWithHash.map { (book, hash) ->
                 val safeTitle = book.title.replace('/', '_').replace('\\', '_').trim().ifEmpty { "book" }
                 val remoteFileName = "$safeTitle-${hash.take(8)}.${book.format.lowercase()}"
                 val hasCoverFile = !book.coverPath.isNullOrBlank() && File(context.filesDir, book.coverPath).exists()
@@ -264,24 +270,29 @@ class SyncCoordinator(
         val settings = overrideSettings ?: syncSettingsStore.settingsFlow.first()
         if (!canSyncBinaryFiles(settings)) return
 
-        val books = bookRepository.getAllBooks().first().filter { !it.fileHash.isNullOrBlank() }
+        val books = bookRepository.getAllBooks().first().mapNotNull { book ->
+            val hash = book.fileHash?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            book to hash
+        }
         if (books.isEmpty()) return
 
         val existingRemoteBooks = gateway.listBookFiles()
         val existingRemoteCovers = gateway.listCoverFiles()
 
-        for (book in books) {
-            val hash = book.fileHash!!
+        for ((book, hash) in books) {
             val safeTitle = book.title.replace('/', '_').replace('\\', '_').trim().ifEmpty { "book" }
             val remoteFileName = "$safeTitle-${hash.take(8)}.${book.format.lowercase()}"
 
             if (remoteFileName !in existingRemoteBooks) {
-                runCatching {
+                val result = runCatching {
                     gateway.uploadBookFile(
                         fileName = remoteFileName,
                         contentLength = book.fileSize,
                         streamProvider = { bookRepository.openBookInputStream(book) }
                     )
+                }
+                result.exceptionOrNull()?.let {
+                    Log.w(TAG, "Book file upload failed: $remoteFileName", it)
                 }
             }
 
@@ -290,12 +301,15 @@ class SyncCoordinator(
                 if (coverFile.exists() && coverFile.length() > 0) {
                     val remoteCoverName = "${hash.take(16)}.jpg"
                     if (remoteCoverName !in existingRemoteCovers) {
-                        runCatching {
+                        val result = runCatching {
                             gateway.uploadCoverFile(
                                 fileName = remoteCoverName,
                                 contentLength = coverFile.length(),
                                 streamProvider = { FileInputStream(coverFile) }
                             )
+                        }
+                        result.exceptionOrNull()?.let {
+                            Log.w(TAG, "Cover upload failed: $remoteCoverName", it)
                         }
                     }
                 }
@@ -314,6 +328,8 @@ class SyncCoordinator(
         val settings = overrideSettings ?: syncSettingsStore.settingsFlow.first()
         val metadata = runCatching {
             json.decodeFromString(SyncMetadata.serializer(), content)
+        }.onFailure {
+            Log.e(TAG, "Remote snapshot deserialization failed; skipping merge", it)
         }.getOrNull() ?: return
 
         // 1. 优先执行书籍文件与元数据同步（使新下载入库的书籍在同一轮同步中即可立即接收进度、书签、分类与历史）
@@ -322,7 +338,10 @@ class SyncCoordinator(
         }
 
         val currentBooks = bookRepository.getAllBooks().first()
-        val hashToBookMap = currentBooks.filter { !it.fileHash.isNullOrBlank() }.associateBy { it.fileHash!! }
+        val hashToBookMap = currentBooks.mapNotNull { book ->
+            val hash = book.fileHash?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            hash to book
+        }.toMap()
 
         // 2. 合并阅读进度
         if (settings.syncReadingProgress && !metadata.progress.isNullOrEmpty()) {
@@ -494,7 +513,10 @@ class SyncCoordinator(
         allowBinaryDownload: Boolean
     ) {
         val existingBooks = bookRepository.getAllBooks().first()
-        val hashToBookMap = existingBooks.filter { !it.fileHash.isNullOrBlank() }.associateBy { it.fileHash!! }
+        val hashToBookMap = existingBooks.mapNotNull { book ->
+            val hash = book.fileHash?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            hash to book
+        }.toMap()
         val coversDir = File(context.filesDir, "covers").apply { if (!exists()) mkdirs() }
         val tempSyncDir = File(context.cacheDir, "sync_temp").apply { if (!exists()) mkdirs() }
 

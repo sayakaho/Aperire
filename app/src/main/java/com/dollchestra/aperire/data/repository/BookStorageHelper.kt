@@ -3,6 +3,9 @@ package com.dollchestra.aperire.data.repository
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import com.dollchestra.aperire.domain.model.BookFileNotFoundException
+import com.dollchestra.aperire.domain.model.FileDescriptorOpenFailedException
+import com.dollchestra.aperire.domain.model.StoragePermissionRevokedException
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
@@ -32,25 +35,43 @@ object BookStorageHelper {
 
     /**
      * 打开只读输入流
+     *
+     * @throws StoragePermissionRevokedException SAF 授权失效或不可用
+     * @throws BookFileNotFoundException 沙盒文件已被删除
      */
     fun openInputStream(context: Context, fileUri: String): InputStream {
         val sandboxFile = getSandboxFileOrNull(context, fileUri)
         return if (sandboxFile != null) {
+            if (!sandboxFile.exists()) throw BookFileNotFoundException(fileUri)
             FileInputStream(sandboxFile)
         } else {
-            context.contentResolver.openInputStream(Uri.parse(fileUri))!!
+            try {
+                context.contentResolver.openInputStream(Uri.parse(fileUri))
+                    ?: throw StoragePermissionRevokedException(fileUri)
+            } catch (e: SecurityException) {
+                throw StoragePermissionRevokedException(fileUri, e)
+            }
         }
     }
 
     /**
      * 打开原生只读 ParcelFileDescriptor（供随机 Seek / Channel 访问）
+     *
+     * @throws StoragePermissionRevokedException SAF 授权失效或不可用
+     * @throws FileDescriptorOpenFailedException 系统未返回可用描述符
      */
     fun openFileDescriptor(context: Context, fileUri: String): ParcelFileDescriptor {
         val sandboxFile = getSandboxFileOrNull(context, fileUri)
         return if (sandboxFile != null) {
+            if (!sandboxFile.exists()) throw BookFileNotFoundException(fileUri)
             ParcelFileDescriptor.open(sandboxFile, ParcelFileDescriptor.MODE_READ_ONLY)
         } else {
-            context.contentResolver.openFileDescriptor(Uri.parse(fileUri), "r")!!
+            try {
+                context.contentResolver.openFileDescriptor(Uri.parse(fileUri), "r")
+                    ?: throw FileDescriptorOpenFailedException(fileUri)
+            } catch (e: SecurityException) {
+                throw StoragePermissionRevokedException(fileUri, e)
+            }
         }
     }
 

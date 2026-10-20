@@ -51,7 +51,12 @@ data class BookshelfSettings(
     val customCategories: List<String> = emptyList(),
     val refreshAutoScan: Boolean = false,
     val refreshCloudSync: Boolean = false
-)
+) {
+    companion object {
+        /** 全工程唯一的设置默认值基准 */
+        val DEFAULT = BookshelfSettings()
+    }
+}
 
 /**
  * 存量书籍物理探针巡检与原位自愈结果
