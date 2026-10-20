@@ -3,11 +3,18 @@ package com.dollchestra.aperire.data.remote.webdav
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
+import okio.source
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 /**
@@ -19,6 +26,7 @@ class WebDavClient(
 ) {
     companion object {
         private val JsonMediaType = "application/json; charset=utf-8".toMediaType()
+        private val BinaryMediaType = "application/octet-stream".toMediaType()
         private val EmptyRequestBody = ByteArray(0).toRequestBody(null, 0, 0)
 
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
@@ -291,6 +299,112 @@ class WebDavClient(
             }
         } catch (e: Exception) {
             Result.failure(IOException("列出 WebDAV 目录异常：${e.localizedMessage ?: e.message}", e))
+        }
+    }
+
+    /**
+     * 流式上传二进制文件（如书籍源文件、封面图片）到远端相对路径。
+     */
+    suspend fun uploadBinary(
+        config: WebDavConfig,
+        relativePath: String,
+        contentLength: Long = -1L,
+        inputStreamProvider: () -> InputStream
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!config.isValid) {
+            return@withContext Result.failure(IllegalArgumentException("WebDAV 配置不完整"))
+        }
+
+        val rootDir = config.normalizedRootDir
+        if (rootDir.isNotEmpty()) {
+            val ensureRoot = ensureDirectory(config, rootDir)
+            if (ensureRoot.isFailure) return@withContext ensureRoot
+        }
+
+        val cleanRelPath = relativePath.trim().trimStart('/')
+        val parentSubDir = cleanRelPath.substringBeforeLast('/', "")
+        if (parentSubDir.isNotEmpty()) {
+            val fullParentDir = if (rootDir.isEmpty()) parentSubDir else "${rootDir.trimStart('/')}/$parentSubDir"
+            val ensureSub = ensureDirectory(config, fullParentDir)
+            if (ensureSub.isFailure) return@withContext ensureSub
+        }
+
+        val fullPath = if (rootDir.isEmpty()) cleanRelPath else "${rootDir.trimStart('/')}/$cleanRelPath"
+        val targetUrl = "${config.normalizedBaseUrl}$fullPath"
+        val credential = Credentials.basic(config.username.trim(), config.password)
+
+        try {
+            val body = object : RequestBody() {
+                override fun contentType(): MediaType = BinaryMediaType
+                override fun contentLength(): Long = contentLength
+                override fun writeTo(sink: BufferedSink) {
+                    inputStreamProvider().use { input ->
+                        sink.writeAll(input.source())
+                    }
+                }
+            }
+            val request = Request.Builder()
+                .url(targetUrl)
+                .header("Authorization", credential)
+                .put(body)
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful || response.code == 201 || response.code == 204) {
+                    Result.success(Unit)
+                } else {
+                    Result.failure(IOException("上传二进制文件失败：HTTP ${response.code} ${response.message}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException("上传文件到 WebDAV 异常：${e.localizedMessage ?: e.message}", e))
+        }
+    }
+
+    /**
+     * 流式下载远端二进制文件到本地目标文件。
+     * @return Result<Boolean> 成功下载返回 true，远端 404 不存在返回 false。
+     */
+    suspend fun downloadBinary(
+        config: WebDavConfig,
+        relativePath: String,
+        targetFile: File
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (!config.isValid) {
+            return@withContext Result.failure(IllegalArgumentException("WebDAV 配置不完整"))
+        }
+
+        val rootDir = config.normalizedRootDir
+        val cleanRelPath = relativePath.trim().trimStart('/')
+        val fullPath = if (rootDir.isEmpty()) cleanRelPath else "${rootDir.trimStart('/')}/$cleanRelPath"
+        val targetUrl = "${config.normalizedBaseUrl}$fullPath"
+        val credential = Credentials.basic(config.username.trim(), config.password)
+
+        try {
+            val request = Request.Builder()
+                .url(targetUrl)
+                .header("Authorization", credential)
+                .get()
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                when {
+                    response.isSuccessful -> {
+                        val body = response.body ?: return@withContext Result.failure(IOException("响应体为空"))
+                        targetFile.parentFile?.mkdirs()
+                        body.byteStream().use { input ->
+                            FileOutputStream(targetFile).use { output ->
+                                input.copyTo(output)
+                            }
+                        }
+                        Result.success(true)
+                    }
+                    response.code == 404 -> Result.success(false)
+                    else -> Result.failure(IOException("下载二进制文件失败：HTTP ${response.code} ${response.message}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException("从 WebDAV 下载文件异常：${e.localizedMessage ?: e.message}", e))
         }
     }
 }

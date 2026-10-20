@@ -26,14 +26,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QueryStats
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -79,11 +86,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.remote.webdav.CloudServiceType
 import com.dollchestra.aperire.data.remote.webdav.WebDavConnectionState
+import com.dollchestra.aperire.domain.model.SyncSettings
 import com.dollchestra.aperire.ui.components.AperireConfirmDialog
 import com.dollchestra.aperire.ui.components.ExpressiveUserAvatar
 import com.dollchestra.aperire.ui.components.SectionHeader
 import com.dollchestra.aperire.ui.components.SegmentedGroup
 import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
+import com.dollchestra.aperire.ui.components.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.components.StandardButtonGroupRow
 import com.dollchestra.aperire.ui.motion.MotionTokens
 import com.dollchestra.aperire.ui.theme.CardShape
@@ -202,7 +211,24 @@ fun AccountsSettingsScreen(
                 )
             }
 
-            // 4. 云端数据管理动作区块（上传 vs 同步独立拆分）
+            // 4. 同步内容维度选择区块
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionHeader(title = stringResource(R.string.accounts_section_sync_content))
+                    SyncContentGroup(
+                        syncSettings = uiState.syncSettings,
+                        onSyncReadingProgressChange = viewModel::setSyncReadingProgress,
+                        onSyncAnnotationsChange = viewModel::setSyncAnnotations,
+                        onSyncCategoriesChange = viewModel::setSyncCategories,
+                        onSyncHistoryChange = viewModel::setSyncHistory,
+                        onSyncSettingsChange = viewModel::setSyncSettings,
+                        onSyncBookFilesChange = viewModel::setSyncBookFiles,
+                        onSyncBookFilesWifiOnlyChange = viewModel::setSyncBookFilesWifiOnly
+                    )
+                }
+            }
+
+            // 5. 云端数据管理动作区块（上传 vs 同步独立拆分）
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionHeader(title = stringResource(R.string.accounts_section_actions))
@@ -720,6 +746,99 @@ private fun GoogleDriveConfigurationContent(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 同步内容维度选择分段组
+ */
+@Composable
+private fun SyncContentGroup(
+    syncSettings: SyncSettings,
+    onSyncReadingProgressChange: (Boolean) -> Unit,
+    onSyncAnnotationsChange: (Boolean) -> Unit,
+    onSyncCategoriesChange: (Boolean) -> Unit,
+    onSyncHistoryChange: (Boolean) -> Unit,
+    onSyncSettingsChange: (Boolean) -> Unit,
+    onSyncBookFilesChange: (Boolean) -> Unit,
+    onSyncBookFilesWifiOnlyChange: (Boolean) -> Unit
+) {
+    SegmentedGroup(
+        outerCorner = 22.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        item(key = "sync_progress") {
+            SegmentedSwitchItem(
+                title = stringResource(R.string.accounts_sync_progress),
+                subtitle = stringResource(R.string.accounts_sync_progress_desc),
+                icon = Icons.Default.QueryStats,
+                checked = syncSettings.syncReadingProgress,
+                onCheckedChange = onSyncReadingProgressChange
+            )
+        }
+
+        item(key = "sync_annotations") {
+            SegmentedSwitchItem(
+                title = stringResource(R.string.accounts_sync_annotations),
+                subtitle = stringResource(R.string.accounts_sync_annotations_desc),
+                icon = Icons.Default.Bookmark,
+                checked = syncSettings.syncAnnotations,
+                onCheckedChange = onSyncAnnotationsChange
+            )
+        }
+
+        item(key = "sync_categories") {
+            SegmentedSwitchItem(
+                title = stringResource(R.string.accounts_sync_categories),
+                subtitle = stringResource(R.string.accounts_sync_categories_desc),
+                icon = Icons.Default.Category,
+                checked = syncSettings.syncCategories,
+                onCheckedChange = onSyncCategoriesChange
+            )
+        }
+
+        item(key = "sync_history") {
+            SegmentedSwitchItem(
+                title = stringResource(R.string.accounts_sync_history),
+                subtitle = stringResource(R.string.accounts_sync_history_desc),
+                icon = Icons.Default.History,
+                checked = syncSettings.syncHistory,
+                onCheckedChange = onSyncHistoryChange
+            )
+        }
+
+        item(key = "sync_settings") {
+            SegmentedSwitchItem(
+                title = stringResource(R.string.accounts_sync_settings),
+                subtitle = stringResource(R.string.accounts_sync_settings_desc),
+                icon = Icons.Default.Tune,
+                checked = syncSettings.syncSettings,
+                onCheckedChange = onSyncSettingsChange
+            )
+        }
+
+        item(key = "sync_books") {
+            SegmentedSwitchItem(
+                title = stringResource(R.string.accounts_sync_books),
+                subtitle = stringResource(R.string.accounts_sync_books_desc),
+                icon = Icons.AutoMirrored.Filled.MenuBook,
+                checked = syncSettings.syncBookFiles,
+                onCheckedChange = onSyncBookFilesChange
+            )
+        }
+
+        item(
+            key = "sync_books_wifi_only",
+            visible = syncSettings.syncBookFiles
+        ) {
+            SegmentedSwitchItem(
+                title = stringResource(R.string.accounts_sync_books_wifi_only),
+                subtitle = stringResource(R.string.accounts_sync_books_wifi_only_desc),
+                icon = Icons.Default.Wifi,
+                checked = syncSettings.syncBookFilesWifiOnly,
+                onCheckedChange = onSyncBookFilesWifiOnlyChange
+            )
         }
     }
 }

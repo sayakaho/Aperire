@@ -13,6 +13,12 @@ interface ReadingSessionDao {
     @Insert
     suspend fun insertSession(session: ReadingSessionEntity): Long
 
+    @Insert
+    suspend fun insertSessions(sessions: List<ReadingSessionEntity>): List<Long>
+
+    @Query("SELECT * FROM reading_sessions ORDER BY startedAt ASC")
+    suspend fun getAllSessions(): List<ReadingSessionEntity>
+
     @Query("""
         SELECT b.*, MAX(s.endedAt) AS lastSessionEndAt
         FROM books b

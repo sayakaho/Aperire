@@ -56,6 +56,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val webDavConfigStore = WebDavConfigStore(application)
     private val googleAccountStore = GoogleAccountStore(application)
     private val webDavRepository = WebDavRepository(
+        context = application,
         configStore = webDavConfigStore,
         bookRepository = repository
     )

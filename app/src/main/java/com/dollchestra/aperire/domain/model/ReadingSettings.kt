@@ -1,11 +1,15 @@
 package com.dollchestra.aperire.domain.model
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 enum class PageMode {
     Horizontal,
     Vertical
 }
 
 
+@Serializable
 enum class PageTurnAnimation {
     Slide,  // 平移滑动
     Cover,  // 覆盖翻页
@@ -14,12 +18,14 @@ enum class PageTurnAnimation {
     None    // 无动画秒切
 }
 
+@Serializable
 enum class DampedPullSensitivity(val thresholdDp: Float) {
     Low(56f),
     Medium(72f),
     High(96f)
 }
 
+@Serializable
 enum class ReaderTapAction {
     PrevPage,
     NextPage,
@@ -32,6 +38,7 @@ val DEFAULT_CUSTOM_TAP_GRID_ACTIONS: List<ReaderTapAction> = listOf(
     ReaderTapAction.PrevPage, ReaderTapAction.NextPage, ReaderTapAction.NextPage
 )
 
+@Serializable
 enum class TapZoneLayout {
     LeftRight,  // 左右分栏
     UpDown,     // 上下分栏
@@ -39,6 +46,7 @@ enum class TapZoneLayout {
     Custom      // 自定义九宫格
 }
 
+@Serializable
 enum class DoubleTapAction {
     None,           // 无动作（防误触）
     ToggleBookmark, // 添加/移除书签
@@ -46,6 +54,7 @@ enum class DoubleTapAction {
     ToggleTheme     // 切换日间/夜间
 }
 
+@Serializable
 enum class ReadingThemePreset(val id: String) {
     Paper("paper"),       // 纸墨（经典正统黑白）
     Wheat("wheat"),       // 麦黄（温润复古纸色）
@@ -54,17 +63,20 @@ enum class ReadingThemePreset(val id: String) {
     Sunset("sunset")      // 日落（暮色晚霞暖阳）
 }
 
+@Serializable
 enum class StatusBarComponent {
     ChapterTitle,    // 当前章节标题
     ReadingProgress, // 阅读进度
     TimeAndBattery   // 时间与电量联合组件
 }
 
+@Serializable
 enum class StatusBarSlot {
     HeaderLeft, HeaderCenter, HeaderRight,
     FooterLeft, FooterCenter, FooterRight
 }
 
+@Serializable
 enum class TimeBatteryVariant {
     TimeAndIcon,              // 23:45 🔋
     TimeAndPercentage,        // 23:45 85%
@@ -74,17 +86,20 @@ enum class TimeBatteryVariant {
     PercentageOnly            // 85%
 }
 
+@Serializable
 enum class ChapterTitleVariant {
     TitleOnly,            // 第一章 序幕初现
     TitleAndChapterPages  // 第一章 序幕初现 · 1/62
 }
 
+@Serializable
 enum class ProgressVariant {
     TotalPercentage, // 45.8%
     TotalChapters,   // 15 / 120 章
     StandardPages    // P. 124 / 450 页
 }
 
+@Serializable
 data class ReaderThemeItem(
     val id: String,
     val name: String,
@@ -95,6 +110,7 @@ data class ReaderThemeItem(
     val darkTextHex: String
 )
 
+@Serializable
 data class ReadingSettings(
     val fontSizeSp: Float = 19f,
     val lineHeightMultiplier: Float = 1.65f,

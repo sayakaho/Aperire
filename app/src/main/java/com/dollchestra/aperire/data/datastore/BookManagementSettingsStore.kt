@@ -127,4 +127,16 @@ class BookManagementSettingsStore(private val context: Context) {
             preferences[Keys.LAST_SCAN_TIMESTAMP] = timestamp
         }
     }
+
+    /**
+     * 更新跨设备通用的书籍管理偏好（不同步设备强耦合的本地扫描目录 URI）
+     */
+    suspend fun updatePortableSettings(settings: BookManagementSettings) {
+        context.bookManagementDataStore.edit { preferences ->
+            preferences[Keys.SUPPORTED_EXTENSIONS] = settings.supportedExtensions.ifEmpty { BookFormat.DEFAULT_EXTENSIONS }
+            preferences[Keys.MIN_FILE_SIZE_KB] = settings.minFileSizeKb
+            preferences[Keys.AUTO_SCAN_ON_LAUNCH] = settings.autoScanOnLaunch
+            preferences[Keys.SINGLE_FILE_DIRECT_IMPORT] = settings.singleFileDirectImport
+        }
+    }
 }

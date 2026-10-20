@@ -1,8 +1,11 @@
 package com.dollchestra.aperire.domain.model
 
+import kotlinx.serialization.Serializable
+
 /**
  * 预设支持的书籍格式
  */
+@Serializable
 enum class BookFormat(
     val extension: String,
     val displayName: String
@@ -40,6 +43,7 @@ data class FileSizeOption(
 /**
  * 书籍管理全局配置模型
  */
+@Serializable
 data class BookManagementSettings(
     val scanDirectories: List<String> = emptyList(),
     val excludedDirectories: List<String> = emptyList(),

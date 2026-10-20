@@ -1,8 +1,11 @@
 package com.dollchestra.aperire.domain.model
 
+import kotlinx.serialization.Serializable
+
 /**
  * 书架视图展示模式
  */
+@Serializable
 enum class BookshelfViewMode {
     Grid,
     List
@@ -11,6 +14,7 @@ enum class BookshelfViewMode {
 /**
  * 默认排序依据
  */
+@Serializable
 enum class BookshelfSortBy {
     Title,
     Author,
@@ -22,6 +26,7 @@ enum class BookshelfSortBy {
 /**
  * 排序升降序
  */
+@Serializable
 enum class BookshelfSortOrder {
     Descending,
     Ascending
@@ -30,6 +35,7 @@ enum class BookshelfSortOrder {
 /**
  * 书架全局配置模型
  */
+@Serializable
 data class BookshelfSettings(
     val viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
     val coverOnly: Boolean = false,

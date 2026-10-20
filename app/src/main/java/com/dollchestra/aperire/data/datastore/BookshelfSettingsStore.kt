@@ -105,6 +105,37 @@ class BookshelfSettingsStore(private val context: Context) {
         }
     }
 
+    suspend fun updateSettings(settings: BookshelfSettings, overwriteCustomCategories: Boolean = false) {
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.VIEW_MODE] = settings.viewMode.name
+            preferences[Keys.COVER_ONLY] = settings.coverOnly
+            preferences[Keys.DIRECT_READING] = settings.directReading
+            preferences[Keys.SKEUOMORPHIC_COVER] = settings.skeuomorphicCover
+            preferences[Keys.SHOW_PROGRESS_INDICATOR] = settings.showProgressIndicator
+            preferences[Keys.SHOW_CARD_SHADOW] = settings.showCardShadow
+            preferences[Keys.GRID_COLUMNS] = settings.gridColumns
+            preferences[Keys.TWO_LINE_TITLE] = settings.twoLineTitle
+            preferences[Keys.SORT_BY] = settings.sortBy.name
+            preferences[Keys.SORT_ORDER] = settings.sortOrder.name
+            preferences[Keys.SHOW_CATEGORY_COUNT] = settings.showCategoryCount
+            preferences[Keys.REFRESH_AUTO_SCAN] = settings.refreshAutoScan
+            preferences[Keys.REFRESH_CLOUD_SYNC] = settings.refreshCloudSync
+            if (overwriteCustomCategories) {
+                val cleanCats = settings.customCategories.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                preferences[Keys.CATEGORIES_ORDER] = cleanCats.joinToString("\n")
+                preferences[Keys.CUSTOM_CATEGORIES] = cleanCats.toSet()
+            }
+        }
+    }
+
+    suspend fun setCustomCategories(categories: List<String>) {
+        val cleanCats = categories.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.CATEGORIES_ORDER] = cleanCats.joinToString("\n")
+            preferences[Keys.CUSTOM_CATEGORIES] = cleanCats.toSet()
+        }
+    }
+
     suspend fun updateCoverOnly(coverOnly: Boolean) {
         context.bookshelfDataStore.edit { preferences ->
             preferences[Keys.COVER_ONLY] = coverOnly

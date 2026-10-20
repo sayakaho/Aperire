@@ -5,28 +5,29 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.datastore.GoogleAccountStore
+import com.dollchestra.aperire.data.datastore.SyncSettingsStore
 import com.dollchestra.aperire.data.datastore.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
-import com.dollchestra.aperire.data.remote.sync.SyncBookRecord
-import com.dollchestra.aperire.data.remote.sync.SyncMetadata
+import com.dollchestra.aperire.data.remote.sync.RemoteBinaryGateway
+import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
 import com.dollchestra.aperire.data.remote.webdav.CloudServiceType
 import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
 import com.dollchestra.aperire.data.remote.webdav.WebDavConnectionState
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.WebDavRepository
-import com.dollchestra.aperire.domain.model.ReadingProgress
+import com.dollchestra.aperire.domain.model.SyncSettings
 import com.dollchestra.aperire.domain.model.UserProfile
 import com.dollchestra.aperire.domain.model.resolveUserProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.InputStream
 
 data class AccountsUiState(
     val userProfile: UserProfile = UserProfile(),
@@ -34,6 +35,7 @@ data class AccountsUiState(
     val config: WebDavConfig = WebDavConfig(),
     val savedConfig: WebDavConfig = WebDavConfig(),
     val googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
+    val syncSettings: SyncSettings = SyncSettings(),
     val connectionState: WebDavConnectionState = WebDavConnectionState.Disconnected,
     val lastUploadTime: Long = 0L,
     val lastSyncTime: Long = 0L,
@@ -52,6 +54,7 @@ class AccountsSettingsViewModel(
     constructor(application: Application) : this(
         application = application,
         repository = WebDavRepository(
+            context = application,
             configStore = WebDavConfigStore(application),
             bookRepository = BookRepository(application)
         )
@@ -59,13 +62,14 @@ class AccountsSettingsViewModel(
 
     private val bookRepository = BookRepository(application)
     private val googleAccountStore = GoogleAccountStore(application)
+    private val syncSettingsStore = SyncSettingsStore(application)
+    private val syncCoordinator = SyncCoordinator(
+        context = application,
+        bookRepository = bookRepository,
+        syncSettingsStore = syncSettingsStore
+    )
     private val googleAuthManager = GoogleAuthManager(application)
     private val googleDriveClient = GoogleDriveClient()
-
-    private val json = Json {
-        prettyPrint = true
-        ignoreUnknownKeys = true
-    }
 
     private val _selectedService = MutableStateFlow(CloudServiceType.WebDAV)
     private val _uiConfig = MutableStateFlow(WebDavConfig())
@@ -77,7 +81,6 @@ class AccountsSettingsViewModel(
     private val _connectionState = MutableStateFlow<WebDavConnectionState>(WebDavConnectionState.Disconnected)
 
     init {
-        // 从存储加载持久化配置初始化草稿
         viewModelScope.launch {
             repository.configFlow.collect { saved ->
                 _uiConfig.value = saved
@@ -105,8 +108,9 @@ class AccountsSettingsViewModel(
         },
         combine(_isTesting, _isUploading, _isSyncing, _isGoogleSigningIn, _userMessage) { testing, uploading, syncing, signingIn, msg ->
             Tuple5(testing, uploading, syncing, signingIn, msg)
-        }
-    ) { baseState, times, tuple ->
+        },
+        syncSettingsStore.settingsFlow
+    ) { baseState, times, tuple, syncSettings ->
         val profile = resolveUserProfile(baseState.d, baseState.e)
         val isGoogleSelected = baseState.a == CloudServiceType.GoogleDrive
         AccountsUiState(
@@ -114,8 +118,9 @@ class AccountsSettingsViewModel(
             selectedService = baseState.a,
             config = baseState.b,
             savedConfig = baseState.e,
-            connectionState = baseState.c,
             googleProfile = baseState.d,
+            syncSettings = syncSettings,
+            connectionState = baseState.c,
             lastUploadTime = if (isGoogleSelected) times.c else times.a,
             lastSyncTime = if (isGoogleSelected) times.d else times.b,
             isTesting = tuple.a,
@@ -148,6 +153,48 @@ class AccountsSettingsViewModel(
 
     fun onRootDirChange(dir: String) {
         _uiConfig.value = _uiConfig.value.copy(rootDirectory = dir)
+    }
+
+    fun setSyncReadingProgress(enabled: Boolean) {
+        viewModelScope.launch {
+            syncSettingsStore.updateSyncReadingProgress(enabled)
+        }
+    }
+
+    fun setSyncAnnotations(enabled: Boolean) {
+        viewModelScope.launch {
+            syncSettingsStore.updateSyncAnnotations(enabled)
+        }
+    }
+
+    fun setSyncCategories(enabled: Boolean) {
+        viewModelScope.launch {
+            syncSettingsStore.updateSyncCategories(enabled)
+        }
+    }
+
+    fun setSyncHistory(enabled: Boolean) {
+        viewModelScope.launch {
+            syncSettingsStore.updateSyncHistory(enabled)
+        }
+    }
+
+    fun setSyncSettings(enabled: Boolean) {
+        viewModelScope.launch {
+            syncSettingsStore.updateSyncSettings(enabled)
+        }
+    }
+
+    fun setSyncBookFiles(enabled: Boolean) {
+        viewModelScope.launch {
+            syncSettingsStore.updateSyncBookFiles(enabled)
+        }
+    }
+
+    fun setSyncBookFilesWifiOnly(enabled: Boolean) {
+        viewModelScope.launch {
+            syncSettingsStore.updateSyncBookFilesWifiOnly(enabled)
+        }
     }
 
     fun saveConfig() {
@@ -230,7 +277,9 @@ class AccountsSettingsViewModel(
                     _userMessage.value = "请先登录 Google 账号"
                     return@launch
                 }
-                val payload = buildSnapshotPayload()
+                val gateway = createGoogleGateway(profile.idToken)
+                syncCoordinator.uploadLocalBookAssetsIfNeeded(gateway)
+                val payload = syncCoordinator.buildSnapshotPayload()
                 val result = googleDriveClient.uploadText(profile.idToken, "sync_metadata.json", payload)
                 _isUploading.value = false
                 result.onSuccess {
@@ -263,16 +312,21 @@ class AccountsSettingsViewModel(
                     return@launch
                 }
                 val result = googleDriveClient.downloadText(profile.idToken, "sync_metadata.json")
-                _isSyncing.value = false
                 result.onSuccess { content ->
                     if (!content.isNullOrBlank()) {
-                        mergeRemoteSnapshotToLocal(content)
+                        syncCoordinator.mergeRemoteSnapshotToLocal(
+                            content = content,
+                            gateway = createGoogleGateway(profile.idToken)
+                        )
+                        _isSyncing.value = false
                         googleAccountStore.recordSync()
                         _userMessage.value = "从 Google Drive 同步数据成功"
                     } else {
+                        _isSyncing.value = false
                         _userMessage.value = "Google Drive 暂无同步快照"
                     }
                 }.onFailure { err ->
+                    _isSyncing.value = false
                     _userMessage.value = "从 Google Drive 同步失败：${err.localizedMessage ?: err.message}"
                 }
             } else {
@@ -287,72 +341,44 @@ class AccountsSettingsViewModel(
         }
     }
 
-    private suspend fun buildSnapshotPayload(): String {
-        val books = bookRepository.getAllBooks().first()
-        val progressMap = bookRepository.getAllProgress().first()
+    private fun createGoogleGateway(accessToken: String): RemoteBinaryGateway = object : RemoteBinaryGateway {
+        private var cachedAllNames: Set<String>? = null
 
-        val records = books.mapNotNull { book ->
-            val hash = book.fileHash ?: return@mapNotNull null
-            val progress = progressMap[book.id]
-            SyncBookRecord(
-                fileHash = hash,
-                title = book.title,
-                author = book.author,
-                format = book.format,
-                remoteFileName = "${book.title.replace('/', '_')}-${hash.take(8)}.${book.format}",
-                chapterIndex = progress?.resumeChapterIndex ?: 0,
-                chapterProgress = progress?.resumeChapterProgress ?: 0f,
-                progressPercent = progress?.resumeProgressPercent ?: 0f,
-                lastReadTime = book.lastReadAt
-            )
-        }
-
-        val metadata = SyncMetadata(
-            version = 1,
-            deviceId = android.os.Build.MODEL ?: "Android",
-            deviceName = android.os.Build.PRODUCT ?: "Android Device",
-            updatedAt = System.currentTimeMillis(),
-            books = records
-        )
-        return json.encodeToString(SyncMetadata.serializer(), metadata)
-    }
-
-    private suspend fun mergeRemoteSnapshotToLocal(content: String) {
-        runCatching {
-            val metadata = json.decodeFromString(SyncMetadata.serializer(), content)
-            val localBooks = bookRepository.getAllBooks().first()
-            val progressMap = bookRepository.getAllProgress().first()
-
-            for (record in metadata.books) {
-                val localBook = localBooks.firstOrNull { it.fileHash == record.fileHash } ?: continue
-                val localLastRead = localBook.lastReadAt
-                val localProgress = progressMap[localBook.id]
-
-                if (record.lastReadTime > localLastRead) {
-                    bookRepository.saveProgress(
-                        ReadingProgress(
-                            bookId = localBook.id,
-                            resumeChapterIndex = record.chapterIndex,
-                            resumeCharOffset = 0,
-                            resumeProgressPercent = record.progressPercent,
-                            resumeChapterProgress = record.chapterProgress,
-                            readChapterIndex = maxOf(localProgress?.readChapterIndex ?: 0, record.chapterIndex),
-                            readCharOffset = localProgress?.readCharOffset ?: 0,
-                            readChapterProgress = localProgress?.readChapterProgress ?: 0f,
-                            readProgressPercent = maxOf(localProgress?.readProgressPercent ?: 0f, record.progressPercent),
-                            updatedAt = record.lastReadTime
-                        ),
-                        readAt = record.lastReadTime
-                    )
-                }
+        private suspend fun ensureNames(): Set<String> {
+            return cachedAllNames ?: googleDriveClient.listFileNames(accessToken).getOrDefault(emptySet()).also {
+                cachedAllNames = it
             }
         }
+
+        override suspend fun listBookFiles(): Set<String> =
+            ensureNames().filter { it.startsWith("book_") }.map { it.removePrefix("book_") }.toSet()
+
+        override suspend fun listCoverFiles(): Set<String> =
+            ensureNames().filter { it.startsWith("cover_") }.map { it.removePrefix("cover_") }.toSet()
+
+        override suspend fun uploadBookFile(
+            fileName: String,
+            contentLength: Long,
+            streamProvider: () -> InputStream
+        ): Result<Unit> = googleDriveClient.uploadBinary(accessToken, "book_$fileName", contentLength, streamProvider)
+
+        override suspend fun uploadCoverFile(
+            fileName: String,
+            contentLength: Long,
+            streamProvider: () -> InputStream
+        ): Result<Unit> = googleDriveClient.uploadBinary(accessToken, "cover_$fileName", contentLength, streamProvider)
+
+        override suspend fun downloadBookFile(fileName: String, targetFile: File): Result<Boolean> =
+            googleDriveClient.downloadBinary(accessToken, "book_$fileName", targetFile)
+
+        override suspend fun downloadCoverFile(fileName: String, targetFile: File): Result<Boolean> =
+            googleDriveClient.downloadBinary(accessToken, "cover_$fileName", targetFile)
     }
 
     fun clearUserMessage() {
         _userMessage.value = null
     }
-
-    private data class Tuple4<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
-    private data class Tuple5<A, B, C, D, E>(val a: A, val b: B, val c: C, val d: D, val e: E)
 }
+
+private data class Tuple4<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+private data class Tuple5<A, B, C, D, E>(val a: A, val b: B, val c: C, val d: D, val e: E)

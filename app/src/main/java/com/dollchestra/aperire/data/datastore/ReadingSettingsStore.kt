@@ -308,6 +308,11 @@ class ReadingSettingsStore(private val context: Context) {
             preferences[Keys.SWAP_TAP_ZONES] = settings.swapTapZones
             preferences[Keys.ONE_HANDED_MODE] = settings.oneHandedMode
             preferences[Keys.TAP_ZONE_LAYOUT] = settings.tapZoneLayout.name
+            preferences[Keys.CUSTOM_TAP_GRID_X1] = settings.customTapGridX1
+            preferences[Keys.CUSTOM_TAP_GRID_X2] = settings.customTapGridX2
+            preferences[Keys.CUSTOM_TAP_GRID_Y1] = settings.customTapGridY1
+            preferences[Keys.CUSTOM_TAP_GRID_Y2] = settings.customTapGridY2
+            preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] = settings.customTapGridActions.joinToString(",") { it.name }
             preferences[Keys.AUTO_TURN_ENABLED] = settings.autoTurnEnabled
             preferences[Keys.AUTO_TURN_INTERVAL_SECONDS] = settings.autoTurnIntervalSeconds
             preferences[Keys.DOUBLE_TAP_ACTION] = settings.doubleTapAction.name

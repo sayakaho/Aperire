@@ -14,6 +14,12 @@ interface HighlightDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertHighlight(highlight: HighlightEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertHighlights(highlights: List<HighlightEntity>): List<Long>
+
+    @Query("SELECT * FROM highlights ORDER BY createdAt ASC")
+    suspend fun getAllHighlights(): List<HighlightEntity>
+
     @Update
     suspend fun updateHighlight(highlight: HighlightEntity): Int
 

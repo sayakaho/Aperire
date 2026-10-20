@@ -47,6 +47,7 @@ import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
 import com.dollchestra.aperire.data.db.entity.BookmarkEntity
 import com.dollchestra.aperire.data.db.entity.CategoryEntity
 import com.dollchestra.aperire.data.db.entity.HighlightEntity
+import com.dollchestra.aperire.data.remote.sync.SyncBookManifestRecord
 import com.dollchestra.aperire.domain.model.Bookmark
 import com.dollchestra.aperire.domain.model.Category
 import com.dollchestra.aperire.domain.model.Highlight
@@ -715,7 +716,12 @@ class BookRepository(private val context: Context) {
 
         try {
             // 复制到内部受控私有目录，确保持久可访问
-            context.contentResolver.openInputStream(uri)!!.use { input ->
+            val rawInput = if (uri.scheme == "file") {
+                FileInputStream(File(requireNotNull(uri.path)))
+            } else {
+                context.contentResolver.openInputStream(uri)!!
+            }
+            rawInput.use { input ->
                 FileOutputStream(targetFile).use { output ->
                     input.copyTo(output)
                 }
@@ -998,6 +1004,24 @@ class BookRepository(private val context: Context) {
         return readingSessionDao.observeHistory().map { list -> list.map { it.toDomain() } }
     }
 
+    suspend fun getAllReadingSessions(): List<ReadingSession> = withContext(Dispatchers.IO) {
+        readingSessionDao.getAllSessions().map { it.toDomain() }
+    }
+
+    suspend fun insertReadingSessions(sessions: List<ReadingSession>) = withContext(Dispatchers.IO) {
+        if (sessions.isEmpty()) return@withContext
+        db.withTransaction {
+            readingSessionDao.insertSessions(sessions.map { ReadingSessionEntity.fromDomain(it) })
+            sessions.groupBy { it.bookId }.forEach { (bookId, list) ->
+                val maxEnd = list.maxOf { it.endedAt }
+                val currentBook = bookDao.getBookById(bookId)
+                if (currentBook != null && maxEnd > currentBook.lastReadAt) {
+                    bookDao.updateLastRead(bookId, maxEnd)
+                }
+            }
+        }
+    }
+
     suspend fun recordReadingSession(session: ReadingSession) = withContext(Dispatchers.IO) {
         db.withTransaction {
             readingSessionDao.insertSession(ReadingSessionEntity.fromDomain(session))
@@ -1145,6 +1169,15 @@ class BookRepository(private val context: Context) {
 
     // --- 书签相关 ---
 
+    suspend fun getAllBookmarks(): List<Bookmark> = withContext(Dispatchers.IO) {
+        bookmarkDao.getAllBookmarks().map { it.toDomain() }
+    }
+
+    suspend fun insertBookmarks(bookmarks: List<Bookmark>) = withContext(Dispatchers.IO) {
+        if (bookmarks.isEmpty()) return@withContext
+        bookmarkDao.insertBookmarks(bookmarks.map { BookmarkEntity.fromDomain(it) })
+    }
+
     fun getBookmarks(bookId: Long): Flow<List<Bookmark>> {
         return bookmarkDao.getBookmarksForBook(bookId).map { list -> list.map { it.toDomain() } }
     }
@@ -1162,6 +1195,15 @@ class BookRepository(private val context: Context) {
     }
 
     // --- 高亮划线与笔记相关 ---
+
+    suspend fun getAllHighlights(): List<Highlight> = withContext(Dispatchers.IO) {
+        highlightDao.getAllHighlights().map { it.toDomain() }
+    }
+
+    suspend fun insertHighlights(highlights: List<Highlight>) = withContext(Dispatchers.IO) {
+        if (highlights.isEmpty()) return@withContext
+        highlightDao.insertHighlights(highlights.map { HighlightEntity.fromDomain(it) })
+    }
 
     fun getHighlights(bookId: Long): Flow<List<Highlight>> {
         return highlightDao.getHighlightsForBook(bookId).map { list -> list.map { it.toDomain() } }
@@ -1181,6 +1223,57 @@ class BookRepository(private val context: Context) {
 
     suspend fun deleteHighlight(id: Long): Int = withContext(Dispatchers.IO) {
         highlightDao.deleteHighlight(id)
+    }
+
+    // --- 云同步书籍文件与元数据入库 ---
+
+    fun openBookInputStream(book: Book) = BookStorageHelper.openInputStream(context, book.fileUri)
+
+    suspend fun updateBookFromSyncManifest(
+        bookId: Long,
+        manifest: SyncBookManifestRecord,
+        syncedCoverRelativePath: String? = null
+    ) = withContext(Dispatchers.IO) {
+        val existing = bookDao.getBookById(bookId) ?: return@withContext
+        val updated = existing.copy(
+            title = manifest.title.ifBlank { existing.title },
+            author = manifest.author ?: existing.author,
+            description = manifest.description ?: existing.description,
+            series = manifest.series ?: existing.series,
+            seriesPosition = manifest.seriesPosition ?: existing.seriesPosition,
+            originalTitle = manifest.originalTitle ?: existing.originalTitle,
+            subtitle = manifest.subtitle ?: existing.subtitle,
+            illustrator = manifest.illustrator ?: existing.illustrator,
+            translator = manifest.translator ?: existing.translator,
+            publisher = manifest.publisher ?: existing.publisher,
+            publishDate = manifest.publishDate ?: existing.publishDate,
+            extent = manifest.extent ?: existing.extent,
+            publicationType = manifest.publicationType ?: existing.publicationType,
+            sourceUrl = manifest.sourceUrl ?: existing.sourceUrl,
+            isbn = manifest.isbn ?: existing.isbn,
+            language = manifest.language ?: existing.language,
+            subjects = manifest.subjects ?: existing.subjects,
+            rights = manifest.rights ?: existing.rights,
+            coverPath = syncedCoverRelativePath ?: existing.coverPath
+        )
+        bookDao.updateBook(updated)
+        putCachedBook(updated.toDomain())
+    }
+
+    suspend fun importSyncedBookFile(
+        downloadedFile: File,
+        manifest: SyncBookManifestRecord,
+        syncedCoverRelativePath: String? = null
+    ): Long = withContext(Dispatchers.IO) {
+        val displayName = manifest.originalFileName.ifBlank { "${manifest.title}.${manifest.format}" }
+        val bookId = importBook(
+            uri = Uri.fromFile(downloadedFile),
+            displayName = displayName,
+            sourceUri = null,
+            isReference = false
+        )
+        updateBookFromSyncManifest(bookId, manifest, syncedCoverRelativePath)
+        bookId
     }
 
     // --- EPUB 归档管理 ---

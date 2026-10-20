@@ -1,10 +1,13 @@
 package com.dollchestra.aperire.domain.model
 
+import kotlinx.serialization.Serializable
+
 const val SYSTEM_DYNAMIC_COLOR_HEX = "SYSTEM"
 
 /**
  * 明暗主题偏好
  */
+@Serializable
 enum class DarkModePreference {
     System,
     Light,
@@ -20,6 +23,7 @@ enum class DarkModePreference {
 /**
  * Material 3 调色盘风格（专有技术术语，不作本地化翻译，保持英文原文）
  */
+@Serializable
 enum class PaletteStylePreference {
     TonalSpot,
     Neutral,
@@ -35,6 +39,7 @@ enum class PaletteStylePreference {
 /**
  * Color Spec 规范版本代际（专有技术术语，保持 Spec2021 / Spec2025 原文）
  */
+@Serializable
 enum class ColorSpecVersion {
     Spec2021,
     Spec2025
@@ -43,6 +48,7 @@ enum class ColorSpecVersion {
 /**
  * 外观全局配置
  */
+@Serializable
 data class AppearanceSettings(
     val darkMode: DarkModePreference = DarkModePreference.System,
     val amoledDark: Boolean = false,

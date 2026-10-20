@@ -14,6 +14,12 @@ interface BookmarkDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBookmark(bookmark: BookmarkEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBookmarks(bookmarks: List<BookmarkEntity>): List<Long>
+
+    @Query("SELECT * FROM bookmarks ORDER BY createdAt ASC")
+    suspend fun getAllBookmarks(): List<BookmarkEntity>
+
     @Update
     suspend fun updateBookmark(bookmark: BookmarkEntity): Int
 
