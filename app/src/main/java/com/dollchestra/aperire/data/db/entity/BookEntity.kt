@@ -28,7 +28,6 @@ data class BookEntity(
     val charset: String,
     val totalChapters: Int,
     val author: String? = null,
-    val description: String? = null,
     val series: String? = null,
     val seriesPosition: Float? = null,
     val coverPath: String? = null,
@@ -48,11 +47,9 @@ data class BookEntity(
     val rights: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val lastReadAt: Long = 0L,
-    val fileLastModified: Long = 0L,
-    val tocJson: String? = null,
-    val illustrationsJson: String? = null
+    val fileLastModified: Long = 0L
 ) {
-    fun toDomain(): Book = Book(
+    fun toDomain(manifest: BookManifestEntity? = null): Book = Book(
         id = id,
         bookUuid = bookUuid,
         title = title,
@@ -65,7 +62,7 @@ data class BookEntity(
         charset = charset,
         totalChapters = totalChapters,
         author = author,
-        description = description,
+        description = manifest?.description,
         series = series,
         seriesPosition = seriesPosition,
         coverPath = coverPath,
@@ -86,8 +83,8 @@ data class BookEntity(
         createdAt = createdAt,
         lastReadAt = lastReadAt,
         fileLastModified = fileLastModified,
-        tocJson = tocJson,
-        illustrationsJson = illustrationsJson
+        tocJson = manifest?.tocJson,
+        illustrationsJson = manifest?.illustrationsJson
     )
 
     companion object {
@@ -104,7 +101,6 @@ data class BookEntity(
             charset = book.charset,
             totalChapters = book.totalChapters,
             author = book.author,
-            description = book.description,
             series = book.series,
             seriesPosition = book.seriesPosition,
             coverPath = book.coverPath,
@@ -124,10 +120,14 @@ data class BookEntity(
             rights = book.rights,
             createdAt = book.createdAt,
             lastReadAt = book.lastReadAt,
-            fileLastModified = book.fileLastModified,
+            fileLastModified = book.fileLastModified
+        )
+
+        fun extractManifest(book: Book): BookManifestEntity = BookManifestEntity(
+            bookId = book.id,
+            description = book.description,
             tocJson = book.tocJson,
             illustrationsJson = book.illustrationsJson
         )
     }
 }
-

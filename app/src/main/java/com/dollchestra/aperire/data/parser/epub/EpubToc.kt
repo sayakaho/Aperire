@@ -157,6 +157,7 @@ object EpubTocParser {
         val heading: String?,
         val isCover: Boolean,
         val byteSize: Long,
+        val wordCount: Long = 0L,
         val tocItems: List<EpubTocItem>,
         val rawImages: List<RawSpineImage> = emptyList(),
         val blockCount: Int = 0
@@ -186,15 +187,18 @@ object EpubTocParser {
             val tocItems = tocItemsBySpine[normPath.lowercase()] ?: emptyList()
 
             if (!archive.hasEntry(normPath)) {
-                SpineItemMeta(normPath, null, null, false, byteSize, tocItems)
+                SpineItemMeta(normPath, null, null, false, byteSize, 0L, tocItems)
             } else {
                 try {
                     val html = archive.readText(normPath)
                     val doc = Jsoup.parse(html)
                     val bodyText = doc.body()?.text()
-                    if (!bodyText.isNullOrEmpty()) {
-                        totalWordCount += WordCounter.countWords(bodyText)
-                    }
+                    val wordCount = if (!bodyText.isNullOrEmpty()) {
+                        val c = WordCounter.countWords(bodyText).toLong()
+                        totalWordCount += c
+                        c
+                    } else 0L
+
                     val rawTitle = doc.title().trim()
                     val isBookTitle = rawTitle.equals(bookTitle, ignoreCase = true)
                     val htmlTitle = if (rawTitle.isNotEmpty() && rawTitle.length <= 60 && !isBookTitle) rawTitle else null
@@ -213,9 +217,9 @@ object EpubTocParser {
 
                     val (rawImages, blockCount) = extractRawImagesFromDoc(doc, normPath)
 
-                    SpineItemMeta(normPath, htmlTitle, heading, isCover, byteSize, tocItems, rawImages, blockCount)
+                    SpineItemMeta(normPath, htmlTitle, heading, isCover, byteSize, wordCount, tocItems, rawImages, blockCount)
                 } catch (_: Exception) {
-                    SpineItemMeta(normPath, null, null, false, byteSize, tocItems)
+                    SpineItemMeta(normPath, null, null, false, byteSize, 0L, tocItems)
                 }
             }
         }
@@ -226,18 +230,24 @@ object EpubTocParser {
             val title: String,
             val isCover: Boolean,
             initialPath: String,
-            initialByteLength: Long
+            initialByteLength: Long,
+            initialWordCount: Long = 0L
         ) {
             val spinePaths = mutableListOf(initialPath)
             var byteLength: Long = initialByteLength
+            var wordCount: Long = initialWordCount
 
             fun toChapter(bookId: Long, index: Int): Chapter {
+                val path = spinePaths.joinToString("|")
+                val anchorId = path.substringAfter('#', "").takeIf { it.isNotEmpty() }
                 return Chapter(
                     bookId = bookId,
                     index = index,
                     title = title,
                     byteLength = byteLength,
-                    resourcePath = spinePaths.joinToString("|")
+                    resourcePath = path,
+                    charCount = wordCount,
+                    anchorId = anchorId
                 )
             }
         }
@@ -258,7 +268,8 @@ object EpubTocParser {
                         index = chapters.size,
                         title = title,
                         byteLength = meta.byteSize,
-                        resourcePath = meta.path
+                        resourcePath = meta.path,
+                        charCount = meta.wordCount
                     )
                 )
             }
@@ -271,13 +282,16 @@ object EpubTocParser {
                         currentDraft = null
                     }
                     for (item in meta.tocItems) {
+                        val anchorId = item.href.substringAfter('#', "").takeIf { it.isNotEmpty() }
                         chapters.add(
                             Chapter(
                                 bookId = bookId,
                                 index = chapters.size,
                                 title = item.title,
                                 byteLength = (meta.byteSize / meta.tocItems.size).coerceAtLeast(1L),
-                                resourcePath = item.href
+                                resourcePath = item.href,
+                                charCount = (meta.wordCount / meta.tocItems.size).coerceAtLeast(0L),
+                                anchorId = anchorId
                             )
                         )
                     }
@@ -293,7 +307,8 @@ object EpubTocParser {
                         title = tocTitle,
                         isCover = meta.isCover,
                         initialPath = if (item.href.isNotEmpty()) item.href else meta.path,
-                        initialByteLength = meta.byteSize
+                        initialByteLength = meta.byteSize,
+                        initialWordCount = meta.wordCount
                     )
                 } else {
                     // 当前文件未在 TOC 中直接列出
@@ -301,6 +316,7 @@ object EpubTocParser {
                         // 属于当前逻辑章节的连续分卷切片（如 ch1_0001 -> ch1_0002 等）
                         currentDraft.spinePaths.add(meta.path)
                         currentDraft.byteLength += meta.byteSize
+                        currentDraft.wordCount += meta.wordCount
                     } else {
                         // 处于首个 TOC 项之前或多锚点切片后的未列入目录文件
                         val title = if (meta.isCover) {
@@ -314,7 +330,8 @@ object EpubTocParser {
                             title = title,
                             isCover = meta.isCover,
                             initialPath = meta.path,
-                            initialByteLength = meta.byteSize
+                            initialByteLength = meta.byteSize,
+                            initialWordCount = meta.wordCount
                         )
                     }
                 }

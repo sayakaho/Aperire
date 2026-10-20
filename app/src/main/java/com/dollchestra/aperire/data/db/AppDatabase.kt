@@ -7,40 +7,44 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.dollchestra.aperire.data.db.dao.BookDao
+import com.dollchestra.aperire.data.db.dao.BookManifestDao
 import com.dollchestra.aperire.data.db.dao.BookmarkDao
 import com.dollchestra.aperire.data.db.dao.CategoryDao
 import com.dollchestra.aperire.data.db.dao.HighlightDao
-import com.dollchestra.aperire.data.db.dao.ReadingSessionDao
+import com.dollchestra.aperire.data.db.dao.ReadingHistoryDao
 import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
 import com.dollchestra.aperire.data.db.entity.BookEntity
+import com.dollchestra.aperire.data.db.entity.BookManifestEntity
 import com.dollchestra.aperire.data.db.entity.BookmarkEntity
 import com.dollchestra.aperire.data.db.entity.CategoryEntity
 import com.dollchestra.aperire.data.db.entity.ChapterEntity
 import com.dollchestra.aperire.data.db.entity.HighlightEntity
+import com.dollchestra.aperire.data.db.entity.ReadingHistoryEntity
 import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
-import com.dollchestra.aperire.data.db.entity.ReadingSessionEntity
 
 @Database(
     entities = [
         BookEntity::class,
+        BookManifestEntity::class,
         ChapterEntity::class,
         ReadingProgressEntity::class,
-        ReadingSessionEntity::class,
+        ReadingHistoryEntity::class,
         CategoryEntity::class,
         BookCategoryCrossRef::class,
         BookmarkEntity::class,
         HighlightEntity::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun bookDao(): BookDao
+    abstract fun bookManifestDao(): BookManifestDao
     abstract fun categoryDao(): CategoryDao
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun highlightDao(): HighlightDao
-    abstract fun readingSessionDao(): ReadingSessionDao
+    abstract fun readingHistoryDao(): ReadingHistoryDao
 
     companion object {
         @Volatile
@@ -310,6 +314,131 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 1. 创建方案 B 的 book_manifests 伴生表
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `book_manifests` (
+                        `bookId` INTEGER PRIMARY KEY NOT NULL,
+                        `description` TEXT,
+                        `tocJson` TEXT,
+                        `illustrationsJson` TEXT,
+                        FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+
+                // 2. 将现有 books 表中的 description, tocJson, illustrationsJson 迁移至 book_manifests
+                db.execSQL(
+                    """
+                    INSERT OR REPLACE INTO `book_manifests` (`bookId`, `description`, `tocJson`, `illustrationsJson`)
+                    SELECT `id`, `description`, `tocJson`, `illustrationsJson`
+                    FROM `books`
+                    WHERE `description` IS NOT NULL OR `tocJson` IS NOT NULL OR `illustrationsJson` IS NOT NULL
+                    """.trimIndent()
+                )
+
+                // 3. 瘦身 books 主表：三步迁移法安全移除大字段
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `books_new` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `bookUuid` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `originalFileName` TEXT NOT NULL DEFAULT '',
+                        `sourceUri` TEXT,
+                        `fileHash` TEXT,
+                        `fileUri` TEXT NOT NULL,
+                        `fileSize` INTEGER NOT NULL,
+                        `format` TEXT NOT NULL,
+                        `charset` TEXT NOT NULL,
+                        `totalChapters` INTEGER NOT NULL,
+                        `author` TEXT,
+                        `series` TEXT,
+                        `seriesPosition` REAL,
+                        `coverPath` TEXT,
+                        `wordCount` INTEGER NOT NULL DEFAULT 0,
+                        `originalTitle` TEXT,
+                        `subtitle` TEXT,
+                        `illustrator` TEXT,
+                        `translator` TEXT,
+                        `publisher` TEXT,
+                        `publishDate` TEXT,
+                        `extent` TEXT,
+                        `publicationType` TEXT,
+                        `sourceUrl` TEXT,
+                        `isbn` TEXT,
+                        `language` TEXT,
+                        `subjects` TEXT,
+                        `rights` TEXT,
+                        `createdAt` INTEGER NOT NULL,
+                        `lastReadAt` INTEGER NOT NULL,
+                        `fileLastModified` INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    INSERT INTO `books_new` (
+                        `id`, `bookUuid`, `title`, `originalFileName`, `sourceUri`, `fileHash`,
+                        `fileUri`, `fileSize`, `format`, `charset`, `totalChapters`, `author`,
+                        `series`, `seriesPosition`, `coverPath`, `wordCount`, `originalTitle`,
+                        `subtitle`, `illustrator`, `translator`, `publisher`, `publishDate`,
+                        `extent`, `publicationType`, `sourceUrl`, `isbn`, `language`, `subjects`,
+                        `rights`, `createdAt`, `lastReadAt`, `fileLastModified`
+                    )
+                    SELECT
+                        `id`, `bookUuid`, `title`, `originalFileName`, `sourceUri`, `fileHash`,
+                        `fileUri`, `fileSize`, `format`, `charset`, `totalChapters`, `author`,
+                        `series`, `seriesPosition`, `coverPath`, `wordCount`, `originalTitle`,
+                        `subtitle`, `illustrator`, `translator`, `publisher`, `publishDate`,
+                        `extent`, `publicationType`, `sourceUrl`, `isbn`, `language`, `subjects`,
+                        `rights`, `createdAt`, `lastReadAt`, `fileLastModified`
+                    FROM `books`
+                    """.trimIndent()
+                )
+
+                db.execSQL("DROP TABLE `books`")
+                db.execSQL("ALTER TABLE `books_new` RENAME TO `books`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_books_originalFileName_fileSize` ON `books` (`originalFileName`, `fileSize`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_books_sourceUri` ON `books` (`sourceUri`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_books_fileHash` ON `books` (`fileHash`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_books_bookUuid` ON `books` (`bookUuid`)")
+
+                // 4. 升级 chapters 表
+                db.execSQL("ALTER TABLE `chapters` ADD COLUMN `charCount` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `chapters` ADD COLUMN `anchorId` TEXT DEFAULT NULL")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_chapters_bookId_index` ON `chapters` (`bookId`, `index`)")
+
+                // 5. 升级 bookmarks 表
+                db.execSQL("ALTER TABLE `bookmarks` ADD COLUMN `bookmarkUuid` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `bookmarks` ADD COLUMN `globalCharOffset` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `bookmarks` ADD COLUMN `resourcePath` TEXT DEFAULT NULL")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_bookmarks_bookId_chapterIndex` ON `bookmarks` (`bookId`, `chapterIndex`)")
+
+                // 6. 升级 highlights 表
+                db.execSQL("ALTER TABLE `highlights` ADD COLUMN `highlightUuid` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `highlights` ADD COLUMN `globalStartCharOffset` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `highlights` ADD COLUMN `globalEndCharOffset` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `highlights` ADD COLUMN `prefixText` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `highlights` ADD COLUMN `suffixText` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `highlights` ADD COLUMN `styleType` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `highlights` ADD COLUMN `colorToken` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `highlights` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_highlights_bookId_chapterIndex` ON `highlights` (`bookId`, `chapterIndex`)")
+
+                // 7. 升级 reading_sessions 表重命名为 reading_history
+                db.execSQL("ALTER TABLE `reading_sessions` ADD COLUMN `activeDurationMs` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `reading_sessions` ADD COLUMN `readCharCount` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `reading_sessions` RENAME TO `reading_history`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_history_bookId` ON `reading_history` (`bookId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_history_endedAt` ON `reading_history` (`endedAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_history_bookId_startedAt` ON `reading_history` (`bookId`, `startedAt`)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -328,7 +457,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_10_11,
                         MIGRATION_11_12,
                         MIGRATION_12_13,
-                        MIGRATION_13_14
+                        MIGRATION_13_14,
+                        MIGRATION_14_15
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

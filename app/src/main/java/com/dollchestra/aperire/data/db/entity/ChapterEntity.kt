@@ -26,7 +26,9 @@ data class ChapterEntity(
     val title: String,
     val startByteOffset: Long = 0L,
     val byteLength: Long,
-    val resourcePath: String? = null
+    val resourcePath: String? = null,
+    val charCount: Long = 0L,
+    val anchorId: String? = null
 ) {
     fun toDomain(): Chapter = Chapter(
         id = id,
@@ -35,7 +37,9 @@ data class ChapterEntity(
         title = title,
         startByteOffset = startByteOffset,
         byteLength = byteLength,
-        resourcePath = resourcePath
+        resourcePath = resourcePath,
+        charCount = charCount,
+        anchorId = anchorId
     )
 
     companion object {
@@ -46,7 +50,9 @@ data class ChapterEntity(
             title = chapter.title,
             startByteOffset = chapter.startByteOffset,
             byteLength = chapter.byteLength,
-            resourcePath = chapter.resourcePath
+            resourcePath = chapter.resourcePath,
+            charCount = chapter.charCount,
+            anchorId = chapter.anchorId
         )
     }
 }

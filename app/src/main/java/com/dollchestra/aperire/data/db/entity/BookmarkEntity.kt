@@ -16,23 +16,32 @@ import com.dollchestra.aperire.domain.model.Bookmark
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["bookId"])]
+    indices = [
+        Index(value = ["bookId"]),
+        Index(value = ["bookId", "chapterIndex"])
+    ]
 )
 data class BookmarkEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
+    val bookmarkUuid: String = "",
     val bookId: Long,
     val chapterIndex: Int,
     val charOffset: Int,
+    val globalCharOffset: Long = 0L,
+    val resourcePath: String? = null,
     val title: String,
     val snippet: String = "",
     val createdAt: Long = System.currentTimeMillis()
 ) {
     fun toDomain(): Bookmark = Bookmark(
         id = id,
+        bookmarkUuid = bookmarkUuid,
         bookId = bookId,
         chapterIndex = chapterIndex,
         charOffset = charOffset,
+        globalCharOffset = globalCharOffset,
+        resourcePath = resourcePath,
         title = title,
         snippet = snippet,
         createdAt = createdAt
@@ -41,9 +50,12 @@ data class BookmarkEntity(
     companion object {
         fun fromDomain(bookmark: Bookmark): BookmarkEntity = BookmarkEntity(
             id = bookmark.id,
+            bookmarkUuid = bookmark.bookmarkUuid,
             bookId = bookmark.bookId,
             chapterIndex = bookmark.chapterIndex,
             charOffset = bookmark.charOffset,
+            globalCharOffset = bookmark.globalCharOffset,
+            resourcePath = bookmark.resourcePath,
             title = bookmark.title,
             snippet = bookmark.snippet,
             createdAt = bookmark.createdAt

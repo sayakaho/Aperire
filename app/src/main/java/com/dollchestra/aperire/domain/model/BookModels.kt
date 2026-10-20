@@ -81,6 +81,13 @@ data class Book(
     }
 }
 
+data class BookManifest(
+    val bookId: Long,
+    val description: String? = null,
+    val tocJson: String? = null,
+    val illustrationsJson: String? = null
+)
+
 data class Chapter(
     val id: Long = 0,
     val bookId: Long,
@@ -88,7 +95,9 @@ data class Chapter(
     val title: String,
     val startByteOffset: Long = 0L,
     val byteLength: Long = 0L,
-    val resourcePath: String? = null
+    val resourcePath: String? = null,
+    val charCount: Long = 0L,
+    val anchorId: String? = null
 ) {
     val resourcePaths: List<String>
         get() = resourcePath?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
@@ -137,9 +146,12 @@ data class Category(
 
 data class Bookmark(
     val id: Long = 0,
+    val bookmarkUuid: String = "",
     val bookId: Long,
     val chapterIndex: Int,
     val charOffset: Int,
+    val globalCharOffset: Long = 0L,
+    val resourcePath: String? = null,
     val title: String,
     val snippet: String = "",
     val createdAt: Long = System.currentTimeMillis()
@@ -151,14 +163,22 @@ fun Bookmark.matchesOffset(targetChapterIndex: Int, targetCharOffset: Int, thres
 
 data class Highlight(
     val id: Long = 0,
+    val highlightUuid: String = "",
     val bookId: Long,
     val chapterIndex: Int,
     val startCharOffset: Int,
     val endCharOffset: Int,
+    val globalStartCharOffset: Long = 0L,
+    val globalEndCharOffset: Long = 0L,
+    val prefixText: String = "",
+    val suffixText: String = "",
     val selectedText: String,
     val note: String? = null,
+    val styleType: Int = 0,
+    val colorToken: Int = 1,
     val colorHex: String = "#FFEB3B",
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
 data class ImportCandidateBook(

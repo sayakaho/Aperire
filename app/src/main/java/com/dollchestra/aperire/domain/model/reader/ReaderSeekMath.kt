@@ -68,8 +68,14 @@ object ReaderSeekMath {
     fun calculateOffsets(chapters: List<Chapter>): Pair<LongArray, Long> {
         if (chapters.isEmpty()) return Pair(LongArray(0), 1L)
         val offsets = LongArray(chapters.size + 1)
+        val hasValidCharCounts = chapters.any { it.charCount > 0L }
         for (i in chapters.indices) {
-            offsets[i + 1] = offsets[i] + chapters[i].byteLength.coerceAtLeast(0L)
+            val weight = if (hasValidCharCounts) {
+                chapters[i].charCount.coerceAtLeast(0L)
+            } else {
+                chapters[i].byteLength.coerceAtLeast(0L)
+            }
+            offsets[i + 1] = offsets[i] + weight
         }
         val totalBytes = offsets.last().coerceAtLeast(1L)
         return Pair(offsets, totalBytes)
@@ -145,6 +151,7 @@ object ReaderSeekMath {
     fun calculateBreakpoints(chapters: List<Chapter>, totalBytes: Long): FloatArray {
         if (chapters.isEmpty() || totalBytes <= 0L) return FloatArray(0)
         val result = FloatArray(chapters.size + 1)
+        val hasValidCharCounts = chapters.any { it.charCount > 0L }
         var accumulated = 0L
         var last = 0f
         for (i in chapters.indices) {
@@ -152,7 +159,12 @@ object ReaderSeekMath {
             val monotonicBp = bp.coerceAtLeast(last)
             result[i] = monotonicBp
             last = monotonicBp
-            accumulated += chapters[i].byteLength.coerceAtLeast(0L)
+            val weight = if (hasValidCharCounts) {
+                chapters[i].charCount.coerceAtLeast(0L)
+            } else {
+                chapters[i].byteLength.coerceAtLeast(0L)
+            }
+            accumulated += weight
         }
         result[chapters.size] = 1.0f
         return result

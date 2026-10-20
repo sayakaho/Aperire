@@ -19,11 +19,12 @@ import org.jsoup.Jsoup
 import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.entity.BookEntity
+import com.dollchestra.aperire.data.db.entity.BookManifestEntity
 import com.dollchestra.aperire.data.db.entity.BookshelfBuiltInCounts
 import com.dollchestra.aperire.data.db.entity.CategoryBookCount
 import com.dollchestra.aperire.data.db.entity.ChapterEntity
+import com.dollchestra.aperire.data.db.entity.ReadingHistoryEntity
 import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
-import com.dollchestra.aperire.data.db.entity.ReadingSessionEntity
 import com.dollchestra.aperire.domain.model.Book
 import com.dollchestra.aperire.domain.model.BookshelfInspectionResult
 import com.dollchestra.aperire.domain.model.Chapter
@@ -77,7 +78,16 @@ class BookRepository(private val context: Context) {
 
         fun putCachedBooks(books: List<Book>) {
             for (book in books) {
-                bookMemoryCache[book.id] = book
+                val existing = bookMemoryCache[book.id]
+                if (existing != null && (existing.description != null || existing.tocJson != null || existing.illustrationsJson != null)) {
+                    bookMemoryCache[book.id] = book.copy(
+                        description = existing.description,
+                        tocJson = existing.tocJson,
+                        illustrationsJson = existing.illustrationsJson
+                    )
+                } else {
+                    bookMemoryCache[book.id] = book
+                }
             }
         }
 
@@ -102,8 +112,9 @@ class BookRepository(private val context: Context) {
 
     private val db = AppDatabase.getInstance(context)
     private val bookDao = db.bookDao()
+    private val bookManifestDao = db.bookManifestDao()
     private val categoryDao = db.categoryDao()
-    private val readingSessionDao = db.readingSessionDao()
+    private val readingHistoryDao = db.readingHistoryDao()
     private val categoryRepository = CategoryRepository(context)
     private val annotationRepository = AnnotationRepository(context)
     private val contentLoader = BookContentLoader(context)
@@ -138,7 +149,15 @@ class BookRepository(private val context: Context) {
     }
 
     suspend fun getBook(bookId: Long): Book? = withContext(Dispatchers.IO) {
-        getCachedBook(bookId) ?: bookDao.getBookById(bookId)?.toDomain()?.also { putCachedBook(it) }
+        val cached = getCachedBook(bookId)
+        if (cached != null && (cached.description != null || cached.tocJson != null || cached.illustrationsJson != null)) {
+            return@withContext cached
+        }
+        val entity = bookDao.getBookById(bookId) ?: return@withContext null
+        val manifest = bookManifestDao.getManifest(bookId)
+        val domain = entity.toDomain(manifest)
+        putCachedBook(domain)
+        domain
     }
 
     /**
@@ -151,14 +170,15 @@ class BookRepository(private val context: Context) {
         }
 
         val entity = bookDao.getBookById(bookId) ?: return@withContext null
+        var manifest = bookManifestDao.getManifest(bookId)
+
         if (!entity.format.equals("epub", ignoreCase = true)) {
-            val domain = entity.toDomain()
+            val domain = entity.toDomain(manifest)
             putCachedBook(domain)
             return@withContext domain
         }
 
-        // 仅在未执行过新版元数据与插图探针（illustrationsJson 为 null）时触发一次性回填
-        val needsBackfill = entity.illustrationsJson == null
+        val needsBackfill = manifest?.illustrationsJson == null
 
         if (needsBackfill) {
             try {
@@ -177,23 +197,30 @@ class BookRepository(private val context: Context) {
                         isbn = epubInfo.isbn ?: entity.isbn,
                         language = epubInfo.language ?: entity.language,
                         subjects = epubInfo.subjects ?: entity.subjects,
-                        rights = epubInfo.rights ?: entity.rights,
-                        tocJson = if (epubInfo.tocTree.isNotEmpty()) Json.encodeToString(epubInfo.tocTree) else entity.tocJson,
-                        illustrationsJson = Json.encodeToString(epubInfo.illustrations)
+                        rights = epubInfo.rights ?: entity.rights
                     )
                     bookDao.updateBook(updated)
-                    val domain = updated.toDomain()
+
+                    val updatedManifest = BookManifestEntity(
+                        bookId = bookId,
+                        description = manifest?.description ?: epubInfo.description,
+                        tocJson = if (epubInfo.tocTree.isNotEmpty()) Json.encodeToString(epubInfo.tocTree) else manifest?.tocJson,
+                        illustrationsJson = Json.encodeToString(epubInfo.illustrations)
+                    )
+                    bookManifestDao.upsertManifest(updatedManifest)
+
+                    val domain = updated.toDomain(updatedManifest)
                     putCachedBook(domain)
                     return@withContext domain
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "EPUB metadata backfill failed for book $bookId (${entity.fileUri}); will retry on next open", e)
-                val domain = entity.toDomain()
+                val domain = entity.toDomain(manifest)
                 putCachedBook(domain)
                 return@withContext domain
             }
         }
-        val domain = entity.toDomain()
+        val domain = entity.toDomain(manifest)
         putCachedBook(domain)
         domain
     }
@@ -300,7 +327,9 @@ class BookRepository(private val context: Context) {
                     title = ch.title,
                     startByteOffset = ch.startByteOffset,
                     byteLength = ch.byteLength,
-                    resourcePath = ch.resourcePath
+                    resourcePath = ch.resourcePath,
+                    charCount = ch.charCount,
+                    anchorId = ch.anchorId
                 )
             }
             bookDao.insertChapters(chaptersToInsert)
@@ -331,7 +360,7 @@ class BookRepository(private val context: Context) {
                 }
             }
 
-            // 更新图书实体
+            // 更新图书主表实体
             val updatedEntity = entity.copy(
                 fileHash = newHash,
                 fileSize = probe.size,
@@ -341,7 +370,6 @@ class BookRepository(private val context: Context) {
                 coverPath = coverRelativePath,
                 title = parsed.title.ifEmpty { entity.title },
                 author = parsed.author ?: entity.author,
-                description = parsed.description ?: entity.description,
                 originalTitle = parsed.originalTitle ?: entity.originalTitle,
                 subtitle = parsed.subtitle ?: entity.subtitle,
                 illustrator = parsed.illustrator ?: entity.illustrator,
@@ -349,16 +377,24 @@ class BookRepository(private val context: Context) {
                 publisher = parsed.publisher ?: entity.publisher,
                 publishDate = parsed.publishDate ?: entity.publishDate,
                 isbn = parsed.isbn ?: entity.isbn,
-                language = parsed.language ?: entity.language,
-                tocJson = if (parsed.tocTree.isNotEmpty()) Json.encodeToString(parsed.tocTree) else entity.tocJson,
-                illustrationsJson = if (extension.equals("epub", ignoreCase = true)) Json.encodeToString(parsed.illustrations) else entity.illustrationsJson
+                language = parsed.language ?: entity.language
             )
             bookDao.updateBook(updatedEntity)
+
+            val existingManifest = bookManifestDao.getManifest(bookId)
+            val updatedManifest = BookManifestEntity(
+                bookId = bookId,
+                description = parsed.description ?: existingManifest?.description,
+                tocJson = if (parsed.tocTree.isNotEmpty()) Json.encodeToString(parsed.tocTree) else existingManifest?.tocJson,
+                illustrationsJson = if (extension.equals("epub", ignoreCase = true)) Json.encodeToString(parsed.illustrations) else existingManifest?.illustrationsJson
+            )
+            bookManifestDao.upsertManifest(updatedManifest)
         }
 
         chaptersMemoryCache.remove(bookId)
         progressMemoryCache.remove(bookId)
-        bookDao.getBookById(bookId)?.toDomain()?.also { putCachedBook(it) }
+        val freshManifest = bookManifestDao.getManifest(bookId)
+        bookDao.getBookById(bookId)?.toDomain(freshManifest)?.also { putCachedBook(it) }
     }
 
     /**
@@ -631,7 +667,6 @@ class BookRepository(private val context: Context) {
                     charset = parsed.charset,
                     totalChapters = parsed.chapters.size,
                     author = parsed.author,
-                    description = parsed.description,
                     series = parsed.series,
                     seriesPosition = parsed.seriesPosition,
                     coverPath = coverRelativePath,
@@ -649,11 +684,17 @@ class BookRepository(private val context: Context) {
                     language = parsed.language,
                     subjects = parsed.subjects,
                     rights = parsed.rights,
-                    fileLastModified = BookStorageHelper.probeFile(context, effectiveSourceUri)?.lastModified ?: 0L,
+                    fileLastModified = BookStorageHelper.probeFile(context, effectiveSourceUri)?.lastModified ?: 0L
+                )
+                val bookId = bookDao.insertBook(bookEntity)
+
+                val manifestEntity = BookManifestEntity(
+                    bookId = bookId,
+                    description = parsed.description,
                     tocJson = if (parsed.tocTree.isNotEmpty()) Json.encodeToString(parsed.tocTree) else null,
                     illustrationsJson = if (extension.equals("epub", ignoreCase = true)) Json.encodeToString(parsed.illustrations) else null
                 )
-                val bookId = bookDao.insertBook(bookEntity)
+                bookManifestDao.upsertManifest(manifestEntity)
 
                 val chaptersToInsert = parsed.chapters.mapIndexed { idx, ch ->
                     ChapterEntity(
@@ -662,7 +703,9 @@ class BookRepository(private val context: Context) {
                         title = ch.title,
                         startByteOffset = ch.startByteOffset,
                         byteLength = ch.byteLength,
-                        resourcePath = ch.resourcePath
+                        resourcePath = ch.resourcePath,
+                        charCount = ch.charCount,
+                        anchorId = ch.anchorId
                     )
                 }
                 bookDao.insertChapters(chaptersToInsert)
@@ -757,7 +800,6 @@ class BookRepository(private val context: Context) {
                 charset = parsed.charset,
                 totalChapters = parsed.chapters.size,
                 author = parsed.author,
-                description = parsed.description,
                 series = parsed.series,
                 seriesPosition = parsed.seriesPosition,
                 coverPath = coverRelativePath,
@@ -775,11 +817,17 @@ class BookRepository(private val context: Context) {
                 language = parsed.language,
                 subjects = parsed.subjects,
                 rights = parsed.rights,
-                fileLastModified = targetFile.lastModified(),
+                fileLastModified = targetFile.lastModified()
+            )
+            val bookId = bookDao.insertBook(bookEntity)
+
+            val manifestEntity = BookManifestEntity(
+                bookId = bookId,
+                description = parsed.description,
                 tocJson = if (parsed.tocTree.isNotEmpty()) Json.encodeToString(parsed.tocTree) else null,
                 illustrationsJson = if (extension.equals("epub", ignoreCase = true)) Json.encodeToString(parsed.illustrations) else null
             )
-            val bookId = bookDao.insertBook(bookEntity)
+            bookManifestDao.upsertManifest(manifestEntity)
 
             val chaptersToInsert = parsed.chapters.mapIndexed { idx, ch ->
                 ChapterEntity(
@@ -788,7 +836,9 @@ class BookRepository(private val context: Context) {
                     title = ch.title,
                     startByteOffset = ch.startByteOffset,
                     byteLength = ch.byteLength,
-                    resourcePath = ch.resourcePath
+                    resourcePath = ch.resourcePath,
+                    charCount = ch.charCount,
+                    anchorId = ch.anchorId
                 )
             }
             bookDao.insertChapters(chaptersToInsert)
@@ -919,17 +969,17 @@ class BookRepository(private val context: Context) {
     }
 
     fun observeReadingHistory(): Flow<List<ReadingHistoryEntry>> {
-        return readingSessionDao.observeHistory().map { list -> list.map { it.toDomain() } }
+        return readingHistoryDao.observeHistory().map { list -> list.map { it.toDomain() } }
     }
 
     suspend fun getAllReadingSessions(): List<ReadingSession> = withContext(Dispatchers.IO) {
-        readingSessionDao.getAllSessions().map { it.toDomain() }
+        readingHistoryDao.getAllHistories().map { it.toDomain() }
     }
 
     suspend fun insertReadingSessions(sessions: List<ReadingSession>) = withContext(Dispatchers.IO) {
         if (sessions.isEmpty()) return@withContext
         db.withTransaction {
-            readingSessionDao.insertSessions(sessions.map { ReadingSessionEntity.fromDomain(it) })
+            readingHistoryDao.insertHistories(sessions.map { ReadingHistoryEntity.fromDomain(it) })
             sessions.groupBy { it.bookId }.forEach { (bookId, list) ->
                 val maxEnd = list.maxOf { it.endedAt }
                 val currentBook = bookDao.getBookById(bookId)
@@ -942,7 +992,7 @@ class BookRepository(private val context: Context) {
 
     suspend fun recordReadingSession(session: ReadingSession) = withContext(Dispatchers.IO) {
         db.withTransaction {
-            readingSessionDao.insertSession(ReadingSessionEntity.fromDomain(session))
+            readingHistoryDao.insertHistory(ReadingHistoryEntity.fromDomain(session))
             bookDao.updateLastRead(session.bookId, session.endedAt)
         }
     }
@@ -1064,7 +1114,6 @@ class BookRepository(private val context: Context) {
         val updated = existing.copy(
             title = manifest.title.ifBlank { existing.title },
             author = manifest.author ?: existing.author,
-            description = manifest.description ?: existing.description,
             series = manifest.series ?: existing.series,
             seriesPosition = manifest.seriesPosition ?: existing.seriesPosition,
             originalTitle = manifest.originalTitle ?: existing.originalTitle,
@@ -1083,7 +1132,19 @@ class BookRepository(private val context: Context) {
             coverPath = syncedCoverRelativePath ?: existing.coverPath
         )
         bookDao.updateBook(updated)
-        putCachedBook(updated.toDomain())
+        if (!manifest.description.isNullOrBlank()) {
+            val oldManifest = bookManifestDao.getManifest(bookId)
+            bookManifestDao.upsertManifest(
+                BookManifestEntity(
+                    bookId = bookId,
+                    description = manifest.description,
+                    tocJson = oldManifest?.tocJson,
+                    illustrationsJson = oldManifest?.illustrationsJson
+                )
+            )
+        }
+        val currentManifest = bookManifestDao.getManifest(bookId)
+        putCachedBook(updated.toDomain(currentManifest))
     }
 
     suspend fun importSyncedBookFile(

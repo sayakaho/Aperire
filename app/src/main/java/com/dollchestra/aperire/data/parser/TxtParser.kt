@@ -193,6 +193,7 @@ data class TxtChaptersResult(
         var currentTitle = "序言"
         var currentStartOffset = 0L
         var currentBytes = 0L
+        var currentChapterWords = 0L
         var totalBytesRead = 0L
         var chapterIndex = 0
         var totalWordCount = 0L
@@ -201,7 +202,8 @@ data class TxtChaptersResult(
             val lineResult = lineReader.readLine(charset) ?: break
             val lineContent = lineResult.first
             val lineBytes = lineResult.second
-            totalWordCount += WordCounter.countWords(lineContent)
+            val lineWords = WordCounter.countWords(lineContent).toLong()
+            totalWordCount += lineWords
             val matchedTitle = matchChapterTitle(lineContent)
 
             if (matchedTitle != null) {
@@ -214,16 +216,19 @@ data class TxtChaptersResult(
                             title = currentTitle,
                             startByteOffset = currentStartOffset,
                             byteLength = currentBytes,
-                            resourcePath = null
+                            resourcePath = null,
+                            charCount = currentChapterWords
                         )
                     )
                     currentStartOffset = totalBytesRead
                     currentBytes = 0L
+                    currentChapterWords = 0L
                 }
                 currentTitle = matchedTitle
             }
 
             currentBytes += lineBytes
+            currentChapterWords += lineWords
             totalBytesRead += lineBytes
         }
 
@@ -236,7 +241,8 @@ data class TxtChaptersResult(
                     title = currentTitle,
                     startByteOffset = currentStartOffset,
                     byteLength = currentBytes,
-                    resourcePath = null
+                    resourcePath = null,
+                    charCount = currentChapterWords
                 )
             )
         }
