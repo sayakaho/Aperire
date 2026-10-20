@@ -54,11 +54,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.data.datastore.AppearanceSettingsStore
 import com.dollchestra.aperire.domain.model.AppearanceSettings
 import com.dollchestra.aperire.domain.model.DarkModePreference
+import com.dollchestra.aperire.ui.motion.MotionTokens
+import com.dollchestra.aperire.ui.navigation.PageLayerTransform
 import com.dollchestra.aperire.ui.navigation.StageScrim
 import com.dollchestra.aperire.ui.navigation.rememberAospStageTransitionController
 import com.dollchestra.aperire.ui.navigation.stagePageLayer
 import com.dollchestra.aperire.ui.navigation.windowCornerRadius
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.mandatorySystemGestures
@@ -82,7 +86,11 @@ import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.Stable
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
@@ -104,6 +112,9 @@ import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.library.HistoryScreen
 import com.dollchestra.aperire.ui.settings.SettingsCategory
 import com.dollchestra.aperire.ui.settings.SettingsScreen
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -176,8 +187,10 @@ fun MainScreen(
         IntSize(windowInfo.containerSize.width, windowInfo.containerSize.height)
     }
     val tabStageController = rememberAospStageTransitionController()
+    val peerTabController = rememberPeerTabTransitionController()
 
     PredictiveBackHandler(enabled = isTopActive && selectedTab != MainNavTab.Bookshelf) { progress ->
+        peerTabController.completeNow()
         tabStageController.completePendingCloseNow()
         if (selectedTab == MainNavTab.Bookshelf) return@PredictiveBackHandler
         val closingTab = selectedTab
@@ -221,6 +234,14 @@ fun MainScreen(
         derivedStateOf {
             if (tabStageController.isPredictiveActive && selectedTab != MainNavTab.Bookshelf) {
                 listOf(MainNavTab.Bookshelf, selectedTab)
+            } else if (peerTabController.isAnimating) {
+                val from = peerTabController.animatingFromTab
+                val to = peerTabController.animatingToTab
+                if (from != null && to != null) {
+                    listOf(from, to)
+                } else {
+                    listOf(selectedTab)
+                }
             } else {
                 listOf(selectedTab)
             }
@@ -236,15 +257,41 @@ fun MainScreen(
         // 主内容区 Tab 舞台
         visibleTabs.forEachIndexed { index, tab ->
             key(tab.name) {
-                if (index > 0) {
+                if (tabStageController.isPredictiveActive && index > 0) {
                     StageScrim(tabStageController)
                 }
+                val isExitingPeerTab = peerTabController.isAnimating && tab == peerTabController.animatingFromTab
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .stagePageLayer(
-                            controller = tabStageController,
-                            pageKey = tab.name,
+                        .then(
+                            if (tabStageController.isPredictiveActive) {
+                                Modifier.stagePageLayer(
+                                    controller = tabStageController,
+                                    pageKey = tab.name,
+                                )
+                            } else if (peerTabController.isAnimating) {
+                                Modifier.graphicsLayer {
+                                    val transform = peerTabController.transformFor(tab)
+                                    translationX = transform.translationX
+                                    alpha = transform.alpha
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .then(
+                            if (isExitingPeerTab) {
+                                Modifier.pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            }
                         )
                 ) {
                     tabSaveableStateHolder.SaveableStateProvider(tab.name) {
@@ -313,8 +360,15 @@ fun MainScreen(
             selectedTab = selectedTab,
             onTabSelected = { targetTab ->
                 tabStageController.completePendingCloseNow()
-                if (!tabStageController.isActive) {
+                if (!tabStageController.isActive && selectedTab != targetTab) {
+                    val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else fallbackSize
+                    val from = selectedTab
                     selectedTab = targetTab
+                    peerTabController.startTransition(
+                        fromTab = from,
+                        toTab = targetTab,
+                        containerWidthPx = effectiveSize.width.toFloat()
+                    )
                 }
             },
             onSearchClick = { showSearchSheet = true },
@@ -579,4 +633,106 @@ private fun MainDockTabItem(
         }
     }
 }
+
+/**
+ * 主界面同级 Tab（书架、历史、设置）非对称水平共享轴微视差切换控制器。
+ * 在 Draw 阶段（graphicsLayer）执行位移与透明度过渡，避免 Recomposition 掉帧，
+ * 并在新的 Tab 切换或预测返回触发时支持即时收敛与状态重置。
+ */
+@Stable
+internal class PeerTabTransitionController(
+    private val scope: CoroutineScope,
+) {
+    var animatingFromTab: MainNavTab? by mutableStateOf(null)
+        private set
+    var animatingToTab: MainNavTab? by mutableStateOf(null)
+        private set
+
+    var fromTransform by mutableStateOf(PageLayerTransform.Identity)
+        private set
+    var toTransform by mutableStateOf(PageLayerTransform.Identity)
+        private set
+
+    val isAnimating: Boolean
+        get() = animatingFromTab != null && animatingToTab != null
+
+    private var animationJob: Job? = null
+
+    fun transformFor(tab: MainNavTab): PageLayerTransform = when (tab) {
+        animatingToTab -> toTransform
+        animatingFromTab -> fromTransform
+        else -> PageLayerTransform.Identity
+    }
+
+    fun completeNow() {
+        val job = animationJob
+        animationJob = null
+        job?.cancel()
+        animatingFromTab = null
+        animatingToTab = null
+        fromTransform = PageLayerTransform.Identity
+        toTransform = PageLayerTransform.Identity
+    }
+
+    fun startTransition(
+        fromTab: MainNavTab,
+        toTab: MainNavTab,
+        containerWidthPx: Float,
+    ) {
+        completeNow()
+        val isForward = toTab.ordinal > fromTab.ordinal
+        val direction = if (isForward) 1f else -1f
+        val enterShift = containerWidthPx * 0.22f * direction
+        val exitShift = -containerWidthPx * 0.10f * direction
+
+        animatingFromTab = fromTab
+        animatingToTab = toTab
+
+        fromTransform = PageLayerTransform(translationX = 0f, alpha = 1f)
+        toTransform = PageLayerTransform(translationX = enterShift, alpha = 0f)
+
+        animationJob = scope.launch {
+            try {
+                animate(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = 300,
+                        easing = { it }
+                    )
+                ) { rawFraction, _ ->
+                    val slideFraction = MotionTokens.M3EmphasizedEasing.transform(rawFraction)
+                    val enterAlpha = MotionTokens.M3DecelerateEasing.transform(rawFraction)
+                    val exitFraction = (rawFraction * 300f / 160f).coerceIn(0f, 1f)
+                    val exitAlpha = (1f - MotionTokens.M3AccelerateEasing.transform(exitFraction)).coerceIn(0f, 1f)
+
+                    fromTransform = PageLayerTransform(
+                        translationX = exitShift * slideFraction,
+                        alpha = exitAlpha,
+                    )
+                    toTransform = PageLayerTransform(
+                        translationX = enterShift * (1f - slideFraction),
+                        alpha = enterAlpha,
+                    )
+                }
+                if (animationJob == coroutineContext[Job]) {
+                    animatingFromTab = null
+                    animatingToTab = null
+                    fromTransform = PageLayerTransform.Identity
+                    toTransform = PageLayerTransform.Identity
+                    animationJob = null
+                }
+            } catch (e: CancellationException) {
+                // 协程被取消时由外部触发者管理状态，防止旧任务清理新任务状态
+            }
+        }
+    }
+}
+
+@Composable
+internal fun rememberPeerTabTransitionController(): PeerTabTransitionController {
+    val scope = rememberCoroutineScope()
+    return remember(scope) { PeerTabTransitionController(scope) }
+}
+
 
