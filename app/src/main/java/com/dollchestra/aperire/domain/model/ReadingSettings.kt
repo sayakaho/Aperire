@@ -115,8 +115,6 @@ data class ReadingSettings(
     val fontSizeSp: Float = 19f,
     val lineHeightMultiplier: Float = 1.65f,
     val paragraphSpacingDp: Float = 12f,
-    val pagePaddingHorizontalDp: Float = 18f,
-    val pagePaddingVerticalDp: Float = 24f,
     val pagePaddingTopDp: Float = 24f,
     val pagePaddingBottomDp: Float = 24f,
     val pagePaddingLeftDp: Float = 18f,

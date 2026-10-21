@@ -13,8 +13,7 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * 基于 AndroidKeyStore 的 AES-256-GCM 凭证加解密。
  *
- * 密文格式为 `enc:v1:Base64(IV || 密文)`，密钥由系统 TEE/StrongBox 托管，无法从应用沙盒中导出。
- * 显式前缀用于安全区分历史明文/Base64存量数据与现代硬件密文，防止解密异常破坏冷启动生命周期。
+ * 密文格式统一为 `enc:v1:Base64(IV || 密文)`，密钥由系统 TEE/StrongBox 托管，无法从应用沙盒中导出。
  */
 object CryptoEngine {
 
@@ -64,16 +63,15 @@ object CryptoEngine {
     /**
      * 解密 [encrypt] 产生的密文。
      *
-     * @throws IllegalArgumentException 密文格式非法或长度不足
+     * @throws IllegalArgumentException 密文格式非法、缺少版本前缀或长度不足
      * @throws javax.crypto.AEADBadTagException 密钥不匹配或数据被篡改
      */
     fun decrypt(cipherText: String): String {
         if (cipherText.isEmpty()) return ""
-        val rawBase64 = if (cipherText.startsWith(ENC_PREFIX)) {
-            cipherText.removePrefix(ENC_PREFIX)
-        } else {
-            cipherText
+        require(cipherText.startsWith(ENC_PREFIX)) {
+            "Unsupported ciphertext format: missing version prefix '$ENC_PREFIX'"
         }
+        val rawBase64 = cipherText.removePrefix(ENC_PREFIX)
         val payload = try {
             Base64.decode(rawBase64, Base64.NO_WRAP)
         } catch (e: Exception) {

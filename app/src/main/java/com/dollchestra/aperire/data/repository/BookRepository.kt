@@ -248,12 +248,6 @@ class BookRepository(private val context: Context) {
         val isSizeChanged = probe.size != entity.fileSize
         val isMtimeChanged = probe.lastModified > 0L && entity.fileLastModified > 0L && probe.lastModified != entity.fileLastModified
 
-        // 如果初次未记录 fileLastModified，但大小一致，且 lastModified 存在，则静默补齐时间戳
-        if (!isSizeChanged && !isMtimeChanged && entity.fileLastModified == 0L && probe.lastModified > 0L) {
-            bookDao.updateBook(entity.copy(fileLastModified = probe.lastModified))
-            return@withContext ensureBookMetadata(bookId)
-        }
-
         // 文件未发生变动，直接返回
         if (!isSizeChanged && !isMtimeChanged) {
             return@withContext ensureBookMetadata(bookId)
@@ -441,10 +435,6 @@ class BookRepository(private val context: Context) {
                         book.subjects == null) ||
                         book.illustrationsJson == null
                 )
-
-                if (book.fileLastModified == 0L && probe.lastModified > 0L) {
-                    bookDao.updateBook(BookEntity.fromDomain(book).copy(fileLastModified = probe.lastModified))
-                }
 
                 if (needsMetadataBackfill) {
                     ensureBookMetadata(book.id)

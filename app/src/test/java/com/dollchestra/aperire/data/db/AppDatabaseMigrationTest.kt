@@ -241,7 +241,13 @@ class AppDatabaseMigrationTest {
             assertEquals(0L, cursor.getLong(cursor.getColumnIndexOrThrow("charCount")))
         }
 
-        // 验证 reading_sessions 成功重命名为 reading_history 且扩展了防挂机列
+        // 验证 reading_sessions 扩展了防挂机列
+        db.query("SELECT activeDurationMs, readCharCount FROM reading_sessions").use { cursor ->
+            assertEquals(0, cursor.count)
+        }
+
+        // 验证 15 -> 16 成功将 reading_sessions 重命名为 reading_history
+        AppDatabase.MIGRATION_15_16.migrate(db)
         db.query("SELECT activeDurationMs, readCharCount FROM reading_history").use { cursor ->
             assertEquals(0, cursor.count)
         }

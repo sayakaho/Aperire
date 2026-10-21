@@ -20,7 +20,6 @@ private val Context.bookshelfDataStore by preferencesDataStore(name = "bookshelf
 class BookshelfSettingsStore(private val context: Context) {
 
     private object Keys {
-        val CUSTOM_CATEGORIES = stringSetPreferencesKey("custom_categories")
         val CATEGORIES_ORDER = stringPreferencesKey("categories_order")
         val SELECTED_CATEGORY = stringPreferencesKey("selected_category")
 
@@ -66,12 +65,9 @@ class BookshelfSettingsStore(private val context: Context) {
         val refreshAutoScan = preferences[Keys.REFRESH_AUTO_SCAN] ?: default.refreshAutoScan
         val refreshCloudSync = preferences[Keys.REFRESH_CLOUD_SYNC] ?: default.refreshCloudSync
 
-        val categoriesOrderStr = preferences[Keys.CATEGORIES_ORDER]
-        val customCategories = if (categoriesOrderStr != null) {
-            if (categoriesOrderStr.isEmpty()) emptyList() else categoriesOrderStr.split("\n").filter { it.isNotBlank() }
-        } else {
-            preferences[Keys.CUSTOM_CATEGORIES]?.toList()?.sorted() ?: default.customCategories
-        }
+        val customCategories = preferences[Keys.CATEGORIES_ORDER]?.let { orderStr ->
+            if (orderStr.isEmpty()) emptyList() else orderStr.split("\n").filter { it.isNotBlank() }
+        } ?: default.customCategories
 
         BookshelfSettings(
             viewMode = viewMode,
@@ -124,7 +120,6 @@ class BookshelfSettingsStore(private val context: Context) {
             if (overwriteCustomCategories) {
                 val cleanCats = settings.customCategories.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
                 preferences[Keys.CATEGORIES_ORDER] = cleanCats.joinToString("\n")
-                preferences[Keys.CUSTOM_CATEGORIES] = cleanCats.toSet()
             }
         }
     }
@@ -133,7 +128,6 @@ class BookshelfSettingsStore(private val context: Context) {
         val cleanCats = categories.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         context.bookshelfDataStore.edit { preferences ->
             preferences[Keys.CATEGORIES_ORDER] = cleanCats.joinToString("\n")
-            preferences[Keys.CUSTOM_CATEGORIES] = cleanCats.toSet()
         }
     }
 
@@ -220,16 +214,15 @@ class BookshelfSettingsStore(private val context: Context) {
         if (trimmed.isEmpty()) return
         context.bookshelfDataStore.edit { preferences ->
             val orderStr = preferences[Keys.CATEGORIES_ORDER]
-            val currentList = if (orderStr != null) {
-                if (orderStr.isEmpty()) emptyList() else orderStr.split("\n").filter { it.isNotBlank() }
+            val currentList = if (!orderStr.isNullOrEmpty()) {
+                orderStr.split("\n").filter { it.isNotBlank() }
             } else {
-                preferences[Keys.CUSTOM_CATEGORIES]?.toList()?.sorted() ?: emptyList()
+                emptyList()
             }
 
             if (!currentList.contains(trimmed)) {
                 val newList = currentList + trimmed
                 preferences[Keys.CATEGORIES_ORDER] = newList.joinToString("\n")
-                preferences[Keys.CUSTOM_CATEGORIES] = newList.toSet()
             }
             preferences[Keys.SELECTED_CATEGORY] = BookshelfCategory.Custom(trimmed).key
         }
@@ -240,18 +233,17 @@ class BookshelfSettingsStore(private val context: Context) {
         if (trimmedNew.isEmpty() || oldName == trimmedNew) return
         context.bookshelfDataStore.edit { preferences ->
             val orderStr = preferences[Keys.CATEGORIES_ORDER]
-            val currentList = if (orderStr != null) {
-                if (orderStr.isEmpty()) emptyList() else orderStr.split("\n").filter { it.isNotBlank() }
+            val currentList = if (!orderStr.isNullOrEmpty()) {
+                orderStr.split("\n").filter { it.isNotBlank() }
             } else {
-                preferences[Keys.CUSTOM_CATEGORIES]?.toList()?.sorted() ?: emptyList()
+                emptyList()
             }
 
             val updatedList = currentList.map { if (it == oldName) trimmedNew else it }.distinct()
             preferences[Keys.CATEGORIES_ORDER] = updatedList.joinToString("\n")
-            preferences[Keys.CUSTOM_CATEGORIES] = updatedList.toSet()
 
             val oldKey = BookshelfCategory.Custom(oldName).key
-            if (preferences[Keys.SELECTED_CATEGORY] == oldKey || preferences[Keys.SELECTED_CATEGORY] == oldName) {
+            if (preferences[Keys.SELECTED_CATEGORY] == oldKey) {
                 preferences[Keys.SELECTED_CATEGORY] = BookshelfCategory.Custom(trimmedNew).key
             }
         }
@@ -260,18 +252,17 @@ class BookshelfSettingsStore(private val context: Context) {
     suspend fun deleteCategory(categoryName: String) {
         context.bookshelfDataStore.edit { preferences ->
             val orderStr = preferences[Keys.CATEGORIES_ORDER]
-            val currentList = if (orderStr != null) {
-                if (orderStr.isEmpty()) emptyList() else orderStr.split("\n").filter { it.isNotBlank() }
+            val currentList = if (!orderStr.isNullOrEmpty()) {
+                orderStr.split("\n").filter { it.isNotBlank() }
             } else {
-                preferences[Keys.CUSTOM_CATEGORIES]?.toList()?.sorted() ?: emptyList()
+                emptyList()
             }
 
             val updatedList = currentList.filter { it != categoryName }
             preferences[Keys.CATEGORIES_ORDER] = updatedList.joinToString("\n")
-            preferences[Keys.CUSTOM_CATEGORIES] = updatedList.toSet()
 
             val customKey = BookshelfCategory.Custom(categoryName).key
-            if (preferences[Keys.SELECTED_CATEGORY] == customKey || preferences[Keys.SELECTED_CATEGORY] == categoryName) {
+            if (preferences[Keys.SELECTED_CATEGORY] == customKey) {
                 preferences[Keys.SELECTED_CATEGORY] = BookshelfCategory.All.key
             }
         }
@@ -280,10 +271,10 @@ class BookshelfSettingsStore(private val context: Context) {
     suspend fun moveCategory(fromIndex: Int, toIndex: Int) {
         context.bookshelfDataStore.edit { preferences ->
             val orderStr = preferences[Keys.CATEGORIES_ORDER]
-            val currentList = if (orderStr != null) {
-                if (orderStr.isEmpty()) emptyList() else orderStr.split("\n").filter { it.isNotBlank() }
+            val currentList = if (!orderStr.isNullOrEmpty()) {
+                orderStr.split("\n").filter { it.isNotBlank() }
             } else {
-                preferences[Keys.CUSTOM_CATEGORIES]?.toList()?.sorted() ?: emptyList()
+                emptyList()
             }
 
             if (fromIndex in currentList.indices && toIndex in currentList.indices && fromIndex != toIndex) {
@@ -291,7 +282,6 @@ class BookshelfSettingsStore(private val context: Context) {
                 val item = mutable.removeAt(fromIndex)
                 mutable.add(toIndex, item)
                 preferences[Keys.CATEGORIES_ORDER] = mutable.joinToString("\n")
-                preferences[Keys.CUSTOM_CATEGORIES] = mutable.toSet()
             }
         }
     }

@@ -37,8 +37,6 @@ class ReadingSettingsStore(private val context: Context) {
         val FONT_SIZE = floatPreferencesKey("font_size_sp")
         val LINE_HEIGHT_MULTIPLIER = floatPreferencesKey("line_height_multiplier")
         val PARAGRAPH_SPACING = floatPreferencesKey("paragraph_spacing_dp")
-        val PADDING_HORIZONTAL = floatPreferencesKey("padding_horizontal_dp")
-        val PADDING_VERTICAL = floatPreferencesKey("padding_vertical_dp")
         val PADDING_TOP = floatPreferencesKey("padding_top_dp")
         val PADDING_BOTTOM = floatPreferencesKey("padding_bottom_dp")
         val PADDING_LEFT = floatPreferencesKey("padding_left_dp")
@@ -187,24 +185,19 @@ class ReadingSettingsStore(private val context: Context) {
             ChapterTitleVariant.valueOf(preferences[Keys.CHAPTER_TITLE_VARIANT] ?: "")
         }.getOrDefault(default.chapterTitleVariant)
 
-        val progressVariant = runCatching {
-            val raw = preferences[Keys.PROGRESS_VARIANT] ?: ""
-            when (raw) {
-                // 兼容旧枚举值：均优雅迁移为全书百分比
-                "TotalPercentageDecimal", "TotalPercentageInteger", "ChapterPages", "TotalPercentage", "ChapterAndPercentage", "RemainingPages" -> ProgressVariant.TotalPercentage
-                else -> ProgressVariant.valueOf(raw)
-            }
-        }.getOrDefault(default.progressVariant)
+        val progressVariant = preferences[Keys.PROGRESS_VARIANT]?.let { raw ->
+            runCatching { ProgressVariant.valueOf(raw) }.getOrNull()
+        } ?: default.progressVariant
 
         val statusBarFontSizeSp = preferences[Keys.STATUS_BAR_FONT_SIZE] ?: default.statusBarFontSizeSp
         val statusBarDimmed = preferences[Keys.STATUS_BAR_DIMMED] ?: default.statusBarDimmed
         val standardPageCharCount = preferences[Keys.STANDARD_PAGE_CHAR_COUNT] ?: default.standardPageCharCount
 
-        val paddingTop = preferences[Keys.PADDING_TOP] ?: preferences[Keys.PADDING_VERTICAL] ?: default.pagePaddingTopDp
-        val paddingBottom = preferences[Keys.PADDING_BOTTOM] ?: preferences[Keys.PADDING_VERTICAL] ?: default.pagePaddingBottomDp
-        val paddingLeft = preferences[Keys.PADDING_LEFT] ?: preferences[Keys.PADDING_HORIZONTAL] ?: default.pagePaddingLeftDp
-        val paddingRight = preferences[Keys.PADDING_RIGHT] ?: preferences[Keys.PADDING_HORIZONTAL] ?: default.pagePaddingRightDp
-        val selectedThemeId = preferences[Keys.SELECTED_THEME_ID] ?: preferences[Keys.THEME_PRESET]?.lowercase() ?: default.selectedThemeId
+        val paddingTop = preferences[Keys.PADDING_TOP] ?: default.pagePaddingTopDp
+        val paddingBottom = preferences[Keys.PADDING_BOTTOM] ?: default.pagePaddingBottomDp
+        val paddingLeft = preferences[Keys.PADDING_LEFT] ?: default.pagePaddingLeftDp
+        val paddingRight = preferences[Keys.PADDING_RIGHT] ?: default.pagePaddingRightDp
+        val selectedThemeId = preferences[Keys.SELECTED_THEME_ID] ?: default.selectedThemeId
         val customThemes = parseCustomThemes(preferences[Keys.CUSTOM_THEMES_SERIALIZED])
         val themeFollowSystem = preferences[Keys.THEME_FOLLOW_SYSTEM] ?: default.themeFollowSystem
         val themeManualDarkMode = preferences[Keys.THEME_MANUAL_DARK_MODE] ?: default.themeManualDarkMode
@@ -213,20 +206,13 @@ class ReadingSettingsStore(private val context: Context) {
             fontSizeSp = preferences[Keys.FONT_SIZE] ?: default.fontSizeSp,
             lineHeightMultiplier = preferences[Keys.LINE_HEIGHT_MULTIPLIER] ?: default.lineHeightMultiplier,
             paragraphSpacingDp = preferences[Keys.PARAGRAPH_SPACING] ?: default.paragraphSpacingDp,
-            pagePaddingHorizontalDp = paddingLeft,
-            pagePaddingVerticalDp = paddingTop,
             pagePaddingTopDp = paddingTop,
             pagePaddingBottomDp = paddingBottom,
             pagePaddingLeftDp = paddingLeft,
             pagePaddingRightDp = paddingRight,
-            themePreset = when (themePresetName) {
-                "Paper", "Onyx" -> ReadingThemePreset.Paper
-                "Wheat", "Parchment" -> ReadingThemePreset.Wheat
-                "Grass", "Bamboo" -> ReadingThemePreset.Grass
-                "DeepSea" -> ReadingThemePreset.DeepSea
-                "Sunset", "Aurora" -> ReadingThemePreset.Sunset
-                else -> runCatching { ReadingThemePreset.valueOf(themePresetName) }.getOrDefault(default.themePreset)
-            },
+            themePreset = preferences[Keys.THEME_PRESET]?.let { name ->
+                runCatching { ReadingThemePreset.valueOf(name) }.getOrNull()
+            } ?: default.themePreset,
             selectedThemeId = selectedThemeId,
             customThemes = customThemes,
             themeFollowSystem = themeFollowSystem,
@@ -288,8 +274,6 @@ class ReadingSettingsStore(private val context: Context) {
             preferences[Keys.FONT_SIZE] = settings.fontSizeSp
             preferences[Keys.LINE_HEIGHT_MULTIPLIER] = settings.lineHeightMultiplier
             preferences[Keys.PARAGRAPH_SPACING] = settings.paragraphSpacingDp
-            preferences[Keys.PADDING_HORIZONTAL] = settings.pagePaddingHorizontalDp
-            preferences[Keys.PADDING_VERTICAL] = settings.pagePaddingVerticalDp
             preferences[Keys.PADDING_TOP] = settings.pagePaddingTopDp
             preferences[Keys.PADDING_BOTTOM] = settings.pagePaddingBottomDp
             preferences[Keys.PADDING_LEFT] = settings.pagePaddingLeftDp
@@ -731,7 +715,7 @@ class ReadingSettingsStore(private val context: Context) {
     suspend fun updateMarginTopDp(margin: Float) {
         context.dataStore.edit { preferences ->
             if (preferences[Keys.PADDING_BOTTOM] == null) {
-                preferences[Keys.PADDING_BOTTOM] = preferences[Keys.PADDING_VERTICAL] ?: ReadingSettings.DEFAULT.pagePaddingBottomDp
+                preferences[Keys.PADDING_BOTTOM] = ReadingSettings.DEFAULT.pagePaddingBottomDp
             }
             preferences[Keys.PADDING_TOP] = margin
         }
@@ -740,7 +724,7 @@ class ReadingSettingsStore(private val context: Context) {
     suspend fun updateMarginBottomDp(margin: Float) {
         context.dataStore.edit { preferences ->
             if (preferences[Keys.PADDING_TOP] == null) {
-                preferences[Keys.PADDING_TOP] = preferences[Keys.PADDING_VERTICAL] ?: ReadingSettings.DEFAULT.pagePaddingTopDp
+                preferences[Keys.PADDING_TOP] = ReadingSettings.DEFAULT.pagePaddingTopDp
             }
             preferences[Keys.PADDING_BOTTOM] = margin
         }
@@ -749,7 +733,7 @@ class ReadingSettingsStore(private val context: Context) {
     suspend fun updateMarginLeftDp(margin: Float) {
         context.dataStore.edit { preferences ->
             if (preferences[Keys.PADDING_RIGHT] == null) {
-                preferences[Keys.PADDING_RIGHT] = preferences[Keys.PADDING_HORIZONTAL] ?: ReadingSettings.DEFAULT.pagePaddingRightDp
+                preferences[Keys.PADDING_RIGHT] = ReadingSettings.DEFAULT.pagePaddingRightDp
             }
             preferences[Keys.PADDING_LEFT] = margin
         }
@@ -758,7 +742,7 @@ class ReadingSettingsStore(private val context: Context) {
     suspend fun updateMarginRightDp(margin: Float) {
         context.dataStore.edit { preferences ->
             if (preferences[Keys.PADDING_LEFT] == null) {
-                preferences[Keys.PADDING_LEFT] = preferences[Keys.PADDING_HORIZONTAL] ?: ReadingSettings.DEFAULT.pagePaddingLeftDp
+                preferences[Keys.PADDING_LEFT] = ReadingSettings.DEFAULT.pagePaddingLeftDp
             }
             preferences[Keys.PADDING_RIGHT] = margin
         }

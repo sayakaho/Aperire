@@ -35,10 +35,10 @@ class GoogleAccountStore(private val context: Context) {
         }
         .map { prefs ->
             val rawToken = prefs[Keys.ID_TOKEN]
-            val resolvedToken = when {
-                rawToken == null -> ""
-                CryptoEngine.isEncrypted(rawToken) -> CryptoEngine.decryptOrNull(rawToken) ?: ""
-                else -> rawToken // 兼容历史未加密的明文 Token
+            val resolvedToken = if (rawToken != null && CryptoEngine.isEncrypted(rawToken)) {
+                CryptoEngine.decryptOrNull(rawToken) ?: ""
+            } else {
+                ""
             }
             GoogleAccountProfile(
                 email = prefs[Keys.EMAIL] ?: "",

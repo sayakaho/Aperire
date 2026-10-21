@@ -34,7 +34,7 @@ import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
         BookmarkEntity::class,
         HighlightEntity::class
     ],
-    version = 15,
+    version = 16,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -429,10 +429,21 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `highlights` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_highlights_bookId_chapterIndex` ON `highlights` (`bookId`, `chapterIndex`)")
 
-                // 7. 升级 reading_sessions 表重命名为 reading_history
+                // 7. 升级 reading_sessions 表
                 db.execSQL("ALTER TABLE `reading_sessions` ADD COLUMN `activeDurationMs` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE `reading_sessions` ADD COLUMN `readCharCount` INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE `reading_sessions` RENAME TO `reading_history`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_sessions_bookId_startedAt` ON `reading_sessions` (`bookId`, `startedAt`)")
+            }
+        }
+
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 将 reading_sessions 安全重命名为 reading_history
+                val cursor = db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='reading_sessions'")
+                val hasReadingSessions = cursor.use { it.count > 0 }
+                if (hasReadingSessions) {
+                    db.execSQL("ALTER TABLE `reading_sessions` RENAME TO `reading_history`")
+                }
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_history_bookId` ON `reading_history` (`bookId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_history_endedAt` ON `reading_history` (`endedAt`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_history_bookId_startedAt` ON `reading_history` (`bookId`, `startedAt`)")
@@ -458,7 +469,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_11_12,
                         MIGRATION_12_13,
                         MIGRATION_13_14,
-                        MIGRATION_14_15
+                        MIGRATION_14_15,
+                        MIGRATION_15_16
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

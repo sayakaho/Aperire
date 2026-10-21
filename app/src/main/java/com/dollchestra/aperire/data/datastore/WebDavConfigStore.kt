@@ -97,12 +97,6 @@ class WebDavConfigStore(private val context: Context) {
 
     private fun decodePassword(encoded: String): String {
         if (encoded.isEmpty()) return ""
-        if (CryptoEngine.isEncrypted(encoded)) {
-            return CryptoEngine.decryptOrNull(encoded) ?: ""
-        }
-        // 兼容历史存量 Base64 编码
-        return runCatching {
-            String(android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP), Charsets.UTF_8)
-        }.getOrDefault(encoded)
+        return CryptoEngine.decryptOrNull(encoded) ?: ""
     }
 }
