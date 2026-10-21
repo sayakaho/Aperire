@@ -2,22 +2,39 @@ package com.dollchestra.aperire.domain.model
 
 import kotlinx.serialization.Serializable
 
+/**
+ * 阅读器页面排版模式。
+ */
 @Serializable
 enum class PageMode {
+    /** 水平分页翻页模式 */
     Horizontal,
+    /** 垂直连滚连续阅读模式 */
     Vertical
 }
 
-
+/**
+ * 水平翻页模式下的动效风格。
+ */
 @Serializable
 enum class PageTurnAnimation {
-    Slide,  // 平移滑动
-    Cover,  // 覆盖翻页
-    Fade,   // 呼吸淡入
-    Curl,   // 仿真拟真
-    None    // 无动画秒切
+    /** 经典水平滑动平移 */
+    Slide,
+    /** 仿真纸张卡片覆盖 */
+    Cover,
+    /** 呼吸淡入淡出 */
+    Fade,
+    /** 仿真拟真拟纸卷曲 */
+    Curl,
+    /** 无动画瞬切 */
+    None
 }
 
+/**
+ * 边界过冲阻尼拉动灵敏度预设。
+ *
+ * @property thresholdDp 触发拉满换章所需的物理 DP 位移阈值
+ */
 @Serializable
 enum class DampedPullSensitivity(val thresholdDp: Float) {
     Low(56f),
@@ -25,6 +42,9 @@ enum class DampedPullSensitivity(val thresholdDp: Float) {
     High(96f)
 }
 
+/**
+ * 屏幕点击交互抽象意图。
+ */
 @Serializable
 enum class ReaderTapAction {
     PrevPage,
@@ -32,12 +52,16 @@ enum class ReaderTapAction {
     ToggleControls
 }
 
+/** 默认自定义九宫格点击映射预设 */
 val DEFAULT_CUSTOM_TAP_GRID_ACTIONS: List<ReaderTapAction> = listOf(
     ReaderTapAction.PrevPage, ReaderTapAction.PrevPage, ReaderTapAction.NextPage,
     ReaderTapAction.PrevPage, ReaderTapAction.ToggleControls, ReaderTapAction.NextPage,
     ReaderTapAction.PrevPage, ReaderTapAction.NextPage, ReaderTapAction.NextPage
 )
 
+/**
+ * 屏幕翻页热区几何划分模式。
+ */
 @Serializable
 enum class TapZoneLayout {
     LeftRight,  // 左右分栏
@@ -46,6 +70,9 @@ enum class TapZoneLayout {
     Custom      // 自定义九宫格
 }
 
+/**
+ * 屏幕双击快捷动作配置。
+ */
 @Serializable
 enum class DoubleTapAction {
     None,           // 无动作（防误触）
@@ -54,6 +81,11 @@ enum class DoubleTapAction {
     ToggleTheme     // 切换日间/夜间
 }
 
+/**
+ * 阅读预设主题风格枚举。
+ *
+ * @property id 唯一标识字符串
+ */
 @Serializable
 enum class ReadingThemePreset(val id: String) {
     Paper("paper"),       // 纸墨（经典正统黑白）
@@ -63,6 +95,9 @@ enum class ReadingThemePreset(val id: String) {
     Sunset("sunset")      // 日落（暮色晚霞暖阳）
 }
 
+/**
+ * 状态栏展示组件类型。
+ */
 @Serializable
 enum class StatusBarComponent {
     ChapterTitle,    // 当前章节标题
@@ -70,12 +105,18 @@ enum class StatusBarComponent {
     TimeAndBattery   // 时间与电量联合组件
 }
 
+/**
+ * 阅读界面顶部与底部状态栏的插槽位置枚举。
+ */
 @Serializable
 enum class StatusBarSlot {
     HeaderLeft, HeaderCenter, HeaderRight,
     FooterLeft, FooterCenter, FooterRight
 }
 
+/**
+ * 时间与电量指示器的展示形态细分枚举。
+ */
 @Serializable
 enum class TimeBatteryVariant {
     TimeAndIcon,              // 23:45 🔋
@@ -86,12 +127,18 @@ enum class TimeBatteryVariant {
     PercentageOnly            // 85%
 }
 
+/**
+ * 章节标题形态细分枚举。
+ */
 @Serializable
 enum class ChapterTitleVariant {
     TitleOnly,            // 第一章 序幕初现
     TitleAndChapterPages  // 第一章 序幕初现 · 1/62
 }
 
+/**
+ * 阅读进度形态细分枚举。
+ */
 @Serializable
 enum class ProgressVariant {
     TotalPercentage, // 45.8%
@@ -99,6 +146,9 @@ enum class ProgressVariant {
     StandardPages    // P. 124 / 450 页
 }
 
+/**
+ * 自定义阅读配色主题项。
+ */
 @Serializable
 data class ReaderThemeItem(
     val id: String,
@@ -110,6 +160,9 @@ data class ReaderThemeItem(
     val darkTextHex: String
 )
 
+/**
+ * 阅读器全局排版、主题、手势与状态栏综合配置模型。
+ */
 @Serializable
 data class ReadingSettings(
     val fontSizeSp: Float = 19f,
@@ -188,6 +241,12 @@ data class ReadingSettings(
     val progressVariant: ProgressVariant = ProgressVariant.TotalPercentage,
     val standardPageCharCount: Int = 800
 ) {
+    /**
+     * 查询指定状态栏插槽当前绑定的组件。
+     *
+     * @param slot 状态栏插槽位置
+     * @return 绑定的 [StatusBarComponent]，若为空则表示该插槽留空隐藏
+     */
     fun getSlotComponent(slot: StatusBarSlot): StatusBarComponent? = when (slot) {
         StatusBarSlot.HeaderLeft -> headerLeftComponent
         StatusBarSlot.HeaderCenter -> headerCenterComponent
@@ -199,6 +258,6 @@ data class ReadingSettings(
 
     companion object {
         /** 全工程唯一的设置默认值基准 */
-        val DEFAULT = ReadingSettings()
+        val DEFAULT: ReadingSettings = ReadingSettings()
     }
 }

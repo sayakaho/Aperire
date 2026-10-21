@@ -5,7 +5,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * 跳转目标定位结果
+ * 跨章节跳转目标定位结果。
+ *
+ * @property chapterIndex 目标章节在全书中的索引序号 [0, totalChapters)
+ * @property chapterProgress 在目标章节内的相对归一化进度 [0f, 1f]
  */
 data class SeekTarget(
     val chapterIndex: Int,
@@ -13,7 +16,10 @@ data class SeekTarget(
 )
 
 /**
- * 进度吸附定位结果
+ * 进度吸附定位结果。
+ *
+ * @property snappedProgress 经过磁吸矫正后的目标归一化进度 [0f, 1f]
+ * @property snapIndex 若成功吸附到章节端点则返回该端点对应的章节索引，未吸附时为 null
  */
 data class SnapResult(
     val snappedProgress: Float,
@@ -21,7 +27,13 @@ data class SnapResult(
 )
 
 /**
- * 磁吸物理势能纯计算结果
+ * 磁吸物理势能连续计算结果。
+ *
+ * @property magneticProgress 经过连续柔性势能拉扯后的修正进度 [0f, 1f]
+ * @property nearestBreakpoint 临近的章节断点物理进度
+ * @property nearestChapterIndex 临近章节的索引
+ * @property isDetented 当前是否进入了吸附势能生效区间
+ * @property detentIntensity 势能强度系数 [0f, 1f]
  */
 data class MagneticDetentResult(
     val magneticProgress: Float,
@@ -32,7 +44,13 @@ data class MagneticDetentResult(
 )
 
 /**
- * 刻度线动态几何形态度量纯计算结果
+ * 分割刻度线临近手柄时的动态物理几何形态度量。
+ *
+ * @property heightMultiplier 刻度线高度动态放大倍数 (1.0x ~ 2.8x)
+ * @property widthMultiplier 刻度线宽度动态放大倍数 (1.0x ~ 2.0x)
+ * @property cornerRadiusFactor 圆角形态过渡系数
+ * @property alphaMultiplier 透明度放大倍数 [0.45f, 1.0f]
+ * @property isFocused 当前是否处于手柄正下方聚焦态
  */
 data class DividerMetrics(
     val heightMultiplier: Float,
@@ -43,28 +61,43 @@ data class DividerMetrics(
 )
 
 /**
- * 阅读进度与跨章节寻址数学计算器 (SSOT)
+ * 阅读进度与跨章节寻址数学计算器 (SSOT)。
  *
- * 统一管理全书绝对字节进度、章节内相对进度、页码进度换算及跨章节二分寻址：
- * 1. calculateChapterProgress: 将当前离散页码转换为章节内相对进度 [0f, 1f]
- * 2. calculateGlobalProgress: 基于章节字节偏移表与章节内相对进度计算全书全局进度百分比 [0f, 1f]
- * 3. seekToGlobalProgress: 基于全书进度百分比进行二分搜索定位目标章节及章节内相对进度
- * 4. calculateStandardPages: 基于全书字数/字节数计算出版规范标准页码 (当前页 / 总页数)
- * 5. calculateBreakpoints: 计算章节在全书中的归一化断点进度表 [0f, 1f]
- * 6. filterVisibleDividers: 根据章节规模阶梯抽稀生成可绘制的分割刻度线
- * 7. snapProgress: 滑块拖动时的章节端点二分吸附判定
- * 8. findChapterIndex: 根据归一化进度二分定位对应章节索引
- *
+ * 统一管理全书绝对字节进度、章节内相对进度、出版标准页码换算及跨章节二分寻址。
  * 保持 100% 纯 Kotlin，严禁引入 Android 平台依赖。
  */
 object ReaderSeekMath {
 
+    const val STATIC_DIVIDER_THRESHOLD_SMALL: Int = 20
+    const val STATIC_DIVIDER_THRESHOLD_MAX: Int = 100
+    const val MIN_DIVIDER_SPACING_PERCENT: Float = 0.04f
+    const val DIVIDER_EDGE_PADDING_PERCENT: Float = 0.02f
+    const val DEFAULT_PROXIMITY_RADIUS: Float = 0.045f
+    const val DEFAULT_INTERVAL_FRACTION: Float = 1f / 3f
+    const val MIN_PROXIMITY_RADIUS: Float = 0.018f
+    const val DEFAULT_CHARS_PER_STANDARD_PAGE: Int = 300
+
+    /**
+     * 将当前离散物理页码转换为章节内相对归一化进度 [0f, 1f]。
+     *
+     * @param currentPage 当前处于章节内的物理页码（从 1 开始）
+     * @param totalPages 章节内的物理总页数
+     * @return 章节内相对归一化进度 [0f, 1f]
+     */
     fun calculateChapterProgress(currentPage: Int, totalPages: Int): Float {
         if (totalPages <= 0) return 0f
         if (totalPages == 1) return 1.0f
         return ((currentPage - 1).toFloat() / (totalPages - 1)).coerceIn(0f, 1f)
     }
 
+    /**
+     * 根据章节列表构建字节偏移量前缀和数组与全书总有效权重。
+     *
+     * 优先采用已统计的有效字符数，未提供时退化为文件字节长度。
+     *
+     * @param chapters 章节实体列表
+     * @return 包含前缀和数组（长度为 chapters.size + 1）与总权重的 [Pair]
+     */
     fun calculateOffsets(chapters: List<Chapter>): Pair<LongArray, Long> {
         if (chapters.isEmpty()) return Pair(LongArray(0), 1L)
         val offsets = LongArray(chapters.size + 1)
@@ -81,6 +114,15 @@ object ReaderSeekMath {
         return Pair(offsets, totalBytes)
     }
 
+    /**
+     * 基于章节偏移量表与当前章节内相对进度，计算全书全局绝对进度百分比 [0f, 1f]。
+     *
+     * @param chapterIndex 当前章节序号
+     * @param chapterProgress 章节内相对进度 [0f, 1f]
+     * @param chapterByteOffsets 章节字节偏移量前缀和数组
+     * @param totalBytes 全书总物理字节权重
+     * @return 全书全局归一化进度 [0f, 1f]
+     */
     fun calculateGlobalProgress(
         chapterIndex: Int,
         chapterProgress: Float,
@@ -95,6 +137,15 @@ object ReaderSeekMath {
         return (readBytes.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f)
     }
 
+    /**
+     * 基于全书进度百分比通过二分搜索定位目标章节及章节内相对进度。
+     *
+     * @param percent 目标全书全局进度 [0f, 1f]
+     * @param totalBytes 全书总有效权重
+     * @param chapterByteOffsets 章节偏移量前缀和数组
+     * @param chaptersCount 总章节数量
+     * @return 寻址命中后的 [SeekTarget]；若章节数非法返回 null
+     */
     fun seekToGlobalProgress(
         percent: Float,
         totalBytes: Long,
@@ -131,11 +182,20 @@ object ReaderSeekMath {
         )
     }
 
+    /**
+     * 基于全书字数或字节数计算出版规范标准页码 (当前页 / 总页数)。
+     *
+     * @param globalProgress 全书归一化进度 [0f, 1f]
+     * @param wordCount 全书总有效字数
+     * @param totalBytes 全书总字节权重（作为字数缺失时的后备）
+     * @param charsPerPage 单个标准出版页的折算字符数，默认为 [DEFAULT_CHARS_PER_STANDARD_PAGE]
+     * @return 包含 (当前标准页码, 总标准页码) 的 [Pair]
+     */
     fun calculateStandardPages(
         globalProgress: Float,
         wordCount: Long,
         totalBytes: Long,
-        charsPerPage: Int
+        charsPerPage: Int = DEFAULT_CHARS_PER_STANDARD_PAGE
     ): Pair<Int, Int> {
         val effectiveWordCount = if (wordCount > 0L) {
             wordCount
@@ -148,6 +208,13 @@ object ReaderSeekMath {
         return Pair(currentStandardPage, totalStandardPages)
     }
 
+    /**
+     * 计算所有章节在全书中的单调递增归一化断点进度表 [0f, 1f]。
+     *
+     * @param chapters 章节实体列表
+     * @param totalBytes 全书总物理字节权重
+     * @return 长度为 chapters.size + 1 的单调归一化断点浮点数组
+     */
     fun calculateBreakpoints(chapters: List<Chapter>, totalBytes: Long): FloatArray {
         if (chapters.isEmpty() || totalBytes <= 0L) return FloatArray(0)
         val result = FloatArray(chapters.size + 1)
@@ -170,37 +237,55 @@ object ReaderSeekMath {
         return result
     }
 
+    /**
+     * 根据章节规模阶梯抽稀生成滑块轨道上可静态绘制的分割刻度线集合。
+     *
+     * @param breakpoints 章节端点断点表
+     * @param chapterCount 全书总章节数
+     * @return 筛选后应当静态绘制的刻度线百分比列表
+     */
     fun filterVisibleDividers(breakpoints: FloatArray, chapterCount: Int): List<Float> {
         if (chapterCount <= 1 || breakpoints.isEmpty()) return emptyList()
         return when {
-            chapterCount < 20 -> {
-                // 章节数 < 20 时完整绘制所有章节分割线（排除首尾端点）
+            chapterCount < STATIC_DIVIDER_THRESHOLD_SMALL -> {
                 breakpoints.filter { it > 0.005f && it < 0.995f }
             }
-            chapterCount <= 100 -> {
-                // 20 <= 章节数 <= 100 阶梯抽稀：两点之间百分比间隔至少 4%
+            chapterCount <= STATIC_DIVIDER_THRESHOLD_MAX -> {
                 val filtered = mutableListOf<Float>()
                 var lastAdded = 0f
                 for (bp in breakpoints) {
-                    if (bp > 0.02f && bp < 0.98f && (bp - lastAdded >= 0.04f)) {
+                    if (bp > DIVIDER_EDGE_PADDING_PERCENT && bp < (1f - DIVIDER_EDGE_PADDING_PERCENT) &&
+                        (bp - lastAdded >= MIN_DIVIDER_SPACING_PERCENT)
+                    ) {
                         filtered.add(bp)
                         lastAdded = bp
                     }
                 }
                 filtered
             }
-            else -> {
-                // 超过 100 章不绘制密集细线，保持滑块轨道清爽
-                emptyList()
-            }
+            else -> emptyList()
         }
     }
 
+    /**
+     * 根据章节总规模计算手势滑动的端点吸附敏感度阈值。
+     *
+     * @param chapterCount 全书总章节数
+     * @return 归一化吸附窗口阈值
+     */
     fun calculateSnapThreshold(chapterCount: Int): Float {
         if (chapterCount <= 1) return 0f
         return (0.35f / chapterCount).coerceIn(0.0015f, 0.008f)
     }
 
+    /**
+     * 滑块拖动时的章节端点二分吸附判定。
+     *
+     * @param progress 触摸当前的原始归一化进度 [0f, 1f]
+     * @param breakpoints 章节端点断点表
+     * @param snapThreshold 吸附窗口物理阈值
+     * @return 包含吸附后进度与端点序号的 [SnapResult]
+     */
     fun snapProgress(
         progress: Float,
         breakpoints: FloatArray,
@@ -239,6 +324,14 @@ object ReaderSeekMath {
         }
     }
 
+    /**
+     * 根据归一化进度二分精确定位对应章节序号 [0, chapterCount)。
+     *
+     * @param progress 当前归一化进度
+     * @param breakpoints 章节端点断点表
+     * @param chapterCount 总章节数量
+     * @return 对应的章节索引序号
+     */
     fun findChapterIndex(
         progress: Float,
         breakpoints: FloatArray,
@@ -260,17 +353,22 @@ object ReaderSeekMath {
     }
 
     /**
-     * 裁决正文渲染的最小起始章节索引：
-     * 若第 0 章为独立封面且总章节数大于 1，正文渲染从第 1 章开始；否则从第 0 章开始。
+     * 裁决正文渲染的最小起始章节索引（首章为独立封面时正文从第 1 章开始，否则从第 0 章开始）。
+     *
+     * @param chapters 章节实体列表
+     * @return 渲染正文的最小章节索引（0 或 1）
      */
-    fun resolveMinChapterIndex(chapters: List<com.dollchestra.aperire.domain.model.Chapter>): Int {
+    fun resolveMinChapterIndex(chapters: List<Chapter>): Int {
         val firstChapter = chapters.firstOrNull()
         val isFirstCover = firstChapter?.isCover == true && chapters.size > 1
         return if (isFirstCover) 1 else 0
     }
 
     /**
-     * 构建离散块的累加字符偏移量表（以 0 开头，大小为 lengths.size + 1）
+     * 构建离散富文本块的累加字符偏移量表（前缀和）。
+     *
+     * @param lengths 各块的字符长度列表
+     * @return 长度为 lengths.size + 1 的偏移量数组，以 0 起始
      */
     fun buildCumulativeOffsets(lengths: List<Int>): IntArray {
         val offsets = IntArray(lengths.size + 1)
@@ -281,7 +379,11 @@ object ReaderSeekMath {
     }
 
     /**
-     * 基于字符偏移量在累加偏移表中进行二分查找，定位对应的块索引
+     * 基于字符偏移量在累加偏移表中二分查找对应的块索引。
+     *
+     * @param offsets 前缀和偏移量数组
+     * @param targetOffset 目标字符偏移
+     * @return 命中的块索引序号
      */
     fun findIndexByOffset(offsets: IntArray, targetOffset: Int): Int {
         if (offsets.size <= 1) return 0
@@ -299,7 +401,13 @@ object ReaderSeekMath {
     }
 
     /**
-     * 统一裁决跳转或恢复进度时的目标项索引（兼容最大值末尾定位、相对进度换算与字符偏移二分查找）
+     * 统一裁决跳转或恢复进度时的目标项索引（兼容末尾哨兵、相对进度与字符偏移二分查找）。
+     *
+     * @param itemCount 章节内的总项目数（块数或页数）
+     * @param initialCharOffset 初始恢复的字符偏移量
+     * @param initialChapterProgress 初始章节内相对进度 [0f, 1f]
+     * @param offsetFinder 依据字符偏移量计算块索引的映射委托函数
+     * @return 经过边界校验的目标项目索引 [0, itemCount)
      */
     fun resolveTargetIndex(
         itemCount: Int,
@@ -318,14 +426,14 @@ object ReaderSeekMath {
     }
 
     /**
-     * 计算平滑柔性磁吸势能映射 (三次平滑衰减模型)
+     * 计算平滑柔性磁吸势能映射（三次平滑衰减模型）。
      *
      * 消除死区锁定（导数处处严格大于 0），在断点附近施加向心引力，手指移出阈值时平滑脱离。
      *
      * @param rawProgress 原始触摸归一化进度 [0f, 1f]
      * @param breakpoints 章节端点归一化列表
      * @param chapterCount 总章节数
-     * @return 包含修正后的连续进度与磁吸状态的纯计算结果
+     * @return 包含修正后的连续进度与磁吸状态的计算结果 [MagneticDetentResult]
      */
     fun calculateMagneticDetent(
         rawProgress: Float,
@@ -351,7 +459,6 @@ object ReaderSeekMath {
         val defaultThreshold = calculateSnapThreshold(chapterCount)
         val effectiveThreshold = minOf(defaultThreshold, chapterSpan * 0.40f)
 
-        // 寻找离当前进度最近的断点（左端点或右端点）
         val distToStart = abs(clampedProgress - startBp)
         val distToEnd = abs(clampedProgress - endBp)
         val (nearestBp, nearestIndex, minDist) = if (distToStart <= distToEnd) {
@@ -371,9 +478,8 @@ object ReaderSeekMath {
         }
 
         val normalizedDistance = (minDist / effectiveThreshold).coerceIn(0f, 1f)
-        // 柔和三次平滑势能曲线：在中心最高，在边缘平滑衰减到 0
         val intensity = (1f - normalizedDistance * normalizedDistance) * (1f - normalizedDistance * normalizedDistance)
-        val pullStrength = intensity * 0.60f // 最大 60% 柔性收拢引力，保留 40% 导数跟手性，绝对不锁死
+        val pullStrength = intensity * 0.60f
 
         val delta = clampedProgress - nearestBp
         val adjustedDelta = delta * (1f - pullStrength)
@@ -389,16 +495,17 @@ object ReaderSeekMath {
     }
 
     /**
-     * 计算刻度线临近手柄时的动态物理放大系数
+     * 计算刻度线临近手柄时的动态物理放大系数。
      *
      * @param dividerPercent 当前刻度线所在的归一化进度 [0f, 1f]
      * @param thumbPercent 当前滑块手柄所在的归一化进度 [0f, 1f]
-     * @param proximityRadius 影响物理半径（占轨道的百分比，默认 4.5%）
+     * @param proximityRadius 物理影响半径百分比
+     * @return 包含高度、宽度、圆角与透明度放大因子的 [DividerMetrics]
      */
     fun calculateDividerMetrics(
         dividerPercent: Float,
         thumbPercent: Float,
-        proximityRadius: Float = 0.045f
+        proximityRadius: Float = DEFAULT_PROXIMITY_RADIUS
     ): DividerMetrics {
         val distance = abs(dividerPercent - thumbPercent)
         if (distance >= proximityRadius || proximityRadius <= 0.00001f) {
@@ -412,52 +519,57 @@ object ReaderSeekMath {
         }
 
         val normalizedDist = (distance / proximityRadius).coerceIn(0f, 1f)
-        // 余弦平滑衰减包络
         val falloff = kotlin.math.cos(normalizedDist * (Math.PI.toFloat() / 2f))
-        val factor = falloff * falloff // [0f, 1f]
+        val factor = falloff * falloff
 
         return DividerMetrics(
-            heightMultiplier = 1.0f + 1.80f * factor, // 高度最大放大至 2.8x
-            widthMultiplier = 1.0f + 1.00f * factor,  // 宽度最大放大至 2.0x
+            heightMultiplier = 1.0f + 1.80f * factor,
+            widthMultiplier = 1.0f + 1.00f * factor,
             cornerRadiusFactor = 1.0f + 1.00f * factor,
-            alphaMultiplier = 0.45f + 0.55f * factor, // 透明度平滑提升至 100%
+            alphaMultiplier = 0.45f + 0.55f * factor,
             isFocused = factor > 0.40f
         )
     }
 
     /**
-     * 计算刻度线临近手柄时的动态物理放大系数 (基于区间长度比例模型)
-     *
-     * 在进入相邻章节区间的 1/3 长度时即开始平滑放大形变，并在正对节点时达到峰值。
+     * 计算刻度线临近手柄时的动态物理放大系数（基于区间长度比例模型）。
      *
      * @param dividerPercent 当前刻度线所在的归一化进度 [0f, 1f]
      * @param thumbPercent 当前滑块手柄所在的归一化进度 [0f, 1f]
      * @param breakpoints 章节端点列表
-     * @param intervalFraction 触发变形的区间比例（默认 1/3 即 0.333f）
-     * @param minProximityRadius 最小保底物理影响半径（默认 1.8%），防止超密小章在物理屏幕上过窄闪烁
+     * @param intervalFraction 触发变形的区间比例
+     * @param minProximityRadius 最小保底物理影响半径
+     * @return 动态放大的形态度量 [DividerMetrics]
      */
     fun calculateDividerMetrics(
         dividerPercent: Float,
         thumbPercent: Float,
         breakpoints: FloatArray,
-        intervalFraction: Float = 1f / 3f,
-        minProximityRadius: Float = 0.018f
+        intervalFraction: Float = DEFAULT_INTERVAL_FRACTION,
+        minProximityRadius: Float = MIN_PROXIMITY_RADIUS
     ): DividerMetrics {
         val proximityRadius = resolveProximityRadius(dividerPercent, thumbPercent, breakpoints, intervalFraction, minProximityRadius)
         return calculateDividerMetrics(dividerPercent, thumbPercent, proximityRadius)
     }
 
     /**
-     * 根据当前手柄处于刻度线左侧还是右侧，动态解析手柄所在区间的长度并换算出 1/3 影响半径
+     * 依据手柄相对于刻度线的位置，动态解析手柄所在章节区间的长度并换算出物理影响半径。
+     *
+     * @param dividerPercent 刻度线百分比 [0f, 1f]
+     * @param thumbPercent 手柄当前百分比 [0f, 1f]
+     * @param breakpoints 断点数组
+     * @param intervalFraction 影响比例
+     * @param minProximityRadius 最小保底半径
+     * @return 计算后的物理影响半宽
      */
     fun resolveProximityRadius(
         dividerPercent: Float,
         thumbPercent: Float,
         breakpoints: FloatArray,
-        intervalFraction: Float = 1f / 3f,
-        minProximityRadius: Float = 0.018f
+        intervalFraction: Float = DEFAULT_INTERVAL_FRACTION,
+        minProximityRadius: Float = MIN_PROXIMITY_RADIUS
     ): Float {
-        if (breakpoints.isEmpty()) return 0.045f
+        if (breakpoints.isEmpty()) return DEFAULT_PROXIMITY_RADIUS
 
         val binaryIndex = breakpoints.binarySearch(dividerPercent)
         val dividerIndex = if (binaryIndex >= 0) {
@@ -470,11 +582,9 @@ object ReaderSeekMath {
         }
 
         val intervalLength = if (thumbPercent <= dividerPercent) {
-            // 手柄在刻度线左侧（由左向右接近该断点）：取左侧章节区间的物理跨度
             val leftBp = if (dividerIndex > 0) breakpoints[dividerIndex - 1] else 0f
             (dividerPercent - leftBp).coerceAtLeast(0f)
         } else {
-            // 手柄在刻度线右侧（由断点向右离开该断点）：取右侧章节区间的物理跨度
             val rightBp = if (dividerIndex < breakpoints.size - 1) breakpoints[dividerIndex + 1] else 1f
             (rightBp - dividerPercent).coerceAtLeast(0f)
         }
@@ -482,15 +592,21 @@ object ReaderSeekMath {
         val dynamicRadius = if (intervalLength > 0.0001f) {
             intervalLength * intervalFraction
         } else {
-            0.045f
+            DEFAULT_PROXIMITY_RADIUS
         }
 
         return dynamicRadius.coerceAtLeast(minProximityRadius)
     }
 
     /**
-     * 解析当前视口应当绘制的可见刻度线集合
-     * 当全书章节较多（例如 >100 章）而全局静态抽稀为空时，在拖动中动态提供手柄临近章节的局部刻度线。
+     * 解析当前视口应当绘制的可见刻度线集合（当大章节全局抽稀为空时，在拖动中动态提供临近局部的刻度线）。
+     *
+     * @param currentProgress 当前拖动进度
+     * @param staticDividers 全局预计算的静态抽稀刻度线
+     * @param breakpoints 章节端点断点表
+     * @param chapterCount 总章节数量
+     * @param isDragging 当前是否处于滑块拖拽交互中
+     * @return 当前帧应当绘制的刻度线百分比列表
      */
     fun resolveActiveDividers(
         currentProgress: Float,
@@ -520,4 +636,3 @@ object ReaderSeekMath {
         return activeList
     }
 }
-

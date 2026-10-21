@@ -4,7 +4,10 @@ import java.time.Instant
 import java.time.ZoneId
 
 /**
- * 阅读历史中按书籍去重后的条目，[lastReadAt] 为该书籍最近一次会话的结束时刻。
+ * 阅读历史中按书籍去重后的聚合条目。
+ *
+ * @property book 图书领域对象
+ * @property lastReadAt 该书籍最近一次有效阅读会话的结束绝对时间戳（毫秒）
  */
 data class ReadingHistoryEntry(
     val book: Book,
@@ -12,7 +15,7 @@ data class ReadingHistoryEntry(
 )
 
 /**
- * 近期阅读记录的时间分桶。
+ * 近期阅读记录的时间分桶枚举。
  */
 enum class ReadingHistoryBucket {
     WithinHour,
@@ -22,7 +25,7 @@ enum class ReadingHistoryBucket {
 }
 
 /**
- * 阅读历史的展示分区。
+ * 阅读历史界面展示分区密封类。
  */
 sealed interface ReadingHistorySection {
     val entries: List<ReadingHistoryEntry>
@@ -46,7 +49,12 @@ private const val WEEK_MS = 7L * DAY_MS
 private const val MONTH_MS = 30L * DAY_MS
 
 /**
- * 将历史条目按 [now] 切分为相对时间分区与自然月分区，分区内保持最近阅读优先。
+ * 将平铺的阅读历史条目按指定时间锚点切分为相对时间分桶与自然月展示分区，分区内保持最近阅读优先。
+ *
+ * @param entries 去重后的阅读历史条目列表
+ * @param now 当前基准毫秒时间戳
+ * @param zone 确定自然月边界的时区对象
+ * @return 结构化的 [ReadingHistorySection] 列表
  */
 fun buildReadingHistorySections(
     entries: List<ReadingHistoryEntry>,
