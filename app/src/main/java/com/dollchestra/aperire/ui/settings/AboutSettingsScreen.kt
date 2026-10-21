@@ -52,8 +52,11 @@ import com.dollchestra.aperire.ui.components.SegmentedGroup
 import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
 
 /**
- * 关于设置页面 (AboutSettingsScreen)
- * 遵循 Material 3 Expressive (MD3E) 设计规范与分段列表规范
+ * 应用关于与版权法律信息页面。
+ *
+ * 展示应用元数据、当前版本号、外部代码仓库链接及开源许可与隐私政策入口。
+ *
+ * @param onBack 返回上一级页面的导航回调
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -182,9 +185,6 @@ fun AboutSettingsScreen(
     }
 }
 
-/**
- * 顶部 App Hero 卡片/标头
- */
 @Composable
 private fun AboutAppHero(modifier: Modifier = Modifier) {
     Column(

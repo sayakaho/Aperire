@@ -79,8 +79,11 @@ import com.dollchestra.aperire.domain.model.ReaderThemeItem
 import com.dollchestra.aperire.domain.model.ReadingSettings
 
 /**
- * 页面排版与主题 (Page & Theme)
- * 预设基底色板、自定义浅色/深色模式背景与文字配色（RGB 连续滑块调色）、跟随系统暗色、页面四向独立边距、页眉页脚与全屏视口
+ * 页面排版与主题设置分区（Page & Theme）。
+ *
+ * 包含：预设基底色板、自定义浅色/深色模式背景与文字配色、跟随系统暗色、页面四向独立边距与页眉页脚状态栏定制。
+ *
+ * @param viewModel 阅读设置 ViewModel [ReaderSettingsViewModel]
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

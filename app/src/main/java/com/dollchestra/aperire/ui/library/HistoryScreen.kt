@@ -44,6 +44,19 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/**
+ * 阅读历史屏幕组件。
+ *
+ * 将历史阅读记录基于相对时间与月份自然划分为分段板块（今日、昨日、近一月或具体月份），
+ * 复用文库本标准书籍卡片与空状态占位图。
+ *
+ * @param viewModel 书架与历史记录全局状态 [BookshelfViewModel]
+ * @param onOpenBook 打开目标书籍并直达阅读进度的回调
+ * @param actions 顶栏右侧操作按钮插槽 Composable
+ * @param contentPaddingBottom 底部避让内边距（通常为悬浮底部导航栏预留高度）
+ * @param sharedTransitionScope 跨页面连续元素共享变换作用域
+ * @param animatedVisibilityScope 页面转场动画可见性作用域
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun HistoryScreen(

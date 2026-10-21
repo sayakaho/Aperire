@@ -32,8 +32,18 @@ import com.dollchestra.aperire.ui.settings.TypographySettingsSection
 import com.dollchestra.aperire.ui.theme.SheetShape
 
 /**
- * 统一排版与阅读设置内容面板 (聚合 3 个 Tab 与底部 ReaderSettingsFloatingDock 切换胶囊)
- * 由阅读器内弹窗 (ReaderSettingsSheet) 与设置中心 (ReaderSettingsScreen) 100% 共享复用
+ * 阅读器排版与交互设置内容核心容器。
+ *
+ * 聚合排版（Typography）、主题（PageTheme）和操作控制（Controls）三大分类内容视图，
+ * 并支持嵌入底部悬浮切换胶囊（[ReaderSettingsFloatingDock]）。
+ * 作为公共业务组件供弹窗 [ReaderSettingsSheet] 与独立页面 [com.dollchestra.aperire.ui.settings.ReaderSettingsScreen] 共享复用。
+ *
+ * @param selectedCategory 当前激活选中的设置分类枚举 [ReaderSettingsCategory]
+ * @param onCategorySelected 切换设置分类时的回调
+ * @param viewModel 阅读设置业务控制器 [ReaderSettingsViewModel]
+ * @param onNavigateToCustomCss 跳转自定义 CSS 编辑器页面的回调
+ * @param showBottomDock 是否在容器内部渲染底部切换胶囊坞
+ * @param modifier 外部布局修饰符
  */
 @Composable
 fun ReaderSettingsSheetContent(
@@ -82,8 +92,14 @@ fun ReaderSettingsSheetContent(
 }
 
 /**
- * 阅读器内的排版设置 BottomSheet (方案 1: 黄金高度直达，下拉即完全退出)
- * 启动直达 65% 舒适高度，上方露出 35% 正在阅读的真实正文段落，下拉或轻触遮罩一次手势完全退出，零多余滞留
+ * 阅读器内部排版设置模态底部抽屉（ModalBottomSheet）。
+ *
+ * 弹出展示 72% 高度面板，承载 [ReaderSettingsSheetContent] 设置内容，
+ * 支持下滑即时收起。
+ *
+ * @param onDismiss 关闭设置抽屉的回调
+ * @param onNavigateToCustomCss 跳转自定义 CSS 编辑器页面的回调
+ * @param viewModel 阅读设置业务控制器 [ReaderSettingsViewModel]
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

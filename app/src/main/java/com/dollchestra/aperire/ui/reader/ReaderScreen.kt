@@ -81,6 +81,24 @@ import com.dollchestra.aperire.ui.reader.shell.ReaderStatusBarOverlay
 import com.dollchestra.aperire.ui.theme.LocalReadingColors
 import com.dollchestra.aperire.ui.theme.ReadingThemeProvider
 
+/**
+ * 阅读器主屏全屏宿主容器。
+ *
+ * 统筹原生 Compose 交互悬浮镀铬件（[FloatingReaderTopBar]、[FloatingReaderDock]）、
+ * 格式自适应排版画布（[ReaderCanvas]）、全屏插图大图查看器（[ReaderImageViewer]）、
+ * 状态栏渲染覆盖层（[ReaderStatusBarOverlay]）、以及二级抽屉与设置面板（[ChapterDrawerSheet]、[ReaderSettingsSheet]）。
+ * 支持共享元素入场转场、二阶段预测式返回手势与沉浸式系统栏生命周期协同。
+ *
+ * @param viewModel 阅读业务控制器 [ReaderViewModel]
+ * @param initialChapterIndex 可选的指定入场阅读章节索引
+ * @param isOpeningAsCover 是否以独立封面模式启动入场过渡
+ * @param onBack 返回上一级页面的导航回调
+ * @param onNavigateToBookDetail 跳转当前图书详情页的导航回调
+ * @param sharedTransitionScope 外部导航注入的共享元素动画作用域
+ * @param animatedVisibilityScope 外部导航路由动画可见性作用域
+ * @param isParentTransitioning 父级导航是否正处于活动转场中
+ * @param onCoverChapterChanged 当阅读视口在封面章节与正文章节间切换时的状态监听回调
+ */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun ReaderScreen(

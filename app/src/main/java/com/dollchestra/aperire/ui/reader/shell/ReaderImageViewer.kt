@@ -106,7 +106,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 /**
- * 待展示的阅读器插图元数据模型
+ * 待展示的阅读器插图预览元数据模型。
+ *
+ * @property url 插图绝对或相对定位 URL 资源地址
+ * @property alt 图片无障碍或替代说明文本
+ * @property width 图片原始像素宽度
+ * @property height 图片原始像素高度
  */
 @Serializable
 data class ReaderImagePreview(
@@ -116,9 +121,6 @@ data class ReaderImagePreview(
     val height: Int = 0
 )
 
-/**
- * 画廊单张插图统一视图项
- */
 internal data class GalleryImageItem(
     val key: String,
     val sourceUrlOrPath: String,
@@ -133,12 +135,23 @@ internal data class GalleryImageItem(
 private val thumbnailMemoryCache = LruCache<String, ImageBitmap>(64)
 
 /**
- * 原生全屏大图画廊浮层 (ReaderImageViewer)
+ * 原生全屏大图画廊查看浮层。
  *
- * 核心特性：
- * 1. 全书插画画廊：支持 HorizontalPager 左右翻页与底部缩略图卡片条 (LazyRow) 快速预览定位；
- * 2. 硬件位图安全解码：主图与缩略图均采用 Bitmap.Config.HARDWARE 显存驻留解码，彻底规避 Java Heap OOM；
- * 3. 手势物理系统与防冲突：1.0x 下支持左右切图与单指向下阻尼拖拽退场 (Pull-to-dismiss)；放大态 (>1.0x) 自动锁定横滑翻页，专供画布内平移。
+ * 承担职责：
+ * 1. 全书插图聚合浏览：支持 HorizontalPager 左右翻页与底部缩略图卡片条（LazyRow）快速定位；
+ * 2. 硬件位图安全解码：主图与缩略图均采用 [Bitmap.Config.HARDWARE] 显存驻留解码，杜绝 Java 堆内存溢出；
+ * 3. 手势与防冲突系统：原始比例（1.0x）下支持左右翻页与单指向下拉动退出（Pull-to-dismiss）；双指放大态锁定翻页，支持双轴画布平移；
+ * 4. 辅助操作：支持将插图一键保存至系统相册，以及反向定位跳转至正文插图所在位置。
+ *
+ * @param preview 当前聚焦的插图预览数据对象 [ReaderImagePreview]；为 null 时组件隐藏
+ * @param bookId 当前图书 ID
+ * @param illustrations 整书预提取插图元数据列表 [BookIllustration]
+ * @param currentChapterIndex 当前章节索引
+ * @param currentChapterTitle 当前章节名称
+ * @param onResolveArchive 获取底层 [EpubArchive] 解压句柄的回调
+ * @param onJumpToLocation 反向定位跳转至插图所在章节与段落块的回调
+ * @param onDismiss 关闭大图画廊的回调
+ * @param modifier 外部布局修饰符
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -855,9 +868,6 @@ private fun decodeThumbnailBitmap(bytes: ByteArray, rawWidth: Int, rawHeight: In
     }.getOrNull()
 }
 
-/**
- * 提取图片原始字节流
- */
 private fun resolveImageBytes(
     urlOrPath: String,
     onResolveArchive: (() -> EpubArchive?)?
@@ -877,9 +887,6 @@ private fun resolveImageBytes(
     return null
 }
 
-/**
- * 提取图片文件后缀
- */
 private fun resolveExtension(url: String?): String {
     if (url == null) return "jpg"
     if (url.startsWith("data:image/", ignoreCase = true)) {
@@ -904,9 +911,6 @@ private fun resolveExtension(url: String?): String {
     }
 }
 
-/**
- * 写入图片到系统相册
- */
 private suspend fun saveImageToGallery(
     context: Context,
     imageBytes: ByteArray,

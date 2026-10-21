@@ -32,7 +32,7 @@ import com.dollchestra.aperire.ui.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.theme.PillShape
 
 /**
- * Aperire 统一确认/警示对话框 (AperireConfirmDialog)
+ * Aperire 统一确认/警示对话框组件。
  *
  * 遵循 Material 3 Expressive (MD3E) 设计规范：
  * - 采用 [ExpressiveShapes.extraLarge] (32dp) 超大圆角与 [MaterialTheme.colorScheme.surfaceContainerHigh] 高层级基底；
@@ -40,6 +40,17 @@ import com.dollchestra.aperire.ui.theme.PillShape
  * - 非破坏性确认操作采用柔和的 [MaterialTheme.colorScheme.primaryContainer] 色调填充按钮，破坏性操作自动切换为强警示 [MaterialTheme.colorScheme.error]；
  * - 次要操作采用平铺式 [TextButton]，形成主次分明的视觉焦点；
  * - 支持可选的内容插槽 [content]（如复选框、附加说明等）。
+ *
+ * @param title 对话框主标题文本
+ * @param message 对话框正文描述内容
+ * @param onConfirm 用户点击确认按钮时的业务回调
+ * @param onDismiss 用户点击取消或轻触外部遮罩时的关闭回调
+ * @param modifier 外部布局修饰符
+ * @param icon 顶部徽标展示的矢量图标（[ImageVector]），为 null 时不展示徽标
+ * @param isDestructive 当前操作是否具有破坏性/不可逆性（为 true 时切换为警示红色系）
+ * @param confirmText 确认按钮文案（默认为“确定”）
+ * @param dismissText 取消按钮文案（默认为“取消”）
+ * @param content 预留的可选附加插槽 Composable 内容
  */
 @Composable
 fun AperireConfirmDialog(

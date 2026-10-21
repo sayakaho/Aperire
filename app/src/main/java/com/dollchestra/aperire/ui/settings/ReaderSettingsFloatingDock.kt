@@ -47,7 +47,10 @@ import com.dollchestra.aperire.ui.theme.ElevationTokens
 import com.dollchestra.aperire.ui.theme.PillShape
 
 /**
- * 阅读器设置三大核心配置分类项（正文、版面、控制）
+ * 阅读器设置三大核心配置分类枚举（正文排版、版面与主题、手势与控制）。
+ *
+ * @property titleRes 分类标题字符串资源 ID
+ * @property icon 分类前置矢量图标 [ImageVector]
  */
 enum class ReaderSettingsCategory(
     @get:StringRes val titleRes: Int,
@@ -59,11 +62,18 @@ enum class ReaderSettingsCategory(
 }
 
 /**
- * 遵循 Material 3 Expressive 规范的阅读器设置悬浮切换坞（Reader Settings Floating Dock）
- * 结构：
- * - 单体悬浮药丸容器（DockShape）
- * - 承载 3 大配置分类项（字体、主题、控制）
- * - 采用 94% 半透明磨砂底色与 MD3E 景深阴影
+ * 遵循 Material 3 Expressive 规范的阅读器设置悬浮切换坞（Reader Settings Floating Dock）。
+ *
+ * 结构与动效：
+ * - 单体悬浮药丸容器（[DockShape]）；
+ * - 承载 3 大配置分类项（正文、版面、控制）；
+ * - 采用 94% 半透明磨砂底色与 MD3E 景深阴影；
+ * - 进出场使用基于弹性物理弹簧的滑入淡入动效。
+ *
+ * @param selectedCategory 当前激活选中的分类枚举 [ReaderSettingsCategory]
+ * @param onCategorySelected 分类切换回调
+ * @param visible 是否可见
+ * @param modifier 外部布局修饰符
  */
 @Composable
 fun ReaderSettingsFloatingDock(

@@ -77,7 +77,13 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * 存储细分项数据结构
+ * 存储细分项数据结构。
+ *
+ * @property id 分类唯一标识（如 "books" / "covers" 等）
+ * @property nameRes 分类名称字符串资源 ID
+ * @property bytes 当前分类占用的物理存储字节数
+ * @property color 图表与图例中代表该分类的主题色
+ * @property icon 前置矢量图标 [ImageVector]
  */
 data class StorageCategoryItem(
     val id: String,
@@ -88,13 +94,9 @@ data class StorageCategoryItem(
 )
 
 /**
- * Aperire 核心本地阅读器存储分类（4 大维度：书籍、封面、记录、设置）
+ * 获取 Aperire 核心本地阅读器存储分类预设（书籍源文件、封面缓存、阅读记录、应用数据与设置）。
  *
- * 占位模拟数据总计 436 MB：
- * 1. 书籍源文件：200 MB (46%)
- * 2. 封面缓存：122 MB (28%)
- * 3. 阅读记录：70 MB (16%)
- * 4. 应用数据与设置：44 MB (10%)
+ * @return 包含 4 大维度的存储统计项列表 [StorageCategoryItem]
  */
 fun defaultStorageCategories(): List<StorageCategoryItem> = listOf(
     StorageCategoryItem(
@@ -128,14 +130,17 @@ fun defaultStorageCategories(): List<StorageCategoryItem> = listOf(
 )
 
 /**
- * 存储与数据统计 Hero 总成组件
+ * 存储与数据统计 Hero 总成组件。
  *
  * 规范约束：
- * - 直接平铺于 Scaffold 根 surface 画布之上，无外层卡片包裹
- * - 无冗余的第 0 项，仅展示 4 大纯粹业务分类
- * - 默认全部勾选（一开始即把这 4 项的 Radio 设置为选中状态）
- * - 根据当前勾选的项，使用 PixelMotion 物理弹簧重新动态计算并绘制整个圆环
- * - 支持图例 RadioButton 与圆环手势触控双向交互联动
+ * - 直接平铺于 Scaffold 根 surface 画布之上，无外层卡片包裹；
+ * - 聚焦核心业务分类维度；
+ * - 默认全部勾选；
+ * - 根据当前勾选的项，使用 PixelMotion 物理弹簧重新动态计算并绘制整个圆环；
+ * - 支持图例 RadioButton 与圆环手势触控双向交互联动。
+ *
+ * @param items 参与统计的存储分类列表
+ * @param modifier 外部布局修饰符
  */
 @Composable
 fun StorageDonutHero(
@@ -192,13 +197,22 @@ fun StorageDonutHero(
 }
 
 /**
- * 环形存储统计图 (Donut Chart)
+ * 环形存储统计图（Donut Chart）。
  *
  * 核心动效特性（遵循 PixelMotion 物理规范）：
- * 1. 【动态重构整个圆环】：根据当前勾选项的真实容量重新按比例分配 360°，而非仅简单高亮局部。
- * 2. 【BouncyInteractive 弹簧物理】：当勾选增删项目时，各扇区的扫掠比例基于真实弹簧平滑舒展与回弹收缩。
- * 3. 【真实矩形切口】：在多扇区交界处，使用 BlendMode.Clear 冲切出等宽透明矩形切口。
- * 4. 【双向手势】：点击扇区可快速反选该项，点击内圈圆盘随时恢复为全部勾选。
+ * 1. 动态重构整个圆环：根据当前勾选项的真实容量重新按比例分配 360°，而非仅简单高亮局部；
+ * 2. BouncyInteractive 弹簧物理：当勾选增删项目时，各扇区的扫掠比例基于真实弹簧平滑舒展与回弹收缩；
+ * 3. 真实矩形切口：在多扇区交界处，使用 BlendMode.Clear 冲切出等宽透明矩形切口；
+ * 4. 双向手势：点击扇区可快速反选该项，点击内圈圆盘随时恢复为全部勾选。
+ *
+ * @param items 全量存储分类项
+ * @param selectedIds 当前勾选参与绘制的分类 ID 集合
+ * @param onToggleSector 点击某个扇区时的反选/切换回调
+ * @param onResetAll 点击内圈空白处恢复全部选中的回调
+ * @param modifier 外部布局修饰符
+ * @param chartDiameter 圆环外径尺寸（默认 236.dp）
+ * @param strokeThickness 环形圆弧的物理宽度（默认 50.dp）
+ * @param gapWidth 扇区交界透明切口的缝隙宽度（默认 3.5.dp）
  */
 @Composable
 fun StorageDonutChart(
@@ -452,7 +466,12 @@ fun StorageDonutChart(
 }
 
 /**
- * 底部轻量图例列表（4 大分类无缝构成标准闭合序列，最右侧 RadioButton 呈现勾选状态）
+ * 底部轻量图例列表（4 大分类无缝构成标准闭合序列，最右侧 RadioButton 呈现勾选状态）。
+ *
+ * @param items 存储分类列表
+ * @param selectedIds 已勾选分类 ID 集合
+ * @param onToggle 切换分类勾选状态回调
+ * @param modifier 外部布局修饰符
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

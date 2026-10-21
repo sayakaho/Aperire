@@ -61,15 +61,21 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * 遵循 Material 3 Expressive 规范的书架悬浮分类坞（Bookshelf Category Floating Dock）
- * 结构与美学：
- * - 纯文字排布（无冗余图标，极大提升水平信息密度与视觉轻盈感）
- * - 单体悬浮药丸容器（DockShape），采用 90% 半透明磨砂底色与 MD3E 景深阴影
- * - 纯粹单行水平惯性滑动（horizontalScroll），彻底告别多行展开的手势冲突与排版脆弱性
- * - 选中态由内容层下方的一枚共享指示器药丸承载，切换时在分类间连续滑动
- * - 微型书籍数量胶囊与末尾快捷添加按钮
+ * 遵循 Material 3 Expressive 规范的书架悬浮分类坞（Bookshelf Category Floating Dock）。
  *
- * @param counts 各分类的书籍数量，以 [BookshelfCategory.key] 为键；传空集合即隐藏全部计数胶囊
+ * 结构与美学：
+ * - 纯文字排布（无冗余图标，极大提升水平信息密度与视觉轻盈感）；
+ * - 单体悬浮药丸容器（DockShape），采用 90% 半透明磨砂底色与 MD3E 景深阴影；
+ * - 纯粹单行水平惯性滑动（horizontalScroll），彻底告别多行展开的手势冲突与排版脆弱性；
+ * - 选中态由内容层下方的一枚共享指示器药丸承载，切换时在分类间连续滑动；
+ * - 微型书籍数量胶囊与末尾快捷添加按钮。
+ *
+ * @param categories 供展示的分类项列表 [BookshelfCategory]
+ * @param selectedCategory 当前激活选中的分类项
+ * @param onCategorySelect 用户轻触某分类时的选中回调
+ * @param onAddCategoryClick 用户轻触末尾“+”按钮时的快捷添加分类回调
+ * @param counts 各分类的书籍数量映射表（以 [BookshelfCategory.key] 为键），传空集合即隐藏全部计数胶囊
+ * @param modifier 外部布局修饰符
  */
 @Composable
 fun BookshelfCategoryFloatingDock(

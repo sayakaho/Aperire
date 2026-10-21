@@ -61,7 +61,11 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-/** 全局轻量用户头像内存缓存池 (容量 8 张位图) */
+/**
+ * 全局轻量用户头像内存 LRU 缓存池（最大容量 8 张位图）。
+ *
+ * 线程安全，供多界面间无感复用解码后的用户头像 [ImageBitmap]。
+ */
 internal val avatarMemoryCache = LruCache<String, ImageBitmap>(8)
 
 private val avatarHttpClient: OkHttpClient by lazy {
@@ -138,7 +142,11 @@ private fun decodeLocalAvatar(context: Context, uriString: String): ImageBitmap?
 }
 
 /**
- * 智能重写 Google 头像 URL 尺寸参数，将默认 96px 小图升级为点对点高清规格（384px）
+ * 智能重写 Google 头像 URL 尺寸参数，将默认 96px 小图升级为点对点高清规格（默认 384px）。
+ *
+ * @param url 待重写的原始头像 URL
+ * @param targetSizePx 期望的目标像素尺寸（px）
+ * @return 替换或追加了尺寸参数的高清 URL
  */
 internal fun normalizeAvatarUrl(url: String, targetSizePx: Int = 384): String {
     if (!url.contains("googleusercontent.com")) return url
@@ -153,7 +161,10 @@ internal fun normalizeAvatarUrl(url: String, targetSizePx: Int = 384): String {
 }
 
 /**
- * 后台预热用户头像位图至内存缓存，消除首次进入设置页时的磁盘/网络解码闪烁
+ * 在后台线程预热用户头像位图至内存缓存，消除首次进入相关页面时的磁盘/网络解码闪烁。
+ *
+ * @param context Android 上下文
+ * @param avatarUri 头像图片资源网络 URL 或本地沙盒路径
  */
 internal suspend fun preloadAvatarBitmap(context: Context, avatarUri: String?) {
     val normalizedUri = avatarUri?.takeIf { it.isNotBlank() }?.let { normalizeAvatarUrl(it) } ?: return
@@ -190,7 +201,10 @@ internal suspend fun preloadAvatarBitmap(context: Context, avatarUri: String?) {
 }
 
 /**
- * 跨界面通用的异步用户头像位图加载器（带内存+磁盘双级缓存）
+ * 跨界面通用的异步用户头像位图加载器（带内存+磁盘双级缓存）。
+ *
+ * @param avatarUri 头像图片资源网络 URL 或本地绝对/Content 路径
+ * @return 承载解码后位图的响应式状态 [State]，加载中或失败时为 null
  */
 @Composable
 fun rememberAvatarBitmap(avatarUri: String?): State<ImageBitmap?> {
@@ -279,7 +293,7 @@ private class Cookie9Shape(
 }
 
 /**
- * 独立通用的 Expressive 用户头像组件
+ * 独立通用的 Expressive 用户头像组件。
  *
  * 核心特性：
  * 1. 业务无关性：不关心数据来自 Google 还是其他通道，仅专注解析 [avatarUri] 并渲染头像；
@@ -291,7 +305,7 @@ private class Cookie9Shape(
  * @param modifier 外部布局修饰符
  * @param size 头像容器直径尺寸
  * @param isHeartbeating 是否激活动态心跳形变动效
- * @param enableCookieShape 是否启用 Cookie 形变（false 时恒定保持正圆）
+ * @param enableCookieShape 是否启用 Cookie 形变（为 false 时恒定保持正圆）
  * @param isConfigured 当前账号是否已配置/已连接
  * @param onClick 可选的轻触回调
  */

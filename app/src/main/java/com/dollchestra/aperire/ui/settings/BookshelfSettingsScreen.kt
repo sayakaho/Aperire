@@ -40,6 +40,16 @@ import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.components.SegmentedSliderItem
 import com.dollchestra.aperire.ui.components.SegmentedSwitchItem
 
+/**
+ * 书架视觉排版与交互行为偏好设置页面。
+ *
+ * 负责网格与列表视图切换、网格列数自适应滑块调节、拟物封面开关、点击直接进入阅读模式、
+ * 下拉手势自愈扫描与云同步联动，以及自定义分类管理入口导航。
+ *
+ * @param viewModel 书架设置控制器 [BookshelfSettingsViewModel]
+ * @param onBack 返回上一级页面的导航回调
+ * @param onNavigateToCategoryManagement 跳转自定义分类管理页面的导航回调
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BookshelfSettingsScreen(

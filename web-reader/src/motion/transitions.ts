@@ -1,3 +1,12 @@
+/**
+ * Web Reader 动效执行引擎与翻页转场调度器。
+ *
+ * 职责与业务边界：
+ * - 负责驱动章节切入、手势跟随、翻页吸附及弹簧回弹的纯 GPU 加速 WAAPI 动画；
+ * - 绝不触发浏览器重排（Reflow），所有位移与透明度变更局限于 transform 与 opacity；
+ * - 动画结束后自动清理图层残留样式，保证舞台状态确定性。
+ */
+
 import { MotionTokens, PageMotionTokens, type TransitionOptions } from './tokens';
 import { ensureAnimationLayers, resetAnimationLayers } from './layers';
 
@@ -8,8 +17,9 @@ const DEFAULT_CHAPTER_TRANSITION: Readonly<Required<TransitionOptions>> = {
 };
 
 /**
- * 规范化 WAAPI 动画结束 Promise
- * 仅安全消化用户手势打断产生的 AbortError，其余非预期异常原生抛出并崩溃
+ * 包装 WAAPI 动画结束 Promise。
+ *
+ * 仅安全吞掉用户后续手势打断引发的 [AbortError]，其余非预期异常原生向上抛出。
  */
 function handleAnimationFinished(anim: Animation): Promise<void> {
     return anim.finished.then(() => {}).catch((err: unknown) => {
@@ -21,7 +31,11 @@ function handleAnimationFinished(anim: Animation): Promise<void> {
 }
 
 /**
- * 实时跟随手指滑动的动效变换渲染 (1:1 跟手)
+ * 手势拖拽阶段实时驱动舞台及辅助图层的 1:1 跟手矩阵变换。
+ *
+ * @param stage 主舞台 DOM 节点
+ * @param dx 水平累计拖拽位移物理像素（px）
+ * @param animType 当前配置的动效类型（'slide' | 'cover' | 'fade' | 'none'）
  */
 export function applyDragFollow(stage: HTMLElement, dx: number, animType: string): void {
     if (animType === 'none') return;
@@ -51,10 +65,12 @@ export function applyDragFollow(stage: HTMLElement, dx: number, animType: string
 }
 
 /**
- * 在目标章节切入主舞台时，通过 Web Animations API 播放纯 GPU 加速的轻微过渡动画
- * 1. 纯 GPU 合成图层驱动 (transform + opacity)，绝不触发页面回流 (Reflow)；
- * 2. 动画仅作用于新切入的章节，绝不产生多图层文字交叉重叠；
- * 3. 动画结束后自动清理，绝不残留内联样式。
+ * 目标章节切入主舞台时，通过 Web Animations API 播放纯 GPU 加速的轻微过渡动效。
+ *
+ * @param enteringSection 即将进场的章节 DOM 节点
+ * @param direction 换章方向（'next' 为下一章，'prev' 为上一章，'jump' 为跨章跳转）
+ * @param options 可选的动效时长、缓动曲线与模式参数
+ * @returns 动效完成的 Promise
  */
 export function animateChapterTransition(
     enteringSection: HTMLElement,
@@ -95,7 +111,13 @@ export function animateChapterTransition(
 }
 
 /**
- * 页级平移滑动吸附动画 (Slide)
+ * 播放平移滑动（Slide）模式的页面吸附动画。
+ *
+ * @param stage 主舞台容器节点
+ * @param fromX 起始水平位移像素
+ * @param toX 目标水平位移像素
+ * @param duration 动效持续物理时长（毫秒）
+ * @returns 动画完成 Promise
  */
 export function animateSlideTransition(
     stage: HTMLElement,
@@ -118,7 +140,16 @@ export function animateSlideTransition(
 }
 
 /**
- * 页级层叠覆盖吸附动画 (Cover)
+ * 播放仿真层叠覆盖（Cover）模式的页面吸附与阴影消隐动画。
+ *
+ * @param stage 主舞台容器节点
+ * @param shadow 边缘阴影节点
+ * @param scrim 底层半透明遮罩节点
+ * @param direction 翻页方向（'next' | 'prev'）
+ * @param fromX 当前手指松开时的水平位移
+ * @param duration 动效物理时长（毫秒）
+ * @param distance 目标总位移（默认为屏幕视窗宽度）
+ * @returns 动画全量完成 Promise
  */
 export function animateCoverTransition(
     stage: HTMLElement,
@@ -170,7 +201,14 @@ export function animateCoverTransition(
 }
 
 /**
- * 页级未触发翻页时的弹簧回弹 (Spring Back)
+ * 播放未达到翻页判定阈值时的弹簧回弹归位动画（Spring Back）。
+ *
+ * @param stage 主舞台容器节点
+ * @param shadow 边缘阴影节点
+ * @param scrim 底层遮罩节点
+ * @param fromX 当前手指松开时的水平位移
+ * @param duration 回弹物理时长（毫秒）
+ * @returns 动画全量完成 Promise
  */
 export function animateSpringBack(
     stage: HTMLElement,
@@ -221,7 +259,12 @@ export function animateSpringBack(
 }
 
 /**
- * 页级呼吸淡入淡出动效 (Fade)
+ * 播放呼吸淡入淡出动效（Fade），并在半程透明度为 0 时执行内容滚动重定位。
+ *
+ * @param stage 主舞台容器节点
+ * @param onMidpoint 动画播放至中点（透明度为 0）时的更新回调
+ * @param duration 动效整体时长（毫秒）
+ * @returns 动画完成 Promise
  */
 export function animateFadeTransition(
     stage: HTMLElement,
@@ -256,22 +299,39 @@ export function animateFadeTransition(
     });
 }
 
+/**
+ * 翻页动效统一执行参数契约。
+ */
 export interface PageTurnOptions {
+    /** 主阅读舞台 DOM 容器 */
     stage: HTMLElement;
+    /** 起始平移位移（px） */
     fromX: number;
+    /** 当前滚动视口位置（px） */
     currentX?: number;
+    /** 翻页完成后的目标滚动位置（px） */
     toTargetX: number;
+    /** 翻页方向（'next' | 'prev'） */
     direction: 'next' | 'prev';
+    /** 当前生效的翻页动效类型 */
     animType: 'slide' | 'cover' | 'fade' | 'none';
+    /** 单页基础跨度步长（px） */
     step: number;
+    /** 真正将目标位置写盘并应用到文档 scrollLeft 的回调函数 */
     onApplyScroll: (targetX: number) => void;
+    /** 动画开始前的状态通知 */
     onStartAnimation?: () => void;
+    /** 动画彻底完成后的状态通知 */
     onEndAnimation?: () => void;
 }
 
 /**
- * 统一翻页动效调度器
- * 统一收拢 slide / cover / fade / none 各动效分支、阴影遮罩管理与状态门禁
+ * 统一翻页动效调度器。
+ *
+ * 集中分发 slide / cover / fade / none 各动效分支，管理辅助图层并确保状态自愈。
+ *
+ * @param options 翻页动效执行参数 [PageTurnOptions]
+ * @returns 动画全流程执行完毕的 Promise
  */
 export function executePageTurnTransition(options: PageTurnOptions): Promise<void> {
     const {
@@ -325,7 +385,14 @@ export function executePageTurnTransition(options: PageTurnOptions): Promise<voi
 }
 
 /**
- * 统一未达阈值时的回弹动效调度器
+ * 统一未达到翻页判定阈值时的回弹动效调度器。
+ *
+ * @param stage 主阅读舞台 DOM 容器
+ * @param fromX 手指松开时的当前位移
+ * @param animType 当前生效的动效类型
+ * @param onStartAnimation 动画开始回调
+ * @param onEndAnimation 动画结束回调
+ * @returns 回弹完毕 Promise
  */
 export function executeSpringBackTransition(
     stage: HTMLElement,

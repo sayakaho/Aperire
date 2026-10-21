@@ -87,12 +87,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * TXT 纯文本专用阅读画布 (TxtReaderCanvas)
+ * TXT 纯文本专属排版与阅读画布。
  *
- * 专职负责基于 Compose TextMeasurer 的纯文本离线排版与双模式渲染：
- * 1. 水平分页模式 (PageMode.Horizontal): 离线分页算法切片、HorizontalPager 翻页手势、动效过渡与标准页码换算
- * 2. 垂直连续滚动模式 (PageMode.Vertical): LazyColumn 块级流式排版、连续滚动物理阻尼与快速滚动条
- * 3. TXT 独占的双击交互（添加书签、开关自动翻页、切换主题）与点击翻页热区响应
+ * 承担职责：
+ * 1. 水平分页模式（[PageMode.Horizontal]）：利用 [TextPaginator] 离线切片度量生成物理页面，配合 HorizontalPager 驱动覆盖、淡入与仿真卷曲等翻页过渡动效；
+ * 2. 垂直滚动模式（[PageMode.Vertical]）：利用 LazyColumn 流式渲染段落内容块，集成阻尼拉动切章（[DampedPullIndicator]）与快速滚动条；
+ * 3. 专属手势交互：支持音量键物理翻页、定时自动翻页、双击快捷动作（书签/自动翻页/主题循环）以及分屏热区点击翻页。
+ * 边界声明：不处理 EPUB 压缩包或 WebView 渲染。
+ *
+ * @param state 统一阅读器画布状态与交互动作聚合容器 [ReaderCanvasState]
+ * @param volumeDispatcher 全局物理音量键事件分发器 [VolumeKeyDispatcher]
+ * @param modifier 外部布局修饰符
  */
 @Composable
 fun TxtReaderCanvas(
@@ -704,6 +709,12 @@ fun TxtReaderCanvas(
     }
 }
 
+/**
+ * 水平分页模式下的单页物理内容装配视图。
+ *
+ * @param page 当前页切片模型 [ReaderPage]
+ * @param settings 当前排版偏好设置 [ReadingSettings]
+ */
 @Composable
 fun PageContentView(
     page: ReaderPage,
@@ -721,6 +732,12 @@ fun PageContentView(
     }
 }
 
+/**
+ * 文本内容块（标题、段落、引言、插图、分割线）通用渲染组件。
+ *
+ * @param block 待渲染的领域层内容块模型 [ReaderBlock]
+ * @param settings 当前排版偏好设置 [ReadingSettings]
+ */
 @Composable
 fun BlockContentView(
     block: ReaderBlock,

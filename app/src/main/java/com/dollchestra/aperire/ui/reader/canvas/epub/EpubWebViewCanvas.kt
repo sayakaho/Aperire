@@ -41,6 +41,20 @@ import com.dollchestra.aperire.ui.reader.host.EpubWebViewClient
 import com.dollchestra.aperire.ui.reader.host.EpubWebViewPool
 import com.dollchestra.aperire.ui.theme.LocalReadingColors
 
+/**
+ * EPUB 富文本流核心 WebView 排版画布。
+ *
+ * 承担职责：
+ * 1. 宿主装配：通过 [EpubWebViewPool] 获取复用池中的 [ReaderWebView] 并配置 [EpubWebViewClient] 与 [EpubBridgeHandler]；
+ * 2. 状态机绑定：通过 [EpubEngineController] 驱动章节首屏加载、SPA 跨章寻址及切片差量配置分发；
+ * 3. 交互与动效桥接：绑定物理音量键翻页、定时自动翻页与原生 [DampedPullIndicator] 阻尼切章指示器；
+ * 4. 资源生命周期：在退出组合时解绑控制器并将 WebView 安全重置归还复用池。
+ * 边界声明：不负责封面首帧 120fps 共享元素展开（由 [EpubNativeCoverCanvas] 专职负责）。
+ *
+ * @param state 统一阅读器画布状态与交互动作聚合容器 [ReaderCanvasState]
+ * @param volumeDispatcher 全局物理音量键事件分发器 [VolumeKeyDispatcher]
+ * @param modifier 外部布局修饰符
+ */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun EpubWebViewCanvas(

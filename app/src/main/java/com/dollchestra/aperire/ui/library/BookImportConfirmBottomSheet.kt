@@ -92,13 +92,20 @@ import com.dollchestra.aperire.ui.theme.SheetShape
 import java.util.Locale
 
 /**
- * 书籍导入确认底栏弹窗 (ModalBottomSheet)
+ * 书籍导入确认底栏弹窗（BookImportConfirmBottomSheet）。
  *
  * 遵循 Material 3 Expressive 规范与 Segmented List 浮岛设计：
- * 1. 顶部：标题、已选数量统计、全选/反选/全不选图标操作栏
- * 2. 中间：按目录分组的折叠展开分段卡片组（基于 [ImportFolderGroupCard] 复用组件与 TriStateCheckbox 父子联动）
- * 3. 底部：紧凑单行横向滚动的 [FilterChip] 分类选择栏（支持 Corner Morphing 与快捷新建分类）
- * 4. 底栏：取消与确认导入按钮
+ * 1. 顶部：标题、已选数量统计、全选/反选/全不选图标操作栏；
+ * 2. 中间：按目录分组的折叠展开分段卡片组（基于 [ImportFolderGroupCard] 复用组件与 TriStateCheckbox 父子联动）；
+ * 3. 底部：紧凑单行横向滚动的 [FilterChip] 分类选择栏（支持 Corner Morphing 与快捷新建分类）；
+ * 4. 底栏：取消与确认导入按钮。
+ *
+ * @param state 导入确认面板的核心状态 [ImportConfirmState]（包含扫描状态、候选书籍与分组列表）
+ * @param allCategories 当前书架存在的全量自定义分类列表 [Category]
+ * @param isImporting 当前是否正在执行物理导入入库
+ * @param onDismissRequest 弹窗关闭请求回调
+ * @param onCreateCategory 快捷新建分类回调，传回分类名称并接收新建分类 ID
+ * @param onConfirmImport 用户点击确认导入时的终结回调，回传待导入的书籍 URI-名称对列表与关联的分类 ID 列表
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable

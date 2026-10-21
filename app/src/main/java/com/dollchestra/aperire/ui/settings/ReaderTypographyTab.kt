@@ -44,9 +44,12 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * 排版全要素 (Typography & Layout)
- * 顶部全透明悬浮 Elevated Outlined 卡片实时预览（内含可编辑 TextField），
- * 下方分段列表承载覆盖选项、字体字形、版面间距与内容净化，全量双向绑定 ReaderSettingsViewModel
+ * 阅读器排版全要素设置分区（Typography & Layout）。
+ *
+ * 包含字体字形、字号字重、行距段距、对齐缩进、西文断字换行、简繁汉字转换、空行合并以及内部 CSS 过滤选项。
+ *
+ * @param viewModel 阅读设置 ViewModel [ReaderSettingsViewModel]
+ * @param onNavigateToCustomCss 跳转自定义 CSS 编辑器页面的回调
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

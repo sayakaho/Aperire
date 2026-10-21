@@ -27,22 +27,33 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 
 /**
- * 阻尼拉动方向枚举
+ * 阻尼拉动切章方向枚举。
  */
 enum class DampedPullDirection {
-    Up,    // 触底向上拉动 (进下一章, 居中靠底)
-    Down,  // 触顶向下拉动 (退上一章, 居中靠顶)
-    Left,  // 触右边缘向左拉动 (进下一章, 垂直居中靠右)
-    Right  // 触左边缘向右拉动 (退上一章, 垂直居中靠左)
+    /** 触底向上拉动（进下一章，居中靠底）。 */
+    Up,
+
+    /** 触顶向下拉动（退上一章，居中靠顶）。 */
+    Down,
+
+    /** 触右边缘向左拉动（进下一章，垂直居中靠右）。 */
+    Left,
+
+    /** 触左边缘向右拉动（退上一章，垂直居中靠左）。 */
+    Right
 }
 
 /**
- * 阻尼拉动进度指示器 (Material 3 Expressive CircularWavyProgressIndicator)
+ * 阻尼切章拉动进度指示器。
  *
- * 遵循 PixelMotion / compose-motion-designer 动效体系：
- * 1. Draw-Phase Execution：通过 graphicsLayer 实时驱动 translationX/Y、scale 与 rotation，零额外 Recomposition 损耗；
- * 2. Multi-Directional Tension：支持上下、左右四向阻尼弹性浮动跟随与回弹；
- * 3. Snapping Threshold Pop：跨过 100% 临界阈值时，触发 Snappy 弹性弹跳 (1.12x)、箭头 180° 翻转与色彩跃迁。
+ * 采用 Material 3 Expressive [CircularWavyProgressIndicator] 波浪环形指示器，
+ * 在绘制阶段（Draw-Phase）通过 `graphicsLayer` 实时更新平移、缩放与旋转，避免频繁重组；
+ * 支持四向阻尼位移跟随，跨越 100% 触发阈值时触发回弹缩放与箭头 180° 翻转。
+ *
+ * @param progress 当前阻尼拉动进度比例（0.0f 表示未拉动，>= 1.0f 达到触发阈值）
+ * @param visible 指示器当前是否处于可见状态
+ * @param direction 阻尼拉动的物理方向 [DampedPullDirection]
+ * @param modifier 外部布局修饰符
  */
 @Composable
 fun DampedPullIndicator(

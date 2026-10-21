@@ -14,13 +14,28 @@ import com.dollchestra.aperire.ui.reader.host.EpubBridgeCommander
 import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler
 
 /**
- * 纯 Kotlin EPUB 渲染引擎控制器 (Engine Controller)
+ * EPUB 富文本渲染引擎控制器（Engine Controller）。
  *
- * 核心职责：
- * 1. 宿主解耦：管理与 [WebView] 的动态绑定（attach / detach），支持独立单元测试；
- * 2. Settings 切片差量调度：维护 Palette、Typography、PageMode、Gestures 快照，仅当切片变更时下发指令；
- * 3. 寻址与章节状态机：管理首屏 `loadUrl` 与 SPA 异步跨章（`NavigateTo` / `RestoreProgress`），防倒流防竞态；
- * 4. 出站通信路由：装配 [EpubBridgeHandler]，接收并统一分发 Web 微内核回传事件。
+ * 承担职责：
+ * 1. 宿主解耦管理：管理与 [WebView] 的动态绑定（[attachWebView] 与 [detachWebView]）；
+ * 2. 偏好切片差量调度：维护 Palette、Typography、PageMode、Gestures 四类配置切片哈希快照，在 [dispatchSettings] 中仅当字段实际变动时下发微指令；
+ * 3. 寻址与章节状态机：统一管理首屏 `loadUrl` 冷加载与 SPA 动态跨章（[ReaderInboundCommand.NavigateTo] / [ReaderInboundCommand.RestoreProgress]），防止旧代际逆向回流与竞态死锁；
+ * 4. 出站通信路由：装配 [EpubBridgeHandler]，接收并将 Web 微内核回传事件统一分发至原生端。
+ * 边界声明：不参与 DOM 节点生成，不直接进行物理像素布局计算。
+ *
+ * 属于 UI Canvas 跨端调度控制器，生命周期由阅读器画布持有并在主线程调度。
+ *
+ * @param onNavigationAck 收到导航代际确认（ACK）时的业务回调
+ * @param onProgressUpdate 收到章内进度上报时的业务回调
+ * @param onPageProgressChanged 收到分页页码变更时的业务回调
+ * @param onChapterIndexChanged 收到活动章节索引切换时的业务回调
+ * @param onPrevChapter 收到翻至上一章请求时的业务回调
+ * @param onNextChapter 收到翻至下一章请求时的业务回调
+ * @param onToggleControls 收到轻触中心唤起/收起控制栏请求时的业务回调
+ * @param onImageLongPress 收到长按插图事件时的业务回调
+ * @param onDampedPullProgress 收到阻尼拉动进度时的业务回调
+ * @param onDampedPullRelease 收到阻尼释放触发跳转时的业务回调
+ * @param onHaptic 收到触觉振动反馈请求时的业务回调
  */
 class EpubEngineController(
     private val onNavigationAck: (requestId: Long, chapterIndex: Int) -> Unit = { _, _ -> },
@@ -69,6 +84,13 @@ class EpubEngineController(
 
     internal var pendingDispatch: PendingChapterDispatch? = null
 
+    /**
+     * 将活跃的 [WebView] 宿主视图绑定至当前引擎控制器。
+     *
+     * 若存在挂起的章节寻址请求，立即触发补发调度。
+     *
+     * @param view 承载渲染的 WebView 实例
+     */
     fun attachWebView(view: WebView) {
         this.webView = view
         pendingDispatch?.let { pending ->
@@ -85,6 +107,9 @@ class EpubEngineController(
         }
     }
 
+    /**
+     * 解绑当前 [WebView] 宿主并重置所有切片哈希快照。
+     */
     fun detachWebView() {
         this.webView = null
         this.isInitialPageLoaded = false
@@ -94,6 +119,12 @@ class EpubEngineController(
         this.lastGesturesHash = null
     }
 
+    /**
+     * 在 WebView 页面完成加载回调中同步引擎状态。
+     *
+     * @param url 当前加载完成的页面地址
+     * @param virtualDomain 当前图书的虚拟根域名前缀
+     */
     fun onPageFinished(url: String?, virtualDomain: String) {
         if (url != null && url.startsWith(virtualDomain)) {
             isInitialPageLoaded = true
@@ -163,7 +194,12 @@ class EpubEngineController(
     }
 
     /**
-     * 预置首屏初始切片快照（Seed），避免首帧组合时因 Hash 为 null 产生全部 4 类冗余 IPC 广播
+     * 预置首屏初始切片快照（Seed），避免首帧组合时因 Hash 为 null 产生全部 4 类冗余 IPC 广播。
+     *
+     * @param settings 当前生效的排版偏好 [ReadingSettings]
+     * @param bgHex 背景色十六进制串
+     * @param fgHex 文本前景色十六进制串
+     * @param isDark 是否暗色主题
      */
     fun seedSettingsSnapshot(
         settings: ReadingSettings,
@@ -182,6 +218,17 @@ class EpubEngineController(
         lastGesturesHash = computeGesturesHash(settings)
     }
 
+    /**
+     * 向底层 Web Reader 差量分发偏好配置更新。
+     *
+     * 仅当下发切片字段的哈希值发生实际变动时才构造对应的微指令下发。
+     *
+     * @param settings 最新的排版偏好 [ReadingSettings]
+     * @param bgHex 背景色十六进制串
+     * @param fgHex 前景色十六进制串
+     * @param isDark 是否暗色模式
+     * @param force 是否忽略哈希对比强制下发全部切片配置（默认 false）
+     */
     fun dispatchSettings(
         settings: ReadingSettings,
         bgHex: String,
@@ -247,7 +294,18 @@ class EpubEngineController(
     }
 
     /**
-     * 章节寻址与页面加载调度状态机
+     * 响应章节变动并驱动底层 WebView 执行首屏加载或 SPA 跨章寻址。
+     *
+     * 区分首屏直接加载、同章节内进度还原（[ReaderInboundCommand.RestoreProgress]）
+     * 以及跨章节平滑过渡（[ReaderInboundCommand.NavigateTo]）。
+     *
+     * @param chapter 目标章节元数据 [Chapter]
+     * @param chapters 全量章节列表
+     * @param virtualDomain 当前图书的虚拟根域名前缀
+     * @param seekRequestId 寻址代际请求 ID（非寻址场景为 0L）
+     * @param initialProgress 目标章内浮点阅读进度
+     * @param initialCharOffset 目标字符偏移量
+     * @param targetImagePath 可选的聚焦插图路径
      */
     fun onChapterChanged(
         chapter: Chapter,
@@ -348,6 +406,11 @@ class EpubEngineController(
         }
     }
 
+    /**
+     * 向底层 Web Reader 发送前后单页翻页控制指令。
+     *
+     * @param forward true 表示向后翻页（下一页），false 表示向前翻页（上一页）
+     */
     fun turnPage(forward: Boolean) {
         val targetView = webView ?: return
         EpubBridgeCommander.sendCommand(targetView, ReaderInboundCommand.TurnPage(forward))
@@ -361,6 +424,11 @@ class EpubEngineController(
         }
     }
 
+    /**
+     * 处理由 [EpubBridgeHandler] 派发的 Web 微内核出站事件。
+     *
+     * @param event 领域层强类型出站事件模型 [ReaderOutboundEvent]
+     */
     fun handleOutboundEvent(event: ReaderOutboundEvent) {
         when (event) {
             is ReaderOutboundEvent.NavigationAck -> {

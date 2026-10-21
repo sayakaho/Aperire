@@ -9,14 +9,20 @@ import android.widget.EdgeEffect
 import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
 
 /**
- * 专为富文本与垂直无缝阅读器设计的自定义 WebView 宿主 (L1 View Primitive)
+ * 专为富文本与垂直连续排版定制的阅读器 WebView 宿主视图。
  *
- * 核心特性：
- * 1. 垂直模式手势解耦：正文由 Chromium 合成器以 120Hz 硬件加速自主滚动，JS 端零 touchmove 拦截；
- * 2. 触底/触顶越界原生捕获：由 overScrollBy 第一帧捕获越界瞬间，记录当前触点 boundY 并激活 isDampedActive = true；
- * 3. 阻尼态手势彻底截断：一旦激活阻尼，onTouchEvent 拦截并消费后续所有 ACTION_MOVE (return true)，死死冻结正文，杜绝漂移 Bug；
- * 4. 单真相源对称 Stretch 驱动：基于 DampedOverscrollMath 单真相源，自持 Android 12+ EdgeEffect，
- *    在 draw(canvas) 中驱动 RenderNode Stretch 物理行间距拉伸，并在反向滑动时自然平滑反向缩回。
+ * 承担职责：
+ * 1. 垂直模式手势解耦：正文由 Chromium 合成器以硬件加速自主滚动，JavaScript 端无需拦截 touchmove；
+ * 2. 触边越界捕获：通过 [overScrollBy] 首帧捕获越界物理增量并激活阻尼过渡态（[isDampedActive]）；
+ * 3. 阻尼手势拦截：进入阻尼区后在 [onTouchEvent] 中消费后续 ACTION_MOVE 手势并锁定内容滚移；
+ * 4. 物理拉伸渲染：基于 [DampedOverscrollMath] 阻尼计算模型，驱动 Android 12+ 原生 [EdgeEffect]
+ *    在 [draw] 中执行 RenderNode Stretch 弹性拉伸与阻尼回弹。
+ * 边界声明：不负责 EPUB 包内容解析或 DOM 结构重排。
+ *
+ * 属于 UI Host 视图像素级基础设施，生命周期由 [EpubWebViewPool] 托管。
+ * 必须在主线程（Main Thread）中初始化与操作，非线程安全。
+ *
+ * @param context 视图上下文
  */
 @SuppressLint("ViewConstructor")
 class ReaderWebView(context: Context) : WebView(context) {
@@ -252,6 +258,11 @@ class ReaderWebView(context: Context) : WebView(context) {
         return super.onTouchEvent(event)
     }
 
+    /**
+     * 重置阻尼过卷物理状态与监听器引用。
+     *
+     * 终止 EdgeEffect 动画管线，清空方向、阻尼位移、触点坐标及所有外部手势监听回调。
+     */
     fun resetOverscrollState() {
         isDampedActive = false
         overscrollDirection = null

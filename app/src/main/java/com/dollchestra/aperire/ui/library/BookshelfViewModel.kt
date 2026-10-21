@@ -43,6 +43,23 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/**
+ * 书架主界面的核心业务状态与交互 ViewModel。
+ *
+ * 职责与业务边界：
+ * - 负责聚合图书持久化数据、阅读进度、内置及自定义分类视图；
+ * - 统筹下拉三级任务管道（图书物理自愈巡检、目录增量扫描、云端快照同步）；
+ * - 负责处理批量多选删除、分类批量绑定、快速排序与网格缩放手势配置；
+ * - 管理从文件选择器或配置目录扫描的二级导入确认状态机（[ImportConfirmState]）；
+ * - 不负责阅读器内部排版渲染或页面导航栈（分别由 ReaderViewModel 与 AperireNavigator 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 依托 Compose 页面条目导航栈托管，生命周期贯穿主屏幕会话。
+ *
+ * 并发与线程安全模型：
+ * - 在 `viewModelScope` 中调度异步协程，所有 Room 事务与 SAF 磁盘 I/O 下沉至 `Dispatchers.IO`；
+ * - UI 状态严格通过只读 [StateFlow] 与 [SharedFlow] 向上暴露，内部状态变更严格遵循不可变数据流。
+ */
 class BookshelfViewModel(application: Application) : AndroidViewModel(application) {
 
     private val bookRepository = RepositoryProvider.bookRepository(application)
@@ -346,12 +363,20 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
     private var scanJob: Job? = null
 
+    /**
+     * 关闭或取消图书导入确认面板，终止正在进行的后台目录扫描。
+     */
     fun dismissImportConfirm() {
         scanJob?.cancel()
         scanJob = null
         _importConfirmState.value = null
     }
 
+    /**
+     * 切换当前选中的书架分类视图。
+     *
+     * @param category 目标书架分类实体 [BookshelfCategory]
+     */
     fun selectCategory(category: BookshelfCategory) {
         pendingCategory.value = category
         viewModelScope.launch {
@@ -359,24 +384,44 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * 更新书架排序依据维度。
+     *
+     * @param sortBy 目标排序依据 [BookshelfSortBy]
+     */
     fun setSortBy(sortBy: BookshelfSortBy) {
         viewModelScope.launch {
             settingsStore.updateSortBy(sortBy)
         }
     }
 
+    /**
+     * 更新书架排序顺逆方向。
+     *
+     * @param order 目标排序顺序 [BookshelfSortOrder]
+     */
     fun setSortOrder(order: BookshelfSortOrder) {
         viewModelScope.launch {
             settingsStore.updateSortOrder(order)
         }
     }
 
+    /**
+     * 更新网格模式下列数布局。
+     *
+     * @param columns 期望网格列数
+     */
     fun setGridColumns(columns: Int) {
         viewModelScope.launch {
             settingsStore.updateGridColumns(columns)
         }
     }
 
+    /**
+     * 新增自定义书架分类。
+     *
+     * @param categoryName 分类名称
+     */
     fun addCategory(categoryName: String) {
         val trimmed = categoryName.trim()
         if (trimmed.isEmpty()) return
@@ -387,7 +432,10 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /**
-     * 为待导入弹窗快捷添加新分类并返回其 ID
+     * 为待导入弹窗快捷添加新分类并异步回传其主键 ID。
+     *
+     * @param name 新分类名称
+     * @param onCreated 分类持久化创建成功后的回调
      */
     fun createCategoryForImport(name: String, onCreated: (Long) -> Unit) {
         val trimmed = name.trim()
@@ -399,6 +447,14 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * 导入单本图书文件并持久化入库。
+     *
+     * @param uri 外部 SAF 文件 URI
+     * @param fileName 原始文件名
+     * @param category 可选归属分类（为 null 时使用当前活动分类）
+     * @param onSuccess 导入解析成功后的回调，回传新书籍主键 ID
+     */
     fun importBook(uri: Uri, fileName: String, category: BookshelfCategory? = null, onSuccess: (Long) -> Unit) {
         viewModelScope.launch {
             _isImporting.value = true
@@ -422,7 +478,11 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /**
-     * 准备从文件选择器导入
+     * 准备从系统文件选择器导入所选文件列表，弹出确认面板或执行单文件极速直入。
+     *
+     * @param items 选中的文件三元组清单 (Uri, 文件名, 文件大小)
+     * @param defaultGroupTitle 默认分组标题
+     * @param onSingleFileFastTrack 命中单文件极速直入策略时的成功回调
      */
     fun prepareImportFromFiles(
         items: List<Triple<Uri, String, Long>>,
@@ -486,7 +546,11 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /**
-     * 准备从配置目录扫描导入
+     * 准备从配置目录扫描并构建候选书籍列表，随后弹出确认底栏。
+     *
+     * @param onNoDirectories 未配置任何扫描目录时的回调
+     * @param onPermissionRevoked 目录 SAF 读取权限被撤销时的回调
+     * @param onNoFilesFound 目录下未扫描到任何有效支持书籍时的回调
      */
     fun prepareImportFromDirectory(
         onNoDirectories: () -> Unit,
@@ -576,7 +640,11 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /**
-     * 确认导入选中的书籍与分类
+     * 确认导入选中的书籍与分类。
+     *
+     * @param selectedBooks 用户确认勾选的 (Uri, 文件名) 列表
+     * @param categoryIds 用户为这批书籍选择绑定的分类主键 ID 集合
+     * @param onCompleted 导入完成回调，传回成功入库的书籍总数
      */
     fun executeConfirmedImport(
         selectedBooks: List<Pair<Uri, String>>,
@@ -609,6 +677,13 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * 批量导入图书文件并直接入库。
+     *
+     * @param items 待导入的文件对列表 (Uri, 文件名)
+     * @param category 可选归属分类（为 null 时使用当前活动分类）
+     * @param onCompleted 导入成功后的回调函数，回传成功导入总数
+     */
     fun importMultipleBooks(
         items: List<Pair<Uri, String>>,
         category: BookshelfCategory? = null,
@@ -639,8 +714,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /**
-     * 根据书籍管理设置中的目录与规则执行全量扫描与入库
-     * 回调传递 (hasDirectories: Boolean, importedCount: Int)
+     * 根据书籍管理设置中的目录与规则执行全量扫描与入库。
+     *
+     * @param onResult 扫描结果回调，回传 (hasDirectories: 是否已配置有效目录, importedCount: 成功导入的新书数量)
      */
     fun scanAndImportFromConfiguredDirectories(
         onResult: (hasDirectories: Boolean, importedCount: Int) -> Unit
@@ -667,22 +743,44 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * 根据主键 ID 删除单本书籍实体及关联沙盒存储。
+     *
+     * @param bookId 待删除的书籍主键 ID
+     */
     fun deleteBook(bookId: Long) {
         viewModelScope.launch {
             bookRepository.deleteBook(bookId)
         }
     }
 
+    /**
+     * 响应式获取单本书籍关联的分类列表数据流。
+     *
+     * @param bookId 目标书籍主键 ID
+     * @return 分类列表流 [Flow]
+     */
     fun getCategoriesForBook(bookId: Long): Flow<List<Category>> {
         return categoryRepository.getCategoriesForBook(bookId)
     }
 
+    /**
+     * 设置单本书籍关联的分类列表（全量覆写）。
+     *
+     * @param bookId 目标书籍主键 ID
+     * @param categoryIds 目标分类主键 ID 清单
+     */
     fun setBookCategories(bookId: Long, categoryIds: List<Long>) {
         viewModelScope.launch {
             categoryRepository.setBookCategories(bookId, categoryIds)
         }
     }
 
+    /**
+     * 批量删除书籍。
+     *
+     * @param bookIds 待删除的书籍主键 ID 集合
+     */
     fun deleteBooks(bookIds: Set<Long>) {
         if (bookIds.isEmpty()) return
         viewModelScope.launch {
@@ -692,6 +790,12 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * 批量设置多本书籍的分类关联（全量覆写每本书的关联分类）。
+     *
+     * @param bookIds 目标书籍主键 ID 集合
+     * @param categoryIds 目标分类主键 ID 列表
+     */
     fun setBooksCategories(bookIds: Set<Long>, categoryIds: List<Long>) {
         if (bookIds.isEmpty()) return
         viewModelScope.launch {

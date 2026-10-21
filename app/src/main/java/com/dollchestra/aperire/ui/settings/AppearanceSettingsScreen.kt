@@ -82,6 +82,16 @@ import com.dollchestra.aperire.ui.components.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.theme.parseHexColor
 import com.dollchestra.aperire.ui.theme.previewColorsForStyle
 
+/**
+ * 外观与主题设置页面。
+ *
+ * 提供深浅色与 AMOLED 纯黑模式切换、动态壁纸与预设种子色彩选取、
+ * Material 3 Expressive 调色盘风格（Tonal Spot / Vibrant / Expressive 等）及算法规范版本配置。
+ *
+ * @param viewModel 外观设置控制器 [AppearanceSettingsViewModel]
+ * @param onBack 返回上一级页面的导航回调
+ * @param onNavigateToPalettePreview 跳转全色阶调色盘全景预览页面的导航回调
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppearanceSettingsScreen(
@@ -231,11 +241,6 @@ fun AppearanceSettingsScreen(
 }
 
 
-/**
- * Aperire 专属微缩手机 Hero 模拟器
- * 1. 右上角 FilledIconButton
- * 2. 真实三段分离底栏：左独立搜索、中3Tab主栏、右独立伴生继续阅读 FAB
- */
 @Composable
 private fun AperirePhoneMockupHero() {
     Surface(
@@ -483,9 +488,6 @@ private fun AperirePhoneMockupHero() {
     }
 }
 
-/**
- * 手机模拟器内的书架小卡片
- */
 @Composable
 private fun MockupMiniBookItem(
     modifier: Modifier = Modifier,
@@ -531,9 +533,6 @@ private fun MockupMiniBookItem(
 
 
 
-/**
- * 种子色彩四分区正方形 Swatch 横向滚动列表
- */
 @Composable
 private fun SeedColorFourZoneRow(
     selectedHex: String,
@@ -600,9 +599,6 @@ private fun SeedColorFourZoneRow(
     }
 }
 
-/**
- * 通用正方形 Swatch 容器基座 (处理尺寸、圆角、背景、点击响应与选中边框)
- */
 @Composable
 private fun SquareSwatchContainer(
     isSelected: Boolean,
@@ -631,9 +627,6 @@ private fun SquareSwatchContainer(
     )
 }
 
-/**
- * 正方形四分区色彩 Swatch 组件 (上1/2 Primary, 左下1/4 Secondary, 右下1/4 Tertiary, 中间核心圆)
- */
 @Composable
 private fun FourZoneSquareSwatch(
     colors: FourZoneColors,
@@ -701,10 +694,6 @@ private fun FourZoneSquareSwatch(
     }
 }
 
-/**
- * 色彩体系与风格 (Color System & Style) 分段列表组
- * 调色盘风格与色彩规范版本统一使用 SegmentedDropdownItem，调色盘风格支持胶囊前置独立色块与下拉菜单色彩预览
- */
 @Composable
 private fun ColorSystemSegmentedSection(
     currentSeed: Color,

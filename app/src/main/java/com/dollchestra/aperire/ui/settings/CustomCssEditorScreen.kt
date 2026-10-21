@@ -86,6 +86,15 @@ em, strong {
 }
 """
 
+/**
+ * 阅读器全局自定义 CSS 样式编辑器页面。
+ *
+ * 集成 Sora CodeEditor 原生编辑组件，提供基础 CSS 语法词法高亮、深浅主题动态切换、
+ * 移动端辅助符号输入条，并将样式文本落盘至应用沙盒 `custom_reader.css` 文件。
+ *
+ * @param onBack 返回上一级页面的导航回调
+ * @param modifier 外部布局修饰符
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CustomCssEditorScreen(
@@ -207,9 +216,6 @@ fun CustomCssEditorScreen(
     }
 }
 
-/**
- * 原生轻量 CSS 语言解析与着色器
- */
 private class SimpleCssLanguage : EmptyLanguage() {
     private val analyzeManager = CssAnalyzeManager()
 
@@ -355,9 +361,6 @@ private class SimpleCssLanguage : EmptyLanguage() {
     }
 }
 
-/**
- * 底部快捷符号栏
- */
 @Composable
 private fun CssSymbolToolbar(
     onInsertSymbol: (String) -> Unit,

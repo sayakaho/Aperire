@@ -22,7 +22,16 @@ import java.io.InputStream
 import kotlin.math.abs
 
 /**
- * 跨端首屏渲染参数模型
+ * Native 与 Web Reader 跨端首屏排版渲染参数载体。
+ *
+ * @property settings 当前生效的排版偏好设置 [ReadingSettings]
+ * @property chapter 当前章节元数据 [Chapter]
+ * @property bgHex 当前阅读背景色十六进制字符串（如 "#FFFFFF"）
+ * @property fgHex 当前正文文本色十六进制字符串（如 "#000000"）
+ * @property isDark 是否处于暗色模式
+ * @property initialChapterProgress 入场章内初始阅读进度（0.0f ~ 1.0f）
+ * @property initialCharOffset 入场初始字符偏移量
+ * @property seekRequestId 入场寻址代际请求 ID
  */
 data class EpubRenderParams(
     val settings: ReadingSettings,
@@ -36,9 +45,25 @@ data class EpubRenderParams(
 )
 
 /**
- * 负责解析虚拟域名（https://book-{uuid}.epub.local/）请求，
- * 映射到 EpubArchive、应用内部 assets 或沙盒文件，输出带有正确 MIME 和响应头的 WebResourceResponse。
- * 属于 UI Host 呈现网关层组件。
+ * EPUB 虚拟域名静态资产解析与网络资源拦截提供器。
+ *
+ * 承担职责：
+ * 1. 虚拟域名路由：解析形如 `https://book-{uuid}.epub.local/` 的本地网络请求；
+ * 2. 桥接脚本与样式注入：提供内置 `reader-theme.css`、`reader-bridge.js` 及沙盒自定义 CSS；
+ * 3. 章节 HTML 装配：拦截 `.xhtml`/`.html` 请求，调用 [EpubChapterPipeline] 预处理并注入视口 Meta、基础 CSS 变量与 [InitialReaderConfig] 首屏启动配置；
+ * 4. 资源归档读取：从 [EpubArchive] 解压图片、字体、音视频等二进制流并包装为带合法 MIME 的 [WebResourceResponse]；
+ * 5. 异步预热：支持后台预处理临近章节 HTML 缓存。
+ * 边界声明：不直接参与视图渲染，不持有 WebView 控件实例。
+ *
+ * 属于 UI Host 呈现网关层组件，随 EPUB 阅读会话创建并实现 [AutoCloseable] 接口以释放归档。
+ * 具备线程安全保证：[provideAsset] 会在 Chromium 多个并发网络线程被并发调用，解压与流转换使用同步锁与内存 ByteArrayInputStream 隔离。
+ *
+ * @param context 应用程序或活动上下文
+ * @param book 当前阅读的目标书籍领域实体 [Book]
+ * @param chaptersProvider 全量章节列表提供者
+ * @param paramsProvider 当前排版渲染动态参数提供者
+ * @param pipeline 章节 HTML 清洗与装配管道 [EpubChapterPipeline]
+ * @param archiveProvider 可选的外部解压归档单例提供函数
  */
 class EpubAssetProvider(
     private val context: Context,
@@ -64,13 +89,21 @@ class EpubAssetProvider(
         }
     }
 
+    /**
+     * 清空章节清洗与排版管道的内存缓存。
+     */
     fun clearCache() {
         pipeline.clearCache()
     }
 
     /**
-     * 在后台 IO 协程中由近及远异步预热全书章节 HTML 缓存，
-     * 预热后的章节在 WebView 发起拦截请求时可 0 延迟直接返回 ByteArrayInputStream。
+     * 在后台 IO 协程中以中心章节为圆心由近及远异步预热全书章节 HTML 内存缓存。
+     *
+     * 预热完成的章节在后续 WebView 发起网络请求时将直接命中内存字节流，消除磁盘读取延迟。
+     *
+     * @param scope 承载预热任务的协程作用域
+     * @param centerChapterIndex 优先预热的中心辐射章节索引（默认 0）
+     * @return 预热协程任务句柄 [Job]
      */
     fun preloadChaptersAsync(
         scope: CoroutineScope,
@@ -103,6 +136,14 @@ class EpubAssetProvider(
         }
     }
 
+    /**
+     * 根据请求的绝对 URL 解析并分发拦截资源响应。
+     *
+     * 识别虚拟域名匹配规则，分流处理内置样式/脚本、章节 XHTML 动态装配以及包内图片字体等静态二进制资源。
+     *
+     * @param url WebView 发起的请求 URL
+     * @return 包含对应资源字节流与 HTTP 响应头的 [WebResourceResponse]；若非当前书籍虚拟域名请求则返回 null
+     */
     fun provideAsset(url: String?): WebResourceResponse? {
         val reqUrl = url ?: return null
         if (!reqUrl.startsWith(virtualDomain, ignoreCase = true)) return null
@@ -281,15 +322,34 @@ class EpubAssetProvider(
     }
 
     companion object {
+        /**
+         * 基于书籍全局唯一 UUID 计算其专有的虚拟域名前缀。
+         *
+         * @param bookUuid 图书全局唯一标识 UUID
+         * @return 格式为 `https://book-{uuid}.epub.local/` 的虚拟域名协议头
+         */
         fun getVirtualDomain(bookUuid: String): String {
             return "https://book-${bookUuid.lowercase()}.epub.local/"
         }
 
+        /**
+         * 从应用内部资产目录读取指定路径的文件字节流。
+         *
+         * @param context 应用程序上下文
+         * @param assetPath 相对于 `assets/` 根目录的文件路径
+         * @return 包含完整内存数据的 [InputStream]
+         */
         fun readAssetStream(context: Context, assetPath: String): InputStream {
             val bytes = context.assets.open(assetPath).use { it.readBytes() }
             return ByteArrayInputStream(bytes)
         }
 
+        /**
+         * 根据资源文件后缀名匹配标准 HTTP Content-Type MIME 类型。
+         *
+         * @param path 目标资源文件路径或文件名
+         * @return 匹配的 MIME 字符串（如 "image/jpeg"、"text/css"、"text/html" 等）
+         */
         fun getMimeType(path: String): String {
             return when (path.substringAfterLast('.', "").lowercase()) {
                 "css" -> "text/css"

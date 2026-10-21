@@ -103,7 +103,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * 账号与云端同步设置界面
+ * 账号与云端同步设置页面。
+ *
+ * 管理 WebDAV 与 Google Drive 云端服务凭据配置、多维度同步偏好（阅读进度、高亮书签、分类、历史、设置及书籍文件），
+ * 并提供全量数据快照的主动备份与双向拉取合并能力。
+ *
+ * @param onBack 返回上一级页面的导航回调
+ * @param viewModel 账号与同步设置业务控制器 [AccountsSettingsViewModel]
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -249,9 +255,6 @@ fun AccountsSettingsScreen(
     }
 }
 
-/**
- * 状态指示微胶囊数据载体
- */
 private data class AccountStatusBadge(
     val containerColor: Color,
     val contentColor: Color,
@@ -260,14 +263,6 @@ private data class AccountStatusBadge(
     val isGoogle: Boolean = false
 )
 
-/**
- * 顶部用户头像与已连接云服务信息 Hero 区域
- *
- * 彻底去卡片化设计，直接平铺在画板背景 Surface 上；
- * 恒定代表当前用户的全局账号身份与头像，不随下方具体服务的切换而发生跳变；
- * 居中单容器搭载 Material 3 Expressive Cookie Shape Morphing 动态心跳；
- * 状态与服务标识内敛于微胶囊，技术性端点 URL 下沉至配置卡片。
- */
 @Composable
 private fun AccountProfileHero(
     uiState: AccountsUiState,
@@ -423,10 +418,6 @@ private fun AccountProfileHero(
     }
 }
 
-/**
- * 选中的云服务配置详情表单卡片
- * 搭载 Material 3 Expressive 方向感知水平推拉与高度平滑自适应弹簧动效
- */
 @Composable
 private fun CloudServiceConfigurationCard(
     uiState: AccountsUiState,
@@ -494,9 +485,6 @@ private fun CloudServiceConfigurationCard(
     }
 }
 
-/**
- * WebDAV 配置表单内容
- */
 @Composable
 private fun WebDavConfigurationContent(
     uiState: AccountsUiState,
@@ -645,13 +633,6 @@ private fun WebDavConfigurationContent(
     }
 }
 
-/**
- * Google Drive 账号与配置内容
- *
- * 彻底消除多余 Google 图标与冗余信息复读：
- * - 已连接状态：去除重复头像与大 Logo，聚焦呈现“登录账号”、“存储作用域 (AppData 沙盒)”与退出操作；
- * - 未连接状态：采用极简单动作卡 (Minimalist CTA)，去除悬浮大 Logo，仅保留说明与唯一标准登录按钮。
- */
 @Composable
 private fun GoogleDriveConfigurationContent(
     uiState: AccountsUiState,
@@ -755,9 +736,6 @@ private fun GoogleDriveConfigurationContent(
     }
 }
 
-/**
- * 同步内容维度选择分段组
- */
 @Composable
 private fun SyncContentGroup(
     syncSettings: SyncSettings,
@@ -848,9 +826,6 @@ private fun SyncContentGroup(
     }
 }
 
-/**
- * 云端数据管理动作组（上传 vs 同步独立拆分）
- */
 @Composable
 private fun CloudActionsGroup(
     isUploading: Boolean,

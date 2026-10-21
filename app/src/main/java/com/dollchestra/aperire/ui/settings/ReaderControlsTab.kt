@@ -87,8 +87,13 @@ import com.dollchestra.aperire.ui.components.SegmentedSwitchItem
 import kotlin.math.roundToInt
 
 /**
- * 翻页与操作 (Controls)
- * 模式选择（带 Icon 的 ButtonGroup）、无额外标题的模式专属卡片组、触控点击翻页、自动翻页与手势、按键与触觉反馈
+ * 翻页与操作设置分区（Controls）。
+ *
+ * 包含：翻页模式选择（水平/垂直）、阻尼切章灵敏度、仿真翻页动画、滚屏重叠与渐变遮罩、
+ * 触控点击翻页热区方案与自定义九宫格调节、自动翻页、双击快捷动作、物理音量键翻页与触觉震动反馈。
+ *
+ * @param viewModel 阅读设置 ViewModel [ReaderSettingsViewModel]
+ * @param modifier 外部布局修饰符
  */
 @Composable
 internal fun ControlsSettingsSection(
@@ -124,6 +129,33 @@ internal fun ControlsSettingsSection(
     )
 }
 
+/**
+ * 翻页与操作内容呈现组件（无状态解耦设计）。
+ *
+ * @param settings 当前生效的阅读器偏好设置 [ReadingSettings]
+ * @param onPageModeChange 翻页模式变更回调
+ * @param onDampedPullSensitivityChange 阻尼下拉灵敏度变更回调
+ * @param onPageTurnAnimationChange 仿真翻页动画变更回调
+ * @param onScrollOverlapChange 滚动重叠高度变更回调
+ * @param onEdgeFadeMaskChange 边缘渐隐遮罩开关回调
+ * @param onHideScrollBarChange 隐藏滚动条开关回调
+ * @param onTapSidesToTurnChange 屏幕边缘翻页主开关回调
+ * @param onSwapTapZonesChange 左右热区对调开关回调
+ * @param onOneHandedModeChange 单手模式开关回调
+ * @param onTapZoneLayoutChange 热区预设布局切换回调
+ * @param onCustomTapGridLinesChange 自定义网格分割线更新回调
+ * @param onCustomTapGridCellActionChange 自定义网格单元动作更新回调
+ * @param onResetCustomTapGrid 重置自定义网格回调
+ * @param onAutoTurnEnabledChange 自动翻页开关回调
+ * @param onAutoTurnIntervalChange 自动翻页间隔时间变更回调
+ * @param onDoubleTapActionChange 双击动作变更回调
+ * @param onVolumeKeyTurnChange 音量键翻页开关回调
+ * @param onReverseVolumeKeysChange 音量键反向开关回调
+ * @param onHapticFeedbackChange 翻页震动开关回调
+ * @param onBoundaryHapticFeedbackChange 边界阻尼震动开关回调
+ * @param onKeepScreenOnChange 屏幕常亮开关回调
+ * @param modifier 外部布局修饰符
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ControlsSettingsContent(

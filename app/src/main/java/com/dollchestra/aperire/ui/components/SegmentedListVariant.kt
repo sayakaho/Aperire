@@ -283,6 +283,15 @@ fun segmentedItemShape(
     else -> RoundedCornerShape(innerCorner)
 }
 
+/**
+ * 根据条目在分段列表中的索引和总数计算对应的分段形状 [CornerBasedShape]。
+ *
+ * @param index 当前条目索引（0-based）
+ * @param count 分段内总条目数
+ * @param outerCorner 容器两端外边缘圆角半径
+ * @param innerCorner 条目间接缝处内边缘圆角半径
+ * @return 对应的切分圆角形状 [CornerBasedShape]
+ */
 fun segmentedShape(
     index: Int,
     count: Int,
@@ -1098,7 +1107,12 @@ internal class AnimatedSegmentedGroupItems<S>(
 }
 
 /**
- * [SegmentedGroup] 的内容构建作用域。
+ * [SegmentedGroup] 分段列内容构建作用域 DSL。
+ *
+ * 职责与业务边界：
+ * - 负责收集并维护静态分段项（[item]、[items]）与状态动态切换项（[animatedItems]）；
+ * - 配合 [SegmentedGroup] 计算并注入精确的上下文首尾外圆角与缝隙接合内圆角；
+ * - 瞬态对象，在 [SegmentedGroup] 重组构建时即时求值。
  */
 class SegmentedGroupScope {
     internal val elements = mutableListOf<SegmentedGroupElement>()
@@ -1113,10 +1127,10 @@ class SegmentedGroupScope {
     /**
      * 添加单个分段项。
      *
-     * @param key 唯一标识键。
-     * @param visible 是否可见。
-     * @param containerColor 单项定制底色。为 null 时沿用容器默认底色。
-     * @param content 项内容插槽。
+     * @param key 唯一标识键
+     * @param visible 是否可见
+     * @param containerColor 单项定制底色（为 null 时沿用容器默认底色）
+     * @param content 项内容 Composable 插槽
      */
     fun item(
         key: Any? = null,
@@ -1139,11 +1153,11 @@ class SegmentedGroupScope {
     /**
      * 批量添加分段项。
      *
-     * @param items 数据列表。
-     * @param key 键生成函数。
-     * @param visible 可见性判定函数。
-     * @param containerColor 单项定制底色映射函数。
-     * @param itemContent 单项内容插槽。
+     * @param items 数据实体列表
+     * @param key 项唯一键生成函数
+     * @param visible 项可见性判定函数
+     * @param containerColor 单项定制底色映射函数
+     * @param itemContent 单项内容 Composable 插槽
      */
     fun <T> items(
         items: List<T>,
@@ -1170,10 +1184,10 @@ class SegmentedGroupScope {
      *
      * 注意：动态子项作用域内仅 [item] / [items] 生效，不支持再嵌套 [animatedItems]。
      *
-     * @param targetState 驱动条目切换的状态值。
-     * @param key 可选状态唯一标识键，会作为 [AnimatedContent] 的 `contentKey`：键相同的状态之间不触发转场。
-     * @param transitionSpec 可选转场动画规范，默认采用标准水平推拉 + 交叉淡入淡出 + 弹簧自适应。
-     * @param content 动态子项构建作用域，提供当前状态 [S]。
+     * @param targetState 驱动条目切换的状态值
+     * @param key 可选状态唯一标识键，会作为 [AnimatedContent] 的 `contentKey`（键相同的状态之间不触发转场）
+     * @param transitionSpec 可选转场动画规范，默认采用标准水平推拉 + 交叉淡入淡出 + 弹簧自适应
+     * @param content 动态子项构建作用域，提供当前状态 [S]
      */
     fun <S> animatedItems(
         targetState: S,

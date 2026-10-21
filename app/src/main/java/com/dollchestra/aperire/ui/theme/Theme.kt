@@ -10,6 +10,15 @@ import com.dollchestra.aperire.domain.model.AppearanceSettings
 import com.dollchestra.aperire.domain.model.ReadingSettings
 import com.dollchestra.aperire.domain.model.ReadingThemePreset
 
+/**
+ * Aperire 应用程序顶级主题根容器。
+ *
+ * 聚合动态 Material 3 [ColorScheme]、中西文融合排版体系 [ExpressiveTypography]
+ * 与 [ExpressiveShapes] 形状规范，注入至 [MaterialTheme]。
+ *
+ * @param appearanceSettings 当前生效的外观偏好配置 [AppearanceSettings]
+ * @param content 子级 Composable 视图内容
+ */
 @Composable
 fun AperireTheme(
     appearanceSettings: AppearanceSettings = AppearanceSettings(),
@@ -36,6 +45,14 @@ fun AperireTheme(
     )
 }
 
+/**
+ * 阅读器专属色彩上下文提供器（基于阅读设置动态解析）。
+ *
+ * 将解析出的 [ReadingColors] 绑定至 [LocalReadingColors] CompositionLocal。
+ *
+ * @param settings 当前生效的阅读器设置项 [ReadingSettings]
+ * @param content 作用域内的阅读器子视图内容
+ */
 @Composable
 fun ReadingThemeProvider(
     settings: ReadingSettings,
@@ -50,6 +67,12 @@ fun ReadingThemeProvider(
     }
 }
 
+/**
+ * 阅读器专属色彩上下文提供器（基于固定主题枚举解析）。
+ *
+ * @param preset 目标预设阅读主题枚举 [ReadingThemePreset]
+ * @param content 作用域内的阅读器子视图内容
+ */
 @Composable
 fun ReadingThemeProvider(
     preset: ReadingThemePreset,

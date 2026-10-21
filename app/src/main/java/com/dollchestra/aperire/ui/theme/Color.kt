@@ -5,10 +5,14 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * 预设动态主题种子色规范
+ * 预设动态主题种子色数据模型。
  *
- * Material 3 Expressive 动态色彩引擎仅需一个单一种子色 (Seed Color)，
- * 即可依托 HCT 色彩空间算法与指定调色板风格 (PaletteStyle) 动态计算完整的四分区色阶。
+ * Material 3 Expressive 动态色彩引擎仅需单一种子色，
+ * 即可依托 HCT 色彩空间算法与指定调色板风格动态推导完整的色阶。
+ *
+ * @property name 种子色英文语义标识名称
+ * @property color 种子色 [Color] 实例
+ * @property hex 十六进制颜色字符串（如 "#2E6B47"）
  */
 data class SeedColorPreset(
     val name: String,
@@ -17,7 +21,7 @@ data class SeedColorPreset(
 )
 
 /**
- * Material 3 Expressive 8 大官方精选预设种子色
+ * Material 3 Expressive 8 大官方精选预设种子色集合。
  */
 val DefaultSeedColorPresets = listOf(
     SeedColorPreset("Green", Color(0xFF2E6B47), "#2E6B47"),
@@ -31,7 +35,9 @@ val DefaultSeedColorPresets = listOf(
 )
 
 /**
- * 将 Compose Color 转换为大写 #RRGGBB 格式十六进制字符串
+ * 将 Compose [Color] 转换为大写 `#RRGGBB` 格式十六进制字符串。
+ *
+ * @return 格式化后的十六进制颜色字符串（如 "#2E6B47"）
  */
 fun Color.toHex(): String {
     val r = (red * 255).roundToInt().coerceIn(0, 255)

@@ -73,8 +73,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 强类型路由条目容器，完备实现 [ViewModelStoreOwner]、[HasDefaultViewModelProviderFactory]、
- * [SavedStateRegistryOwner] 与 [LifecycleOwner]，为当前页面提供独立生命周期与默认 ViewModel 工厂。
+ * 强类型路由条目容器。
+ *
+ * 职责与业务边界：
+ * - 完备实现 [ViewModelStoreOwner]、[HasDefaultViewModelProviderFactory]、[SavedStateRegistryOwner] 与 [LifecycleOwner]；
+ * - 为当前路由页面提供完全隔离的生命周期、独立的状态保存与默认 [ViewModelProvider.Factory]。
+ *
+ * 生命周期与托管约束：
+ * - 依附于 [AperireNavigator] 的页面栈与阅读器容器，页面出栈销毁时调用 [clear] 彻底析构 ViewModel 与生命周期。
+ *
+ * 并发与线程安全模型：
+ * - 运行于主线程，状态变更与生命周期事件由 Compose 导航渲染管线同步调度。
+ *
+ * @param key 页面的全局唯一索引标识
+ * @param route 当前条目对应的强类型路由对象
+ * @param application 当前应用的全局 [Application] 上下文
+ * @param restoredState 恢复重建时注入的已保存实例状态 [Bundle]
  */
 internal class AperireNavEntry<out R : AperireRoute>(
     val key: String,
@@ -107,6 +121,9 @@ internal class AperireNavEntry<out R : AperireRoute>(
             set(VIEW_MODEL_STORE_OWNER_KEY, this@AperireNavEntry)
         }
 
+    /**
+     * 彻底析构当前条目，将生命周期标记为 [Lifecycle.State.DESTROYED] 并清空关联的 [ViewModelStore]。
+     */
     fun clear() {
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         viewModelStore.clear()
@@ -114,7 +131,19 @@ internal class AperireNavEntry<out R : AperireRoute>(
 }
 
 /**
- * 双轨舞台导航状态机（管理常规页面栈 [regularStack] 与独立阅读器舞台 [activeReaderEntry]）。
+ * 双轨舞台导航状态机与调度中心。
+ *
+ * 职责与业务边界：
+ * - 统筹管理常规页面栈（[regularStack]）与全屏阅读器独立舞台（[activeReaderEntry]）；
+ * - 协调 AOSP 原生进退场、封面共享元素转场（[coverTransitionState]）与预测式返回手势的串行生命周期；
+ * - 负责管理阅读器挂起态（例如阅读器内打开书籍详情页时挂起阅读器舞台）；
+ * - 不负责具体的视图排版或组件渲染（委托给 [AperireNavGraph] 及 [RenderRegularDestination]）。
+ *
+ * 生命周期与托管约束：
+ * - 通过 [remember] 与应用主导航图同生共死，条目出栈时同步通知 [SaveableStateHolder] 清理瞬时状态。
+ *
+ * 并发与状态流转契约：
+ * - 内部状态均由 Compose 快照系统（[mutableStateOf]、[SnapshotStateList]）托管，仅在主线程上执行调度。
  */
 @OptIn(ExperimentalTransitionApi::class)
 @Stable
@@ -193,6 +222,11 @@ private class AperireNavigator(
         onSaveReaderSuspendedByDetail(value)
     }
 
+    /**
+     * 清理并彻底析构指定阅读器条目，重置阅读器舞台状态并移除关联的瞬时保存状态。
+     *
+     * @param readerEntry 待清理的阅读器条目容器
+     */
     fun cleanupReaderEntry(readerEntry: AperireNavEntry<ReaderRoute>) {
         if (activeReaderEntry?.key == readerEntry.key) {
             activeReaderEntry = null
@@ -206,12 +240,26 @@ private class AperireNavigator(
         readerEntry.clear()
     }
 
+    /**
+     * 从常规页面栈中移除指定条目并执行资源彻底清理。
+     *
+     * @param entry 待出栈并销毁的常规页面条目
+     */
     fun removeRegularEntryAndCleanup(entry: AperireNavEntry<RegularRoute>) {
         regularStack.remove(entry)
         saveableStateHolder.removeState(entry.key)
         entry.clear()
     }
 
+    /**
+     * 打开全屏阅读器舞台。
+     *
+     * 若为封面模式则触发封面可寻址共享元素转场；若为常规正文阅读则启动 AOSP 前进滑入转场。
+     *
+     * @param route 目标阅读器强类型路由
+     * @param density 屏幕像素密度系数
+     * @param isRtl 是否为从右至左（RTL）书写方向
+     */
     fun openReader(route: ReaderRoute, density: Float, isRtl: Boolean) {
         stageController.completePendingCloseNow()
         stageController.reset()
@@ -256,6 +304,12 @@ private class AperireNavigator(
         }
     }
 
+    /**
+     * 通过顶部导航栏返回键或手势点击关闭阅读器。
+     *
+     * @param density 屏幕像素密度系数
+     * @param isRtl 是否为从右至左（RTL）书写方向
+     */
     fun closeReaderByClick(density: Float, isRtl: Boolean) {
         val readerEntry = activeReaderEntry ?: return
         if (stageController.isClosing || isCoverPredictiveSeeking) return
@@ -278,6 +332,13 @@ private class AperireNavigator(
         }
     }
 
+    /**
+     * 向目标路由导航，根据路由类型自动分发至常规页面栈或阅读器舞台。
+     *
+     * @param route 目标路由对象
+     * @param density 屏幕像素密度系数
+     * @param isRtl 是否为从右至左（RTL）书写方向
+     */
     fun navigateTo(route: AperireRoute, density: Float, isRtl: Boolean) {
         stageController.completePendingCloseNow()
         when (route) {
@@ -307,11 +368,24 @@ private class AperireNavigator(
         }
     }
 
+    /**
+     * 在保留全屏阅读器舞台实例的前提下挂起阅读器，并压栈打开书籍详情页。
+     *
+     * @param bookId 目标书籍主键 ID
+     * @param density 屏幕像素密度系数
+     * @param isRtl 是否为从右至左（RTL）书写方向
+     */
     fun suspendReaderAndNavigateToDetail(bookId: Long, density: Float, isRtl: Boolean) {
         updateSuspendedByDetail(true)
         navigateTo(BookDetailRoute(bookId), density, isRtl)
     }
 
+    /**
+     * 普通点击出栈返回，按当前顶层活动舞台执行平滑回退动画。
+     *
+     * @param density 屏幕像素密度系数
+     * @param isRtl 是否为从右至左（RTL）书写方向
+     */
     fun popBackStackByClick(density: Float, isRtl: Boolean) {
         if (isReaderSuspendedByDetail && regularStack.size > 1 && !stageController.isClosing) {
             val closingTop = regularStack.last()
@@ -341,6 +415,11 @@ private class AperireNavigator(
         }
     }
 
+    /**
+     * 阅读器内部章节切换时同步更新封面转场状态机。
+     *
+     * @param isCover 当前活动章节是否为封面章节
+     */
     fun onCoverChapterChanged(isCover: Boolean) {
         if (isCurrentReaderAtCover != isCover && activeReaderEntry != null && !isCoverPredictiveSeeking) {
             isCurrentReaderAtCover = isCover
@@ -358,6 +437,16 @@ private class AperireNavigator(
         }
     }
 
+    /**
+     * 处理全屏阅读器舞台的系统级预测式返回手势。
+     *
+     * @param progressFlow 系统 [BackEventCompat] 预测式返回事件流
+     * @param size 舞台物理视窗尺寸
+     * @param density 屏幕像素密度系数
+     * @param isRtl 是否为从右至左（RTL）书写方向
+     * @param cornerRadius 物理窗口圆角半径（px）
+     * @param darkTheme 是否为深色模式
+     */
     suspend fun handleReaderPredictiveBack(
         progressFlow: Flow<BackEventCompat>,
         size: IntSize,
@@ -406,6 +495,16 @@ private class AperireNavigator(
         )
     }
 
+    /**
+     * 处理常规页面栈的系统级预测式返回手势。
+     *
+     * @param progressFlow 系统 [BackEventCompat] 预测式返回事件流
+     * @param size 舞台物理视窗尺寸
+     * @param density 屏幕像素密度系数
+     * @param isRtl 是否为从右至左（RTL）书写方向
+     * @param cornerRadius 物理窗口圆角半径（px）
+     * @param darkTheme 是否为深色模式
+     */
     suspend fun handleRegularPredictiveBack(
         progressFlow: Flow<BackEventCompat>,
         size: IntSize,
@@ -443,6 +542,9 @@ private class AperireNavigator(
         )
     }
 
+    /**
+     * 析构并释放导航器管辖的全部资源，包括转场控制器、页面栈条目与阅读器实例。
+     */
     fun disposeAll() {
         stageController.reset()
         regularStack.forEach { it.clear() }
@@ -453,6 +555,9 @@ private class AperireNavigator(
 /**
  * 应用根级导航图，管理常规页面栈与全屏阅读器双舞台架构。
  * 针对封面章节与正文阅读器分别采用可寻址共享元素（[SeekableTransitionState]）与 AOSP 原生双阶段预测式返回。
+ *
+ * @param bookshelfViewModel 书架主界面的 [BookshelfViewModel] 实例
+ * @param appearanceSettings 当前全局外观与主题偏好配置 [AppearanceSettings]
  */
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalTransitionApi::class)
 @Composable

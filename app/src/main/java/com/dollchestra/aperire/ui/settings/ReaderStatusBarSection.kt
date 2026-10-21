@@ -78,7 +78,8 @@ import com.dollchestra.aperire.ui.theme.PillShape
 import kotlin.math.roundToInt
 
 /**
- * 阅读状态栏定制分区 (Header & Footer Status Bar Section)
+ * 阅读状态栏定制分区（Header & Footer Status Bar Section）。
+ *
  * 扁平嵌入「版面与主题」Tab 中，直观配置页眉页脚排版。
  *
  * 核心交互体系：
@@ -86,6 +87,10 @@ import kotlin.math.roundToInt
  * 2. 拖拽与点选双模分配：长按组件可拖拽吸附入槽，亦支持轻点槽位快捷选取；
  * 3. 常驻 SegmentedDropdownItem：直接配置时间电量与进度变体，无需额外复杂联动；
  * 4. 全局排版参数：支持 10sp ~ 14sp 字号微调与弱化防打扰开关。
+ *
+ * @param settings 当前阅读器偏好配置实体 [ReadingSettings]
+ * @param viewModel 阅读设置 ViewModel，用于提交槽位与变体更新
+ * @param modifier 外部布局修饰符
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable

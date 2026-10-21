@@ -51,10 +51,25 @@ import com.dollchestra.aperire.ui.components.coverMemoryCache
 import com.dollchestra.aperire.ui.theme.bookCoverShape
 
 /**
- * EPUB 原生全屏封面画布 (EpubNativeCoverCanvas)
- * 彻底解耦 Chromium WebView，由 Compose 原生极速承接第 0 章封面页。
- * 内存直通复用已缓存好的硬件位图，零 IPC、零 Zip 解压、零重排光栅化，
- * 保证从书架点击进入阅读器时的展开转场动画 120fps 满帧运行。
+ * EPUB 原生全屏封面专属画布。
+ *
+ * 承担职责：
+ * 解耦 Chromium WebView，由 Compose 原生高速承接第 0 章封面渲染。
+ * 内存直通复用已解码的硬件位图，支持书架到阅读器的无缝共享元素（Shared Bounds）连续飞行过渡，
+ * 并支持双侧系统返回手势穿透与进章阻尼拉动手势（[DampedPullIndicator]）。
+ * 边界声明：仅负责封面展示，正文进入第一章后切换至 WebView 渲染。
+ *
+ * @param book 当前阅读图书领域实体 [Book]
+ * @param settings 当前生效的排版偏好 [ReadingSettings]
+ * @param isSkeuomorphicCover 是否启用拟物书脊书边效果
+ * @param onResolveCoverBitmap 异步解码当前封面位图的回调
+ * @param onToggleControls 唤起或隐藏控制界面的回调
+ * @param onNextChapter 进入下一章节（正文第一章）的回调
+ * @param onPrevChapter 尝试翻至上一章节的回调（通常触发边界震动）
+ * @param onBack 返回上一级页面的导航回调
+ * @param sharedTransitionScope 外部导航共享元素动画作用域
+ * @param animatedVisibilityScope 外部导航路由可见性作用域
+ * @param modifier 外部布局修饰符
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable

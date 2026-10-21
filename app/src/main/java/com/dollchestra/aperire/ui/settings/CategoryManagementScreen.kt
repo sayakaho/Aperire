@@ -84,11 +84,13 @@ import com.dollchestra.aperire.ui.components.segmentedListItemShapes
 import com.dollchestra.aperire.ui.components.segmentedShape
 
 /**
- * 自定义分类管理全屏界面
+ * 自定义图书分类管理全屏界面。
  *
- * 采用 MD3E SegmentedListItem 规范，具备垂直脱离排版拖拽（水平锁死）、
- * 纯净半透明 surface container 占位槽（无生硬边框）、无高亮强调描边的自然卡片阴影，
- * 以及临近 item 粘性挤压变矮/远离拉伸变高（Squash & Stretch）与弹簧回弹动效。
+ * 呈现自定义分类分段列表，支持长按触发垂直锁定拖拽重排序、本地乐观列表即时响应、
+ * 邻近条目粘性挤压与拉伸（Squash & Stretch）物理形变动效，以及分类的新增、重命名与级联删除确认。
+ *
+ * @param viewModel 书架与分类业务控制器 [BookshelfSettingsViewModel]
+ * @param onBack 返回上一级页面的导航回调
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable

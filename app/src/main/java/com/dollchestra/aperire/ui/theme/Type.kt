@@ -12,6 +12,14 @@ import com.dollchestra.aperire.R
 
 private var cachedTitleFontFamily: FontFamily? = null
 
+/**
+ * 获取带 CJK 自定义降级回退的西文与中文字体组合族。
+ *
+ * 优先采用 Lora 衬线字体展示西文/数字，自动回退到思源宋体粗体展示汉字。
+ *
+ * @param context 应用程序上下文
+ * @return 组装完成的标题 [FontFamily] 实例
+ */
 fun getTitleFontFamily(context: Context): FontFamily {
     cachedTitleFontFamily?.let { return it }
     val loraFont = android.graphics.fonts.Font.Builder(context.resources, R.font.lora_bold).build()
@@ -26,6 +34,9 @@ fun getTitleFontFamily(context: Context): FontFamily {
     return family
 }
 
+/**
+ * Material 3 Expressive (MD3E) 全局排版文字规范体系。
+ */
 val ExpressiveTypography = Typography(
     headlineLarge = TextStyle(
         fontFamily = FontFamily.Default,
@@ -90,7 +101,11 @@ val ExpressiveTypography = Typography(
 )
 
 /**
- * 阅读器内置字体选项规范定义
+ * 阅读器内置字体选项数据规范模型。
+ *
+ * @property id 字体唯一配置标识符
+ * @property titleRes 本地化字体显示名称字符串资源 ID
+ * @property fontFamily 映射的 Compose [FontFamily]
  */
 data class ReaderFontOption(
     val id: String,
@@ -98,6 +113,7 @@ data class ReaderFontOption(
     val fontFamily: FontFamily
 )
 
+/** 内置默认字体选项列表。 */
 val DefaultReaderFontOptions: List<ReaderFontOption> = listOf(
     ReaderFontOption("system", R.string.reader_settings_font_system, FontFamily.Default),
     ReaderFontOption("noto_sans", R.string.reader_settings_font_noto_sans, FontFamily.SansSerif),
@@ -106,7 +122,9 @@ val DefaultReaderFontOptions: List<ReaderFontOption> = listOf(
 )
 
 /**
- * 将配置项中的字体 ID 安全转换为 Compose FontFamily
+ * 将偏好配置项中的字体 ID 安全转换为对应的 Compose [FontFamily]。
+ *
+ * @return 解析得到的 [FontFamily]；未知或 null 时回退为 [FontFamily.Default]
  */
 fun String?.toReaderFontFamily(): FontFamily = when (this) {
     "noto_sans" -> FontFamily.SansSerif

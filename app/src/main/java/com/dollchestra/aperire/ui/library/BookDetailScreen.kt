@@ -148,10 +148,10 @@ import kotlin.math.roundToInt
  *
  * 负责绑定 [BookDetailViewModel] 状态流、处理初次加载指示器与二次确认弹窗，
  * 并统筹 NestedScroll 物理视差折叠手势系统与三大视觉层级：
- * - Layer 0：全屏沉浸式封面高斯模糊底衬（[CoverBlurBackdrop]）
- * - Layer 1：顶部文库本海报展台（[BookDetailHeroSection]）
- * - Layer 2：实体大圆角可滑动分段内容区（[BookDetailSheet]）
- * - Layer 3：随滚动弹性变形接力的独立悬浮导航胶囊（[BookDetailFloatingTopBar]）
+ * - Layer 0：全屏沉浸式封面高斯模糊底衬（[CoverBlurBackdrop]）；
+ * - Layer 1：顶部文库本海报展台（[BookDetailHeroSection]）；
+ * - Layer 2：实体大圆角可滑动分段内容区（[BookDetailSheet]）；
+ * - Layer 3：随滚动弹性变形接力的独立悬浮导航胶囊（[BookDetailFloatingTopBar]）。
  *
  * @param viewModel 图书详情 ViewModel
  * @param onBack 返回上一级页面的导航回调

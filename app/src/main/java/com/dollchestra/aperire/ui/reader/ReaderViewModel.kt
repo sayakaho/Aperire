@@ -42,6 +42,30 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 
 
+/**
+ * 阅读器屏幕核心业务与排版生命周期控制器。
+ *
+ * 承担职责：
+ * 1. 负责书籍元数据、章节列表、全量目录树与正文内容块（Rich Text IR）的异步分段加载；
+ * 2. 统筹单向递增代际寻址状态机（Epoch-based Seeking），配合 [NAVIGATION_WATCHDOG_TIMEOUT_MS] 看门狗定时器确保跨引擎导航自愈；
+ * 3. 维护连续活跃阅读会话（[ReadingSession]）计时与单调防回退已读进度（[ContinuousReadingTracker]）的节流持久化；
+ * 4. 集中管理高亮书签增删、自动翻页调度、主题轮换以及底层 [EpubArchive] 资源句柄的释放。
+ * 边界声明：不参与 Compose 离线文本度量或 WebView 内部 DOM 的具体排版渲染。
+ *
+ * 属于 ViewModel 架构层组件，生命周期绑定于阅读器导航路由。
+ * UI 状态通过 [_uiState] 在主线程发布；文件 I/O 与数据库写入统一分发至 [Dispatchers.IO] 与 [backgroundScope]；
+ * 书签操作具备 [Mutex] 互斥防并发重入保证，EpubArchive 采用内部锁确保跨线程解压安全。
+ *
+ * @param bookId 当前打开的目标图书 ID
+ * @param initialChapterIndex 可选的入场初始跳转章节索引
+ * @param repository 图书与阅读进度持久化仓储 [BookRepository]
+ * @param annotationRepository 批注与书签持久化仓储 [AnnotationRepository]
+ * @param contentLoader 图书内容流解析与加载器 [BookContentLoader]
+ * @param integrityHealer 图书元数据完整性校验与自愈器 [BookIntegrityHealer]
+ * @param settingsStore 阅读器排版偏好存储 [ReadingSettingsStore]
+ * @param bookshelfSettingsStore 书架显示偏好存储 [BookshelfSettingsStore]
+ * @param backgroundScope 独立于 ViewModel 销毁生命周期的后台写入协程作用域
+ */
 class ReaderViewModel(
     val bookId: Long,
     val initialChapterIndex: Int? = null,
@@ -74,6 +98,14 @@ class ReaderViewModel(
         const val NAVIGATION_WATCHDOG_TIMEOUT_MS = 5000L
         private const val MIN_READING_SESSION_DURATION_MS = 10_000L
 
+        /**
+         * 构建携带 [bookId] 与 [initialChapterIndex] 运行时参数的 ViewModel 工厂。
+         *
+         * @param application 全局应用程序上下文
+         * @param bookId 图书主键 ID
+         * @param initialChapterIndex 入场指定跳转章节索引
+         * @return 用于实例化的 [ViewModelProvider.Factory]
+         */
         fun provideFactory(
             application: Application,
             bookId: Long,
@@ -112,7 +144,10 @@ class ReaderViewModel(
     private val readTracker = ContinuousReadingTracker()
 
     /**
-     * 标记阅读界面处于前台，书籍就绪后开始计时。
+     * 恢复活跃阅读会话计时。
+     *
+     * 标记阅读界面进入活跃前台交互态，当书籍与章节初始化完毕后触发起始锚点记录，
+     * 并重置连续阅读计时窗口。
      */
     fun resumeReadingSession() {
         sessionResumeRequested = true
@@ -121,7 +156,11 @@ class ReaderViewModel(
     }
 
     /**
-     * 结束当前阅读会话并落库，仅保留达到最小时长的有效会话。
+     * 暂停或挂起当前活跃阅读会话。
+     *
+     * 停止连续有效阅读窗口判定，计算本次会话持续时长；
+     * 若持续时间超过 [MIN_READING_SESSION_DURATION_MS]，则构造 [ReadingSession]
+     * 异步派发至后台作用域执行持久化落库。
      */
     fun pauseReadingSession() {
         sessionResumeRequested = false
@@ -158,6 +197,11 @@ class ReaderViewModel(
         }
     }
 
+    /**
+     * 获取或延迟初始化当前电子书的 EPUB 归档解压句柄。
+     *
+     * @return 成功打开的 [EpubArchive] 实例；若图书未就绪或非 EPUB 格式则返回 null
+     */
     fun getOrCreateEpubArchive(): EpubArchive? {
         val uri = _uiState.value.book?.fileUri ?: return null
         return epubArchive ?: synchronized(archiveLock) {
@@ -315,6 +359,14 @@ class ReaderViewModel(
         }
     }
 
+    /**
+     * 响应渲染引擎完成寻址/翻页后的握手确认回调（ACK）。
+     *
+     * 验证代际 [requestId]，若匹配或超过当前挂起代数，则清理看门狗定时器并解除全局寻址互斥锁。
+     *
+     * @param requestId 渲染端回传的代际请求 ID
+     * @param chapterIndex 渲染端完成定位的目标章节索引
+     */
     fun onNavigationAck(requestId: Long, chapterIndex: Int) {
         if (requestId >= activePendingEpoch && activePendingEpoch != 0L) {
             activePendingEpoch = 0L
@@ -327,6 +379,11 @@ class ReaderViewModel(
         }
     }
 
+    /**
+     * 逆向切章并直接定位至目标章节末尾（最后一页）。
+     *
+     * @param chapterIndex 目标章节索引
+     */
     fun switchChapterToLastPage(chapterIndex: Int) {
         val isCover = _uiState.value.chapters.getOrNull(chapterIndex)?.isCover == true
         if (isCover) {
@@ -336,6 +393,19 @@ class ReaderViewModel(
         }
     }
 
+    /**
+     * 执行跨章切换或章内锚点精确定位。
+     *
+     * 递增代际 Epoch 并激活 [NAVIGATION_WATCHDOG_TIMEOUT_MS] 超时自愈看门狗，
+     * 区分 EPUB 虚拟引擎通道与 TXT 离线块加载通道完成状态更新与进度推进。
+     *
+     * @param chapterIndex 目标章节索引（必须在合法章节范围区间内）
+     * @param targetCharOffset 目标字符偏移量（[Int.MAX_VALUE] 表示跳转至章末）
+     * @param targetChapterProgress 目标章内百分比（0.0f ~ 1.0f）
+     * @param targetImagePath 可选的聚焦插图路径
+     * @param isJump 是否属于目录或进度条引起的主动跳读；为 true 时重置连续有效阅读窗口
+     * @throws IllegalArgumentException 当 [chapterIndex] 超出章节合法索引区间时抛出
+     */
     fun switchChapter(
         chapterIndex: Int,
         targetCharOffset: Int = 0,
@@ -444,6 +514,11 @@ class ReaderViewModel(
         }
     }
 
+    /**
+     * 在连续平滑滚动（如垂直滚动模式）或连续手势翻页时响应章节边界穿越更新。
+     *
+     * @param chapterIndex 当前视图核心可见区域所处的章节索引
+     */
     fun updateChapterIndex(chapterIndex: Int) {
         val oldIndex = _uiState.value.currentChapterIndex
         if (oldIndex == chapterIndex) return
@@ -476,6 +551,12 @@ class ReaderViewModel(
         }
     }
 
+    /**
+     * 更新当前章节内的分页度量状态。
+     *
+     * @param current 当前所在页码（1-based）
+     * @param total 当前章节排版后计算的总页数
+     */
     fun updatePageProgress(current: Int, total: Int) {
         _uiState.update {
             it.copy(
@@ -485,6 +566,13 @@ class ReaderViewModel(
         }
     }
 
+    /**
+     * 根据全局绝对阅读百分比执行整书跨度寻址。
+     *
+     * 通过 [ReaderSeekMath] 逆向推导目标章节与章内进度后发起切章。
+     *
+     * @param percent 全局目标进度比例（0.0f ~ 1.0f）
+     */
     fun seekToGlobalProgress(percent: Float) {
         val state = _uiState.value
         val target = ReaderSeekMath.seekToGlobalProgress(
@@ -496,6 +584,14 @@ class ReaderViewModel(
         switchChapter(target.chapterIndex, targetChapterProgress = target.chapterProgress)
     }
 
+    /**
+     * 切换指定字符偏移量处的书签状态（存在则删除，不存在则提取周边正文摘要新增）。
+     *
+     * 该操作受 [bookmarkMutex] 互斥锁保护，防止快速连击导致重复写入。
+     *
+     * @param charOffset 书签所锚定的字符偏移量
+     * @return 操作完成后若新增了书签返回 true，若删除了既有书签返回 false
+     */
     suspend fun toggleBookmark(charOffset: Int): Boolean = bookmarkMutex.withLock {
         val chapterIndex = _uiState.value.currentChapterIndex
         val existingBookmarks = annotationRepository.getBookmarks(bookId).first()
@@ -523,6 +619,9 @@ class ReaderViewModel(
         }
     }
 
+    /**
+     * 在当前视口所处的字符偏移量位置快捷切换书签状态。
+     */
     fun toggleBookmarkAtCurrentOffset() {
         val offset = _uiState.value.currentCharOffset
         viewModelScope.launch {
@@ -530,6 +629,9 @@ class ReaderViewModel(
         }
     }
 
+    /**
+     * 切换阅读器自动滚屏/自动翻页功能开关。
+     */
     fun toggleAutoTurn() {
         viewModelScope.launch {
             val current = settings.value
@@ -537,6 +639,9 @@ class ReaderViewModel(
         }
     }
 
+    /**
+     * 循环切换预设阅读主题色系。
+     */
     fun cycleTheme() {
         viewModelScope.launch {
             val current = settings.value
@@ -547,6 +652,17 @@ class ReaderViewModel(
         }
     }
 
+    /**
+     * 更新阅读进度并调度落盘持久化。
+     *
+     * 内部具备防抖与节流保护（非即时更新 300ms 延迟写入，最小写盘间隔 3000ms），
+     * 同时触发连续阅读计时器判定推进防回退已读进度。
+     *
+     * @param chapterIndex 当前章节索引
+     * @param charOffset 当前字符偏移量
+     * @param chapterProgress 当前章内浮点阅读进度
+     * @param immediate 是否强制跳过节流立即异步写入数据库
+     */
     fun updateProgress(
         chapterIndex: Int,
         charOffset: Int,
@@ -620,6 +736,11 @@ class ReaderViewModel(
         }
     }
 
+    /**
+     * 取消进行中的延迟持久化任务，立即强制将当前内存进度同步至数据库。
+     *
+     * 常用在 Activity 生命周期暂停（ON_STOP）或组件销毁交接时刻。
+     */
     fun flushProgress() {
         val pending = currentReadingProgress() ?: return
         saveProgressJob?.cancel()
@@ -648,10 +769,22 @@ class ReaderViewModel(
         }
     }
 
+    /**
+     * 异步解码并加载当前图书的封面位图。
+     *
+     * @param reqWidth 期望解码的目标像素宽度
+     * @param reqHeight 期望解码的目标像素高度
+     * @return 成功解码采样的 [Bitmap] 对象；若无封面或解码失败则返回 null
+     */
     suspend fun loadCoverBitmap(reqWidth: Int, reqHeight: Int): Bitmap? {
         return contentLoader.loadCoverBitmap(bookId, reqWidth, reqHeight)
     }
 
+    /**
+     * 更新阅读排版与交互偏好设置。
+     *
+     * @param newSettings 待写入持久化存储的新阅读设置对象 [ReadingSettings]
+     */
     fun updateSettings(newSettings: ReadingSettings) {
         viewModelScope.launch {
             settingsStore.updateSettings(newSettings)

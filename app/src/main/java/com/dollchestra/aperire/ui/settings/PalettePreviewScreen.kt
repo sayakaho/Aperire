@@ -75,7 +75,17 @@ import com.materialkolor.palettes.TonalPalette
 import com.materialkolor.scheme.DynamicScheme
 
 /**
- * 调色板与语义色彩角色全景预览界面 (Palette Preview Screen)
+ * 调色板与语义色彩角色全景预览界面（Palette Preview Screen）。
+ *
+ * 遵循 Material 3 Expressive 规范，支持：
+ * - 实时查看当前种子色派生的五大色调色阶全景（Primary / Secondary / Tertiary / Neutral / Neutral Variant 各 14 阶）；
+ * - 实时查看全套语义色彩角色映射（Container / Fixed / Surface 阶梯）；
+ * - 紧凑吸顶控制坞（调试调色盘风格与色彩规范版本）；
+ * - 一键复制 HEX 色值到剪贴板。
+ *
+ * @param settings 外观设置实体 [AppearanceSettings]
+ * @param onUpdateDarkMode 全局暗色模式切换回调
+ * @param onBack 返回上一级页面的导航回调
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable

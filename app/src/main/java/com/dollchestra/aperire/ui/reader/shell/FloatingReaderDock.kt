@@ -76,15 +76,24 @@ import androidx.compose.material.icons.outlined.Info
 import com.dollchestra.aperire.ui.theme.PillShape
 
 /**
- * 悬浮阅读坞动作项定义 (支持声明式配置与后续用户自定义排序)
+ * 悬浮阅读控制坞动作项密封模型。
+ *
+ * 定义底部工具坞支持的各类轻量交互能力，支持声明式装配。
  */
 sealed interface DockActionItem {
     val id: String
     val contentDescription: String
 
     /**
-     * 1. 面板呼出类按钮 (Sheet Launcher)
-     * 点击弹出 BottomSheet。当对应面板打开时，isSheetOpen 为 true，图标高亮为主色。
+     * 面板唤起类动作项。
+     *
+     * 点击弹出对应 BottomSheet；处于展开状态时图标高亮显示。
+     *
+     * @property id 动作项全局唯一标识
+     * @property icon 矢量图标
+     * @property contentDescription 无障碍辅助文本
+     * @property isSheetOpen 对应面板当前是否处于展开状态
+     * @property onClick 点击触发的展开/收起回调
      */
     data class SheetLauncher(
         override val id: String,
@@ -95,8 +104,16 @@ sealed interface DockActionItem {
     ) : DockActionItem
 
     /**
-     * 2. 状态切换类快捷键 (Toggle Shortcut)
-     * 点击在两种状态下切换。isActive 为 true 时使用 activeIcon 并呈现强调主色；为 false 时使用 inactiveIcon。
+     * 二值状态快捷切换动作项。
+     *
+     * 点击在激活/未激活状态间切换，支持激活与未激活图标分别配置。
+     *
+     * @property id 动作项全局唯一标识
+     * @property inactiveIcon 未激活状态图标
+     * @property activeIcon 激活状态图标
+     * @property contentDescription 无障碍辅助文本
+     * @property isActive 当前是否处于激活状态
+     * @property onToggle 点击切换状态时的业务回调
      */
     data class ToggleShortcut(
         override val id: String,
@@ -109,7 +126,10 @@ sealed interface DockActionItem {
 }
 
 /**
- * 纯净透明背景的工具坞按钮组件 (MD3 Expressive 无底色轻量化交互)
+ * 悬浮工具坞单个功能动作按钮组件。
+ *
+ * @param action 动作配置项模型 [DockActionItem]
+ * @param modifier 外部布局修饰符
  */
 @Composable
 fun DockActionButton(
@@ -181,6 +201,18 @@ fun DockActionButton(
     }
 }
 
+/**
+ * 阅读器顶部悬浮导航与操作条。
+ *
+ * 采用胶囊药丸造型悬浮于屏幕顶部，支持入场/退场垂直推拉弹簧动效，
+ * 提供返回上一页及快速打开图书详情面板的入口。
+ *
+ * @param visible 当前悬浮条是否可见
+ * @param title 当前正在阅读的图书名称
+ * @param onBack 返回上一页的导航回调
+ * @param onOpenDetail 可选的打开当前图书详情页回调
+ * @param modifier 外部布局修饰符
+ */
 @Composable
 fun FloatingReaderTopBar(
     visible: Boolean,
@@ -249,6 +281,29 @@ fun FloatingReaderTopBar(
     }
 }
 
+/**
+ * 阅读器底部多功能悬浮控制坞。
+ *
+ * 承担职责：
+ * 1. 章节标题与阅读进度岛：展示当前/前后章节名称与百分比，拖拽时展开视差滚动标尺；
+ * 2. 磁吸断点进度滑轨：集成章节断点刻度线，支持三次平滑衰减的柔性磁吸定位；
+ * 3. 翻章控制：提供上一章与下一章的圆形控制按钮；
+ * 4. 底部功能工具栏：承载目录、画廊、自动翻页、书签与设置等 [DockActionItem] 动作按钮。
+ *
+ * @param visible 当前控制坞是否可见
+ * @param currentChapterTitle 当前章节名称
+ * @param currentProgressPercent 当前全书阅读百分比（0.0f ~ 1.0f）
+ * @param chapters 全量章节列表 [Chapter]
+ * @param chapterBreakpoints 各章节在整书百分比维度上的断点刻度数组
+ * @param visibleDividers 滑轨上可见的静态分割刻度位置列表
+ * @param canPrevChapter 是否允许切换至上一章
+ * @param canNextChapter 是否允许切换至下一章
+ * @param onProgressChange 用户拖拽滑轨调整目标进度时的回调
+ * @param onPrevChapter 点击上一章按钮时的回调
+ * @param onNextChapter 点击下一章按钮时的回调
+ * @param actions 悬浮坞承载的功能动作项列表 [DockActionItem]
+ * @param modifier 外部布局修饰符
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FloatingReaderDock(

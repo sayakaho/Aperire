@@ -10,7 +10,12 @@ import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.model.reader.ReaderStatusBarMetrics
 
 /**
- * 阅读器屏幕 UI 状态容器 (不可变视图状态)
+ * 阅读器主界面不可变 UI 状态载体。
+ *
+ * 聚合阅读排版渲染所需的书籍元数据、章节目录树、插图列表、分卷字节断点标尺，
+ * 以及当前章节内容块、章内进度、代际寻址请求（[seekRequestId]）与分页度量数据。
+ *
+ * 作为阅读器单向数据流的单真实源视图映射，由 [ReaderViewModel] 统一发布。
  */
 data class ReaderUiState(
     val book: Book? = null,
@@ -93,7 +98,11 @@ data class ReaderUiState(
 }
 
 /**
- * 从阅读器 UI 状态和阅读偏好中提取状态栏渲染度量数据
+ * 从阅读器当前 UI 状态与全局排版偏好中推导并构建状态栏渲染度量快照。
+ *
+ * @param uiState 当前阅读器屏幕 UI 状态 [ReaderUiState]
+ * @param settings 当前生效的排版与阅读设置项 [ReadingSettings]
+ * @return 组装完成的状态栏文本与进度度量对象 [ReaderStatusBarMetrics]
  */
 fun ReaderStatusBarMetrics.Companion.from(uiState: ReaderUiState, settings: ReadingSettings): ReaderStatusBarMetrics {
     val totalChapters = uiState.chapters.size.coerceAtLeast(1)

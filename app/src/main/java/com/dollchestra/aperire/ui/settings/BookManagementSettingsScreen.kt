@@ -79,7 +79,13 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 书籍管理设置页面
+ * 书籍扫描与本地存储管理设置页面。
+ *
+ * 负责配置 SAF 目录权限监听与白名单/黑名单目录列表、格式扩展名白名单过滤、
+ * 最小文件体积阈值、启动自动扫描开关及手动触发全量磁盘扫描。
+ *
+ * @param viewModel 书籍存储扫描设置控制器 [BookManagementSettingsViewModel]
+ * @param onBack 返回上一级页面的导航回调
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -304,9 +310,6 @@ fun BookManagementSettingsScreen(
 }
 
 
-/**
- * 目录列表组件（包含平铺条目与添加按钮）
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DirectoryListSection(
@@ -420,10 +423,6 @@ private fun DirectoryListSection(
     }
 }
 
-/**
- * 自适应扩展名等宽网格 (占 100% 宽度，带 MD3E Corner Morphing)
- * 竖屏手机（< 600dp）自适应为 2 列；大屏/横屏自适应为 3~4 列
- */
 @Composable
 private fun AdaptiveExtensionGrid(
     supportedExtensions: Set<String>,
@@ -485,9 +484,6 @@ private fun AdaptiveExtensionGrid(
     }
 }
 
-/**
- * 立即扫描卡片
- */
 @Composable
 private fun ScanNowActionCard(
     lastScanTimestamp: Long,
@@ -563,9 +559,6 @@ private fun ScanNowActionCard(
     }
 }
 
-/**
- * 格式化文件大小标签
- */
 @Composable
 private fun formatFileSizeLabel(sizeKb: Int): String {
     return when {
@@ -575,9 +568,6 @@ private fun formatFileSizeLabel(sizeKb: Int): String {
     }
 }
 
-/**
- * 解码并格式化 SAF URI 显示路径
- */
 private fun formatDisplayPath(uriOrPath: String): String {
     return runCatching {
         val decoded = URLDecoder.decode(uriOrPath, "UTF-8")

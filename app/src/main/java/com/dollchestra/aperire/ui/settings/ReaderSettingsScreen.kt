@@ -64,21 +64,32 @@ import com.dollchestra.aperire.ui.theme.parseHexColor
 import com.dollchestra.aperire.ui.theme.rememberBuiltInReaderThemes
 
 /**
- * 悬浮设置面板三档高度档位定义 (最低 20%，半悬停 50%，最高 80%)
+ * 悬浮设置面板三档高度档位枚举定义。
+ *
+ * @property heightFraction 屏幕可用总高度所占百分比比例
  */
 enum class SheetDetent(val heightFraction: Float) {
-    Collapsed(0.20f), // 档位 1：最低 20% 高度
-    Half(0.50f),      // 档位 2：50% 半悬停
-    Expanded(0.80f)   // 档位 3：最高 80% 高度
+    /** 档位 1：最低 20% 高度折叠态。 */
+    Collapsed(0.20f),
+    /** 档位 2：50% 半悬停适中态。 */
+    Half(0.50f),
+    /** 档位 3：最高 80% 全开展开态。 */
+    Expanded(0.80f)
 }
 
 /**
- * 设置 - 阅读器设置界面
- * 架构：
- * 1. 背景层：100% 满屏通铺真实小说书页背景 (ReaderSettingsPreviewCanvas)，与阅读器内视觉 100% 一模一样
- * 2. 覆盖层：AnchoredDraggable 3 档悬停面板，纯正干净的 surfaceContainer（tonalElevation = 0.dp），手柄独占拖拽手势
- * 3. 独立浮动层：底部 Tab 切换胶囊 (ReaderSettingsFloatingDock) 独立悬浮于屏幕正下方安全区
- * 4. 顶栏：沉浸式返回操作条，半透明融入小说背景
+ * 设置 - 阅读器设置主界面。
+ *
+ * 架构层级：
+ * 1. 背景层：满屏通铺真实小说书页背景（[ReaderSettingsPreviewCanvas]），与阅读器内正文视觉 100% 保持一致；
+ * 2. 覆盖层：基于 [AnchoredDraggableState] 实现的 3 档悬停面板，手柄独占垂直拖拽手势；
+ * 3. 独立浮动层：底部 Tab 切换胶囊（[ReaderSettingsFloatingDock]）独立悬浮于屏幕正下方安全区；
+ * 4. 顶栏：沉浸式返回操作条，半透明渐变融入小说纸张底色。
+ *
+ * @param onBack 返回上一级页面的导航回调
+ * @param onNavigateToCustomCss 跳转自定义 CSS 编辑器页面的回调
+ * @param viewModel 阅读设置 ViewModel [ReaderSettingsViewModel]
+ * @param modifier 外部布局修饰符
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -241,9 +252,16 @@ fun ReaderSettingsScreen(
 }
 
 /**
- * 真实小说排版背景画布
- * 满屏铺满整屏，零卡片边距、零卡片阴影，与阅读器正文体验 100% 保持一致
- * 随 settings 实时重绘，支持小说长文本上下自由平滑滚动
+ * 真实小说排版背景画布组件。
+ *
+ * 满屏铺满整屏，零卡片边距、零卡片阴影，与阅读器正文体验 100% 保持一致，
+ * 随 settings 实时重绘，支持小说长文本上下自由平滑滚动。
+ *
+ * @param settings 当前生效的阅读器设置项 [ReadingSettings]
+ * @param themeBgColor 当前阅读主题背景色
+ * @param themeTextColor 当前阅读主题文字颜色
+ * @param collapsedSheetHeightDp 折叠面板高度避让内边距（单位：dp）
+ * @param modifier 外部布局修饰符
  */
 @Composable
 fun ReaderSettingsPreviewCanvas(

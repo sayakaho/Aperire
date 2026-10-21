@@ -57,9 +57,6 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 
-/**
- * 系统电量与时钟环境状态
- */
 private data class SystemBarState(
     val time: String,
     val batteryLevel: Int,
@@ -87,13 +84,20 @@ internal fun parseBatteryState(intent: Intent?): BatteryState {
 }
 
 /**
- * 阅读器原生 Compose 页面版芯与页眉页脚骨架 (ReaderStatusBarOverlay)
+ * 阅读器原生 Compose 页面版芯与页眉页脚骨架遮罩层。
  *
- * 遵循“Compose Controls the Chrome, Canvas Purely Rasterizes”原则：
- * - 外层优先扣除物理屏幕摄像头挖孔安全区 ([displayCutoutPadding])；
- * - 顶部与底部由 Native 占用上、下页边距（[ReadingSettings.pagePaddingTopDp] / [ReadingSettings.pagePaddingBottomDp]），并在其中承载页眉与页脚组件；
- * - 中间区域扣除左、右页边距后作为纯净内部版芯空间，交由 [content]（WebView 或 TXT Canvas）直接 100% 铺满；
- * - 呼出悬浮菜单时仅对页眉页脚做透明度渐隐，骨架占位高度恒定不变，杜绝内部画布重排。
+ * 承担职责：
+ * 1. 物理安全区隔离：外层自动规避屏幕摄像头挖孔安全区（[displayCutoutPadding]）；
+ * 2. 边距与槽位布局：依据 [ReadingSettings.pagePaddingTopDp] 与 [ReadingSettings.pagePaddingBottomDp]
+ *    在顶部与底部占用页眉和页脚渲染区，承载章节标题、阅读进度与时间电量等插槽组件；
+ * 3. 内部版芯承载：中间区域扣除左右页边距后留出内部版芯空间供 [content] 铺满；
+ * 4. 动画淡入淡出：呼出外部菜单时仅对页眉页脚做透明度淡出，保持版芯物理占位高度恒定以杜绝排版重排。
+ *
+ * @param visible 页眉与页脚组件当前是否处于可见状态
+ * @param metrics 当前阅读状态度量快照 [ReaderStatusBarMetrics]
+ * @param settings 当前生效的排版偏好设置 [ReadingSettings]
+ * @param modifier 外部布局修饰符
+ * @param content 内部正文版芯内容槽位 Composable
  */
 @Composable
 fun ReaderStatusBarOverlay(
@@ -434,7 +438,12 @@ private fun RenderSlotComponent(
 
 
 /**
- * 原生微缩电池绘制组件
+ * 状态栏原生微缩电池图符组件。
+ *
+ * @param level 当前电量百分比（0 ~ 100）
+ * @param isCharging 是否正处于充电状态
+ * @param color 电池轮廓与填充绘制颜色
+ * @param modifier 外部布局修饰符
  */
 @Composable
 internal fun MicroBatteryIcon(

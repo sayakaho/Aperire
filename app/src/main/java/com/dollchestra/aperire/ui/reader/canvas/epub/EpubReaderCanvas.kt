@@ -24,12 +24,21 @@ import com.dollchestra.aperire.VolumeKeyDispatcher
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
 
 /**
- * EPUB 专用阅读画布 (EpubReaderCanvas)
+ * EPUB 格式专属阅读画布协调器。
  *
- * 专职负责协调管理 EPUB 双层转场结构：
- * 1. 底层：EpubWebViewCanvas 承载 Web Reader 渲染正文
- * 2. 顶层：EpubNativeCoverCanvas 承载 120fps 原生第 0 章封面
- * 3. 协调两者之间的 150ms 淡入淡出视觉转场与封面模式状态上报
+ * 承担职责：
+ * 协调管理 EPUB 格式的双层架构与转场状态机：
+ * 1. 顶层原生封面层：[EpubNativeCoverCanvas] 承载第 0 章原生封面，直通硬件位图并支持共享元素展开；
+ * 2. 底层富文本引擎层：[EpubWebViewCanvas] 承载 Web Reader 正文排版与交互；
+ * 3. 阶梯式激活与转场：在处于封面时静默向底层预排版正文第一章，实现封面到正文的平滑淡入淡出。
+ * 边界声明：不负责 TXT 文本离线度量。
+ *
+ * @param state 统一阅读器画布状态与交互动作聚合容器 [ReaderCanvasState]
+ * @param volumeDispatcher 全局物理音量键事件分发器 [VolumeKeyDispatcher]
+ * @param sharedTransitionScope 外部导航共享元素动画作用域
+ * @param animatedVisibilityScope 外部导航路由可见性作用域
+ * @param modifier 外部布局修饰符
+ * @param pageWrapper 外部状态栏遮罩与页眉页脚插槽包装器
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable

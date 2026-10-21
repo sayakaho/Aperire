@@ -17,9 +17,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 /**
- * 硬件音量键翻页生命周期副作用
+ * 物理音量键翻页生命周期监听与副作用绑定组件。
  *
- * 监听硬件音量键，根据设置的方向反转规则，向当前活动画布派发翻页意图 (forward)。
+ * 监听全局 [VolumeKeyDispatcher] 分发的硬件音量加减按键，根据 [reverse]
+ * 方向反转配置，向当前活动画布派发向后或向前翻页意图。
+ *
+ * @param volumeDispatcher 全局音量按键事件分发器；若为 null 则静默不生效
+ * @param enabled 是否启用音量按键翻页
+ * @param reverse 是否反转音量键方向（即音量加翻下一页、音量减翻上一页）
+ * @param onTurnPage 触发翻页时的回调函数，`forward = true` 代表向后翻页（下一页），`false` 代表向前翻页（上一页）
  */
 @Composable
 fun ReaderVolumeKeyEffect(
@@ -56,10 +62,16 @@ fun ReaderVolumeKeyEffect(
 }
 
 /**
- * 定时自动翻页生命周期副作用
+ * 定时自动翻页生命周期副作用组件。
  *
- * 当自动翻页开启、未处于暂停状态且生命周期处于 RESUMED 时，按设定秒数间隔定时触发向下翻页。
- * 离开前台（锁屏、退后台、切应用）时自动挂起，绝不在后台空转翻书。
+ * 当自动翻页功能开启、未处于临时暂停态（如正在呼出控制栏或未完成初始化），
+ * 且页面生命周期处于 [Lifecycle.State.RESUMED] 活跃前台时，按设定间隔时间循环触发向后翻页。
+ * 离开前台时自动挂起协程，杜绝后台空转。
+ *
+ * @param enabled 是否开启定时自动翻页
+ * @param intervalSeconds 自动翻页间隔秒数（生效范围限制在 3 ~ 30 秒）
+ * @param paused 当前是否因呼出菜单或首屏加载中而临时暂停翻页
+ * @param onTurnPage 到达翻页间隔触发时的执行回调
  */
 @Composable
 fun ReaderAutoTurnEffect(

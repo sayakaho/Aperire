@@ -41,6 +41,19 @@ import com.dollchestra.aperire.ui.theme.SheetShape
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+/**
+ * 阅读器章节目录抽屉底部弹窗。
+ *
+ * 承担职责：
+ * 呈现整书目录树结构。若存在卷/部等宏观层级，展示顶部横向分卷轨道（[TopNodeRail]）；
+ * 主体使用扁平化列表视图（[TocListPane]）展示层级缩进的章节项，支持快速平滑滚动定位至当前阅读章节。
+ * 边界声明：不负责加载具体章节正文块。
+ *
+ * @param tocTree 完整的目录树节点列表 [TocNode]
+ * @param currentChapterIndex 当前视口正在阅读的章节索引
+ * @param onSelectChapter 用户点击选中某一章节时的跳转回调
+ * @param onDismiss 关闭抽屉面板的回调
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChapterDrawerSheet(

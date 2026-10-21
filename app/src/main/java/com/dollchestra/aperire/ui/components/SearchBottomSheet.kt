@@ -44,6 +44,15 @@ import com.dollchestra.aperire.domain.model.Book
 import com.dollchestra.aperire.ui.theme.PillShape
 import com.dollchestra.aperire.ui.theme.SheetShape
 
+/**
+ * 书架图书快速搜索底部抽屉。
+ *
+ * 遵循 Material 3 模态抽屉规范，支持标题实时关键字模糊过滤、一键清空搜索词以及点击目标直达详情/阅读器。
+ *
+ * @param books 当前书架供搜索匹配的全量图书列表
+ * @param onSelectBook 用户轻触搜索结果中的书籍条目时的回调，回传目标书籍主键 ID
+ * @param onDismiss 用户下滑关闭或点击背景遮罩时的关闭回调
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchBottomSheet(

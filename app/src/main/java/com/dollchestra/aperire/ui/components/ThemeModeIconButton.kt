@@ -22,8 +22,13 @@ import com.dollchestra.aperire.domain.model.DarkModePreference
 import com.dollchestra.aperire.ui.settings.labelRes
 
 /**
- * MD3E 规范全局主题模式切换按钮 (System -> Light -> Dark 循环切换)
- * 配备带有小三角指示 (Caret) 的 Tooltip
+ * MD3E 规范全局主题模式切换按钮（跟随系统 -> 浅色 -> 深色循环切换）。
+ *
+ * 配备带有小三角指示（Caret）的动态说明 Tooltip。
+ *
+ * @param darkMode 当前生效的暗色主题偏好枚举 [DarkModePreference]
+ * @param onToggle 用户点击图标时的循环切换回调
+ * @param modifier 外部布局修饰符
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable

@@ -37,7 +37,11 @@ import androidx.compose.material3.ButtonGroup as M3ButtonGroup
 // =============================================================================
 
 /**
- * MD3E 连结按钮组形状计算（首项、末项与中间项）
+ * MD3E 连结按钮组形状计算（根据首项、末项与中间项动态切分外圆角与内直角/小圆角）。
+ *
+ * @param index 当前按键项在按钮组中的索引（0-based）
+ * @param count 按钮组中的总按键数量
+ * @return 对应的 [ToggleButtonShapes] 形状组合
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -49,12 +53,12 @@ fun connectedButtonShapes(index: Int, count: Int): ToggleButtonShapes = when {
 }
 
 /**
- * 按钮组展现形式规范
+ * 按钮组展现形式规范枚举。
  */
 enum class ButtonGroupVariant {
     /**
      * 连结按键组：按钮之间紧密相连无缝隙，首末项与中间项自适应轮廓形变裁切，
-     * 默认横向填满并等分权重，适用于 2~3 个固定互斥选项（如 主题模式、翻页模式、规范版本等）。
+     * 默认横向填满并等分权重，适用于 2~3 个固定互斥选项（如主题模式、翻页模式等）。
      */
     Connected,
 
@@ -66,13 +70,17 @@ enum class ButtonGroupVariant {
 
     /**
      * 水平滚动胶囊按键组：在水平滑动容器中承载标准药丸胶囊按键组，
-     * 适用于 4 个以上选项、长文本或动态分类标签（如 调色板风格列表）。
+     * 适用于 4 个以上选项、长文本或动态分类标签（如调色板风格列表）。
      */
     Scrollable
 }
 
 /**
- * 按钮组数据项定义
+ * 按钮组简单数据项契约。
+ *
+ * @property label 按钮展示的文本标签
+ * @property icon 可选的前置矢量图标
+ * @property enabled 该按键项是否可交互
  */
 data class ButtonGroupItem(
     val label: String,
@@ -85,13 +93,22 @@ data class ButtonGroupItem(
 // =============================================================================
 
 /**
- * [ButtonGroup] 内容构建作用域 DSL，支持灵活添加独立项或批量绑定泛型列表。
+ * [ButtonGroup] 内容构建作用域 DSL。
+ *
+ * 负责收集独立按键项定义并配置其选中状态、图标、权重与点击回调。
  */
 class ButtonGroupScope {
     internal val items = mutableListOf<ButtonGroupItemData>()
 
     /**
-     * 添加单个按键项
+     * 添加单个按键项。
+     *
+     * @param label 按键文本标签
+     * @param selected 当前项是否处于激活选中状态
+     * @param onClick 用户点击该按键时的回调
+     * @param icon 可选的前置图标
+     * @param enabled 是否处于可用交互状态
+     * @param weight 水平分配权重（默认为 Float.NaN，连结按键组下默认为等分 1f）
      */
     fun item(
         label: String,
@@ -114,7 +131,14 @@ class ButtonGroupScope {
     }
 
     /**
-     * 批量添加按键项
+     * 批量添加按键项。
+     *
+     * @param items 数据实体列表
+     * @param isSelected 判定项是否选中的回调函数
+     * @param onSelect 用户选中项时的回调函数
+     * @param label 项文本提取函数
+     * @param icon 可选的项图标提取函数
+     * @param enabled 项可用性提取函数
      */
     fun <T> items(
         items: List<T>,
@@ -151,7 +175,7 @@ internal data class ButtonGroupItemData(
 // =============================================================================
 
 /**
- * 通用 Material 3 Expressive 按钮组 (ButtonGroup)
+ * 通用 Material 3 Expressive 按钮组（ButtonGroup）。
  *
  * 支持三种展现形态：[ButtonGroupVariant.Connected]（连结单选组）、
  * [ButtonGroupVariant.Standard]（独立胶囊组）与 [ButtonGroupVariant.Scrollable]（水平可滚动胶囊组）。
@@ -159,10 +183,10 @@ internal data class ButtonGroupItemData(
  * 色彩由组件闭环自给：未选中项采用 [ColorScheme.surfaceBright] 配合 [ColorScheme.onSurface]；
  * 选中项 Shape Morphing 胶囊并高亮 [ColorScheme.primaryContainer]。
  *
- * @param modifier 修饰符。
- * @param title 可选分组小标题，非空时在按钮组上方展示。
- * @param variant 按钮组展现形式。
- * @param content 按钮组作用域 DSL。
+ * @param modifier 外部布局修饰符
+ * @param title 可选分组小标题，非空时在按钮组上方展示
+ * @param variant 按钮组展现形态枚举
+ * @param content 按钮组构建作用域 DSL
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -184,15 +208,15 @@ fun ButtonGroup(
 /**
  * 泛型数据驱动的 [ButtonGroup]。
  *
- * @param items 数据项列表。
- * @param selectedItem 当前选中的数据项。为 null 时表示无选中项。
- * @param onItemSelected 选中变动回调。
- * @param modifier 修饰符。
- * @param title 可选分组标题。
- * @param variant 按钮组展现形式。
- * @param enabled 全局交互开关。
- * @param itemIcon 单项图标提取函数。
- * @param itemLabel 单项文本标签提取函数（支持在 Composable 作用域内调用本地化字符串）。
+ * @param items 数据实体项列表
+ * @param selectedItem 当前选中的数据项（为 null 时表示无选中项）
+ * @param onItemSelected 用户轻触某项时的变动回调
+ * @param modifier 外部布局修饰符
+ * @param title 可选分组标题
+ * @param variant 按钮组展现形态
+ * @param enabled 全局交互开关
+ * @param itemIcon 单项图标提取函数
+ * @param itemLabel 单项文本标签提取函数（支持在 Composable 作用域内调用本地化字符串）
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -227,13 +251,13 @@ fun <T> ButtonGroup(
 /**
  * 索引驱动的 [ButtonGroup]。
  *
- * @param items 按钮数据项列表。
- * @param selectedIndex 当前选中项的索引。为 -1 时表示无选中项。
- * @param onSelectIndex 索引变更回调。
- * @param modifier 修饰符。
- * @param title 可选分组标题。
- * @param variant 按钮组展现形式。
- * @param enabled 全局交互开关。
+ * @param items 按钮数据项契约列表
+ * @param selectedIndex 当前选中项的索引（为 -1 时表示无选中项）
+ * @param onSelectIndex 索引变更回调
+ * @param modifier 外部布局修饰符
+ * @param title 可选分组标题
+ * @param variant 按钮组展现形态
+ * @param enabled 全局交互开关
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -369,6 +393,20 @@ private fun ConnectedButtonGroupRow(
     }
 }
 
+/**
+ * 泛型数据驱动的标准药丸胶囊按钮组行布局。
+ *
+ * @param items 数据实体项列表
+ * @param selectedItem 当前选中的数据项
+ * @param onItemSelected 选中变动回调
+ * @param modifier 外部布局修饰符
+ * @param expandedRatio MD3E 扩展比率
+ * @param scrollable 是否启用水平横向滑动容器
+ * @param enabled 全局交互开关
+ * @param itemIcon 矢量图标提取函数
+ * @param customIcon 自定义图标 Composable 提取函数
+ * @param itemLabel 文本标签提取函数
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun <T> StandardButtonGroupRow(

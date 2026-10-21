@@ -65,27 +65,27 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * 空状态图形外围装饰类型 (Spot Illustration Styles)
+ * 空状态图形外围装饰类型预设（Spot Illustration Styles）。
  */
 enum class EmptyStateDecoration {
-    /** 灵动星芒：圆润四芒星、细线十字微星与双联星尘错峰"闪烁呼吸" */
+    /** 灵动星芒：圆润四芒星、细线十字微星与双联星尘错峰闪烁呼吸。 */
     Sparkles,
 
-    /** 书卷纸页：纸页带 3D 翻转感飘落，书签丝带轻摆，顶部时光表针微动 */
+    /** 书卷纸页：纸页带 3D 翻转感飘落，书签丝带轻摆，顶部时光表针微动。 */
     Reading,
 
-    /** 思绪灵感：玻璃质感气泡升腾破裂，右上灵感射线，右下名句摘录双引号 */
+    /** 思绪灵感：玻璃质感气泡升腾破裂，右上灵感射线，右下名句摘录双引号。 */
     Thought,
 
-    /** 声呐雷达：波纹扩散 + 旋转扫描扇区，扫过时目标点被"点亮" */
+    /** 声呐雷达：波纹扩散 + 旋转扫描扇区，扫过时目标点被点亮。 */
     Radar,
 
-    /** 堆叠归档：书架错落书脊与微倾文库本，伴随轻柔呼吸晃动 */
+    /** 堆叠归档：书架错落书脊与微倾文库本，伴随轻柔呼吸晃动。 */
     Stacked
 }
 
 /**
- * Material 3 Expressive 统一空状态占位视图 (ExpressiveEmptyState)
+ * Material 3 Expressive 统一空状态占位视图（ExpressiveEmptyState）。
  *
  * 设计规范与特性：
  * - 底座：每种装饰匹配 Material 3 Expressive 专属形状图案（Sunny / Arch / Puffy / Circle / CardShape）；

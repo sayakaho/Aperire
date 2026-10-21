@@ -22,7 +22,11 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 
 /**
- * 数据与备份设置页面
+ * 数据与存储空间管理设置页面。
+ *
+ * 承载存储空间占比环形图、各类目占用容量分段统计、以及数据库与离线书籍缓存等数据维护入口。
+ *
+ * @param onBack 返回上一级页面的导航回调
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -143,6 +143,24 @@ private fun getFileInfoFromUri(context: Context, uri: Uri): Triple<Uri, String, 
     return Triple(uri, name, size)
 }
 
+/**
+ * 书架主界面屏幕组件。
+ *
+ * 遵循 Material 3 Expressive 规范，包含：
+ * - 顶部应用栏（标题、批量多选计数与操作栏、排序与导入入口）；
+ * - 悬浮分类坞（[BookshelfCategoryFloatingDock]）；
+ * - 下拉刷新（三级任务管道调度与轻量状态反馈）；
+ * - 书籍展示区域（网格视图 [GridBookCard] 搭配双指捏合缩放手势，或列表视图 [ListBookCard]）；
+ * - 底部书籍导入与分类指派弹窗。
+ *
+ * @param viewModel 书架全局 ViewModel 实例 [BookshelfViewModel]
+ * @param onOpenBook 打开书籍进入阅读器回调
+ * @param onOpenBookDetail 点击查看书籍详情页回调
+ * @param onNavigateToBookManagement 前往书籍管理与扫描目录设置页回调
+ * @param actions 顶栏常规状态下的右侧操作插槽 Composable
+ * @param sharedTransitionScope 跨页面连续元素共享变换作用域
+ * @param animatedVisibilityScope 页面转场动画可见性作用域
+ */
 @OptIn(
     ExperimentalMaterial3Api::class,
     ExperimentalSharedTransitionApi::class,

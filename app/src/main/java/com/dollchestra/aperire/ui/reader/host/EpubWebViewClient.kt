@@ -10,8 +10,22 @@ import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.reader.math.ReaderPathMath
 
 /**
- * 极薄的 Android Framework 适配器，
- * 将网络拦截委托给 EpubAssetProvider，并将页内链接与章节跳转委托给领域层寻址算法 [ReaderPathMath]。
+ * EPUB 阅读器专用 WebViewClient 资源拦截与链接路由适配器。
+ *
+ * 承担职责：
+ * 1. 虚拟域名拦截：将 `https://book-{uuid}.epub.local/` 下的各类资源请求委托给 [assetProvider] 处理；
+ * 2. 内部超链接拦截：在 [shouldOverrideUrlLoading] 中拦截相对路径或页内锚点点击，交由 [ReaderPathMath] 解析并派发 [onSelectChapter]；
+ * 3. 页面渲染完毕通知：在 [onPageFinished] 触发外部通知。
+ * 边界声明：不负责解压原始文件流，不直接修改 DOM。
+ *
+ * 属于 UI Host 层适配组件，生命周期依附于 [ReaderWebView] 的装配。
+ * 资源拦截（[shouldInterceptRequest]）在 Chromium 网络线程并发执行；超链接跳转与页面完成回调派发至主线程 [mainHandler]。
+ *
+ * @param virtualDomain 当前书籍对应的虚拟根域名前缀
+ * @param chaptersProvider 全量章节列表数据提供者
+ * @param assetProvider 虚拟静态资源提供者 [EpubAssetProvider]
+ * @param onSelectChapter 点击章节内部锚点/超链接时的目标章节切换回调
+ * @param onPageFinished 页面加载完成回调
  */
 class EpubWebViewClient(
     private val virtualDomain: String,

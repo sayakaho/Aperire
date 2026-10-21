@@ -20,12 +20,17 @@ import com.dollchestra.aperire.ui.components.SegmentedGroup
 import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
 
 /**
- * 书架导入与同步操作选择弹窗 (AlertDialog)
+ * 书架导入与同步操作选择弹窗（BookshelfImportDialog）。
  *
  * 遵循 Material 3 Expressive 规范与 SegmentedList 设计，提供：
- * 1. 从文件导入（调用系统文件管理器，支持单选/多选）
- * 2. 同步书库（按书籍管理设置扫描并弹出确认列表）
- * 3. 详细设置（跳转至书籍管理设置页面）
+ * 1. 从文件导入（调用系统文件管理器，支持单选/多选）；
+ * 2. 同步书库（按书籍管理设置扫描并弹出确认列表）；
+ * 3. 详细设置（跳转至书籍管理设置页面）。
+ *
+ * @param onDismissRequest 对话框关闭请求回调
+ * @param onImportFromFile 用户选择“从文件导入”时的回调
+ * @param onSyncLibrary 用户选择“同步书库”时的回调
+ * @param onNavigateToSettings 用户选择“详细设置”时的跳转回调
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable

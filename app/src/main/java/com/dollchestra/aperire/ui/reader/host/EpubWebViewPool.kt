@@ -11,18 +11,26 @@ import android.webkit.WebViewClient
 import androidx.annotation.MainThread
 
 /**
- * EPUB 阅读器 WebView 单实例预热复用池
+ * EPUB 富文本阅读器 WebView 单实例预热与生命周期复用池。
  *
- * 核心设计：
- * 1. 使用 [MutableContextWrapper] 动态管理 Context，预热与闲置时持有 ApplicationContext，使用时切换为 Activity Context，
- *    彻底兼顾长按文本菜单/弹窗所需的 WindowToken 与零内存泄漏；
- * 2. 启动后空闲时预构建 Chromium 内核、GPU 上下文与 V8 堆栈，消除开书时的 200~400ms 冷启动与 JIT 锁争抢；
- * 3. 严格的回收状态重置（State Resetting），切书无残留。
+ * 承担职责：
+ * 1. 动态上下文转接：通过 [MutableContextWrapper] 在闲置期持有 ApplicationContext，在使用期切换为 Activity Context，
+ *    确保长按菜单拥有完整 WindowToken 同时彻底杜绝 Activity 内存泄漏；
+ * 2. 内核预构建加速：在应用启动或空闲阶段预加载空白页驱动 Chromium Blink 渲染树与 V8 堆栈预热，消除冷启动 JIT 停顿；
+ * 3. 干净回收与状态重置：在归还时解绑 JS 接口、清空导航历史与焦点，执行状态重置。
+ * 边界声明：不持有图书数据模型，不管理阅读排版进度。
+ *
+ * 属于单例进程级对象（`object`）。所有获取、回收与销毁操作均严格限定在 Android 主线程执行（`@MainThread`）。
  */
 object EpubWebViewPool {
 
     private var pooledInstance: ReaderWebView? = null
 
+    /**
+     * 在空闲期预热并实例化底层 WebView 内核。
+     *
+     * @param context 应用程序或活动上下文（内部自动提取 ApplicationContext 包装）
+     */
     @MainThread
     fun warmup(context: Context) {
         if (pooledInstance != null) return
@@ -34,6 +42,12 @@ object EpubWebViewPool {
         pooledInstance = webView
     }
 
+    /**
+     * 从复用池获取预热完成的 [ReaderWebView]，或在池空时即时创建新实例。
+     *
+     * @param context 当前承载阅读器的 Activity 上下文
+     * @return 绑定当前 Context 的就绪 [ReaderWebView] 实例
+     */
     @MainThread
     fun acquire(context: Context): ReaderWebView {
         val instance = pooledInstance
@@ -49,6 +63,13 @@ object EpubWebViewPool {
         }
     }
 
+    /**
+     * 回收正在使用的 [ReaderWebView] 实例至复用池。
+     *
+     * 断开父视图关联、清除历史、重置过卷物理状态、解除 JS 桥接，并将 Context 切换回 ApplicationContext。
+     *
+     * @param webView 待回收的阅读器 WebView 实例
+     */
     @MainThread
     fun recycle(webView: ReaderWebView) {
         (webView.parent as? ViewGroup)?.removeView(webView)
@@ -62,7 +83,7 @@ object EpubWebViewPool {
 
         // 清除焦点，隐藏文本选择 ActionMode 浮层，防止 WindowToken 泄漏
         webView.clearFocus()
-        
+
         // 断开 Activity 引用，防止内存泄漏
         (webView.context as? MutableContextWrapper)?.baseContext = webView.context.applicationContext
 
@@ -73,6 +94,9 @@ object EpubWebViewPool {
         }
     }
 
+    /**
+     * 销毁池内暂存的 WebView 实例并释放 Chromium 底层进程资源。
+     */
     @MainThread
     fun destroyAll() {
         pooledInstance?.let { webView ->

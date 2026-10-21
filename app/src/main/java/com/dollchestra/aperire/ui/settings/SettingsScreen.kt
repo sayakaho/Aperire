@@ -55,7 +55,13 @@ import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.theme.PillShape
 
 /**
- * 设置主界面分段列表分类项
+ * 设置主界面顶级导航分类枚举。
+ *
+ * 定义设置一级枢纽的各大业务领域路由目标及关联视觉资产。
+ *
+ * @property titleRes 分类标题本地化字符串资源 ID
+ * @property descRes 分类副标题说明文本本地化字符串资源 ID
+ * @property icon 分类语义化矢量图标
  */
 enum class SettingsCategory(
     @get:StringRes val titleRes: Int,
@@ -94,13 +100,18 @@ enum class SettingsCategory(
     )
 }
 
-
 /**
- * 设置页主界面
- * 结构：
- * 1. 紧凑 TopAppBar（标题“设置”）
- * 2. 账号卡片（用于云端同步展示与入口）
- * 3. 分段列表项（Segmented List Items）：外观、书架、阅读器、数据与备份、关于
+ * 设置一级枢纽主页面。
+ *
+ * 承担顶层设置分类入口导航与统一云端同步账号状态概览。内部不持有持久化写状态，
+ * 所有子域交互均上抛至导航宿主。
+ *
+ * @param googleProfile 当前 Google Drive 登录账号快照
+ * @param webDavConfig 当前 WebDAV 服务配置快照
+ * @param onNavigateToCategory 点击对应分段分类项时的路由跳转回调
+ * @param onAccountClick 点击顶部账号卡片跳转账号与同步详情页的回调
+ * @param actions 顶栏右侧辅助操作区槽位
+ * @param contentPaddingBottom 规避外部底栏悬浮 Dock 的底部内边距
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -170,9 +181,6 @@ fun SettingsScreen(
     }
 }
 
-/**
- * 顶部云端同步账号分段卡片 (统一用户身份与已登录服务 Pills)
- */
 @Composable
 private fun SettingsAccountCard(
     googleProfile: GoogleAccountProfile,
