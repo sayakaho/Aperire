@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.datastore.BookshelfSettingsStore
-import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.domain.model.BookshelfSettings
 import com.dollchestra.aperire.domain.model.BookshelfViewMode
@@ -15,8 +14,8 @@ import kotlinx.coroutines.launch
 
 class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository = RepositoryProvider.bookRepository(application)
-    private val settingsStore = BookshelfSettingsStore(application)
+    private val categoryRepository = RepositoryProvider.categoryRepository(application)
+    private val settingsStore = RepositoryProvider.bookshelfSettingsStore(application)
 
     val settings: StateFlow<BookshelfSettings> = settingsStore.settingsFlow.stateIn(
         scope = viewModelScope,
@@ -92,14 +91,14 @@ class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(ap
 
     fun renameCategory(oldName: String, newName: String) {
         viewModelScope.launch {
-            repository.renameCategory(oldName, newName)
+            categoryRepository.renameCategory(oldName, newName)
             settingsStore.renameCategory(oldName, newName)
         }
     }
 
     fun deleteCategory(categoryName: String) {
         viewModelScope.launch {
-            repository.deleteCategoryByName(categoryName)
+            categoryRepository.deleteCategoryByName(categoryName)
             settingsStore.deleteCategory(categoryName)
         }
     }
@@ -114,7 +113,7 @@ class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(ap
         val trimmed = categoryName.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            repository.getOrCreateCategory(trimmed)
+            categoryRepository.getOrCreateCategory(trimmed)
             settingsStore.addCategory(trimmed)
         }
     }

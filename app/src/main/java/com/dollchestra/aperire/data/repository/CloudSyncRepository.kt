@@ -1,18 +1,45 @@
 package com.dollchestra.aperire.data.repository
 
-import android.content.Context
 import com.dollchestra.aperire.data.datastore.GoogleAccountStore
+import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
 import com.dollchestra.aperire.data.remote.sync.RemoteBinaryGateway
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
+import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
+import com.dollchestra.aperire.domain.model.CloudServiceType
+import com.dollchestra.aperire.domain.model.UserProfile
 import java.io.File
 import java.io.InputStream
 
 /**
- * 云同步的服务源门面。
+ * 依据云端凭据配置状态聚合统一用户展示身份。
  *
- * 统一封装 WebDAV 与 Google Drive 两种通道的快照上传/拉取编排，
- * 使 UI 层只依赖本门面，不直接接触底层网络客户端。
+ * 优先判定 Google 授权账号，其次判定 WebDAV 服务配置；两者均未配置时返回访客身份。
+ *
+ * @param googleProfile Google 账号个人资料与授权状态
+ * @param webDavConfig WebDAV 服务器配置与连接凭据
+ * @return 组装后的统一用户身份模型 [UserProfile]
+ */
+fun resolveUserProfile(
+    googleProfile: GoogleAccountProfile,
+    webDavConfig: WebDavConfig
+): UserProfile = when {
+    googleProfile.isConfigured -> UserProfile(
+        displayName = googleProfile.displayName.ifBlank { googleProfile.email },
+        avatarUri = googleProfile.profilePictureUri,
+        serviceType = CloudServiceType.GoogleDrive
+    )
+    webDavConfig.isValid -> UserProfile(
+        displayName = webDavConfig.username,
+        serviceType = CloudServiceType.WebDAV
+    )
+    else -> UserProfile()
+}
+
+/**
+ * 多源云同步门面仓储。
+ *
+ * 统一封装 WebDAV 与 Google Drive 双协议通道的快照备份与合并编排，隔离底层网络客户端。
  */
 class CloudSyncRepository(
     private val googleAccountStore: GoogleAccountStore,
@@ -20,26 +47,33 @@ class CloudSyncRepository(
     private val webDavRepository: WebDavRepository,
     private val googleDriveClient: GoogleDriveClient = GoogleDriveClient()
 ) {
+    companion object {
+        const val SYNC_METADATA_FILENAME = "sync_metadata.json"
+        const val REMOTE_BOOK_PREFIX = "book_"
+        const val REMOTE_COVER_PREFIX = "cover_"
+    }
 
     /**
-     * 上传快照与关联二进制资源到指定 Google 账号。
+     * 将快照与关联二进制图书资源上传至指定 Google 账号的 Google Drive 应用专用私有空间。
      *
-     * @param accessToken 已授权的 Google OAuth access token
+     * @param accessToken 已授权有效的 Google OAuth Access Token
+     * @return 上传结果 [Result]
      */
     suspend fun uploadSnapshotToGoogle(accessToken: String): Result<Unit> {
         syncCoordinator.uploadLocalBookAssetsIfNeeded(createGoogleGateway(accessToken))
         val payload = syncCoordinator.buildSnapshotPayload()
-        return googleDriveClient.uploadText(accessToken, "sync_metadata.json", payload)
+        return googleDriveClient.uploadText(accessToken, SYNC_METADATA_FILENAME, payload)
             .onSuccess { googleAccountStore.recordUpload() }
     }
 
     /**
-     * 从 Google Drive 拉取快照并合入本地。
+     * 从 Google Drive 拉取同步快照并增量合入本地存储与数据库。
      *
-     * @return 快照内容；远端尚无快照时返回 `null`
+     * @param accessToken 已授权有效的 Google OAuth Access Token
+     * @return 成功返回拉取的快照 JSON 文本（远端尚无快照时为 null）；失败返回包含错误信息的 [Result]
      */
     suspend fun pullSnapshotFromGoogle(accessToken: String): Result<String?> {
-        val result = googleDriveClient.downloadText(accessToken, "sync_metadata.json")
+        val result = googleDriveClient.downloadText(accessToken, SYNC_METADATA_FILENAME)
         val content = result.getOrNull()
         if (result.isSuccess && !content.isNullOrBlank()) {
             syncCoordinator.mergeRemoteSnapshotToLocal(
@@ -51,13 +85,27 @@ class CloudSyncRepository(
         return result
     }
 
+    /**
+     * 将快照上传至当前配置的 WebDAV 服务器。
+     *
+     * @return 上传执行结果 [Result]
+     */
     suspend fun uploadSnapshotToWebDav(): Result<Unit> = webDavRepository.uploadSnapshot()
 
+    /**
+     * 从当前配置的 WebDAV 服务器拉取快照并合入本地。
+     *
+     * @return 拉取与合入结果 [Result]
+     */
     suspend fun pullSnapshotFromWebDav(): Result<String?> = webDavRepository.syncOrPullSnapshot()
 
+    /**
+     * 构建适配 Google Drive 应用数据专用空间的二进制资源传输网关。
+     */
     private fun createGoogleGateway(accessToken: String): RemoteBinaryGateway = object : RemoteBinaryGateway {
         private var cachedAllNames: Set<String>? = null
 
+        // 避免在单次同步会话中对远端文件列表执行多次冗余查询
         private suspend fun ensureNames(): Set<String> {
             return cachedAllNames ?: googleDriveClient.listFileNames(accessToken).getOrDefault(emptySet()).also {
                 cachedAllNames = it
@@ -65,27 +113,27 @@ class CloudSyncRepository(
         }
 
         override suspend fun listBookFiles(): Set<String> =
-            ensureNames().filter { it.startsWith("book_") }.map { it.removePrefix("book_") }.toSet()
+            ensureNames().filter { it.startsWith(REMOTE_BOOK_PREFIX) }.map { it.removePrefix(REMOTE_BOOK_PREFIX) }.toSet()
 
         override suspend fun listCoverFiles(): Set<String> =
-            ensureNames().filter { it.startsWith("cover_") }.map { it.removePrefix("cover_") }.toSet()
+            ensureNames().filter { it.startsWith(REMOTE_COVER_PREFIX) }.map { it.removePrefix(REMOTE_COVER_PREFIX) }.toSet()
 
         override suspend fun uploadBookFile(
             fileName: String,
             contentLength: Long,
             streamProvider: () -> InputStream
-        ): Result<Unit> = googleDriveClient.uploadBinary(accessToken, "book_$fileName", contentLength, streamProvider)
+        ): Result<Unit> = googleDriveClient.uploadBinary(accessToken, "$REMOTE_BOOK_PREFIX$fileName", contentLength, streamProvider)
 
         override suspend fun uploadCoverFile(
             fileName: String,
             contentLength: Long,
             streamProvider: () -> InputStream
-        ): Result<Unit> = googleDriveClient.uploadBinary(accessToken, "cover_$fileName", contentLength, streamProvider)
+        ): Result<Unit> = googleDriveClient.uploadBinary(accessToken, "$REMOTE_COVER_PREFIX$fileName", contentLength, streamProvider)
 
         override suspend fun downloadBookFile(fileName: String, targetFile: File): Result<Boolean> =
-            googleDriveClient.downloadBinary(accessToken, "book_$fileName", targetFile)
+            googleDriveClient.downloadBinary(accessToken, "$REMOTE_BOOK_PREFIX$fileName", targetFile)
 
         override suspend fun downloadCoverFile(fileName: String, targetFile: File): Result<Boolean> =
-            googleDriveClient.downloadBinary(accessToken, "cover_$fileName", targetFile)
+            googleDriveClient.downloadBinary(accessToken, "$REMOTE_COVER_PREFIX$fileName", targetFile)
     }
 }

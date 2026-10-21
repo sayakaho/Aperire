@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.data.repository
 
+import android.content.Context
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
 import com.dollchestra.aperire.data.db.entity.BookshelfBuiltInCounts
@@ -14,26 +15,53 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /**
- * 书架分类、书籍-分类交叉引用与书架聚合计数的读写入口。
+ * 书架分类、书籍-分类多对多交叉关联及书架统计计数的持久化仓储。
  */
-class CategoryRepository(context: android.content.Context) {
+class CategoryRepository(context: Context) {
 
     private val db = AppDatabase.getInstance(context)
     private val categoryDao = db.categoryDao()
     private val bookDao = db.bookDao()
 
+    /**
+     * 响应式监听书架内置系统视图（全部、包含作者、包含系列）的书籍数量统计。
+     *
+     * @return 内置系统视图统计数据流 [Flow]
+     */
     fun getBookshelfBuiltInCounts(): Flow<BookshelfBuiltInCounts> =
         bookDao.observeBookshelfBuiltInCounts()
 
+    /**
+     * 响应式监听各个自定义分类下的当前关联图书总数。
+     *
+     * @return 分类统计计数列表流 [Flow]
+     */
     fun getCategoryBookCounts(): Flow<List<CategoryBookCount>> =
         categoryDao.observeCategoryBookCounts()
 
+    /**
+     * 响应式监听全部自定义分类列表（按 displayOrder 升序排列）。
+     *
+     * @return 全量自定义分类列表流 [Flow]
+     */
     fun getAllCategories(): Flow<List<Category>> =
         categoryDao.getAllCategories().map { list -> list.map { it.toDomain() } }
 
+    /**
+     * 响应式监听全量书籍与分类的多对多交叉引用记录。
+     *
+     * @return 交叉引用记录列表流 [Flow]
+     */
     fun getAllBookCategoryCrossRefs(): Flow<List<BookCategoryCrossRef>> =
         categoryDao.getAllBookCategoryCrossRefs()
 
+    /**
+     * 按分类名称查询已有分类，不存在时原子创建并返回。
+     *
+     * @param name 分类名称（自动去除首尾空白）
+     * @param order 初始排序显示权重
+     * @return 对应的 [CategoryEntity] 实体
+     */
     suspend fun getOrCreateCategory(name: String, order: Int = 0): CategoryEntity = withContext(Dispatchers.IO) {
         val trimmed = name.trim()
         val existing = categoryDao.getCategoryByName(trimmed)
@@ -45,24 +73,60 @@ class CategoryRepository(context: android.content.Context) {
         }
     }
 
+    /**
+     * 新增一个自定义书架分类。
+     *
+     * @param name 分类名称
+     * @param order 排序显示权重
+     * @return 插入成功的分类主键 ID
+     * @throws IllegalArgumentException 分类名称为空白字符串时抛出
+     */
     suspend fun addCategory(name: String, order: Int = 0): Long = withContext(Dispatchers.IO) {
         val trimmed = name.trim()
         require(trimmed.isNotEmpty()) { "Category name must not be empty" }
         categoryDao.insertCategory(CategoryEntity(name = trimmed, displayOrder = order))
     }
 
+    /**
+     * 更新已有分类的名称或排序权重。
+     *
+     * @param category 包含最新属性的分类领域对象
+     * @return 数据库受影响的记录行数
+     */
     suspend fun updateCategory(category: Category): Int = withContext(Dispatchers.IO) {
         categoryDao.updateCategory(CategoryEntity.fromDomain(category))
     }
 
+    /**
+     * 根据主键 ID 删除分类。
+     *
+     * 数据库外键将自动级联清理与该分类关联的 [BookCategoryCrossRef] 交叉引用。
+     *
+     * @param categoryId 目标分类主键 ID
+     * @return 受影响的行数
+     */
     suspend fun deleteCategory(categoryId: Long): Int = withContext(Dispatchers.IO) {
         categoryDao.deleteCategory(categoryId)
     }
 
+    /**
+     * 根据分类名称删除分类。
+     *
+     * @param name 待删除的分类名称
+     * @return 受影响的行数
+     */
     suspend fun deleteCategoryByName(name: String): Int = withContext(Dispatchers.IO) {
         categoryDao.deleteCategoryByName(name.trim())
     }
 
+    /**
+     * 重命名已有分类。
+     *
+     * 若新旧名称一致或新名称为空则直接忽略。
+     *
+     * @param oldName 当前分类旧名称
+     * @param newName 期望更新的新名称
+     */
     suspend fun renameCategory(oldName: String, newName: String) = withContext(Dispatchers.IO) {
         val trimmedOld = oldName.trim()
         val trimmedNew = newName.trim()
@@ -73,6 +137,14 @@ class CategoryRepository(context: android.content.Context) {
         }
     }
 
+    /**
+     * 全量覆写设置单本书籍所属的分类列表。
+     *
+     * 先清空该书现存的全部关联关系，随后重新写入传入的分类集合。
+     *
+     * @param bookId 目标书籍主键 ID
+     * @param categoryIds 需关联绑定的目标分类 ID 列表
+     */
     suspend fun setBookCategories(bookId: Long, categoryIds: List<Long>) = withContext(Dispatchers.IO) {
         categoryDao.deleteCategoriesForBook(bookId)
         val refs = categoryIds.map { BookCategoryCrossRef(bookId = bookId, categoryId = it) }
@@ -81,32 +153,61 @@ class CategoryRepository(context: android.content.Context) {
         }
     }
 
+    /**
+     * 为单本书籍添加一个分类关联（幂等操作）。
+     *
+     * @param bookId 目标书籍主键 ID
+     * @param categoryId 目标分类主键 ID
+     */
     suspend fun addBookToCategory(bookId: Long, categoryId: Long) = withContext(Dispatchers.IO) {
         categoryDao.insertBookCategoryCrossRef(BookCategoryCrossRef(bookId = bookId, categoryId = categoryId))
     }
 
+    /**
+     * 从书籍中移除指定分类关联。
+     *
+     * @param bookId 目标书籍主键 ID
+     * @param categoryId 目标分类主键 ID
+     */
     suspend fun removeBookFromCategory(bookId: Long, categoryId: Long) = withContext(Dispatchers.IO) {
         categoryDao.deleteBookCategoryCrossRef(bookId, categoryId)
     }
 
+    /**
+     * 响应式获取单本书籍当前所属的所有分类。
+     *
+     * @param bookId 目标书籍主键 ID
+     * @return 分类列表流 [Flow]
+     */
     fun getCategoriesForBook(bookId: Long): Flow<List<Category>> =
         categoryDao.getCategoriesForBook(bookId).map { list -> list.map { it.toDomain() } }
 
+    /**
+     * 响应式获取指定分类下的所有书籍。
+     *
+     * @param categoryId 目标分类主键 ID
+     * @return 书籍列表流 [Flow]
+     */
     fun getBooksForCategory(categoryId: Long): Flow<List<Book>> =
         categoryDao.getBooksForCategory(categoryId).map { list -> list.map { it.toDomain() } }
 
+    /**
+     * 将 DataStore 中的自定义分类名称列表单向同步至 Room 数据库。
+     *
+     * 删除数据库中已在 DataStore 移除的分类，新增缺失的分类，并同步更新其排序权重。
+     *
+     * @param categoryNames 期望与 DataStore 保持一致的有序分类名称列表
+     */
     suspend fun syncCategoriesFromDataStore(categoryNames: List<String>) = withContext(Dispatchers.IO) {
         val existingCategories = categoryDao.getAllCategories().first()
         val nameSet = categoryNames.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
-        // 清理数据库中已被移除的分类（外键自动级联删除 cross refs）
         existingCategories.forEach { entity ->
             if (entity.name !in nameSet) {
                 categoryDao.deleteCategory(entity.id)
             }
         }
 
-        // 新增未存在的分类或更新排序
         categoryNames.forEachIndexed { index, name ->
             val trimmed = name.trim()
             if (trimmed.isNotEmpty()) {

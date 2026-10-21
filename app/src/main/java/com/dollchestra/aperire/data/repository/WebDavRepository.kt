@@ -1,9 +1,9 @@
 package com.dollchestra.aperire.data.repository
 
-import com.dollchestra.aperire.data.remote.RemoteBodyException
 import android.content.Context
 import android.util.Log
 import com.dollchestra.aperire.data.datastore.WebDavConfigStore
+import com.dollchestra.aperire.data.remote.RemoteBodyException
 import com.dollchestra.aperire.data.remote.sync.RemoteBinaryGateway
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
 import com.dollchestra.aperire.data.remote.webdav.WebDavClient
@@ -13,14 +13,23 @@ import kotlinx.coroutines.flow.first
 import java.io.File
 import java.io.InputStream
 
+/**
+ * WebDAV 协议服务仓储。
+ *
+ * 负责 WebDAV 服务器配置读写、连通性探测、远端同步快照上传/拉取以及云端孤儿书籍垃圾回收（GC）。
+ */
 class WebDavRepository(
     private val configStore: WebDavConfigStore,
     private val bookRepository: BookRepository,
     private val syncCoordinator: SyncCoordinator,
     private val client: WebDavClient = WebDavClient()
 ) {
-    private companion object {
+    companion object {
         const val TAG = "WebDavRepository"
+        const val SYNC_METADATA_FILENAME = "sync_metadata.json"
+        const val REMOTE_BOOKS_DIR = "books"
+        const val REMOTE_COVERS_DIR = "covers"
+        const val GC_ORPHAN_HASH_MIN_LENGTH = 8
     }
 
     constructor(
@@ -33,21 +42,49 @@ class WebDavRepository(
         syncCoordinator = SyncCoordinator(context, bookRepository = bookRepository)
     )
 
+    /**
+     * 响应式监听当前保存的 WebDAV 配置。
+     */
     val configFlow: Flow<WebDavConfig> = configStore.configFlow
+
+    /**
+     * 响应式监听最近一次连接验证通过的时间戳。
+     */
     val lastVerifiedTimeFlow: Flow<Long> = configStore.lastVerifiedTimeFlow
+
+    /**
+     * 响应式监听最近一次快照上传成功的时间戳。
+     */
     val lastUploadTimeFlow: Flow<Long> = configStore.lastUploadTimeFlow
+
+    /**
+     * 响应式监听最近一次快照同步完成的时间戳。
+     */
     val lastSyncTimeFlow: Flow<Long> = configStore.lastSyncTimeFlow
 
+    /**
+     * 保存或更新 WebDAV 服务器连接配置。
+     *
+     * @param config 待保存的配置对象
+     */
     suspend fun saveConfig(config: WebDavConfig) {
         configStore.updateConfig(config)
     }
 
+    /**
+     * 清除本地持久化的 WebDAV 配置信息并重置认证状态。
+     */
     suspend fun clearConfig() {
         configStore.clearConfig()
     }
 
     /**
-     * 测试连接
+     * 测试指定配置的 WebDAV 连通性与目录可写权限。
+     *
+     * 测试成功后会自动记录验证通过时间戳。
+     *
+     * @param config 待测试的 WebDAV 配置
+     * @return 成功返回 `Result.success(Unit)`；失败返回带具体异常的 `Result.failure`
      */
     suspend fun testConnection(config: WebDavConfig): Result<Unit> {
         val result = client.testConnection(config)
@@ -58,7 +95,12 @@ class WebDavRepository(
     }
 
     /**
-     * 上传快照及按需勾选的二进制资源到云端
+     * 上传同步快照及按需勾选的本地图书与封面二进制资源到云端。
+     *
+     * 上传成功后将自动执行远端孤儿图书文件 GC 回收。
+     *
+     * @param customContent 自定义覆盖的快照 JSON 内容；若为 null 则通过 [SyncCoordinator] 自动组装
+     * @return 上传结果
      */
     suspend fun uploadSnapshot(customContent: String? = null): Result<Unit> {
         val config = configFlow.first()
@@ -77,7 +119,7 @@ class WebDavRepository(
 
         val uploadResult = client.uploadText(
             config = config,
-            relativePath = "sync_metadata.json",
+            relativePath = SYNC_METADATA_FILENAME,
             content = payload
         )
 
@@ -89,7 +131,9 @@ class WebDavRepository(
     }
 
     /**
-     * 从云端同步/拉取快照并按用户勾选的同步维度智能合入本地
+     * 从云端拉取同步快照，并按用户同步维度偏好合入本地数据库与存储。
+     *
+     * @return 成功返回拉取的快照 JSON 文本（远端不存在时为 null）；失败返回包装异常的结果
      */
     suspend fun syncOrPullSnapshot(): Result<String?> {
         val config = configFlow.first()
@@ -99,7 +143,7 @@ class WebDavRepository(
 
         val downloadResult = client.downloadText(
             config = config,
-            relativePath = "sync_metadata.json"
+            relativePath = SYNC_METADATA_FILENAME
         )
 
         if (downloadResult.isSuccess) {
@@ -115,44 +159,47 @@ class WebDavRepository(
         return downloadResult
     }
 
+    /**
+     * 构建适配当前 WebDAV 连接凭据与远端目录结构的二进制资源传输网关。
+     */
     private fun createGateway(config: WebDavConfig): RemoteBinaryGateway = object : RemoteBinaryGateway {
         override suspend fun listBookFiles(): Set<String> =
-            client.listFiles(config, "books").getOrDefault(emptyList()).toSet()
+            client.listFiles(config, REMOTE_BOOKS_DIR).getOrDefault(emptyList()).toSet()
 
         override suspend fun listCoverFiles(): Set<String> =
-            client.listFiles(config, "covers").getOrDefault(emptyList()).toSet()
+            client.listFiles(config, REMOTE_COVERS_DIR).getOrDefault(emptyList()).toSet()
 
         override suspend fun uploadBookFile(
             fileName: String,
             contentLength: Long,
             streamProvider: () -> InputStream
-        ): Result<Unit> = client.uploadBinary(config, "books/$fileName", contentLength, streamProvider)
+        ): Result<Unit> = client.uploadBinary(config, "$REMOTE_BOOKS_DIR/$fileName", contentLength, streamProvider)
 
         override suspend fun uploadCoverFile(
             fileName: String,
             contentLength: Long,
             streamProvider: () -> InputStream
-        ): Result<Unit> = client.uploadBinary(config, "covers/$fileName", contentLength, streamProvider)
+        ): Result<Unit> = client.uploadBinary(config, "$REMOTE_COVERS_DIR/$fileName", contentLength, streamProvider)
 
         override suspend fun downloadBookFile(fileName: String, targetFile: File): Result<Boolean> =
-            client.downloadBinary(config, "books/$fileName", targetFile)
+            client.downloadBinary(config, "$REMOTE_BOOKS_DIR/$fileName", targetFile)
 
         override suspend fun downloadCoverFile(fileName: String, targetFile: File): Result<Boolean> =
-            client.downloadBinary(config, "covers/$fileName", targetFile)
+            client.downloadBinary(config, "$REMOTE_COVERS_DIR/$fileName", targetFile)
     }
 
     /**
      * 自动比对云端 /books/ 目录下的文件与本地活跃 fileHash 列表，
-     * 删除已被新版本更替或已被删除的孤儿旧版本文件（GC 垃圾回收）
+     * 删除已被新版本更替或已被删除的孤儿旧版本文件（GC 垃圾回收）。
      */
     private suspend fun pruneOrphanRemoteBooks(config: WebDavConfig) {
         val booksRepo = bookRepository
         try {
-            val remoteFilesResult = client.listFiles(config, "books")
+            val remoteFilesResult = client.listFiles(config, REMOTE_BOOKS_DIR)
             val remoteFiles = remoteFilesResult.getOrNull()
             if (remoteFiles.isNullOrEmpty()) {
                 remoteFilesResult.exceptionOrNull()?.let {
-                    Log.w(TAG, "Remote orphan scan skipped: failed to list /books", it)
+                    Log.w(TAG, "Remote orphan scan skipped: failed to list /$REMOTE_BOOKS_DIR", it)
                 }
                 return
             }
@@ -164,10 +211,10 @@ class WebDavRepository(
                 val dotIndex = fileName.lastIndexOf('.')
                 val nameWithoutExt = if (dotIndex != -1) fileName.substring(0, dotIndex) else fileName
                 val hashSnippet = nameWithoutExt.substringAfterLast('-', "")
-                if (hashSnippet.isNotEmpty() && hashSnippet.length >= 8) {
+                if (hashSnippet.isNotEmpty() && hashSnippet.length >= GC_ORPHAN_HASH_MIN_LENGTH) {
                     val isActive = activeHashes.any { it.startsWith(hashSnippet, ignoreCase = true) }
                     if (!isActive) {
-                        client.deleteFile(config, "books/$fileName")
+                        client.deleteFile(config, "$REMOTE_BOOKS_DIR/$fileName")
                     }
                 }
             }

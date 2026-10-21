@@ -5,15 +5,9 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.dollchestra.aperire.data.datastore.BookManagementSettingsStore
-import com.dollchestra.aperire.data.datastore.BookshelfSettingsStore
-import com.dollchestra.aperire.data.datastore.GoogleAccountStore
-import com.dollchestra.aperire.data.datastore.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
 import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
-import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.RepositoryProvider
-import com.dollchestra.aperire.data.repository.WebDavRepository
 import com.dollchestra.aperire.domain.model.Book
 import com.dollchestra.aperire.domain.model.BookshelfCategory
 import com.dollchestra.aperire.domain.model.BookshelfInspectionResult
@@ -51,7 +45,10 @@ import kotlinx.coroutines.launch
 
 class BookshelfViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository = RepositoryProvider.bookRepository(application)
+    private val bookRepository = RepositoryProvider.bookRepository(application)
+    private val categoryRepository = RepositoryProvider.categoryRepository(application)
+    private val ingestionPipeline = RepositoryProvider.bookIngestionPipeline(application)
+    private val integrityHealer = RepositoryProvider.bookIntegrityHealer(application)
     private val settingsStore = RepositoryProvider.bookshelfSettingsStore(application)
     private val bookManagementStore = RepositoryProvider.bookManagementSettingsStore(application)
     private val webDavConfigStore = RepositoryProvider.webDavConfigStore(application)
@@ -100,15 +97,15 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             // 同步 DataStore 自定义分类到 Room 数据库
             settingsStore.customCategoriesFlow.collect { customCats ->
-                repository.syncCategoriesFromDataStore(customCats.map { it.name })
+                categoryRepository.syncCategoriesFromDataStore(customCats.map { it.name })
             }
         }
         viewModelScope.launch {
             // 响应式监听全量书籍与分类过滤设置（统一依用户排序规则产出，避免阶段性排序冲突导致的列表锚点滚动跳跃）
             combine(
-                repository.getAllBooks(),
-                repository.getAllCategories(),
-                repository.getAllBookCategoryCrossRefs(),
+                bookRepository.getAllBooks(),
+                categoryRepository.getAllCategories(),
+                categoryRepository.getAllBookCategoryCrossRefs(),
                 selectedCategory,
                 settingsStore.settingsFlow
             ) { allBooks, categories, crossRefs, selectedCat, currentSettings ->
@@ -140,13 +137,13 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         initialValue = BookshelfCategory.BUILT_IN
     )
 
-    val roomCategories: StateFlow<List<Category>> = repository.getAllCategories().stateIn(
+    val roomCategories: StateFlow<List<Category>> = categoryRepository.getAllCategories().stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = emptyList()
     )
 
-    val readingHistory: StateFlow<List<ReadingHistoryEntry>> = repository.observeReadingHistory().stateIn(
+    val readingHistory: StateFlow<List<ReadingHistoryEntry>> = bookRepository.observeReadingHistory().stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = emptyList()
@@ -192,9 +189,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     val categoryBookCounts: StateFlow<Map<String, Int>> = combine(
-        repository.getBookshelfBuiltInCounts(),
-        repository.getCategoryBookCounts(),
-        repository.getAllCategories(),
+        categoryRepository.getBookshelfBuiltInCounts(),
+        categoryRepository.getCategoryBookCounts(),
+        categoryRepository.getAllCategories(),
         settingsStore.customCategoriesFlow
     ) { builtIn, customCounts, categories, customCats ->
         val counts = mutableMapOf(
@@ -215,7 +212,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         initialValue = emptyMap()
     )
 
-    val readingProgressMap: StateFlow<Map<Long, ReadingProgress>> = repository.getAllProgress().stateIn(
+    val readingProgressMap: StateFlow<Map<Long, ReadingProgress>> = bookRepository.getAllProgress().stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = emptyMap()
@@ -294,14 +291,14 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
                     // ===== T1: 基础必选（存量图书物理探针巡检与原位自愈） =====
                     val inspection = runCatching {
-                        repository.inspectAndHealAllBooks()
+                        integrityHealer.inspectAndHealAllBooks()
                     }.getOrDefault(BookshelfInspectionResult())
 
                     // ===== T2: 可选项（配置目录增量扫描与新书自动入库） =====
                     var importedCount = 0
                     if (currentBookshelfSettings.refreshAutoScan && currentMgmtSettings.scanDirectories.isNotEmpty()) {
                         runCatching {
-                            importedCount = repository.scanAndImport(currentMgmtSettings)
+                            importedCount = ingestionPipeline.scanAndImport(currentMgmtSettings)
                             if (importedCount > 0) {
                                 bookManagementStore.updateLastScanTimestamp(System.currentTimeMillis())
                             }
@@ -384,7 +381,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val trimmed = categoryName.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            repository.getOrCreateCategory(trimmed)
+            categoryRepository.getOrCreateCategory(trimmed)
             settingsStore.addCategory(trimmed)
         }
     }
@@ -396,7 +393,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            val entity = repository.getOrCreateCategory(trimmed)
+            val entity = categoryRepository.getOrCreateCategory(trimmed)
             settingsStore.addCategory(trimmed)
             onCreated(entity.id)
         }
@@ -416,7 +413,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 val activeCategory = category ?: selectedCategory.value
                 val categoryName = if (activeCategory is BookshelfCategory.Custom) activeCategory.name else null
-                val bookId = repository.importBook(uri, fileName, categoryName, sourceUri = uri.toString(), isReference = true)
+                val bookId = ingestionPipeline.importBook(uri, fileName, categoryName, sourceUri = uri.toString(), isReference = true)
                 onSuccess(bookId)
             } finally {
                 _isImporting.value = false
@@ -456,7 +453,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
             _isImporting.value = true
             try {
-                val existing = repository.getExistingBookFingerprints()
+                val existing = ingestionPipeline.getExistingBookFingerprints()
                 val candidateBooks = items.map { (uri, name, size) ->
                     val isExisting = existing.matches(uri.toString(), name, size)
                     ImportCandidateBook(
@@ -509,7 +506,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
             try {
                 val scanned = try {
-                    repository.scanCandidateFiles(mgmtSettings) { count, _ ->
+                    ingestionPipeline.scanCandidateFiles(mgmtSettings) { count, _ ->
                         _importConfirmState.update { current ->
                             current?.copy(scannedCount = count)
                         }
@@ -526,7 +523,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     return@launch
                 }
 
-                val existing = repository.getExistingBookFingerprints()
+                val existing = ingestionPipeline.getExistingBookFingerprints()
                 val standaloneFiles = scanned.filter { it.directoryName.isEmpty() }
                 val subfolderFiles = scanned.filter { it.directoryName.isNotEmpty() }
 
@@ -603,7 +600,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             _isImporting.value = true
             try {
-                val importedIds = repository.importBooksWithCategories(selectedBooks, categoryIds, isReference = true)
+                val importedIds = ingestionPipeline.importBooksWithCategories(selectedBooks, categoryIds, isReference = true)
                 _importConfirmState.value = null
                 onCompleted(importedIds.size)
             } finally {
@@ -633,7 +630,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 val activeCategory = category ?: selectedCategory.value
                 val categoryName = if (activeCategory is BookshelfCategory.Custom) activeCategory.name else null
-                val importedIds = repository.importBooks(items, categoryName, isReference = true)
+                val importedIds = ingestionPipeline.importBooks(items, categoryName, isReference = true)
                 onCompleted(importedIds.size)
             } finally {
                 _isImporting.value = false
@@ -657,7 +654,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             _isImporting.value = true
             try {
                 val count = try {
-                    repository.scanAndImport(mgmtSettings)
+                    ingestionPipeline.scanAndImport(mgmtSettings)
                 } catch (e: SecurityException) {
                     onResult(false, 0)
                     return@launch
@@ -672,17 +669,17 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun deleteBook(bookId: Long) {
         viewModelScope.launch {
-            repository.deleteBook(bookId)
+            bookRepository.deleteBook(bookId)
         }
     }
 
     fun getCategoriesForBook(bookId: Long): Flow<List<Category>> {
-        return repository.getCategoriesForBook(bookId)
+        return categoryRepository.getCategoriesForBook(bookId)
     }
 
     fun setBookCategories(bookId: Long, categoryIds: List<Long>) {
         viewModelScope.launch {
-            repository.setBookCategories(bookId, categoryIds)
+            categoryRepository.setBookCategories(bookId, categoryIds)
         }
     }
 
@@ -690,7 +687,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         if (bookIds.isEmpty()) return
         viewModelScope.launch {
             bookIds.forEach { id ->
-                repository.deleteBook(id)
+                bookRepository.deleteBook(id)
             }
         }
     }
@@ -699,7 +696,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         if (bookIds.isEmpty()) return
         viewModelScope.launch {
             bookIds.forEach { id ->
-                repository.setBookCategories(id, categoryIds)
+                categoryRepository.setBookCategories(id, categoryIds)
             }
         }
     }

@@ -3,8 +3,6 @@ package com.dollchestra.aperire.ui.settings
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.dollchestra.aperire.data.datastore.BookManagementSettingsStore
-import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.domain.model.BookManagementSettings
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -20,8 +18,8 @@ import kotlinx.coroutines.launch
 
 class BookManagementSettingsViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository = RepositoryProvider.bookRepository(application)
-    private val settingsStore = BookManagementSettingsStore(application)
+    private val ingestionPipeline = RepositoryProvider.bookIngestionPipeline(application)
+    private val settingsStore = RepositoryProvider.bookManagementSettingsStore(application)
 
     val settings: StateFlow<BookManagementSettings> = settingsStore.settingsFlow.stateIn(
         scope = viewModelScope,
@@ -92,7 +90,7 @@ class BookManagementSettingsViewModel(application: Application) : AndroidViewMod
             _isScanning.value = true
             try {
                 val currentSettings = settingsStore.settingsFlow.first()
-                val count = repository.scanAndImport(currentSettings)
+                val count = ingestionPipeline.scanAndImport(currentSettings)
                 val now = System.currentTimeMillis()
                 settingsStore.updateLastScanTimestamp(now)
                 _scanMessageEvent.emit("SCAN_COMPLETED:$count")

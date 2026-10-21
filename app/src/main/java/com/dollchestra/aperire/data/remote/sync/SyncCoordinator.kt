@@ -9,7 +9,11 @@ import com.dollchestra.aperire.data.datastore.BookManagementSettingsStore
 import com.dollchestra.aperire.data.datastore.BookshelfSettingsStore
 import com.dollchestra.aperire.data.datastore.ReadingSettingsStore
 import com.dollchestra.aperire.data.datastore.SyncSettingsStore
+import com.dollchestra.aperire.data.repository.AnnotationRepository
+import com.dollchestra.aperire.data.repository.BookContentLoader
+import com.dollchestra.aperire.data.repository.BookIngestionPipeline
 import com.dollchestra.aperire.data.repository.BookRepository
+import com.dollchestra.aperire.data.repository.CategoryRepository
 import com.dollchestra.aperire.domain.model.Bookmark
 import com.dollchestra.aperire.domain.model.Highlight
 import com.dollchestra.aperire.domain.model.ReadingProgress
@@ -41,6 +45,10 @@ interface RemoteBinaryGateway {
 class SyncCoordinator(
     private val context: Context,
     private val bookRepository: BookRepository = BookRepository(context),
+    private val categoryRepository: CategoryRepository = CategoryRepository(context),
+    private val annotationRepository: AnnotationRepository = AnnotationRepository(context),
+    private val bookContentLoader: BookContentLoader = BookContentLoader(context),
+    private val bookIngestionPipeline: BookIngestionPipeline = BookIngestionPipeline(context, categoryRepository),
     private val syncSettingsStore: SyncSettingsStore = SyncSettingsStore(context),
     private val appearanceSettingsStore: AppearanceSettingsStore = AppearanceSettingsStore(context),
     private val readingSettingsStore: ReadingSettingsStore = ReadingSettingsStore(context),
@@ -115,8 +123,8 @@ class SyncCoordinator(
 
         // 2. 书签与划线笔记
         val annotationsRecord = if (settings.syncAnnotations) {
-            val allBookmarks = bookRepository.getAllBookmarks()
-            val allHighlights = bookRepository.getAllHighlights()
+            val allBookmarks = annotationRepository.getAllBookmarks()
+            val allHighlights = annotationRepository.getAllHighlights()
 
             val syncBookmarks = allBookmarks.mapNotNull { bm ->
                 val hash = bookIdToHash[bm.bookId] ?: return@mapNotNull null
@@ -153,9 +161,9 @@ class SyncCoordinator(
         // 3. 书架分类与书籍关联
         val categoriesRecord = if (settings.syncCategories) {
             val bookshelfSettings = bookshelfSettingsStore.settingsFlow.first()
-            val dbCategories = bookRepository.getAllCategories().first()
+            val dbCategories = categoryRepository.getAllCategories().first()
             val categoryIdToName = dbCategories.associate { it.id to it.name }
-            val crossRefs = bookRepository.getAllBookCategoryCrossRefs().first()
+            val crossRefs = categoryRepository.getAllBookCategoryCrossRefs().first()
 
             val orderedCategoryNames = (bookshelfSettings.customCategories + dbCategories.map { it.name })
                 .map { it.trim() }
@@ -288,7 +296,7 @@ class SyncCoordinator(
                     gateway.uploadBookFile(
                         fileName = remoteFileName,
                         contentLength = book.fileSize,
-                        streamProvider = { bookRepository.openBookInputStream(book) }
+                        streamProvider = { bookContentLoader.openBookInputStream(book) }
                     )
                 }
                 result.exceptionOrNull()?.let {
@@ -399,7 +407,7 @@ class SyncCoordinator(
         // 3. 合并书签与划线批注（并集去重）
         if (settings.syncAnnotations && metadata.annotations != null) {
             if (metadata.annotations.bookmarks.isNotEmpty()) {
-                val localBookmarks = bookRepository.getAllBookmarks()
+                val localBookmarks = annotationRepository.getAllBookmarks()
                 val existingBookmarkKeys = localBookmarks.map {
                     Triple(it.bookId, it.chapterIndex, it.charOffset)
                 }.toSet()
@@ -417,11 +425,11 @@ class SyncCoordinator(
                         createdAt = item.createdAt
                     )
                 }
-                bookRepository.insertBookmarks(newBookmarks)
+                annotationRepository.insertBookmarks(newBookmarks)
             }
 
             if (metadata.annotations.highlights.isNotEmpty()) {
-                val localHighlights = bookRepository.getAllHighlights()
+                val localHighlights = annotationRepository.getAllHighlights()
                 val existingHighlightKeys = localHighlights.map {
                     "${it.bookId}_${it.chapterIndex}_${it.startCharOffset}_${it.endCharOffset}"
                 }.toSet()
@@ -441,7 +449,7 @@ class SyncCoordinator(
                         createdAt = item.createdAt
                     )
                 }
-                bookRepository.insertHighlights(newHighlights)
+                annotationRepository.insertHighlights(newHighlights)
             }
         }
 
@@ -456,14 +464,14 @@ class SyncCoordinator(
             if (mergedCats != localCustomCats) {
                 bookshelfSettingsStore.setCustomCategories(mergedCats)
             }
-            bookRepository.syncCategoriesFromDataStore(mergedCats)
+            categoryRepository.syncCategoriesFromDataStore(mergedCats)
 
             if (metadata.categories.bookBindings.isNotEmpty()) {
-                val dbCategories = bookRepository.getAllCategories().first().associateBy { it.name }
+                val dbCategories = categoryRepository.getAllCategories().first().associateBy { it.name }
                 for (binding in metadata.categories.bookBindings) {
                     val book = hashToBookMap[binding.fileHash] ?: continue
                     val category = dbCategories[binding.categoryName] ?: continue
-                    bookRepository.addBookToCategory(book.id, category.id)
+                    categoryRepository.addBookToCategory(book.id, category.id)
                 }
             }
         }
@@ -537,7 +545,7 @@ class SyncCoordinator(
             }
 
             if (existingBook != null) {
-                bookRepository.updateBookFromSyncManifest(
+                bookIngestionPipeline.updateBookFromSyncManifest(
                     bookId = existingBook.id,
                     manifest = manifest,
                     syncedCoverRelativePath = syncedCoverRelativePath
@@ -548,7 +556,7 @@ class SyncCoordinator(
                 try {
                     val downloaded = gateway.downloadBookFile(manifest.remoteFileName, tempBookFile).getOrDefault(false)
                     if (downloaded && tempBookFile.exists() && tempBookFile.length() > 0L) {
-                        bookRepository.importSyncedBookFile(
+                        bookIngestionPipeline.importSyncedBookFile(
                             downloadedFile = tempBookFile,
                             manifest = manifest,
                             syncedCoverRelativePath = syncedCoverRelativePath

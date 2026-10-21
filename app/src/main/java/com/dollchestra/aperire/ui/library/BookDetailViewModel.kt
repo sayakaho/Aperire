@@ -97,7 +97,9 @@ class BookDetailViewModel(
     initialProgress: ReadingProgress? = BookRepository.getCachedProgress(bookId)
 ) : AndroidViewModel(application) {
 
-    private val repository = RepositoryProvider.bookRepository(application)
+    private val bookRepository = RepositoryProvider.bookRepository(application)
+    private val annotationRepository = RepositoryProvider.annotationRepository(application)
+    private val integrityHealer = RepositoryProvider.bookIntegrityHealer(application)
 
     private val _uiState = MutableStateFlow(
         run {
@@ -144,11 +146,11 @@ class BookDetailViewModel(
 
             val app = getApplication<Application>()
             val (book, chapters, progress, bookmarkCount, highlightCount) = withContext(Dispatchers.IO) {
-                val loadedBook = repository.ensureBookMetadata(bookId)
-                val loadedChapters = repository.getChapters(bookId)
-                val loadedProgress = repository.getProgress(bookId)
-                val bCount = repository.getBookmarkCount(bookId)
-                val hCount = repository.getHighlightCount(bookId)
+                val loadedBook = integrityHealer.ensureBookMetadata(bookId)
+                val loadedChapters = bookRepository.getChapters(bookId)
+                val loadedProgress = bookRepository.getProgress(bookId)
+                val bCount = annotationRepository.getBookmarkCount(bookId)
+                val hCount = annotationRepository.getHighlightCount(bookId)
                 IoLoadedDetailData(loadedBook, loadedChapters, loadedProgress, bCount, hCount)
             }
 
@@ -211,8 +213,8 @@ class BookDetailViewModel(
 
     fun resetProgress() {
         viewModelScope.launch {
-            repository.resetProgress(bookId)
-            val progress = repository.getProgress(bookId)
+            bookRepository.resetProgress(bookId)
+            val progress = bookRepository.getProgress(bookId)
             _uiState.value = _uiState.value.copy(progress = progress)
         }
     }

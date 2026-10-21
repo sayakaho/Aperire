@@ -12,7 +12,6 @@ import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
 import com.dollchestra.aperire.data.remote.webdav.WebDavConnectionState
-import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.data.repository.WebDavRepository
 import com.dollchestra.aperire.data.repository.resolveUserProfile
@@ -62,7 +61,6 @@ class AccountsSettingsViewModel(
         repository = RepositoryProvider.webDavRepository(application)
     )
 
-    private val bookRepository = RepositoryProvider.bookRepository(application)
     private val googleAccountStore = RepositoryProvider.googleAccountStore(application)
     private val syncSettingsStore = RepositoryProvider.syncSettingsStore(application)
     private val cloudSyncRepository = RepositoryProvider.cloudSyncRepository(application)
