@@ -19,9 +19,6 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
-import com.dollchestra.aperire.ui.components.CoverBlurBackdrop
-import com.dollchestra.aperire.ui.components.CoverBlurScrim
-import com.dollchestra.aperire.ui.components.rememberCoverBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -390,9 +387,8 @@ fun ReaderScreen(
 
         val containerModifier = Modifier.fillMaxSize()
 
-        val targetBgColor = if (isCoverChapter) Color.Black else readingColors.background
         val animatedBgColor by animateColorAsState(
-            targetValue = targetBgColor,
+            targetValue = readingColors.background,
             animationSpec = tween(300),
             label = "reader_bg"
         )
@@ -436,30 +432,15 @@ fun ReaderScreen(
         Box(
             modifier = containerModifier
         ) {
-            // 1. 底板层：纯净不透明底色（封面模式下随卡片飞入以 260ms 柔和晕染显现，退场时 180ms 淡出露出书架）
+            // 1. 底板层：纯净不透明底色（随卡片飞入以 260ms 柔和晕染显现，退场时 180ms 淡出露出书架）
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        if (isCoverChapter) {
-                            alpha = backdropAlpha
-                        }
+                        alpha = backdropAlpha
                     }
                     .background(animatedBgColor)
-            ) {
-                if (isCoverChapter) {
-                    val fallbackCover by rememberCoverBitmap(
-                        bookId = uiState.book?.id ?: viewModel.bookId,
-                        coverPath = uiState.book?.coverPath,
-                        bookUuid = uiState.book?.bookUuid
-                    )
-                    CoverBlurBackdrop(
-                        coverBitmap = fallbackCover,
-                        scrim = CoverBlurScrim.ReaderDark(),
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
+            )
 
             // 2. 正文与阅读层：伴随卡片展开立即挂载预热排版，以 150ms 柔和减速淡入自然显现；退出时 40ms 极速高斯模糊消融消失
             Box(

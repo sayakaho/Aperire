@@ -1,10 +1,16 @@
 package com.dollchestra.aperire.ui.reader.canvas.epub
 
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
 import com.dollchestra.aperire.ui.motion.epubNativeCoverSharedBounds
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -19,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import android.graphics.Bitmap
 import androidx.compose.material3.CircularProgressIndicator
+import com.dollchestra.aperire.ui.components.CoverBlurBackdrop
+import com.dollchestra.aperire.ui.components.CoverBlurScrim
 import com.dollchestra.aperire.ui.reader.shell.DampedPullDirection
 import com.dollchestra.aperire.ui.reader.shell.DampedPullIndicator
 import com.dollchestra.aperire.ui.reader.canvas.resolveTapAction
@@ -32,8 +40,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -241,6 +251,20 @@ fun EpubNativeCoverCanvas(
         )
     }
 
+    val transition = animatedVisibilityScope?.transition
+    val backdropAlpha by (transition?.animateFloat(
+        transitionSpec = {
+            if (targetState == EnterExitState.Visible) {
+                tween(durationMillis = 260, easing = LinearOutSlowInEasing)
+            } else {
+                tween(durationMillis = 180, easing = FastOutLinearInEasing)
+            }
+        },
+        label = "cover_backdrop_alpha"
+    ) { state ->
+        if (state == EnterExitState.Visible) 1f else 0f
+    } ?: remember { mutableFloatStateOf(1f) })
+
     val coverModifier = Modifier.epubNativeCoverSharedBounds(
         bookId = book.id,
         transitionShape = transitionCoverShape,
@@ -255,6 +279,19 @@ fun EpubNativeCoverCanvas(
             .then(tapModifier),
         contentAlignment = Alignment.Center
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = backdropAlpha }
+                .background(Color.Black)
+        ) {
+            CoverBlurBackdrop(
+                coverBitmap = coverBitmap,
+                scrim = CoverBlurScrim.ReaderDark(),
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
         if (coverBitmap != null) {
             val img = coverBitmap!!
 
