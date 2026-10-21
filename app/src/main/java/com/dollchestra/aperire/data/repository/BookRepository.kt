@@ -18,7 +18,20 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 核心书籍实体、章节索引、阅读进度与阅读会话历史的持久化与热缓存仓储。
+ * 核心图书实体、章节索引、双游标阅读进度与历史会话的持久化与一级热缓存仓储。
+ *
+ * 职责与业务边界：
+ * - 负责图书主表元数据、章节列表、双游标阅读进度与阅读历史的持久化 SSOT 与极速查询；
+ * - 维护进程级 [ConcurrentHashMap] 一级热缓存，消除高频阅读与翻页时的 SQLite 穿透开销；
+ * - 明确不负责书籍文件的导入解包与防重入库（独立归属于 [BookIngestionPipeline]）；
+ * - 明确不负责存量文件的物理探针巡检与原位修改自愈（独立归属于 [BookIntegrityHealer]）；
+ * - 明确不负责正文文本块排版读取与封面下采样解码（独立归属于 [BookContentLoader]）。
+ *
+ * 生命周期与托管约束：
+ * - 进程级单例，由 [RepositoryProvider] 延迟双检锁全局托管，生命周期贯穿 Application [Context]。
+ *
+ * 并发与线程安全模型：
+ * - 内部热缓存基于 [ConcurrentHashMap] 实现无锁高并发读取；所有数据库写操作均通过 Room `withTransaction` 事务并在 `Dispatchers.IO` 上调度执行，具备强线程安全性。
  */
 class BookRepository(private val context: Context) {
 

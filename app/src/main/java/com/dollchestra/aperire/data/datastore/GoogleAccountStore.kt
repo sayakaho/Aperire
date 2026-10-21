@@ -16,6 +16,20 @@ import java.io.IOException
 
 private val Context.googleAccountDataStore by preferencesDataStore(name = "google_account_prefs")
 
+/**
+ * Google 账号认证状态与云端备份元数据持久化数据源。
+ *
+ * 职责与业务边界：
+ * - 负责用户个人资料（邮箱、展示名、头像 URI）、登录连接状态以及硬件加密的 ID Token 的安全持久化；
+ * - 负责记录最近一次向 Google Drive 上传与全量同步的物理时间戳；
+ * - 不负责 Google 登录意图与 Activity 凭据交互（由 GoogleAuthManager 负责），不负责网络调用（由 GoogleDriveClient 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 进程单例或由 ViewModel 级数据流依赖注入持有，依托 Application [Context]。
+ *
+ * 并发与线程安全模型：
+ * - ID Token 经 [CryptoEngine] 执行硬件安全 AES-GCM 加密后写入 DataStore 事务，具备跨线程并发安全性。
+ */
 class GoogleAccountStore(private val context: Context) {
 
     private object Keys {
@@ -29,6 +43,7 @@ class GoogleAccountStore(private val context: Context) {
         val LAST_SYNC_TIME = longPreferencesKey("google_last_sync_time")
     }
 
+    /** 响应式监听当前 Google 账号的资料快照（内部自动解密 Token） */
     val profileFlow: Flow<GoogleAccountProfile> = context.googleAccountDataStore.data
         .catch { exception ->
             if (exception is IOException) emit(emptyPreferences()) else throw exception
@@ -49,14 +64,21 @@ class GoogleAccountStore(private val context: Context) {
             )
         }
 
+    /** 响应式监听最近一次向 Google Drive 成功上传备份的毫秒时间戳 */
     val lastUploadTimeFlow: Flow<Long> = context.googleAccountDataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { prefs -> prefs[Keys.LAST_UPLOAD_TIME] ?: 0L }
 
+    /** 响应式监听最近一次与 Google Drive 完成双向合并同步的毫秒时间戳 */
     val lastSyncTimeFlow: Flow<Long> = context.googleAccountDataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { prefs -> prefs[Keys.LAST_SYNC_TIME] ?: 0L }
 
+    /**
+     * 保存 Google 账号资料并对 ID Token 执行硬件加密。
+     *
+     * @param profile 待持久化的 Google 账号资料实体
+     */
     suspend fun saveProfile(profile: GoogleAccountProfile) {
         context.googleAccountDataStore.edit { prefs ->
             prefs[Keys.EMAIL] = profile.email
@@ -71,18 +93,27 @@ class GoogleAccountStore(private val context: Context) {
         }
     }
 
+    /**
+     * 记录当前时刻为最新一次上传备份时间。
+     */
     suspend fun recordUpload() {
         context.googleAccountDataStore.edit { prefs ->
             prefs[Keys.LAST_UPLOAD_TIME] = System.currentTimeMillis()
         }
     }
 
+    /**
+     * 记录当前时刻为最新一次双向同步时间。
+     */
     suspend fun recordSync() {
         context.googleAccountDataStore.edit { prefs ->
             prefs[Keys.LAST_SYNC_TIME] = System.currentTimeMillis()
         }
     }
 
+    /**
+     * 清空存储的所有 Google 账号偏好与加密凭证。
+     */
     suspend fun clearProfile() {
         context.googleAccountDataStore.edit { prefs ->
             prefs.clear()

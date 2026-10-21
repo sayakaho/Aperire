@@ -37,9 +37,18 @@ fun resolveUserProfile(
 }
 
 /**
- * 多源云同步门面仓储。
+ * 多源云端同步（Google Drive 与 WebDAV）统一门面仓储。
  *
- * 统一封装 WebDAV 与 Google Drive 双协议通道的快照备份与合并编排，隔离底层网络客户端。
+ * 职责与业务边界：
+ * - 统一聚合 Google Drive 与 WebDAV 两种远端渠道的快照上传与双向合并拉取能力；
+ * - 根据当前生效的凭据配置状态聚合计算统一用户展示身份 [UserProfile]；
+ * - 不负责底层 HTTP 网络报文处理（由各 Client 负责）或数据冲突合并（由 SyncCoordinator 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 进程级单例，由 [RepositoryProvider] 延迟双检锁全局托管。
+ *
+ * 并发与线程安全模型：
+ * - 无可变内部状态，方法调度在协程中安全执行，具备线程安全性。
  */
 class CloudSyncRepository(
     private val googleAccountStore: GoogleAccountStore,

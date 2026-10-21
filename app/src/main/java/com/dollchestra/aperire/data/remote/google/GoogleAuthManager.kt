@@ -14,7 +14,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 基于现代 Jetpack Credential Manager API 实现的 Google 认证管理器
+ * 基于 Jetpack Credential Manager API 的 Google 认证授权管理器。
+ *
+ * 职责与业务边界：
+ * - 负责拉起系统级 Credential Manager 弹窗，执行 Google ID Token 免密登录与凭据清除交互；
+ * - 不负责 ID Token 的加密存储（由 GoogleAccountStore 负责）或 Google Drive API 通信（由 GoogleDriveClient 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 依托 Android [Context] 构建，由登录设置相关 ViewModel 依赖持有。
+ *
+ * 并发与线程安全模型：
+ * - 弹窗拉起强制在主线程调度 (`Dispatchers.Main`)，凭据状态清除调度在 IO 线程 (`Dispatchers.IO`)。
  */
 class GoogleAuthManager(context: Context) {
 
@@ -28,9 +38,11 @@ class GoogleAuthManager(context: Context) {
     private val credentialManager = CredentialManager.create(context.applicationContext)
 
     /**
-     * 拉起 Credential Manager 凭据选择面板进行 Google 账号一键免密登录
-     * @param activityContext 用于展示系统底部 Sheet 的 Activity 上下文
-     * @param serverClientId 可选 Web/Server Client ID（默认使用内置 [DEFAULT_SERVER_CLIENT_ID]）
+     * 拉起系统 Credential Manager 凭据选择面板进行 Google 账号一键免密登录。
+     *
+     * @param activityContext 用于挂载展示系统底部 Sheet 的 Activity 上下文
+     * @param serverClientId Web/Server Client ID，默认使用内置 [DEFAULT_SERVER_CLIENT_ID]
+     * @return 登录成功返回 [GoogleAccountProfile] 结果，用户取消或认证失败返回包含异常的 Result
      */
     suspend fun signIn(
         activityContext: Context,
@@ -81,7 +93,9 @@ class GoogleAuthManager(context: Context) {
     }
 
     /**
-     * 退出当前登录凭据状态
+     * 清除系统的 Google 登录凭据状态。
+     *
+     * @return 成功返回 Result.success(Unit)，发生异常返回包含具体错误的 Result
      */
     suspend fun signOut(): Result<Unit> = withContext(Dispatchers.IO) {
         try {

@@ -20,7 +20,20 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 /**
- * 存量图书物理探针巡检、原位修改自愈与扩展元数据回填器。
+ * 存量图书物理探针巡检、外部原位修改自愈与扩展元数据回填器。
+ *
+ * 职责与业务边界：
+ * - 负责纳秒级探针巡检已入库图书的物理文件实时状态，识别外部物理文件缺失（严格禁止静默删书以保护读者记录）；
+ * - 负责当外部文件大小或修改时间变动时执行原位自愈重构（重新分章、重算指纹并根据旧章节名智能重锚定阅读进度）；
+ * - 负责对缺少插图清单或出版元信息的存量 EPUB 书籍执行按需轻量回填；
+ * - 明确不负责新书导入与目录自动扫描（独立归属于 [BookIngestionPipeline]）；
+ * - 明确不负责阅读器的日常阅读进度持久化（独立归属于 [BookRepository]）。
+ *
+ * 生命周期与托管约束：
+ * - 进程级单例，由 [RepositoryProvider] 延迟双检锁全局托管，生命周期贯穿 Application [Context]。
+ *
+ * 并发与线程安全模型：
+ * - 内部自愈重写全链路使用 Room `db.withTransaction` 保证跨表原子一致性，全量流程调度在 `Dispatchers.IO` 上执行，具备强线程安全性。
  */
 class BookIntegrityHealer(
     private val context: Context,

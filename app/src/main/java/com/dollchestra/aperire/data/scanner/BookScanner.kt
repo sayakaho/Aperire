@@ -7,6 +7,12 @@ import android.util.Log
 import com.dollchestra.aperire.domain.model.BookManagementSettings
 import java.util.ArrayDeque
 
+/**
+ * SAF 目录扫描发现的文件条目。
+ *
+ * @property uri 树状结构下指向具体文档的 content URI
+ * @property directoryName 相对扫描根目录的子目录路径层级，根目录下文件为空字符串
+ */
 data class ScannedFile(
     val uri: Uri,
     val name: String,
@@ -15,20 +21,41 @@ data class ScannedFile(
 )
 
 /**
- * 当设定的扫描目录访问权限被系统吊销或重置时抛出
+ * 当设定的扫描目录 SAF 访问权限已被系统吊销、失效或重置时抛出的领域安全异常。
+ *
+ * @property directoryUriString 失去持久化授权的树根 URI 字符串
  */
 class DirectoryPermissionRevokedException(
     val directoryUriString: String,
     cause: Throwable? = null
 ) : SecurityException("SAF directory permission has expired or was revoked for: $directoryUriString", cause)
 
+/**
+ * 本地书籍文件 SAF 树状目录遍历扫描器。
+ *
+ * 职责与业务边界：
+ * - 专注于解析 SAF 授权树、递归广度优先遍历目录树并根据大小和扩展名规则过滤候选书籍文件；
+ * - 不负责将外部文件复制至应用内部沙盒（由 BookStorageHelper 负责）；
+ * - 不负责数据库持久化或章节解析事务（由 BookIngestionPipeline 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 轻量级瞬态工具类，按需构建，生命周期仅绑定单次扫描调用。
+ *
+ * 并发与线程安全模型：
+ * - 无可变内部共享状态，依赖传入的 [Context] 进行内容提供者（ContentResolver）查询；
+ * - 扫描过程执行同步阻塞式 I/O，调用方应调度在 `Dispatchers.IO` 上执行。
+ */
 class BookScanner(private val context: Context) {
 
     companion object {
         private const val TAG = "BookScanner"
 
         /**
-         * 检查指定 URI 是否持有有效的持久化读取权限
+         * 检查指定 URI 是否持有有效的持久化读取权限。
+         *
+         * @param context Android 上下文环境
+         * @param uriString 待检测的 URI 字符串
+         * @return 若持有生效的持久化读权限返回 true，否则返回 false
          */
         fun hasPersistedReadPermission(context: Context, uriString: String): Boolean {
             val persisted = runCatching {
@@ -38,12 +65,12 @@ class BookScanner(private val context: Context) {
         }
 
         /**
-         * 从 SAF URI 提取 documentId。
-         * 支持：
-         * 1. 树状文档 URI: content://.../tree/{treeId}/document/{docId} -> docId
-         * 2. 树状根 URI: content://.../tree/{treeId} -> treeId
-         * 3. 普通文档 URI: content://.../document/{docId} -> docId
-         * 4. 容错解析非 URI 纯路径/纯 docId
+         * 从 SAF URI 中提取规范化的 documentId。
+         *
+         * 支持树状文档 URI、树状根 URI、普通文档 URI 以及纯文本路径的容错解析。
+         *
+         * @param uriString 待解析的 URI 或路径字符串
+         * @return 解码后的 documentId 标识符
          */
         fun extractDocumentId(uriString: String): String {
             val trimmed = uriString.trim()
@@ -67,7 +94,11 @@ class BookScanner(private val context: Context) {
         }
 
         /**
-         * 判断当前 documentId 是否属于排除集合或为其子孙路径
+         * 判断当前 documentId 是否属于黑名单排除集合或为其子孙路径。
+         *
+         * @param docId 待检测的文档 ID
+         * @param excludedDocIds 排除的黑名单文档 ID 集合
+         * @return 若命中排除条件返回 true，否则返回 false
          */
         fun isExcluded(docId: String, excludedDocIds: Set<String>): Boolean {
             if (excludedDocIds.isEmpty()) return false
@@ -79,7 +110,10 @@ class BookScanner(private val context: Context) {
         }
 
         /**
-         * 针对百分号编码的安全解码（保留 '+'，避免破坏带 '+' 字符的文件路径）
+         * 针对百分号编码的安全解码实现（保留 '+' 号，避免破坏带有加号字符的文件名）。
+         *
+         * @param input 含有百分号编码的原始字符串
+         * @return 解码后的 UTF-8 字符串
          */
         fun decodePercent(input: String): String {
             if (!input.contains('%')) return input
@@ -104,7 +138,12 @@ class BookScanner(private val context: Context) {
     }
 
     /**
-     * 按照书籍管理配置遍历扫描所有设定的 SAF 树形目录
+     * 按照书籍管理配置遍历扫描所有设定的 SAF 树形目录。
+     *
+     * @param settings 包含扫描目录、排除目录、支持后缀与最小文件尺寸的书籍管理配置
+     * @param onProgress 扫描进度回调闭包，回传已发现合格文件数量与当前遍历目录名
+     * @return 过滤后符合入库条件的文件条目列表
+     * @throws DirectoryPermissionRevokedException 当访问特定 SAF 目录抛出 [SecurityException] 权限被吊销时
      */
     fun scan(
         settings: BookManagementSettings,

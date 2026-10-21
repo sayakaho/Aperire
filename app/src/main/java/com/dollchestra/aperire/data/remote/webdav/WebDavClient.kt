@@ -24,8 +24,19 @@ import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 /**
- * 专为 WebDAV 协议定制的轻量通信客户端（基于 OkHttp 实现）。
- * 仅封装必要的 WebDAV 方法：PROPFIND、MKCOL、PUT、GET。
+ * WebDAV 协议轻量网络通信客户端。
+ *
+ * 职责与业务边界：
+ * - 专门封装 WebDAV 核心 HTTP 谓词（PROPFIND、MKCOL、PUT、GET、DELETE）；
+ * - 负责连通性探活、多级目录递归创建、JSON 文本与二进制文件的流式收发；
+ * - 将非成功状态码映射转换为统一的结构化异常 [com.dollchestra.aperire.data.remote.RemoteSyncException]；
+ * - 不负责业务维度的冲突消解与数据合并（由 SyncCoordinator 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 由仓储层单例提供者注入持有，生命周期与应用进程保持一致。
+ *
+ * 并发与线程安全模型：
+ * - 底层依托 OkHttpClient 线程池，无跨请求共享状态，所有网络方法均调度在 `Dispatchers.IO` 上执行，属于线程安全实现。
  */
 class WebDavClient(
     private val okHttpClient: OkHttpClient = defaultOkHttpClient()
@@ -35,6 +46,7 @@ class WebDavClient(
         private val BinaryMediaType = "application/octet-stream".toMediaType()
         private val EmptyRequestBody = ByteArray(0).toRequestBody(null, 0, 0)
 
+        /** 构建带有安全超时的默认 OkHttpClient 实例 */
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
@@ -45,8 +57,11 @@ class WebDavClient(
     }
 
     /**
-     * 测试连接有效性与账号凭证。
+     * 测试 WebDAV 服务器连接连通性与账号凭证有效性。
      * 向目标服务器根 URL 发送 Depth: 0 的 PROPFIND 探活请求。
+     *
+     * @param config 待测试的 WebDAV 连接配置
+     * @return 成功返回 Result.success(Unit)，认证失败或网络故障返回包含对应异常的 Result
      */
     suspend fun testConnection(config: WebDavConfig): Result<Unit> = withContext(Dispatchers.IO) {
         if (!config.isValid) {
@@ -77,7 +92,11 @@ class WebDavClient(
     }
 
     /**
-     * 确保工作目录存在。如果不存在，则调用 MKCOL 创建。
+     * 确保远端指定目录存在。若不存在则发送 MKCOL 请求进行创建。
+     *
+     * @param config WebDAV 连接配置
+     * @param dirPath 相对服务器根的目录路径
+     * @return 成功返回 Result.success(Unit)，创建失败返回包含异常的 Result
      */
     suspend fun ensureDirectory(config: WebDavConfig, dirPath: String): Result<Unit> = withContext(Dispatchers.IO) {
         val cleanDir = dirPath.trim().trim('/')
@@ -87,7 +106,6 @@ class WebDavClient(
         val credential = Credentials.basic(config.username.trim(), config.password)
 
         try {
-            // 1. 先探活目录是否存在
             val checkRequest = Request.Builder()
                 .url(targetUrl)
                 .header("Authorization", credential)
@@ -103,7 +121,6 @@ class WebDavClient(
                 return@withContext Result.success(Unit)
             }
 
-            // 2. 不存在则创建目录
             val mkcolRequest = Request.Builder()
                 .url(targetUrl)
                 .header("Authorization", credential)
@@ -124,7 +141,11 @@ class WebDavClient(
 
     /**
      * 上传纯文本/JSON 内容到指定远端相对路径。
-     * @param relativePath 相对工作目录的路径，例如 "/sync_metadata.json"
+     *
+     * @param config WebDAV 连接配置
+     * @param relativePath 相对工作目录的路径（如 "/sync_metadata.json"）
+     * @param content 待上传的完整文本内容
+     * @return 成功返回 Result.success(Unit)，失败返回包含异常的 Result
      */
     suspend fun uploadText(
         config: WebDavConfig,
@@ -135,7 +156,6 @@ class WebDavClient(
             return@withContext Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
         }
 
-        // 确保根工作目录存在
         val rootDir = config.normalizedRootDir
         if (rootDir.isNotEmpty()) {
             val ensureResult = ensureDirectory(config, rootDir)
@@ -169,7 +189,10 @@ class WebDavClient(
 
     /**
      * 从指定远端相对路径下载文本/JSON 内容。
-     * 若文件不存在则返回 Result.success(null)。
+     *
+     * @param config WebDAV 连接配置
+     * @param relativePath 相对工作目录路径
+     * @return 成功返回文本内容（若文件 404 不存在则返回 null），失败返回包含异常的 Result
      */
     suspend fun downloadText(
         config: WebDavConfig,
@@ -198,7 +221,7 @@ class WebDavClient(
                         val bodyString = response.body?.string()
                         Result.success(bodyString)
                     }
-                    response.code == 404 -> Result.success(null) // 文件不存在，合法的空状态
+                    response.code == 404 -> Result.success(null)
                     response.code == 401 -> Result.failure(RemoteAuthException("Authentication failed (401)"))
                     else -> Result.failure(RemoteHttpException(response.code, response.message))
                 }
@@ -210,6 +233,10 @@ class WebDavClient(
 
     /**
      * 删除指定远端相对路径的文件。
+     *
+     * @param config WebDAV 连接配置
+     * @param relativePath 相对工作目录路径
+     * @return 成功返回 Result.success(Unit)，失败返回包含异常的 Result
      */
     suspend fun deleteFile(
         config: WebDavConfig,
@@ -246,7 +273,10 @@ class WebDavClient(
 
     /**
      * 列出指定远端目录下的直接子项文件名列表（Depth: 1）。
-     * 若目录不存在（404）则返回空列表。
+     *
+     * @param config WebDAV 连接配置
+     * @param relativeDirPath 相对工作目录的子目录路径
+     * @return 成功返回文件名列表（目录 404 时返回空列表），发生异常返回包含具体错误的 Result
      */
     suspend fun listFiles(
         config: WebDavConfig,
@@ -310,6 +340,12 @@ class WebDavClient(
 
     /**
      * 流式上传二进制文件（如书籍源文件、封面图片）到远端相对路径。
+     *
+     * @param config WebDAV 连接配置
+     * @param relativePath 相对工作目录路径
+     * @param contentLength 文件内容字节长度，未知时为 -1
+     * @param inputStreamProvider 原始流提供闭包
+     * @return 成功返回 Result.success(Unit)，发生异常返回包含具体错误的 Result
      */
     suspend fun uploadBinary(
         config: WebDavConfig,
@@ -369,7 +405,11 @@ class WebDavClient(
 
     /**
      * 流式下载远端二进制文件到本地目标文件。
-     * @return Result<Boolean> 成功下载返回 true，远端 404 不存在返回 false。
+     *
+     * @param config WebDAV 连接配置
+     * @param relativePath 相对工作目录路径
+     * @param targetFile 本地目标写入文件
+     * @return 成功下载返回 true，若远端文件不存在返回 false，发生异常返回包含具体错误的 Result
      */
     suspend fun downloadBinary(
         config: WebDavConfig,

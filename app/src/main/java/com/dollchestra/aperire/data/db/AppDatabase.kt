@@ -22,6 +22,20 @@ import com.dollchestra.aperire.data.db.entity.HighlightEntity
 import com.dollchestra.aperire.data.db.entity.ReadingHistoryEntity
 import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
 
+/**
+ * 应用本地 Room 关系型数据库主入口。
+ *
+ * 职责与业务边界：
+ * - 托管核心实体（图书主表、伴生清单、章节索引、双游标进度、历史会话、分类与交叉引用、书签、高亮）的表结构与外键级联关系；
+ * - 集中管理版本演进迁移脚本（Migration 1 至 16），保障开发期数据模型变更的确定性写盘；
+ * - 不负责具体的领域模型映射与上层业务组装（由各 DAO 与 Repository 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 进程级全局双检锁单例持有（[INSTANCE]），生命周期贯穿应用进程始终。
+ *
+ * 并发与线程安全模型：
+ * - 底层由 Room 托管 SQLite 线程池与事务串行互斥锁，所有 DAO 挂起函数与 Flow 观察均具备线程安全性。
+ */
 @Database(
     entities = [
         BookEntity::class,
@@ -39,14 +53,27 @@ import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
 )
 abstract class AppDatabase : RoomDatabase() {
 
+    /** 获取书籍主表与基础进度 DAO */
     abstract fun bookDao(): BookDao
+
+    /** 获取分离存储的图书清单（长文本与目录 JSON）DAO */
     abstract fun bookManifestDao(): BookManifestDao
+
+    /** 获取书架分类与书籍分类关系 DAO */
     abstract fun categoryDao(): CategoryDao
+
+    /** 获取书签记录 DAO */
     abstract fun bookmarkDao(): BookmarkDao
+
+    /** 获取划线高亮与批注 DAO */
     abstract fun highlightDao(): HighlightDao
+
+    /** 获取阅读历史会话记录 DAO */
     abstract fun readingHistoryDao(): ReadingHistoryDao
 
     companion object {
+        private const val DATABASE_NAME = "aperire.db"
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -267,7 +294,6 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_sessions_bookId` ON `reading_sessions` (`bookId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_sessions_endedAt` ON `reading_sessions` (`endedAt`)")
 
-                // 存量进度回填为零时长会话，保证升级前的阅读痕迹仍可出现在历史中
                 db.execSQL(
                     """
                     INSERT INTO reading_sessions (bookId, startedAt, endedAt, startChapterIndex, endChapterIndex)
@@ -277,7 +303,6 @@ abstract class AppDatabase : RoomDatabase() {
                     """.trimIndent()
                 )
 
-                // 从未产生有效阅读进度的书籍不应被判定为已读
                 db.execSQL(
                     """
                     UPDATE books SET lastReadAt = 0
@@ -301,7 +326,6 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE reading_progress ADD COLUMN readChapterProgress REAL NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE reading_progress ADD COLUMN readProgressPercent REAL NOT NULL DEFAULT 0")
 
-                // 升级前的唯一进度即用户实际到达的位置，直接作为已读位置基线
                 db.execSQL(
                     """
                     UPDATE reading_progress
@@ -316,7 +340,6 @@ abstract class AppDatabase : RoomDatabase() {
 
         val MIGRATION_14_15 = object : Migration(14, 15) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                // 1. 创建方案 B 的 book_manifests 伴生表
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `book_manifests` (
@@ -329,7 +352,6 @@ abstract class AppDatabase : RoomDatabase() {
                     """.trimIndent()
                 )
 
-                // 2. 将现有 books 表中的 description, tocJson, illustrationsJson 迁移至 book_manifests
                 db.execSQL(
                     """
                     INSERT OR REPLACE INTO `book_manifests` (`bookId`, `description`, `tocJson`, `illustrationsJson`)
@@ -339,7 +361,6 @@ abstract class AppDatabase : RoomDatabase() {
                     """.trimIndent()
                 )
 
-                // 3. 瘦身 books 主表：三步迁移法安全移除大字段
                 db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `books_new` (
@@ -407,18 +428,15 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_books_fileHash` ON `books` (`fileHash`)")
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_books_bookUuid` ON `books` (`bookUuid`)")
 
-                // 4. 升级 chapters 表
                 db.execSQL("ALTER TABLE `chapters` ADD COLUMN `charCount` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE `chapters` ADD COLUMN `anchorId` TEXT DEFAULT NULL")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_chapters_bookId_index` ON `chapters` (`bookId`, `index`)")
 
-                // 5. 升级 bookmarks 表
                 db.execSQL("ALTER TABLE `bookmarks` ADD COLUMN `bookmarkUuid` TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE `bookmarks` ADD COLUMN `globalCharOffset` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE `bookmarks` ADD COLUMN `resourcePath` TEXT DEFAULT NULL")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_bookmarks_bookId_chapterIndex` ON `bookmarks` (`bookId`, `chapterIndex`)")
 
-                // 6. 升级 highlights 表
                 db.execSQL("ALTER TABLE `highlights` ADD COLUMN `highlightUuid` TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE `highlights` ADD COLUMN `globalStartCharOffset` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE `highlights` ADD COLUMN `globalEndCharOffset` INTEGER NOT NULL DEFAULT 0")
@@ -429,7 +447,6 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `highlights` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_highlights_bookId_chapterIndex` ON `highlights` (`bookId`, `chapterIndex`)")
 
-                // 7. 升级 reading_sessions 表
                 db.execSQL("ALTER TABLE `reading_sessions` ADD COLUMN `activeDurationMs` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE `reading_sessions` ADD COLUMN `readCharCount` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_sessions_bookId_startedAt` ON `reading_sessions` (`bookId`, `startedAt`)")
@@ -438,7 +455,6 @@ abstract class AppDatabase : RoomDatabase() {
 
         val MIGRATION_15_16 = object : Migration(15, 16) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                // 将 reading_sessions 安全重命名为 reading_history
                 val cursor = db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='reading_sessions'")
                 val hasReadingSessions = cursor.use { it.count > 0 }
                 if (hasReadingSessions) {
@@ -450,12 +466,18 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 获取进程全局唯一的数据库单例实例。
+         *
+         * @param context Android 上下文环境（自动提取 Application 上下文以避免内存泄漏）
+         * @return 初始化就绪的 [AppDatabase] 单例
+         */
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
-                    "aperire.db"
+                    DATABASE_NAME
                 )
                     .addMigrations(
                         MIGRATION_1_4,

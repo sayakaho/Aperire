@@ -3,34 +3,40 @@ package com.dollchestra.aperire.data.remote
 import java.io.IOException
 
 /**
- * 远端同步通道的结构化异常。
+ * 远端同步通道的结构化领域异常密封类族。
  *
- * 仅承载协议层面的语义（HTTP 状态、网络故障、响应体异常），不包含面向用户的文案；
- * 展示层依据具体子类型映射到对应语言的字符串资源。
+ * 多态划分维度：
+ * - 按照网络交互状态划分：身份认证失效（401）、权限拒绝（403）、远端资源缺失（404）、通用 HTTP 协议非成功响应、物理网络 I/O 故障与响应体结构损坏；
+ * - 仅承载协议层面的结构化状态，不硬编码展示层文案，由上层统一映射为本地化国际化字符串。
  */
 sealed class RemoteSyncException(
     message: String,
     cause: Throwable? = null
 ) : IOException(message, cause)
 
-/** 认证失败（HTTP 401）。 */
+/** 远端认证失败或 Token 已过期（HTTP 401）。 */
 class RemoteAuthException(message: String, cause: Throwable? = null) : RemoteSyncException(message, cause)
 
-/** 访问被拒绝（HTTP 403）。 */
+/** 目标资源访问被拒绝或无操作权限（HTTP 403）。 */
 class RemoteForbiddenException(message: String, cause: Throwable? = null) : RemoteSyncException(message, cause)
 
-/** 目标路径或资源不存在（HTTP 404）。 */
+/** 目标远端路径或文件不存在（HTTP 404）。 */
 class RemoteNotFoundException(message: String, cause: Throwable? = null) : RemoteSyncException(message, cause)
 
-/** 其他非成功 HTTP 响应。 */
+/**
+ * 远端返回非成功 HTTP 状态码响应。
+ *
+ * @property statusCode HTTP 状态码
+ * @property statusMessage HTTP 状态描述文本
+ */
 class RemoteHttpException(
     val statusCode: Int,
     val statusMessage: String,
     cause: Throwable? = null
 ) : RemoteSyncException("HTTP $statusCode $statusMessage", cause)
 
-/** 网络连接或 I/O 故障。 */
+/** 本地网络连接断开、DNS 解析超时或物理 I/O 传输故障。 */
 class RemoteNetworkException(message: String, cause: Throwable? = null) : RemoteSyncException(message, cause)
 
-/** 远端响应内容缺失或格式非法。 */
+/** 远端响应内容为空或 JSON/XML 数据结构损坏无法解析。 */
 class RemoteBodyException(message: String, cause: Throwable? = null) : RemoteSyncException(message, cause)

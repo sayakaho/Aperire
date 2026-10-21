@@ -16,7 +16,19 @@ import java.io.File
 import java.io.InputStream
 
 /**
- * 章节正文富文本块、内容摘要、封面提取解码与底层归档流等多媒体资源的读取入口。
+ * 图书多媒体正文与封面资源内容加载服务。
+ *
+ * 职责与业务边界：
+ * - 负责读取并解析排版引擎所需的章节结构化富文本块 [ReaderBlock]；
+ * - 负责提取用于书签副标题展示的章节首段纯文本摘要；
+ * - 负责封面图像物理文件的按需解压、数据库路径回写与硬件加速下采样 [Bitmap] 解码；
+ * - 不负责图书的初次导入解析（由 BookIngestionPipeline 负责）或阅读进度维护（由 BookRepository 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 进程级单例，由 [RepositoryProvider] 延迟双检锁全局托管，生命周期跟随 Application [Context]。
+ *
+ * 并发与线程安全模型：
+ * - 依赖的 DAO 与解析工具具备线程安全性，所有耗时 I/O 与解码操作均显式调度在 `Dispatchers.IO` 上执行。
  */
 class BookContentLoader(private val context: Context) {
 

@@ -15,6 +15,20 @@ import kotlinx.coroutines.flow.map
 
 private val Context.bookManagementDataStore by preferencesDataStore(name = "book_management_settings")
 
+/**
+ * 书籍导入与目录扫描管理偏好持久化数据源。
+ *
+ * 职责与业务边界：
+ * - 负责管理 SAF 授权扫描目录路径列表、排除路径黑名单、过滤文件大小阈值与支持扩展名集合；
+ * - 负责启动自扫开关、单文件原位导入偏好与最近扫描完成物理时间戳的持久化；
+ * - 不负责遍历 SAF 目录树（由 BookScanner 负责）或书籍沙盒化与实体解析（由 BookIngestionPipeline 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 由应用全局依赖注入容器或 ViewModel 持有，生命周期绑定 Application [Context]。
+ *
+ * 并发与线程安全模型：
+ * - 依托 DataStore 事务保障读写线程安全，内部列表序列化采用原子换行符分隔。
+ */
 class BookManagementSettingsStore(private val context: Context) {
 
     private object Keys {
@@ -27,6 +41,7 @@ class BookManagementSettingsStore(private val context: Context) {
         val LAST_SCAN_TIMESTAMP = longPreferencesKey("last_scan_timestamp")
     }
 
+    /** 响应式监听书籍管理偏好的流式快照 */
     val settingsFlow: Flow<BookManagementSettings> = context.bookManagementDataStore.data.map { preferences ->
         val scanDirsStr = preferences[Keys.SCAN_DIRECTORIES]
         val scanDirectories = if (scanDirsStr.isNullOrEmpty()) {
@@ -59,6 +74,11 @@ class BookManagementSettingsStore(private val context: Context) {
         )
     }
 
+    /**
+     * 向扫描白名单中新增 SAF 目录路径。
+     *
+     * @param path 待新增的目录 URI 字符串
+     */
     suspend fun addScanDirectory(path: String) {
         context.bookManagementDataStore.edit { preferences ->
             val current = preferences[Keys.SCAN_DIRECTORIES]?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
@@ -68,6 +88,11 @@ class BookManagementSettingsStore(private val context: Context) {
         }
     }
 
+    /**
+     * 从扫描白名单中移除指定的 SAF 目录路径。
+     *
+     * @param path 待移除的目录 URI 字符串
+     */
     suspend fun removeScanDirectory(path: String) {
         context.bookManagementDataStore.edit { preferences ->
             val current = preferences[Keys.SCAN_DIRECTORIES]?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
@@ -75,6 +100,11 @@ class BookManagementSettingsStore(private val context: Context) {
         }
     }
 
+    /**
+     * 向排除黑名单中新增子目录路径。
+     *
+     * @param path 待排除的子目录 URI 或相对路径
+     */
     suspend fun addExcludedDirectory(path: String) {
         context.bookManagementDataStore.edit { preferences ->
             val current = preferences[Keys.EXCLUDED_DIRECTORIES]?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
@@ -84,6 +114,11 @@ class BookManagementSettingsStore(private val context: Context) {
         }
     }
 
+    /**
+     * 从排除黑名单中移除指定的子目录路径。
+     *
+     * @param path 待取消排除的子目录路径
+     */
     suspend fun removeExcludedDirectory(path: String) {
         context.bookManagementDataStore.edit { preferences ->
             val current = preferences[Keys.EXCLUDED_DIRECTORIES]?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
@@ -91,11 +126,17 @@ class BookManagementSettingsStore(private val context: Context) {
         }
     }
 
+    /**
+     * 切换指定文件扩展名的扫描过滤开关。
+     *
+     * 内部保证至少保留一个启用的文件扩展名，避免扫描器空转。
+     *
+     * @param ext 待切换的文件后缀（如 "epub"、"txt"）
+     */
     suspend fun toggleSupportedExtension(ext: String) {
         context.bookManagementDataStore.edit { preferences ->
             val current = preferences[Keys.SUPPORTED_EXTENSIONS] ?: BookFormat.DEFAULT_EXTENSIONS
             val updated = if (current.contains(ext)) {
-                // 保证至少选中一个扩展名
                 if (current.size > 1) current - ext else current
             } else {
                 current + ext
@@ -104,24 +145,44 @@ class BookManagementSettingsStore(private val context: Context) {
         }
     }
 
+    /**
+     * 更新扫描时允许纳入的书籍最小文件尺寸阈值。
+     *
+     * @param sizeKb 最小文件大小（单位 KB）
+     */
     suspend fun updateMinFileSizeKb(sizeKb: Int) {
         context.bookManagementDataStore.edit { preferences ->
             preferences[Keys.MIN_FILE_SIZE_KB] = sizeKb
         }
     }
 
+    /**
+     * 更新应用冷启动时是否自动触发静默扫描。
+     *
+     * @param enabled 是否开启冷启动自动扫描
+     */
     suspend fun updateAutoScanOnLaunch(enabled: Boolean) {
         context.bookManagementDataStore.edit { preferences ->
             preferences[Keys.AUTO_SCAN_ON_LAUNCH] = enabled
         }
     }
 
+    /**
+     * 更新外部单文件选择导入时的原位沙盒化偏好。
+     *
+     * @param enabled 是否开启单文件直接导入
+     */
     suspend fun updateSingleFileDirectImport(enabled: Boolean) {
         context.bookManagementDataStore.edit { preferences ->
             preferences[Keys.SINGLE_FILE_DIRECT_IMPORT] = enabled
         }
     }
 
+    /**
+     * 更新最近一次全量目录扫描完成的物理毫秒时间戳。
+     *
+     * @param timestamp 物理毫秒时间戳
+     */
     suspend fun updateLastScanTimestamp(timestamp: Long) {
         context.bookManagementDataStore.edit { preferences ->
             preferences[Keys.LAST_SCAN_TIMESTAMP] = timestamp
@@ -129,7 +190,11 @@ class BookManagementSettingsStore(private val context: Context) {
     }
 
     /**
-     * 更新跨设备通用的书籍管理偏好（不同步设备强耦合的本地扫描目录 URI）
+     * 写入跨设备通用的便携书籍管理偏好。
+     *
+     * 仅同步后缀过滤、大小阈值与导入开关，严格不同步设备强绑定的本地 SAF 路径。
+     *
+     * @param settings 待同步的书籍管理配置快照
      */
     suspend fun updatePortableSettings(settings: BookManagementSettings) {
         context.bookManagementDataStore.edit { preferences ->

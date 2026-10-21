@@ -23,8 +23,18 @@ import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 /**
- * 专为 Google Drive REST API v3 定制的轻量通信客户端（基于 OkHttp 实现）
- * 专注于 AppData 专属隐藏私有空间的快照管理
+ * Google Drive REST API v3 AppData 隐藏空间通信客户端。
+ *
+ * 职责与业务边界：
+ * - 专门负责在 Google Drive 应用私有空间 (`appDataFolder`) 内查找、上传、下载 JSON 快照与二进制文件；
+ * - 将底层 HTTP 状态码与 OkHttp 异常转换为具象的领域异常 [com.dollchestra.aperire.data.remote.RemoteSyncException]；
+ * - 不负责业务维度的冲突消解与数据合并（由 SyncCoordinator 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 由仓储层单例提供者注入持有，生命周期与应用进程保持一致。
+ *
+ * 并发与线程安全模型：
+ * - 依赖 OkHttpClient 内部连接池，无跨请求可变状态，所有请求方法均切换至 `Dispatchers.IO` 执行，线程安全。
  */
 class GoogleDriveClient(
     private val okHttpClient: OkHttpClient = defaultOkHttpClient()
@@ -35,6 +45,7 @@ class GoogleDriveClient(
         private val JsonMediaType = "application/json; charset=utf-8".toMediaType()
         private val BinaryMediaType = "application/octet-stream".toMediaType()
 
+        /** 构建带有安全超时的默认 OkHttpClient 实例 */
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
@@ -44,7 +55,11 @@ class GoogleDriveClient(
     }
 
     /**
-     * 在 AppData 空间查找指定文件名的文件 ID
+     * 在 AppData 隐藏空间中根据文件名查询对应的文件 ID。
+     *
+     * @param accessToken Google OAuth 2.0 Access Token
+     * @param fileName 目标文件名
+     * @return 成功返回文件 ID（文件不存在时为 null），发生异常返回包含具体错误的 Result
      */
     suspend fun findFileId(accessToken: String, fileName: String): Result<String?> = withContext(Dispatchers.IO) {
         if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
@@ -78,7 +93,12 @@ class GoogleDriveClient(
     }
 
     /**
-     * 上传/覆盖文本内容（如 sync_metadata.json）到 AppData 空间
+     * 上传或覆盖文本/JSON 内容到 AppData 空间。
+     *
+     * @param accessToken Google OAuth 2.0 Access Token
+     * @param fileName 目标文件名
+     * @param content 待上传的文本字符串
+     * @return 成功返回 Result.success(Unit)，发生异常返回包含具体错误的 Result
      */
     suspend fun uploadText(
         accessToken: String,
@@ -140,7 +160,11 @@ class GoogleDriveClient(
     }
 
     /**
-     * 从 AppData 空间下载文本内容
+     * 从 AppData 空间下载文本内容。
+     *
+     * @param accessToken Google OAuth 2.0 Access Token
+     * @param fileName 目标文件名
+     * @return 成功返回文本内容（文件不存在时为 null），发生异常返回包含具体错误的 Result
      */
     suspend fun downloadText(
         accessToken: String,
@@ -176,7 +200,10 @@ class GoogleDriveClient(
     }
 
     /**
-     * 列出 AppData 空间中的所有文件名集合
+     * 列出 AppData 空间中的所有文件名集合。
+     *
+     * @param accessToken Google OAuth 2.0 Access Token
+     * @return 成功返回文件名集合，发生异常返回包含具体错误的 Result
      */
     suspend fun listFileNames(accessToken: String): Result<Set<String>> = withContext(Dispatchers.IO) {
         if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
@@ -211,7 +238,13 @@ class GoogleDriveClient(
     }
 
     /**
-     * 流式上传二进制文件到 AppData 空间
+     * 流式上传二进制文件到 AppData 空间。
+     *
+     * @param accessToken Google OAuth 2.0 Access Token
+     * @param fileName 目标文件名
+     * @param contentLength 文件内容字节长度，未知时为 -1
+     * @param inputStreamProvider 提供原始字节流的闭包
+     * @return 成功返回 Result.success(Unit)，发生异常返回包含具体错误的 Result
      */
     suspend fun uploadBinary(
         accessToken: String,
@@ -281,7 +314,12 @@ class GoogleDriveClient(
     }
 
     /**
-     * 从 AppData 空间下载二进制文件到本地目标文件
+     * 从 AppData 空间下载二进制文件并流式写入本地目标文件。
+     *
+     * @param accessToken Google OAuth 2.0 Access Token
+     * @param fileName 远端文件名
+     * @param targetFile 本地目标写入文件
+     * @return 成功下载返回 true，若远端文件不存在返回 false，发生异常返回包含具体错误的 Result
      */
     suspend fun downloadBinary(
         accessToken: String,

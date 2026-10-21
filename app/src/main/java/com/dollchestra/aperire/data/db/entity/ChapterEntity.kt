@@ -6,6 +6,16 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.dollchestra.aperire.domain.model.Chapter
 
+/**
+ * 图书章节索引持久化实体。
+ *
+ * @property index 章节物理排列序号（0-indexed）
+ * @property startByteOffset TXT 格式下的二进制物理字节起始偏移量
+ * @property byteLength 章节占用的物理字节大小
+ * @property resourcePath EPUB 压缩包内部 XHTML 文件的相对路径
+ * @property charCount 章节内部有效文本字符数，用于全书进度加权计算
+ * @property anchorId 多锚点细分切片时的 HTML 锚点 ID，可空
+ */
 @Entity(
     tableName = "chapters",
     foreignKeys = [
@@ -30,6 +40,7 @@ data class ChapterEntity(
     val charCount: Long = 0L,
     val anchorId: String? = null
 ) {
+    /** 转换为领域模型 [Chapter] */
     fun toDomain(): Chapter = Chapter(
         id = id,
         bookId = bookId,
@@ -43,6 +54,7 @@ data class ChapterEntity(
     )
 
     companion object {
+        /** 从领域模型转换生成章节实体 */
         fun fromDomain(chapter: Chapter): ChapterEntity = ChapterEntity(
             id = chapter.id,
             bookId = chapter.bookId,

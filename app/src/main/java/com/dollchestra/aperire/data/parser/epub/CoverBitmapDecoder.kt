@@ -6,14 +6,29 @@ import android.os.Build
 import java.io.File
 
 /**
- * 针对封面大图的硬件加速降采样解码器 (Data/Platform Layer)
+ * 本地书籍封面位图硬件加速降采样解码器。
  *
- * 核心优化：
- * 1. inJustDecodeBounds 计算二分采样率 inSampleSize，杜绝超大位图全量载入引发 OOM；
- * 2. 默认使用 Bitmap.Config.HARDWARE 直通 GPU 显存，大幅节省主堆内存（Android O+）。
+ * 职责与业务边界：
+ * - 专门负责超大封面图片的采样率计算（`inSampleSize` 二分法），避免大图直接载入主堆引发 OOM；
+ * - 优先采用 `Bitmap.Config.HARDWARE` 直接分配显存；
+ * - 不负责封面图片的提取与磁盘写入（由 [EpubParser] 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 全局静态无状态单例对象（`object`）。
+ *
+ * 并发与线程安全模型：
+ * - 无可变内部状态，属于线程安全实现。
  */
 object CoverBitmapDecoder {
 
+    /**
+     * 对指定的位图文件执行安全降采样解码。
+     *
+     * @param file 封面图片物理文件
+     * @param reqWidth 目标请求宽度（像素）
+     * @param reqHeight 目标请求高度（像素）
+     * @return 降采样后的位图 [Bitmap]，若文件损坏、尺寸非法则返回 null
+     */
     fun decodeSampled(file: File, reqWidth: Int, reqHeight: Int): Bitmap? {
         if (reqWidth <= 0 || reqHeight <= 0) return null
 

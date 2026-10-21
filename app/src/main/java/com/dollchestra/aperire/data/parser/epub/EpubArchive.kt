@@ -12,8 +12,19 @@ import java.io.InputStream
 import java.nio.charset.Charset
 
 /**
- * EPUB 归档虚拟文件系统容器
- * 支持读取标准 .epub (Zip) 文件与 ParcelFileDescriptor (SAF 原位零拷贝)，构建 O(1) 路径规范化索引
+ * EPUB 压缩包虚拟文件系统容器。
+ *
+ * 职责与业务边界：
+ * - 封装 Apache Commons Compress ZipFile，统一支持沙盒文件与 SAF ParcelFileDescriptor 原位零拷贝读取；
+ * - 启动时全量扫描条目构建规范化路径的 O(1) 快速哈希索引；
+ * - 维护最大 16MB 的有界 LRU 小资源解压缓存，提供高频小文件与纯文本的零锁/双检锁快慢通道；
+ * - 不负责章节 DOM 解析与 HTML 清洗（由 [EpubChapterPipeline] 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 实现 [AutoCloseable]，生命周期为按需打开的瞬态资源容器，必须使用 `use` 闭包或在销毁时显式调用 [close] 释放底层的 Zip 描述符与 PFD。
+ *
+ * 并发与线程安全模型：
+ * - 针对解压流与缓存维护 `zipLock` 串行互斥锁，小文件热缓存读取走无锁并发路径，属于线程安全实现。
  */
 class EpubArchive private constructor(
     private val zipFile: CommonsZipFile,
@@ -21,7 +32,6 @@ class EpubArchive private constructor(
 ) : AutoCloseable {
 
     private val zipLock = Any()
-    // 有界 LRU 缓存：限制最大 16MB，重写 sizeOf 按实际字节计算，杜绝无界增长与 OOM
     private val smallResourceCache = object : LruCache<String, ByteArray>(DEFAULT_ARCHIVE_CACHE_BYTES) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
@@ -44,21 +54,40 @@ class EpubArchive private constructor(
     }
 
     companion object {
-        private const val MAX_ENTRY_CACHE_SIZE = 512 * 1024 // 512KB
-        private const val DEFAULT_ARCHIVE_CACHE_BYTES = 16 * 1024 * 1024 // 16MB
-        private const val MAX_READABLE_ENTRY_SIZE = 50L * 1024 * 1024 // 50MB
+        private const val MAX_ENTRY_CACHE_SIZE = 512 * 1024
+        private const val DEFAULT_ARCHIVE_CACHE_BYTES = 16 * 1024 * 1024
+        private const val MAX_READABLE_ENTRY_SIZE = 50L * 1024 * 1024
 
+        /**
+         * 基于沙盒物理文件打开 EPUB 归档。
+         *
+         * @param file 沙盒内的 EPUB 文件
+         * @return 初始化就绪的 [EpubArchive]
+         */
         fun open(file: File): EpubArchive {
             val zipFile = CommonsZipFile.builder().setFile(file).get()
             return EpubArchive(zipFile = zipFile)
         }
 
+        /**
+         * 基于 SAF [ParcelFileDescriptor] 打开外部原位 EPUB 归档（零拷贝）。
+         *
+         * @param pfd 外部 SAF 文件描述符
+         * @return 初始化就绪的 [EpubArchive]，容器关闭时将自动释放传入的 PFD
+         */
         fun open(pfd: ParcelFileDescriptor): EpubArchive {
             val channel = FileInputStream(pfd.fileDescriptor).channel
             val zipFile = CommonsZipFile.builder().setSeekableByteChannel(channel).get()
             return EpubArchive(zipFile = zipFile, pfdToClose = pfd)
         }
 
+        /**
+         * 自动根据 URI 路由选择沙盒或 SAF 打开 EPUB 归档。
+         *
+         * @param context Android 上下文环境
+         * @param fileUri 沙盒相对路径或 content:// URI
+         * @return 初始化就绪的 [EpubArchive]
+         */
         fun open(context: Context, fileUri: String): EpubArchive {
             val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, fileUri)
             return if (sandboxFile != null) {
@@ -70,30 +99,53 @@ class EpubArchive private constructor(
         }
 
         /**
-         * 规范化路径：委托至领域层统一工具 ReaderPathMath
+         * 规范化路径：委托至领域层统一工具 [com.dollchestra.aperire.domain.reader.math.ReaderPathMath.normalizePath]。
+         *
+         * @param path 原始路径字符串
+         * @return 消除冗余斜杠与相对跳跃的规范化路径
          */
         fun normalizePath(path: String): String =
             com.dollchestra.aperire.domain.reader.math.ReaderPathMath.normalizePath(path)
 
         /**
-         * 解析相对于基准目录的相对路径：委托至领域层统一工具 ReaderPathMath
+         * 解析相对于基准目录的相对路径：委托至领域层统一工具 [com.dollchestra.aperire.domain.reader.math.ReaderPathMath.resolveRelative]。
+         *
+         * @param baseDir 基准目录路径
+         * @param relativePath 目标相对路径
+         * @return 绝对化规范路径
          */
         fun resolveRelative(baseDir: String, relativePath: String): String =
             com.dollchestra.aperire.domain.reader.math.ReaderPathMath.resolveRelative(baseDir, relativePath)
     }
 
+    /**
+     * 检查归档内是否存在指定路径的文件条目（大小写不敏感匹配）。
+     *
+     * @param path 文件条目相对路径
+     * @return 存在返回 true，否则返回 false
+     */
     fun hasEntry(path: String): Boolean {
         val key = normalizePath(path).lowercase()
         return entryIndex.containsKey(key)
     }
 
+    /**
+     * 根据输入路径查找归档内实际存储的准确大小写路径。
+     *
+     * @param path 待查找的相对路径
+     * @return 归档内真实注册的路径字符串，不存在返回 null
+     */
     fun resolveEntryPath(path: String): String? {
         val key = normalizePath(path).lowercase()
         return entryIndex[key]?.path
     }
 
     /**
-     * 安全地打开并消费条目输入流，执行完毕后自动关闭，避免多线程并发读取底层 Zip 描述符冲突与流泄漏
+     * 安全地打开并消费条目输入流，流在代码块执行完毕后自动关闭。
+     *
+     * @param path 条目相对路径
+     * @param block 消费条目输入流的业务闭包
+     * @return 闭包执行结果，条目不存在时返回 null
      */
     fun <T> useEntryStream(path: String, block: (InputStream) -> T): T? {
         val key = normalizePath(path).lowercase()
@@ -103,9 +155,15 @@ class EpubArchive private constructor(
         }
     }
 
+    /**
+     * 读取指定条目的完整原始字节数组，具备 LRU 热缓存加速。
+     *
+     * @param path 条目相对路径
+     * @return 解压后的字节数组
+     * @throws IllegalStateException 当条目不存在或解压尺寸超出单条上限 (50MB) 时抛出
+     */
     fun readBytes(path: String): ByteArray {
         val key = normalizePath(path).lowercase()
-        // 快速无锁通道：已缓存的小资源/静态文本直接返回，0 锁争抢
         smallResourceCache.get(key)?.let { return it }
 
         val entry = entryIndex[key] ?: error("Entry '$path' not found in EPUB archive")
@@ -114,7 +172,6 @@ class EpubArchive private constructor(
             error("Entry '$path' is too large to read into memory (${uncompressedSize} bytes, limit ${MAX_READABLE_ENTRY_SIZE})")
         }
         val bytes = synchronized(zipLock) {
-            // 双重检查锁定，避免多线程排队时重复解压
             smallResourceCache.get(key)?.let { return it }
             val decompressed = zipFile.getInputStream(entry.entry).use { inputStream ->
                 val out = java.io.ByteArrayOutputStream(if (uncompressedSize > 0) uncompressedSize.toInt() else 8192)
@@ -138,14 +195,33 @@ class EpubArchive private constructor(
         return bytes
     }
 
+    /**
+     * 读取指定条目并转换为指定编码的文本字符串。
+     *
+     * @param path 条目相对路径
+     * @param charset 文本解码字符集，默认为 UTF-8
+     * @return 解码后的字符串
+     */
     fun readText(path: String, charset: Charset = Charsets.UTF_8): String {
         return String(readBytes(path), charset)
     }
 
+    /**
+     * 根据断言条件查找首个匹配的文件条目规范路径。
+     *
+     * @param predicate 路径断言谓词
+     * @return 首个命中的路径，未找到返回 null
+     */
     fun findFirstEntry(predicate: (String) -> Boolean): String? {
         return entryIndex.values.firstOrNull { predicate(it.path) }?.path
     }
 
+    /**
+     * 获取指定条目的未压缩物理字节大小。
+     *
+     * @param path 条目相对路径
+     * @return 未压缩字节数，不存在或未知时返回 0
+     */
     fun getEntrySize(path: String): Long {
         val key = normalizePath(path).lowercase()
         val entry = entryIndex[key] ?: return 0L
@@ -153,8 +229,10 @@ class EpubArchive private constructor(
     }
 
     /**
-     * 从原始路径（可能包含分卷 '|' 或锚点 '#'）中精准析出在归档中真实存在的 entry 路径。
-     * 解决文件名本身包含 '#'（如 'C#_Guide.xhtml#sec1'）被错误截断为 'C' 的缺陷。
+     * 从可能带有分卷管道符 '|' 或锚点 '#' 的复合路径中精确析出归档内真实存在的规范条目路径。
+     *
+     * @param rawPath 复合路径（例如 "text/ch1.xhtml#p1" 或 "part1.xhtml|part2.xhtml"）
+     * @return 归档内存在的真实规范文件路径
      */
     fun extractEntryPath(rawPath: String): String {
         val pathWithoutPipe = rawPath.substringBefore('|')
@@ -173,7 +251,10 @@ class EpubArchive private constructor(
     }
 
     /**
-     * 将 href 拆分为 (归档内文件路径, 锚点)。
+     * 将带有锚点的 href 拆解为归档内真实文件路径与锚点名称的二元组。
+     *
+     * @param href 原始超链接引用
+     * @return Pair(归档内规范文件路径, 锚点ID)，无锚点时 second 为 null
      */
     fun splitHref(href: String): Pair<String, String?> {
         if (href.isEmpty()) return Pair("", null)
@@ -197,6 +278,9 @@ class EpubArchive private constructor(
         }
     }
 
+    /**
+     * 释放归档容器持有的资源，清理内存解压缓存并关闭底层 ZipFile 及 ParcelFileDescriptor。
+     */
     override fun close() {
         smallResourceCache.evictAll()
         synchronized(zipLock) {

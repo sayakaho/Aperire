@@ -9,8 +9,21 @@ import org.jsoup.nodes.Document
 import java.io.InputStream
 
 /**
- * 负责章节 XHTML 读取、多分卷 DOM 合并、XML Prolog 清除、SVG 转换与异步解码注入。
- * 纯底层数据管道，零 UI 依赖，可独立进行单元测试。
+ * EPUB 章节内容富文本清洗、多分卷切片合并与舞台结构管道。
+ *
+ * 职责与业务边界：
+ * - 负责从 [EpubArchive] 中提取指定章节的 XHTML/HTML 正文；
+ * - 负责多分卷切片（如同一个章节拆分为多个 html 文件）的样式提取与正文 DOM 合并；
+ * - 负责相对 URL 绝对化变基（以 "/" 绝对根路径重定向）、XML Prolog 剥离、SVG 单图容器升级为 HTML5 <img> 标签；
+ * - 负责为未显式标注尺寸的图片提取真实固有像素尺寸并注入宽高属性，杜绝排版渲染累计布局偏移（CLS）；
+ * - 负责将章节正文前置包装至标准舞台节点结构 (`#mr-active-stage > .mr-chapter`) 中，避免下游客户端执行二次 DOM 重排；
+ * - 不负责拦截 WebView 网络资源请求（由 EpubAssetProvider 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 通常由单例提供者或仓储层持有，内部维护最大 [maxCacheEntries] 的已清洗 HTML 字符串 LRU 缓存。
+ *
+ * 并发与线程安全模型：
+ * - 内部 LRU 缓存具备线程安全互斥保护，Jsoup DOM 变换为方法内局部实例操作，属于线程安全实现。
  */
 class EpubChapterPipeline(
     maxCacheEntries: Int = 512
@@ -18,13 +31,21 @@ class EpubChapterPipeline(
     private val processedChapterHtmlCache = LruCache<String, String>(maxCacheEntries)
     private val imageDimensionsCache = LruCache<String, Pair<Int, Int>>(512)
 
+    /**
+     * 清空已清洗章节 HTML 与图片尺寸的内存 LRU 缓存。
+     */
     fun clearCache() {
         processedChapterHtmlCache.evictAll()
         imageDimensionsCache.evictAll()
     }
 
     /**
-     * 判断指定章节是否已完成清洗与 Stage 包装并缓存在内存中
+     * 判断指定章节是否已完成清洗与 Stage 包装并缓存在内存中。
+     *
+     * @param bookId 图书主键 ID
+     * @param normalizedTarget 归档内的章节文件规范路径
+     * @param chapterIndex 章节序号
+     * @return 若内存缓存命中返回 true，否则返回 false
      */
     fun isCached(bookId: Long, normalizedTarget: String, chapterIndex: Int): Boolean {
         val htmlCacheKey = "$bookId:$normalizedTarget:$chapterIndex"
@@ -38,6 +59,12 @@ class EpubChapterPipeline(
     /**
      * 获取指定章节处理后的完整 HTML 字符串。
      * 若已在内存 LRU 缓存中则直接返回，否则执行合并、清洗并写入缓存。
+     *
+     * @param archive 已就绪的 [EpubArchive] 归档容器
+     * @param bookId 图书主键 ID
+     * @param targetPath 目标章节的原始相对路径或复合分卷路径
+     * @param chapters 全书章节元数据列表，用于解析分卷关联
+     * @return 预渲染清洗完毕并包装好舞台外壳的 HTML 字符串
      */
     fun processChapterHtml(
         archive: EpubArchive,
@@ -99,7 +126,11 @@ class EpubChapterPipeline(
     }
 
     /**
-     * 将正文节点包装入预渲染舞台结构中 (SSR 结构前置化)，杜绝客户端二次 Fetch 与幽灵 DOM 泄漏
+     * 将正文节点包装入预渲染舞台结构中 (`#mr-active-stage > .mr-chapter`)。
+     *
+     * @param doc Jsoup HTML 文档对象
+     * @param chapterIndex 章节序号
+     * @return 包装后的完整 HTML 字符串
      */
     fun wrapInStageStructure(doc: Document, chapterIndex: Int): String {
         val body = doc.body() ?: return doc.outerHtml()
@@ -126,12 +157,26 @@ class EpubChapterPipeline(
         return doc.outerHtml()
     }
 
+    /**
+     * 将 HTML 字符串包装进舞台结构。
+     *
+     * @param html 原始 HTML 文本
+     * @param chapterIndex 章节序号
+     * @return 包装后的完整 HTML 字符串
+     */
     fun wrapInStageStructure(html: String, chapterIndex: Int): String {
         return wrapInStageStructure(Jsoup.parse(html), chapterIndex)
     }
 
     /**
-     * 合并多分卷 HTML（在各自原始路径下完成 URL 绝对化变基后，将后续切片的样式和正文节点无损追加到首个分卷中）
+     * 合并多分卷 HTML 切片。
+     * 在各自原始路径下完成 URL 绝对化变基后，将后续切片的样式和正文节点无损追加到首个分卷中。
+     *
+     * @param archive 已就绪的 [EpubArchive]
+     * @param splitPaths 构成该章节的多个分卷文件路径列表
+     * @param chapterIndex 章节序号
+     * @param bookId 图书主键 ID
+     * @return 合并完成的 Jsoup [Document]
      */
     fun mergeSplitHtml(
         archive: EpubArchive,
@@ -190,14 +235,24 @@ class EpubChapterPipeline(
         return primaryDoc
     }
 
+    /**
+     * 合并多分卷 HTML 并输出字符串。
+     *
+     * @param archive 已就绪的 [EpubArchive]
+     * @param splitPaths 构成该章节的分卷路径列表
+     * @return 合并后的完整 HTML 字符串
+     */
     fun mergeSplitHtml(archive: EpubArchive, splitPaths: List<String>): String {
         return mergeSplitHtml(archive, splitPaths, 0).outerHtml()
     }
 
     /**
-     * 将 HTML 文档中所有的相对资源路径（图片、SVG 内嵌图、CSS 样式表链接）变基为以 "/" 开头的绝对规范路径，
-     * 消除因多级目录跳转、跨目录分卷切片合并导致的相对路径失效与 404。
-     * 若提供了 archive，则同步为未声明尺寸的 <img> 注入真实固有宽高，根治首屏/切章 CLS 排版跳变。
+     * 将 HTML 文档中所有的相对资源路径变基为以 "/" 开头的绝对规范路径，并为图片注入真实固有尺寸。
+     *
+     * @param doc 待处理的 Jsoup [Document]
+     * @param chapterFilePath 章节文件在归档内的规范相对路径
+     * @param archive 可选的归档引用，提供时将读取图片头信息计算真实宽高
+     * @param bookId 图书主键 ID
      */
     fun rebaseRelativeUrls(
         doc: Document,
@@ -372,7 +427,10 @@ class EpubChapterPipeline(
     }
 
     /**
-     * 对 HTML 执行纯文本正则清洗与优化
+     * 对 HTML 执行纯文本正则清洗与标签结构规范化。
+     *
+     * @param html 待清洗的原始 HTML 文本
+     * @return 清洗优化后的 HTML 文本
      */
     fun transformHtml(html: String): String {
         var result = html
@@ -420,7 +478,13 @@ class EpubChapterPipeline(
     }
 
     /**
-     * 解析指定图片资源的真实固有宽高（优先纯 Kotlin 头部快读，耗时 <0.1ms，并带 LRU 内存缓存）
+     * 解析指定图片资源的真实固有像素宽高。
+     * 优先通过文件头快速解码，带内存 LRU 缓存加速。
+     *
+     * @param archive 已就绪的 [EpubArchive]
+     * @param imagePath 归档内图片相对路径
+     * @param bookId 图书主键 ID，用于多书缓存分区
+     * @return Pair(宽, 高) 像素尺寸，解析失败返回 null
      */
     fun resolveImageDimensions(archive: EpubArchive, imagePath: String, bookId: Long = 0L): Pair<Int, Int>? {
         val normalized = EpubArchive.normalizePath(imagePath)
@@ -473,10 +537,20 @@ class EpubChapterPipeline(
 }
 
 /**
- * 纯 Kotlin 轻量图片文件头尺寸提取器 (PNG / JPEG / GIF / WebP)
- * 零 Android Framework 依赖，零像素分配，耗时 < 0.1ms，脱机单元测试友好
+ * 纯 Kotlin 轻量图片文件头尺寸提取器 (PNG / JPEG / GIF / WebP / SVG)。
+ *
+ * 职责与业务边界：
+ * - 仅读取图片流前部数千字节 Header 即可算出几何尺寸，避免将全图像素解码载入堆内存；
+ * - 耗时小于 0.1ms，脱机单元测试友好。
  */
 internal object ImageHeaderParser {
+    /**
+     * 从归档流中提取指定图片路径的像素尺寸。
+     *
+     * @param archive 已就绪的 [EpubArchive]
+     * @param normalizedPath 归档内规范图片相对路径
+     * @return Pair(宽, 高)，解析失败返回 null
+     */
     fun resolveArchiveImageDimensions(archive: EpubArchive, normalizedPath: String): Pair<Int, Int>? {
         val ext = normalizedPath.substringAfterLast('.', "").lowercase()
         return if (ext == "svg") {

@@ -12,7 +12,18 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /**
- * 书签（Bookmark）与划线批注（Highlight）的持久化数据仓储。
+ * 书签（Bookmark）与划线笔记批注（Highlight）的持久化数据仓储。
+ *
+ * 职责与业务边界：
+ * - 负责读者创建的书签与划线笔记的增删改查、章节级过滤、单书批注数量统计与全量快照导出；
+ * - 不负责阅读视图上的划线模糊锚点重寻与反查定位（由 FuzzyAnchoringEngine 负责）；
+ * - 不负责图书阅读进度的持久化（由 [BookRepository] 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 进程级单例，由 [RepositoryProvider] 延迟双检锁提供者全局托管，生命周期跟随 Application [Context]。
+ *
+ * 并发与线程安全模型：
+ * - 依托底层 Room 数据库的事务机制，所有挂起函数均显式调度在 `Dispatchers.IO` 上执行，具备完整的线程安全性。
  */
 class AnnotationRepository(context: Context) {
 

@@ -8,6 +8,16 @@ import androidx.room.PrimaryKey
 import com.dollchestra.aperire.domain.model.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.model.ReadingSession
 
+/**
+ * 单次阅读历史会话物理记录实体。
+ *
+ * @property startedAt 会话开始物理毫秒时间戳
+ * @property endedAt 会话结束物理毫秒时间戳
+ * @property activeDurationMs 有效活跃阅读时长（毫秒，已剔除无操作闲置挂机）
+ * @property readCharCount 本次会话实际推进阅读的文本字符数
+ * @property startChapterIndex 会话开始时所在的章节序号（0-indexed）
+ * @property endChapterIndex 会话结束时所在的章节序号（0-indexed）
+ */
 @Entity(
     tableName = "reading_history",
     foreignKeys = [
@@ -35,6 +45,7 @@ data class ReadingHistoryEntity(
     val startChapterIndex: Int,
     val endChapterIndex: Int
 ) {
+    /** 转换为领域模型 [ReadingSession] */
     fun toDomain(): ReadingSession = ReadingSession(
         id = id,
         bookId = bookId,
@@ -47,6 +58,7 @@ data class ReadingHistoryEntity(
     )
 
     companion object {
+        /** 从领域模型转换生成阅读会话持久化实体 */
         fun fromDomain(session: ReadingSession): ReadingHistoryEntity = ReadingHistoryEntity(
             id = session.id,
             bookId = session.bookId,
@@ -61,12 +73,15 @@ data class ReadingHistoryEntity(
 }
 
 /**
- * 阅读历史查询结果：书籍实体与最近一次阅读结束时刻。
+ * 阅读历史聚合查询数据行：内嵌图书主表实体与最近一次阅读会话结束时刻。
+ *
+ * @property lastSessionEndAt 最近一次会话结束的物理毫秒时间戳
  */
 data class ReadingHistoryRow(
     @Embedded val book: BookEntity,
     val lastSessionEndAt: Long
 ) {
+    /** 转换为领域模型 [ReadingHistoryEntry] */
     fun toDomain(): ReadingHistoryEntry = ReadingHistoryEntry(
         book = book.toDomain(),
         lastReadAt = lastSessionEndAt

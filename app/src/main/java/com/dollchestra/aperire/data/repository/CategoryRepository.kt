@@ -15,7 +15,19 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /**
- * 书架分类、书籍-分类多对多交叉关联及书架统计计数的持久化仓储。
+ * 书架分类、书籍-分类多对多交叉关联及书架统计计数的持久化数据仓储。
+ *
+ * 职责与业务边界：
+ * - 负责自定义分类实体的增删改查、排序同步与跨表去重；
+ * - 负责图书与分类之间的多对多绑定（交叉引用表）维护；
+ * - 负责提供书架内置维度（全部/作者/系列）与自定义分类书籍数量聚合流；
+ * - 不负责书架界面的分类 UI 选中态与视图配置存储（由 BookshelfSettingsStore 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 进程级单例，由 [RepositoryProvider] 延迟双检锁全局托管，生命周期贯穿 Application [Context]。
+ *
+ * 并发与线程安全模型：
+ * - 底层由 Room 事务保障数据库并发一致性，所有公共操作调度在 `Dispatchers.IO` 上执行，具备线程安全性。
  */
 class CategoryRepository(context: Context) {
 

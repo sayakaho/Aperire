@@ -10,12 +10,25 @@ import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 
+/**
+ * EPUB 原始目录大纲条目数据模型。
+ *
+ * @property href 相对归档的超链接目标（可能携带锚点，如 "ch1.xhtml#sec1"）
+ * @property children 嵌套子目录列表
+ */
 data class EpubTocItem(
     val title: String,
     val href: String,
     val children: List<EpubTocItem> = emptyList()
 )
 
+/**
+ * EPUB 章节构建与大纲目录抽取聚合结果。
+ *
+ * @property wordCount 全书正文净字符估算总数
+ * @property tocTree 绑定了具体 targetChapterIndex 的标准化目录节点树
+ * @property illustrations 提取出的有效正文插图清单
+ */
 data class EpubChaptersResult(
     val chapters: List<Chapter>,
     val toc: List<EpubTocItem>,
@@ -24,8 +37,30 @@ data class EpubChaptersResult(
     val illustrations: List<BookIllustration> = emptyList()
 )
 
+/**
+ * EPUB 目录树解析与逻辑章节构建器。
+ *
+ * 职责与业务边界：
+ * - 优先解析 EPUB 3 标准的 Nav XHTML，其次回退至 EPUB 2 的 NCX XML；
+ * - 结合 Spine 顺序与 TOC 权威条目，将物理 XHTML 文件流划分为逻辑章节（合并多切片分卷、拆分单文件多锚点）；
+ * - 提取整书中的有效插图画廊，剔除装饰性图标与 Emoji；
+ * - 不负责具体的 DOM 清洗与渲染（由 EpubChapterPipeline 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 全局静态无状态单例对象（`object`）。
+ *
+ * 并发与线程安全模型：
+ * - 无可变内部状态，方法完全基于参数计算产出，属于线程安全实现。
+ */
 object EpubTocParser {
 
+    /**
+     * 从 EPUB 归档中解析出完整的原始目录大纲树。
+     *
+     * @param archive 已就绪的 [EpubArchive]
+     * @param packageInfo OPF 包文件元数据
+     * @return 包含层级关系的 [EpubTocItem] 列表
+     */
     fun parseToc(archive: EpubArchive, packageInfo: EpubPackageInfo): List<EpubTocItem> {
         // 1. 优先尝试 EPUB 3 Nav
         val navItem = packageInfo.manifest.values.firstOrNull { it.properties.contains("nav", ignoreCase = true) }
@@ -113,6 +148,12 @@ object EpubTocParser {
         return navMap.select("> navPoint").mapNotNull { parseNavPoint(it) }
     }
 
+    /**
+     * 将树状层级目录展平为一维扁平列表，自动消除同级与父级重复锚点。
+     *
+     * @param items 树状目录条目列表
+     * @return 展平后的一维目录条目列表
+     */
     fun flattenToc(items: List<EpubTocItem>): List<EpubTocItem> {
         val result = mutableListOf<EpubTocItem>()
         fun collect(item: EpubTocItem, parentHref: String?) {
@@ -163,6 +204,14 @@ object EpubTocParser {
         val blockCount: Int = 0
     )
 
+    /**
+     * 结合 Spine 阅读序、XHTML 文档结构与 TOC 目录项，构建全书逻辑章节、字数统计与插图画廊。
+     *
+     * @param bookId 预分配的数据库图书主键 ID
+     * @param packageInfo OPF 元数据与 Spine 文件列表
+     * @param archive 已就绪的 [EpubArchive]
+     * @return 包含逻辑章节、结构化目录树与插图画廊的构建结果 [EpubChaptersResult]
+     */
     fun buildChapters(
         bookId: Long,
         packageInfo: EpubPackageInfo,
@@ -562,7 +611,10 @@ object EpubTocParser {
     }
 
     /**
-     * 将平级但语义上属于分类标题（无 href 且无直接子项）的节点，智能归纳为其后紧随子项的父级容器
+     * 将平级但语义上属于分类标题（无超链接且无直接子项）的节点，归纳为其后紧随子项的父级容器。
+     *
+     * @param items 待规范化的原始目录列表
+     * @return 归纳嵌套后的目录列表
      */
     fun normalizeTocTree(items: List<EpubTocItem>): List<EpubTocItem> {
         val normalized = mutableListOf<EpubTocItem>()
@@ -594,7 +646,13 @@ object EpubTocParser {
     }
 
     /**
-     * 将解析出的 EpubTocItem 树转换为与底层 Chapter.index 双向绑定的 TocNode 树
+     * 将解析出的 [EpubTocItem] 树转换为与底层 [Chapter.index] 双向绑定的领域目录模型 [TocNode] 树。
+     *
+     * @param tocItems 原始层级目录列表
+     * @param chapters 已构建完成的章节实体列表
+     * @param level 当前树层级深度（0-indexed）
+     * @param idPrefix 节点唯一 ID 前缀
+     * @return 转换后的 [TocNode] 树
      */
     fun buildTocTree(
         tocItems: List<EpubTocItem>,

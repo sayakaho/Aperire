@@ -34,9 +34,22 @@ import java.io.FileOutputStream
 import java.util.UUID
 
 /**
- * 图书导入、目录扫描、防重判定与云端文件入库管线。
+ * 本地图书导入、目录扫描、多级查重与原子落库管线。
  *
- * 统一收敛原位引用（SAF 零拷贝）与沙盒副本两种导入模式的防重、解析、封面提取与原子事务落库流程。
+ * 职责与业务边界：
+ * - 统一收敛外部单文件 SAF 授权原位导入与物理拷贝沙盒副本两种入库形态；
+ * - 负责基于 `sourceUri`、`originalFileName + fileSize` 及极速指纹 (`fastFingerprint`) 的三级幂等查重；
+ * - 负责调度格式解析器解包元数据、分章索引、大纲目录树与封面图片提取；
+ * - 负责在单一 Room 数据库事务内原子提交图书主表、伴生清单、章节列表、初始进度并绑定初始分类；
+ * - 明确不负责存量已入库图书的文件变更巡检与自愈重构（独立归属于 [BookIntegrityHealer]）；
+ * - 明确不负责图书日常元数据与阅读进度的读写更新（独立归属于 [BookRepository]）。
+ *
+ * 生命周期与托管约束：
+ * - 进程级单例，由 [RepositoryProvider] 延迟双检锁全局托管，生命周期贯穿 Application [Context]。
+ *
+ * 并发与线程安全模型：
+ * - 内部维护 [importMutex] 协程互斥锁，对「查重 → 解析 → 事务落库」全链路执行排他串行化保护，彻底消除自动扫描与手动并发导入导致的重复写入竞争；
+ * - 物理文件复制失败或数据库事务回滚时，自动执行物理脏文件清理，具备强容灾安全性。
  */
 class BookIngestionPipeline(
     private val context: Context,

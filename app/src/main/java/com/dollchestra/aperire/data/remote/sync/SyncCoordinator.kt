@@ -27,20 +27,72 @@ import java.io.InputStream
 import java.util.UUID
 
 /**
- * 远端二进制传输网关抽象，隔离 WebDAV 与 Google Drive 的协议差异
+ * 远端二进制文件传输网关抽象接口。
+ *
+ * 职责与业务边界：
+ * - 抹平 WebDAV 目录与 Google Drive AppData 隐藏空间的文件列表检索、流式上传与下载的协议差异；
+ * - 仅负责原始文件字节流与远端存储的传输，不负责元数据 JSON 组装。
  */
 interface RemoteBinaryGateway {
+    /** 列出远端已存在的所有书籍二进制文件名集合 */
     suspend fun listBookFiles(): Set<String>
+
+    /** 列出远端已存在的所有封面图片文件名集合 */
     suspend fun listCoverFiles(): Set<String>
+
+    /**
+     * 流式上传书籍物理文件到远端。
+     *
+     * @param fileName 目标文件名
+     * @param contentLength 文件内容字节长度
+     * @param streamProvider 提供原始字节流的闭包
+     * @return 成功返回 Result.success(Unit)，失败返回异常
+     */
     suspend fun uploadBookFile(fileName: String, contentLength: Long, streamProvider: () -> InputStream): Result<Unit>
+
+    /**
+     * 流式上传封面图片到远端。
+     *
+     * @param fileName 目标文件名
+     * @param contentLength 文件内容字节长度
+     * @param streamProvider 提供原始字节流的闭包
+     * @return 成功返回 Result.success(Unit)，失败返回异常
+     */
     suspend fun uploadCoverFile(fileName: String, contentLength: Long, streamProvider: () -> InputStream): Result<Unit>
+
+    /**
+     * 从远端流式下载书籍物理文件至本地目标文件。
+     *
+     * @param fileName 目标文件名
+     * @param targetFile 写入目标文件
+     * @return 成功下载返回 true，若远端不存在返回 false
+     */
     suspend fun downloadBookFile(fileName: String, targetFile: File): Result<Boolean>
+
+    /**
+     * 从远端流式下载封面图片至本地目标文件。
+     *
+     * @param fileName 目标文件名
+     * @param targetFile 写入目标文件
+     * @return 成功下载返回 true，若远端不存在返回 false
+     */
     suspend fun downloadCoverFile(fileName: String, targetFile: File): Result<Boolean>
 }
 
 /**
- * 多维度云端同步编排器
- * 负责按 [SyncSettings] 开关执行快照组装、增量二进制同步与远端数据合并。
+ * 多领域跨设备云端与局域网数据同步协调器。
+ *
+ * 职责与业务边界：
+ * - 依据 [SyncSettings] 用户开关，组装全局统一的 [SyncMetadata] 快照；
+ * - 执行本地新增书籍与封面图片的增量二进制上传；
+ * - 协调远端快照与本地数据库的双游标阅读进度、批注、分类结构、阅读历史与便携设置的双向互补合并；
+ * - 不负责底层具体的 HTTP 鉴权与网络协议报文交互（由各 Client 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 依托 Application [Context] 构建，生命周期绑定同步执行过程。
+ *
+ * 并发与线程安全模型：
+ * - 组合依赖的所有仓储与 DataStore 均具备内部线程安全性，合并过程在后台协程中顺序编排。
  */
 class SyncCoordinator(
     private val context: Context,
@@ -66,7 +118,10 @@ class SyncCoordinator(
     }
 
     /**
-     * 检查当前网络是否满足大文件传输条件
+     * 检查当前网络环境是否满足大文件二进制（书籍源文件与高清单封面）传输条件。
+     *
+     * @param settings 当前启用的同步设置项
+     * @return 若允许大文件二进制传输返回 true，否则返回 false
      */
     fun canSyncBinaryFiles(settings: SyncSettings): Boolean {
         if (!settings.syncBookFiles) return false
@@ -85,7 +140,10 @@ class SyncCoordinator(
     }
 
     /**
-     * 根据当前用户的同步配置组装云端快照 JSON
+     * 根据当前用户同步偏好配置组装全量云端快照 JSON 字符串。
+     *
+     * @param overrideSettings 可选的覆盖配置（若为空则直接从 DataStore 读取）
+     * @return 序列化后的 JSON 快照字符串
      */
     suspend fun buildSnapshotPayload(overrideSettings: SyncSettings? = null): String {
         val settings = overrideSettings ?: syncSettingsStore.settingsFlow.first()
@@ -93,6 +151,12 @@ class SyncCoordinator(
         return json.encodeToString(SyncMetadata.serializer(), metadata)
     }
 
+    /**
+     * 根据同步配置组装结构化的 [SyncMetadata] 领域快照对象。
+     *
+     * @param settings 当前启用的同步设置项
+     * @return 包含阅读进度、批注、分类、历史、偏好与图书清单的快照实体
+     */
     suspend fun buildSnapshotMetadata(settings: SyncSettings): SyncMetadata {
         val books = bookRepository.getAllBooks().first()
         val booksWithHash = books.mapNotNull { book ->
@@ -269,7 +333,11 @@ class SyncCoordinator(
     }
 
     /**
-     * 增量上传本地书籍源文件与自定义封面图片
+     * 增量上传本地新增书籍源文件与自定义封面图片至远端网关。
+     * 自动比对远端文件列表，仅传输远端缺失的二进制文件。
+     *
+     * @param gateway 远端二进制传输网关实例
+     * @param overrideSettings 可选的覆盖配置（为空时读取 DataStore）
      */
     suspend fun uploadLocalBookAssetsIfNeeded(
         gateway: RemoteBinaryGateway,
@@ -326,7 +394,12 @@ class SyncCoordinator(
     }
 
     /**
-     * 将远端快照及二进制书籍资源按当前 [SyncSettings] 合并到本地
+     * 将远端同步快照内容及二进制书籍资产按当前用户设置双向互补合并至本地。
+     * 遵循双游标最高水位线、书签高亮并集去重、分类与历史增量追加合并策略。
+     *
+     * @param content 远端 JSON 快照字符串
+     * @param gateway 可选的远端二进制传输网关，提供时且满足网络条件则触发新书下载
+     * @param overrideSettings 可选的覆盖配置（为空时读取 DataStore）
      */
     suspend fun mergeRemoteSnapshotToLocal(
         content: String,

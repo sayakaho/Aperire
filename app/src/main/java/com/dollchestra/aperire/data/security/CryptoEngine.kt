@@ -11,9 +11,20 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * 基于 AndroidKeyStore 的 AES-256-GCM 凭证加解密。
+ * 基于 AndroidKeyStore 的 AES-256-GCM 凭证加解密引擎。
  *
- * 密文格式统一为 `enc:v1:Base64(IV || 密文)`，密钥由系统 TEE/StrongBox 托管，无法从应用沙盒中导出。
+ * 职责与业务边界：
+ * - 专注于敏感配置凭证（如 WebDAV 密码、云端访问令牌）的硬件级加解密与密文编码；
+ * - 不负责凭证的持久化与生命周期管理（由各 DataStore 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 进程级全局单例对象（`object`）。
+ *
+ * 并发与线程安全模型：
+ * - 无内部可变状态，每次加解密均创建独立的 [Cipher] 实例；
+ * - 底层密钥检索由 AndroidKeyStore 内部互斥锁保护，属于线程安全实现。
+ *
+ * 密文格式统一为 `enc:v1:Base64(IV || 密文 || 认证标签)`，密钥由系统 TEE/StrongBox 托管，无法从应用沙盒中导出。
  */
 object CryptoEngine {
 
@@ -22,14 +33,23 @@ object CryptoEngine {
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val GCM_TAG_BITS = 128
     private const val IV_BYTES = 12
-    private const val TAG_BYTES = GCM_TAG_BITS / 8 // 16 字节认证标签
+    private const val TAG_BYTES = GCM_TAG_BITS / 8
 
     /** 现代硬件密文版本特征前缀 */
     const val ENC_PREFIX = "enc:v1:"
 
-    /** 判断给定的字符串是否符合现代硬件密文规范 */
+    /**
+     * 判断指定字符串是否符合受支持的现代硬件密文规范。
+     *
+     * @param text 待校验的原始字符串
+     * @return 若字符串以 [ENC_PREFIX] 开头则返回 true，否则返回 false
+     */
     fun isEncrypted(text: String): Boolean = text.startsWith(ENC_PREFIX)
 
+    /**
+     * 获取或生成 AndroidKeyStore 托管的 256 位 AES 密钥。
+     * 密钥仅允许在 GCM 模式且无填充时用于加解密，不可导出。
+     */
     private fun secretKey(): SecretKey {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
@@ -49,8 +69,10 @@ object CryptoEngine {
     }
 
     /**
-     * 加密明文；空串直接返回空串以避免产生无意义密文。
-     * 输出带有 [ENC_PREFIX] 前缀。
+     * 加密明文字符串。
+     *
+     * @param plainText 待加密的明文字符串，空串直接返回空串以避免产生无意义密文
+     * @return 带有 [ENC_PREFIX] 前缀的 Base64 编码密文字符串
      */
     fun encrypt(plainText: String): String {
         if (plainText.isEmpty()) return ""
@@ -61,10 +83,12 @@ object CryptoEngine {
     }
 
     /**
-     * 解密 [encrypt] 产生的密文。
+     * 解密由 [encrypt] 生成的硬件密文。
      *
-     * @throws IllegalArgumentException 密文格式非法、缺少版本前缀或长度不足
-     * @throws javax.crypto.AEADBadTagException 密钥不匹配或数据被篡改
+     * @param cipherText 待解密的带有 [ENC_PREFIX] 前缀的密文字符串
+     * @return 解密后的 UTF-8 明文字符串；入参为空串时返回空串
+     * @throws IllegalArgumentException 当密文缺少版本前缀、Base64 损坏或长度不足以包含 IV 和认证标签时抛出
+     * @throws javax.crypto.AEADBadTagException 当密钥不匹配或密文数据被篡改时抛出
      */
     fun decrypt(cipherText: String): String {
         if (cipherText.isEmpty()) return ""
@@ -88,8 +112,10 @@ object CryptoEngine {
     }
 
     /**
-     * 安全解密。在面对脏数据、格式损坏或 Keystore 变更导致的解密失败时记录警告并返回 null，
-     * 避免因凭证脏数据导致启动或响应式数据流崩溃。
+     * 安全解密密文，在损坏或密钥失效时容灾返回 null。
+     *
+     * @param cipherText 待解密的密文字符串
+     * @return 解密成功返回明文字符串；若密文格式损坏、校验失败或 Keystore 变更则记录警告并返回 null
      */
     fun decryptOrNull(cipherText: String): String? = runCatching {
         decrypt(cipherText)

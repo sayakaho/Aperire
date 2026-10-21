@@ -3,6 +3,11 @@ package com.dollchestra.aperire.data.parser.epub
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 
+/**
+ * EPUB OPF 清单条目描述模型。
+ *
+ * @property fullPath 解析后在归档内的规范相对路径
+ */
 data class EpubManifestItem(
     val id: String,
     val href: String,
@@ -11,6 +16,13 @@ data class EpubManifestItem(
     val properties: String
 )
 
+/**
+ * EPUB OPF 包文件解析出的核心元数据与清单集合模型。
+ *
+ * @property opfDir OPF 包文件所在目录前缀（带末尾斜杠）
+ * @property manifest 映射表，key 为 item id，value 为清单项条目
+ * @property spine 阅读物理顺序对应的文件规范路径列表
+ */
 data class EpubPackageInfo(
     val title: String,
     val author: String?,
@@ -37,8 +49,30 @@ data class EpubPackageInfo(
     val rights: String? = null
 )
 
+/**
+ * EPUB OPF 包文件元数据提取解析器。
+ *
+ * 职责与业务边界：
+ * - 负责定位 `META-INF/container.xml` 并解析指向的 `.opf` 包文件；
+ * - 负责提取 Dublin Core 基础元数据、EPUB 3 / Calibre 兼容的系列丛书与卷号、Manifest 资产清单与 Spine 阅读顺序；
+ * - 负责生成全局确定性 `bookUuid` 标识符；
+ * - 不负责具体章节正文读取与目录树解析（分别由 EpubChapterPipeline 与 EpubTocParser 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 全局静态无状态单例对象（`object`）。
+ *
+ * 并发与线程安全模型：
+ * - 无可变共享状态，所有解析操作仅依赖传入的 [EpubArchive] 参数，具备线程安全性。
+ */
 object EpubMetadataParser {
 
+    /**
+     * 定位 EPUB 归档内部的 OPF 包文件规范相对路径。
+     *
+     * @param archive 已就绪的 [EpubArchive]
+     * @return 归档内 OPF 文件的规范路径
+     * @throws IllegalStateException 当归档内未发现有效的 OPF 包文件时抛出
+     */
     fun locateOpfPath(archive: EpubArchive): String {
         if (archive.hasEntry("META-INF/container.xml")) {
             val xml = archive.readText("META-INF/container.xml")
@@ -53,6 +87,13 @@ object EpubMetadataParser {
             ?: error("Invalid EPUB: package document (.opf) not found")
     }
 
+    /**
+     * 解析 OPF 包文件的全部元数据、Manifest 资产表与 Spine 阅读序。
+     *
+     * @param archive 已就绪的 [EpubArchive]
+     * @param fallbackTitle 备用书名
+     * @return 解析完成的 [EpubPackageInfo] 快照
+     */
     fun parsePackage(archive: EpubArchive, fallbackTitle: String): EpubPackageInfo {
         val opfPath = locateOpfPath(archive)
         val opfDir = if (opfPath.contains('/')) opfPath.substringBeforeLast('/') + "/" else ""
@@ -160,6 +201,13 @@ object EpubMetadataParser {
         )
     }
 
+    /**
+     * 从 OPF 文档中提取确定性全局图书 UUID。
+     * 优先匹配 package 节点的 unique-identifier，其次通过 UUID 正则或 ISBN 瀑布流筛选，兜底生成随机 UUID。
+     *
+     * @param doc 已解析的 OPF Jsoup [Document]
+     * @return 经过净化的小写 UUID 标识符字符串
+     */
     fun extractBookUuid(doc: org.jsoup.nodes.Document): String {
         val uniqueIdRef = doc.selectFirst("package")?.attr("unique-identifier")?.trim()
         var candidate: String? = null

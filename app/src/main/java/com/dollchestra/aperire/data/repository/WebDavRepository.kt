@@ -14,9 +14,18 @@ import java.io.File
 import java.io.InputStream
 
 /**
- * WebDAV 协议服务仓储。
+ * WebDAV 协议远端同步服务仓储。
  *
- * 负责 WebDAV 服务器配置读写、连通性探测、远端同步快照上传/拉取以及云端孤儿书籍垃圾回收（GC）。
+ * 职责与业务边界：
+ * - 负责 WebDAV 服务器连接凭据与路径配置的 DataStore 持有；
+ * - 负责网络连通性探活、同步快照的上传与增量拉取、以及远端孤儿书籍与无效封面的垃圾回收（GC）；
+ * - 不负责 WebDAV 协议报文的编解码（由 WebDavClient 负责）或跨设备数据冲突合并（由 SyncCoordinator 负责）。
+ *
+ * 生命周期与托管约束：
+ * - 进程级单例，由 [RepositoryProvider] 延迟双检锁全局托管，生命周期贯穿 Application [Context]。
+ *
+ * 并发与线程安全模型：
+ * - 无可变内部状态，底层网络与存储调用均具备线程安全保障，支持挂起函数并发调用。
  */
 class WebDavRepository(
     private val configStore: WebDavConfigStore,
