@@ -28,8 +28,6 @@ object EpubWebViewPool {
 
     /**
      * 在空闲期预热并实例化底层 WebView 内核。
-     *
-     * @param context 应用程序或活动上下文（内部自动提取 ApplicationContext 包装）
      */
     @MainThread
     fun warmup(context: Context) {
@@ -44,9 +42,6 @@ object EpubWebViewPool {
 
     /**
      * 从复用池获取预热完成的 [ReaderWebView]，或在池空时即时创建新实例。
-     *
-     * @param context 当前承载阅读器的 Activity 上下文
-     * @return 绑定当前 Context 的就绪 [ReaderWebView] 实例
      */
     @MainThread
     fun acquire(context: Context): ReaderWebView {
@@ -67,8 +62,6 @@ object EpubWebViewPool {
      * 回收正在使用的 [ReaderWebView] 实例至复用池。
      *
      * 断开父视图关联、清除历史、重置过卷物理状态、解除 JS 桥接，并将 Context 切换回 ApplicationContext。
-     *
-     * @param webView 待回收的阅读器 WebView 实例
      */
     @MainThread
     fun recycle(webView: ReaderWebView) {

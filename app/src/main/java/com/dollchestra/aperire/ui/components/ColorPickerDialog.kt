@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.components
 
+import android.content.res.Configuration
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -49,23 +50,23 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.model.AppearanceSettings
+import com.dollchestra.aperire.domain.model.DarkModePreference
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.PillShape
 import com.dollchestra.aperire.ui.theme.parseHexColor
 import com.dollchestra.aperire.ui.theme.toHex
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-
 /**
- * 将 Compose [Color] 转换为 HSV 浮点数组。
- *
- * @param color 待转换的原始 [Color]
- * @return 长度为 3 的浮点数组：[0] 为色相 Hue (0~360f)，[1] 为饱和度 Saturation (0~1f)，[2] 为明度 Value (0~1f)
+ * 将 Compose [Color] 转换为 HSV 浮点数组（[0] 为色相 0~360f，[1] 为饱和度 0~1f，[2] 为明度 0~1f）。
  */
 fun colorToHsv(color: Color): FloatArray {
     val r = color.red
@@ -91,11 +92,6 @@ fun colorToHsv(color: Color): FloatArray {
 
 /**
  * 根据 HSV 三要素生成 Compose [Color]。
- *
- * @param hue 色相值（0~360f）
- * @param saturation 饱和度比率（0~1f）
- * @param value 明度比率（0~1f）
- * @return 对应的 Compose [Color] 实例（不透明度固定为 1f）
  */
 fun hsvToColor(hue: Float, saturation: Float, value: Float): Color {
     val h = (hue % 360f).let { if (it < 0f) it + 360f else it }
@@ -124,15 +120,7 @@ fun hsvToColor(hue: Float, saturation: Float, value: Float): Color {
 }
 
 /**
- * 通用 Material 3 Expressive 颜色选择器对话框。
- *
- * 包含：标题、顶部当前色预览条、2D HSV 饱和度-明度画板、色相彩虹滑块、饱和度滑块、亮度滑块、HEX 编码输入框与取消/确定按钮。
- *
- * @param title 对话框主标题
- * @param initialColorHex 初始颜色 HEX 字符串（如 "#FF0000" 或 "FF0000"）
- * @param onConfirm 用户确认选取颜色时的回调，回传标准化 6 位 HEX 字符串（如 "#FF0000"）
- * @param onDismiss 用户点击取消或关闭遮罩时的回调
- * @param modifier 外部布局修饰符
+ * 统一颜色选择器对话框，集成 HSV 调色板、滑块组与 HEX 输入。
  */
 @Composable
 fun ColorPickerDialog(
@@ -248,20 +236,7 @@ fun ColorPickerDialog(
 }
 
 /**
- * 独立的颜色选择器交互面板。
- *
- * 可供对话框或任意抽屉、全屏设置页复用。
- *
- * @param hue 当前色相值（0~360f）
- * @param onHueChange 色相值滑动变更回调
- * @param saturation 当前饱和度值（0~1f）
- * @param onSaturationChange 饱和度滑动变更回调
- * @param value 当前明度值（0~1f）
- * @param onValueChange 明度滑动变更回调
- * @param currentColor 根据 HSV 实时合成的当前目标颜色
- * @param hexInput 当前文本输入框中的 HEX 字符串
- * @param onHexInputChange HEX 文本输入框变更回调
- * @param modifier 外部布局修饰符
+ * 独立的颜色选择器交互面板，提供 2D 画板与 HSV 滑块控制。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -516,3 +491,68 @@ fun ColorPickerContent(
         )
     }
 }
+
+@Preview(name = "Color Picker Content - Normal", showBackground = true, widthDp = 360)
+@Composable
+private fun ColorPickerContentPreview() {
+    AperireTheme {
+        var hue by remember { mutableFloatStateOf(210f) }
+        var saturation by remember { mutableFloatStateOf(0.8f) }
+        var value by remember { mutableFloatStateOf(0.9f) }
+        var hexInput by remember { mutableStateOf("#2E86DE") }
+        val currentColor = remember(hue, saturation, value) { hsvToColor(hue, saturation, value) }
+
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Box(modifier = Modifier.padding(16.dp)) {
+                ColorPickerContent(
+                    hue = hue,
+                    onHueChange = { hue = it },
+                    saturation = saturation,
+                    onSaturationChange = { saturation = it },
+                    value = value,
+                    onValueChange = { value = it },
+                    currentColor = currentColor,
+                    hexInput = hexInput,
+                    onHexInputChange = { hexInput = it }
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Color Picker Content - Dark", showBackground = true, widthDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun ColorPickerContentDarkPreview() {
+    AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
+        var hue by remember { mutableFloatStateOf(340f) }
+        var saturation by remember { mutableFloatStateOf(0.7f) }
+        var value by remember { mutableFloatStateOf(0.95f) }
+        var hexInput by remember { mutableStateOf("#F368E0") }
+        val currentColor = remember(hue, saturation, value) { hsvToColor(hue, saturation, value) }
+
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Box(modifier = Modifier.padding(16.dp)) {
+                ColorPickerContent(
+                    hue = hue,
+                    onHueChange = { hue = it },
+                    saturation = saturation,
+                    onSaturationChange = { saturation = it },
+                    value = value,
+                    onValueChange = { value = it },
+                    currentColor = currentColor,
+                    hexInput = hexInput,
+                    onHexInputChange = { hexInput = it }
+                )
+            }
+        }
+    }
+}
+

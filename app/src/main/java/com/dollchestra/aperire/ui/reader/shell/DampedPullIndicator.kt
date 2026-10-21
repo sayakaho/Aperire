@@ -24,7 +24,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.ui.theme.AperireTheme
 
 /**
  * 阻尼拉动切章方向枚举。
@@ -49,11 +51,6 @@ enum class DampedPullDirection {
  * 采用 Material 3 Expressive [CircularWavyProgressIndicator] 波浪环形指示器，
  * 在绘制阶段（Draw-Phase）通过 `graphicsLayer` 实时更新平移、缩放与旋转，避免频繁重组；
  * 支持四向阻尼位移跟随，跨越 100% 触发阈值时触发回弹缩放与箭头 180° 翻转。
- *
- * @param progress 当前阻尼拉动进度比例（0.0f 表示未拉动，>= 1.0f 达到触发阈值）
- * @param visible 指示器当前是否处于可见状态
- * @param direction 阻尼拉动的物理方向 [DampedPullDirection]
- * @param modifier 外部布局修饰符
  */
 @Composable
 fun DampedPullIndicator(
@@ -213,6 +210,34 @@ fun DampedPullIndicator(
                         }
                 )
             }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun DampedPullIndicatorPullingPreview() {
+    AperireTheme {
+        Box(modifier = Modifier.padding(24.dp)) {
+            DampedPullIndicator(
+                progress = 0.75f,
+                visible = true,
+                direction = DampedPullDirection.Down
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun DampedPullIndicatorThresholdReachedPreview() {
+    AperireTheme {
+        Box(modifier = Modifier.padding(24.dp)) {
+            DampedPullIndicator(
+                progress = 1.2f,
+                visible = true,
+                direction = DampedPullDirection.Up
+            )
         }
     }
 }

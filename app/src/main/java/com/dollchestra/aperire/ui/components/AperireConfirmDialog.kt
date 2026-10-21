@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.components
 
+import android.content.res.Configuration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +8,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -25,32 +29,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.model.AppearanceSettings
+import com.dollchestra.aperire.domain.model.DarkModePreference
 import com.dollchestra.aperire.ui.motion.MotionTokens
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.theme.PillShape
 
 /**
- * Aperire 统一确认/警示对话框组件。
- *
- * 遵循 Material 3 Expressive (MD3E) 设计规范：
- * - 采用 [ExpressiveShapes.extraLarge] (32dp) 超大圆角与 [MaterialTheme.colorScheme.surfaceContainerHigh] 高层级基底；
- * - 顶部图标升级为带容器底座的 [PillShape] 徽标，搭配 [MotionTokens.BouncyInteractiveFloat] 微弹性入场动效；
- * - 非破坏性确认操作采用柔和的 [MaterialTheme.colorScheme.primaryContainer] 色调填充按钮，破坏性操作自动切换为强警示 [MaterialTheme.colorScheme.error]；
- * - 次要操作采用平铺式 [TextButton]，形成主次分明的视觉焦点；
- * - 支持可选的内容插槽 [content]（如复选框、附加说明等）。
- *
- * @param title 对话框主标题文本
- * @param message 对话框正文描述内容
- * @param onConfirm 用户点击确认按钮时的业务回调
- * @param onDismiss 用户点击取消或轻触外部遮罩时的关闭回调
- * @param modifier 外部布局修饰符
- * @param icon 顶部徽标展示的矢量图标（[ImageVector]），为 null 时不展示徽标
- * @param isDestructive 当前操作是否具有破坏性/不可逆性（为 true 时切换为警示红色系）
- * @param confirmText 确认按钮文案（默认为“确定”）
- * @param dismissText 取消按钮文案（默认为“取消”）
- * @param content 预留的可选附加插槽 Composable 内容
+ * Aperire 统一确认与警示对话框。
  */
 @Composable
 fun AperireConfirmDialog(
@@ -172,3 +162,48 @@ fun AperireConfirmDialog(
         modifier = modifier
     )
 }
+
+@Preview(name = "Confirm Dialog - Normal", showBackground = true)
+@Composable
+private fun AperireConfirmDialogPreview() {
+    AperireTheme {
+        AperireConfirmDialog(
+            title = "清除缓存",
+            message = "是否确认清除临时解压文件？清除后不影响书籍元数据。",
+            icon = Icons.Default.Info,
+            onConfirm = {},
+            onDismiss = {}
+        )
+    }
+}
+
+@Preview(name = "Confirm Dialog - Destructive", showBackground = true)
+@Composable
+private fun AperireConfirmDialogDestructivePreview() {
+    AperireTheme {
+        AperireConfirmDialog(
+            title = "删除书籍",
+            message = "删除后本地文件将无法恢复，确定要继续吗？",
+            icon = Icons.Default.DeleteOutline,
+            isDestructive = true,
+            confirmText = "删除",
+            onConfirm = {},
+            onDismiss = {}
+        )
+    }
+}
+
+@Preview(name = "Confirm Dialog - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun AperireConfirmDialogDarkPreview() {
+    AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
+        AperireConfirmDialog(
+            title = "重置设置",
+            message = "所有自定义排版与外观偏好将恢复为初始值。",
+            icon = Icons.Default.Info,
+            onConfirm = {},
+            onDismiss = {}
+        )
+    }
+}
+

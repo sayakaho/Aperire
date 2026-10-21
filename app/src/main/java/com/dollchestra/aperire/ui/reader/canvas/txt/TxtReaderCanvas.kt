@@ -94,10 +94,6 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 2. 垂直滚动模式（[PageMode.Vertical]）：利用 LazyColumn 流式渲染段落内容块，集成阻尼拉动切章（[DampedPullIndicator]）与快速滚动条；
  * 3. 专属手势交互：支持音量键物理翻页、定时自动翻页、双击快捷动作（书签/自动翻页/主题循环）以及分屏热区点击翻页。
  * 边界声明：不处理 EPUB 压缩包或 WebView 渲染。
- *
- * @param state 统一阅读器画布状态与交互动作聚合容器 [ReaderCanvasState]
- * @param volumeDispatcher 全局物理音量键事件分发器 [VolumeKeyDispatcher]
- * @param modifier 外部布局修饰符
  */
 @Composable
 fun TxtReaderCanvas(
@@ -711,9 +707,6 @@ fun TxtReaderCanvas(
 
 /**
  * 水平分页模式下的单页物理内容装配视图。
- *
- * @param page 当前页切片模型 [ReaderPage]
- * @param settings 当前排版偏好设置 [ReadingSettings]
  */
 @Composable
 fun PageContentView(
@@ -734,9 +727,6 @@ fun PageContentView(
 
 /**
  * 文本内容块（标题、段落、引言、插图、分割线）通用渲染组件。
- *
- * @param block 待渲染的领域层内容块模型 [ReaderBlock]
- * @param settings 当前排版偏好设置 [ReadingSettings]
  */
 @Composable
 fun BlockContentView(

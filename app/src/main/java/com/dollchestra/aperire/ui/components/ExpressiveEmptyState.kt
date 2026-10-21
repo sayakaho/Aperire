@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.components
 
+import android.content.res.Configuration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.animation.core.EaseOutQuad
@@ -20,6 +21,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
@@ -53,9 +59,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.domain.model.AppearanceSettings
+import com.dollchestra.aperire.domain.model.DarkModePreference
 import com.dollchestra.aperire.ui.motion.MotionTokens
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.CardShape
+import com.dollchestra.aperire.ui.theme.PillShape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -65,7 +76,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * 空状态图形外围装饰类型预设（Spot Illustration Styles）。
+ * 空状态图形外围装饰类型预设。
  */
 enum class EmptyStateDecoration {
     /** 灵动星芒：圆润四芒星、细线十字微星与双联星尘错峰闪烁呼吸。 */
@@ -85,20 +96,8 @@ enum class EmptyStateDecoration {
 }
 
 /**
- * Material 3 Expressive 统一空状态占位视图（ExpressiveEmptyState）。
- *
- * 设计规范与特性：
- * - 底座：每种装饰匹配 Material 3 Expressive 专属形状图案（Sunny / Arch / Puffy / Circle / CardShape）；
- * - 装饰：针对阅读场景深度定制的伴随微元素（星芒、书卷表针、思绪名句与星尘、雷达扫描、书脊与文具）；
- * - 动效：入场错峰爆裂（Staggered Pop-out）、常驻环境呼吸、底座等比弹性缩放、图标 1:1 刚体冲量微旋与专属情境叙事微彩蛋；
- * - 性能：所有动画状态只在 draw / graphicsLayer 阶段读取，动画期间严格保持零 Composable 重组。
- *
- * @param title 空状态主标题文案
- * @param modifier 外部布局修饰符
- * @param icon 居中展示的矢量图标，为 null 时不展示底座与外围装饰
- * @param description 可选的辅助说明描述文本
- * @param decoration 外围装饰与底座几何风格预设，默认为 [EmptyStateDecoration.Sparkles]
- * @param action 可选的底部操作插槽（例如引导导入书籍的按钮）
+ * Material 3 Expressive 统一空状态占位视图。
+ * 针对阅读场景定制外围装饰微元素与底座几何图案，动画状态严格保持零重组开销。
  */
 @Composable
 fun ExpressiveEmptyState(
@@ -1204,3 +1203,51 @@ private fun DrawScope.drawStackedDecoration(p: DecorPalette, f: DecorFrame) {
         )
     }
 }
+
+@Preview(name = "Empty State - Sparkles", showBackground = true)
+@Composable
+private fun ExpressiveEmptyStateSparklesPreview() {
+    AperireTheme {
+        ExpressiveEmptyState(
+            title = "书架空空如也",
+            description = "轻触下方按钮开始导入您的第一本书籍",
+            icon = Icons.Default.AutoStories,
+            decoration = EmptyStateDecoration.Sparkles,
+            action = {
+                Button(
+                    onClick = {},
+                    shape = PillShape
+                ) {
+                    Text("导入书籍")
+                }
+            }
+        )
+    }
+}
+
+@Preview(name = "Empty State - Reading", showBackground = true)
+@Composable
+private fun ExpressiveEmptyStateReadingPreview() {
+    AperireTheme {
+        ExpressiveEmptyState(
+            title = "暂无阅读记录",
+            description = "打开任意书籍开始阅读，历史将自动保存在这里",
+            icon = Icons.Default.BookmarkBorder,
+            decoration = EmptyStateDecoration.Reading
+        )
+    }
+}
+
+@Preview(name = "Empty State - Radar (Dark)", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun ExpressiveEmptyStateRadarDarkPreview() {
+    AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
+        ExpressiveEmptyState(
+            title = "未找到匹配书籍",
+            description = "请检查搜索关键词或尝试其他书名",
+            icon = Icons.Default.Search,
+            decoration = EmptyStateDecoration.Radar
+        )
+    }
+}
+

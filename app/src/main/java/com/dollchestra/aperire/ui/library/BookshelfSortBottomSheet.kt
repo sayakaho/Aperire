@@ -45,17 +45,7 @@ import com.dollchestra.aperire.domain.model.BookshelfSortOrder
 import com.dollchestra.aperire.ui.theme.SheetShape
 
 /**
- * 书架快速排序底部弹窗（BookshelfSortBottomSheet）。
- *
- * 遵循 Material 3 Expressive 规范，与书架设置中的排序组件风格高度一致：
- * 1. 排序顺序：可切换升降序的 SegmentedListItem，带流畅的 Spring 旋转与缩放动画及容器高亮变换；
- * 2. 排序依据：SegmentedListItem 单选列表。
- *
- * @param sortBy 当前选中的排序依据枚举 [BookshelfSortBy]
- * @param sortOrder 当前选中的排序顺序枚举 [BookshelfSortOrder]
- * @param onSortByChange 排序依据变更回调
- * @param onSortOrderChange 排序顺序变更回调
- * @param onDismissRequest 弹窗收起请求回调
+ * 书架快速排序底部弹窗，支持升降序切换与排序依据选择。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable

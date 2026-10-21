@@ -53,15 +53,11 @@ import com.dollchestra.aperire.ui.components.ExpressiveUserAvatar
 import com.dollchestra.aperire.ui.components.SegmentedGroup
 import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.theme.PillShape
+import androidx.compose.ui.tooling.preview.Preview
+import com.dollchestra.aperire.ui.theme.AperireTheme
 
 /**
  * 设置主界面顶级导航分类枚举。
- *
- * 定义设置一级枢纽的各大业务领域路由目标及关联视觉资产。
- *
- * @property titleRes 分类标题本地化字符串资源 ID
- * @property descRes 分类副标题说明文本本地化字符串资源 ID
- * @property icon 分类语义化矢量图标
  */
 enum class SettingsCategory(
     @get:StringRes val titleRes: Int,
@@ -100,20 +96,14 @@ enum class SettingsCategory(
     )
 }
 
+sealed interface SettingsAction {
+    data class NavigateToCategory(val category: SettingsCategory) : SettingsAction
+    data object OpenAccount : SettingsAction
+}
+
 /**
  * 设置一级枢纽主页面。
- *
- * 承担顶层设置分类入口导航与统一云端同步账号状态概览。内部不持有持久化写状态，
- * 所有子域交互均上抛至导航宿主。
- *
- * @param googleProfile 当前 Google Drive 登录账号快照
- * @param webDavConfig 当前 WebDAV 服务配置快照
- * @param onNavigateToCategory 点击对应分段分类项时的路由跳转回调
- * @param onAccountClick 点击顶部账号卡片跳转账号与同步详情页的回调
- * @param actions 顶栏右侧辅助操作区槽位
- * @param contentPaddingBottom 规避外部底栏悬浮 Dock 的底部内边距
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
@@ -123,10 +113,34 @@ fun SettingsScreen(
     actions: @Composable RowScope.() -> Unit = {},
     contentPaddingBottom: PaddingValues = PaddingValues(bottom = 96.dp)
 ) {
+    SettingsContent(
+        googleProfile = googleProfile,
+        webDavConfig = webDavConfig,
+        onAction = { action ->
+            when (action) {
+                is SettingsAction.NavigateToCategory -> onNavigateToCategory(action.category)
+                SettingsAction.OpenAccount -> onAccountClick()
+            }
+        },
+        actions = actions,
+        contentPaddingBottom = contentPaddingBottom
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsContent(
+    googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
+    webDavConfig: WebDavConfig = WebDavConfig(),
+    onAction: (SettingsAction) -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
+    contentPaddingBottom: PaddingValues = PaddingValues(bottom = 96.dp),
+    modifier: Modifier = Modifier
+) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     AperireScaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AperireTopAppBar(
                 title = {
@@ -157,7 +171,7 @@ fun SettingsScreen(
             SettingsAccountCard(
                 googleProfile = googleProfile,
                 webDavConfig = webDavConfig,
-                onClick = onAccountClick
+                onClick = { onAction(SettingsAction.OpenAccount) }
             )
 
             // 2. 分段列表项组（Segmented List Items）
@@ -173,7 +187,7 @@ fun SettingsScreen(
                         title = stringResource(category.titleRes),
                         subtitle = stringResource(category.descRes),
                         icon = category.icon,
-                        onClick = { onNavigateToCategory(category) }
+                        onClick = { onAction(SettingsAction.NavigateToCategory(category)) }
                     )
                 }
             }
@@ -277,5 +291,15 @@ private fun SettingsAccountCard(
                 }
             )
         }
+    }
+}
+
+@Preview(name = "Settings Screen Preview", showBackground = true)
+@Composable
+private fun SettingsContentPreview() {
+    AperireTheme {
+        SettingsContent(
+            onAction = {}
+        )
     }
 }

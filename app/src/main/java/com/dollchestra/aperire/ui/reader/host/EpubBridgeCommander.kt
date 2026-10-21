@@ -24,9 +24,6 @@ object EpubBridgeCommander {
 
     /**
      * 向目标 WebView 注入执行强类型控制指令。
-     *
-     * @param webView 承载阅读器的 WebView 实例；为 null 时安全忽略
-     * @param command 待下发的领域层入站指令 [ReaderInboundCommand]
      */
     fun sendCommand(webView: WebView?, command: ReaderInboundCommand) {
         if (webView == null) return

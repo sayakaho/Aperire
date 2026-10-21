@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.domain.model.ChapterTitleVariant
@@ -50,6 +51,7 @@ import com.dollchestra.aperire.domain.model.ReadingSettings
 import com.dollchestra.aperire.domain.model.StatusBarComponent
 import com.dollchestra.aperire.domain.model.TimeBatteryVariant
 import com.dollchestra.aperire.domain.model.reader.ReaderStatusBarMetrics
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.LocalReadingColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -92,12 +94,6 @@ internal fun parseBatteryState(intent: Intent?): BatteryState {
  *    在顶部与底部占用页眉和页脚渲染区，承载章节标题、阅读进度与时间电量等插槽组件；
  * 3. 内部版芯承载：中间区域扣除左右页边距后留出内部版芯空间供 [content] 铺满；
  * 4. 动画淡入淡出：呼出外部菜单时仅对页眉页脚做透明度淡出，保持版芯物理占位高度恒定以杜绝排版重排。
- *
- * @param visible 页眉与页脚组件当前是否处于可见状态
- * @param metrics 当前阅读状态度量快照 [ReaderStatusBarMetrics]
- * @param settings 当前生效的排版偏好设置 [ReadingSettings]
- * @param modifier 外部布局修饰符
- * @param content 内部正文版芯内容槽位 Composable
  */
 @Composable
 fun ReaderStatusBarOverlay(
@@ -164,14 +160,40 @@ fun ReaderStatusBarOverlay(
         }
     }
 
-    val systemState = SystemBarState(
+    val alpha = if (settings.statusBarDimmed) 0.55f else 0.88f
+    val contentColor = readingColors.onBackground.copy(alpha = alpha)
+
+    ReaderStatusBarContent(
+        visible = visible,
+        metrics = metrics,
+        settings = settings,
         time = currentTime,
+        batteryLevel = batteryLevel,
+        isCharging = isCharging,
+        contentColor = contentColor,
+        modifier = modifier,
+        content = content
+    )
+}
+
+@Composable
+internal fun ReaderStatusBarContent(
+    visible: Boolean,
+    metrics: ReaderStatusBarMetrics,
+    settings: ReadingSettings,
+    time: String,
+    batteryLevel: Int,
+    isCharging: Boolean,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val systemState = SystemBarState(
+        time = time,
         batteryLevel = batteryLevel,
         isCharging = isCharging
     )
 
-    val alpha = if (settings.statusBarDimmed) 0.55f else 0.88f
-    val contentColor = readingColors.onBackground.copy(alpha = alpha)
     val fontSize = settings.statusBarFontSizeSp.sp
     val statusBarAlpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
@@ -439,11 +461,6 @@ private fun RenderSlotComponent(
 
 /**
  * 状态栏原生微缩电池图符组件。
- *
- * @param level 当前电量百分比（0 ~ 100）
- * @param isCharging 是否正处于充电状态
- * @param color 电池轮廓与填充绘制颜色
- * @param modifier 外部布局修饰符
  */
 @Composable
 internal fun MicroBatteryIcon(
@@ -498,4 +515,51 @@ internal fun MicroBatteryIcon(
 internal fun getFormattedTime(): String {
     val formatter = SimpleDateFormat("HH:mm", Locale.getDefault())
     return formatter.format(Date())
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ReaderStatusBarOverlayPreview() {
+    AperireTheme {
+        ReaderStatusBarContent(
+            visible = true,
+            metrics = ReaderStatusBarMetrics(
+                chapterTitle = "第一章 初始之地",
+                chapterNumber = 1,
+                totalChapters = 20,
+                currentPage = 3,
+                totalPages = 12,
+                progressPercent = 0.15f,
+                currentStandardPage = 45,
+                totalStandardPages = 300
+            ),
+            settings = ReadingSettings(),
+            time = "14:30",
+            batteryLevel = 85,
+            isCharging = false,
+            contentColor = Color.DarkGray
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = "正文阅读版芯区域")
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun MicroBatteryIconPreview() {
+    AperireTheme {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MicroBatteryIcon(level = 100, isCharging = false, color = Color.Black)
+            MicroBatteryIcon(level = 50, isCharging = false, color = Color.Black)
+            MicroBatteryIcon(level = 15, isCharging = true, color = Color.Black)
+        }
+    }
 }

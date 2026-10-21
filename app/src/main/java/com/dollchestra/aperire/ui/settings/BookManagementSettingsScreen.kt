@@ -78,16 +78,26 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.dollchestra.aperire.domain.model.BookManagementSettings
+import com.dollchestra.aperire.ui.theme.AperireTheme
+
+sealed interface BookManagementAction {
+    data object RequestAddScanDirectory : BookManagementAction
+    data class RemoveScanDirectory(val path: String) : BookManagementAction
+    data object RequestAddExcludedDirectory : BookManagementAction
+    data class RemoveExcludedDirectory(val path: String) : BookManagementAction
+    data class ToggleExtension(val extension: String) : BookManagementAction
+    data class SetMinFileSizeKb(val sizeKb: Int) : BookManagementAction
+    data class ToggleAutoScanOnLaunch(val enabled: Boolean) : BookManagementAction
+    data class ToggleSingleFileDirectImport(val enabled: Boolean) : BookManagementAction
+    data object TriggerScanNow : BookManagementAction
+    data object NavigateBack : BookManagementAction
+}
+
 /**
  * 书籍扫描与本地存储管理设置页面。
- *
- * 负责配置 SAF 目录权限监听与白名单/黑名单目录列表、格式扩展名白名单过滤、
- * 最小文件体积阈值、启动自动扫描开关及手动触发全量磁盘扫描。
- *
- * @param viewModel 书籍存储扫描设置控制器 [BookManagementSettingsViewModel]
- * @param onBack 返回上一级页面的导航回调
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BookManagementSettingsScreen(
     viewModel: BookManagementSettingsViewModel,
@@ -95,7 +105,6 @@ fun BookManagementSettingsScreen(
 ) {
     val settings by viewModel.settings.collectAsState()
     val isScanning by viewModel.isScanning.collectAsState()
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val scanTriggeredMsg = stringResource(R.string.book_management_scan_triggered)
@@ -103,15 +112,12 @@ fun BookManagementSettingsScreen(
     val scanNoneMsg = stringResource(R.string.bookshelf_import_scan_none)
     val permissionRevokedMsg = stringResource(R.string.bookshelf_import_permission_revoked)
     val coroutineScope = rememberCoroutineScope()
+
     LaunchedEffect(Unit) {
         viewModel.scanMessageEvent.collect { event ->
             if (event.startsWith("SCAN_COMPLETED:")) {
                 val count = event.substringAfter("SCAN_COMPLETED:").toIntOrNull() ?: 0
-                val msg = if (count > 0) {
-                    scanResultTemplate.format(count)
-                } else {
-                    scanNoneMsg
-                }
+                val msg = if (count > 0) scanResultTemplate.format(count) else scanNoneMsg
                 snackbarHostState.currentSnackbarData?.dismiss()
                 snackbarHostState.showSnackbar(msg)
             } else if (event.startsWith("SCAN_PERMISSION_REVOKED")) {
@@ -157,9 +163,47 @@ fun BookManagementSettingsScreen(
         }
     }
 
+    BookManagementSettingsContent(
+        settings = settings,
+        isScanning = isScanning,
+        onAction = { action ->
+            when (action) {
+                BookManagementAction.NavigateBack -> onBack()
+                BookManagementAction.RequestAddScanDirectory -> scanDirLauncher.launch(null)
+                is BookManagementAction.RemoveScanDirectory -> viewModel.removeScanDirectory(action.path)
+                BookManagementAction.RequestAddExcludedDirectory -> excludedDirLauncher.launch(null)
+                is BookManagementAction.RemoveExcludedDirectory -> viewModel.removeExcludedDirectory(action.path)
+                is BookManagementAction.ToggleExtension -> viewModel.toggleExtension(action.extension)
+                is BookManagementAction.SetMinFileSizeKb -> viewModel.setMinFileSizeKb(action.sizeKb)
+                is BookManagementAction.ToggleAutoScanOnLaunch -> viewModel.setAutoScanOnLaunch(action.enabled)
+                is BookManagementAction.ToggleSingleFileDirectImport -> viewModel.setSingleFileDirectImport(action.enabled)
+                BookManagementAction.TriggerScanNow -> {
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(scanTriggeredMsg)
+                    }
+                    viewModel.triggerScanNow()
+                }
+            }
+        },
+        snackbarHostState = snackbarHostState
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun BookManagementSettingsContent(
+    settings: BookManagementSettings,
+    isScanning: Boolean,
+    onAction: (BookManagementAction) -> Unit,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    modifier: Modifier = Modifier
+) {
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val context = LocalContext.current
+
     AperireScaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AperireTopAppBar(
                 title = {
@@ -169,7 +213,7 @@ fun BookManagementSettingsScreen(
                         fontWeight = FontWeight.Bold
                     )
                 },
-                onBack = onBack,
+                onBack = { onAction(BookManagementAction.NavigateBack) },
                 scrollBehavior = scrollBehavior
             )
         }
@@ -202,8 +246,8 @@ fun BookManagementSettingsScreen(
                     emptyHint = stringResource(R.string.book_management_scan_dirs_empty),
                     addBtnLabel = stringResource(R.string.book_management_add_scan_dir),
                     persistedUris = persistedUris,
-                    onAddClick = { scanDirLauncher.launch(null) },
-                    onRemoveClick = { viewModel.removeScanDirectory(it) }
+                    onAddClick = { onAction(BookManagementAction.RequestAddScanDirectory) },
+                    onRemoveClick = { onAction(BookManagementAction.RemoveScanDirectory(it)) }
                 )
             }
 
@@ -216,8 +260,8 @@ fun BookManagementSettingsScreen(
                     isExcluded = true,
                     emptyHint = stringResource(R.string.book_management_excluded_dirs_empty),
                     addBtnLabel = stringResource(R.string.book_management_add_excluded_dir),
-                    onAddClick = { excludedDirLauncher.launch(null) },
-                    onRemoveClick = { viewModel.removeExcludedDirectory(it) }
+                    onAddClick = { onAction(BookManagementAction.RequestAddExcludedDirectory) },
+                    onRemoveClick = { onAction(BookManagementAction.RemoveExcludedDirectory(it)) }
                 )
             }
 
@@ -240,12 +284,12 @@ fun BookManagementSettingsScreen(
 
                     AdaptiveExtensionGrid(
                         supportedExtensions = settings.supportedExtensions,
-                        onToggleExtension = { viewModel.toggleExtension(it) }
+                        onToggleExtension = { onAction(BookManagementAction.ToggleExtension(it)) }
                     )
 
                     Spacer(modifier = Modifier.height(2.dp))
 
-                    // 3.2 最小文件大小过滤 (通过轻量右侧锚定 DropdownMenu 弹出菜单选择)
+                    // 3.2 最小文件大小过滤
                     SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
                         item {
                             SegmentedDropdownItem(
@@ -254,7 +298,7 @@ fun BookManagementSettingsScreen(
                                 icon = Icons.Default.FilterAlt,
                                 selectedValue = settings.minFileSizeKb,
                                 options = FileSizeOption.PRESETS.map { it.sizeKb },
-                                onOptionSelected = { viewModel.setMinFileSizeKb(it) },
+                                onOptionSelected = { onAction(BookManagementAction.SetMinFileSizeKb(it)) },
                                 labelProvider = { formatFileSizeLabel(it) }
                             )
                         }
@@ -278,7 +322,7 @@ fun BookManagementSettingsScreen(
                                 subtitle = stringResource(R.string.book_management_auto_scan_desc),
                                 icon = Icons.Default.Sync,
                                 checked = settings.autoScanOnLaunch,
-                                onCheckedChange = { viewModel.setAutoScanOnLaunch(it) }
+                                onCheckedChange = { onAction(BookManagementAction.ToggleAutoScanOnLaunch(it)) }
                             )
                         }
                         item {
@@ -287,7 +331,7 @@ fun BookManagementSettingsScreen(
                                 subtitle = stringResource(R.string.book_management_single_file_direct_import_desc),
                                 icon = Icons.AutoMirrored.Filled.MenuBook,
                                 checked = settings.singleFileDirectImport,
-                                onCheckedChange = { viewModel.setSingleFileDirectImport(it) }
+                                onCheckedChange = { onAction(BookManagementAction.ToggleSingleFileDirectImport(it)) }
                             )
                         }
                     }
@@ -296,19 +340,13 @@ fun BookManagementSettingsScreen(
                     ScanNowActionCard(
                         lastScanTimestamp = settings.lastScanTimestamp,
                         isScanning = isScanning,
-                        onScanClick = {
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar(scanTriggeredMsg)
-                            }
-                            viewModel.triggerScanNow()
-                        }
+                        onScanClick = { onAction(BookManagementAction.TriggerScanNow) }
                     )
                 }
             }
         }
     }
 }
-
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -584,4 +622,16 @@ private fun formatDisplayPath(uriOrPath: String): String {
             else -> decoded
         }
     }.getOrDefault(uriOrPath)
+}
+
+@Preview(name = "Book Management Settings Preview", showBackground = true)
+@Composable
+private fun BookManagementSettingsContentPreview() {
+    AperireTheme {
+        BookManagementSettingsContent(
+            settings = BookManagementSettings(),
+            isScanning = false,
+            onAction = {}
+        )
+    }
 }

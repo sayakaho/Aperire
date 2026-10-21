@@ -50,13 +50,11 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.components.SectionHeader
 import com.dollchestra.aperire.ui.components.SegmentedGroup
 import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
+import androidx.compose.ui.tooling.preview.Preview
+import com.dollchestra.aperire.ui.theme.AperireTheme
 
 /**
  * 应用关于与版权法律信息页面。
- *
- * 展示应用元数据、当前版本号、外部代码仓库链接及开源许可与隐私政策入口。
- *
- * @param onBack 返回上一级页面的导航回调
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -239,6 +237,14 @@ private fun AboutAppHero(modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+@Preview(name = "About Settings Preview", showBackground = true)
+@Composable
+private fun AboutSettingsContentPreview() {
+    AperireTheme {
+        AboutSettingsScreen(onBack = {})
     }
 }
 

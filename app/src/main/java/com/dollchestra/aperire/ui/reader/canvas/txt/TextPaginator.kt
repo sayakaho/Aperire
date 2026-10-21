@@ -17,10 +17,6 @@ import com.dollchestra.aperire.ui.theme.toReaderFontFamily
 
 /**
  * 文本排版分页计算所需的物理视口约束。
- *
- * @property containerWidthPx 可用排版容器像素宽度
- * @property containerHeightPx 可用排版容器像素高度
- * @property density 屏幕显示密度上下文 [Density]
  */
 data class PaginatorConstraints(
     val containerWidthPx: Int,
@@ -38,8 +34,6 @@ data class PaginatorConstraints(
  * 边界声明：仅负责纯粹的离线度量计算，不负责绘制与手势监听。
  *
  * 属于 UI Canvas 辅助计算服务，无状态，线程安全。
- *
- * @param textMeasurer Compose 原生文本度量器 [TextMeasurer]
  */
 class TextPaginator(
     private val textMeasurer: TextMeasurer
@@ -47,12 +41,6 @@ class TextPaginator(
 
     /**
      * 将指定章节的富文本内容块切片分页。
-     *
-     * @param chapterIndex 目标章节索引
-     * @param blocks 章节内部的文本与结构块列表 [ReaderBlock]
-     * @param constraints 容器尺寸与屏幕密度约束 [PaginatorConstraints]
-     * @param settings 当前生效的排版偏好 [ReadingSettings]
-     * @return 分割打包完成的离线阅读页面列表 [ReaderPage]
      */
     fun paginate(
         chapterIndex: Int,
@@ -271,10 +259,6 @@ class TextPaginator(
 
     /**
      * 根据全局字符偏移量，在分页结果中检索其落入的目标页索引。
-     *
-     * @param pages 已完成切片分页的页面列表
-     * @param charOffset 目标字符偏移量
-     * @return 匹配的目标页面索引（0-based）
      */
     fun findPageIndexForOffset(pages: List<ReaderPage>, charOffset: Int): Int {
         if (pages.isEmpty()) return 0

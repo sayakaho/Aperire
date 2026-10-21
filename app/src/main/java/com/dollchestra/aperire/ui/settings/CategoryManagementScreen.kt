@@ -83,23 +83,48 @@ import com.dollchestra.aperire.ui.components.expressiveSegmentedColors
 import com.dollchestra.aperire.ui.components.segmentedListItemShapes
 import com.dollchestra.aperire.ui.components.segmentedShape
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.dollchestra.aperire.ui.theme.AperireTheme
+
+sealed interface CategoryManagementAction {
+    data class AddCategory(val name: String) : CategoryManagementAction
+    data class RenameCategory(val oldName: String, val newName: String) : CategoryManagementAction
+    data class DeleteCategory(val name: String) : CategoryManagementAction
+    data class MoveCategory(val fromIndex: Int, val toIndex: Int) : CategoryManagementAction
+    data object NavigateBack : CategoryManagementAction
+}
+
 /**
  * 自定义图书分类管理全屏界面。
- *
- * 呈现自定义分类分段列表，支持长按触发垂直锁定拖拽重排序、本地乐观列表即时响应、
- * 邻近条目粘性挤压与拉伸（Squash & Stretch）物理形变动效，以及分类的新增、重命名与级联删除确认。
- *
- * @param viewModel 书架与分类业务控制器 [BookshelfSettingsViewModel]
- * @param onBack 返回上一级页面的导航回调
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CategoryManagementScreen(
     viewModel: BookshelfSettingsViewModel,
     onBack: () -> Unit
 ) {
     val settings by viewModel.settings.collectAsState()
-    val categories = settings.customCategories
+
+    CategoryManagementContent(
+        categories = settings.customCategories,
+        onAction = { action ->
+            when (action) {
+                CategoryManagementAction.NavigateBack -> onBack()
+                is CategoryManagementAction.AddCategory -> viewModel.addCategory(action.name)
+                is CategoryManagementAction.RenameCategory -> viewModel.renameCategory(action.oldName, action.newName)
+                is CategoryManagementAction.DeleteCategory -> viewModel.deleteCategory(action.name)
+                is CategoryManagementAction.MoveCategory -> viewModel.moveCategory(action.fromIndex, action.toIndex)
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun CategoryManagementContent(
+    categories: List<String>,
+    onAction: (CategoryManagementAction) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
@@ -143,9 +168,8 @@ fun CategoryManagementScreen(
     var containerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val itemRelativeTopPositions = remember { mutableStateMapOf<String, Float>() }
 
-
     AperireScaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AperireTopAppBar(
                 title = {
@@ -155,7 +179,7 @@ fun CategoryManagementScreen(
                         fontWeight = FontWeight.Bold
                     )
                 },
-                onBack = onBack,
+                onBack = { onAction(CategoryManagementAction.NavigateBack) },
                 scrollBehavior = scrollBehavior
             )
         },
@@ -441,7 +465,7 @@ fun CategoryManagementScreen(
                                                                 )
 
                                                                 if (originalIndex != finalTargetIndex) {
-                                                                    viewModel.moveCategory(originalIndex, finalTargetIndex)
+                                                                    onAction(CategoryManagementAction.MoveCategory(originalIndex, finalTargetIndex))
                                                                 }
                                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
 
@@ -709,7 +733,7 @@ fun CategoryManagementScreen(
                     onClick = {
                         val trimmed = addCategoryInput.trim()
                         if (trimmed.isNotEmpty()) {
-                            viewModel.addCategory(trimmed)
+                            onAction(CategoryManagementAction.AddCategory(trimmed))
                             if (trimmed !in localCategories) {
                                 localCategories = localCategories + trimmed
                             }
@@ -754,7 +778,7 @@ fun CategoryManagementScreen(
                     onClick = {
                         val trimmed = renameInput.trim()
                         if (trimmed.isNotEmpty()) {
-                            viewModel.renameCategory(target, trimmed)
+                            onAction(CategoryManagementAction.RenameCategory(target, trimmed))
                             localCategories = localCategories.map { if (it == target) trimmed else it }
                         }
                         categoryToRename = null
@@ -781,11 +805,22 @@ fun CategoryManagementScreen(
             isDestructive = true,
             confirmText = stringResource(R.string.action_delete),
             onConfirm = {
-                viewModel.deleteCategory(target)
+                onAction(CategoryManagementAction.DeleteCategory(target))
                 localCategories = localCategories.filter { it != target }
                 categoryToDelete = null
             },
             onDismiss = { categoryToDelete = null }
+        )
+    }
+}
+
+@Preview(name = "Category Management Preview", showBackground = true)
+@Composable
+private fun CategoryManagementContentPreview() {
+    AperireTheme {
+        CategoryManagementContent(
+            categories = listOf("科幻", "悬疑", "轻小说"),
+            onAction = {}
         )
     }
 }

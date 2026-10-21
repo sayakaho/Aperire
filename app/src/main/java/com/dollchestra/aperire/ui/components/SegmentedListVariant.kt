@@ -5,6 +5,7 @@
 
 package com.dollchestra.aperire.ui.components
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
@@ -40,7 +41,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,6 +66,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -75,10 +80,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.domain.model.AppearanceSettings
+import com.dollchestra.aperire.domain.model.DarkModePreference
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.PillShape
 import kotlin.math.abs
 
@@ -254,12 +263,8 @@ private fun SegmentedLeadingIcon(
 // =============================================================================
 
 /**
- * 按照 Material 3 Expressive 规范生成单项分段形状 [CornerBasedShape]。
- *
- * @param isTop 是否为整个分段组的顶端外边缘。
- * @param isBottom 是否为整个分段组的底端外边缘。
- * @param outerCorner 容器两端外边缘圆角半径。
- * @param innerCorner 条目间接缝处内边缘圆角半径。
+ * 按照 Material 3 Expressive 规范生成单项分段形状。
+ * 容器两端外边缘为 16dp 大圆角，条目间接缝处为 4dp 微内圆角。
  */
 fun segmentedItemShape(
     isTop: Boolean,
@@ -284,13 +289,7 @@ fun segmentedItemShape(
 }
 
 /**
- * 根据条目在分段列表中的索引和总数计算对应的分段形状 [CornerBasedShape]。
- *
- * @param index 当前条目索引（0-based）
- * @param count 分段内总条目数
- * @param outerCorner 容器两端外边缘圆角半径
- * @param innerCorner 条目间接缝处内边缘圆角半径
- * @return 对应的切分圆角形状 [CornerBasedShape]
+ * 根据条目在分段列表中的索引和总数计算对应的分段形状。
  */
 fun segmentedShape(
     index: Int,
@@ -305,15 +304,7 @@ fun segmentedShape(
 )
 
 /**
- * [ListItemDefaults] 的分段形状扩展函数。
- *
- * 为 [SegmentedListItem] 提供符合动态分段圆角规范的 [ListItemShapes]，支持在交互时向 [ListItemShapes.selectedShape] 形变。
- *
- * @param index 当前条目在分段中的索引（0-based）。
- * @param count 分段内条目总数。
- * @param outerCorner 容器两端外边缘圆角半径。
- * @param innerCorner 条目间接缝处的内边缘圆角半径。
- * @param defaultShapes 基础形状配置。
+ * 提供符合动态分段圆角规范的 [ListItemShapes]，支持在交互时向胶囊形变。
  */
 @Composable
 fun ListItemDefaults.expressiveSegmentedShapes(
@@ -348,16 +339,7 @@ fun segmentedListItemShapes(
 )
 
 /**
- * [ListItemDefaults] 的分段色彩扩展函数。
- *
- * 默认以 [ColorScheme.surfaceBright] 作为容器底色，与反转后的 [ColorScheme.surfaceContainer] 画布形成浮岛视觉层级。
- *
- * @param containerColor 条目常规底色。
- * @param contentColor 条目常规文本及前景内容颜色。
- * @param selectedContainerColor 条目选中时的底色。
- * @param selectedContentColor 条目选中时的文本及前景内容颜色。
- * @param selectedLeadingContentColor 条目选中时的前置图标颜色。
- * @param selectedTrailingContentColor 条目选中时的后置图标颜色。
+ * 默认以 [ColorScheme.surfaceBright] 作为容器底色，与 [ColorScheme.surfaceContainer] 画布形成浮岛视觉层级。
  */
 @Composable
 fun ListItemDefaults.expressiveSegmentedColors(
@@ -384,18 +366,6 @@ fun ListItemDefaults.expressiveSegmentedColors(
 
 /**
  * 分段列表导航/跳转条目。
- *
- * 呈现标题、可选副标题说明、可选前置图标及右侧跳转动作指示图标，整行点击响应 [onClick]。
- * 前置图标作为视觉装饰，无障碍朗读由 [title] 提供。内部色彩由主题统一闭环管理。
- *
- * @param title 主标题文本。
- * @param modifier 修饰符。
- * @param subtitle 可选副标题说明文本。
- * @param icon 可选前置图标。
- * @param trailingIcon 尾部导航操作图标，默认为向右箭头。
- * @param enabled 是否处于可用交互状态。
- * @param onClick 点击事件回调。
- * @param onLongClick 可选长按事件回调，触发时伴随系统级长按物理微震动。
  */
 @Composable
 fun SegmentedNavigationItem(
@@ -436,21 +406,6 @@ fun SegmentedNavigationItem(
 
 /**
  * 分段列表开关条目。
- *
- * 呈现标题、可选副标题、可选前置图标及右侧状态切换开关。点击整行或开关均可触发 [onCheckedChange]。
- * 前置图标作为视觉装饰，无障碍朗读由 [title] 提供。内部色彩由主题统一闭环管理。
- *
- * 实现说明：切换由整行统一处理，右侧 [Switch] 仅作状态展示（`onCheckedChange = null`）并共享行的
- * [MutableInteractionSource]，因此按压时拇指同样会有反馈，同时避免无障碍树中出现两个重复的可切换节点。
- *
- * @param title 主标题文本。
- * @param checked 开关当前选中状态。
- * @param onCheckedChange 开关状态变更回调。
- * @param modifier 修饰符。
- * @param subtitle 可选副标题文本。
- * @param icon 可选前置图标。
- * @param enabled 是否处于可用交互状态。
- * @param onLongClick 可选长按事件回调，触发时伴随系统级长按物理微震动。
  */
 @Composable
 fun SegmentedSwitchItem(
@@ -491,21 +446,6 @@ fun SegmentedSwitchItem(
 
 /**
  * 分段列表下拉选择条目。
- *
- * 呈现标题、可选副标题、可选前置图标及右侧选中值胶囊。点击条目或右侧胶囊唤起下拉菜单 [DropdownMenu]。
- * 前置图标作为视觉装饰，无障碍朗读由 [title] 提供。选中胶囊统一采用 [ColorScheme.tertiaryContainer] 语义强调。
- *
- * @param title 条目标题。
- * @param selectedValue 当前选中项数据。
- * @param options 候选数据项列表。
- * @param onOptionSelected 选项选择回调。
- * @param modifier 修饰符。
- * @param subtitle 可选副标题文本。
- * @param icon 可选前置图标。
- * @param enabled 是否处于可用交互状态。
- * @param labelProvider 选项文本展示映射函数。
- * @param pillLeadingContent 可选的胶囊左侧附加内容。
- * @param itemLeadingContent 可选的菜单项前置内容。
  */
 @Composable
 fun <T> SegmentedDropdownItem(
@@ -639,18 +579,6 @@ fun <T> SegmentedDropdownItem(
 
 /**
  * 分段列表单选条目。
- *
- * 呈现标题、可选副标题、可选前置图标及右侧单选钮 [RadioButton]。
- * 点击整行触发 [onClick]。内部自动从 [LocalSegmentedListItemShapes] 读取分段形状并在选中时向胶囊形变。
- *
- * @param title 条目标题。
- * @param selected 是否处于选中状态。
- * @param onClick 点击事件回调。
- * @param modifier 修饰符。
- * @param subtitle 可选副标题文本。
- * @param icon 可选前置图标。
- * @param enabled 是否处于可用交互状态。
- * @param onLongClick 可选长按事件回调，触发时伴随系统级长按物理微震动。
  */
 @Composable
 fun SegmentedRadioItem(
@@ -721,23 +649,6 @@ fun SegmentedRadioItem(
 
 /**
  * 分段列表滑块条目。
- *
- * 呈现主标题、可选副标题、当前数值徽章、偏离默认值时的快速恢复默认按钮、连续/离散滑块及两端极值标注。
- * 外部由 [SegmentedGroup] 统一提供外壳背景与切分圆角，内部专注于业务布局。
- *
- * @param title 条目标题。
- * @param valueBadgeText 当前数值展示文本。
- * @param value 当前滑块浮点值。
- * @param onValueChange 滑块变动回调。
- * @param valueRange 允许的取值区间。
- * @param defaultValue 该滑块配置的默认基准值，偏离时将呈现快速重置按钮。
- * @param modifier 修饰符。
- * @param subtitle 可选副标题说明文本。
- * @param steps 滑块内部离散步进数。
- * @param minLabel 最小值标注说明。
- * @param maxLabel 最大值标注说明。
- * @param enabled 是否处于可用交互状态。
- * @param onResetToDefault 可选的重置回调。为 null 时默认直接调用 [onValueChange] 传入 [defaultValue]。
  */
 @Composable
 fun SegmentedSliderItem(
@@ -883,18 +794,6 @@ fun SegmentedSliderItem(
 
 /**
  * 预设 Material 3 Expressive 浮岛底色 [ColorScheme.surfaceBright] 的 [SegmentedListItem] 封装。
- *
- * @param modifier 修饰符。
- * @param onClick 点击事件回调。
- * @param onLongClick 可选长按事件回调，触发时伴随系统级长按物理微震动。
- * @param shapes 条目分段形状配置。默认从 [LocalSegmentedListItemShapes] 获取。
- * @param selected 是否处于选中状态。
- * @param interactionSource 交互源。
- * @param colors 列表项色彩配置，默认采用 [ListItemDefaults.expressiveSegmentedColors]。
- * @param leadingContent 前置内容插槽。
- * @param trailingContent 后置内容插槽。
- * @param supportingContent 辅助内容插槽。
- * @param content 主体内容插槽。
  */
 @Composable
 fun ExpressiveSegmentedListItem(
@@ -930,16 +829,7 @@ fun ExpressiveSegmentedListItem(
 
 /**
  * 分段列容器。
- *
- * 依据子项位置自动计算首尾外边缘与接缝内边缘圆角，并通过 [CompositionLocalProvider]
- * 向子条目隐式注入 [LocalSegmentedShape]、[LocalSegmentedListItemShapes] 与 [LocalSegmentedContainerColor]。
- * 条目自身掌控微交互状态机与背景绘制，杜绝外壳死锁带来的阴影脱节与露底穿帮。
- *
- * @param modifier 修饰符。
- * @param outerCorner 容器两端外边缘圆角半径。
- * @param innerCorner 条目间接缝处内边缘圆角半径。
- * @param containerColor 条目默认底色。
- * @param content 分段列作用域 DSL。
+ * 依据子项位置自动计算首尾外边缘与接缝内边缘圆角，并通过 CompositionLocal 隐式注入形状与底色。
  */
 @Composable
 fun SegmentedGroup(
@@ -1108,11 +998,6 @@ internal class AnimatedSegmentedGroupItems<S>(
 
 /**
  * [SegmentedGroup] 分段列内容构建作用域 DSL。
- *
- * 职责与业务边界：
- * - 负责收集并维护静态分段项（[item]、[items]）与状态动态切换项（[animatedItems]）；
- * - 配合 [SegmentedGroup] 计算并注入精确的上下文首尾外圆角与缝隙接合内圆角；
- * - 瞬态对象，在 [SegmentedGroup] 重组构建时即时求值。
  */
 class SegmentedGroupScope {
     internal val elements = mutableListOf<SegmentedGroupElement>()
@@ -1126,11 +1011,6 @@ class SegmentedGroupScope {
 
     /**
      * 添加单个分段项。
-     *
-     * @param key 唯一标识键
-     * @param visible 是否可见
-     * @param containerColor 单项定制底色（为 null 时沿用容器默认底色）
-     * @param content 项内容 Composable 插槽
      */
     fun item(
         key: Any? = null,
@@ -1152,12 +1032,6 @@ class SegmentedGroupScope {
 
     /**
      * 批量添加分段项。
-     *
-     * @param items 数据实体列表
-     * @param key 项唯一键生成函数
-     * @param visible 项可见性判定函数
-     * @param containerColor 单项定制底色映射函数
-     * @param itemContent 单项内容 Composable 插槽
      */
     fun <T> items(
         items: List<T>,
@@ -1177,17 +1051,7 @@ class SegmentedGroupScope {
     }
 
     /**
-     * 在分段组内添加随状态动态切换的分段条目插槽（支持在卡片顶部、中部或底部任意位置出现）。
-     *
-     * 自动处理与上下文静态条目之间的圆角接缝（内部接缝 [innerCorner]，外边缘 [outerCorner]），
-     * 保持严格统一的 2dp 条目间距，并使用 [AnimatedContent] 进行平滑的方向推拉与高度自适应弹簧转场。
-     *
-     * 注意：动态子项作用域内仅 [item] / [items] 生效，不支持再嵌套 [animatedItems]。
-     *
-     * @param targetState 驱动条目切换的状态值
-     * @param key 可选状态唯一标识键，会作为 [AnimatedContent] 的 `contentKey`（键相同的状态之间不触发转场）
-     * @param transitionSpec 可选转场动画规范，默认采用标准水平推拉 + 交叉淡入淡出 + 弹簧自适应
-     * @param content 动态子项构建作用域，提供当前状态 [S]
+     * 在分段组内添加随状态动态切换的分段条目插槽。
      */
     fun <S> animatedItems(
         targetState: S,
@@ -1212,3 +1076,80 @@ internal data class SegmentedGroupItemData(
     val containerColor: Color? = null,
     val content: @Composable () -> Unit
 )
+
+@Preview(name = "Segmented Group - Normal", showBackground = true)
+@Composable
+private fun SegmentedGroupPreview() {
+    AperireTheme {
+        var switchChecked by remember { mutableStateOf(true) }
+        var sliderValue by remember { mutableFloatStateOf(16f) }
+        var selectedRadio by remember { mutableStateOf("系统") }
+
+        Box(modifier = Modifier.padding(16.dp)) {
+            SegmentedGroup {
+                item {
+                    SegmentedNavigationItem(
+                        title = "主题调色板",
+                        subtitle = "探索 Material You 动态配色与调色风格",
+                        icon = Icons.Default.Palette,
+                        onClick = {}
+                    )
+                }
+                item {
+                    SegmentedSwitchItem(
+                        title = "音效反馈",
+                        subtitle = "按键与手势微触觉提示",
+                        checked = switchChecked,
+                        onCheckedChange = { switchChecked = it },
+                        icon = Icons.Default.VolumeUp
+                    )
+                }
+                item {
+                    SegmentedSliderItem(
+                        title = "正文字号",
+                        valueBadgeText = "${sliderValue.toInt()} sp",
+                        value = sliderValue,
+                        onValueChange = { sliderValue = it },
+                        valueRange = 12f..28f,
+                        defaultValue = 16f,
+                        minLabel = "小",
+                        maxLabel = "大"
+                    )
+                }
+                item {
+                    SegmentedRadioItem(
+                        title = "跟随系统语言",
+                        selected = selectedRadio == "系统",
+                        icon = Icons.Default.Translate,
+                        onClick = { selectedRadio = "系统" }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Preview(name = "Segmented Group - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun SegmentedGroupDarkPreview() {
+    AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
+        var switchChecked by remember { mutableStateOf(false) }
+        Box(modifier = Modifier.padding(16.dp)) {
+            SegmentedGroup {
+                item {
+                    SegmentedNavigationItem(
+                        title = "书籍分类管理",
+                        onClick = {}
+                    )
+                }
+                item {
+                    SegmentedSwitchItem(
+                        title = "自动同步",
+                        checked = switchChecked,
+                        onCheckedChange = { switchChecked = it }
+                    )
+                }
+            }
+        }
+    }
+}

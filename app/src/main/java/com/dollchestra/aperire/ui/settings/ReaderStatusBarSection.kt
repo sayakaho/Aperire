@@ -75,28 +75,66 @@ import com.dollchestra.aperire.ui.reader.shell.MicroBatteryIcon
 import com.dollchestra.aperire.ui.reader.shell.getFormattedTime
 import com.dollchestra.aperire.ui.theme.CardShape
 import com.dollchestra.aperire.ui.theme.PillShape
+import androidx.compose.ui.tooling.preview.Preview
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import kotlin.math.roundToInt
 
+sealed interface StatusBarAction {
+    data class AssignComponentToSlot(
+        val component: StatusBarComponent,
+        val fromSlot: StatusBarSlot?,
+        val targetSlot: StatusBarSlot?
+    ) : StatusBarAction
+    data class SetStatusBarSlot(
+        val slot: StatusBarSlot,
+        val component: StatusBarComponent?
+    ) : StatusBarAction
+    data object ResetStatusBarSettings : StatusBarAction
+    data class SetChapterTitleVariant(val variant: ChapterTitleVariant) : StatusBarAction
+    data class SetTimeBatteryVariant(val variant: TimeBatteryVariant) : StatusBarAction
+    data class SetProgressVariant(val variant: ProgressVariant) : StatusBarAction
+    data class SetStandardPageCharCount(val count: Int) : StatusBarAction
+    data class SetStatusBarFontSize(val fontSize: Float) : StatusBarAction
+    data class SetStatusBarDimmed(val dimmed: Boolean) : StatusBarAction
+}
+
 /**
- * 阅读状态栏定制分区（Header & Footer Status Bar Section）。
- *
- * 扁平嵌入「版面与主题」Tab 中，直观配置页眉页脚排版。
- *
- * 核心交互体系：
- * 1. 顶部手机微缩视口画板：所见即所得呈现页眉（左中右 3 槽位）与页脚（左中右 3 槽位）；
- * 2. 拖拽与点选双模分配：长按组件可拖拽吸附入槽，亦支持轻点槽位快捷选取；
- * 3. 常驻 SegmentedDropdownItem：直接配置时间电量与进度变体，无需额外复杂联动；
- * 4. 全局排版参数：支持 10sp ~ 14sp 字号微调与弱化防打扰开关。
- *
- * @param settings 当前阅读器偏好配置实体 [ReadingSettings]
- * @param viewModel 阅读设置 ViewModel，用于提交槽位与变体更新
- * @param modifier 外部布局修饰符
+ * 阅读状态栏定制分区。
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ReaderStatusBarSection(
     settings: ReadingSettings,
     viewModel: ReaderSettingsViewModel,
+    modifier: Modifier = Modifier
+) {
+    ReaderStatusBarContent(
+        settings = settings,
+        onAction = { action ->
+            when (action) {
+                is StatusBarAction.AssignComponentToSlot -> viewModel.assignComponentToSlot(
+                    component = action.component,
+                    fromSlot = action.fromSlot,
+                    targetSlot = action.targetSlot
+                )
+                is StatusBarAction.SetStatusBarSlot -> viewModel.setStatusBarSlot(action.slot, action.component)
+                StatusBarAction.ResetStatusBarSettings -> viewModel.resetStatusBarSettings()
+                is StatusBarAction.SetChapterTitleVariant -> viewModel.setChapterTitleVariant(action.variant)
+                is StatusBarAction.SetTimeBatteryVariant -> viewModel.setTimeBatteryVariant(action.variant)
+                is StatusBarAction.SetProgressVariant -> viewModel.setProgressVariant(action.variant)
+                is StatusBarAction.SetStandardPageCharCount -> viewModel.setStandardPageCharCount(action.count)
+                is StatusBarAction.SetStatusBarFontSize -> viewModel.setStatusBarFontSize(action.fontSize)
+                is StatusBarAction.SetStatusBarDimmed -> viewModel.setStatusBarDimmed(action.dimmed)
+            }
+        },
+        modifier = modifier
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@Composable
+fun ReaderStatusBarContent(
+    settings: ReadingSettings,
+    onAction: (StatusBarAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val defaultSettings = remember { ReadingSettings() }
@@ -129,10 +167,12 @@ fun ReaderStatusBarSection(
         }?.key
 
         if (comp != null) {
-            viewModel.assignComponentToSlot(
-                component = comp,
-                fromSlot = fromSlot,
-                targetSlot = targetSlot
+            onAction(
+                StatusBarAction.AssignComponentToSlot(
+                    component = comp,
+                    fromSlot = fromSlot,
+                    targetSlot = targetSlot
+                )
             )
         }
         draggingComponent = null
@@ -165,7 +205,7 @@ fun ReaderStatusBarSection(
                     color = MaterialTheme.colorScheme.primary
                 )
                 IconButton(
-                    onClick = { viewModel.resetStatusBarSettings() },
+                    onClick = { onAction(StatusBarAction.ResetStatusBarSettings) },
                     modifier = Modifier.size(24.dp)
                 ) {
                     Icon(
@@ -190,7 +230,7 @@ fun ReaderStatusBarSection(
                     slotBounds[slot] = bounds
                 },
                 onRemoveComponent = { slot ->
-                    viewModel.setStatusBarSlot(slot, null)
+                    onAction(StatusBarAction.SetStatusBarSlot(slot, null))
                 },
                 onSlotClick = { slot ->
                     activeSlotForPicker = slot
@@ -199,7 +239,7 @@ fun ReaderStatusBarSection(
                     activeSlotForPicker = null
                 },
                 onSelectPickerComponent = { slot, comp ->
-                    viewModel.setStatusBarSlot(slot, comp)
+                    onAction(StatusBarAction.SetStatusBarSlot(slot, comp))
                     activeSlotForPicker = null
                 },
                 onStartDragComponent = { component, slot, fingerPos, anchor ->
@@ -260,7 +300,7 @@ fun ReaderStatusBarSection(
                                         StatusBarSlot.FooterLeft, StatusBarSlot.FooterCenter, StatusBarSlot.FooterRight
                                     ).firstOrNull { slot -> settings.getSlotComponent(slot) == null }
                                     if (firstEmptySlot != null) {
-                                        viewModel.setStatusBarSlot(firstEmptySlot, component)
+                                        onAction(StatusBarAction.SetStatusBarSlot(firstEmptySlot, component))
                                     }
                                 }
                             )
@@ -279,7 +319,7 @@ fun ReaderStatusBarSection(
                         title = stringResource(R.string.status_bar_variant_chapter_title),
                         selectedValue = settings.chapterTitleVariant,
                         options = ChapterTitleVariant.entries,
-                        onOptionSelected = { viewModel.setChapterTitleVariant(it) },
+                        onOptionSelected = { onAction(StatusBarAction.SetChapterTitleVariant(it)) },
                         labelProvider = { variant ->
                             when (variant) {
                                 ChapterTitleVariant.TitleOnly -> stringResource(R.string.status_bar_chapter_title_only)
@@ -295,7 +335,7 @@ fun ReaderStatusBarSection(
                         title = stringResource(R.string.status_bar_variant_time_battery),
                         selectedValue = settings.timeBatteryVariant,
                         options = TimeBatteryVariant.entries,
-                        onOptionSelected = { viewModel.setTimeBatteryVariant(it) },
+                        onOptionSelected = { onAction(StatusBarAction.SetTimeBatteryVariant(it)) },
                         labelProvider = { variant ->
                             when (variant) {
                                 TimeBatteryVariant.TimeAndIcon -> stringResource(R.string.status_bar_time_battery_time_and_icon)
@@ -315,7 +355,7 @@ fun ReaderStatusBarSection(
                         title = stringResource(R.string.status_bar_variant_progress),
                         selectedValue = settings.progressVariant,
                         options = ProgressVariant.entries,
-                        onOptionSelected = { viewModel.setProgressVariant(it) },
+                        onOptionSelected = { onAction(StatusBarAction.SetProgressVariant(it)) },
                         labelProvider = { variant ->
                             when (variant) {
                                 ProgressVariant.TotalPercentage -> stringResource(R.string.status_bar_progress_total_percentage)
@@ -333,7 +373,7 @@ fun ReaderStatusBarSection(
                             title = stringResource(R.string.status_bar_standard_page_chars),
                             valueBadgeText = stringResource(R.string.status_bar_standard_page_chars_val, settings.standardPageCharCount),
                             value = settings.standardPageCharCount.toFloat(),
-                            onValueChange = { viewModel.setStandardPageCharCount(it.roundToInt()) },
+                            onValueChange = { onAction(StatusBarAction.SetStandardPageCharCount(it.roundToInt())) },
                             valueRange = 300f..2000f,
                             defaultValue = defaultSettings.standardPageCharCount.toFloat(),
                             steps = 33,
@@ -354,7 +394,7 @@ fun ReaderStatusBarSection(
                         title = stringResource(R.string.status_bar_font_size),
                         valueBadgeText = stringResource(R.string.status_bar_font_size_val, settings.statusBarFontSizeSp.roundToInt()),
                         value = settings.statusBarFontSizeSp,
-                        onValueChange = { viewModel.setStatusBarFontSize(it.roundToInt().toFloat()) },
+                        onValueChange = { onAction(StatusBarAction.SetStatusBarFontSize(it.roundToInt().toFloat())) },
                         valueRange = 10f..14f,
                         defaultValue = defaultSettings.statusBarFontSizeSp,
                         steps = 3,
@@ -369,7 +409,7 @@ fun ReaderStatusBarSection(
                         title = stringResource(R.string.status_bar_dimmed),
                         subtitle = stringResource(R.string.status_bar_dimmed_desc),
                         checked = settings.statusBarDimmed,
-                        onCheckedChange = { viewModel.setStatusBarDimmed(it) }
+                        onCheckedChange = { onAction(StatusBarAction.SetStatusBarDimmed(it)) }
                     )
                 }
             }
@@ -979,4 +1019,15 @@ private fun StatusBarComponent.icon(): ImageVector = when (this) {
     StatusBarComponent.ChapterTitle -> Icons.AutoMirrored.Filled.MenuBook
     StatusBarComponent.ReadingProgress -> Icons.Default.QueryStats
     StatusBarComponent.TimeAndBattery -> Icons.Default.BatteryFull
+}
+
+@Preview(name = "Reader Status Bar Content Preview", showBackground = true)
+@Composable
+private fun ReaderStatusBarContentPreview() {
+    AperireTheme {
+        ReaderStatusBarContent(
+            settings = ReadingSettings(),
+            onAction = {}
+        )
+    }
 }

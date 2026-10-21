@@ -20,12 +20,6 @@ import com.dollchestra.aperire.domain.reader.math.ReaderPathMath
  *
  * 属于 UI Host 层适配组件，生命周期依附于 [ReaderWebView] 的装配。
  * 资源拦截（[shouldInterceptRequest]）在 Chromium 网络线程并发执行；超链接跳转与页面完成回调派发至主线程 [mainHandler]。
- *
- * @param virtualDomain 当前书籍对应的虚拟根域名前缀
- * @param chaptersProvider 全量章节列表数据提供者
- * @param assetProvider 虚拟静态资源提供者 [EpubAssetProvider]
- * @param onSelectChapter 点击章节内部锚点/超链接时的目标章节切换回调
- * @param onPageFinished 页面加载完成回调
  */
 class EpubWebViewClient(
     private val virtualDomain: String,

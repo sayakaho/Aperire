@@ -82,17 +82,23 @@ import com.dollchestra.aperire.ui.components.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.theme.parseHexColor
 import com.dollchestra.aperire.ui.theme.previewColorsForStyle
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.dollchestra.aperire.domain.model.AppearanceSettings
+import com.dollchestra.aperire.ui.theme.AperireTheme
+
+sealed interface AppearanceAction {
+    data class SelectSeedColor(val hex: String) : AppearanceAction
+    data class SelectDarkMode(val mode: DarkModePreference) : AppearanceAction
+    data class ToggleAmoledDark(val enabled: Boolean) : AppearanceAction
+    data class SelectPaletteStyle(val style: PaletteStylePreference) : AppearanceAction
+    data class SelectSpecVersion(val spec: ColorSpecVersion) : AppearanceAction
+    data object NavigateToPalettePreview : AppearanceAction
+    data object NavigateBack : AppearanceAction
+}
+
 /**
- * 外观与主题设置页面。
- *
- * 提供深浅色与 AMOLED 纯黑模式切换、动态壁纸与预设种子色彩选取、
- * Material 3 Expressive 调色盘风格（Tonal Spot / Vibrant / Expressive 等）及算法规范版本配置。
- *
- * @param viewModel 外观设置控制器 [AppearanceSettingsViewModel]
- * @param onBack 返回上一级页面的导航回调
- * @param onNavigateToPalettePreview 跳转全色阶调色盘全景预览页面的导航回调
+ * 外观与动态主题设置页面。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppearanceSettingsScreen(
     viewModel: AppearanceSettingsViewModel,
@@ -100,12 +106,36 @@ fun AppearanceSettingsScreen(
     onNavigateToPalettePreview: () -> Unit = {}
 ) {
     val settings by viewModel.settings.collectAsState()
+
+    AppearanceSettingsContent(
+        settings = settings,
+        onAction = { action ->
+            when (action) {
+                AppearanceAction.NavigateBack -> onBack()
+                AppearanceAction.NavigateToPalettePreview -> onNavigateToPalettePreview()
+                is AppearanceAction.SelectSeedColor -> viewModel.setSeedColor(action.hex)
+                is AppearanceAction.SelectDarkMode -> viewModel.setDarkMode(action.mode)
+                is AppearanceAction.ToggleAmoledDark -> viewModel.setAmoledDark(action.enabled)
+                is AppearanceAction.SelectPaletteStyle -> viewModel.setPaletteStyle(action.style)
+                is AppearanceAction.SelectSpecVersion -> viewModel.setSpecVersion(action.spec)
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppearanceSettingsContent(
+    settings: AppearanceSettings,
+    onAction: (AppearanceAction) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     var showCustomColorDialog by remember { mutableStateOf(false) }
 
     AperireScaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AperireTopAppBar(
                 title = {
@@ -115,7 +145,7 @@ fun AppearanceSettingsScreen(
                         fontWeight = FontWeight.Bold
                     )
                 },
-                onBack = onBack,
+                onBack = { onAction(AppearanceAction.NavigateBack) },
                 scrollBehavior = scrollBehavior
             )
         }
@@ -146,7 +176,7 @@ fun AppearanceSettingsScreen(
                 SeedColorFourZoneRow(
                     selectedHex = settings.seedColorHex,
                     paletteStyle = settings.paletteStyle,
-                    onColorSelected = { viewModel.setSeedColor(it) },
+                    onColorSelected = { onAction(AppearanceAction.SelectSeedColor(it)) },
                     onOpenCustomDialog = { showCustomColorDialog = true }
                 )
             }
@@ -168,7 +198,7 @@ fun AppearanceSettingsScreen(
                         )
                     },
                     selectedIndex = modes.indexOf(settings.darkMode),
-                    onSelectIndex = { viewModel.setDarkMode(modes[it]) }
+                    onSelectIndex = { onAction(AppearanceAction.SelectDarkMode(modes[it])) }
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -180,7 +210,7 @@ fun AppearanceSettingsScreen(
                             title = stringResource(R.string.appearance_amoled_black),
                             subtitle = stringResource(R.string.appearance_amoled_black_desc),
                             checked = settings.amoledDark,
-                            onCheckedChange = { viewModel.setAmoledDark(it) }
+                            onCheckedChange = { onAction(AppearanceAction.ToggleAmoledDark(it)) }
                         )
                     }
                 }
@@ -202,9 +232,9 @@ fun AppearanceSettingsScreen(
                 ColorSystemSegmentedSection(
                     currentSeed = currentSeedColor,
                     selectedStyle = settings.paletteStyle,
-                    onStyleSelected = { viewModel.setPaletteStyle(it) },
+                    onStyleSelected = { onAction(AppearanceAction.SelectPaletteStyle(it)) },
                     selectedSpec = settings.specVersion,
-                    onSpecSelected = { viewModel.setSpecVersion(it) }
+                    onSpecSelected = { onAction(AppearanceAction.SelectSpecVersion(it)) }
                 )
             }
 
@@ -218,7 +248,7 @@ fun AppearanceSettingsScreen(
                             title = stringResource(R.string.appearance_palette_preview_entry),
                             subtitle = stringResource(R.string.appearance_palette_preview_entry_desc),
                             icon = Icons.Default.Palette,
-                            onClick = onNavigateToPalettePreview
+                            onClick = { onAction(AppearanceAction.NavigateToPalettePreview) }
                         )
                     }
                 }
@@ -232,14 +262,13 @@ fun AppearanceSettingsScreen(
             title = stringResource(R.string.appearance_seed_color_dialog_title),
             initialColorHex = initialInput,
             onConfirm = { hex ->
-                viewModel.setSeedColor(hex)
+                onAction(AppearanceAction.SelectSeedColor(hex))
                 showCustomColorDialog = false
             },
             onDismiss = { showCustomColorDialog = false }
         )
     }
 }
-
 
 @Composable
 private fun AperirePhoneMockupHero() {
@@ -751,6 +780,17 @@ private fun ColorSystemSegmentedSection(
                 labelProvider = { it.name }
             )
         }
+    }
+}
+
+@Preview(name = "Appearance Settings Preview", showBackground = true)
+@Composable
+private fun AppearanceSettingsContentPreview() {
+    AperireTheme {
+        AppearanceSettingsContent(
+            settings = AppearanceSettings(),
+            onAction = {}
+        )
     }
 }
 

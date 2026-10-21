@@ -24,32 +24,17 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 图书元数据项的展示多态密封模型（[BookDetailMetadataItem]）。
- *
- * 划分纯文本项（[Text]）与标签胶囊流项（[Tags]），URL 与邮箱由 UI 原生探测为超链接。
+ * 图书元数据项展示多态模型，划分纯文本项与标签胶囊流项。
  */
 sealed interface BookDetailMetadataItem {
     val labelRes: Int
 
-    /**
-     * 纯文本展示项。
-     *
-     * @property labelRes 属性标签资源 ID
-     * @property value 属性文本内容
-     * @property isSecondary 是否作为次要属性弱化呈现
-     */
     data class Text(
         override val labelRes: Int,
         val value: String,
         val isSecondary: Boolean = false
     ) : BookDetailMetadataItem
 
-    /**
-     * 标签胶囊列表项。
-     *
-     * @property labelRes 属性标签资源 ID
-     * @property tags 标签字符串列表
-     */
     data class Tags(
         override val labelRes: Int,
         val tags: List<String>
@@ -58,9 +43,6 @@ sealed interface BookDetailMetadataItem {
 
 /**
  * 本地文件系统属性与应用沙箱存储信息展示项。
- *
- * @property labelRes 文件属性标签资源 ID
- * @property value 文件属性文本内容
  */
 data class BookDetailFileItem(
     val labelRes: Int,
@@ -68,20 +50,7 @@ data class BookDetailFileItem(
 )
 
 /**
- * 图书详情页 UI 视图状态契约。
- *
- * @property isLoading 是否正在进行全量元数据或目录查询
- * @property book 当前展示的图书领域实体
- * @property metadataItems 结构化图书元信息项列表
- * @property fileItems 文件系统属性条目列表
- * @property chapters 原始章节实体列表
- * @property tocTree 多叉树状目录结构
- * @property flatItems 扁平化目录展示条目列表
- * @property totalChapters 可导航的有效章节总数
- * @property progress 当前阅读进度快照实体
- * @property bookmarkCount 关联的书签总数
- * @property highlightCount 关联的划线高亮总数
- * @property isDescriptionExpanded 简介正文是否处于全文展开态
+ * 图书详情页 UI 视图状态。
  */
 data class BookDetailUiState(
     val isLoading: Boolean = true,
@@ -115,20 +84,7 @@ private data class ProcessedDetailData(
 )
 
 /**
- * 图书详情页面的 ViewModel。
- *
- * 职责与业务边界：
- * - 负责加载单本书籍的完整元数据、章节列表、批注高亮统计与持久化阅读进度；
- * - 驱动树状目录扁平化计算、文件系统元数据提取与简介长文本折叠状态；
- * - 负责重置指定书籍的阅读进度与位置锚点；
- * - 不负责阅读器内部排版渲染或书架全局列表管理。
- *
- * 生命周期与托管约束：
- * - 依附于 [BookDetailRoute] 页面条目导航栈独立托管，通过自定义 Factory 注入初始缓存参数。
- *
- * 并发与线程安全模型：
- * - 在 `viewModelScope` 协程内调度，I/O 查询严格分发到 `Dispatchers.IO`，树状扁平计算分发到 `Dispatchers.Default`；
- * - 状态通过不可变 [StateFlow] 向上暴露。
+ * 图书详情页状态与交互 ViewModel，负责加载图书元数据、目录树与阅读进度。
  */
 class BookDetailViewModel(
     application: Application,

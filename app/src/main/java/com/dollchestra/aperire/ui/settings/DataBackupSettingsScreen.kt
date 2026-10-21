@@ -4,10 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.dollchestra.aperire.ui.components.AperireScaffold
 import com.dollchestra.aperire.ui.components.AperireTopAppBar
@@ -20,13 +17,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import androidx.compose.ui.tooling.preview.Preview
+import com.dollchestra.aperire.ui.theme.AperireTheme
 
 /**
  * 数据与存储空间管理设置页面。
- *
- * 承载存储空间占比环形图、各类目占用容量分段统计、以及数据库与离线书籍缓存等数据维护入口。
- *
- * @param onBack 返回上一级页面的导航回调
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,5 +61,13 @@ fun DataBackupSettingsScreen(
                 StorageDonutHero()
             }
         }
+    }
+}
+
+@Preview(name = "Data Backup Settings Preview", showBackground = true)
+@Composable
+private fun DataBackupSettingsContentPreview() {
+    AperireTheme {
+        DataBackupSettingsScreen(onBack = {})
     }
 }

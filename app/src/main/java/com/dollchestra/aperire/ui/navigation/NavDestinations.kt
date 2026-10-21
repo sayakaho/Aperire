@@ -42,17 +42,6 @@ import com.dollchestra.aperire.ui.settings.ReaderSettingsScreen
  *
  * 依托 [AperireNavEntry] 提供的独立 [LocalViewModelStoreOwner] 与默认 [ViewModelProvider.AndroidViewModelFactory]，
  * 所有标准 AndroidViewModel 直接通过 `viewModel()` 实例化并与条目生命周期严格绑定。
- *
- * @param entry 当前待渲染的常规页面栈路由条目
- * @param saveableStateHolder 用于持久化组件瞬时状态的 [SaveableStateHolder]
- * @param application 全局 [Application] 实例
- * @param bookshelfViewModel 全局书架状态 [BookshelfViewModel]
- * @param appearanceSettings 全局外观偏好与主题配置 [AppearanceSettings]
- * @param isMainScreenTopActive 当前书架主屏幕是否处于顶层可交互激活状态
- * @param navigateTo 前往指定目标路由的全局跳转调度函数
- * @param popBackStack 弹出栈顶页面的回退调度函数
- * @param sharedTransitionScope 全局共享元素转场作用域 [SharedTransitionScope]
- * @param coverAnimatedVisibilityScope 封面模式下的动画可见性作用域 [AnimatedVisibilityScope]
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -206,16 +195,6 @@ internal fun RenderRegularDestination(
  * 渲染独立全屏阅读器舞台（[ReaderRoute]）条目。
  *
  * 依托 [AperireNavEntry] 构建隔离的 ViewModel 作用域，并注入专属于当前书籍与初始章节的 [ReaderViewModel]。
- *
- * @param readerEntry 当前待渲染的阅读器路由条目
- * @param saveableStateHolder 用于持久化组件瞬时状态的 [SaveableStateHolder]
- * @param application 全局 [Application] 实例
- * @param isParentTransitioning 父舞台容器是否正处于进退场转场动画进行时
- * @param onBack 关闭阅读器并回退上一级的回调函数
- * @param onNavigateToBookDetail 挂起阅读器并进入书籍详情页面的导航回调
- * @param onCoverChapterChanged 阅读器内部翻阅触发封面章节切换时的状态同步回调
- * @param sharedTransitionScope 全局共享元素转场作用域 [SharedTransitionScope]
- * @param animatedVisibilityScope 阅读器舞台的动画可见性作用域 [AnimatedVisibilityScope]
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable

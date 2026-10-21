@@ -9,10 +9,6 @@ import kotlin.math.roundToInt
  *
  * Material 3 Expressive 动态色彩引擎仅需单一种子色，
  * 即可依托 HCT 色彩空间算法与指定调色板风格动态推导完整的色阶。
- *
- * @property name 种子色英文语义标识名称
- * @property color 种子色 [Color] 实例
- * @property hex 十六进制颜色字符串（如 "#2E6B47"）
  */
 data class SeedColorPreset(
     val name: String,
@@ -36,8 +32,6 @@ val DefaultSeedColorPresets = listOf(
 
 /**
  * 将 Compose [Color] 转换为大写 `#RRGGBB` 格式十六进制字符串。
- *
- * @return 格式化后的十六进制颜色字符串（如 "#2E6B47"）
  */
 fun Color.toHex(): String {
     val r = (red * 255).roundToInt().coerceIn(0, 255)

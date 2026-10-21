@@ -1,7 +1,5 @@
 /**
- * 设置中心各偏好枚举项的本地化展示文案映射（Presentation Mappings）。
- *
- * 集中统一管理设置项标题、标签及说明文本的字符串资源绑定，杜绝在 UI 消费层散落魔法判断。
+ * 设置中心各偏好枚举项的本地化展示文案映射。
  */
 
 package com.dollchestra.aperire.ui.settings

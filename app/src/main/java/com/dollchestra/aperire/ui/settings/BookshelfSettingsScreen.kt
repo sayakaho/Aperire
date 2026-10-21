@@ -40,17 +40,28 @@ import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.components.SegmentedSliderItem
 import com.dollchestra.aperire.ui.components.SegmentedSwitchItem
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.dollchestra.aperire.ui.theme.AperireTheme
+
+sealed interface BookshelfSettingsAction {
+    data class SelectViewMode(val mode: BookshelfViewMode) : BookshelfSettingsAction
+    data class ToggleDirectReading(val enabled: Boolean) : BookshelfSettingsAction
+    data class ToggleSkeuomorphicCover(val enabled: Boolean) : BookshelfSettingsAction
+    data class ToggleCoverOnly(val enabled: Boolean) : BookshelfSettingsAction
+    data class ToggleTwoLineTitle(val enabled: Boolean) : BookshelfSettingsAction
+    data class SetGridColumns(val columns: Int) : BookshelfSettingsAction
+    data class ToggleShowProgressIndicator(val enabled: Boolean) : BookshelfSettingsAction
+    data class ToggleShowCardShadow(val enabled: Boolean) : BookshelfSettingsAction
+    data class ToggleRefreshAutoScan(val enabled: Boolean) : BookshelfSettingsAction
+    data class ToggleRefreshCloudSync(val enabled: Boolean) : BookshelfSettingsAction
+    data class ToggleShowCategoryCount(val enabled: Boolean) : BookshelfSettingsAction
+    data object NavigateToCategoryManagement : BookshelfSettingsAction
+    data object NavigateBack : BookshelfSettingsAction
+}
+
 /**
  * 书架视觉排版与交互行为偏好设置页面。
- *
- * 负责网格与列表视图切换、网格列数自适应滑块调节、拟物封面开关、点击直接进入阅读模式、
- * 下拉手势自愈扫描与云同步联动，以及自定义分类管理入口导航。
- *
- * @param viewModel 书架设置控制器 [BookshelfSettingsViewModel]
- * @param onBack 返回上一级页面的导航回调
- * @param onNavigateToCategoryManagement 跳转自定义分类管理页面的导航回调
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BookshelfSettingsScreen(
     viewModel: BookshelfSettingsViewModel,
@@ -58,6 +69,36 @@ fun BookshelfSettingsScreen(
     onNavigateToCategoryManagement: () -> Unit
 ) {
     val settings by viewModel.settings.collectAsState()
+
+    BookshelfSettingsContent(
+        settings = settings,
+        onAction = { action ->
+            when (action) {
+                BookshelfSettingsAction.NavigateBack -> onBack()
+                BookshelfSettingsAction.NavigateToCategoryManagement -> onNavigateToCategoryManagement()
+                is BookshelfSettingsAction.SelectViewMode -> viewModel.setViewMode(action.mode)
+                is BookshelfSettingsAction.ToggleDirectReading -> viewModel.setDirectReading(action.enabled)
+                is BookshelfSettingsAction.ToggleSkeuomorphicCover -> viewModel.setSkeuomorphicCover(action.enabled)
+                is BookshelfSettingsAction.ToggleCoverOnly -> viewModel.setCoverOnly(action.enabled)
+                is BookshelfSettingsAction.ToggleTwoLineTitle -> viewModel.setTwoLineTitle(action.enabled)
+                is BookshelfSettingsAction.SetGridColumns -> viewModel.setGridColumns(action.columns)
+                is BookshelfSettingsAction.ToggleShowProgressIndicator -> viewModel.setShowProgressIndicator(action.enabled)
+                is BookshelfSettingsAction.ToggleShowCardShadow -> viewModel.setShowCardShadow(action.enabled)
+                is BookshelfSettingsAction.ToggleRefreshAutoScan -> viewModel.setRefreshAutoScan(action.enabled)
+                is BookshelfSettingsAction.ToggleRefreshCloudSync -> viewModel.setRefreshCloudSync(action.enabled)
+                is BookshelfSettingsAction.ToggleShowCategoryCount -> viewModel.setShowCategoryCount(action.enabled)
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun BookshelfSettingsContent(
+    settings: BookshelfSettings,
+    onAction: (BookshelfSettingsAction) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val defaultSettings = remember { BookshelfSettings() }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
@@ -66,7 +107,7 @@ fun BookshelfSettingsScreen(
     }
 
     AperireScaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AperireTopAppBar(
                 title = {
@@ -76,7 +117,7 @@ fun BookshelfSettingsScreen(
                         fontWeight = FontWeight.Bold
                     )
                 },
-                onBack = onBack,
+                onBack = { onAction(BookshelfSettingsAction.NavigateBack) },
                 scrollBehavior = scrollBehavior
             )
         }
@@ -106,7 +147,7 @@ fun BookshelfSettingsScreen(
                         )
                     },
                     selectedIndex = modes.indexOf(settings.viewMode),
-                    onSelectIndex = { viewModel.setViewMode(modes[it]) }
+                    onSelectIndex = { onAction(BookshelfSettingsAction.SelectViewMode(modes[it])) }
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -118,7 +159,7 @@ fun BookshelfSettingsScreen(
                             title = stringResource(R.string.bookshelf_settings_direct_reading),
                             subtitle = stringResource(R.string.bookshelf_settings_direct_reading_desc),
                             checked = settings.directReading,
-                            onCheckedChange = { viewModel.setDirectReading(it) }
+                            onCheckedChange = { onAction(BookshelfSettingsAction.ToggleDirectReading(it)) }
                         )
                     }
 
@@ -127,7 +168,7 @@ fun BookshelfSettingsScreen(
                         SegmentedSwitchItem(
                             title = stringResource(R.string.bookshelf_settings_skeuomorphic_cover),
                             checked = settings.skeuomorphicCover,
-                            onCheckedChange = { viewModel.setSkeuomorphicCover(it) }
+                            onCheckedChange = { onAction(BookshelfSettingsAction.ToggleSkeuomorphicCover(it)) }
                         )
                     }
 
@@ -140,7 +181,7 @@ fun BookshelfSettingsScreen(
                                     SegmentedSwitchItem(
                                         title = stringResource(R.string.bookshelf_settings_cover_only),
                                         checked = settings.coverOnly,
-                                        onCheckedChange = { viewModel.setCoverOnly(it) }
+                                        onCheckedChange = { onAction(BookshelfSettingsAction.ToggleCoverOnly(it)) }
                                     )
                                 }
 
@@ -150,7 +191,7 @@ fun BookshelfSettingsScreen(
                                         title = stringResource(R.string.bookshelf_settings_two_line_title),
                                         subtitle = stringResource(R.string.bookshelf_settings_two_line_title_desc),
                                         checked = settings.twoLineTitle,
-                                        onCheckedChange = { viewModel.setTwoLineTitle(it) }
+                                        onCheckedChange = { onAction(BookshelfSettingsAction.ToggleTwoLineTitle(it)) }
                                     )
                                 }
 
@@ -175,7 +216,7 @@ fun BookshelfSettingsScreen(
                                             gridColumnsSliderValue = snapped
                                             val target = snapped.toInt()
                                             if (settings.gridColumns != target) {
-                                                viewModel.setGridColumns(target)
+                                                onAction(BookshelfSettingsAction.SetGridColumns(target))
                                             }
                                         },
                                         valueRange = 0f..6f,
@@ -193,7 +234,7 @@ fun BookshelfSettingsScreen(
                                     SegmentedSwitchItem(
                                         title = stringResource(R.string.bookshelf_settings_show_progress_indicator),
                                         checked = settings.showProgressIndicator,
-                                        onCheckedChange = { viewModel.setShowProgressIndicator(it) }
+                                        onCheckedChange = { onAction(BookshelfSettingsAction.ToggleShowProgressIndicator(it)) }
                                     )
                                 }
 
@@ -202,7 +243,7 @@ fun BookshelfSettingsScreen(
                                     SegmentedSwitchItem(
                                         title = stringResource(R.string.bookshelf_settings_show_card_shadow),
                                         checked = settings.showCardShadow,
-                                        onCheckedChange = { viewModel.setShowCardShadow(it) }
+                                        onCheckedChange = { onAction(BookshelfSettingsAction.ToggleShowCardShadow(it)) }
                                     )
                                 }
                             }
@@ -221,7 +262,7 @@ fun BookshelfSettingsScreen(
                             title = stringResource(R.string.bookshelf_settings_refresh_auto_scan),
                             subtitle = stringResource(R.string.bookshelf_settings_refresh_auto_scan_desc),
                             checked = settings.refreshAutoScan,
-                            onCheckedChange = { viewModel.setRefreshAutoScan(it) }
+                            onCheckedChange = { onAction(BookshelfSettingsAction.ToggleRefreshAutoScan(it)) }
                         )
                     }
 
@@ -230,7 +271,7 @@ fun BookshelfSettingsScreen(
                             title = stringResource(R.string.bookshelf_settings_refresh_cloud_sync),
                             subtitle = stringResource(R.string.bookshelf_settings_refresh_cloud_sync_desc),
                             checked = settings.refreshCloudSync,
-                            onCheckedChange = { viewModel.setRefreshCloudSync(it) }
+                            onCheckedChange = { onAction(BookshelfSettingsAction.ToggleRefreshCloudSync(it)) }
                         )
                     }
                 }
@@ -247,7 +288,7 @@ fun BookshelfSettingsScreen(
                             title = stringResource(R.string.bookshelf_settings_show_count),
                             subtitle = stringResource(R.string.bookshelf_settings_show_count_desc),
                             checked = settings.showCategoryCount,
-                            onCheckedChange = { viewModel.setShowCategoryCount(it) }
+                            onCheckedChange = { onAction(BookshelfSettingsAction.ToggleShowCategoryCount(it)) }
                         )
                     }
 
@@ -257,12 +298,23 @@ fun BookshelfSettingsScreen(
                             title = stringResource(R.string.bookshelf_settings_manage_categories),
                             subtitle = stringResource(R.string.bookshelf_settings_manage_categories_desc),
                             icon = Icons.Default.Category,
-                            onClick = onNavigateToCategoryManagement
+                            onClick = { onAction(BookshelfSettingsAction.NavigateToCategoryManagement) }
                         )
                     }
                 }
             }
         }
+    }
+}
+
+@Preview(name = "Bookshelf Settings Preview", showBackground = true)
+@Composable
+private fun BookshelfSettingsContentPreview() {
+    AperireTheme {
+        BookshelfSettingsContent(
+            settings = BookshelfSettings(),
+            onAction = {}
+        )
     }
 }
 

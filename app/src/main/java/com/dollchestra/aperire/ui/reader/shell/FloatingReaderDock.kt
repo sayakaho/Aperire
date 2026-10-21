@@ -70,9 +70,12 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.ui.tooling.preview.Preview
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.DockShape
 import com.dollchestra.aperire.ui.theme.ElevationTokens
-import androidx.compose.material.icons.outlined.Info
 import com.dollchestra.aperire.ui.theme.PillShape
 
 /**
@@ -88,12 +91,6 @@ sealed interface DockActionItem {
      * 面板唤起类动作项。
      *
      * 点击弹出对应 BottomSheet；处于展开状态时图标高亮显示。
-     *
-     * @property id 动作项全局唯一标识
-     * @property icon 矢量图标
-     * @property contentDescription 无障碍辅助文本
-     * @property isSheetOpen 对应面板当前是否处于展开状态
-     * @property onClick 点击触发的展开/收起回调
      */
     data class SheetLauncher(
         override val id: String,
@@ -107,13 +104,6 @@ sealed interface DockActionItem {
      * 二值状态快捷切换动作项。
      *
      * 点击在激活/未激活状态间切换，支持激活与未激活图标分别配置。
-     *
-     * @property id 动作项全局唯一标识
-     * @property inactiveIcon 未激活状态图标
-     * @property activeIcon 激活状态图标
-     * @property contentDescription 无障碍辅助文本
-     * @property isActive 当前是否处于激活状态
-     * @property onToggle 点击切换状态时的业务回调
      */
     data class ToggleShortcut(
         override val id: String,
@@ -127,9 +117,6 @@ sealed interface DockActionItem {
 
 /**
  * 悬浮工具坞单个功能动作按钮组件。
- *
- * @param action 动作配置项模型 [DockActionItem]
- * @param modifier 外部布局修饰符
  */
 @Composable
 fun DockActionButton(
@@ -206,12 +193,6 @@ fun DockActionButton(
  *
  * 采用胶囊药丸造型悬浮于屏幕顶部，支持入场/退场垂直推拉弹簧动效，
  * 提供返回上一页及快速打开图书详情面板的入口。
- *
- * @param visible 当前悬浮条是否可见
- * @param title 当前正在阅读的图书名称
- * @param onBack 返回上一页的导航回调
- * @param onOpenDetail 可选的打开当前图书详情页回调
- * @param modifier 外部布局修饰符
  */
 @Composable
 fun FloatingReaderTopBar(
@@ -289,20 +270,6 @@ fun FloatingReaderTopBar(
  * 2. 磁吸断点进度滑轨：集成章节断点刻度线，支持三次平滑衰减的柔性磁吸定位；
  * 3. 翻章控制：提供上一章与下一章的圆形控制按钮；
  * 4. 底部功能工具栏：承载目录、画廊、自动翻页、书签与设置等 [DockActionItem] 动作按钮。
- *
- * @param visible 当前控制坞是否可见
- * @param currentChapterTitle 当前章节名称
- * @param currentProgressPercent 当前全书阅读百分比（0.0f ~ 1.0f）
- * @param chapters 全量章节列表 [Chapter]
- * @param chapterBreakpoints 各章节在整书百分比维度上的断点刻度数组
- * @param visibleDividers 滑轨上可见的静态分割刻度位置列表
- * @param canPrevChapter 是否允许切换至上一章
- * @param canNextChapter 是否允许切换至下一章
- * @param onProgressChange 用户拖拽滑轨调整目标进度时的回调
- * @param onPrevChapter 点击上一章按钮时的回调
- * @param onNextChapter 点击下一章按钮时的回调
- * @param actions 悬浮坞承载的功能动作项列表 [DockActionItem]
- * @param modifier 外部布局修饰符
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -781,6 +748,49 @@ fun FloatingReaderDock(
                 }
             }
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun FloatingReaderTopBarPreview() {
+    AperireTheme {
+        FloatingReaderTopBar(
+            visible = true,
+            title = "魔女之夜 第一章 序幕",
+            onBack = {},
+            onOpenDetail = {}
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun FloatingReaderDockPreview() {
+    AperireTheme {
+        FloatingReaderDock(
+            visible = true,
+            currentChapterTitle = "第一章 初始之地",
+            currentProgressPercent = 0.42f,
+            chapters = listOf(
+                Chapter(id = 1, bookId = 1, index = 0, title = "序章"),
+                Chapter(id = 2, bookId = 1, index = 1, title = "第一章 初始之地"),
+                Chapter(id = 3, bookId = 1, index = 2, title = "第二章 异界之风")
+            ),
+            chapterBreakpoints = floatArrayOf(0f, 0.3f, 0.7f),
+            visibleDividers = listOf(0.3f, 0.7f),
+            canPrevChapter = true,
+            canNextChapter = true,
+            onProgressChange = {},
+            actions = listOf(
+                DockActionItem.SheetLauncher(
+                    id = "toc",
+                    icon = Icons.Default.Menu,
+                    contentDescription = "目录",
+                    onClick = {}
+                )
+            )
+        )
     }
 }
 

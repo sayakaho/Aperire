@@ -16,12 +16,6 @@ import com.dollchestra.aperire.domain.model.ReadingThemePreset
  * 阅读器正文渲染专用色彩方案。
  *
  * 独立于全局 Material 3 动态色彩体系，专职负责纸张背景、文字排版、状态栏遮罩与页脚色阶。
- *
- * @property background 正文纸张背景色 [Color]
- * @property onBackground 正文主文本颜色 [Color]
- * @property surface 状态栏与卡片微表面背景色 [Color]
- * @property onSurface 次级弱化文本颜色 [Color]
- * @property isDark 当前主题是否为暗色模式
  */
 @Immutable
 data class ReadingColors(
@@ -34,13 +28,6 @@ data class ReadingColors(
 
 /**
  * 内置阅读器主题模板规范定义（单一事实源 SSOT）。
- *
- * @property id 主题唯一字符串标识
- * @property nameRes 本地化主题名称字符串资源 ID
- * @property lightBgHex 浅色模式背景色十六进制串
- * @property lightTextHex 浅色模式文本前景色十六进制串
- * @property darkBgHex 暗色模式背景色十六进制串
- * @property darkTextHex 暗色模式文本前景色十六进制串
  */
 data class BuiltInReaderTheme(
     val id: String,
@@ -52,18 +39,12 @@ data class BuiltInReaderTheme(
 ) {
     /**
      * 将内置模板转换为领域层持久化主题模型。
-     *
-     * @param name 当前语言环境下的主题显示名称
-     * @return 转换后的 [ReaderThemeItem]
      */
     fun toReaderThemeItem(name: String): ReaderThemeItem =
         ReaderThemeItem(id, name, true, lightBgHex, lightTextHex, darkBgHex, darkTextHex)
 
     /**
      * 根据明暗模式将当前内置主题模板解析为 [ReadingColors] 运行时模型。
-     *
-     * @param isDark 是否应用暗色配置
-     * @return 对应的 [ReadingColors] 运行时色彩方案
      */
     fun toReadingColors(isDark: Boolean): ReadingColors {
         val bgHex = if (isDark) darkBgHex else lightBgHex
@@ -118,8 +99,6 @@ val BuiltInReaderThemes: List<BuiltInReaderTheme>
 
 /**
  * 供 Compose UI 快速获取带当前语言本地化名称的内置主题列表。
- *
- * @return 带有本地化标题的内置主题列表 [ReaderThemeItem]
  */
 @Composable
 fun rememberBuiltInReaderThemes(): List<ReaderThemeItem> {
@@ -131,9 +110,6 @@ fun rememberBuiltInReaderThemes(): List<ReaderThemeItem> {
 
 /**
  * 将领域层通用主题配置项根据当前明暗状态解析为完整的 [ReadingColors] 运行时模型。
- *
- * @param isDark 是否按暗色模式解析
- * @return 组装完成的 [ReadingColors] 实例
  */
 fun ReaderThemeItem.toReadingColors(isDark: Boolean): ReadingColors {
     val bgHex = if (isDark) darkBgHex else lightBgHex
@@ -175,9 +151,6 @@ fun ReaderThemeItem.toReadingColors(isDark: Boolean): ReadingColors {
 
 /**
  * 将预设枚举转换为 [ReadingColors] 运行时模型（以 [BuiltInReaderThemes] 为单一事实源）。
- *
- * @param isDark 是否按暗色模式解析
- * @return 匹配的 [ReadingColors]
  */
 fun ReadingThemePreset.toColors(isDark: Boolean = false): ReadingColors {
     val theme = BuiltInReaderThemes.find { it.id == this.id } ?: BuiltInReaderThemes[1]
@@ -188,9 +161,6 @@ fun ReadingThemePreset.toColors(isDark: Boolean = false): ReadingColors {
  * 从阅读器偏好与系统深色模式状态中解析当前应生效的 [ReadingColors]。
  *
  * 优先匹配自定义主题，其次回退至内置预设主题。
- *
- * @param isSystemInDark 当前宿主系统是否正处于深色模式
- * @return 解析得到的当前活跃阅读色彩模型 [ReadingColors]
  */
 fun ReadingSettings.resolveColors(isSystemInDark: Boolean): ReadingColors {
     val isDark = if (themeFollowSystem) isSystemInDark else themeManualDarkMode

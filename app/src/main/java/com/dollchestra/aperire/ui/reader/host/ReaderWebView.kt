@@ -21,8 +21,6 @@ import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
  *
  * 属于 UI Host 视图像素级基础设施，生命周期由 [EpubWebViewPool] 托管。
  * 必须在主线程（Main Thread）中初始化与操作，非线程安全。
- *
- * @param context 视图上下文
  */
 @SuppressLint("ViewConstructor")
 class ReaderWebView(context: Context) : WebView(context) {

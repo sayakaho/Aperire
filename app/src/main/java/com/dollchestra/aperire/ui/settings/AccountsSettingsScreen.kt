@@ -102,16 +102,36 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.dollchestra.aperire.ui.theme.AperireTheme
+
+sealed interface AccountsAction {
+    data class SelectCloudService(val service: CloudServiceType) : AccountsAction
+    data class UpdateServerUrl(val url: String) : AccountsAction
+    data class UpdateUsername(val username: String) : AccountsAction
+    data class UpdatePassword(val password: String) : AccountsAction
+    data class UpdateRootDir(val dir: String) : AccountsAction
+    data object TestConnection : AccountsAction
+    data object SaveConfig : AccountsAction
+    data object ClearConfig : AccountsAction
+    data object SignInGoogle : AccountsAction
+    data object SignOutGoogle : AccountsAction
+    data class ToggleSyncReadingProgress(val enabled: Boolean) : AccountsAction
+    data class ToggleSyncAnnotations(val enabled: Boolean) : AccountsAction
+    data class ToggleSyncCategories(val enabled: Boolean) : AccountsAction
+    data class ToggleSyncHistory(val enabled: Boolean) : AccountsAction
+    data class ToggleSyncSettings(val enabled: Boolean) : AccountsAction
+    data class ToggleSyncBookFiles(val enabled: Boolean) : AccountsAction
+    data class ToggleSyncBookFilesWifiOnly(val enabled: Boolean) : AccountsAction
+    data object UploadSnapshot : AccountsAction
+    data object SyncSnapshot : AccountsAction
+    data object DismissUserMessage : AccountsAction
+    data object NavigateBack : AccountsAction
+}
+
 /**
  * 账号与云端同步设置页面。
- *
- * 管理 WebDAV 与 Google Drive 云端服务凭据配置、多维度同步偏好（阅读进度、高亮书签、分类、历史、设置及书籍文件），
- * 并提供全量数据快照的主动备份与双向拉取合并能力。
- *
- * @param onBack 返回上一级页面的导航回调
- * @param viewModel 账号与同步设置业务控制器 [AccountsSettingsViewModel]
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountsSettingsScreen(
     onBack: () -> Unit,
@@ -119,10 +139,48 @@ fun AccountsSettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+
+    AccountsSettingsContent(
+        uiState = uiState,
+        onAction = { action ->
+            when (action) {
+                AccountsAction.NavigateBack -> onBack()
+                is AccountsAction.SelectCloudService -> viewModel.onSelectCloudService(action.service)
+                is AccountsAction.UpdateServerUrl -> viewModel.onServerUrlChange(action.url)
+                is AccountsAction.UpdateUsername -> viewModel.onUsernameChange(action.username)
+                is AccountsAction.UpdatePassword -> viewModel.onPasswordChange(action.password)
+                is AccountsAction.UpdateRootDir -> viewModel.onRootDirChange(action.dir)
+                AccountsAction.TestConnection -> viewModel.testConnection()
+                AccountsAction.SaveConfig -> viewModel.saveConfig()
+                AccountsAction.ClearConfig -> viewModel.clearConfig()
+                AccountsAction.SignInGoogle -> viewModel.signInGoogle(context)
+                AccountsAction.SignOutGoogle -> viewModel.signOutGoogle()
+                is AccountsAction.ToggleSyncReadingProgress -> viewModel.setSyncReadingProgress(action.enabled)
+                is AccountsAction.ToggleSyncAnnotations -> viewModel.setSyncAnnotations(action.enabled)
+                is AccountsAction.ToggleSyncCategories -> viewModel.setSyncCategories(action.enabled)
+                is AccountsAction.ToggleSyncHistory -> viewModel.setSyncHistory(action.enabled)
+                is AccountsAction.ToggleSyncSettings -> viewModel.setSyncSettings(action.enabled)
+                is AccountsAction.ToggleSyncBookFiles -> viewModel.setSyncBookFiles(action.enabled)
+                is AccountsAction.ToggleSyncBookFilesWifiOnly -> viewModel.setSyncBookFilesWifiOnly(action.enabled)
+                AccountsAction.UploadSnapshot -> viewModel.uploadSnapshot()
+                AccountsAction.SyncSnapshot -> viewModel.syncSnapshot()
+                AccountsAction.DismissUserMessage -> viewModel.clearUserMessage()
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AccountsSettingsContent(
+    uiState: AccountsUiState,
+    onAction: (AccountsAction) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // 提示信息消费
     LaunchedEffect(uiState.userMessage) {
         uiState.userMessage?.let { msg ->
             val text = if (msg.arg != null) {
@@ -131,12 +189,12 @@ fun AccountsSettingsScreen(
                 context.getString(msg.resId)
             }
             snackbarHostState.showSnackbar(text)
-            viewModel.clearUserMessage()
+            onAction(AccountsAction.DismissUserMessage)
         }
     }
 
     AperireScaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             AperireTopAppBar(
@@ -147,7 +205,7 @@ fun AccountsSettingsScreen(
                         fontWeight = FontWeight.Bold
                     )
                 },
-                onBack = onBack,
+                onBack = { onAction(AccountsAction.NavigateBack) },
                 scrollBehavior = scrollBehavior
             )
         }
@@ -168,14 +226,14 @@ fun AccountsSettingsScreen(
                 )
             }
 
-            // 2. 云服务选择行（方案一：独立平铺于画板上，未选中按钮底色 surfaceBright 与画布 surface 天然对比）
+            // 2. 云服务选择行
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionHeader(title = stringResource(R.string.accounts_section_services))
                     StandardButtonGroupRow(
                         items = CloudServiceType.entries,
                         selectedItem = uiState.selectedService,
-                        onItemSelected = viewModel::onSelectCloudService,
+                        onItemSelected = { onAction(AccountsAction.SelectCloudService(it)) },
                         customIcon = { service ->
                             when (service) {
                                 CloudServiceType.WebDAV -> {
@@ -206,19 +264,19 @@ fun AccountsSettingsScreen(
                 }
             }
 
-            // 3. 选中的云服务配置详情表单卡片（支持方向感知推拉与高度自适应弹簧转场动效）
+            // 3. 选中的云服务配置详情表单卡片
             item {
                 CloudServiceConfigurationCard(
                     uiState = uiState,
-                    onServerUrlChange = viewModel::onServerUrlChange,
-                    onUsernameChange = viewModel::onUsernameChange,
-                    onPasswordChange = viewModel::onPasswordChange,
-                    onRootDirChange = viewModel::onRootDirChange,
-                    onTestConnection = viewModel::testConnection,
-                    onSaveConfig = viewModel::saveConfig,
-                    onClearConfig = viewModel::clearConfig,
-                    onSignInGoogle = { viewModel.signInGoogle(context) },
-                    onSignOutGoogle = viewModel::signOutGoogle
+                    onServerUrlChange = { onAction(AccountsAction.UpdateServerUrl(it)) },
+                    onUsernameChange = { onAction(AccountsAction.UpdateUsername(it)) },
+                    onPasswordChange = { onAction(AccountsAction.UpdatePassword(it)) },
+                    onRootDirChange = { onAction(AccountsAction.UpdateRootDir(it)) },
+                    onTestConnection = { onAction(AccountsAction.TestConnection) },
+                    onSaveConfig = { onAction(AccountsAction.SaveConfig) },
+                    onClearConfig = { onAction(AccountsAction.ClearConfig) },
+                    onSignInGoogle = { onAction(AccountsAction.SignInGoogle) },
+                    onSignOutGoogle = { onAction(AccountsAction.SignOutGoogle) }
                 )
             }
 
@@ -228,26 +286,26 @@ fun AccountsSettingsScreen(
                     SectionHeader(title = stringResource(R.string.accounts_section_sync_content))
                     SyncContentGroup(
                         syncSettings = uiState.syncSettings,
-                        onSyncReadingProgressChange = viewModel::setSyncReadingProgress,
-                        onSyncAnnotationsChange = viewModel::setSyncAnnotations,
-                        onSyncCategoriesChange = viewModel::setSyncCategories,
-                        onSyncHistoryChange = viewModel::setSyncHistory,
-                        onSyncSettingsChange = viewModel::setSyncSettings,
-                        onSyncBookFilesChange = viewModel::setSyncBookFiles,
-                        onSyncBookFilesWifiOnlyChange = viewModel::setSyncBookFilesWifiOnly
+                        onSyncReadingProgressChange = { onAction(AccountsAction.ToggleSyncReadingProgress(it)) },
+                        onSyncAnnotationsChange = { onAction(AccountsAction.ToggleSyncAnnotations(it)) },
+                        onSyncCategoriesChange = { onAction(AccountsAction.ToggleSyncCategories(it)) },
+                        onSyncHistoryChange = { onAction(AccountsAction.ToggleSyncHistory(it)) },
+                        onSyncSettingsChange = { onAction(AccountsAction.ToggleSyncSettings(it)) },
+                        onSyncBookFilesChange = { onAction(AccountsAction.ToggleSyncBookFiles(it)) },
+                        onSyncBookFilesWifiOnlyChange = { onAction(AccountsAction.ToggleSyncBookFilesWifiOnly(it)) }
                     )
                 }
             }
 
-            // 5. 云端数据管理动作区块（上传 vs 同步独立拆分）
+            // 5. 云端数据管理动作区块
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionHeader(title = stringResource(R.string.accounts_section_actions))
                     CloudActionsGroup(
                         isUploading = uiState.isUploading,
                         isSyncing = uiState.isSyncing,
-                        onUploadSnapshot = viewModel::uploadSnapshot,
-                        onSyncSnapshot = viewModel::syncSnapshot
+                        onUploadSnapshot = { onAction(AccountsAction.UploadSnapshot) },
+                        onSyncSnapshot = { onAction(AccountsAction.SyncSnapshot) }
                     )
                 }
             }
@@ -858,5 +916,16 @@ private fun CloudActionsGroup(
                 onClick = onSyncSnapshot
             )
         }
+    }
+}
+
+@Preview(name = "Accounts Settings Preview", showBackground = true)
+@Composable
+private fun AccountsSettingsContentPreview() {
+    AperireTheme {
+        AccountsSettingsContent(
+            uiState = AccountsUiState(),
+            onAction = {}
+        )
     }
 }

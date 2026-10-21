@@ -106,6 +106,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -143,21 +144,16 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
+sealed interface BookDetailAction {
+    data object Back : BookDetailAction
+    data class OpenChapter(val chapterIndex: Int) : BookDetailAction
+    data object ToggleDescription : BookDetailAction
+    data object ResetProgress : BookDetailAction
+    data class CopyText(val label: String, val text: String) : BookDetailAction
+}
+
 /**
- * 图书详情页面组件。
- *
- * 负责绑定 [BookDetailViewModel] 状态流、处理初次加载指示器与二次确认弹窗，
- * 并统筹 NestedScroll 物理视差折叠手势系统与三大视觉层级：
- * - Layer 0：全屏沉浸式封面高斯模糊底衬（[CoverBlurBackdrop]）；
- * - Layer 1：顶部文库本海报展台（[BookDetailHeroSection]）；
- * - Layer 2：实体大圆角可滑动分段内容区（[BookDetailSheet]）；
- * - Layer 3：随滚动弹性变形接力的独立悬浮导航胶囊（[BookDetailFloatingTopBar]）。
- *
- * @param viewModel 图书详情 ViewModel
- * @param onBack 返回上一级页面的导航回调
- * @param onOpenReader 进入阅读器回调，携带图书 ID 与目标章节索引
- * @param sharedTransitionScope 跨页面连续元素共享变换作用域
- * @param animatedVisibilityScope 页面转场动画可见性作用域
+ * 图书详情页面，负责状态流绑定与交互事件分发。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -195,7 +191,39 @@ fun BookDetailScreen(
         onDispose {}
     }
 
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
+
+    BookDetailContent(
+        uiState = uiState,
+        onAction = { action ->
+            when (action) {
+                BookDetailAction.Back -> onBack()
+                is BookDetailAction.OpenChapter -> {
+                    uiState.book?.id?.let { onOpenReader(it, action.chapterIndex) }
+                }
+                BookDetailAction.ToggleDescription -> viewModel.toggleDescriptionExpanded()
+                BookDetailAction.ResetProgress -> viewModel.resetProgress()
+                is BookDetailAction.CopyText -> copyToClipboard(context, action.label, action.text)
+            }
+        },
+        sharedTransitionScope = sharedTransitionScope,
+        animatedVisibilityScope = animatedVisibilityScope
+    )
+}
+
+/**
+ * 图书详情展示内容，包含视差展台、分段大纲浏览与悬浮导航栏。
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun BookDetailContent(
+    uiState: BookDetailUiState,
+    onAction: (BookDetailAction) -> Unit,
+    modifier: Modifier = Modifier,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
+) {
     var showResetDialog by remember { mutableStateOf(false) }
 
     if (showResetDialog) {
@@ -205,7 +233,7 @@ fun BookDetailScreen(
             isDestructive = true,
             confirmText = stringResource(R.string.action_confirm),
             onConfirm = {
-                viewModel.resetProgress()
+                onAction(BookDetailAction.ResetProgress)
                 showResetDialog = false
             },
             onDismiss = { showResetDialog = false }
@@ -214,7 +242,7 @@ fun BookDetailScreen(
 
     if (uiState.isLoading && uiState.book == null) {
         Box(
-            modifier = Modifier.fillMaxSize(),
+            modifier = modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
             CircularProgressIndicator()
@@ -224,7 +252,6 @@ fun BookDetailScreen(
 
         val listState = rememberLazyListState()
         val coroutineScope = rememberCoroutineScope()
-        val context = LocalContext.current
 
         val currentChapterIndex = uiState.progress?.resumeChapterIndex ?: 0
         val progressPercent = uiState.progress?.readProgressPercent ?: 0f
@@ -324,17 +351,18 @@ fun BookDetailScreen(
                         if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 40) {
                             listState.animateScrollToItem(index = 0, scrollOffset = 0)
                         }
-                        viewModel.toggleDescriptionExpanded()
+                        onAction(BookDetailAction.ToggleDescription)
                     }
                 } else {
-                    viewModel.toggleDescriptionExpanded()
+                    onAction(BookDetailAction.ToggleDescription)
                 }
             }
         }
 
         AperireScaffold(
             containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets.navigationBars
+            contentWindowInsets = WindowInsets.navigationBars,
+            modifier = modifier
         ) { innerPadding ->
             Box(
                 modifier = Modifier
@@ -387,7 +415,8 @@ fun BookDetailScreen(
                             highlightCount = uiState.highlightCount,
                             isDescriptionExpanded = uiState.isDescriptionExpanded,
                             onToggleDescription = { handleToggleDescription() },
-                            onSelectChapter = { index -> onOpenReader(book.id, index) },
+                            onSelectChapter = { index -> onAction(BookDetailAction.OpenChapter(index)) },
+                            onCopyText = { label, text -> onAction(BookDetailAction.CopyText(label, text)) },
                             bottomPadding = innerPadding.calculateBottomPadding(),
                             statusBarTop = statusBarTop,
                             listState = listState
@@ -400,23 +429,17 @@ fun BookDetailScreen(
                 BookDetailFloatingTopBar(
                     title = book.title,
                     isScrolled = isScrolled,
-                    onBack = onBack,
-                    onCopyTitle = { copyToClipboard(context, book.title, book.title) },
+                    onBack = { onAction(BookDetailAction.Back) },
+                    onCopyTitle = { onAction(BookDetailAction.CopyText(book.title, book.title)) },
                     onResetProgress = { showResetDialog = true }
                 )
-
             }
         }
     }
 }
 
 /**
- * 展台与可滑动分段内容区的单次测量自适应布局容器 (Single-pass Collapsing Layout)。
- *
- * 核心架构优势：
- * 1. 在首帧测量阶段（Measure Pass）直接测量海报展台的自然展开高度，并立即作为 Sheet 放置的基准 Y 偏移；
- * 2. 彻底消灭 [onGloballyPositioned] 导致的“首帧 0f 吸顶遮挡海报、第二帧突跳下移”的双帧视觉抖动与二次全量排版；
- * 3. 动态兼顾任意书籍的多行主标题、副标题、外文标题、创作者及系列徽章等不定高元素。
+ * 展台与可滑动分段内容区的单次测量自适应布局容器。
  */
 @Composable
 private fun BookDetailCollapsingStage(
@@ -467,17 +490,7 @@ private fun BookDetailCollapsingStage(
 }
 
 /**
- * 核心组件一：顶部海报展台（Hero Section）。
- *
- * 位于内容区 Sheet 下方，固定展示于页面上半部。随用户向上滑动产生平缓微视差位移（-0.4x），
- * 并在后半程平滑淡出，最终将视觉重心无缝让渡给吸顶的内容区与浮动导航胶囊。
- *
- * @param book 当前展示的图书实体
- * @param collapseOffsetPx 当前折叠位移量（像素）
- * @param collapseProgress 归一化折叠进度（0f 完全展开 .. 1f 完全吸顶）
- * @param statusBarTop 系统状态栏顶部安全边距
- * @param animatedVisibilityScope 页面转场动画作用域，用于封面元素共享过渡
- * @param modifier 组件修饰符
+ * 顶部海报展台，展示封面、标题与创作者元数据。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -641,34 +654,7 @@ private fun BookDetailHeroSection(
 }
 
 /**
- * 核心组件二：分段内容区（Sheet Content）。
- *
- * 采用实体大圆角表面容器承载，支持手势吸顶钉死与内部独立滚动的双层联动机制。
- * 内部列表统一采用 Material 3 Expressive 分段列表规范，顺序排布：
- * 1. 书籍简介与 OPF 元信息（含支持平滑回滚的展开/折叠长文本）
- * 2. 目录概览（内嵌独立滚动卡片，高亮当前阅读章节并支持分卷导航）
- * 3. 阅读历史与数据统计（进度指示条、时间统计与重置操作）
- * 4. 本地文件属性与沙箱存储元数据
- *
- * @param book 当前图书实体
- * @param metadataItems 预先由 ViewModel 提取并结构化的图书元信息列表
- * @param fileItems 预先由 ViewModel 格式化的文件系统及沙箱存储信息列表
- * @param chapters 目录章节列表
- * @param tocTree 图书完整大纲目录树
- * @param flatItems 扁平化后的全量目录节点清单
- * @param totalChapters 可导航有效章节总数
- * @param currentChapterIndex 当前阅读所处的章节索引
- * @param progressPercent 当前阅读进度百分比（0.0 .. 1.0）
- * @param progress 阅读进度详情实体
- * @param bookmarkCount 关联书签数
- * @param highlightCount 关联高亮数
- * @param isDescriptionExpanded 简介是否展开全文
- * @param onToggleDescription 切换简介展开状态回调
- * @param onSelectChapter 点击章节跳转阅读回调
- * @param bottomPadding 屏幕底部内边距
- * @param statusBarTop 状态栏顶部内边距
- * @param listState 内部 LazyColumn 的滚动状态，供回滚动画与视差联动读取
- * @param modifier 组件修饰符
+ * 分段内容区，承载简介、目录树、阅读历史与文件属性。
  */
 @Composable
 private fun BookDetailSheet(
@@ -687,12 +673,12 @@ private fun BookDetailSheet(
     isDescriptionExpanded: Boolean,
     onToggleDescription: () -> Unit,
     onSelectChapter: (Int) -> Unit,
+    onCopyText: (label: String, text: String) -> Unit,
     bottomPadding: Dp,
     statusBarTop: Dp,
     listState: LazyListState,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
     val topNodes = remember(tocTree) { tocTree }
@@ -809,7 +795,7 @@ private fun BookDetailSheet(
                         items(metadataItems, key = { it.labelRes }) { item ->
                             MetadataRow(
                                 item = item,
-                                onCopyText = { label, text -> copyToClipboard(context, label, text) }
+                                onCopyText = onCopyText
                             )
                         }
                     }
@@ -973,7 +959,7 @@ private fun BookDetailSheet(
                                 val labelText = stringResource(item.labelRes)
                                 ExpressiveSegmentedListItem(
                                     selected = false,
-                                    onLongClick = { copyToClipboard(context, labelText, item.value) },
+                                    onLongClick = { onCopyText(labelText, item.value) },
                                     leadingContent = {
                                         Text(
                                             text = labelText,
@@ -1064,9 +1050,6 @@ private fun rememberLinkifiedText(
 
 /**
  * 图书元数据行渲染组件。
- *
- * 共享统一的外侧列表项骨架与 88dp 标签宽度。
- * 纯文本项自动由 [rememberLinkifiedText] 处理行内网址与邮箱超链接，由 Compose 官方底层处理精准点击与外链调用。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1139,10 +1122,6 @@ private fun MetadataRow(
 
 /**
  * 将指定文本复制到系统剪贴板，并向用户展示微提示 Toast。
- *
- * @param context 当前上下文
- * @param label 剪贴板内容标签说明
- * @param text 需要复制的纯文本字符串
  */
 private fun copyToClipboard(context: Context, label: String, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -1152,23 +1131,7 @@ private fun copyToClipboard(context: Context, label: String, text: String) {
 }
 
 /**
- * 书籍详情页专用悬浮灵动导航栏 (Morphing Floating TopBar)。
- *
- * 姿态与动效机制：
- * - 顶部静止态（isScrolled == false）：
- *   解构为独立的分离式圆形浮动岛（[CircleShape]）。左侧为 44dp 圆形返回按钮，右侧为对称的 44dp 圆形更多操作岛，
- *   中间完全透明留空，确保底层书籍封面的沉浸式高斯模糊能够无缝贯穿至屏幕顶端。
- * - 向上滚动态（isScrolled == true）：
- *   随页面向上滚动、封面滑出视口，通过 MD3E 物理弹簧动效（bouncyInteractive）合体展开为
- *   横贯左右的单体悬浮胶囊（[DockShape]）。包含左侧返回键、居中单体加粗书名与右侧操作项，
- *   为长列表阅读提供稳定坚固的视觉锚点。
- *
- * @param title 书籍标题
- * @param isScrolled 是否处于已滚动吸顶状态
- * @param onBack 返回回调
- * @param onCopyTitle 复制书名回调
- * @param onResetProgress 请求重置进度回调
- * @param modifier 组件修饰符
+ * 书籍详情页悬浮导航栏，支持滚动后弹性形变合体。
  */
 @Composable
 private fun BookDetailFloatingTopBar(
@@ -1356,6 +1319,29 @@ private fun BookDetailMoreDropdownMenu(
                 onDismissRequest()
                 onResetProgress()
             }
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun BookDetailContentPreview() {
+    MaterialTheme {
+        BookDetailContent(
+            uiState = BookDetailUiState(
+                isLoading = false,
+                book = Book(
+                    id = 1L,
+                    title = "银河铁道之夜",
+                    author = "宫泽贤治",
+                    format = "epub",
+                    totalChapters = 12,
+                    fileUri = "content://preview/book.epub",
+                    fileSize = 1024L * 1024L,
+                    charset = "UTF-8"
+                )
+            ),
+            onAction = {}
         )
     }
 }

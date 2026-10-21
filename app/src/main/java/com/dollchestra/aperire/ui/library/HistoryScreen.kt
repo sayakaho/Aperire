@@ -30,11 +30,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.model.BookshelfSettings
 import com.dollchestra.aperire.domain.model.BookshelfViewMode
 import com.dollchestra.aperire.domain.model.ReadingHistoryBucket
+import com.dollchestra.aperire.domain.model.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.model.ReadingHistorySection
+import com.dollchestra.aperire.domain.model.ReadingProgress
 import com.dollchestra.aperire.domain.model.buildReadingHistorySections
 import com.dollchestra.aperire.ui.components.BookCard
 import com.dollchestra.aperire.ui.components.EmptyStateDecoration
@@ -44,18 +48,12 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+sealed interface HistoryAction {
+    data class OpenBook(val bookId: Long, val chapterIndex: Int?, val isCover: Boolean) : HistoryAction
+}
+
 /**
- * 阅读历史屏幕组件。
- *
- * 将历史阅读记录基于相对时间与月份自然划分为分段板块（今日、昨日、近一月或具体月份），
- * 复用文库本标准书籍卡片与空状态占位图。
- *
- * @param viewModel 书架与历史记录全局状态 [BookshelfViewModel]
- * @param onOpenBook 打开目标书籍并直达阅读进度的回调
- * @param actions 顶栏右侧操作按钮插槽 Composable
- * @param contentPaddingBottom 底部避让内边距（通常为悬浮底部导航栏预留高度）
- * @param sharedTransitionScope 跨页面连续元素共享变换作用域
- * @param animatedVisibilityScope 页面转场动画可见性作用域
+ * 阅读历史屏幕，将历史记录按相对时间与月份划分为分段板块。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
@@ -70,6 +68,35 @@ fun HistoryScreen(
     val history by viewModel.readingHistory.collectAsState()
     val readingProgressMap by viewModel.readingProgressMap.collectAsState()
     val settings by viewModel.settings.collectAsState()
+
+    HistoryContent(
+        history = history,
+        progressMap = readingProgressMap,
+        settings = settings,
+        onOpenBook = onOpenBook,
+        actions = actions,
+        contentPaddingBottom = contentPaddingBottom,
+        sharedTransitionScope = sharedTransitionScope,
+        animatedVisibilityScope = animatedVisibilityScope
+    )
+}
+
+/**
+ * 阅读历史内容展示，支持空状态提示与书籍卡片分段列表。
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
+@Composable
+fun HistoryContent(
+    history: List<ReadingHistoryEntry>,
+    progressMap: Map<Long, ReadingProgress>,
+    settings: BookshelfSettings,
+    onOpenBook: (Long, Int?, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {},
+    contentPaddingBottom: PaddingValues = PaddingValues(bottom = 108.dp),
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
+) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     val sections = remember(history) {
@@ -88,7 +115,7 @@ fun HistoryScreen(
     }
 
     AperireScaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             AperireTopAppBar(
                 title = {
@@ -134,9 +161,9 @@ fun HistoryScreen(
                     }
                     items(section.entries, key = { it.book.id }) { entry ->
                         val book = entry.book
-                        val lastChapter = readingProgressMap[book.id]?.resumeChapterIndex ?: 0
+                        val lastChapter = progressMap[book.id]?.resumeChapterIndex ?: 0
                         val isOpeningAsCover = book.format.equals("epub", ignoreCase = true) && lastChapter == 0
-                        val progress = readingProgressMap[book.id]?.readProgressPercent ?: 0f
+                        val progress = progressMap[book.id]?.readProgressPercent ?: 0f
                         BookCard(
                             book = book,
                             onClick = { onOpenBook(book.id, lastChapter, isOpeningAsCover) },
@@ -153,6 +180,19 @@ fun HistoryScreen(
                 }
             }
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun HistoryContentPreview() {
+    MaterialTheme {
+        HistoryContent(
+            history = emptyList(),
+            progressMap = emptyMap(),
+            settings = BookshelfSettings(),
+            onOpenBook = { _, _, _ -> }
+        )
     }
 }
 

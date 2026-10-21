@@ -99,10 +99,6 @@ data class ReaderUiState(
 
 /**
  * 从阅读器当前 UI 状态与全局排版偏好中推导并构建状态栏渲染度量快照。
- *
- * @param uiState 当前阅读器屏幕 UI 状态 [ReaderUiState]
- * @param settings 当前生效的排版与阅读设置项 [ReadingSettings]
- * @return 组装完成的状态栏文本与进度度量对象 [ReaderStatusBarMetrics]
  */
 fun ReaderStatusBarMetrics.Companion.from(uiState: ReaderUiState, settings: ReadingSettings): ReaderStatusBarMetrics {
     val totalChapters = uiState.chapters.size.coerceAtLeast(1)

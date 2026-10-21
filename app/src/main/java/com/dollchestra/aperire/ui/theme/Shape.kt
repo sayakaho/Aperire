@@ -67,9 +67,6 @@ val FlatBookShape = RoundedCornerShape(6.dp)
 
 /**
  * 根据是否开启拟物封面自适应匹配转场裁切形状。
- *
- * @param skeuomorphic 是否开启拟物化书脊模式
- * @return 匹配的书籍封面裁切形状 [RoundedCornerShape]
  */
 fun bookCoverShape(skeuomorphic: Boolean): RoundedCornerShape =
     if (skeuomorphic) SkeuomorphicBookShape else FlatBookShape

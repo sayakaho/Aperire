@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.components
 
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -67,6 +68,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -74,8 +76,11 @@ import java.io.File
 import androidx.compose.ui.unit.sp
 import androidx.collection.LruCache
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.model.AppearanceSettings
 import com.dollchestra.aperire.domain.model.Book
 import com.dollchestra.aperire.domain.model.BookshelfViewMode
+import com.dollchestra.aperire.domain.model.DarkModePreference
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.theme.PillShape
 import com.dollchestra.aperire.ui.theme.bookCoverShape
@@ -85,9 +90,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 全局轻量封面位图内存 LRU 缓存池（容量 60 张降采样位图，平均内存占用约 25MB）。
- *
- * 线程安全，供书架网格、列表及详情页共享使用，避免滑动时频繁触发磁盘与解码开销。
+ * 全局轻量封面位图内存 LRU 缓存池（容量 60 张降采样位图）。
  */
 internal val coverMemoryCache = LruCache<String, ImageBitmap>(60)
 
@@ -154,30 +157,7 @@ private fun SelectionBadge(
 }
 
 /**
- * 通用书籍卡片容器组件。
- *
- * 严格按照文库本标准白银比例（1 : √2）设计，统一由书架视图模式（[BookshelfViewMode]）与只显示封面（[coverOnly]）驱动，
- * 全面复用于书架主界面与历史记录界面。
- *
- * @param book 目标书籍领域实体
- * @param onClick 单击卡片回调
- * @param modifier 外部布局修饰符
- * @param onLongClick 可选的长按卡片回调
- * @param viewMode 卡片呈现视图模式（网格模式 [BookshelfViewMode.Grid] 或列表模式 [BookshelfViewMode.List]）
- * @param coverOnly 是否仅展示文库本书封（极简纯图模式）
- * @param skeuomorphicCover 是否启用实体书拟物光影与立体书芯纸叠截面
- * @param showProgressIndicator 列表模式下是否展示横向阅读进度条
- * @param showCardShadow 列表模式下卡片是否展示立体阴影
- * @param twoLineTitle 网格模式下书名是否最多允许折为两行展示
- * @param listCardHeight 列表模式下卡片的固定高度（默认 140.dp）
- * @param progressPercent 当前阅读进度百分比（0.0f ~ 1.0f）
- * @param isOpeningAsCover 是否正在以封面转场模式启动全屏阅读器
- * @param isSelected 多选模式下当前卡片是否处于选中态
- * @param isInSelectionMode 书架当前是否处于批量多选模式
- * @param trailingMeta 列表模式下标题右侧可选的附属元数据 Composable 插槽
- * @param actionContent 列表模式下右下角可选的操作按钮 Composable 插槽
- * @param sharedTransitionScope 共享元素转场全局作用域 [SharedTransitionScope]
- * @param animatedVisibilityScope 动画可见性局部作用域 [AnimatedVisibilityScope]
+ * 通用书籍卡片容器，支持网格与列表视图模式切换及共享元素转场。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -246,11 +226,8 @@ fun BookCard(
 }
 
 /**
- * 书架实体书籍展示包装器 (BookPresentation)
- * 职责：
- * 1. 拟物模式：在书籍底层渲染柔和环境/接触双层微投影，以及右侧与下侧露出的 2.5dp 书芯纸叠截面（Page Block）；
- *    将 Modifier.sharedBounds 严格收敛于正面封面 Surface 上，转场时投影与书芯截面自然淡隐，绝不参与全屏缩放放大；
- * 2. 扁平模式：直接平滑退回到标准微圆角现代卡片，零多余阴影与纸叠，完全满足极简偏好。
+ * 实体书拟物展台与扁平卡片展示包装器。
+ * 拟物模式渲染柔和微投影及右侧/下侧 2.5dp 书芯截面；转场时投影与书芯截面自然淡隐，由封面承载共享转场。
  */
 @Composable
 private fun BookPresentation(
@@ -375,24 +352,7 @@ private fun BookPresentation(
 }
 
 /**
- * 网格视图书籍卡片（GridBookCard）。
- *
- * - coverOnly = false：保留紧凑网格效果，独立文库本书封 + 紧凑书籍名称与章节信息；
- * - coverOnly = true：极简纯封面网格，仅展示文库本书封。
- *
- * @param book 目标书籍数据实体
- * @param coverOnly 是否仅展示封面
- * @param onClick 单击回调
- * @param onLongClick 可选长按回调
- * @param skeuomorphicCover 是否启用拟物光影与书芯纸叠
- * @param isOpeningAsCover 是否以封面共享元素模式启动阅读器
- * @param progressPercent 阅读进度比率（0.0f ~ 1.0f）
- * @param twoLineTitle 书名是否最多折两行
- * @param isSelected 是否处于多选选中态
- * @param isInSelectionMode 是否处于多选模式中
- * @param sharedTransitionScope 共享元素转场全局作用域
- * @param animatedVisibilityScope 动画可见性局部作用域
- * @param modifier 外部布局修饰符
+ * 网格视图书籍卡片。
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
@@ -591,26 +551,7 @@ fun GridBookCard(
 }
 
 /**
- * 列表视图书籍卡片（ListBookCard）。
- *
- * 横向排列：固定高度统一规格，左侧文库本书封等比自适应撑满高度，右侧书名、章节信息与操作插槽。
- *
- * @param book 目标书籍数据实体
- * @param onClick 单击回调
- * @param modifier 外部布局修饰符
- * @param cardHeight 卡片固定高度（默认 140.dp）
- * @param progressPercent 阅读进度比率（0.0f ~ 1.0f）
- * @param skeuomorphicCover 是否启用实体拟物书封光影
- * @param isOpeningAsCover 是否以封面共享元素模式启动阅读器
- * @param showProgressIndicator 是否展示阅读进度条
- * @param showCardShadow 是否展示卡片阴影
- * @param isSelected 是否处于多选选中态
- * @param isInSelectionMode 是否处于批量多选模式中
- * @param onLongClick 可选长按回调
- * @param trailingMeta 标题行右侧附属 Composable 插槽
- * @param actionContent 右下角操作区域插槽
- * @param sharedTransitionScope 共享元素转场全局作用域
- * @param animatedVisibilityScope 动画可见性局部作用域
+ * 列表视图书籍卡片。
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
@@ -928,18 +869,8 @@ fun ListBookCard(
 }
 
 /**
- * 标准文库本书封组件（BookCover）。
- *
- * 严格遵循 1 : √2 白银比例，融入真实书脊圆弧、装订折痕压槽（Hinge Crease）、
- * 漫反射覆膜微光（Surface Sheen）、切口微倒角高光以及古典文库本文学双线装帧与仿真腰封（Obi）。
- *
- * @param title 书籍标题
- * @param totalChapters 书籍总章节数
- * @param modifier 外部布局修饰符
- * @param bookId 可选书籍 ID（用于定位沙盒默认封面缓存）
- * @param coverPath 可选自定义封面沙盒相对路径
- * @param showSpineLine 是否渲染书脊高精物理光影压槽
- * @param animatedVisibilityScope 可选共享元素动画作用域
+ * 标准文库本书封组件。
+ * 遵循 1 : √2 白银比例，融合书脊装订压槽、漫反射覆膜微光与古典文库装帧。
  */
 @Composable
 fun BookCover(
@@ -1293,10 +1224,7 @@ private fun rememberLiteraryCoverPalette(title: String): LiteraryCoverPalette {
 }
 
 /**
- * 将毫秒时间戳格式化为相对语义时间（“刚刚”、“X分钟前”、“X小时前”、“昨天”、“yyyy-MM-dd”）。
- *
- * @param timestamp 物理毫秒时间戳
- * @return 本地化相对时间字符串
+ * 将物理毫秒时间戳格式化为相对语义时间。
  */
 @Composable
 fun formatRelativeTime(timestamp: Long): String {
@@ -1312,7 +1240,7 @@ fun formatRelativeTime(timestamp: Long): String {
 }
 
 /**
- * 格式化文件字节大小
+ * 格式化文件字节大小。
  */
 private fun formatFileSize(bytes: Long): String {
     return when {
@@ -1324,10 +1252,7 @@ private fun formatFileSize(bytes: Long): String {
 }
 
 /**
- * 格式化系列卷号信息
- * 遵守 EPUB 3 数值规范：
- * 若为整数（如 1.0f、14.0f），规范格式化为 "Vol. 1"、"Vol. 14"；
- * 若为小数（如 8.5f），规范格式化为 "Vol. 8.5"
+ * 格式化系列卷号信息。
  */
 private fun formatSeriesPosition(position: Float): String {
     val formatted = if (position % 1.0f == 0f) {
@@ -1337,5 +1262,81 @@ private fun formatSeriesPosition(position: Float): String {
     }
     return "Vol. $formatted"
 }
+
+private val previewMockBook = Book(
+    id = 1L,
+    title = "雪国",
+    author = "川端康成",
+    fileUri = "/fake/path/yukiguni.epub",
+    fileSize = 1024L * 512L,
+    format = "epub",
+    charset = "UTF-8",
+    totalChapters = 12,
+    series = "川端康成文集",
+    seriesPosition = 1f
+)
+
+@Preview(name = "Grid Book Card - Normal", showBackground = true, widthDp = 160)
+@Composable
+private fun GridBookCardPreview() {
+    AperireTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            GridBookCard(
+                book = previewMockBook,
+                coverOnly = false,
+                progressPercent = 0.45f,
+                onClick = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Grid Book Card - Selected", showBackground = true, widthDp = 160)
+@Composable
+private fun GridBookCardSelectedPreview() {
+    AperireTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            GridBookCard(
+                book = previewMockBook,
+                coverOnly = false,
+                progressPercent = 0.45f,
+                isSelected = true,
+                isInSelectionMode = true,
+                onClick = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "List Book Card - Normal", showBackground = true, widthDp = 360)
+@Composable
+private fun ListBookCardPreview() {
+    AperireTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            ListBookCard(
+                book = previewMockBook,
+                progressPercent = 0.65f,
+                onClick = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Book Card - Dark", showBackground = true, widthDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun BookCardDarkPreview() {
+    AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
+        Box(modifier = Modifier.padding(16.dp)) {
+            ListBookCard(
+                book = previewMockBook,
+                progressPercent = 0.65f,
+                isSelected = true,
+                isInSelectionMode = true,
+                onClick = {}
+            )
+        }
+    }
+}
+
 
 

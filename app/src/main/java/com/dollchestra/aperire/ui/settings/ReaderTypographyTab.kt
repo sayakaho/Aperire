@@ -40,24 +40,72 @@ import com.dollchestra.aperire.ui.components.SegmentedRadioItem
 import com.dollchestra.aperire.ui.components.SegmentedSliderItem
 import com.dollchestra.aperire.ui.components.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.theme.DefaultReaderFontOptions
+import androidx.compose.ui.tooling.preview.Preview
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import java.util.Locale
 import kotlin.math.roundToInt
 
+sealed interface TypographyAction {
+    data class ToggleOverrideBookFont(val enabled: Boolean) : TypographyAction
+    data class SelectFontPreset(val preset: String) : TypographyAction
+    data class SetFontSizeSp(val sizeSp: Float) : TypographyAction
+    data class SetFontWeight(val weight: Int) : TypographyAction
+    data class ToggleOverrideBookLayout(val enabled: Boolean) : TypographyAction
+    data class SetLineHeightMultiplier(val multiplier: Float) : TypographyAction
+    data class SetParagraphSpacingDp(val spacingDp: Float) : TypographyAction
+    data class SetLetterSpacingSp(val spacingSp: Float) : TypographyAction
+    data class SetWordSpacingSp(val spacingSp: Float) : TypographyAction
+    data class SetIndentChars(val chars: Float) : TypographyAction
+    data class SetTextAlign(val align: String) : TypographyAction
+    data class ToggleHyphenation(val enabled: Boolean) : TypographyAction
+    data class SelectChineseVariant(val variant: Int) : TypographyAction
+    data class ToggleMergeEmptyLines(val enabled: Boolean) : TypographyAction
+    data class SetDisabledCssFilters(val filters: Set<String>) : TypographyAction
+    data object NavigateToCustomCss : TypographyAction
+}
+
 /**
- * 阅读器排版全要素设置分区（Typography & Layout）。
- *
- * 包含字体字形、字号字重、行距段距、对齐缩进、西文断字换行、简繁汉字转换、空行合并以及内部 CSS 过滤选项。
- *
- * @param viewModel 阅读设置 ViewModel [ReaderSettingsViewModel]
- * @param onNavigateToCustomCss 跳转自定义 CSS 编辑器页面的回调
+ * 阅读器排版全要素设置分区。
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun TypographySettingsSection(
     viewModel: ReaderSettingsViewModel = viewModel(),
     onNavigateToCustomCss: () -> Unit = {}
 ) {
     val settings by viewModel.settings.collectAsState()
+
+    TypographySettingsContent(
+        settings = settings,
+        onAction = { action ->
+            when (action) {
+                is TypographyAction.ToggleOverrideBookFont -> viewModel.setOverrideBookFont(action.enabled)
+                is TypographyAction.SelectFontPreset -> viewModel.setFontPreset(action.preset)
+                is TypographyAction.SetFontSizeSp -> viewModel.setFontSizeSp(action.sizeSp)
+                is TypographyAction.SetFontWeight -> viewModel.setFontWeight(action.weight)
+                is TypographyAction.ToggleOverrideBookLayout -> viewModel.setOverrideBookLayout(action.enabled)
+                is TypographyAction.SetLineHeightMultiplier -> viewModel.setLineHeightMultiplier(action.multiplier)
+                is TypographyAction.SetParagraphSpacingDp -> viewModel.setParagraphSpacingDp(action.spacingDp)
+                is TypographyAction.SetLetterSpacingSp -> viewModel.setLetterSpacingSp(action.spacingSp)
+                is TypographyAction.SetWordSpacingSp -> viewModel.setWordSpacingSp(action.spacingSp)
+                is TypographyAction.SetIndentChars -> viewModel.setIndentChars(action.chars)
+                is TypographyAction.SetTextAlign -> viewModel.setTextAlign(action.align)
+                is TypographyAction.ToggleHyphenation -> viewModel.setHyphenationEnabled(action.enabled)
+                is TypographyAction.SelectChineseVariant -> viewModel.setChineseVariant(action.variant)
+                is TypographyAction.ToggleMergeEmptyLines -> viewModel.setMergeEmptyLinesEnabled(action.enabled)
+                is TypographyAction.SetDisabledCssFilters -> viewModel.setDisabledCssFilters(action.filters)
+                TypographyAction.NavigateToCustomCss -> onNavigateToCustomCss()
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun TypographySettingsContent(
+    settings: ReadingSettings,
+    onAction: (TypographyAction) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val defaultSettings = remember { ReadingSettings() }
 
     var showFontDialog by remember { mutableStateOf(false) }
@@ -66,7 +114,7 @@ internal fun TypographySettingsSection(
     val fontOptions = DefaultReaderFontOptions
     val currentFontIndex = fontOptions.indexOfFirst { it.id == settings.fontPreset }.let { if (it >= 0) it else 0 }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -94,7 +142,7 @@ internal fun TypographySettingsSection(
                             SegmentedSwitchItem(
                                 title = stringResource(R.string.reader_settings_override_book_font),
                                 checked = settings.overrideBookFont,
-                                onCheckedChange = { viewModel.setOverrideBookFont(it) }
+                                onCheckedChange = { onAction(TypographyAction.ToggleOverrideBookFont(it)) }
                             )
                         }
                     }
@@ -129,7 +177,7 @@ internal fun TypographySettingsSection(
                                 title = stringResource(R.string.reader_settings_font_size),
                                 valueBadgeText = stringResource(R.string.reader_settings_font_size_val, String.format(Locale.US, "%.1f", settings.fontSizeSp)),
                                 value = settings.fontSizeSp,
-                                onValueChange = { viewModel.setFontSizeSp((it * 2f).roundToInt() / 2f) },
+                                onValueChange = { onAction(TypographyAction.SetFontSizeSp((it * 2f).roundToInt() / 2f)) },
                                 valueRange = 12f..36f,
                                 defaultValue = defaultSettings.fontSizeSp,
                                 steps = 47,
@@ -144,7 +192,7 @@ internal fun TypographySettingsSection(
                                 title = stringResource(R.string.reader_settings_font_weight),
                                 valueBadgeText = stringResource(R.string.reader_settings_font_weight_val, settings.fontWeight),
                                 value = settings.fontWeight.toFloat(),
-                                onValueChange = { viewModel.setFontWeight(((it / 10f).roundToInt() * 10).coerceIn(100, 900)) },
+                                onValueChange = { onAction(TypographyAction.SetFontWeight(((it / 10f).roundToInt() * 10).coerceIn(100, 900))) },
                                 valueRange = 100f..900f,
                                 defaultValue = defaultSettings.fontWeight.toFloat(),
                                 steps = 79,
@@ -173,7 +221,7 @@ internal fun TypographySettingsSection(
                             SegmentedSwitchItem(
                                 title = stringResource(R.string.reader_settings_override_book_layout),
                                 checked = settings.overrideBookLayout,
-                                onCheckedChange = { viewModel.setOverrideBookLayout(it) }
+                                onCheckedChange = { onAction(TypographyAction.ToggleOverrideBookLayout(it)) }
                             )
                         }
                     }
@@ -186,7 +234,7 @@ internal fun TypographySettingsSection(
                                 title = stringResource(R.string.reader_settings_line_height),
                                 valueBadgeText = stringResource(R.string.reader_settings_line_height_val, String.format(Locale.US, "%.2fx", settings.lineHeightMultiplier)),
                                 value = settings.lineHeightMultiplier,
-                                onValueChange = { viewModel.setLineHeightMultiplier((it * 20f).roundToInt() / 20f) },
+                                onValueChange = { onAction(TypographyAction.SetLineHeightMultiplier((it * 20f).roundToInt() / 20f)) },
                                 valueRange = 1.2f..2.4f,
                                 defaultValue = defaultSettings.lineHeightMultiplier,
                                 steps = 23,
@@ -201,7 +249,7 @@ internal fun TypographySettingsSection(
                                 title = stringResource(R.string.reader_settings_paragraph_spacing),
                                 valueBadgeText = stringResource(R.string.reader_settings_paragraph_spacing_val, settings.paragraphSpacingDp.toInt()),
                                 value = settings.paragraphSpacingDp,
-                                onValueChange = { viewModel.setParagraphSpacingDp(((it / 2f).roundToInt() * 2).toFloat()) },
+                                onValueChange = { onAction(TypographyAction.SetParagraphSpacingDp(((it / 2f).roundToInt() * 2).toFloat())) },
                                 valueRange = 0f..32f,
                                 defaultValue = defaultSettings.paragraphSpacingDp,
                                 steps = 15,
@@ -216,7 +264,7 @@ internal fun TypographySettingsSection(
                                 title = stringResource(R.string.reader_settings_letter_spacing),
                                 valueBadgeText = stringResource(R.string.reader_settings_letter_spacing_val, String.format(Locale.US, "%.1f sp", settings.letterSpacingSp)),
                                 value = settings.letterSpacingSp,
-                                onValueChange = { viewModel.setLetterSpacingSp((it * 2f).roundToInt() / 2f) },
+                                onValueChange = { onAction(TypographyAction.SetLetterSpacingSp((it * 2f).roundToInt() / 2f)) },
                                 valueRange = -1f..5f,
                                 defaultValue = defaultSettings.letterSpacingSp,
                                 steps = 11,
@@ -231,7 +279,7 @@ internal fun TypographySettingsSection(
                                 title = stringResource(R.string.reader_settings_word_spacing),
                                 valueBadgeText = stringResource(R.string.reader_settings_word_spacing_val, String.format(Locale.US, "%.1f sp", settings.wordSpacingSp)),
                                 value = settings.wordSpacingSp,
-                                onValueChange = { viewModel.setWordSpacingSp((it * 2f).roundToInt() / 2f) },
+                                onValueChange = { onAction(TypographyAction.SetWordSpacingSp((it * 2f).roundToInt() / 2f)) },
                                 valueRange = 0f..8f,
                                 defaultValue = defaultSettings.wordSpacingSp,
                                 steps = 15,
@@ -246,7 +294,7 @@ internal fun TypographySettingsSection(
                                 title = stringResource(R.string.reader_settings_indent_chars),
                                 valueBadgeText = stringResource(R.string.reader_settings_indent_chars_val, settings.indentChars.toInt()),
                                 value = settings.indentChars,
-                                onValueChange = { viewModel.setIndentChars(it.roundToInt().toFloat()) },
+                                onValueChange = { onAction(TypographyAction.SetIndentChars(it.roundToInt().toFloat())) },
                                 valueRange = 0f..4f,
                                 defaultValue = defaultSettings.indentChars,
                                 steps = 3,
@@ -262,7 +310,7 @@ internal fun TypographySettingsSection(
                                 title = stringResource(R.string.reader_settings_text_align),
                                 selectedValue = currentAlign,
                                 options = listOf("justify", "left"),
-                                onOptionSelected = { viewModel.setTextAlign(it) },
+                                onOptionSelected = { onAction(TypographyAction.SetTextAlign(it)) },
                                 labelProvider = { align ->
                                     if (align == "left") {
                                         stringResource(R.string.reader_settings_align_left)
@@ -293,7 +341,7 @@ internal fun TypographySettingsSection(
                                 title = stringResource(R.string.reader_settings_hyphenation),
                                 subtitle = stringResource(R.string.reader_settings_hyphenation_desc),
                                 checked = settings.isHyphenationEnabled,
-                                onCheckedChange = { viewModel.setHyphenationEnabled(it) }
+                                onCheckedChange = { onAction(TypographyAction.ToggleHyphenation(it)) }
                             )
                         }
                     }
@@ -312,7 +360,7 @@ internal fun TypographySettingsSection(
                             title = stringResource(R.string.reader_settings_chinese_convert),
                             selectedValue = settings.chineseVariant,
                             options = listOf(0, 1, 2),
-                            onOptionSelected = { viewModel.setChineseVariant(it) },
+                            onOptionSelected = { onAction(TypographyAction.SelectChineseVariant(it)) },
                             labelProvider = { variant ->
                                 when (variant) {
                                     1 -> stringResource(R.string.reader_settings_chinese_simplified)
@@ -329,7 +377,7 @@ internal fun TypographySettingsSection(
                             title = stringResource(R.string.reader_settings_merge_empty_lines),
                             subtitle = stringResource(R.string.reader_settings_merge_empty_lines_desc),
                             checked = settings.isMergeEmptyLinesEnabled,
-                            onCheckedChange = { viewModel.setMergeEmptyLinesEnabled(it) }
+                            onCheckedChange = { onAction(TypographyAction.ToggleMergeEmptyLines(it)) }
                         )
                     }
                 }
@@ -365,7 +413,7 @@ internal fun TypographySettingsSection(
                         SegmentedNavigationItem(
                             title = stringResource(R.string.reader_settings_custom_css_title),
                             subtitle = stringResource(R.string.reader_settings_custom_css_subtitle),
-                            onClick = onNavigateToCustomCss
+                            onClick = { onAction(TypographyAction.NavigateToCustomCss) }
                         )
                     }
                 }
@@ -388,7 +436,7 @@ internal fun TypographySettingsSection(
                             title = stringResource(option.titleRes),
                             selected = currentFontIndex == fontOptions.indexOf(option),
                             onClick = {
-                                viewModel.setFontPreset(option.id)
+                                onAction(TypographyAction.SelectFontPreset(option.id))
                                 showFontDialog = false
                             }
                         )
@@ -425,7 +473,7 @@ internal fun TypographySettingsSection(
                                 } else {
                                     settings.disabledCssFilters + filter.name
                                 }
-                                viewModel.setDisabledCssFilters(newSet)
+                                onAction(TypographyAction.SetDisabledCssFilters(newSet))
                             }
                         )
                     }
@@ -436,6 +484,17 @@ internal fun TypographySettingsSection(
                     Text(stringResource(R.string.action_confirm))
                 }
             }
+        )
+    }
+}
+
+@Preview(name = "Typography Settings Content Preview", showBackground = true)
+@Composable
+private fun TypographySettingsContentPreview() {
+    AperireTheme {
+        TypographySettingsContent(
+            settings = ReadingSettings(),
+            onAction = {}
         )
     }
 }

@@ -50,10 +50,6 @@ import com.dollchestra.aperire.ui.theme.LocalReadingColors
  * 3. 交互与动效桥接：绑定物理音量键翻页、定时自动翻页与原生 [DampedPullIndicator] 阻尼切章指示器；
  * 4. 资源生命周期：在退出组合时解绑控制器并将 WebView 安全重置归还复用池。
  * 边界声明：不负责封面首帧 120fps 共享元素展开（由 [EpubNativeCoverCanvas] 专职负责）。
- *
- * @param state 统一阅读器画布状态与交互动作聚合容器 [ReaderCanvasState]
- * @param volumeDispatcher 全局物理音量键事件分发器 [VolumeKeyDispatcher]
- * @param modifier 外部布局修饰符
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable

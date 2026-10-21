@@ -16,9 +16,6 @@ private var cachedTitleFontFamily: FontFamily? = null
  * 获取带 CJK 自定义降级回退的西文与中文字体组合族。
  *
  * 优先采用 Lora 衬线字体展示西文/数字，自动回退到思源宋体粗体展示汉字。
- *
- * @param context 应用程序上下文
- * @return 组装完成的标题 [FontFamily] 实例
  */
 fun getTitleFontFamily(context: Context): FontFamily {
     cachedTitleFontFamily?.let { return it }
@@ -102,10 +99,6 @@ val ExpressiveTypography = Typography(
 
 /**
  * 阅读器内置字体选项数据规范模型。
- *
- * @property id 字体唯一配置标识符
- * @property titleRes 本地化字体显示名称字符串资源 ID
- * @property fontFamily 映射的 Compose [FontFamily]
  */
 data class ReaderFontOption(
     val id: String,
@@ -123,8 +116,6 @@ val DefaultReaderFontOptions: List<ReaderFontOption> = listOf(
 
 /**
  * 将偏好配置项中的字体 ID 安全转换为对应的 Compose [FontFamily]。
- *
- * @return 解析得到的 [FontFamily]；未知或 null 时回退为 [FontFamily.Default]
  */
 fun String?.toReaderFontFamily(): FontFamily = when (this) {
     "noto_sans" -> FontFamily.SansSerif

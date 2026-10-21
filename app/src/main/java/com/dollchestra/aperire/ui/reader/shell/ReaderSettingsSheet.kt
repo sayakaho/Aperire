@@ -21,6 +21,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.Text
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.ui.settings.ControlsSettingsSection
@@ -29,6 +31,7 @@ import com.dollchestra.aperire.ui.settings.ReaderSettingsCategory
 import com.dollchestra.aperire.ui.settings.ReaderSettingsFloatingDock
 import com.dollchestra.aperire.ui.settings.ReaderSettingsViewModel
 import com.dollchestra.aperire.ui.settings.TypographySettingsSection
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.SheetShape
 
 /**
@@ -37,13 +40,6 @@ import com.dollchestra.aperire.ui.theme.SheetShape
  * 聚合排版（Typography）、主题（PageTheme）和操作控制（Controls）三大分类内容视图，
  * 并支持嵌入底部悬浮切换胶囊（[ReaderSettingsFloatingDock]）。
  * 作为公共业务组件供弹窗 [ReaderSettingsSheet] 与独立页面 [com.dollchestra.aperire.ui.settings.ReaderSettingsScreen] 共享复用。
- *
- * @param selectedCategory 当前激活选中的设置分类枚举 [ReaderSettingsCategory]
- * @param onCategorySelected 切换设置分类时的回调
- * @param viewModel 阅读设置业务控制器 [ReaderSettingsViewModel]
- * @param onNavigateToCustomCss 跳转自定义 CSS 编辑器页面的回调
- * @param showBottomDock 是否在容器内部渲染底部切换胶囊坞
- * @param modifier 外部布局修饰符
  */
 @Composable
 fun ReaderSettingsSheetContent(
@@ -51,6 +47,40 @@ fun ReaderSettingsSheetContent(
     onCategorySelected: (ReaderSettingsCategory) -> Unit,
     viewModel: ReaderSettingsViewModel = viewModel(),
     onNavigateToCustomCss: () -> Unit = {},
+    showBottomDock: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    ReaderSettingsSheetStatelessContent(
+        selectedCategory = selectedCategory,
+        onCategorySelected = onCategorySelected,
+        typographyContent = {
+            TypographySettingsSection(
+                viewModel = viewModel,
+                onNavigateToCustomCss = onNavigateToCustomCss
+            )
+        },
+        pageThemeContent = {
+            PageThemeSettingsSection(
+                viewModel = viewModel
+            )
+        },
+        controlsContent = {
+            ControlsSettingsSection(
+                viewModel = viewModel
+            )
+        },
+        showBottomDock = showBottomDock,
+        modifier = modifier
+    )
+}
+
+@Composable
+internal fun ReaderSettingsSheetStatelessContent(
+    selectedCategory: ReaderSettingsCategory,
+    onCategorySelected: (ReaderSettingsCategory) -> Unit,
+    typographyContent: @Composable () -> Unit,
+    pageThemeContent: @Composable () -> Unit,
+    controlsContent: @Composable () -> Unit,
     showBottomDock: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -64,20 +94,12 @@ fun ReaderSettingsSheetContent(
             modifier = Modifier.fillMaxSize()
         ) { category ->
             when (category) {
-                ReaderSettingsCategory.Typography -> TypographySettingsSection(
-                    viewModel = viewModel,
-                    onNavigateToCustomCss = onNavigateToCustomCss
-                )
-                ReaderSettingsCategory.PageTheme -> PageThemeSettingsSection(
-                    viewModel = viewModel
-                )
-                ReaderSettingsCategory.Controls -> ControlsSettingsSection(
-                    viewModel = viewModel
-                )
+                ReaderSettingsCategory.Typography -> typographyContent()
+                ReaderSettingsCategory.PageTheme -> pageThemeContent()
+                ReaderSettingsCategory.Controls -> controlsContent()
             }
         }
 
-        // 底部专属悬浮切换坞 (MD3 Expressive Floating Dock)
         if (showBottomDock) {
             ReaderSettingsFloatingDock(
                 selectedCategory = selectedCategory,
@@ -92,14 +114,10 @@ fun ReaderSettingsSheetContent(
 }
 
 /**
- * 阅读器内部排版设置模态底部抽屉（ModalBottomSheet）。
+ * 阅读器内部排版设置模态底部抽屉。
  *
  * 弹出展示 72% 高度面板，承载 [ReaderSettingsSheetContent] 设置内容，
  * 支持下滑即时收起。
- *
- * @param onDismiss 关闭设置抽屉的回调
- * @param onNavigateToCustomCss 跳转自定义 CSS 编辑器页面的回调
- * @param viewModel 阅读设置业务控制器 [ReaderSettingsViewModel]
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -129,5 +147,30 @@ fun ReaderSettingsSheet(
                 onNavigateToCustomCss = onNavigateToCustomCss
             )
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ReaderSettingsSheetContentPreview() {
+    AperireTheme {
+        ReaderSettingsSheetStatelessContent(
+            selectedCategory = ReaderSettingsCategory.Typography,
+            onCategorySelected = {},
+            typographyContent = {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Typography Section Preview",
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+            },
+            pageThemeContent = {},
+            controlsContent = {},
+            showBottomDock = true
+        )
     }
 }

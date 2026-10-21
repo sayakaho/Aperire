@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.components
 
+import android.content.res.Configuration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,20 +39,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.model.AppearanceSettings
 import com.dollchestra.aperire.domain.model.Book
+import com.dollchestra.aperire.domain.model.DarkModePreference
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.PillShape
 import com.dollchestra.aperire.ui.theme.SheetShape
 
 /**
  * 书架图书快速搜索底部抽屉。
- *
- * 遵循 Material 3 模态抽屉规范，支持标题实时关键字模糊过滤、一键清空搜索词以及点击目标直达详情/阅读器。
- *
- * @param books 当前书架供搜索匹配的全量图书列表
- * @param onSelectBook 用户轻触搜索结果中的书籍条目时的回调，回传目标书籍主键 ID
- * @param onDismiss 用户下滑关闭或点击背景遮罩时的关闭回调
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -173,3 +172,51 @@ fun SearchBottomSheet(
         }
     }
 }
+
+private val previewSearchMockBooks = listOf(
+    Book(
+        id = 1L,
+        title = "雪国",
+        author = "川端康成",
+        fileUri = "/mock/1.epub",
+        fileSize = 1024L,
+        format = "epub",
+        charset = "UTF-8",
+        totalChapters = 12
+    ),
+    Book(
+        id = 2L,
+        title = "伊豆的舞女",
+        author = "川端康成",
+        fileUri = "/mock/2.epub",
+        fileSize = 2048L,
+        format = "epub",
+        charset = "UTF-8",
+        totalChapters = 8
+    )
+)
+
+@Preview(name = "Search Bottom Sheet - Normal", showBackground = true)
+@Composable
+private fun SearchBottomSheetPreview() {
+    AperireTheme {
+        SearchBottomSheet(
+            books = previewSearchMockBooks,
+            onSelectBook = {},
+            onDismiss = {}
+        )
+    }
+}
+
+@Preview(name = "Search Bottom Sheet - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun SearchBottomSheetDarkPreview() {
+    AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
+        SearchBottomSheet(
+            books = previewSearchMockBooks,
+            onSelectBook = {},
+            onDismiss = {}
+        )
+    }
+}
+

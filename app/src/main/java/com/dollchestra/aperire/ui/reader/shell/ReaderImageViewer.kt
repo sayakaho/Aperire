@@ -94,12 +94,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.domain.model.BookIllustration
 import com.dollchestra.aperire.ui.icons.MyLocationIcon
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -107,11 +109,6 @@ import kotlinx.serialization.Serializable
 
 /**
  * 待展示的阅读器插图预览元数据模型。
- *
- * @property url 插图绝对或相对定位 URL 资源地址
- * @property alt 图片无障碍或替代说明文本
- * @property width 图片原始像素宽度
- * @property height 图片原始像素高度
  */
 @Serializable
 data class ReaderImagePreview(
@@ -142,16 +139,6 @@ private val thumbnailMemoryCache = LruCache<String, ImageBitmap>(64)
  * 2. 硬件位图安全解码：主图与缩略图均采用 [Bitmap.Config.HARDWARE] 显存驻留解码，杜绝 Java 堆内存溢出；
  * 3. 手势与防冲突系统：原始比例（1.0x）下支持左右翻页与单指向下拉动退出（Pull-to-dismiss）；双指放大态锁定翻页，支持双轴画布平移；
  * 4. 辅助操作：支持将插图一键保存至系统相册，以及反向定位跳转至正文插图所在位置。
- *
- * @param preview 当前聚焦的插图预览数据对象 [ReaderImagePreview]；为 null 时组件隐藏
- * @param bookId 当前图书 ID
- * @param illustrations 整书预提取插图元数据列表 [BookIllustration]
- * @param currentChapterIndex 当前章节索引
- * @param currentChapterTitle 当前章节名称
- * @param onResolveArchive 获取底层 [EpubArchive] 解压句柄的回调
- * @param onJumpToLocation 反向定位跳转至插图所在章节与段落块的回调
- * @param onDismiss 关闭大图画廊的回调
- * @param modifier 外部布局修饰符
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -962,4 +949,34 @@ private suspend fun saveImageToGallery(
             false
         }
     }.getOrDefault(false)
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ReaderImageViewerPreview() {
+    AperireTheme {
+        ReaderImageViewer(
+            preview = ReaderImagePreview(
+                url = "preview_art.jpg",
+                alt = "概念插图预览",
+                width = 1200,
+                height = 800
+            ),
+            bookId = 1L,
+            illustrations = listOf(
+                BookIllustration(
+                    path = "preview_art.jpg",
+                    chapterIndex = 0,
+                    chapterTitle = "第一章 初始之地",
+                    alt = "概念插图预览",
+                    width = 1200,
+                    height = 800
+                )
+            ),
+            currentChapterIndex = 0,
+            currentChapterTitle = "第一章 初始之地",
+            onResolveArchive = { null },
+            onDismiss = {}
+        )
+    }
 }

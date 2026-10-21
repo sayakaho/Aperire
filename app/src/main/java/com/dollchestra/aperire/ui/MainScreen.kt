@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -112,11 +113,19 @@ import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.library.HistoryScreen
 import com.dollchestra.aperire.ui.settings.SettingsCategory
 import com.dollchestra.aperire.ui.settings.SettingsScreen
+import androidx.compose.ui.tooling.preview.Preview
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+/**
+ * 应用主界面（Stateful 容器层）。
+ *
+ * 托管书架、阅读历史与设置三大主标签页舞台，协调 AOSP 双轨进退场与预测式返回手势，
+ * 并驱动底部悬浮导航坞与全局搜索浮层。
+ */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun MainScreen(
@@ -248,91 +257,152 @@ fun MainScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .onSizeChanged { containerSize = it }
+    MainScreenContent(
+        selectedTab = selectedTab,
+        onTabSelected = { targetTab ->
+            tabStageController.completePendingCloseNow()
+            if (!tabStageController.isActive && selectedTab != targetTab) {
+                val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else fallbackSize
+                val from = selectedTab
+                selectedTab = targetTab
+                peerTabController.startTransition(
+                    fromTab = from,
+                    toTab = targetTab,
+                    containerWidthPx = effectiveSize.width.toFloat()
+                )
+            }
+        },
+        onSearchClick = { showSearchSheet = true },
+        onResumeClick = {
+            lastReadBook?.let { b ->
+                val lastChapter = bookshelfViewModel.readingProgressMap.value[b.id]?.resumeChapterIndex ?: 0
+                val isOpeningAsCover = b.format.equals("epub", ignoreCase = true) && lastChapter == 0
+                onOpenBook(b.id, lastChapter, isOpeningAsCover)
+            }
+        },
+        hasLastReadBook = lastReadBook != null,
+        modifier = Modifier.onSizeChanged { containerSize = it },
+        animatedVisibilityScope = animatedVisibilityScope
     ) {
-        // 主内容区 Tab 舞台
-        visibleTabs.forEachIndexed { index, tab ->
-            key(tab.name) {
-                if (tabStageController.isPredictiveActive && index > 0) {
-                    StageScrim(tabStageController)
-                }
-                val isExitingPeerTab = peerTabController.isAnimating && tab == peerTabController.animatingFromTab
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            if (tabStageController.isPredictiveActive) {
-                                Modifier.stagePageLayer(
-                                    controller = tabStageController,
-                                    pageKey = tab.name,
-                                )
-                            } else if (peerTabController.isAnimating) {
-                                Modifier.graphicsLayer {
-                                    val transform = peerTabController.transformFor(tab)
-                                    translationX = transform.translationX
-                                    alpha = transform.alpha
+            // 主内容区 Tab 舞台
+            visibleTabs.forEachIndexed { index, tab ->
+                key(tab.name) {
+                    if (tabStageController.isPredictiveActive && index > 0) {
+                        StageScrim(tabStageController)
+                    }
+                    val isExitingPeerTab = peerTabController.isAnimating && tab == peerTabController.animatingFromTab
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (tabStageController.isPredictiveActive) {
+                                    Modifier.stagePageLayer(
+                                        controller = tabStageController,
+                                        pageKey = tab.name,
+                                    )
+                                } else if (peerTabController.isAnimating) {
+                                    Modifier.graphicsLayer {
+                                        val transform = peerTabController.transformFor(tab)
+                                        translationX = transform.translationX
+                                        alpha = transform.alpha
+                                    }
+                                } else {
+                                    Modifier
                                 }
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .then(
-                            if (isExitingPeerTab) {
-                                Modifier.pointerInput(Unit) {
-                                    awaitPointerEventScope {
-                                        while (true) {
-                                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                            )
+                            .then(
+                                if (isExitingPeerTab) {
+                                    Modifier.pointerInput(Unit) {
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                            }
                                         }
                                     }
+                                } else {
+                                    Modifier
                                 }
-                            } else {
-                                Modifier
+                            )
+                    ) {
+                        tabSaveableStateHolder.SaveableStateProvider(tab.name) {
+                            when (tab) {
+                                MainNavTab.Bookshelf -> BookshelfScreen(
+                                    viewModel = bookshelfViewModel,
+                                    onOpenBook = onOpenBook,
+                                    onOpenBookDetail = onOpenBookDetail,
+                                    onNavigateToBookManagement = onNavigateToBookManagement,
+                                    actions = themeToggleAction,
+                                    sharedTransitionScope = sharedTransitionScope,
+                                    animatedVisibilityScope = animatedVisibilityScope
+                                )
+                                MainNavTab.History -> HistoryScreen(
+                                    viewModel = bookshelfViewModel,
+                                    onOpenBook = onOpenBook,
+                                    actions = themeToggleAction,
+                                    sharedTransitionScope = sharedTransitionScope,
+                                    animatedVisibilityScope = animatedVisibilityScope
+                                )
+                                MainNavTab.Settings -> SettingsScreen(
+                                    googleProfile = googleProfile,
+                                    webDavConfig = webDavConfig,
+                                    onNavigateToCategory = { category ->
+                                        when (category) {
+                                            SettingsCategory.BookManagement -> onNavigateToBookManagement()
+                                            SettingsCategory.Appearance -> onNavigateToAppearance()
+                                            SettingsCategory.Bookshelf -> onNavigateToBookshelfSettings()
+                                            SettingsCategory.Reader -> onNavigateToReaderSettings()
+                                            SettingsCategory.DataAndBackup -> onNavigateToDataBackup()
+                                            SettingsCategory.About -> onNavigateToAbout()
+                                        }
+                                    },
+                                    onAccountClick = onNavigateToAccounts,
+                                    actions = themeToggleAction
+                                )
                             }
-                        )
-                ) {
-                    tabSaveableStateHolder.SaveableStateProvider(tab.name) {
-                        when (tab) {
-                            MainNavTab.Bookshelf -> BookshelfScreen(
-                                viewModel = bookshelfViewModel,
-                                onOpenBook = onOpenBook,
-                                onOpenBookDetail = onOpenBookDetail,
-                                onNavigateToBookManagement = onNavigateToBookManagement,
-                                actions = themeToggleAction,
-                                sharedTransitionScope = sharedTransitionScope,
-                                animatedVisibilityScope = animatedVisibilityScope
-                            )
-                            MainNavTab.History -> HistoryScreen(
-                                viewModel = bookshelfViewModel,
-                                onOpenBook = onOpenBook,
-                                actions = themeToggleAction,
-                                sharedTransitionScope = sharedTransitionScope,
-                                animatedVisibilityScope = animatedVisibilityScope
-                            )
-                            MainNavTab.Settings -> SettingsScreen(
-                                googleProfile = googleProfile,
-                                webDavConfig = webDavConfig,
-                                onNavigateToCategory = { category ->
-                                    when (category) {
-                                        SettingsCategory.BookManagement -> onNavigateToBookManagement()
-                                        SettingsCategory.Appearance -> onNavigateToAppearance()
-                                        SettingsCategory.Bookshelf -> onNavigateToBookshelfSettings()
-                                        SettingsCategory.Reader -> onNavigateToReaderSettings()
-                                        SettingsCategory.DataAndBackup -> onNavigateToDataBackup()
-                                        SettingsCategory.About -> onNavigateToAbout()
-                                    }
-                                },
-                                onAccountClick = onNavigateToAccounts,
-                                actions = themeToggleAction
-                            )
                         }
                     }
                 }
             }
+
+            // 搜索面板
+            if (showSearchSheet) {
+                SearchBottomSheet(
+                    books = books,
+                    onSelectBook = { bookId ->
+                        showSearchSheet = false
+                        val b = books.find { it.id == bookId }
+                        val lastChapter = bookshelfViewModel.readingProgressMap.value[bookId]?.resumeChapterIndex ?: 0
+                        val isOpeningAsCover = b?.format.equals("epub", ignoreCase = true) && lastChapter == 0
+                        onOpenBook(bookId, lastChapter, isOpeningAsCover)
+                    },
+                    onDismiss = { showSearchSheet = false }
+                )
+            }
         }
+}
+
+/**
+ * 应用主界面内容布局外壳（Stateless 展示层）。
+ *
+ * 组织主内容视图与底部悬浮导航条，并向上传递交互意图。
+ */
+@Composable
+fun MainScreenContent(
+    selectedTab: MainNavTab,
+    onTabSelected: (MainNavTab) -> Unit,
+    onSearchClick: () -> Unit,
+    onResumeClick: () -> Unit,
+    hasLastReadBook: Boolean,
+    modifier: Modifier = Modifier,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        content()
 
         val navBarModifier = if (animatedVisibilityScope != null) {
             with(animatedVisibilityScope) {
@@ -355,53 +425,19 @@ fun MainScreen(
             Modifier.align(Alignment.BottomCenter)
         }
 
-        // 底部 MD3 Expressive 悬浮导航坞 (左搜索、中导航、右继续阅读)
         MainFloatingNavBar(
             selectedTab = selectedTab,
-            onTabSelected = { targetTab ->
-                tabStageController.completePendingCloseNow()
-                if (!tabStageController.isActive && selectedTab != targetTab) {
-                    val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else fallbackSize
-                    val from = selectedTab
-                    selectedTab = targetTab
-                    peerTabController.startTransition(
-                        fromTab = from,
-                        toTab = targetTab,
-                        containerWidthPx = effectiveSize.width.toFloat()
-                    )
-                }
-            },
-            onSearchClick = { showSearchSheet = true },
-            onResumeClick = {
-                lastReadBook?.let { b ->
-                    val lastChapter = bookshelfViewModel.readingProgressMap.value[b.id]?.resumeChapterIndex ?: 0
-                    val isOpeningAsCover = b.format.equals("epub", ignoreCase = true) && lastChapter == 0
-                    onOpenBook(b.id, lastChapter, isOpeningAsCover)
-                }
-            },
-            hasLastReadBook = lastReadBook != null,
+            onTabSelected = onTabSelected,
+            onSearchClick = onSearchClick,
+            onResumeClick = onResumeClick,
+            hasLastReadBook = hasLastReadBook,
             modifier = navBarModifier
         )
-
-        // 搜索面板
-        if (showSearchSheet) {
-            SearchBottomSheet(
-                books = books,
-                onSelectBook = { bookId ->
-                    showSearchSheet = false
-                    val b = books.find { it.id == bookId }
-                    val lastChapter = bookshelfViewModel.readingProgressMap.value[bookId]?.resumeChapterIndex ?: 0
-                    val isOpeningAsCover = b?.format.equals("epub", ignoreCase = true) && lastChapter == 0
-                    onOpenBook(bookId, lastChapter, isOpeningAsCover)
-                },
-                onDismiss = { showSearchSheet = false }
-            )
-        }
     }
 }
 
 /**
- * 主界面底部主导航分类项
+ * 主界面底部主导航分类项。
  */
 enum class MainNavTab(
     @get:StringRes val titleRes: Int,
@@ -413,11 +449,12 @@ enum class MainNavTab(
 }
 
 /**
- * 遵循 Material 3 Expressive 规范的主界面悬浮导航条（Main Floating Navigation Bar）
+ * 遵循 Material 3 Expressive 规范的主界面悬浮导航条（Main Floating Navigation Bar）。
+ *
  * 结构：
- * - 左侧：独立悬浮搜索按钮（带 Caret Tooltip）
- * - 中间：主浮动药丸容器（包含书架、历史、设置切换项）
- * - 右侧：独立悬浮继续上次阅读按钮（带 Caret Tooltip）
+ * - 左侧：独立悬浮搜索按钮（带 Caret Tooltip）；
+ * - 中间：主浮动药丸容器（包含书架、历史、设置切换项）；
+ * - 右侧：独立悬浮继续上次阅读按钮（带 Caret Tooltip）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -733,6 +770,52 @@ internal class PeerTabTransitionController(
 internal fun rememberPeerTabTransitionController(): PeerTabTransitionController {
     val scope = rememberCoroutineScope()
     return remember(scope) { PeerTabTransitionController(scope) }
+}
+
+@Preview(name = "Main Screen Shell Preview", showBackground = true)
+@Composable
+private fun MainScreenContentPreview() {
+    AperireTheme {
+        MainScreenContent(
+            selectedTab = MainNavTab.Bookshelf,
+            onTabSelected = {},
+            onSearchClick = {},
+            onResumeClick = {},
+            hasLastReadBook = true
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Bookshelf Preview Placeholder",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Main Floating Nav Bar Preview", showBackground = true)
+@Composable
+private fun MainFloatingNavBarPreview() {
+    AperireTheme {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            MainFloatingNavBar(
+                selectedTab = MainNavTab.Bookshelf,
+                onTabSelected = {},
+                onSearchClick = {},
+                onResumeClick = {},
+                hasLastReadBook = true
+            )
+        }
+    }
 }
 
 

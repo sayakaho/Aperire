@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.components
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.graphics.Path as AndroidPath
@@ -16,8 +17,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
@@ -45,12 +50,16 @@ import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.toPath
+import com.dollchestra.aperire.domain.model.AppearanceSettings
+import com.dollchestra.aperire.domain.model.DarkModePreference
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
@@ -63,8 +72,6 @@ import java.util.concurrent.TimeUnit
 
 /**
  * 全局轻量用户头像内存 LRU 缓存池（最大容量 8 张位图）。
- *
- * 线程安全，供多界面间无感复用解码后的用户头像 [ImageBitmap]。
  */
 internal val avatarMemoryCache = LruCache<String, ImageBitmap>(8)
 
@@ -142,11 +149,7 @@ private fun decodeLocalAvatar(context: Context, uriString: String): ImageBitmap?
 }
 
 /**
- * 智能重写 Google 头像 URL 尺寸参数，将默认 96px 小图升级为点对点高清规格（默认 384px）。
- *
- * @param url 待重写的原始头像 URL
- * @param targetSizePx 期望的目标像素尺寸（px）
- * @return 替换或追加了尺寸参数的高清 URL
+ * 智能重写 Google 头像 URL 尺寸参数，将小图升级为点对点高清规格（默认 384px）。
  */
 internal fun normalizeAvatarUrl(url: String, targetSizePx: Int = 384): String {
     if (!url.contains("googleusercontent.com")) return url
@@ -161,10 +164,7 @@ internal fun normalizeAvatarUrl(url: String, targetSizePx: Int = 384): String {
 }
 
 /**
- * 在后台线程预热用户头像位图至内存缓存，消除首次进入相关页面时的磁盘/网络解码闪烁。
- *
- * @param context Android 上下文
- * @param avatarUri 头像图片资源网络 URL 或本地沙盒路径
+ * 在后台线程预热用户头像位图至内存缓存。
  */
 internal suspend fun preloadAvatarBitmap(context: Context, avatarUri: String?) {
     val normalizedUri = avatarUri?.takeIf { it.isNotBlank() }?.let { normalizeAvatarUrl(it) } ?: return
@@ -202,9 +202,6 @@ internal suspend fun preloadAvatarBitmap(context: Context, avatarUri: String?) {
 
 /**
  * 跨界面通用的异步用户头像位图加载器（带内存+磁盘双级缓存）。
- *
- * @param avatarUri 头像图片资源网络 URL 或本地绝对/Content 路径
- * @return 承载解码后位图的响应式状态 [State]，加载中或失败时为 null
  */
 @Composable
 fun rememberAvatarBitmap(avatarUri: String?): State<ImageBitmap?> {
@@ -294,20 +291,7 @@ private class Cookie9Shape(
 
 /**
  * 独立通用的 Expressive 用户头像组件。
- *
- * 核心特性：
- * 1. 业务无关性：不关心数据来自 Google 还是其他通道，仅专注解析 [avatarUri] 并渲染头像；
- * 2. 动效自闭环：内置 Material 3 Expressive 规范的 9-Sided Cookie Shape Morphing 动态心跳；
- * 3. 尺寸自适应：支持任意尺寸（如主设置页 48dp、Hero 界面 92dp），内部图标与内容按比例自适应；
- * 4. 纯净降级：未配置头像或加载中时，优雅展示标准中性用户轮廓。
- *
- * @param avatarUri 头像图片资源网络 URL 或本地路径
- * @param modifier 外部布局修饰符
- * @param size 头像容器直径尺寸
- * @param isHeartbeating 是否激活动态心跳形变动效
- * @param enableCookieShape 是否启用 Cookie 形变（为 false 时恒定保持正圆）
- * @param isConfigured 当前账号是否已配置/已连接
- * @param onClick 可选的轻触回调
+ * 内置 Material 3 Expressive 9-Sided Cookie Shape Morphing 心跳形变，未配置或加载中时降级为标准用户轮廓。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -425,3 +409,46 @@ fun ExpressiveUserAvatar(
         }
     }
 }
+
+@Preview(name = "Expressive User Avatar - Unconfigured", showBackground = true)
+@Composable
+private fun ExpressiveUserAvatarUnconfiguredPreview() {
+    AperireTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            ExpressiveUserAvatar(
+                avatarUri = null,
+                isConfigured = false,
+                size = 56.dp
+            )
+        }
+    }
+}
+
+@Preview(name = "Expressive User Avatar - Configured", showBackground = true)
+@Composable
+private fun ExpressiveUserAvatarConfiguredPreview() {
+    AperireTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            ExpressiveUserAvatar(
+                avatarUri = null,
+                isConfigured = true,
+                size = 56.dp
+            )
+        }
+    }
+}
+
+@Preview(name = "Expressive User Avatar - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun ExpressiveUserAvatarDarkPreview() {
+    AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
+        Box(modifier = Modifier.padding(16.dp)) {
+            ExpressiveUserAvatar(
+                avatarUri = null,
+                isConfigured = true,
+                size = 56.dp
+            )
+        }
+    }
+}
+

@@ -1,9 +1,13 @@
 package com.dollchestra.aperire.ui.components
 
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FabPosition
@@ -12,6 +16,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -28,8 +33,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.model.AppearanceSettings
+import com.dollchestra.aperire.domain.model.DarkModePreference
+import com.dollchestra.aperire.ui.theme.AperireTheme
 
 /* =========================================================================
  * 1. 页面级脚手架 (AperireScaffold)
@@ -50,24 +59,7 @@ object AperireScaffoldDefaults {
 
 /**
  * Aperire 全局统一页面脚手架。
- *
- * 核心设计约定：
- * 1. 默认底色收口为沉静柔和的 [MaterialTheme.colorScheme.surfaceContainer]，
- *    使内部的浮岛卡片与分段列表（采用 surfaceBright）天然凸显；
- * 2. 默认填满可用屏幕 ([Modifier.fillMaxSize])；
- * 3. 保持官方 Scaffold 的所有槽位能力（topBar, bottomBar, snackbarHost 等）；
- * 4. 特殊页面（如全屏毛玻璃、阅读器沉浸模式）支持显式传入 [containerColor] 进行覆盖。
- *
- * @param modifier 外部布局修饰符
- * @param topBar 页面顶部应用栏插槽 Composable
- * @param bottomBar 页面底部导航栏或控制条插槽 Composable
- * @param snackbarHost 轻量提示条插槽 Composable
- * @param floatingActionButton 悬浮操作按钮插槽 Composable
- * @param floatingActionButtonPosition 悬浮按钮在屏幕上的定位方式（默认为右下角 [FabPosition.End]）
- * @param containerColor 脚手架画布背景底色（默认为 [AperireScaffoldDefaults.containerColor]）
- * @param contentColor 内容默认绘制颜色
- * @param contentWindowInsets 系统窗口边距策略
- * @param content 页面主体内容 Composable，提供经过 topBar/bottomBar 计算后的 [PaddingValues]
+ * 默认底色为沉静柔和的 [MaterialTheme.colorScheme.surfaceContainer]，使内部卡片与分段列表天然凸显。
  */
 @Composable
 fun AperireScaffold(
@@ -102,22 +94,7 @@ fun AperireScaffold(
 
 /**
  * Aperire 全局统一沉浸式顶栏。
- *
- * 核心设计约定：
- * 1. 初始未滚动状态完全透明，无缝透出底层 [AperireScaffold] 的 surfaceContainer 画布；
- * 2. 内容向上滚动时，顶栏背景启用垂直梯度消融羽化（Vertical Gradient Falloff）：
- *    - 顶部 0% ~ 85% 高度（状态栏与标题区）：实体遮蔽，彻底阻断下方文字与杂色穿透；
- *    - 底部 85% ~ 100% 高度：快速羽化消融至完全透明，与下方的浮动坞及内容形成优雅呼吸感；
- * 3. 纯原生 Brush.verticalGradient 绘制，零外部依赖，GPU 硬件级高帧率合成。
- *
- * @param title 顶栏标题 Composable
- * @param modifier 外部布局修饰符
- * @param onBack 快捷返回回调（当 [navigationIcon] 为 null 且 [onBack] 不为 null 时自动生成标准返回按钮）
- * @param navigationIcon 导航区自定义图标插槽 Composable
- * @param actions 顶栏右侧操作按钮组插槽 Composable
- * @param windowInsets 系统窗口内边距（默认为 [TopAppBarDefaults.windowInsets]）
- * @param colors 顶栏颜色方案，为 null 时自动使用沉浸式透明+动态渐变方案
- * @param scrollBehavior 滚动行为关联状态 [TopAppBarScrollBehavior]
+ * 滚动时启用垂直梯度消融羽化，顶部遮蔽内容，底部快速羽化至完全透明。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -186,10 +163,7 @@ fun AperireTopAppBar(
  * ========================================================================= */
 
 /**
- * 分区小标题，标准搭配分段列表（SegmentedList）或内容卡片组使用。
- *
- * @param title 分区标题文案
- * @param modifier 外部布局修饰符
+ * 分区小标题，标准搭配分段列表或卡片组使用。
  */
 @Composable
 fun SectionHeader(
@@ -204,3 +178,59 @@ fun SectionHeader(
         modifier = modifier.padding(start = 6.dp, top = 8.dp, bottom = 4.dp)
     )
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Preview(name = "Page Layout & TopAppBar - Light", showBackground = true)
+@Composable
+private fun PageLayoutPreview() {
+    AperireTheme {
+        AperireScaffold(
+            topBar = {
+                AperireTopAppBar(
+                    title = { Text("设置") },
+                    onBack = {},
+                    actions = {
+                        IconButton(onClick = {}) {
+                            Icon(Icons.Default.MoreVert, contentDescription = null)
+                        }
+                    }
+                )
+            }
+        ) { paddingValues ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .padding(16.dp)
+            ) {
+                SectionHeader("阅读器偏好")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Preview(name = "Page Layout & TopAppBar - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PageLayoutDarkPreview() {
+    AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
+        AperireScaffold(
+            topBar = {
+                AperireTopAppBar(
+                    title = { Text("外观与排版") },
+                    onBack = {}
+                )
+            }
+        ) { paddingValues ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .padding(16.dp)
+            ) {
+                SectionHeader("字体设置")
+            }
+        }
+    }
+}
+

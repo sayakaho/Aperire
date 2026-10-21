@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.components
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberOverscrollEffect
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -56,25 +58,23 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.model.AppearanceSettings
+import com.dollchestra.aperire.domain.model.DarkModePreference
 import com.dollchestra.aperire.domain.model.TocNode
 import com.dollchestra.aperire.ui.icons.MyLocationIcon
 import com.dollchestra.aperire.ui.motion.MotionTokens
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.PillShape
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * 扁平化目录节点条目模型。
- *
- * 将树状目录递归展平为支持虚拟滚动的列表项，并记录视觉缩进层级与顶层分卷归属。
- *
- * @property node 原始树状目录节点 [TocNode]
- * @property topLevelId 所属顶层大卷节点的唯一标识 ID
- * @property visualDepth 视觉层级缩进深度（0 代表顶层分卷或根章节，>0 代表对应深度的子章节）
+ * 扁平化目录节点条目模型，记录视觉缩进层级与顶层分卷归属。
  */
 data class FlatTocItem(
     val node: TocNode,
@@ -84,9 +84,6 @@ data class FlatTocItem(
 
 /**
  * 将多叉树状目录结构递归展平为适合 [LazyColumn] 高性能渲染的一维扁平列表。
- *
- * @param nodes 原始树状目录根节点列表
- * @return 展平后携带视觉缩进深度与分卷从属的 [FlatTocItem] 列表
  */
 fun flattenAllNodes(nodes: List<TocNode>): List<FlatTocItem> {
     val result = mutableListOf<FlatTocItem>()
@@ -117,11 +114,7 @@ private const val PRE_JUMP_WINDOW_ITEMS = 8
 
 /**
  * 列表平滑滚动定位。
- *
- * 跨距超出 [PRE_JUMP_WINDOW_ITEMS] 阈值时先预置视口锚点，再通过物理弹簧减速平滑落位，
- * 消除超长跨距滚动时的中间项连续测量与渲染掉帧。
- *
- * @param targetIndex 目标定位列表项索引（0-based）
+ * 跨距超出阈值时先预置视口锚点，再通过物理弹簧减速平滑落位，消除超长跨距滚动时的中间项连续测量与渲染掉帧。
  */
 suspend fun LazyListState.smoothJumpToItem(targetIndex: Int) {
     if (targetIndex < 0) return
@@ -163,10 +156,6 @@ suspend fun LazyListState.smoothJumpToItem(targetIndex: Int) {
 
 /**
  * 将横向滚动条平滑居中对齐至指定的 Tab 标签项。
- *
- * @param tabIndex 目标 Tab 项索引（0-based）
- * @param totalTabs Tab 项总数
- * @param animate 是否播放减速平滑滚动动画（为 false 时瞬时定位）
  */
 suspend fun ScrollState.animateCenterToTab(tabIndex: Int, totalTabs: Int, animate: Boolean = true) {
     if (tabIndex < 0 || totalTabs <= 0) return
@@ -183,12 +172,6 @@ suspend fun ScrollState.animateCenterToTab(tabIndex: Int, totalTabs: Int, animat
 
 /**
  * 顶层大卷（分卷）横向胶囊导航栏。
- *
- * @param topNodes 顶层分卷节点列表
- * @param activeTopNodeId 当前正在阅读章节所属的顶层分卷节点 ID
- * @param scrollState 水平滚动的 [ScrollState]
- * @param onSelectTopNode 用户轻触分卷胶囊时的跳转回调
- * @param modifier 外部布局修饰符
  */
 @Composable
 fun TopNodeRail(
@@ -244,21 +227,8 @@ fun TopNodeRail(
 }
 
 /**
- * 树状目录滚动面板（TocListPane）。
- *
- * 展示层级缩进引线、大卷分割线、当前阅读章节高亮聚焦胶囊与悬浮快速定位按钮（FAB）。
- *
- * @param flatItems 已扁平化的目录项列表 [FlatTocItem]
- * @param currentChapterIndex 当前活动阅读章节索引（0-based）
- * @param onSelectChapter 用户点击某章节时的跳转回调，传回章节目标索引
- * @param modifier 外部布局修饰符
- * @param listState 列表滚动状态 [LazyListState]
- * @param contentPadding 列表内边距
- * @param showLocateFab 当当前阅读章节不在可视区域时，是否展示“快速定位到当前章节”的悬浮按钮
- * @param topNodes 可选的分卷导航节点列表
- * @param activeTopNodeId 当前活动分卷 ID
- * @param topRailScrollState 顶部横向分卷栏的滚动状态
- * @param isolateNestedScroll 是否完全隔离内部列表过度滚动事件，避免意外联动父级抽屉或页面滑动
+ * 树状目录滚动面板。
+ * 展示层级缩进引线、大卷分割线、当前阅读章节高亮聚焦胶囊与悬浮快速定位按钮。
  */
 @Composable
 fun TocListPane(
@@ -502,3 +472,69 @@ fun TocListPane(
         }
     }
 }
+
+private val previewMockTocNodes = listOf(
+    TocNode(
+        id = "vol_1",
+        title = "第一卷 · 暮秋之章",
+        targetChapterIndex = null,
+        children = listOf(
+            TocNode(id = "ch_1", title = "第一章 初始之旅", targetChapterIndex = 0),
+            TocNode(id = "ch_2", title = "第二章 林中回响", targetChapterIndex = 1)
+        )
+    ),
+    TocNode(
+        id = "vol_2",
+        title = "第二卷 · 凛冬之境",
+        targetChapterIndex = null,
+        children = listOf(
+            TocNode(id = "ch_3", title = "第三章 冰晶城堡", targetChapterIndex = 2)
+        )
+    )
+)
+
+@Preview(name = "TOC Components - Normal", showBackground = true, widthDp = 360, heightDp = 480)
+@Composable
+private fun TocComponentsPreview() {
+    AperireTheme {
+        val flatItems = remember { flattenAllNodes(previewMockTocNodes) }
+        val topRailScrollState = rememberScrollState()
+
+        Box(
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(16.dp)
+        ) {
+            TocListPane(
+                flatItems = flatItems,
+                currentChapterIndex = 1,
+                onSelectChapter = {},
+                topNodes = previewMockTocNodes,
+                activeTopNodeId = "vol_1",
+                topRailScrollState = topRailScrollState,
+                showLocateFab = true
+            )
+        }
+    }
+}
+
+@Preview(name = "TOC Components - Dark", showBackground = true, widthDp = 360, heightDp = 480, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun TocComponentsDarkPreview() {
+    AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
+        val flatItems = remember { flattenAllNodes(previewMockTocNodes) }
+        Box(
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(16.dp)
+        ) {
+            TocListPane(
+                flatItems = flatItems,
+                currentChapterIndex = 2,
+                onSelectChapter = {},
+                showLocateFab = true
+            )
+        }
+    }
+}
+

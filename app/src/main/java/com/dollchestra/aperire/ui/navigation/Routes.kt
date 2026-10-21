@@ -25,10 +25,6 @@ data object BookshelfRoute : RegularRoute
 
 /**
  * 全屏阅读器独立舞台路由。
- *
- * @property bookId 目标书籍主键 ID
- * @property initialChapterIndex 初始跳转的目标章节索引（0-based），为 null 时自动恢复上次阅读进度
- * @property isOpeningAsCover 是否以封面章节模式启动（触发封面共享元素转场）
  */
 @Serializable
 data class ReaderRoute(
@@ -39,8 +35,6 @@ data class ReaderRoute(
 
 /**
  * 书籍详情与元数据编辑页路由。
- *
- * @property bookId 目标书籍主键 ID
  */
 @Serializable
 data class BookDetailRoute(val bookId: Long) : RegularRoute
@@ -107,8 +101,6 @@ data object AboutSettingsRoute : RegularRoute
 
 /**
  * 将路由实体序列化为紧凑字符串，用于导航状态持久化与快照保存。
- *
- * @return 紧凑格式的路由序列化字符串
  */
 internal fun AperireRoute.serialize(): String = when (this) {
     BookshelfRoute -> "BookshelfRoute"
@@ -128,9 +120,6 @@ internal fun AperireRoute.serialize(): String = when (this) {
 
 /**
  * 将序列化字符串反序列化为顶层路由实体 [AperireRoute]。
- *
- * @param raw 路由序列化原始字符串
- * @return 解析得到的 [AperireRoute] 实例
  */
 internal fun deserializeRoute(raw: String): AperireRoute {
     val parts = raw.split(":")
@@ -147,9 +136,6 @@ internal fun deserializeRoute(raw: String): AperireRoute {
 
 /**
  * 将序列化字符串反序列化为常规页面栈路由 [RegularRoute]，解析失败时安全回退至 [BookshelfRoute]。
- *
- * @param raw 路由序列化原始字符串
- * @return 解析得到的 [RegularRoute] 实例
  */
 internal fun deserializeRegularRoute(raw: String): RegularRoute {
     val parts = raw.split(":")

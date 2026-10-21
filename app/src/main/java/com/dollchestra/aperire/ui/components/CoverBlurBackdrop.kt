@@ -21,8 +21,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -30,27 +32,14 @@ import java.io.File
 import androidx.compose.ui.Alignment
 
 /**
- * 封面模糊底板遮罩风格密封契约。
- *
- * 区分阅读器全屏全局柔光暗化（[ReaderDark]）与详情页展台垂直渐变保护（[HeroGradient]）。
+ * 封面模糊底板遮罩风格契约，支持阅读器全局暗化与详情页垂直表面渐变。
  */
 sealed interface CoverBlurScrim {
-    /**
-     * 阅读器全屏沉浸风格：全局柔光暗化。
-     *
-     * @property dimColor 遮罩底色（默认为纯黑）
-     * @property dimAlpha 遮罩不透明度（默认 0.65f）
-     */
     data class ReaderDark(
         val dimColor: Color = Color.Black,
         val dimAlpha: Float = 0.65f
     ) : CoverBlurScrim
 
-    /**
-     * 详情页 Hero 展台风格：状态栏保护与垂直四阶平滑淡出融入页面底色。
-     *
-     * @property surfaceColor 目标界面的背景底色，用于平滑过渡融合
-     */
     data class HeroGradient(
         val surfaceColor: Color
     ) : CoverBlurScrim
@@ -58,11 +47,6 @@ sealed interface CoverBlurScrim {
 
 /**
  * 在后台线程对小分辨率位图执行滑动窗口盒式平滑模糊。
- *
- * 纯内存整数运算，在 36x54 像素矩阵下耗时 < 0.2ms，零 GPU 着色器开销。
- *
- * @param bitmap 待就地执行模糊卷积的可变 [Bitmap] 实例
- * @param radius 盒式卷积窗口半径（默认为 2）
  */
 internal fun fastBoxBlur(bitmap: Bitmap, radius: Int = 2) {
     val w = bitmap.width
@@ -140,9 +124,6 @@ internal fun fastBoxBlur(bitmap: Bitmap, radius: Int = 2) {
 
 /**
  * 将原图安全转换为极低分辨率平滑模糊位图（36x54），供全屏背景直接拉伸采样。
- *
- * @param source 原始源位图 [Bitmap]
- * @return 双重盒式卷积平滑后的微缩 [ImageBitmap]
  */
 internal fun generatePreblurredBitmap(source: Bitmap): ImageBitmap {
     val mutableBitmap = if (source.config == Bitmap.Config.HARDWARE || !source.isMutable) {
@@ -159,13 +140,6 @@ internal fun generatePreblurredBitmap(source: Bitmap): ImageBitmap {
 
 /**
  * 统一的封面预模糊位图异步加载与内存缓存获取器。
- *
- * 命中缓存时直接同步返回预模糊位图，彻底免除 GPU 实时高斯模糊开销。
- *
- * @param bookId 目标书籍主键 ID
- * @param coverPath 沙盒中封面图片的相对路径
- * @param bookUuid 可选的书籍全局 UUID 标识
- * @return 承载预模糊位图的响应式状态 [State]
  */
 @Composable
 fun rememberCoverBlurBitmap(
@@ -230,15 +204,7 @@ fun rememberCoverBlurBitmap(
 
 /**
  * 统一的封面位图异步加载与内存缓存获取器。
- *
- * 调度策略：
- * 1. 优先以同步方式命中全局 LRU 硬件位图缓存（[coverMemoryCache]），保障无缝转场与零白屏；
- * 2. 未命中时在 IO 线程安全异步读取应用私有目录文件并采样解码，成功后自动回填缓存。
- *
- * @param bookId 目标书籍主键 ID
- * @param coverPath 沙盒中封面图片的相对路径
- * @param bookUuid 可选的书籍全局 UUID 标识
- * @return 承载封面位图的响应式状态 [State]
+ * 优先同步命中全局 LRU 位图缓存，未命中时在 IO 线程异步读取并采样解码。
  */
 @Composable
 fun rememberCoverBitmap(
@@ -328,23 +294,8 @@ fun rememberCoverBitmap(
 }
 
 /**
- * 统一的封面高斯模糊背景底板（CoverBlurBackdrop）。
- *
- * 核心规范：
- * - 统一标准缩放系数（scale = 1.25f），消除高斯模糊边缘渗黑与虚边；
- * - 统一标准模糊半径（20.dp）与底图混合通透度（alpha = 0.85f）；
- * - 若使用预模糊位图（[isPreblurred] = true），自动绕过系统 [Modifier.blur]，享受零着色器 GPU 硬件加速；
- * - 统一遮罩体系（阅读器深色全局柔光 vs 详情页四阶垂直表面渐变）；
- * - 空封面状态下自动回退为 Material 3 surfaceContainer 优雅材质渐变。
- *
- * @param coverBitmap 待模糊展示的封面位图（可为原图或预模糊微缩图），为 null 时展示材质渐变兜底
- * @param modifier 外部布局修饰符
- * @param scrim 遮罩层配置方案（[CoverBlurScrim]）
- * @param alignment 底图在视窗中的对齐方式（默认为居中对齐）
- * @param blurRadius 动态高斯模糊半径（dp）
- * @param scale 底图防黑边外扩缩放倍率
- * @param imageAlpha 模糊底图的渲染透明度
- * @param isPreblurred 位图是否已经过离线盒式模糊（为 true 时绕过系统 Compose Blur 修饰符）
+ * 统一的封面高斯模糊背景底板。
+ * 默认采用 1.25f 边缘防黑边外扩缩放倍率与 20dp 模糊半径；无封面时优雅回退为 Material 3 表面层级渐变。
  */
 @Composable
 fun CoverBlurBackdrop(
@@ -413,3 +364,27 @@ fun CoverBlurBackdrop(
         }
     }
 }
+
+@Preview(name = "Cover Blur Backdrop - Placeholder", showBackground = true, widthDp = 300, heightDp = 200)
+@Composable
+private fun CoverBlurBackdropPlaceholderPreview() {
+    AperireTheme {
+        CoverBlurBackdrop(
+            coverBitmap = null,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+@Preview(name = "Cover Blur Backdrop - Hero Gradient", showBackground = true, widthDp = 300, heightDp = 200)
+@Composable
+private fun CoverBlurBackdropHeroGradientPreview() {
+    AperireTheme {
+        CoverBlurBackdrop(
+            coverBitmap = null,
+            scrim = CoverBlurScrim.HeroGradient(surfaceColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+

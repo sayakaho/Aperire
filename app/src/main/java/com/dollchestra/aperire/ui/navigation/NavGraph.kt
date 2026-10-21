@@ -84,11 +84,6 @@ import kotlinx.coroutines.withContext
  *
  * 并发与线程安全模型：
  * - 运行于主线程，状态变更与生命周期事件由 Compose 导航渲染管线同步调度。
- *
- * @param key 页面的全局唯一索引标识
- * @param route 当前条目对应的强类型路由对象
- * @param application 当前应用的全局 [Application] 上下文
- * @param restoredState 恢复重建时注入的已保存实例状态 [Bundle]
  */
 internal class AperireNavEntry<out R : AperireRoute>(
     val key: String,
@@ -224,8 +219,6 @@ private class AperireNavigator(
 
     /**
      * 清理并彻底析构指定阅读器条目，重置阅读器舞台状态并移除关联的瞬时保存状态。
-     *
-     * @param readerEntry 待清理的阅读器条目容器
      */
     fun cleanupReaderEntry(readerEntry: AperireNavEntry<ReaderRoute>) {
         if (activeReaderEntry?.key == readerEntry.key) {
@@ -242,8 +235,6 @@ private class AperireNavigator(
 
     /**
      * 从常规页面栈中移除指定条目并执行资源彻底清理。
-     *
-     * @param entry 待出栈并销毁的常规页面条目
      */
     fun removeRegularEntryAndCleanup(entry: AperireNavEntry<RegularRoute>) {
         regularStack.remove(entry)
@@ -255,10 +246,6 @@ private class AperireNavigator(
      * 打开全屏阅读器舞台。
      *
      * 若为封面模式则触发封面可寻址共享元素转场；若为常规正文阅读则启动 AOSP 前进滑入转场。
-     *
-     * @param route 目标阅读器强类型路由
-     * @param density 屏幕像素密度系数
-     * @param isRtl 是否为从右至左（RTL）书写方向
      */
     fun openReader(route: ReaderRoute, density: Float, isRtl: Boolean) {
         stageController.completePendingCloseNow()
@@ -306,9 +293,6 @@ private class AperireNavigator(
 
     /**
      * 通过顶部导航栏返回键或手势点击关闭阅读器。
-     *
-     * @param density 屏幕像素密度系数
-     * @param isRtl 是否为从右至左（RTL）书写方向
      */
     fun closeReaderByClick(density: Float, isRtl: Boolean) {
         val readerEntry = activeReaderEntry ?: return
@@ -334,10 +318,6 @@ private class AperireNavigator(
 
     /**
      * 向目标路由导航，根据路由类型自动分发至常规页面栈或阅读器舞台。
-     *
-     * @param route 目标路由对象
-     * @param density 屏幕像素密度系数
-     * @param isRtl 是否为从右至左（RTL）书写方向
      */
     fun navigateTo(route: AperireRoute, density: Float, isRtl: Boolean) {
         stageController.completePendingCloseNow()
@@ -370,10 +350,6 @@ private class AperireNavigator(
 
     /**
      * 在保留全屏阅读器舞台实例的前提下挂起阅读器，并压栈打开书籍详情页。
-     *
-     * @param bookId 目标书籍主键 ID
-     * @param density 屏幕像素密度系数
-     * @param isRtl 是否为从右至左（RTL）书写方向
      */
     fun suspendReaderAndNavigateToDetail(bookId: Long, density: Float, isRtl: Boolean) {
         updateSuspendedByDetail(true)
@@ -382,9 +358,6 @@ private class AperireNavigator(
 
     /**
      * 普通点击出栈返回，按当前顶层活动舞台执行平滑回退动画。
-     *
-     * @param density 屏幕像素密度系数
-     * @param isRtl 是否为从右至左（RTL）书写方向
      */
     fun popBackStackByClick(density: Float, isRtl: Boolean) {
         if (isReaderSuspendedByDetail && regularStack.size > 1 && !stageController.isClosing) {
@@ -417,8 +390,6 @@ private class AperireNavigator(
 
     /**
      * 阅读器内部章节切换时同步更新封面转场状态机。
-     *
-     * @param isCover 当前活动章节是否为封面章节
      */
     fun onCoverChapterChanged(isCover: Boolean) {
         if (isCurrentReaderAtCover != isCover && activeReaderEntry != null && !isCoverPredictiveSeeking) {
@@ -439,13 +410,6 @@ private class AperireNavigator(
 
     /**
      * 处理全屏阅读器舞台的系统级预测式返回手势。
-     *
-     * @param progressFlow 系统 [BackEventCompat] 预测式返回事件流
-     * @param size 舞台物理视窗尺寸
-     * @param density 屏幕像素密度系数
-     * @param isRtl 是否为从右至左（RTL）书写方向
-     * @param cornerRadius 物理窗口圆角半径（px）
-     * @param darkTheme 是否为深色模式
      */
     suspend fun handleReaderPredictiveBack(
         progressFlow: Flow<BackEventCompat>,
@@ -497,13 +461,6 @@ private class AperireNavigator(
 
     /**
      * 处理常规页面栈的系统级预测式返回手势。
-     *
-     * @param progressFlow 系统 [BackEventCompat] 预测式返回事件流
-     * @param size 舞台物理视窗尺寸
-     * @param density 屏幕像素密度系数
-     * @param isRtl 是否为从右至左（RTL）书写方向
-     * @param cornerRadius 物理窗口圆角半径（px）
-     * @param darkTheme 是否为深色模式
      */
     suspend fun handleRegularPredictiveBack(
         progressFlow: Flow<BackEventCompat>,
@@ -555,9 +512,6 @@ private class AperireNavigator(
 /**
  * 应用根级导航图，管理常规页面栈与全屏阅读器双舞台架构。
  * 针对封面章节与正文阅读器分别采用可寻址共享元素（[SeekableTransitionState]）与 AOSP 原生双阶段预测式返回。
- *
- * @param bookshelfViewModel 书架主界面的 [BookshelfViewModel] 实例
- * @param appearanceSettings 当前全局外观与主题偏好配置 [AppearanceSettings]
  */
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalTransitionApi::class)
 @Composable

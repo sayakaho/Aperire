@@ -77,21 +77,79 @@ import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.domain.model.ReaderThemeItem
 import com.dollchestra.aperire.domain.model.ReadingSettings
+import androidx.compose.ui.tooling.preview.Preview
+import com.dollchestra.aperire.ui.theme.AperireTheme
+
+sealed interface PageThemeAction {
+    data class AddCustomTheme(val theme: ReaderThemeItem) : PageThemeAction
+    data class SelectTheme(val themeId: String) : PageThemeAction
+    data class RenameCustomTheme(val themeId: String, val newName: String) : PageThemeAction
+    data class DeleteCustomTheme(val themeId: String, val fallbackThemeId: String) : PageThemeAction
+    data class UpdateThemeColors(
+        val themeId: String,
+        val lightBg: String,
+        val lightText: String,
+        val darkBg: String,
+        val darkText: String
+    ) : PageThemeAction
+    data class ToggleThemeFollowSystem(val follow: Boolean) : PageThemeAction
+    data class SetThemeManualDarkMode(val isDark: Boolean) : PageThemeAction
+    data class SetMarginTopDp(val margin: Float) : PageThemeAction
+    data class SetMarginBottomDp(val margin: Float) : PageThemeAction
+    data class SetMarginLeftDp(val margin: Float) : PageThemeAction
+    data class SetMarginRightDp(val margin: Float) : PageThemeAction
+}
 
 /**
- * 页面排版与主题设置分区（Page & Theme）。
- *
- * 包含：预设基底色板、自定义浅色/深色模式背景与文字配色、跟随系统暗色、页面四向独立边距与页眉页脚状态栏定制。
- *
- * @param viewModel 阅读设置 ViewModel [ReaderSettingsViewModel]
+ * 页面排版与主题设置分区。
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PageThemeSettingsSection(
     viewModel: ReaderSettingsViewModel = viewModel()
 ) {
-    val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
+
+    PageThemeSettingsContent(
+        settings = settings,
+        onAction = { action ->
+            when (action) {
+                is PageThemeAction.AddCustomTheme -> viewModel.addCustomTheme(action.theme)
+                is PageThemeAction.SelectTheme -> viewModel.setSelectedThemeId(action.themeId)
+                is PageThemeAction.RenameCustomTheme -> viewModel.renameCustomTheme(action.themeId, action.newName)
+                is PageThemeAction.DeleteCustomTheme -> viewModel.deleteCustomTheme(action.themeId, action.fallbackThemeId)
+                is PageThemeAction.UpdateThemeColors -> viewModel.updateThemeColors(
+                    action.themeId,
+                    action.lightBg,
+                    action.lightText,
+                    action.darkBg,
+                    action.darkText
+                )
+                is PageThemeAction.ToggleThemeFollowSystem -> viewModel.setThemeFollowSystem(action.follow)
+                is PageThemeAction.SetThemeManualDarkMode -> viewModel.setThemeManualDarkMode(action.isDark)
+                is PageThemeAction.SetMarginTopDp -> viewModel.setMarginTopDp(action.margin)
+                is PageThemeAction.SetMarginBottomDp -> viewModel.setMarginBottomDp(action.margin)
+                is PageThemeAction.SetMarginLeftDp -> viewModel.setMarginLeftDp(action.margin)
+                is PageThemeAction.SetMarginRightDp -> viewModel.setMarginRightDp(action.margin)
+            }
+        },
+        statusBarSection = {
+            ReaderStatusBarSection(
+                settings = settings,
+                viewModel = viewModel
+            )
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun PageThemeSettingsContent(
+    settings: ReadingSettings,
+    onAction: (PageThemeAction) -> Unit,
+    statusBarSection: @Composable () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
     val defaultSettings = remember { ReadingSettings() }
 
     val builtInThemes = rememberBuiltInReaderThemes()
@@ -107,11 +165,15 @@ internal fun PageThemeSettingsSection(
 
     fun updateThemeColors(newLightBg: String, newLightText: String, newDarkBg: String, newDarkText: String) {
         if (currentTheme.isBuiltIn) return
-        viewModel.updateThemeColors(currentTheme.id, newLightBg, newLightText, newDarkBg, newDarkText)
-    }
-
-    fun selectTheme(theme: ReaderThemeItem) {
-        viewModel.setSelectedThemeId(theme.id)
+        onAction(
+            PageThemeAction.UpdateThemeColors(
+                themeId = currentTheme.id,
+                lightBg = newLightBg,
+                lightText = newLightText,
+                darkBg = newDarkBg,
+                darkText = newDarkText
+            )
+        )
     }
 
     val followSystem = settings.themeFollowSystem
@@ -125,7 +187,7 @@ internal fun PageThemeSettingsSection(
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = Modifier.fillMaxSize()
+        modifier = modifier.fillMaxSize()
     ) {
         // -----------------------------------------------------------------
         // A. 阅读器主题 (Reader Theme: 预设横排 + 预设名与删除 + 4色微调)
@@ -161,7 +223,7 @@ internal fun PageThemeSettingsSection(
                                     darkBgHex = currentTheme.darkBgHex,
                                     darkTextHex = currentTheme.darkTextHex
                                 )
-                                viewModel.addCustomTheme(newTheme)
+                                onAction(PageThemeAction.AddCustomTheme(newTheme))
                             }
                             .padding(4.dp)
                     ) {
@@ -201,7 +263,7 @@ internal fun PageThemeSettingsSection(
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
-                                .clickable { selectTheme(theme) }
+                                .clickable { onAction(PageThemeAction.SelectTheme(theme.id)) }
                                 .padding(4.dp)
                         ) {
                             Box(
@@ -292,7 +354,7 @@ internal fun PageThemeSettingsSection(
                                             value = currentTheme.name,
                                             onValueChange = { newName ->
                                                 if (!isBuiltIn) {
-                                                    viewModel.renameCustomTheme(currentTheme.id, newName)
+                                                    onAction(PageThemeAction.RenameCustomTheme(currentTheme.id, newName))
                                                 }
                                             },
                                             readOnly = isBuiltIn,
@@ -318,7 +380,12 @@ internal fun PageThemeSettingsSection(
                             IconButton(
                                 onClick = {
                                     if (!isBuiltIn) {
-                                        viewModel.deleteCustomTheme(currentTheme.id, fallbackThemeId = builtInThemes[1].id)
+                                        onAction(
+                                            PageThemeAction.DeleteCustomTheme(
+                                                themeId = currentTheme.id,
+                                                fallbackThemeId = builtInThemes[1].id
+                                            )
+                                        )
                                     }
                                 },
                                 enabled = !isBuiltIn
@@ -393,7 +460,7 @@ internal fun PageThemeSettingsSection(
                             title = stringResource(R.string.reader_settings_theme_follow_system),
                             subtitle = stringResource(R.string.reader_settings_theme_follow_system_desc),
                             checked = followSystem,
-                            onCheckedChange = { viewModel.setThemeFollowSystem(it) }
+                            onCheckedChange = { onAction(PageThemeAction.ToggleThemeFollowSystem(it)) }
                         )
                     }
                 }
@@ -426,7 +493,7 @@ internal fun PageThemeSettingsSection(
                             )
                         ),
                         selectedIndex = if (manualDarkMode) 1 else 0,
-                        onSelectIndex = { viewModel.setThemeManualDarkMode(it == 1) }
+                        onSelectIndex = { onAction(PageThemeAction.SetThemeManualDarkMode(it == 1)) }
                     )
                 }
             }
@@ -444,7 +511,7 @@ internal fun PageThemeSettingsSection(
                         title = stringResource(R.string.reader_settings_margin_top),
                         valueBadgeText = stringResource(R.string.reader_settings_margin_val, marginTopDp.toInt()),
                         value = marginTopDp,
-                        onValueChange = { viewModel.setMarginTopDp(((it / 2f).roundToInt() * 2).toFloat()) },
+                        onValueChange = { onAction(PageThemeAction.SetMarginTopDp(((it / 2f).roundToInt() * 2).toFloat())) },
                         valueRange = 12f..64f,
                         defaultValue = defaultSettings.pagePaddingTopDp,
                         steps = 25,
@@ -459,7 +526,7 @@ internal fun PageThemeSettingsSection(
                         title = stringResource(R.string.reader_settings_margin_bottom),
                         valueBadgeText = stringResource(R.string.reader_settings_margin_val, marginBottomDp.toInt()),
                         value = marginBottomDp,
-                        onValueChange = { viewModel.setMarginBottomDp(((it / 2f).roundToInt() * 2).toFloat()) },
+                        onValueChange = { onAction(PageThemeAction.SetMarginBottomDp(((it / 2f).roundToInt() * 2).toFloat())) },
                         valueRange = 12f..64f,
                         defaultValue = defaultSettings.pagePaddingBottomDp,
                         steps = 25,
@@ -474,7 +541,7 @@ internal fun PageThemeSettingsSection(
                         title = stringResource(R.string.reader_settings_margin_left),
                         valueBadgeText = stringResource(R.string.reader_settings_margin_val, marginLeftDp.toInt()),
                         value = marginLeftDp,
-                        onValueChange = { viewModel.setMarginLeftDp(((it / 2f).roundToInt() * 2).toFloat()) },
+                        onValueChange = { onAction(PageThemeAction.SetMarginLeftDp(((it / 2f).roundToInt() * 2).toFloat())) },
                         valueRange = 8f..48f,
                         defaultValue = defaultSettings.pagePaddingLeftDp,
                         steps = 19,
@@ -489,7 +556,7 @@ internal fun PageThemeSettingsSection(
                         title = stringResource(R.string.reader_settings_margin_right),
                         valueBadgeText = stringResource(R.string.reader_settings_margin_val, marginRightDp.toInt()),
                         value = marginRightDp,
-                        onValueChange = { viewModel.setMarginRightDp(((it / 2f).roundToInt() * 2).toFloat()) },
+                        onValueChange = { onAction(PageThemeAction.SetMarginRightDp(((it / 2f).roundToInt() * 2).toFloat())) },
                         valueRange = 8f..48f,
                         defaultValue = defaultSettings.pagePaddingRightDp,
                         steps = 19,
@@ -504,11 +571,19 @@ internal fun PageThemeSettingsSection(
         // C. 阅读状态栏 (Reader Status Bar Section)
         // -----------------------------------------------------------------
         item {
-            ReaderStatusBarSection(
-                settings = settings,
-                viewModel = viewModel
-            )
+            statusBarSection()
         }
+    }
+}
+
+@Preview(name = "Page Theme Settings Preview", showBackground = true)
+@Composable
+private fun PageThemeSettingsContentPreview() {
+    AperireTheme {
+        PageThemeSettingsContent(
+            settings = ReadingSettings(),
+            onAction = {}
+        )
     }
 }
 

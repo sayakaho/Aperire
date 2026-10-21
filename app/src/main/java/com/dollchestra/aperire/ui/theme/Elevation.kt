@@ -6,9 +6,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * 复合海拔高度规范模型。
- *
- * @property tonal 驱动 Material 3 表面色调叠加的逻辑海拔高度 [Dp]
- * @property shadow 驱动渲染管线绘制投影轮廓的物理阴影海拔高度 [Dp]
+ * 包含用于 Material 3 表面色调叠加的逻辑海拔与用于物理阴影绘制的阴影海拔。
  */
 @Immutable
 data class ElevationLevel(

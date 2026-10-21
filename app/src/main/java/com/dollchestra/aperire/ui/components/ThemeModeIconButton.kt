@@ -1,5 +1,8 @@
 package com.dollchestra.aperire.ui.components
 
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.DarkMode
@@ -17,18 +20,16 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.model.AppearanceSettings
 import com.dollchestra.aperire.domain.model.DarkModePreference
 import com.dollchestra.aperire.ui.settings.labelRes
+import com.dollchestra.aperire.ui.theme.AperireTheme
 
 /**
- * MD3E 规范全局主题模式切换按钮（跟随系统 -> 浅色 -> 深色循环切换）。
- *
- * 配备带有小三角指示（Caret）的动态说明 Tooltip。
- *
- * @param darkMode 当前生效的暗色主题偏好枚举 [DarkModePreference]
- * @param onToggle 用户点击图标时的循环切换回调
- * @param modifier 外部布局修饰符
+ * 全局主题模式切换按钮，支持跟随系统、浅色与深色循环切换。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -69,3 +70,34 @@ fun ThemeModeIconButton(
         }
     }
 }
+
+@Preview(name = "Theme Mode Icon Button - System / Light", showBackground = true)
+@Composable
+private fun ThemeModeIconButtonPreview() {
+    AperireTheme {
+        Row(modifier = Modifier.padding(16.dp)) {
+            ThemeModeIconButton(
+                darkMode = DarkModePreference.System,
+                onToggle = {}
+            )
+            ThemeModeIconButton(
+                darkMode = DarkModePreference.Light,
+                onToggle = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Theme Mode Icon Button - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun ThemeModeIconButtonDarkPreview() {
+    AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
+        Row(modifier = Modifier.padding(16.dp)) {
+            ThemeModeIconButton(
+                darkMode = DarkModePreference.Dark,
+                onToggle = {}
+            )
+        }
+    }
+}
+

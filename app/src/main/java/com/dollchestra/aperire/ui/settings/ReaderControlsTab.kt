@@ -84,16 +84,36 @@ import com.dollchestra.aperire.ui.components.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.components.SegmentedGroup
 import com.dollchestra.aperire.ui.components.SegmentedSliderItem
 import com.dollchestra.aperire.ui.components.SegmentedSwitchItem
+import androidx.compose.ui.tooling.preview.Preview
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import kotlin.math.roundToInt
 
+sealed interface ControlsAction {
+    data class SelectPageMode(val mode: PageMode) : ControlsAction
+    data class SelectDampedPullSensitivity(val sensitivity: DampedPullSensitivity) : ControlsAction
+    data class SelectPageTurnAnimation(val animation: PageTurnAnimation) : ControlsAction
+    data class SetScrollOverlapDp(val overlapDp: Float) : ControlsAction
+    data class ToggleEdgeFadeMask(val enabled: Boolean) : ControlsAction
+    data class ToggleHideScrollBar(val hide: Boolean) : ControlsAction
+    data class ToggleTapSidesToTurn(val enabled: Boolean) : ControlsAction
+    data class ToggleSwapTapZones(val enabled: Boolean) : ControlsAction
+    data class ToggleOneHandedMode(val enabled: Boolean) : ControlsAction
+    data class SelectTapZoneLayout(val layout: TapZoneLayout) : ControlsAction
+    data class SetCustomTapGridLines(val x1: Float, val x2: Float, val y1: Float, val y2: Float) : ControlsAction
+    data class SetCustomTapGridCellAction(val index: Int, val action: ReaderTapAction) : ControlsAction
+    data object ResetCustomTapGrid : ControlsAction
+    data class ToggleAutoTurnEnabled(val enabled: Boolean) : ControlsAction
+    data class SetAutoTurnIntervalSeconds(val seconds: Int) : ControlsAction
+    data class SelectDoubleTapAction(val action: DoubleTapAction) : ControlsAction
+    data class ToggleVolumeKeyTurn(val enabled: Boolean) : ControlsAction
+    data class ToggleReverseVolumeKeys(val enabled: Boolean) : ControlsAction
+    data class ToggleHapticFeedback(val enabled: Boolean) : ControlsAction
+    data class ToggleBoundaryHapticFeedback(val enabled: Boolean) : ControlsAction
+    data class ToggleKeepScreenOn(val enabled: Boolean) : ControlsAction
+}
+
 /**
- * 翻页与操作设置分区（Controls）。
- *
- * 包含：翻页模式选择（水平/垂直）、阻尼切章灵敏度、仿真翻页动画、滚屏重叠与渐变遮罩、
- * 触控点击翻页热区方案与自定义九宫格调节、自动翻页、双击快捷动作、物理音量键翻页与触觉震动反馈。
- *
- * @param viewModel 阅读设置 ViewModel [ReaderSettingsViewModel]
- * @param modifier 外部布局修饰符
+ * 翻页与操作设置分区。
  */
 @Composable
 internal fun ControlsSettingsSection(
@@ -104,83 +124,40 @@ internal fun ControlsSettingsSection(
 
     ControlsSettingsContent(
         settings = settings,
-        onPageModeChange = viewModel::setPageMode,
-        onDampedPullSensitivityChange = viewModel::setDampedPullSensitivity,
-        onPageTurnAnimationChange = viewModel::setPageTurnAnimation,
-        onScrollOverlapChange = viewModel::setScrollOverlapDp,
-        onEdgeFadeMaskChange = viewModel::setEdgeFadeMask,
-        onHideScrollBarChange = viewModel::setHideScrollBar,
-        onTapSidesToTurnChange = viewModel::setTapSidesToTurn,
-        onSwapTapZonesChange = viewModel::setSwapTapZones,
-        onOneHandedModeChange = viewModel::setOneHandedMode,
-        onTapZoneLayoutChange = viewModel::setTapZoneLayout,
-        onCustomTapGridLinesChange = viewModel::setCustomTapGridLines,
-        onCustomTapGridCellActionChange = viewModel::setCustomTapGridCellAction,
-        onResetCustomTapGrid = viewModel::resetCustomTapGrid,
-        onAutoTurnEnabledChange = viewModel::setAutoTurnEnabled,
-        onAutoTurnIntervalChange = viewModel::setAutoTurnIntervalSeconds,
-        onDoubleTapActionChange = viewModel::setDoubleTapAction,
-        onVolumeKeyTurnChange = viewModel::setVolumeKeyTurn,
-        onReverseVolumeKeysChange = viewModel::setReverseVolumeKeys,
-        onHapticFeedbackChange = viewModel::setHapticFeedback,
-        onBoundaryHapticFeedbackChange = viewModel::setBoundaryHapticFeedback,
-        onKeepScreenOnChange = viewModel::setKeepScreenOn,
+        onAction = { action ->
+            when (action) {
+                is ControlsAction.SelectPageMode -> viewModel.setPageMode(action.mode)
+                is ControlsAction.SelectDampedPullSensitivity -> viewModel.setDampedPullSensitivity(action.sensitivity)
+                is ControlsAction.SelectPageTurnAnimation -> viewModel.setPageTurnAnimation(action.animation)
+                is ControlsAction.SetScrollOverlapDp -> viewModel.setScrollOverlapDp(action.overlapDp)
+                is ControlsAction.ToggleEdgeFadeMask -> viewModel.setEdgeFadeMask(action.enabled)
+                is ControlsAction.ToggleHideScrollBar -> viewModel.setHideScrollBar(action.hide)
+                is ControlsAction.ToggleTapSidesToTurn -> viewModel.setTapSidesToTurn(action.enabled)
+                is ControlsAction.ToggleSwapTapZones -> viewModel.setSwapTapZones(action.enabled)
+                is ControlsAction.ToggleOneHandedMode -> viewModel.setOneHandedMode(action.enabled)
+                is ControlsAction.SelectTapZoneLayout -> viewModel.setTapZoneLayout(action.layout)
+                is ControlsAction.SetCustomTapGridLines -> viewModel.setCustomTapGridLines(action.x1, action.x2, action.y1, action.y2)
+                is ControlsAction.SetCustomTapGridCellAction -> viewModel.setCustomTapGridCellAction(action.index, action.action)
+                ControlsAction.ResetCustomTapGrid -> viewModel.resetCustomTapGrid()
+                is ControlsAction.ToggleAutoTurnEnabled -> viewModel.setAutoTurnEnabled(action.enabled)
+                is ControlsAction.SetAutoTurnIntervalSeconds -> viewModel.setAutoTurnIntervalSeconds(action.seconds)
+                is ControlsAction.SelectDoubleTapAction -> viewModel.setDoubleTapAction(action.action)
+                is ControlsAction.ToggleVolumeKeyTurn -> viewModel.setVolumeKeyTurn(action.enabled)
+                is ControlsAction.ToggleReverseVolumeKeys -> viewModel.setReverseVolumeKeys(action.enabled)
+                is ControlsAction.ToggleHapticFeedback -> viewModel.setHapticFeedback(action.enabled)
+                is ControlsAction.ToggleBoundaryHapticFeedback -> viewModel.setBoundaryHapticFeedback(action.enabled)
+                is ControlsAction.ToggleKeepScreenOn -> viewModel.setKeepScreenOn(action.enabled)
+            }
+        },
         modifier = modifier
     )
 }
 
-/**
- * 翻页与操作内容呈现组件（无状态解耦设计）。
- *
- * @param settings 当前生效的阅读器偏好设置 [ReadingSettings]
- * @param onPageModeChange 翻页模式变更回调
- * @param onDampedPullSensitivityChange 阻尼下拉灵敏度变更回调
- * @param onPageTurnAnimationChange 仿真翻页动画变更回调
- * @param onScrollOverlapChange 滚动重叠高度变更回调
- * @param onEdgeFadeMaskChange 边缘渐隐遮罩开关回调
- * @param onHideScrollBarChange 隐藏滚动条开关回调
- * @param onTapSidesToTurnChange 屏幕边缘翻页主开关回调
- * @param onSwapTapZonesChange 左右热区对调开关回调
- * @param onOneHandedModeChange 单手模式开关回调
- * @param onTapZoneLayoutChange 热区预设布局切换回调
- * @param onCustomTapGridLinesChange 自定义网格分割线更新回调
- * @param onCustomTapGridCellActionChange 自定义网格单元动作更新回调
- * @param onResetCustomTapGrid 重置自定义网格回调
- * @param onAutoTurnEnabledChange 自动翻页开关回调
- * @param onAutoTurnIntervalChange 自动翻页间隔时间变更回调
- * @param onDoubleTapActionChange 双击动作变更回调
- * @param onVolumeKeyTurnChange 音量键翻页开关回调
- * @param onReverseVolumeKeysChange 音量键反向开关回调
- * @param onHapticFeedbackChange 翻页震动开关回调
- * @param onBoundaryHapticFeedbackChange 边界阻尼震动开关回调
- * @param onKeepScreenOnChange 屏幕常亮开关回调
- * @param modifier 外部布局修饰符
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ControlsSettingsContent(
     settings: ReadingSettings,
-    onPageModeChange: (PageMode) -> Unit,
-    onDampedPullSensitivityChange: (DampedPullSensitivity) -> Unit,
-    onPageTurnAnimationChange: (PageTurnAnimation) -> Unit,
-    onScrollOverlapChange: (Float) -> Unit,
-    onEdgeFadeMaskChange: (Boolean) -> Unit,
-    onHideScrollBarChange: (Boolean) -> Unit,
-    onTapSidesToTurnChange: (Boolean) -> Unit,
-    onSwapTapZonesChange: (Boolean) -> Unit,
-    onOneHandedModeChange: (Boolean) -> Unit,
-    onTapZoneLayoutChange: (TapZoneLayout) -> Unit,
-    onCustomTapGridLinesChange: (Float, Float, Float, Float) -> Unit,
-    onCustomTapGridCellActionChange: (Int, ReaderTapAction) -> Unit,
-    onResetCustomTapGrid: () -> Unit,
-    onAutoTurnEnabledChange: (Boolean) -> Unit,
-    onAutoTurnIntervalChange: (Int) -> Unit,
-    onDoubleTapActionChange: (DoubleTapAction) -> Unit,
-    onVolumeKeyTurnChange: (Boolean) -> Unit,
-    onReverseVolumeKeysChange: (Boolean) -> Unit,
-    onHapticFeedbackChange: (Boolean) -> Unit,
-    onBoundaryHapticFeedbackChange: (Boolean) -> Unit,
-    onKeepScreenOnChange: (Boolean) -> Unit,
+    onAction: (ControlsAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val defaultSettings = remember { ReadingSettings() }
@@ -190,15 +167,15 @@ internal fun ControlsSettingsContent(
         CustomTapGridEditorDialog(
             settings = settings,
             onSave = { x1, x2, y1, y2, actions ->
-                onCustomTapGridLinesChange(x1, x2, y1, y2)
+                onAction(ControlsAction.SetCustomTapGridLines(x1, x2, y1, y2))
                 actions.forEachIndexed { index, action ->
                     if (index < settings.customTapGridActions.size && settings.customTapGridActions[index] != action) {
-                        onCustomTapGridCellActionChange(index, action)
+                        onAction(ControlsAction.SetCustomTapGridCellAction(index, action))
                     }
                 }
                 showCustomGridEditor = false
             },
-            onReset = onResetCustomTapGrid,
+            onReset = { onAction(ControlsAction.ResetCustomTapGrid) },
             onDismiss = { showCustomGridEditor = false }
         )
     }
@@ -228,7 +205,7 @@ internal fun ControlsSettingsContent(
                 items = modeItems,
                 selectedIndex = selectedIndex,
                 onSelectIndex = { index ->
-                    onPageModeChange(if (index == 0) PageMode.Horizontal else PageMode.Vertical)
+                    onAction(ControlsAction.SelectPageMode(if (index == 0) PageMode.Horizontal else PageMode.Vertical))
                 }
             )
         }
@@ -251,7 +228,7 @@ internal fun ControlsSettingsContent(
                         value = settings.dampedPullSensitivity.ordinal.toFloat(),
                         onValueChange = {
                             val targetIndex = it.roundToInt().coerceIn(0, sensitivityOptions.lastIndex)
-                            onDampedPullSensitivityChange(sensitivityOptions[targetIndex])
+                            onAction(ControlsAction.SelectDampedPullSensitivity(sensitivityOptions[targetIndex]))
                         },
                         valueRange = 0f..2f,
                         defaultValue = defaultSettings.dampedPullSensitivity.ordinal.toFloat(),
@@ -275,7 +252,7 @@ internal fun ControlsSettingsContent(
                                         PageTurnAnimation.Fade,
                                         PageTurnAnimation.None
                                     ),
-                                    onOptionSelected = onPageTurnAnimationChange,
+                                    onOptionSelected = { onAction(ControlsAction.SelectPageTurnAnimation(it)) },
                                     labelProvider = { anim ->
                                         when (anim) {
                                             PageTurnAnimation.Cover -> stringResource(R.string.reader_settings_anim_cover)
@@ -300,7 +277,7 @@ internal fun ControlsSettingsContent(
                                         settings.scrollOverlapDp.toInt()
                                     ),
                                     value = settings.scrollOverlapDp,
-                                    onValueChange = { onScrollOverlapChange(((it / 10f).roundToInt() * 10).toFloat()) },
+                                    onValueChange = { onAction(ControlsAction.SetScrollOverlapDp(((it / 10f).roundToInt() * 10).toFloat())) },
                                     valueRange = 0f..80f,
                                     defaultValue = defaultSettings.scrollOverlapDp,
                                     steps = 7,
@@ -315,7 +292,7 @@ internal fun ControlsSettingsContent(
                                     title = stringResource(R.string.reader_settings_edge_fade_mask),
                                     subtitle = stringResource(R.string.reader_settings_edge_fade_mask_desc),
                                     checked = settings.edgeFadeMask,
-                                    onCheckedChange = onEdgeFadeMaskChange
+                                    onCheckedChange = { onAction(ControlsAction.ToggleEdgeFadeMask(it)) }
                                 )
                             }
 
@@ -325,7 +302,7 @@ internal fun ControlsSettingsContent(
                                     title = stringResource(R.string.reader_settings_hide_scrollbar),
                                     subtitle = stringResource(R.string.reader_settings_hide_scrollbar_desc),
                                     checked = settings.hideScrollBar,
-                                    onCheckedChange = onHideScrollBarChange
+                                    onCheckedChange = { onAction(ControlsAction.ToggleHideScrollBar(it)) }
                                 )
                             }
                         }
@@ -343,7 +320,7 @@ internal fun ControlsSettingsContent(
             // 竖屏手机微缩卡片画廊（水平滑动直接切换）
             TapZoneCardGallery(
                 settings = settings,
-                onSelectLayout = onTapZoneLayoutChange,
+                onSelectLayout = { onAction(ControlsAction.SelectTapZoneLayout(it)) },
                 onOpenCustomGridEditor = { showCustomGridEditor = true },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -358,7 +335,7 @@ internal fun ControlsSettingsContent(
                         title = stringResource(R.string.reader_settings_tap_sides_to_turn),
                         subtitle = stringResource(R.string.reader_settings_tap_sides_to_turn_desc),
                         checked = settings.tapSidesToTurn,
-                        onCheckedChange = onTapSidesToTurnChange
+                        onCheckedChange = { onAction(ControlsAction.ToggleTapSidesToTurn(it)) }
                     )
                 }
 
@@ -369,7 +346,7 @@ internal fun ControlsSettingsContent(
                             title = stringResource(R.string.reader_settings_swap_tap_zones),
                             subtitle = stringResource(R.string.reader_settings_swap_tap_zones_desc),
                             checked = settings.swapTapZones,
-                            onCheckedChange = onSwapTapZonesChange
+                            onCheckedChange = { onAction(ControlsAction.ToggleSwapTapZones(it)) }
                         )
                     }
 
@@ -378,7 +355,7 @@ internal fun ControlsSettingsContent(
                             title = stringResource(R.string.reader_settings_one_handed_mode),
                             subtitle = stringResource(R.string.reader_settings_one_handed_mode_desc),
                             checked = settings.oneHandedMode,
-                            onCheckedChange = onOneHandedModeChange
+                            onCheckedChange = { onAction(ControlsAction.ToggleOneHandedMode(it)) }
                         )
                     }
                 }
@@ -397,7 +374,7 @@ internal fun ControlsSettingsContent(
                         title = stringResource(R.string.reader_settings_auto_turn),
                         subtitle = stringResource(R.string.reader_settings_auto_turn_desc),
                         checked = settings.autoTurnEnabled,
-                        onCheckedChange = onAutoTurnEnabledChange
+                        onCheckedChange = { onAction(ControlsAction.ToggleAutoTurnEnabled(it)) }
                     )
                 }
 
@@ -411,7 +388,7 @@ internal fun ControlsSettingsContent(
                                 settings.autoTurnIntervalSeconds
                             ),
                             value = settings.autoTurnIntervalSeconds.toFloat(),
-                            onValueChange = { onAutoTurnIntervalChange(it.roundToInt()) },
+                            onValueChange = { onAction(ControlsAction.SetAutoTurnIntervalSeconds(it.roundToInt())) },
                             valueRange = 3f..30f,
                             defaultValue = defaultSettings.autoTurnIntervalSeconds.toFloat(),
                             steps = 26,
@@ -427,7 +404,7 @@ internal fun ControlsSettingsContent(
                         title = stringResource(R.string.reader_settings_double_tap_action),
                         selectedValue = settings.doubleTapAction,
                         options = DoubleTapAction.entries,
-                        onOptionSelected = onDoubleTapActionChange,
+                        onOptionSelected = { onAction(ControlsAction.SelectDoubleTapAction(it)) },
                         labelProvider = { action ->
                             when (action) {
                                 DoubleTapAction.None -> stringResource(R.string.reader_settings_double_tap_none)
@@ -453,7 +430,7 @@ internal fun ControlsSettingsContent(
                         title = stringResource(R.string.reader_settings_volume_turn),
                         subtitle = stringResource(R.string.reader_settings_volume_turn_desc),
                         checked = settings.volumeKeyTurn,
-                        onCheckedChange = onVolumeKeyTurnChange
+                        onCheckedChange = { onAction(ControlsAction.ToggleVolumeKeyTurn(it)) }
                     )
                 }
 
@@ -464,7 +441,7 @@ internal fun ControlsSettingsContent(
                             title = stringResource(R.string.reader_settings_reverse_volume_keys),
                             subtitle = stringResource(R.string.reader_settings_reverse_volume_keys_desc),
                             checked = settings.reverseVolumeKeys,
-                            onCheckedChange = onReverseVolumeKeysChange
+                            onCheckedChange = { onAction(ControlsAction.ToggleReverseVolumeKeys(it)) }
                         )
                     }
                 }
@@ -475,7 +452,7 @@ internal fun ControlsSettingsContent(
                         title = stringResource(R.string.reader_settings_haptic),
                         subtitle = stringResource(R.string.reader_settings_haptic_desc),
                         checked = settings.hapticFeedback,
-                        onCheckedChange = onHapticFeedbackChange
+                        onCheckedChange = { onAction(ControlsAction.ToggleHapticFeedback(it)) }
                     )
                 }
 
@@ -485,7 +462,7 @@ internal fun ControlsSettingsContent(
                         title = stringResource(R.string.reader_settings_boundary_haptic),
                         subtitle = stringResource(R.string.reader_settings_boundary_haptic_desc),
                         checked = settings.boundaryHapticFeedback,
-                        onCheckedChange = onBoundaryHapticFeedbackChange
+                        onCheckedChange = { onAction(ControlsAction.ToggleBoundaryHapticFeedback(it)) }
                     )
                 }
 
@@ -495,7 +472,7 @@ internal fun ControlsSettingsContent(
                         title = stringResource(R.string.reader_settings_keep_screen_on),
                         subtitle = stringResource(R.string.reader_settings_keep_screen_on_desc),
                         checked = settings.keepScreenOn,
-                        onCheckedChange = onKeepScreenOnChange
+                        onCheckedChange = { onAction(ControlsAction.ToggleKeepScreenOn(it)) }
                     )
                 }
             }
@@ -1311,6 +1288,17 @@ private fun resolveEffectiveAction(
             stringResource(R.string.reader_settings_tap_zone_menu),
             Icons.Default.Menu,
             false
+        )
+    }
+}
+
+@Preview(name = "Controls Settings Content Preview", showBackground = true)
+@Composable
+private fun ControlsSettingsContentPreview() {
+    AperireTheme {
+        ControlsSettingsContent(
+            settings = ReadingSettings(),
+            onAction = {}
         )
     }
 }

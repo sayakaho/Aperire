@@ -32,13 +32,6 @@ import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
  * 2. 底层富文本引擎层：[EpubWebViewCanvas] 承载 Web Reader 正文排版与交互；
  * 3. 阶梯式激活与转场：在处于封面时静默向底层预排版正文第一章，实现封面到正文的平滑淡入淡出。
  * 边界声明：不负责 TXT 文本离线度量。
- *
- * @param state 统一阅读器画布状态与交互动作聚合容器 [ReaderCanvasState]
- * @param volumeDispatcher 全局物理音量键事件分发器 [VolumeKeyDispatcher]
- * @param sharedTransitionScope 外部导航共享元素动画作用域
- * @param animatedVisibilityScope 外部导航路由可见性作用域
- * @param modifier 外部布局修饰符
- * @param pageWrapper 外部状态栏遮罩与页眉页脚插槽包装器
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable

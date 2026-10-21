@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.reader.shell
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,13 +31,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.model.TocNode
+import com.dollchestra.aperire.ui.components.FlatTocItem
 import com.dollchestra.aperire.ui.components.TocListPane
 import com.dollchestra.aperire.ui.components.TopNodeRail
 import com.dollchestra.aperire.ui.components.flattenAllNodes
 import com.dollchestra.aperire.ui.components.smoothJumpToItem
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.PillShape
 import com.dollchestra.aperire.ui.theme.SheetShape
 import kotlinx.coroutines.Job
@@ -44,15 +49,9 @@ import kotlinx.coroutines.launch
 /**
  * 阅读器章节目录抽屉底部弹窗。
  *
- * 承担职责：
  * 呈现整书目录树结构。若存在卷/部等宏观层级，展示顶部横向分卷轨道（[TopNodeRail]）；
  * 主体使用扁平化列表视图（[TocListPane]）展示层级缩进的章节项，支持快速平滑滚动定位至当前阅读章节。
  * 边界声明：不负责加载具体章节正文块。
- *
- * @param tocTree 完整的目录树节点列表 [TocNode]
- * @param currentChapterIndex 当前视口正在阅读的章节索引
- * @param onSelectChapter 用户点击选中某一章节时的跳转回调
- * @param onDismiss 关闭抽屉面板的回调
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,6 +66,42 @@ fun ChapterDrawerSheet(
         setOf(SheetValue.Hidden, SheetValue.Expanded)
     )
     val coroutineScope = rememberCoroutineScope()
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = SheetShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        ChapterDrawerContent(
+            tocTree = tocTree,
+            currentChapterIndex = currentChapterIndex,
+            onSelectChapter = { index ->
+                onSelectChapter(index)
+                coroutineScope.launch {
+                    sheetState.hide()
+                    onDismiss()
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.85f)
+                .navigationBarsPadding()
+        )
+    }
+}
+
+/**
+ * 章节目录抽屉内容容器。
+ */
+@Composable
+fun ChapterDrawerContent(
+    tocTree: List<TocNode>,
+    currentChapterIndex: Int,
+    onSelectChapter: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val coroutineScope = rememberCoroutineScope()
     val flatItems = remember(tocTree) {
         flattenAllNodes(tocTree)
     }
@@ -76,7 +111,7 @@ fun ChapterDrawerSheet(
         if (pos >= 0) (pos - 2).coerceAtLeast(0) else 0
     }
     val listState = remember(flatItems.isNotEmpty()) {
-        androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = initialTocIndex)
+        LazyListState(firstVisibleItemIndex = initialTocIndex)
     }
     val topRailScrollState = rememberScrollState()
 
@@ -96,86 +131,125 @@ fun ChapterDrawerSheet(
     }
     var activeScrollJob by remember { mutableStateOf<Job?>(null) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = SheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer
-    ) {
-        Box(
+    ChapterDrawerStatelessContent(
+        flatItems = flatItems,
+        topNodes = topNodes,
+        showTopRail = showTopRail,
+        totalChapters = totalChapters,
+        currentChapterIndex = currentChapterIndex,
+        activeTopNodeId = activeTopNodeId,
+        listState = listState,
+        topRailScrollState = topRailScrollState,
+        onSelectTopNode = { targetNode ->
+            val targetIndex = flatItems.indexOfFirst { it.node.id == targetNode.id }
+            if (targetIndex >= 0) {
+                activeScrollJob?.cancel()
+                activeScrollJob = coroutineScope.launch {
+                    listState.smoothJumpToItem(targetIndex)
+                }
+            }
+        },
+        onSelectChapter = onSelectChapter,
+        modifier = modifier
+    )
+}
+
+@Composable
+internal fun ChapterDrawerStatelessContent(
+    flatItems: List<FlatTocItem>,
+    topNodes: List<TocNode>,
+    showTopRail: Boolean,
+    totalChapters: Int,
+    currentChapterIndex: Int,
+    activeTopNodeId: String?,
+    listState: LazyListState,
+    topRailScrollState: ScrollState,
+    onSelectTopNode: (TocNode) -> Unit,
+    onSelectChapter: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.85f)
-                .navigationBarsPadding()
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
         ) {
-            Column(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                Text(
+                    text = stringResource(R.string.reader_toc),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = PillShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest
                 ) {
                     Text(
-                        text = stringResource(R.string.reader_toc),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        shape = PillShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest
-                    ) {
-                        Text(
-                            text = stringResource(R.string.book_total_chapters, totalChapters),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-
-                if (showTopRail) {
-                    TopNodeRail(
-                        topNodes = topNodes,
-                        activeTopNodeId = activeTopNodeId,
-                        scrollState = topRailScrollState,
-                        onSelectTopNode = { targetNode ->
-                            val targetIndex = flatItems.indexOfFirst { it.node.id == targetNode.id }
-                            if (targetIndex >= 0) {
-                                activeScrollJob?.cancel()
-                                activeScrollJob = coroutineScope.launch {
-                                    listState.smoothJumpToItem(targetIndex)
-                                }
-                            }
-                        },
-                        modifier = Modifier.padding(bottom = 6.dp)
+                        text = stringResource(R.string.book_total_chapters, totalChapters),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
+            }
 
-                TocListPane(
-                    flatItems = flatItems,
-                    currentChapterIndex = currentChapterIndex,
-                    onSelectChapter = { index ->
-                        onSelectChapter(index)
-                        coroutineScope.launch {
-                            sheetState.hide()
-                            onDismiss()
-                        }
-                    },
-                    listState = listState,
-                    showLocateFab = true,
+            if (showTopRail) {
+                TopNodeRail(
                     topNodes = topNodes,
                     activeTopNodeId = activeTopNodeId,
-                    topRailScrollState = topRailScrollState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
+                    scrollState = topRailScrollState,
+                    onSelectTopNode = onSelectTopNode,
+                    modifier = Modifier.padding(bottom = 6.dp)
                 )
             }
+
+            TocListPane(
+                flatItems = flatItems,
+                currentChapterIndex = currentChapterIndex,
+                onSelectChapter = onSelectChapter,
+                listState = listState,
+                showLocateFab = true,
+                topNodes = topNodes,
+                activeTopNodeId = activeTopNodeId,
+                topRailScrollState = topRailScrollState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ChapterDrawerContentPreview() {
+    AperireTheme {
+        ChapterDrawerContent(
+            tocTree = listOf(
+                TocNode(
+                    id = "v1",
+                    title = "第一卷 旅途启程",
+                    children = listOf(
+                        TocNode(id = "c1", title = "第一章 初始之地", targetChapterIndex = 0),
+                        TocNode(id = "c2", title = "第二章 异界之风", targetChapterIndex = 1)
+                    )
+                ),
+                TocNode(
+                    id = "v2",
+                    title = "第二卷 迷途探索",
+                    children = listOf(
+                        TocNode(id = "c3", title = "第三章 幽暗密林", targetChapterIndex = 2)
+                    )
+                )
+            ),
+            currentChapterIndex = 1,
+            onSelectChapter = {}
+        )
     }
 }

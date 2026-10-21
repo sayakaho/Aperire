@@ -18,9 +18,6 @@ import com.dollchestra.aperire.domain.model.reader.ReaderOutboundEvent
  * 属于 UI Host 跨端通信层组件，生命周期依附于 [ReaderWebView] 实例。
  * 具备线程安全保证：[onNativeEvent] 会在 Chromium 内部专有的 JavaBridge IPC 线程被并发触发，
  * 解析完成后统一派发至 Android 主线程调度器。
- *
- * @param onEvent 接收强类型领域事件的业务回调函数
- * @param dispatchToMain 将任务调度至主线程执行的代理函数（默认使用 [Looper.getMainLooper]）
  */
 class EpubBridgeHandler(
     private val onEvent: (ReaderOutboundEvent) -> Unit,
@@ -31,9 +28,6 @@ class EpubBridgeHandler(
 
     /**
      * JavaScript 端事件分发入口。
-     *
-     * @param type 事件分类字符串（如 "NAV_ACK"、"PROGRESS_CHANGED"、"TAP_CENTER" 等）
-     * @param payloadJson 附带的 JSON 负载字符串；无参数事件可传空
      */
     @JavascriptInterface
     fun onNativeEvent(type: String, payloadJson: String?) {
@@ -77,18 +71,11 @@ class EpubBridgeHandler(
 
         /**
          * 校验指定类型名是否属于已知的合法事件类型。
-         *
-         * @param type 待校验的原始类型标识符
-         * @return 若包含在已知契约集合内返回 true
          */
         fun isKnownEventType(type: String): Boolean = type in KNOWN_EVENT_TYPES
 
         /**
          * 将原始事件标识与 JSON 载荷解析转换为强类型领域事件。
-         *
-         * @param type 事件类型字符串标识
-         * @param payloadJson 事件附带的 JSON 数据
-         * @return 解析完成的领域层强类型出站事件模型 [ReaderOutboundEvent]
          */
         fun parseEvent(type: String, payloadJson: String?): ReaderOutboundEvent {
             val rawType = type.trim()

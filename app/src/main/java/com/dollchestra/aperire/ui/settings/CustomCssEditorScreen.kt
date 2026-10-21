@@ -40,10 +40,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import io.github.rosemoe.sora.lang.EmptyLanguage
 import io.github.rosemoe.sora.lang.analysis.AnalyzeManager
 import io.github.rosemoe.sora.lang.analysis.SimpleAnalyzeManager
@@ -88,12 +90,6 @@ em, strong {
 
 /**
  * 阅读器全局自定义 CSS 样式编辑器页面。
- *
- * 集成 Sora CodeEditor 原生编辑组件，提供基础 CSS 语法词法高亮、深浅主题动态切换、
- * 移动端辅助符号输入条，并将样式文本落盘至应用沙盒 `custom_reader.css` 文件。
- *
- * @param onBack 返回上一级页面的导航回调
- * @param modifier 外部布局修饰符
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -398,5 +394,13 @@ private fun CssSymbolToolbar(
                 }
             }
         }
+    }
+}
+
+@Preview(name = "CSS Symbol Toolbar Preview", showBackground = true)
+@Composable
+private fun CssSymbolToolbarPreview() {
+    AperireTheme {
+        CssSymbolToolbar(onInsertSymbol = {})
     }
 }
