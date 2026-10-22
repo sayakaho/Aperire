@@ -346,30 +346,34 @@ class BookRepository(private val context: Context) {
         illustrations: List<com.dollchestra.aperire.domain.model.BookIllustration>,
         wordCount: Long
     ) = withContext(Dispatchers.IO) {
-        if (illustrations.isNotEmpty()) {
-            val json = Json.encodeToString(illustrations)
-            val updatedRows = bookManifestDao.updateIllustrations(bookId, json)
-            val cached = getCachedBook(bookId)
-            if (updatedRows == 0) {
-                bookManifestDao.upsertManifest(
-                    BookManifestEntity(
-                        bookId = bookId,
-                        description = cached?.description,
-                        tocJson = cached?.tocJson,
-                        illustrationsJson = json
+        val illustrationsJson = if (illustrations.isNotEmpty()) Json.encodeToString(illustrations) else null
+        db.withTransaction {
+            if (illustrationsJson != null) {
+                val updatedRows = bookManifestDao.updateIllustrations(bookId, illustrationsJson)
+                if (updatedRows == 0) {
+                    val cached = getCachedBook(bookId)
+                    bookManifestDao.upsertManifest(
+                        BookManifestEntity(
+                            bookId = bookId,
+                            description = cached?.description,
+                            tocJson = cached?.tocJson,
+                            illustrationsJson = illustrationsJson
+                        )
                     )
-                )
+                }
             }
-            if (cached != null) {
-                putCachedBook(cached.copy(illustrationsJson = json))
+            if (wordCount > 0L) {
+                bookDao.updateWordCount(bookId, wordCount)
             }
         }
-        if (wordCount > 0L) {
-            bookDao.updateWordCount(bookId, wordCount)
-            val cached = getCachedBook(bookId)
-            if (cached != null) {
-                putCachedBook(cached.copy(wordCount = wordCount))
-            }
+        val cached = getCachedBook(bookId)
+        if (cached != null) {
+            putCachedBook(
+                cached.copy(
+                    illustrationsJson = illustrationsJson ?: cached.illustrationsJson,
+                    wordCount = if (wordCount > 0L) wordCount else cached.wordCount
+                )
+            )
         }
     }
 

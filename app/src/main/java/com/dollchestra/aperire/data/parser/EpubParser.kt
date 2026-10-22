@@ -80,11 +80,6 @@ object EpubParser : BookParser {
 
     /**
      * 从 EPUB 文件中提取指定路径的封面图片并持久化至输出目标文件。
-     *
-     * @param epubFile 物理 EPUB 文件
-     * @param coverPath 归档内的封面文件相对路径
-     * @param outputFile 写入目标文件
-     * @return 提取成功返回 true，若路径为空或条目不存在返回 false
      */
     fun extractCover(epubFile: File, coverPath: String?, outputFile: File): Boolean {
         if (coverPath == null) return false
@@ -95,10 +90,6 @@ object EpubParser : BookParser {
 
     /**
      * 自动从 EPUB 文件中嗅探封面并导出至目标文件。
-     *
-     * @param epubFile 物理 EPUB 文件
-     * @param outputFile 写入目标文件
-     * @return 提取成功返回 true，否则返回 false
      */
     fun extractCover(epubFile: File, outputFile: File): Boolean {
         return EpubArchive.open(epubFile).use { archive ->
@@ -107,30 +98,24 @@ object EpubParser : BookParser {
     }
 
     /**
-     * 从已就绪的归档容器中提取封面图片。
-     *
-     * @param archive 已就绪的 [EpubArchive]
-     * @param coverPath 归档内封面相对路径
-     * @param outputFile 写入目标文件
-     * @return 提取成功返回 true，若不存在返回 false
+     * 从已就绪的归档容器中以零内存拷贝流式管道提取封面图片至文件。
      */
     fun extractCover(archive: EpubArchive, coverPath: String?, outputFile: File): Boolean {
         if (coverPath == null || !archive.hasEntry(coverPath)) return false
         outputFile.parentFile?.mkdirs()
-        val bytes = archive.readBytes(coverPath)
-        FileOutputStream(outputFile).use { it.write(bytes) }
-        return true
+        return archive.useEntryStream(coverPath) { input ->
+            FileOutputStream(outputFile).use { out ->
+                input.copyTo(out)
+            }
+            true
+        } ?: false
     }
 
     /**
-     * 从已就绪的归档容器中自动嗅探封面元数据并导出。
-     *
-     * @param archive 已就绪的 [EpubArchive]
-     * @param outputFile 写入目标文件
-     * @return 提取成功返回 true，否则返回 false
+     * 从已就绪的归档容器中极速嗅探封面并导出，规避全量元数据解析开销。
      */
     fun extractCover(archive: EpubArchive, outputFile: File): Boolean {
-        val pkg = EpubMetadataParser.parsePackage(archive, "Unknown")
-        return extractCover(archive, pkg.coverPath, outputFile)
+        val coverPath = EpubMetadataParser.findCoverPath(archive)
+        return extractCover(archive, coverPath, outputFile)
     }
 }

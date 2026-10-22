@@ -137,10 +137,11 @@ class BookContentLoader(private val context: Context) {
                 for (path in paths) {
                     val entryName = targetArchive.extractEntryPath(path)
                     if (!targetArchive.hasEntry(entryName)) continue
-                    val html = targetArchive.readText(entryName)
-                    val cleanText = extractFirstVisibleText(html, maxLength)
-                    if (cleanText.isNotEmpty()) {
-                        return cleanText
+                    val text = targetArchive.useEntryStream(entryName) { stream ->
+                        extractFirstVisibleTextFromStream(stream, maxLength)
+                    }.orEmpty()
+                    if (text.isNotEmpty()) {
+                        return text
                     }
                 }
                 return ""
@@ -157,6 +158,71 @@ class BookContentLoader(private val context: Context) {
             val blocks = loadChapterBlocks(bookId, chapterIndex)
             blocks.filterIsInstance<ReaderBlock.Text>().firstOrNull()?.content?.take(maxLength)?.toString() ?: ""
         }
+    }
+
+    private fun extractFirstVisibleTextFromStream(stream: InputStream, maxLength: Int): String {
+        val reader = java.io.InputStreamReader(stream, Charsets.UTF_8)
+        val buffer = CharArray(8192)
+        val sb = StringBuilder(maxLength)
+        var totalCharsRead = 0
+        var inTag = false
+        var inScriptOrStyle = false
+        val tagBuffer = StringBuilder()
+
+        var charsRead: Int
+        while (reader.read(buffer).also { charsRead = it } != -1 && totalCharsRead < 65536) {
+            totalCharsRead += charsRead
+            var i = 0
+            while (i < charsRead && sb.length < maxLength) {
+                val c = buffer[i]
+                if (c == '<') {
+                    inTag = true
+                    tagBuffer.setLength(0)
+                } else if (c == '>') {
+                    inTag = false
+                    val tag = tagBuffer.toString().trim()
+                    if (tag.startsWith("script", ignoreCase = true) || tag.startsWith("style", ignoreCase = true)) {
+                        inScriptOrStyle = true
+                    } else if (tag.startsWith("/script", ignoreCase = true) || tag.startsWith("/style", ignoreCase = true)) {
+                        inScriptOrStyle = false
+                    }
+                } else if (inTag) {
+                    if (tagBuffer.length < 15) {
+                        tagBuffer.append(c)
+                    }
+                } else if (!inScriptOrStyle) {
+                    if (c == '&') {
+                        var entityEnd = -1
+                        for (j in (i + 1)..minOf(i + 10, charsRead - 1)) {
+                            if (buffer[j] == ';') {
+                                entityEnd = j
+                                break
+                            }
+                        }
+                        if (entityEnd != -1) {
+                            val entity = String(buffer, i, entityEnd - i + 1).lowercase()
+                            val resolved = when (entity) {
+                                "&nbsp;" -> ' '
+                                "&amp;" -> '&'
+                                "&lt;" -> '<'
+                                "&gt;" -> '>'
+                                "&quot;" -> '"'
+                                else -> null
+                            }
+                            if (resolved != null) {
+                                sb.append(resolved)
+                            }
+                            i = entityEnd
+                        }
+                    } else if (!c.isWhitespace() || (sb.isNotEmpty() && !sb.last().isWhitespace())) {
+                        sb.append(if (c.isWhitespace()) ' ' else c)
+                    }
+                }
+                i++
+            }
+            if (sb.length >= maxLength) break
+        }
+        return sb.toString().trim()
     }
 
     private fun extractFirstVisibleText(html: CharSequence, maxLength: Int): String {

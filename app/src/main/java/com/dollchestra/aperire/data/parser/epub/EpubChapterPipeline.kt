@@ -128,13 +128,36 @@ class EpubChapterPipeline(
             ?.filter { archive.hasEntry(it) }
             ?: emptyList()
 
+        var wordCount = 0L
+        var chapterIllustrations: List<com.dollchestra.aperire.domain.model.BookIllustration> = emptyList()
+
         val doc: Document = if (splitPaths.size > 1) {
-            mergeSplitHtml(archive, splitPaths, chapterIndex, bookId)
+            val d = mergeSplitHtml(archive, splitPaths, chapterIndex, bookId)
+            val (words, illusts) = rebaseAndHarvest(
+                doc = d,
+                chapterFilePath = splitPaths.first(),
+                archive = archive,
+                bookId = bookId,
+                chapterIndex = chapterIndex,
+                chapterTitle = targetChapter?.title.orEmpty()
+            )
+            wordCount = words
+            chapterIllustrations = illusts
+            d
         } else {
             val rawHtml = archive.readText(normalizedTarget)
             val d = Jsoup.parse(transformHtml(rawHtml))
             d.select("script").remove()
-            rebaseRelativeUrls(d, normalizedTarget, archive, bookId)
+            val (words, illusts) = rebaseAndHarvest(
+                doc = d,
+                chapterFilePath = normalizedTarget,
+                archive = archive,
+                bookId = bookId,
+                chapterIndex = chapterIndex,
+                chapterTitle = targetChapter?.title.orEmpty()
+            )
+            wordCount = words
+            chapterIllustrations = illusts
             for (styleEl in d.select("head style")) {
                 styleEl.attr("data-chapter-index", chapterIndex.toString())
             }
@@ -146,41 +169,6 @@ class EpubChapterPipeline(
 
         val stagedHtml = cachedHtml ?: wrapInStageStructure(doc, chapterIndex).also {
             processedChapterHtmlCache.put(htmlCacheKey, it)
-        }
-
-        val bodyText = doc.body()?.text().orEmpty()
-        val wordCount = com.dollchestra.aperire.domain.text.WordCounter.countWords(bodyText).toLong()
-
-        val chapterIllustrations = mutableListOf<com.dollchestra.aperire.domain.model.BookIllustration>()
-        val imgs = doc.select("img[src]")
-        for ((bIdx, img) in imgs.withIndex()) {
-            val combinedClass = "${img.className()} ${img.parent()?.className().orEmpty()}"
-            if (DECORATIVE_TOKEN_REGEX.containsMatchIn(combinedClass)) continue
-
-            val src = img.attr("src").removePrefix("/")
-            if (src.isEmpty() || !archive.hasEntry(src)) continue
-            val w = img.attr("width").toIntOrNull() ?: 0
-            val h = img.attr("height").toIntOrNull() ?: 0
-            if (w > 0 && h > 0 && EpubTocParser.isQualifyingIllustration(w, h)) {
-                val rawAlt = img.attr("alt").trim().ifEmpty { null }
-                val figcaptionAlt = if (rawAlt == null) {
-                    img.parents().firstOrNull { it.normalName().equals("figure", ignoreCase = true) }
-                        ?.selectFirst("figcaption")?.text()?.trim()?.ifEmpty { null }
-                } else {
-                    null
-                }
-                chapterIllustrations.add(
-                    com.dollchestra.aperire.domain.model.BookIllustration(
-                        path = src,
-                        chapterIndex = chapterIndex,
-                        chapterTitle = targetChapter?.title.orEmpty(),
-                        alt = rawAlt ?: figcaptionAlt,
-                        width = w,
-                        height = h,
-                        blockIndex = bIdx
-                    )
-                )
-            }
         }
 
         return Pair(stagedHtml, ChapterHarvest(chapterIndex, wordCount, chapterIllustrations))
@@ -290,16 +278,29 @@ class EpubChapterPipeline(
         return mergeSplitHtml(archive, splitPaths, 0).outerHtml()
     }
 
-    /**
-     * 将 HTML 文档中所有的相对资源路径变基为以 "/" 开头的绝对规范路径，并为图片注入真实固有尺寸。
-     * 采用 NodeVisitor 单遍深度优先遍历（One-Pass Traversal），消除对 DOM 树的 9 轮重复递归。
-     */
     fun rebaseRelativeUrls(
         doc: Document,
         chapterFilePath: String,
         archive: EpubArchive? = null,
         bookId: Long = 0L
     ) {
+        rebaseAndHarvest(doc, chapterFilePath, archive, bookId, 0, "")
+    }
+
+    /**
+     * 单遍深度优先遍历（One-Pass DFS Traversal）：
+     * 1. 相对 URL 绝对化变基与图片固有宽高注入；
+     * 2. 遍历 TextNode 流式累计有效词素字数，消除全章 bodyText 临时字符串拼接分配；
+     * 3. 伴随收集合格插画与说明文本，消除二次 CSS 选择器遍历。
+     */
+    fun rebaseAndHarvest(
+        doc: Document,
+        chapterFilePath: String,
+        archive: EpubArchive? = null,
+        bookId: Long = 0L,
+        chapterIndex: Int = 0,
+        chapterTitle: String = ""
+    ): Pair<Long, List<com.dollchestra.aperire.domain.model.BookIllustration>> {
         val normChapterPath = EpubArchive.normalizePath(chapterFilePath)
         val baseDir = if (normChapterPath.contains('/')) {
             normChapterPath.substringBeforeLast('/') + "/"
@@ -307,8 +308,19 @@ class EpubChapterPipeline(
             ""
         }
 
+        var totalWords = 0L
+        val illustrations = mutableListOf<com.dollchestra.aperire.domain.model.BookIllustration>()
+        var blockIdx = 0
+
         doc.traverse(object : org.jsoup.select.NodeVisitor {
             override fun head(node: org.jsoup.nodes.Node, depth: Int) {
+                if (node is org.jsoup.nodes.TextNode) {
+                    val text = node.getWholeText()
+                    if (text.isNotBlank()) {
+                        totalWords += com.dollchestra.aperire.domain.text.WordCounter.countWords(text)
+                    }
+                    return
+                }
                 if (node !is org.jsoup.nodes.Element) return
                 val tag = node.normalName()
 
@@ -335,19 +347,45 @@ class EpubChapterPipeline(
                             null
                         }
 
+                        var w = node.attr("width").toIntOrNull() ?: 0
+                        var h = node.attr("height").toIntOrNull() ?: 0
+
                         if (archive != null && resolvedPath != null) {
-                            val hasWidth = node.attr("width").toIntOrNull()?.let { it > 0 } ?: false
-                            val hasHeight = node.attr("height").toIntOrNull()?.let { it > 0 } ?: false
-                            if (!hasWidth || !hasHeight) {
+                            if (w <= 0 || h <= 0) {
                                 val dims = resolveImageDimensions(archive, resolvedPath, bookId)
                                 if (dims != null && dims.first > 0 && dims.second > 0) {
-                                    node.attr("width", dims.first.toString())
-                                    node.attr("height", dims.second.toString())
+                                    w = dims.first
+                                    h = dims.second
+                                    node.attr("width", w.toString())
+                                    node.attr("height", h.toString())
                                 }
                             }
                         }
 
                         rebaseSrcset(node, baseDir)
+
+                        val combinedClass = "${node.className()} ${node.parent()?.className().orEmpty()}"
+                        if (!DECORATIVE_TOKEN_REGEX.containsMatchIn(combinedClass) &&
+                            archive != null && resolvedPath != null && archive.hasEntry(resolvedPath) &&
+                            w > 0 && h > 0 && EpubTocParser.isQualifyingIllustration(w, h)
+                        ) {
+                            val rawAlt = node.attr("alt").trim().ifEmpty { null }
+                            val figcaptionAlt = if (rawAlt == null) {
+                                node.parents().firstOrNull { it.normalName().equals("figure", ignoreCase = true) }
+                                    ?.selectFirst("figcaption")?.text()?.trim()?.ifEmpty { null }
+                            } else null
+                            illustrations.add(
+                                com.dollchestra.aperire.domain.model.BookIllustration(
+                                    path = resolvedPath,
+                                    chapterIndex = chapterIndex,
+                                    chapterTitle = chapterTitle,
+                                    alt = rawAlt ?: figcaptionAlt,
+                                    width = w,
+                                    height = h,
+                                    blockIndex = blockIdx++
+                                )
+                            )
+                        }
                     }
                     "source" -> {
                         rebaseAttr(node, "src", baseDir)
@@ -398,6 +436,8 @@ class EpubChapterPipeline(
 
             override fun tail(node: org.jsoup.nodes.Node, depth: Int) = Unit
         })
+
+        return Pair(totalWords, illustrations)
     }
 
     private fun rebaseAttr(el: org.jsoup.nodes.Element, attr: String, baseDir: String) {

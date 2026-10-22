@@ -69,6 +69,23 @@ class EpubAssetProvider(
 
     val virtualDomain: String = getVirtualDomain(book.bookUuid)
 
+    private var cachedChapterUrls: List<String?>? = null
+    private var lastChapterCount: Int = -1
+
+    private fun resolveChapterUrls(): List<String?> {
+        val chapters = chaptersProvider()
+        if (cachedChapterUrls != null && lastChapterCount == chapters.size) {
+            return cachedChapterUrls!!
+        }
+        val urls = chapters.map { ch ->
+            val res = ch.primaryResourcePath ?: ch.resourcePath
+            if (res != null) "$virtualDomain${res.substringBefore('#')}" else null
+        }
+        cachedChapterUrls = urls
+        lastChapterCount = chapters.size
+        return urls
+    }
+
     private fun resolveArchive(): EpubArchive? {
         if (archiveProvider != null) {
             return archiveProvider.invoke()
@@ -252,10 +269,7 @@ class EpubAssetProvider(
                 <link rel="stylesheet" type="text/css" href="${virtualDomain}__aperire_theme.css"/>
             """.trimIndent()
 
-            val chapterUrls = chaptersProvider().map { ch ->
-                val res = ch.primaryResourcePath ?: ch.resourcePath
-                if (res != null) "$virtualDomain${res.substringBefore('#')}" else null
-            }
+            val chapterUrls = resolveChapterUrls()
 
             val initialConfig = EpubSliceMapper.createInitialReaderConfig(
                 chapterIndex = currentChapter.index,

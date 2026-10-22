@@ -367,6 +367,34 @@ object EpubMetadataParser {
         return doc.wholeText().trim()
     }
 
+    /**
+     * 极速嗅探 EPUB 归档内部的封面图片相对路径，避免解析全书元数据。
+     */
+    fun findCoverPath(archive: EpubArchive): String? {
+        val opfPath = locateOpfPath(archive)
+        val opfDir = if (opfPath.contains('/')) opfPath.substringBeforeLast('/') + "/" else ""
+        val opfContent = archive.readText(opfPath)
+        val doc = Jsoup.parse(opfContent, "", Parser.xmlParser())
+        val manifest = mutableMapOf<String, EpubManifestItem>()
+        for (item in doc.select("manifest > item")) {
+            val id = item.attr("id")
+            val href = item.attr("href")
+            val mediaType = item.attr("media-type")
+            val properties = item.attr("properties")
+            if (id.isNotBlank() && href.isNotBlank()) {
+                val decodedHref = decodeUrl(href)
+                manifest[id] = EpubManifestItem(
+                    id = id,
+                    href = href,
+                    fullPath = EpubArchive.resolveRelative(opfDir, decodedHref),
+                    mediaType = mediaType,
+                    properties = properties
+                )
+            }
+        }
+        return findCoverImagePath(doc, manifest, opfDir)
+    }
+
     private fun findCoverImagePath(
         doc: org.jsoup.nodes.Document,
         manifest: Map<String, EpubManifestItem>,

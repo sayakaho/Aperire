@@ -150,11 +150,23 @@ class BookIntegrityHealer(
             Log.w(TAG, "Fingerprint recompute failed for book $bookId (${entity.fileUri})", it)
         }.getOrNull() ?: entity.fileHash
 
+        var extractedCoverRelativePath: String? = entity.coverPath
         val parsed: ParsedBook? = runCatching {
             if (extension == "epub") {
                 val pfd = BookStorageHelper.openFileDescriptor(context, entity.fileUri)
                 EpubArchive.open(pfd).use { archive ->
-                    EpubParser.parseEpub(archive, bookId, cleanTitle).copy(bookUuid = entity.bookUuid)
+                    val epubParsed = EpubParser.parseEpub(archive, bookId, cleanTitle).copy(bookUuid = entity.bookUuid)
+                    if (epubParsed.coverPath != null) {
+                        runCatching {
+                            val coversDir = File(context.filesDir, BookIngestionPipeline.COVERS_DIR).apply { if (!exists()) mkdirs() }
+                            val coverFile = File(coversDir, "${entity.bookUuid}.${BookIngestionPipeline.COVER_IMAGE_EXTENSION}")
+                            val extracted = EpubParser.extractCover(archive, epubParsed.coverPath, coverFile)
+                            if (extracted && coverFile.exists() && coverFile.length() > 0) {
+                                extractedCoverRelativePath = "${BookIngestionPipeline.COVERS_DIR}/${entity.bookUuid}.${BookIngestionPipeline.COVER_IMAGE_EXTENSION}"
+                            }
+                        }
+                    }
+                    epubParsed
                 }
             } else {
                 TxtParser.parseBook(
@@ -219,28 +231,13 @@ class BookIntegrityHealer(
                 )
             }
 
-            var coverRelativePath = entity.coverPath
-            if (extension == "epub" && parsed.coverPath != null) {
-                runCatching {
-                    val pfd = BookStorageHelper.openFileDescriptor(context, entity.fileUri)
-                    EpubArchive.open(pfd).use { archive ->
-                        val coversDir = File(context.filesDir, BookIngestionPipeline.COVERS_DIR).apply { if (!exists()) mkdirs() }
-                        val coverFile = File(coversDir, "${entity.bookUuid}.${BookIngestionPipeline.COVER_IMAGE_EXTENSION}")
-                        val extracted = EpubParser.extractCover(archive, parsed.coverPath, coverFile)
-                        if (extracted && coverFile.exists() && coverFile.length() > 0) {
-                            coverRelativePath = "${BookIngestionPipeline.COVERS_DIR}/${entity.bookUuid}.${BookIngestionPipeline.COVER_IMAGE_EXTENSION}"
-                        }
-                    }
-                }
-            }
-
             val updatedEntity = entity.copy(
                 fileHash = newHash,
                 fileSize = probe.size,
                 fileLastModified = probe.lastModified,
                 totalChapters = parsed.chapters.size,
                 wordCount = parsed.wordCount,
-                coverPath = coverRelativePath,
+                coverPath = extractedCoverRelativePath,
                 title = parsed.title.ifEmpty { entity.title },
                 author = parsed.author ?: entity.author,
                 originalTitle = parsed.originalTitle ?: entity.originalTitle,

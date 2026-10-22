@@ -337,25 +337,8 @@ class EpubArchive private constructor(
 
     /**
      * 从可能带有分卷管道符 '|' 或锚点 '#' 的复合路径中精确析出归档内真实存在的规范条目路径。
-     *
-     * @param rawPath 复合路径（例如 "text/ch1.xhtml#p1" 或 "part1.xhtml|part2.xhtml"）
-     * @return 归档内存在的真实规范文件路径
      */
-    fun extractEntryPath(rawPath: String): String {
-        val pathWithoutPipe = rawPath.substringBefore('|')
-        if (hasEntry(pathWithoutPipe)) {
-            return normalizePath(pathWithoutPipe)
-        }
-        var candidate = pathWithoutPipe
-        while (candidate.contains('#')) {
-            candidate = candidate.substringBeforeLast('#')
-            if (hasEntry(candidate)) {
-                return normalizePath(candidate)
-            }
-        }
-        val fallback = pathWithoutPipe.substringBeforeLast('#')
-        return normalizePath(if (fallback.isNotEmpty()) fallback else pathWithoutPipe)
-    }
+    fun extractEntryPath(rawPath: String): String = splitHref(rawPath).first
 
     /**
      * 将带有锚点的 href 拆解为归档内真实文件路径与锚点名称的二元组。
