@@ -1,22 +1,22 @@
 import type {
     StageEntry,
     LayoutEngine,
-    LayoutMountOptions,
     TurnPageContext,
-    ScrollStateContext,
     LayoutEngineCallbacks
 } from './types';
 import { JUMP_TO_END_SENTINEL } from '../types';
-import { SpringPhysicsTokens } from '../motion/tokens';
+import { SpringPhysicsTokens } from '../motion';
 import { mountChapterStyles } from './parser';
-import { syncBodyClasses, findFirstVisibleBlock, findImageElementByPath, ensureContainers, BLOCK_SELECTOR, type VisibleBlock } from '../utils';
+import {
+    syncBodyClasses,
+    findFirstVisibleBlock,
+    findImageElementByPath,
+    ensureActiveStage,
+    BLOCK_SELECTOR,
+    type VisibleBlock
+} from '../utils';
 
 const SCROLL_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'vertical-mode']);
-
-function getPaddingTop(): number {
-    const raw = getComputedStyle(document.documentElement).getPropertyValue('--reader-padding-top');
-    return parseFloat(raw) || 0;
-}
 
 /**
  * 垂直连续滚动模式下的物理分页与归一化进度度量纯函数
@@ -120,15 +120,27 @@ export class ScrollLayout implements LayoutEngine {
         this.callbacks = callbacks;
     }
 
-    mount(entry: StageEntry, _options?: LayoutMountOptions | boolean): void {
+    mount(entry: StageEntry): void {
         this.stopSmoothScroll();
-        const { activeStage, offlinePool } = ensureContainers();
-
+        const activeStage = ensureActiveStage();
         activeStage.innerHTML = '';
-        offlinePool.innerHTML = '';
+
+        const elements = document.head.querySelectorAll<HTMLStyleElement | HTMLLinkElement>(
+            'style[data-chapter-index], link[data-chapter-index]'
+        );
+        elements.forEach((el) => {
+            if (el.getAttribute('data-chapter-index') !== entry.chapterIndex.toString()) {
+                el.remove();
+            }
+        });
+
         activeStage.appendChild(entry.section);
         mountChapterStyles(entry.chapterIndex, entry.styleElements);
         syncBodyClasses(entry.newBodyClasses, SCROLL_PRESERVED_CLASSES);
+    }
+
+    getVisibleBlockIndex(section: HTMLElement): number {
+        return findTopVisibleBlock(section)?.index ?? 0;
     }
 
     scrollToChapter(
@@ -165,7 +177,7 @@ export class ScrollLayout implements LayoutEngine {
         targetImagePath?: string
     ): void {
         const maxScrollY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-        const { activeStage } = ensureContainers();
+        const activeStage = ensureActiveStage();
         const targetIdx = currentChapterIndex ?? -1;
         const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${targetIdx}"]`)
             || activeStage.querySelector<HTMLElement>('section.mr-chapter');
@@ -182,9 +194,7 @@ export class ScrollLayout implements LayoutEngine {
             const targetImg = findImageElementByPath(currentSection, targetImagePath);
             if (targetImg) {
                 const imgTop = targetImg.getBoundingClientRect().top + window.scrollY;
-                const topPadding = getPaddingTop();
-                const targetY = Math.max(0, imgTop - topPadding);
-                const clampedY = Math.min(maxScrollY, targetY);
+                const clampedY = Math.min(maxScrollY, Math.max(0, imgTop));
                 window.scrollTo({ top: clampedY, behavior: 'instant' });
                 this.reportProgress(clampedY, maxScrollY, blockIndex ?? 0, currentSection, targetIdx >= 0 ? targetIdx : undefined);
                 return;
@@ -192,13 +202,11 @@ export class ScrollLayout implements LayoutEngine {
         }
 
         if (currentSection && typeof blockIndex === 'number' && blockIndex > 0) {
-            const blocks = Array.from(currentSection.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
+            const blocks = currentSection.querySelectorAll<HTMLElement>(BLOCK_SELECTOR);
             const targetBlock = blocks[blockIndex];
             if (targetBlock) {
                 const blockTop = targetBlock.getBoundingClientRect().top + window.scrollY;
-                const topPadding = getPaddingTop();
-                const targetY = Math.max(0, blockTop - topPadding);
-                const clampedY = Math.min(maxScrollY, targetY);
+                const clampedY = Math.min(maxScrollY, Math.max(0, blockTop));
                 window.scrollTo({ top: clampedY, behavior: 'instant' });
                 this.reportProgress(clampedY, maxScrollY, blockIndex, currentSection, targetIdx >= 0 ? targetIdx : undefined);
                 return;
@@ -215,18 +223,15 @@ export class ScrollLayout implements LayoutEngine {
         this.reportProgress(clampedY, maxScrollY, blockIndex, currentSection, targetIdx >= 0 ? targetIdx : undefined);
     }
 
-    checkScrollState(contextOrIdx: ScrollStateContext | number): void {
-        const isContext = typeof contextOrIdx === 'object';
-        const currentChapterIndex = isContext ? contextOrIdx.currentChapterIndex : contextOrIdx;
+    checkScrollState(currentChapterIndex: number): void {
         const currentY = window.scrollY || document.documentElement?.scrollTop || 0;
         const windowHeight = window.innerHeight;
 
         let blockIndex = 0;
-        const { activeStage } = ensureContainers();
+        const activeStage = ensureActiveStage();
         const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${currentChapterIndex}"]`);
         if (currentSection) {
-            const topBlock = findTopVisibleBlock(currentSection);
-            if (topBlock) blockIndex = topBlock.index;
+            blockIndex = this.getVisibleBlockIndex(currentSection);
         }
 
         const totalHeight = currentSection
@@ -250,7 +255,7 @@ export class ScrollLayout implements LayoutEngine {
     reportProgress(
         current: number,
         max: number,
-        blockIndex: number = 0,
+        blockIndex?: number,
         section?: HTMLElement | null,
         chapterIndex?: number
     ): void {
@@ -275,6 +280,11 @@ export class ScrollLayout implements LayoutEngine {
             return;
         }
 
+        let resolvedBlockIndex = blockIndex;
+        if (resolvedBlockIndex === undefined && targetSection) {
+            resolvedBlockIndex = this.getVisibleBlockIndex(targetSection);
+        }
+
         const windowHeight = window.innerHeight;
         const docScrollHeight = document.documentElement?.scrollHeight || 0;
         const rawTotalHeight = targetSection
@@ -290,16 +300,15 @@ export class ScrollLayout implements LayoutEngine {
 
         this.callbacks?.onProgress({
             percent,
-            blockIndex,
+            blockIndex: resolvedBlockIndex ?? 0,
             chapterIndex: resolvedChapterIndex,
             currentPage,
             totalPages
         }, true);
     }
 
-    turnNextPage(contextOrOverlap: TurnPageContext | number): void {
-        const isContext = typeof contextOrOverlap === 'object';
-        const scrollOverlapPx = isContext ? contextOrOverlap.scrollOverlapPx : contextOrOverlap;
+    turnNextPage(context: TurnPageContext): void {
+        const scrollOverlapPx = context.scrollOverlapPx;
         const scrollStep = Math.max(150, window.innerHeight - scrollOverlapPx);
         const maxScrollY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
         const currentY = window.scrollY || document.documentElement.scrollTop || 0;
@@ -317,9 +326,8 @@ export class ScrollLayout implements LayoutEngine {
         this.triggerSmoothScroll(nextTarget);
     }
 
-    turnPrevPage(contextOrOverlap: TurnPageContext | number): void {
-        const isContext = typeof contextOrOverlap === 'object';
-        const scrollOverlapPx = isContext ? contextOrOverlap.scrollOverlapPx : contextOrOverlap;
+    turnPrevPage(context: TurnPageContext): void {
+        const scrollOverlapPx = context.scrollOverlapPx;
         const scrollStep = Math.max(150, window.innerHeight - scrollOverlapPx);
         const currentY = window.scrollY || document.documentElement.scrollTop || 0;
 
@@ -340,22 +348,5 @@ export class ScrollLayout implements LayoutEngine {
         this.stopSmoothScroll();
         const maxScrollY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
         window.scrollTo({ top: maxScrollY, behavior: 'instant' });
-    }
-
-    cleanupWindow(centerIndex: number, onRemoveStyles: (idx: number) => void): void {
-        const { activeStage } = ensureContainers();
-        const sections = Array.from(activeStage.querySelectorAll<HTMLElement>('section.mr-chapter'));
-        for (const sec of sections) {
-            const idxStr = sec.getAttribute('data-chapter-index');
-            if (idxStr === null) continue;
-            const idx = parseInt(idxStr, 10);
-            if (isNaN(idx)) continue;
-            if (idx !== centerIndex) {
-                if (sec.parentNode) {
-                    sec.parentNode.removeChild(sec);
-                }
-                onRemoveStyles(idx);
-            }
-        }
     }
 }

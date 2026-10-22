@@ -3,7 +3,7 @@ import { Bridge } from './bridge';
 import { readerStore, getMetadata, isPaged } from './store';
 import { getScrollWidth, getScrollX, getScrollY } from './utils';
 import { stageManager } from './stage';
-import { DampedOverscrollTokens } from './motion/tokens';
+import { DampedOverscrollTokens } from './motion';
 
 function isInteractiveElement(target: EventTarget | null): boolean {
     if (!target || !(target instanceof Element)) return false;
@@ -145,9 +145,9 @@ function handleTap(fractionX: number, fractionY: number): void {
         return;
     }
     if (action === 'prev') {
-        stageManager.turnPrevPage?.();
+        stageManager.turnPrevPage();
     } else if (action === 'next') {
-        stageManager.turnNextPage?.();
+        stageManager.turnNextPage();
     }
 }
 
@@ -193,16 +193,12 @@ function createTouchState(touch: Touch): TouchState {
     };
 }
 
-/**
- * 水平多栏分页模式的实时滑动与阻尼处理
- */
 function handlePagedMove(
     state: TouchState,
     dx: number,
     absDx: number,
     absDy: number
 ): void {
-    // 逐帧 X 增量（用于阻尼累积计算）
     const currentX = state.startX + dx;
     const deltaX = currentX - state.lastX;
     state.lastX = currentX;
@@ -220,7 +216,6 @@ function handlePagedMove(
 
         const minChapterIdx = getMetadata().minChapterIndex;
 
-        // 判定首次滑动的边界阻尼条件
         const canPullRight = isAtLeftBoundary && dx > 0 && currentChapterIdx > minChapterIdx;
         const canPullLeft = isAtRightBoundary && dx < 0 && (totalChapters === 0 || currentChapterIdx < totalChapters - 1);
 
@@ -266,12 +261,12 @@ function handlePagedMove(
             state.hapticTriggered = false;
         }
 
-        stageManager.cancelDrag?.();
-        return; // 阻尼手势域独占，严格拦截并阻止页内拖拽渲染
+        stageManager.cancelDrag();
+        return;
     }
 
     if (state.gestureMode === 'drag') {
-        stageManager.dragFollow?.(dx);
+        stageManager.dragFollow(dx);
     }
 }
 
@@ -295,9 +290,6 @@ function tryDispatchTap(
     return false;
 }
 
-/**
- * 水平多栏分页模式的抬手判定
- */
 function handlePagedEnd(
     state: TouchState,
     clientX: number,
@@ -308,7 +300,7 @@ function handlePagedEnd(
 ): void {
     if (state.consumed) {
         if (state.gestureMode === 'drag') {
-            stageManager.cancelDrag?.();
+            stageManager.cancelDrag();
             state.gestureMode = 'undecided';
         }
         return;
@@ -327,15 +319,11 @@ function handlePagedEnd(
         return;
     }
 
-    // 点击手势 (短耗时且位移微小)：仅在未进入拖拽或阻尼手势时判定
     if (state.gestureMode === 'undecided') {
         tryDispatchTap(clientX, clientY, dx, dy, duration);
     }
 }
 
-/**
- * 垂直阅读模式的抬手判定
- */
 function handleVerticalEnd(
     state: TouchState,
     clientX: number,
@@ -347,7 +335,6 @@ function handleVerticalEnd(
     if (state.consumed) {
         return;
     }
-    // 垂直滚动模式下的点击手势：仅在短耗时且位移微小时判定
     tryDispatchTap(clientX, clientY, dx, dy, duration);
 }
 
@@ -378,7 +365,7 @@ export function initGestures(): void {
             if (!isPaged()) {
                 holdTimer = setTimeout(() => {
                     didHoldBrake = true;
-                    stageManager.stopScroll?.();
+                    stageManager.stopScroll();
                 }, 180);
             }
 
@@ -389,7 +376,7 @@ export function initGestures(): void {
                     if (!touchState) return;
                     touchState.consumed = true;
                     if (touchState.gestureMode === 'drag') {
-                        stageManager.cancelDrag?.();
+                        stageManager.cancelDrag();
                         touchState.gestureMode = 'undecided';
                     }
                     Bridge.onHaptic('boundary');
@@ -429,7 +416,7 @@ export function initGestures(): void {
                 clearTimeout(holdTimer);
                 holdTimer = null;
             }
-            stageManager.stopScroll?.();
+            stageManager.stopScroll();
         }
 
         if (isPaged()) {
@@ -456,7 +443,7 @@ export function initGestures(): void {
                 Bridge.onDampedPullProgress(0, touchState.dampedDirection);
                 Bridge.onDampedPullRelease(false, touchState.dampedDirection);
             } else if (touchState.gestureMode === 'drag') {
-                stageManager.cancelDrag?.();
+                stageManager.cancelDrag();
             }
         } finally {
             touchState = null;
@@ -503,7 +490,7 @@ export function initGestures(): void {
                     Bridge.onDampedPullProgress(0, touchState.dampedDirection);
                     Bridge.onDampedPullRelease(false, touchState.dampedDirection);
                 } else if (touchState.gestureMode === 'drag') {
-                    stageManager.cancelDrag?.();
+                    stageManager.cancelDrag();
                 }
             }
         } finally {

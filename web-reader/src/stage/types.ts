@@ -21,13 +21,6 @@ export interface TurnPageContext {
     fromX?: number;
 }
 
-export interface ScrollStateContext {
-    currentChapterIndex: number;
-    minChapterIndex?: number;
-    onChapterChanged?: (newChapterIndex: number) => void;
-    onPreload?: (nextIdx?: number, prevIdx?: number) => void;
-}
-
 export interface ScrollProgressInfo {
     percent: number;
     blockIndex: number;
@@ -42,12 +35,10 @@ export interface LayoutEngineCallbacks {
     onHaptic?: (type: 'boundary' | 'turn') => void;
 }
 
-export interface LayoutMountOptions {
-}
-
 export interface LayoutEngine {
-    setCallbacks?(callbacks: LayoutEngineCallbacks): void;
-    mount(entry: StageEntry, options?: LayoutMountOptions): void;
+    setCallbacks(callbacks: LayoutEngineCallbacks): void;
+    mount(entry: StageEntry): void;
+    getVisibleBlockIndex(section: HTMLElement): number;
     scrollToChapter(
         section: HTMLElement,
         toEnd: boolean,
@@ -61,7 +52,7 @@ export interface LayoutEngine {
         chapterIndex?: number,
         targetImagePath?: string
     ): void;
-    checkScrollState(context: ScrollStateContext): void;
+    checkScrollState(currentChapterIndex: number): void;
     reportProgress(current: number, max: number, blockIndex?: number, section?: HTMLElement | null, chapterIndex?: number): void;
     turnNextPage(context: TurnPageContext): void;
     turnPrevPage(context: TurnPageContext): void;

@@ -52,6 +52,12 @@ describe('PagedLayout Isolation & Style Cleaning', () => {
                     querySelectorAll: () => []
                 };
             },
+            createElement: (tag: string) => ({
+                id: '',
+                style: {},
+                appendChild: () => {},
+                querySelectorAll: () => []
+            }),
             documentElement: {
                 scrollLeft: 0,
                 scrollWidth: 1000
@@ -63,7 +69,8 @@ describe('PagedLayout Isolation & Style Cleaning', () => {
                     contains: () => false,
                     remove: () => {},
                     add: () => {}
-                }
+                },
+                appendChild: () => {}
             }
         };
 
@@ -109,5 +116,13 @@ describe('PagedLayout Isolation & Style Cleaning', () => {
         // 第 1 章样式必须被卸载，第 2 章样式必须被保留
         expect(removedCh1).toBe(true);
         expect(removedCh2).toBe(false);
+    });
+
+    it('should implement getVisibleBlockIndex returning 0 when no visible blocks found', () => {
+        const dummySection = {
+            querySelectorAll: () => []
+        } as unknown as HTMLElement;
+
+        expect(pagedLayout.getVisibleBlockIndex(dummySection)).toBe(0);
     });
 });

@@ -2,7 +2,6 @@ import type { TapConfig, InitialReaderConfig, PageMode, PageTurnAnimationType } 
 
 /**
  * Android 宿主注入的 JavascriptInterface 接口定义
- * 仅保留统一单向异步事件通道，彻底杜绝同步 IPC 阻塞
  */
 export interface NativeBridge {
     onNativeEvent(type: string, payloadJson: string): void;
@@ -20,7 +19,6 @@ export interface ReaderOutboundEventMap {
         currentPage?: number;
         totalPages?: number;
     };
-    CHAPTER_CHANGED: { chapterIndex: number };
     DAMPED_PULL: { progress: number; direction: string };
     DAMPED_RELEASE: { triggered: boolean; direction: string };
     TAP_CENTER: Record<string, never>;
@@ -130,10 +128,6 @@ function getBridge(): NativeBridge | null {
     return bridge;
 }
 
-/**
- * 封装与 Android 宿主的出站通信代理 (Outbound)
- * 统一通过 onNativeEvent(type, payloadJson) 派发强类型事件
- */
 let lastProgressTime = 0;
 let progressThrottleTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingProgressPayload: ReaderOutboundEventMap['PROGRESS_CHANGED'] | null = null;
@@ -197,14 +191,6 @@ export const Bridge = {
 
     onNextChapter(): void {
         this.sendEvent('NEXT_CHAPTER');
-    },
-
-    onChapterChanged(index: number): void {
-        if (!Number.isInteger(index) || index < 0) {
-            console.warn(`Bridge.onChapterChanged: Invalid chapterIndex: ${index}`);
-            return;
-        }
-        this.sendEvent('CHAPTER_CHANGED', { chapterIndex: index });
     },
 
     onProgressUpdate(
@@ -403,7 +389,6 @@ export function hasPendingNavigation(currentChapterIndex?: number): boolean {
     );
 }
 
-// 唯一入站挂载点：监听 Native 发来的字符串 JSON 并完成强类型反序列化
 export function handleReaderCommand(cmdJson: string): void {
     try {
         if (!cmdJson) {
@@ -431,7 +416,6 @@ export function handleReaderCommand(cmdJson: string): void {
 if (typeof window !== 'undefined') {
     window.onReaderCommand = handleReaderCommand;
 
-    // 若在 bridge 挂载前有提前到达的指令存放在全局队列中，立即回放
     const earlyQueue = (window as any).__mr_queue;
     if (Array.isArray(earlyQueue) && earlyQueue.length > 0) {
         delete (window as any).__mr_queue;
@@ -440,4 +424,3 @@ if (typeof window !== 'undefined') {
         }
     }
 }
-

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { describe, it, expect, beforeEach } from 'bun:test';
 import {
     validateInboundCommand,
     setupInboundBridge,
@@ -14,6 +14,7 @@ describe('WebReader Bridge & Inbound Validation', () => {
     beforeEach(() => {
         _resetInboundBridgeForTesting();
     });
+
     describe('validateInboundCommand', () => {
         it('should validate legal NAVIGATE_TO command', () => {
             const cmd = {
@@ -79,7 +80,6 @@ describe('WebReader Bridge & Inbound Validation', () => {
                 executed.push(cmd.type);
             };
 
-            // Inbound ready 前接收 3 条指令
             handleReaderCommand(JSON.stringify({ type: 'APPLY_PALETTE', bgHex: '#fff', fgHex: '#000' }));
             handleReaderCommand(JSON.stringify({
                 type: 'NAVIGATE_TO',
@@ -91,11 +91,9 @@ describe('WebReader Bridge & Inbound Validation', () => {
             }));
             handleReaderCommand(JSON.stringify({ type: 'TURN_PAGE', forward: true }));
 
-            // 注册分发器并标记就绪
             setupInboundBridge(dispatcher);
             markInboundReady();
 
-            // 即使第 1 条抛异常，后续 2 条指令也必须被正常消费
             expect(executed).toEqual(['NAVIGATE_TO', 'TURN_PAGE']);
         });
     });
@@ -118,16 +116,13 @@ describe('WebReader Bridge & Inbound Validation', () => {
 
     describe('Navigation & Progress Outbound Safeguards', () => {
         it('hasPendingNavigation should exclude RESTORE_PROGRESS and same-chapter NAVIGATE_TO', () => {
-            // 模拟收到 RESTORE_PROGRESS 指令
             handleReaderCommand(JSON.stringify({
                 type: 'RESTORE_PROGRESS',
                 chapterIndex: 0,
                 initialProgress: 0.5
             }));
-            // RESTORE_PROGRESS 不被视为跨章导航
             expect(hasPendingNavigation(0)).toBe(false);
 
-            // 模拟同章 NAVIGATE_TO 指令
             handleReaderCommand(JSON.stringify({
                 type: 'NAVIGATE_TO',
                 requestId: 1,
@@ -138,7 +133,6 @@ describe('WebReader Bridge & Inbound Validation', () => {
             }));
             expect(hasPendingNavigation(0)).toBe(false);
 
-            // 模拟跨章 NAVIGATE_TO 指令
             handleReaderCommand(JSON.stringify({
                 type: 'NAVIGATE_TO',
                 requestId: 2,
@@ -164,13 +158,11 @@ describe('WebReader Bridge & Inbound Validation', () => {
                     }
                 };
 
-                // undefined / NaN / 负数 chapterIndex 应被阻断丢弃，绝不能回退为 0
                 Bridge.onProgressUpdate(0.5, 0, undefined, 1, 10, true);
                 Bridge.onProgressUpdate(0.5, 0, -1, 1, 10, true);
                 Bridge.onProgressUpdate(0.5, 0, NaN as any, 1, 10, true);
                 expect(events.length).toBe(0);
 
-                // 合法非负整数正常下发
                 Bridge.onProgressUpdate(0.5, 2, 3, 1, 10, true);
                 expect(events.length).toBe(1);
                 expect(events[0].type).toBe('PROGRESS_CHANGED');

@@ -64,7 +64,6 @@ function shallowEqual<T extends Record<string, any>>(a: T, b: T): boolean {
     return true;
 }
 
-export type StateListener = (state: ReaderState, prev: ReaderState) => void;
 export type SliceListener<K extends keyof ReaderState> = (curr: ReaderState[K], prev: ReaderState[K]) => void;
 
 /**
@@ -72,7 +71,6 @@ export type SliceListener<K extends keyof ReaderState> = (curr: ReaderState[K], 
  */
 export class ConfigStore {
     private state: ReaderState;
-    private listeners = new Set<StateListener>();
     private keyListeners = new Map<keyof ReaderState, Set<SliceListener<any>>>();
 
     constructor(initial: ReaderState = DEFAULT_READER_STATE) {
@@ -108,41 +106,6 @@ export class ConfigStore {
                 listener(nextSlice, prevSlice);
             }
         }
-
-        for (const listener of this.listeners) {
-            listener(this.state, prevState);
-        }
-    }
-
-    setSlice<K extends keyof ReaderState>(key: K, slice: ReaderState[K]): void {
-        const prevSlice = this.state[key];
-        if (shallowEqual(prevSlice, slice)) {
-            return;
-        }
-
-        const prevState = this.state;
-        this.state = {
-            ...prevState,
-            [key]: { ...slice },
-        };
-
-        const keySet = this.keyListeners.get(key);
-        if (keySet) {
-            for (const listener of keySet) {
-                listener(this.state[key], prevSlice);
-            }
-        }
-
-        for (const listener of this.listeners) {
-            listener(this.state, prevState);
-        }
-    }
-
-    subscribe(listener: StateListener): () => void {
-        this.listeners.add(listener);
-        return () => {
-            this.listeners.delete(listener);
-        };
     }
 
     subscribeKey<K extends keyof ReaderState>(key: K, listener: SliceListener<K>): () => void {
@@ -155,25 +118,6 @@ export class ConfigStore {
         return () => {
             set?.delete(listener);
         };
-    }
-
-    reset(initial: ReaderState = DEFAULT_READER_STATE): void {
-        const prevState = this.state;
-        this.state = {
-            palette: { ...initial.palette },
-            typography: { ...initial.typography, styleClasses: [...(initial.typography.styleClasses || [])] },
-            layout: { ...initial.layout },
-            gestures: { ...initial.gestures },
-            metadata: { ...initial.metadata, chapterUrls: [...initial.metadata.chapterUrls] },
-        };
-        for (const [key, keySet] of this.keyListeners) {
-            for (const listener of keySet) {
-                listener(this.state[key], prevState[key]);
-            }
-        }
-        for (const listener of this.listeners) {
-            listener(this.state, prevState);
-        }
     }
 }
 

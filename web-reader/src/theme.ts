@@ -5,10 +5,6 @@ import type {
 import { THEME_MANAGED_CLASSES } from './types';
 import { readerStore } from './store';
 
-// ==========================================
-// 1. DOM 样式属性与 CSS 类应用器
-// ==========================================
-
 export function applyPaletteToDom(palette: PaletteState): void {
     const root = document.documentElement;
     root.style.setProperty('--reader-bg', palette.bgHex);
@@ -22,13 +18,6 @@ export function applyTypographyToDom(typography: TypographyState): void {
     root.style.setProperty('--reader-font-size', `${typography.fontSizePx}px`);
     root.style.setProperty('--reader-line-height', typography.lineHeight.toString());
     root.style.setProperty('--reader-para-spacing', `${typography.paraSpacingPx}px`);
-
-    root.style.setProperty('--reader-padding-top', '0px');
-    root.style.setProperty('--reader-padding-bottom', '0px');
-    root.style.setProperty('--reader-padding-left', '0px');
-    root.style.setProperty('--reader-padding-right', '0px');
-    root.style.setProperty('--reader-padding-h', '0px');
-    root.style.setProperty('--reader-padding-v', '0px');
 
     if (typography.fontFamily) root.style.setProperty('--reader-font-family', typography.fontFamily);
     if (typography.fontWeight !== undefined) root.style.setProperty('--reader-font-weight', `${typography.fontWeight}`);
@@ -84,10 +73,6 @@ export function syncAllThemeToDom(): void {
     applyLayoutClassesToDom(state.layout.mode === 'paged');
 }
 
-// ==========================================
-// 2. 自动响应 Store 变更同步至 DOM
-// ==========================================
-
 readerStore.subscribeKey('palette', (curr) => {
     applyPaletteToDom(curr);
 });
@@ -99,10 +84,6 @@ readerStore.subscribeKey('typography', (curr) => {
 readerStore.subscribeKey('layout', (curr) => {
     applyLayoutClassesToDom(curr.mode === 'paged');
 });
-
-// ==========================================
-// 4. 视口尺寸 CSS 变量计算
-// ==========================================
 
 let lastViewportW = 0;
 let lastViewportH = 0;

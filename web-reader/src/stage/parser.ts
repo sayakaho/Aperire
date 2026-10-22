@@ -30,7 +30,7 @@ export function removeChapterStyles(chapterIndex: number): void {
  * 解析章节 HTML 文本并提取正文 section 与关联样式
  * 数据层已在 Kotlin 管道完成终态 URL 绝对化变基与外壳包装，此处直接消费
  */
-export function parseChapterHtml(htmlText: string, url: string, chapterIndex: number): ParsedChapter | null {
+export function parseChapterHtml(htmlText: string, chapterIndex: number): ParsedChapter | null {
     const parser = new DOMParser();
     const doc = parser.parseFromString(htmlText, 'text/html');
 

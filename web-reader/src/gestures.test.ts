@@ -124,13 +124,9 @@ describe('WebReader Gestures resolveTapAction Golden Pair Tests', () => {
             ]
         };
 
-        // Top-left
         expect(resolveTapAction(0.1, 0.1, config)).toBe('prev');
-        // Center
         expect(resolveTapAction(0.5, 0.5, config)).toBe('toggle');
-        // Bottom-right
         expect(resolveTapAction(0.8, 0.8, config)).toBe('next');
-        // Out-of-bounds coordinate clamping
         expect(resolveTapAction(-0.5, -0.5, config)).toBe('prev');
         expect(resolveTapAction(1.5, 1.5, config)).toBe('next');
     });
@@ -161,7 +157,6 @@ describe('WebReader Gestures resolveTapAction Golden Pair Tests', () => {
 
         expect(findImageTargetAtPoint(0, 0)).toBeNull();
 
-        // Small icon filtering
         const smallIcon = Object.assign(new (globalThis as any).HTMLImageElement(), {
             currentSrc: 'https://book.epub.local/images/icon.png',
             src: 'https://book.epub.local/images/icon.png',

@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'bun:test';
-import { computeScrollPagination } from './scroll-layout';
+import { describe, it, expect, beforeEach } from 'bun:test';
+import { ScrollLayout, computeScrollPagination } from './scroll-layout';
 
 describe('ScrollLayout Pagination Math Specifications', () => {
     describe('computeScrollPagination', () => {
@@ -46,6 +46,22 @@ describe('ScrollLayout Pagination Math Specifications', () => {
                 expect(pages[i]).toBeGreaterThanOrEqual(pages[i - 1]);
                 expect(pages[i] - pages[i - 1]).toBeLessThanOrEqual(1);
             }
+        });
+    });
+
+    describe('ScrollLayout Methods', () => {
+        let scrollLayout: ScrollLayout;
+
+        beforeEach(() => {
+            scrollLayout = new ScrollLayout();
+        });
+
+        it('should implement getVisibleBlockIndex returning 0 when no blocks', () => {
+            const dummySection = {
+                querySelectorAll: () => []
+            } as unknown as HTMLElement;
+
+            expect(scrollLayout.getVisibleBlockIndex(dummySection)).toBe(0);
         });
     });
 });

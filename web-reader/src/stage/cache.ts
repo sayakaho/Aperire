@@ -3,14 +3,6 @@ import { parseChapterHtml } from './parser';
 import { getMetadata } from '../store';
 
 /**
- * ChapterCache - 章节内存缓存与并发获取去重队列
- *
- * 核心职责：
- * 1. 缓存已解析章节 DOM 条目 (StageEntry)
- * 2. 对同一章节并发 fetch 请求进行 Promise 级去重，消除重复网络请求
- * 3. 调度相邻章节预加载
- */
-/**
  * ChapterCache - 章节双级内存缓存与并发获取去重队列
  *
  * 核心架构：
@@ -21,7 +13,6 @@ import { getMetadata } from '../store';
 export class ChapterCache {
     private rawHtmlCache = new Map<number, string>();
     private stages = new Map<number, StageEntry>();
-    private loadingChapters = new Set<number>();
     private loadingPromises = new Map<number, Promise<void>>();
 
     get(chapterIndex: number): StageEntry | undefined {
@@ -61,17 +52,33 @@ export class ChapterCache {
     }
 
     isLoading(chapterIndex: number): boolean {
-        return this.loadingChapters.has(chapterIndex);
+        return this.loadingPromises.has(chapterIndex);
     }
 
     getLoadingPromise(chapterIndex: number): Promise<void> | undefined {
         return this.loadingPromises.get(chapterIndex);
     }
 
+    private createStageEntry(htmlText: string, url: string, chapterIndex: number): StageEntry {
+        const parsed = parseChapterHtml(htmlText, chapterIndex);
+        if (!parsed) {
+            throw new Error(`Failed to parse chapter HTML for chapter ${chapterIndex}`);
+        }
+
+        const entry: StageEntry = {
+            chapterIndex,
+            section: parsed.section,
+            newBodyClasses: Array.from(parsed.newBody.classList),
+            url,
+            styleElements: parsed.styleElements
+        };
+        this.stages.set(chapterIndex, entry);
+        return entry;
+    }
+
     async loadChapterEntry(
         chapterIndex: number,
-        fallbackUrl?: string,
-        onPreMount?: (entry: StageEntry) => Promise<void> | void
+        fallbackUrl?: string
     ): Promise<StageEntry | null> {
         // 1. L2 DOM 命中：直接返回已有舞台节点
         if (this.stages.has(chapterIndex)) {
@@ -97,28 +104,10 @@ export class ChapterCache {
         // 3. L1 文本命中：从内存直接解析，免走任何网络/IPC 拦截管线 (< 1ms)
         const cachedHtml = this.rawHtmlCache.get(chapterIndex);
         if (cachedHtml) {
-            const parsed = parseChapterHtml(cachedHtml, url, chapterIndex);
-            if (!parsed) {
-                throw new Error(`Failed to parse cached chapter HTML for chapter ${chapterIndex}`);
-            }
-
-            const entry: StageEntry = {
-                chapterIndex,
-                section: parsed.section,
-                newBodyClasses: Array.from(parsed.newBody.classList),
-                url,
-                styleElements: parsed.styleElements
-            };
-            this.stages.set(chapterIndex, entry);
-
-            if (onPreMount) {
-                await onPreMount(entry);
-            }
-            return entry;
+            return this.createStageEntry(cachedHtml, url, chapterIndex);
         }
 
         // 4. L1/L2 均未命中：发起受去重保护的首次 fetch，获取后注入 L1
-        this.loadingChapters.add(chapterIndex);
         const promise = fetch(url)
             .then((res) => {
                 if (!res.ok) {
@@ -126,29 +115,11 @@ export class ChapterCache {
                 }
                 return res.text();
             })
-            .then(async (htmlText) => {
+            .then((htmlText) => {
                 this.rawHtmlCache.set(chapterIndex, htmlText);
-
-                const parsed = parseChapterHtml(htmlText, url, chapterIndex);
-                if (!parsed) {
-                    throw new Error(`Failed to parse chapter HTML for chapter ${chapterIndex}`);
-                }
-
-                const entry: StageEntry = {
-                    chapterIndex,
-                    section: parsed.section,
-                    newBodyClasses: Array.from(parsed.newBody.classList),
-                    url,
-                    styleElements: parsed.styleElements
-                };
-                this.stages.set(chapterIndex, entry);
-
-                if (onPreMount) {
-                    await onPreMount(entry);
-                }
+                this.createStageEntry(htmlText, url, chapterIndex);
             })
             .finally(() => {
-                this.loadingChapters.delete(chapterIndex);
                 this.loadingPromises.delete(chapterIndex);
             });
 
@@ -157,25 +128,21 @@ export class ChapterCache {
         return this.stages.get(chapterIndex) || null;
     }
 
-    scheduleWindowPreload(
-        centerIndex: number,
-        onPreMount?: (entry: StageEntry) => Promise<void> | void
-    ): void {
+    scheduleWindowPreload(centerIndex: number): void {
         const meta = getMetadata();
         const total = meta.totalChapters;
         const minIdx = meta.minChapterIndex;
-        if (centerIndex + 1 < total && !this.stages.has(centerIndex + 1) && !this.loadingChapters.has(centerIndex + 1)) {
-            this.loadChapterEntry(centerIndex + 1, undefined, onPreMount).catch(() => {});
+        if (centerIndex + 1 < total && !this.stages.has(centerIndex + 1) && !this.isLoading(centerIndex + 1)) {
+            this.loadChapterEntry(centerIndex + 1).catch(() => {});
         }
-        if (centerIndex - 1 >= minIdx && !this.stages.has(centerIndex - 1) && !this.loadingChapters.has(centerIndex - 1)) {
-            this.loadChapterEntry(centerIndex - 1, undefined, onPreMount).catch(() => {});
+        if (centerIndex - 1 >= minIdx && !this.stages.has(centerIndex - 1) && !this.isLoading(centerIndex - 1)) {
+            this.loadChapterEntry(centerIndex - 1).catch(() => {});
         }
     }
 
     clear(): void {
         this.rawHtmlCache.clear();
         this.stages.clear();
-        this.loadingChapters.clear();
         this.loadingPromises.clear();
     }
 }

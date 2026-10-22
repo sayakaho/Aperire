@@ -11,11 +11,9 @@ import {
 import { readerStore, initReaderState } from './store';
 import type { InitialReaderConfig } from './types';
 
-// 1. 初始化视口 CSS 变量与手势监听
 initViewportVars();
 initGestures();
 
-// 2. 消费宿主内联注入的首屏初始配置并初始化状态机
 function consumeInitialConfig(): InitialReaderConfig | null {
     const cfg = window.__INITIAL_CONFIG__;
     if (cfg) {
@@ -30,7 +28,6 @@ if (initialConfig) {
     initReaderState(initialConfig);
 }
 
-// 3. 统一入站指令分发
 function handleReaderCommand(cmd: ReaderInboundCommand): void {
     switch (cmd.type) {
         case 'APPLY_PALETTE':
@@ -112,10 +109,8 @@ function handleReaderCommand(cmd: ReaderInboundCommand): void {
     }
 }
 
-// 4. 挂载入站网关
 setupInboundBridge(handleReaderCommand);
 
-// 5. 挂载首屏或等待 DOM 就绪后激活通信与舞台
 function bootstrap(): void {
     syncAllThemeToDom();
 

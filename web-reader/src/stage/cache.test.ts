@@ -40,6 +40,10 @@ describe('ChapterCache Two-Tier Architecture', () => {
         expect(cache.hasRawHtml(5)).toBe(true);
     });
 
+    it('should reflect loading state via isLoading', () => {
+        expect(cache.isLoading(1)).toBe(false);
+    });
+
     it('should clear both L1 and L2 when clear() is invoked', () => {
         cache.setRawHtml(1, '<p>1</p>');
         const dummySection = {} as HTMLElement;

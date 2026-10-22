@@ -1,16 +1,29 @@
 import type {
     StageEntry,
     LayoutEngine,
-    LayoutMountOptions,
     TurnPageContext,
-    ScrollStateContext,
     LayoutEngineCallbacks
 } from './types';
 import { JUMP_TO_END_SENTINEL } from '../types';
 import { mountChapterStyles } from './parser';
 import { getPageTurnAnimation } from '../store';
-import { getScrollWidth, getScrollX, setScrollX, syncBodyClasses, findFirstVisibleBlock, findImageElementByPath, ensureContainers, BLOCK_SELECTOR, type VisibleBlock } from '../utils';
-import { executePageTurnTransition, executeSpringBackTransition, resetAnimationLayers, applyDragFollow } from '../motion';
+import {
+    getScrollWidth,
+    getScrollX,
+    setScrollX,
+    syncBodyClasses,
+    findFirstVisibleBlock,
+    findImageElementByPath,
+    ensureActiveStage,
+    BLOCK_SELECTOR,
+    type VisibleBlock
+} from '../utils';
+import {
+    executePageTurnTransition,
+    executeSpringBackTransition,
+    resetAnimationLayers,
+    applyDragFollow
+} from '../motion';
 
 const PAGED_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'paged-mode']);
 
@@ -59,10 +72,9 @@ export class PagedLayout implements LayoutEngine {
         return this.isAnimating;
     }
 
-    mount(entry: StageEntry, _options?: LayoutMountOptions): void {
-        const { activeStage, offlinePool } = ensureContainers();
+    mount(entry: StageEntry): void {
+        const activeStage = ensureActiveStage();
         activeStage.innerHTML = '';
-        offlinePool.innerHTML = '';
 
         // 水平分页为单章独占视图：卸载其它所有章节在 head 中的样式标签，杜绝跨章 CSS 样式污染
         const elements = document.head.querySelectorAll<HTMLStyleElement | HTMLLinkElement>(
@@ -77,7 +89,10 @@ export class PagedLayout implements LayoutEngine {
         activeStage.appendChild(entry.section);
         mountChapterStyles(entry.chapterIndex, entry.styleElements);
         syncBodyClasses(entry.newBodyClasses, PAGED_PRESERVED_CLASSES);
-        this.updateStageColumnBreaks();
+    }
+
+    getVisibleBlockIndex(section: HTMLElement): number {
+        return findPagedVisibleBlock(section, window.innerWidth)?.index ?? 0;
     }
 
     scrollToChapter(
@@ -115,7 +130,7 @@ export class PagedLayout implements LayoutEngine {
     ): void {
         const step = window.innerWidth;
         const maxScrollX = Math.max(0, getScrollWidth() - step);
-        const { activeStage } = ensureContainers();
+        const activeStage = ensureActiveStage();
         const currentSection = activeStage.querySelector<HTMLElement>('section.mr-chapter');
 
         // 跳转末尾哨兵 (Int.MAX_VALUE)
@@ -139,7 +154,7 @@ export class PagedLayout implements LayoutEngine {
         }
 
         if (currentSection && typeof blockIndex === 'number' && blockIndex > 0) {
-            const blocks = Array.from(currentSection.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
+            const blocks = currentSection.querySelectorAll<HTMLElement>(BLOCK_SELECTOR);
             const targetBlock = blocks[blockIndex];
             if (targetBlock) {
                 const blockLeft = targetBlock.getBoundingClientRect().left + getScrollX();
@@ -159,20 +174,16 @@ export class PagedLayout implements LayoutEngine {
         this.reportProgress(targetX, maxScrollX, blockIndex, currentSection, chapterIndex);
     }
 
-    checkScrollState(contextOrIdx: ScrollStateContext | number): void {
-        const currentChapterIndex = typeof contextOrIdx === 'number' ? contextOrIdx : contextOrIdx.currentChapterIndex;
+    checkScrollState(currentChapterIndex: number): void {
         const currentX = getScrollX();
         const windowWidth = window.innerWidth;
         const totalWidth = getScrollWidth();
 
-        const { activeStage } = ensureContainers();
+        const activeStage = ensureActiveStage();
         const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${currentChapterIndex}"]`);
         let blockIndex = 0;
         if (currentSection) {
-            const topBlock = findPagedVisibleBlock(currentSection, windowWidth);
-            if (topBlock) {
-                blockIndex = topBlock.index;
-            }
+            blockIndex = this.getVisibleBlockIndex(currentSection);
         }
 
         const { percent, currentPage, totalPages } = computePagedPagination(currentX, totalWidth, windowWidth);
@@ -215,8 +226,7 @@ export class PagedLayout implements LayoutEngine {
 
         let resolvedBlockIndex = blockIndex;
         if (resolvedBlockIndex === undefined && targetSection) {
-            const topBlock = findPagedVisibleBlock(targetSection, window.innerWidth);
-            resolvedBlockIndex = topBlock ? topBlock.index : 0;
+            resolvedBlockIndex = this.getVisibleBlockIndex(targetSection);
         }
 
         const { percent, currentPage, totalPages } = computePagedPagination(
@@ -234,22 +244,22 @@ export class PagedLayout implements LayoutEngine {
         }, true);
     }
 
-    turnNextPage(contextOrIdx: TurnPageContext | number, maybeTotalChapters?: number): void {
+    turnNextPage(context: TurnPageContext): void {
         if (this.isAnimating) {
-            const { activeStage } = ensureContainers();
+            const activeStage = ensureActiveStage();
             resetAnimationLayers(activeStage);
             this.isAnimating = false;
         }
-        const currentChapterIndex = typeof contextOrIdx === 'number' ? contextOrIdx : contextOrIdx.currentChapterIndex;
-        const totalChapters = typeof contextOrIdx === 'number' ? (maybeTotalChapters ?? 0) : contextOrIdx.totalChapters;
-        const fromX = typeof contextOrIdx === 'object' && contextOrIdx.fromX !== undefined ? contextOrIdx.fromX : 0;
+        const currentChapterIndex = context.currentChapterIndex;
+        const totalChapters = context.totalChapters;
+        const fromX = context.fromX !== undefined ? context.fromX : 0;
         const step = window.innerWidth;
         const currentX = getScrollX();
         const maxScroll = Math.max(0, getScrollWidth() - step);
 
         if (currentX >= maxScroll - 5) {
             if (totalChapters === 0 || currentChapterIndex < totalChapters - 1) {
-                const { activeStage } = ensureContainers();
+                const activeStage = ensureActiveStage();
                 resetAnimationLayers(activeStage);
                 this.callbacks?.onBoundary('next');
             } else if (fromX !== 0) {
@@ -261,7 +271,7 @@ export class PagedLayout implements LayoutEngine {
         this.callbacks?.onHaptic?.('turn');
         const nextX = Math.min(maxScroll, currentX + step);
         const animType = getPageTurnAnimation();
-        const { activeStage } = ensureContainers();
+        const activeStage = ensureActiveStage();
 
         executePageTurnTransition({
             stage: activeStage,
@@ -284,21 +294,21 @@ export class PagedLayout implements LayoutEngine {
         });
     }
 
-    turnPrevPage(contextOrIdx: TurnPageContext | number): void {
+    turnPrevPage(context: TurnPageContext): void {
         if (this.isAnimating) {
-            const { activeStage } = ensureContainers();
+            const activeStage = ensureActiveStage();
             resetAnimationLayers(activeStage);
             this.isAnimating = false;
         }
-        const currentChapterIndex = typeof contextOrIdx === 'number' ? contextOrIdx : contextOrIdx.currentChapterIndex;
-        const minChapterIndex = typeof contextOrIdx === 'object' ? (contextOrIdx.minChapterIndex ?? 0) : 0;
-        const fromX = typeof contextOrIdx === 'object' && contextOrIdx.fromX !== undefined ? contextOrIdx.fromX : 0;
+        const currentChapterIndex = context.currentChapterIndex;
+        const minChapterIndex = context.minChapterIndex ?? 0;
+        const fromX = context.fromX !== undefined ? context.fromX : 0;
         const step = window.innerWidth;
         const currentX = getScrollX();
 
         if (currentX <= 5) {
             if (currentChapterIndex > minChapterIndex) {
-                const { activeStage } = ensureContainers();
+                const activeStage = ensureActiveStage();
                 resetAnimationLayers(activeStage);
                 this.callbacks?.onBoundary('prev');
             } else if (fromX !== 0) {
@@ -311,7 +321,7 @@ export class PagedLayout implements LayoutEngine {
         const prevX = Math.max(0, currentX - step);
         const maxScroll = Math.max(0, getScrollWidth() - step);
         const animType = getPageTurnAnimation();
-        const { activeStage } = ensureContainers();
+        const activeStage = ensureActiveStage();
 
         executePageTurnTransition({
             stage: activeStage,
@@ -336,18 +346,18 @@ export class PagedLayout implements LayoutEngine {
 
     dragFollow(dx: number): void {
         const animType = getPageTurnAnimation();
-        const { activeStage } = ensureContainers();
+        const activeStage = ensureActiveStage();
         applyDragFollow(activeStage, dx, animType);
     }
 
     cancelDrag(): void {
-        const { activeStage } = ensureContainers();
+        const activeStage = ensureActiveStage();
         resetAnimationLayers(activeStage);
     }
 
     springBack(fromX: number): void {
         const animType = getPageTurnAnimation();
-        const { activeStage } = ensureContainers();
+        const activeStage = ensureActiveStage();
         executeSpringBackTransition(
             activeStage,
             fromX,
@@ -361,22 +371,5 @@ export class PagedLayout implements LayoutEngine {
         const step = window.innerWidth;
         const maxScroll = Math.max(0, getScrollWidth() - step);
         setScrollX(maxScroll, 'instant');
-    }
-
-    clearStageColumnBreaks(container?: HTMLElement): void {
-        const target = container || document.getElementById('mr-active-stage');
-        if (!target) return;
-        const patched = target.querySelectorAll<HTMLElement>('[data-col-break-patched]');
-        for (let i = 0; i < patched.length; i++) {
-            patched[i].style.paddingLeft = '';
-            patched[i].removeAttribute('data-col-break-patched');
-        }
-    }
-
-    updateStageColumnBreaks(): void {
-        // 废除导致强制同步重排（Layout Thrashing）的循环 getComputedStyle / getBoundingClientRect 与 paddingLeft 注入
-        // 多栏 CSS 断列直接依赖 CSS 规范标准规则（如 break-before: column / page）
-        const { activeStage } = ensureContainers();
-        this.clearStageColumnBreaks(activeStage);
     }
 }
