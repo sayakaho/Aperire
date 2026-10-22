@@ -18,12 +18,12 @@ Aperire is a local novel reader for Android built with Jetpack Compose and Kotli
 ## Tech Stack
 
 - **Language**: Kotlin 2.2.10
-- **UI Toolkit**: Jetpack Compose (BOM 2026.02.01, Material 3 1.4.0)
+- **UI Toolkit**: Jetpack Compose (BOM 2026.02.01, Material 3 1.5.0-alpha23 Expressive)
 - **Architecture**: Single-module layered architecture (Domain, Data, Presentation)
 - **Database**: Room 2.6.1 (KSP Kotlin codegen)
 - **Preferences**: DataStore Preferences 1.1.3
 - **Navigation**: Navigation Compose 2.8.8 (Type-Safe Routes via `kotlinx.serialization`)
-- **Compatibility**: Compile SDK 36, Min SDK 31
+- **Compatibility**: Compile SDK 37, Target SDK 36, Min SDK 31 (Android 12+)
 
 ---
 
@@ -59,7 +59,7 @@ app/src/main/java/com/dollchestra/aperire/
 
 - Android Studio (Ladybug / Meerkat or later recommended)
 - JDK 21
-- Android SDK Platform 36
+- Android SDK Platform 37
 
 ### Build and Run
 
