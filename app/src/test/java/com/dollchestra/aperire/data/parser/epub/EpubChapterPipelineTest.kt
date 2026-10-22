@@ -295,8 +295,9 @@ class EpubChapterPipelineTest {
             // 2. 验证 style 标签打上了 data-chapter-index="3"
             assertTrue(resultHtml.contains("""data-chapter-index="3""""))
 
-            // 3. 验证外壳包装了 #mr-active-stage 和 section.mr-chapter
-            assertTrue(resultHtml.contains("""id="mr-active-stage""""))
+            // 3. 验证外壳直接包装标准 section.mr-chapter，杜绝多余的 #mr-active-stage 节点
+            assertFalse("不应强行包裹 #mr-active-stage", resultHtml.contains("""id="mr-active-stage""""))
+            assertTrue("应输出标准 section.mr-chapter 结构", resultHtml.contains("""<section class="mr-chapter""""))
             assertTrue(resultHtml.contains("""id="chapter-3""""))
         }
     }
@@ -501,7 +502,8 @@ class EpubChapterPipelineTest {
 
             assertTrue("外壳应包含正确的章节 ID", result1.contains("""id="chapter-5""""))
             assertTrue("应包含正文内容", result1.contains("Resolved Content"))
-            assertTrue("应包含舞台结构", result1.contains("""id="mr-active-stage""""))
+            assertFalse("不应包含多余的舞台外壳", result1.contains("""id="mr-active-stage""""))
+            assertTrue("应包含标准 section.mr-chapter 结构", result1.contains("""<section class="mr-chapter""""))
             assertTrue("应已被缓存", pipeline.isCached(99L, "chapter_resolved.xhtml", 5))
 
             // 第二次调用直接命中缓存
@@ -513,5 +515,50 @@ class EpubChapterPipelineTest {
             )
             assertEquals("两次调用结果应完全一致并命中缓存", result1, result2)
         }
+    }
+
+    @Test
+    fun testWrapInStageStructureUnwrapsLegacyActiveStage() {
+        val inputHtml = """
+            <html>
+            <body>
+                <div id="mr-active-stage">
+                    <p>Paragraph inside legacy stage</p>
+                </div>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val doc = org.jsoup.Jsoup.parse(inputHtml)
+        val resultHtml = pipeline.wrapInStageStructure(doc, 2)
+
+        assertFalse("应剥离 #mr-active-stage", resultHtml.contains("""id="mr-active-stage""""))
+        assertTrue("应包含标准 section.mr-chapter 结构", resultHtml.contains("""<section class="mr-chapter""""))
+        assertTrue("应包含正确的章节 ID", resultHtml.contains("""id="chapter-2""""))
+        assertTrue("应保留段落内容", resultHtml.contains("Paragraph inside legacy stage"))
+    }
+
+    @Test
+    fun testWrapInStageStructureUnwrapsLegacyActiveStageEvenWhenSectionExists() {
+        val inputHtml = """
+            <html>
+            <body>
+                <div id="mr-active-stage">
+                    <section class="mr-chapter">
+                        <p>Nested section inside legacy stage</p>
+                    </section>
+                </div>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val doc = org.jsoup.Jsoup.parse(inputHtml)
+        val resultHtml = pipeline.wrapInStageStructure(doc, 7)
+
+        assertFalse("外层 #mr-active-stage 必须被解包剥离", resultHtml.contains("""id="mr-active-stage""""))
+        assertTrue("应保留标准 section.mr-chapter", resultHtml.contains("""class="mr-chapter""""))
+        assertTrue("应补全正确的章节 ID", resultHtml.contains("""id="chapter-7""""))
+        assertTrue(resultHtml.contains("""data-chapter-index="7""""))
+        assertTrue(resultHtml.contains("Nested section inside legacy stage"))
     }
 }

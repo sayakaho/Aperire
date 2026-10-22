@@ -150,7 +150,8 @@ class AppDatabaseTest {
         assertEquals(domain.fileUri, entity.fileUri)
         assertEquals(domain.fileSize, entity.fileSize)
 
-        val convertedBack = entity.toDomain()
+        val manifest = BookEntity.extractManifest(domain)
+        val convertedBack = entity.toDomain(manifest)
         assertEquals(domain, convertedBack)
     }
 

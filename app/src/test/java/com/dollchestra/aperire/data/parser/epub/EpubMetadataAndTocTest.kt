@@ -554,22 +554,35 @@ class EpubMetadataAndTocTest {
 
         EpubArchive.open(tempZip).use { archive ->
             val pkg = EpubMetadataParser.parsePackage(archive, "Illust Book")
-            val result = EpubTocParser.buildChapters(1L, pkg, archive)
+            val chaptersResult = EpubTocParser.buildChapters(1L, pkg, archive)
+            val pipeline = EpubChapterPipeline()
 
-            assertEquals(2, result.illustrations.size)
-            assertEquals("OEBPS/Images/illust1.png", result.illustrations[0].path)
-            assertEquals(0, result.illustrations[0].chapterIndex)
-            assertEquals("第一章", result.illustrations[0].chapterTitle)
-            assertEquals("插画一", result.illustrations[0].alt)
-            assertEquals(800, result.illustrations[0].width)
-            assertEquals(1200, result.illustrations[0].height)
+            val chapterHarvests = chaptersResult.chapters.map { ch ->
+                val (_, harvest) = pipeline.processAndHarvestChapter(
+                    archive = archive,
+                    bookId = 1L,
+                    targetPath = ch.resourcePath.orEmpty(),
+                    chapters = chaptersResult.chapters,
+                    resolvedChapter = ch
+                )
+                harvest.illustrations
+            }
+            val allIllustrations = EpubChapterPipeline.aggregateBookIllustrations(chapterHarvests)
 
-            assertEquals("OEBPS/Images/illust2.png", result.illustrations[1].path)
-            assertEquals(1, result.illustrations[1].chapterIndex)
-            assertEquals("第二章", result.illustrations[1].chapterTitle)
-            assertEquals("插画二说明", result.illustrations[1].alt)
-            assertEquals(900, result.illustrations[1].width)
-            assertEquals(1300, result.illustrations[1].height)
+            assertEquals(2, allIllustrations.size)
+            assertEquals("OEBPS/Images/illust1.png", allIllustrations[0].path)
+            assertEquals(0, allIllustrations[0].chapterIndex)
+            assertEquals("第一章", allIllustrations[0].chapterTitle)
+            assertEquals("插画一", allIllustrations[0].alt)
+            assertEquals(800, allIllustrations[0].width)
+            assertEquals(1200, allIllustrations[0].height)
+
+            assertEquals("OEBPS/Images/illust2.png", allIllustrations[1].path)
+            assertEquals(1, allIllustrations[1].chapterIndex)
+            assertEquals("第二章", allIllustrations[1].chapterTitle)
+            assertEquals("插画二说明", allIllustrations[1].alt)
+            assertEquals(900, allIllustrations[1].width)
+            assertEquals(1300, allIllustrations[1].height)
         }
     }
 

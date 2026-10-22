@@ -30,12 +30,7 @@ object EpubParser : BookParser {
         parseEpub(file, bookId, fallbackTitle)
 
     /**
-     * 解析 EPUB 文件的书籍元数据及章节列表（基于物理文件）。
-     *
-     * @param file 物理 EPUB 文件
-     * @param bookId 预分配的数据库图书主键 ID
-     * @param fallbackTitle 备用书名
-     * @return 解析完成的书籍结构快照 [ParsedBook]
+     * 基于物理文件解析 EPUB 归档容器元数据及章节列表。
      */
     fun parseEpub(file: File, bookId: Long, fallbackTitle: String): ParsedBook {
         return EpubArchive.open(file).use { archive ->
@@ -44,14 +39,13 @@ object EpubParser : BookParser {
     }
 
     /**
-     * 解析已打开的 EPUB 归档容器元数据及章节列表。
-     *
-     * @param archive 已就绪的 [EpubArchive] 归档容器
-     * @param bookId 预分配的数据库图书主键 ID
-     * @param fallbackTitle 备用书名
-     * @return 解析完成的书籍结构快照 [ParsedBook]
+     * 基于就绪的归档容器解析 EPUB 包元数据及章节目录树。
      */
-    fun parseEpub(archive: EpubArchive, bookId: Long, fallbackTitle: String): ParsedBook {
+    fun parseEpub(
+        archive: EpubArchive,
+        bookId: Long,
+        fallbackTitle: String
+    ): ParsedBook {
         val pkg = EpubMetadataParser.parsePackage(archive, fallbackTitle)
         val result = EpubTocParser.buildChapters(bookId, pkg, archive)
 
@@ -67,7 +61,6 @@ object EpubParser : BookParser {
             wordCount = result.wordCount,
             chapters = result.chapters,
             tocTree = result.tocTree,
-            illustrations = result.illustrations,
             coverPath = pkg.coverPath,
             originalTitle = pkg.originalTitle,
             subtitle = pkg.subtitle,

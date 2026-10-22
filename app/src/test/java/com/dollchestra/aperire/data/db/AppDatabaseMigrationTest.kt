@@ -4,6 +4,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -251,6 +252,40 @@ class AppDatabaseMigrationTest {
         db.query("SELECT activeDurationMs, readCharCount FROM reading_history").use { cursor ->
             assertEquals(0, cursor.count)
         }
+
+        // 模拟 v16 中插入相同 (bookId, index) 的历史重复章节脏数据
+        db.execSQL(
+            """
+            INSERT INTO chapters (id, bookId, `index`, title, byteLength)
+            VALUES (2, 101, 0, '引子重复切片', 500)
+            """.trimIndent()
+        )
+
+        // 验证 16 -> 17 成功建立 books.lastReadAt 索引并对 chapters (bookId, index) 去重升级为唯一索引
+        AppDatabase.MIGRATION_16_17.migrate(db)
+
+        // 验证 books.lastReadAt 索引已在 sqlite_master 中创建
+        db.query("SELECT name FROM sqlite_master WHERE type='index' AND name='index_books_lastReadAt'").use { cursor ->
+            assertEquals(1, cursor.count)
+        }
+
+        // 验证 chapters 表重复行已被成功剔除，仅保留最大 id 记录
+        db.query("SELECT id, title FROM chapters WHERE bookId = 101 AND `index` = 0").use { cursor ->
+            assertEquals(1, cursor.count)
+            cursor.moveToFirst()
+            assertEquals(2L, cursor.getLong(cursor.getColumnIndexOrThrow("id")))
+        }
+
+        // 验证 chapters.index 唯一索引生效，再次插入重复项时抛出 SQLite 唯一约束异常
+        val insertDuplicateResult = runCatching {
+            db.execSQL(
+                """
+                INSERT INTO chapters (id, bookId, `index`, title, byteLength)
+                VALUES (3, 101, 0, '再次插入冲突项', 100)
+                """.trimIndent()
+            )
+        }
+        assertTrue("唯一索引应拦截相同 (bookId, index) 的重复插入", insertDuplicateResult.isFailure)
 
         db.close()
     }

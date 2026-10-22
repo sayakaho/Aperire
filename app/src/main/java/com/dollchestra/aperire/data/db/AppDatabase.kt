@@ -27,7 +27,7 @@ import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
  *
  * 职责与业务边界：
  * - 托管核心实体（图书主表、伴生清单、章节索引、双游标进度、历史会话、分类与交叉引用、书签、高亮）的表结构与外键级联关系；
- * - 集中管理版本演进迁移脚本（Migration 1 至 16），保障开发期数据模型变更的确定性写盘；
+ * - 集中管理版本演进迁移脚本（Migration 1 至 17），保障开发期数据模型变更的确定性写盘；
  * - 不负责具体的领域模型映射与上层业务组装（由各 DAO 与 Repository 负责）。
  *
  * 生命周期与托管约束：
@@ -48,7 +48,7 @@ import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
         BookmarkEntity::class,
         HighlightEntity::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -466,6 +466,22 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_books_lastReadAt` ON `books` (`lastReadAt`)")
+                db.execSQL(
+                    """
+                    DELETE FROM `chapters`
+                    WHERE `id` NOT IN (
+                        SELECT MAX(`id`) FROM `chapters` GROUP BY `bookId`, `index`
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("DROP INDEX IF EXISTS `index_chapters_bookId_index`")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_chapters_bookId_index` ON `chapters` (`bookId`, `index`)")
+            }
+        }
+
         /**
          * 获取进程全局唯一的数据库单例实例。
          *
@@ -492,7 +508,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_12_13,
                         MIGRATION_13_14,
                         MIGRATION_14_15,
-                        MIGRATION_15_16
+                        MIGRATION_15_16,
+                        MIGRATION_16_17
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

@@ -9,6 +9,15 @@ import org.jsoup.nodes.Document
 import java.io.InputStream
 
 /**
+ * 单个章节在清洗处理过程中伴随收获的字数与真实有序插画快照。
+ */
+data class ChapterHarvest(
+    val chapterIndex: Int,
+    val wordCount: Long,
+    val illustrations: List<com.dollchestra.aperire.domain.model.BookIllustration>
+)
+
+/**
  * EPUB 章节内容富文本清洗、多分卷切片合并与舞台结构管道。
  *
  * 职责与业务边界：
@@ -53,9 +62,30 @@ class EpubChapterPipeline(
         return archive.extractEntryPath(rawPath)
     }
 
+    private fun findMatchingChapter(
+        targetPath: String,
+        normalizedTarget: String,
+        chapters: List<Chapter>
+    ): Chapter? {
+        if (chapters.isEmpty()) return null
+        val normTarget = EpubArchive.normalizePath(targetPath)
+        chapters.find { ch ->
+            val primary = ch.primaryResourcePath ?: ch.resourcePath
+            primary != null && EpubArchive.normalizePath(primary).equals(normTarget, ignoreCase = true)
+        }?.let { return it }
+
+        return chapters.find { ch ->
+            val primary = ch.primaryResourcePath?.substringBefore('#')
+            (primary != null && EpubArchive.normalizePath(primary).equals(normalizedTarget, ignoreCase = true)) ||
+                ch.resourcePaths.any { path ->
+                    EpubArchive.normalizePath(path.substringBefore('#')).equals(normalizedTarget, ignoreCase = true)
+                }
+        }
+    }
+
     /**
      * 获取指定章节处理后的完整 HTML 字符串。
-     * 若已在内存 LRU 缓存中则直接返回，否则执行合并、清洗并写入缓存。
+     * 若已在内存 LRU 缓存中则直接零 I/O 命中返回，未命中时执行清洗、变基与包装。
      */
     fun processChapterHtml(
         archive: EpubArchive,
@@ -65,32 +95,33 @@ class EpubChapterPipeline(
         resolvedChapter: Chapter? = null
     ): String {
         val normalizedTarget = extractEntryPath(archive, targetPath)
-
-        val targetChapter = resolvedChapter ?: if (targetPath.contains('#')) {
-            chapters.find { ch ->
-                val primary = ch.primaryResourcePath ?: ch.resourcePath
-                primary != null && EpubArchive.normalizePath(primary).equals(EpubArchive.normalizePath(targetPath), ignoreCase = true)
-            } ?: chapters.find { ch ->
-                val primary = ch.primaryResourcePath?.let { extractEntryPath(archive, it) }
-                primary.equals(normalizedTarget, ignoreCase = true) ||
-                    ch.resourcePaths.any { path ->
-                        extractEntryPath(archive, path).equals(normalizedTarget, ignoreCase = true)
-                    }
-            }
-        } else {
-            chapters.find { ch ->
-                val primary = ch.primaryResourcePath?.let { extractEntryPath(archive, it) }
-                primary.equals(normalizedTarget, ignoreCase = true) ||
-                    ch.resourcePaths.any { path ->
-                        extractEntryPath(archive, path).equals(normalizedTarget, ignoreCase = true)
-                    }
-            }
-        }
-
+        val targetChapter = resolvedChapter ?: findMatchingChapter(targetPath, normalizedTarget, chapters)
         val chapterIndex = targetChapter?.index ?: 0
         val htmlCacheKey = "$bookId:$normalizedTarget:$chapterIndex"
 
-        processedChapterHtmlCache.get(htmlCacheKey)?.let { return it }
+        val cached = processedChapterHtmlCache.get(htmlCacheKey)
+        if (cached != null) {
+            return cached
+        }
+        return processAndHarvestChapter(archive, bookId, targetPath, chapters, targetChapter).first
+    }
+
+    /**
+     * 处理章节 HTML，并伴随收获当前章节的精准字数统计与按阅读顺序排列的真实插图列表。
+     */
+    fun processAndHarvestChapter(
+        archive: EpubArchive,
+        bookId: Long,
+        targetPath: String,
+        chapters: List<Chapter> = emptyList(),
+        resolvedChapter: Chapter? = null
+    ): Pair<String, ChapterHarvest> {
+        val normalizedTarget = extractEntryPath(archive, targetPath)
+        val targetChapter = resolvedChapter ?: findMatchingChapter(targetPath, normalizedTarget, chapters)
+        val chapterIndex = targetChapter?.index ?: 0
+        val htmlCacheKey = "$bookId:$normalizedTarget:$chapterIndex"
+
+        val cachedHtml = processedChapterHtmlCache.get(htmlCacheKey)
 
         val splitPaths = targetChapter?.resourcePaths
             ?.map { extractEntryPath(archive, it) }
@@ -113,17 +144,63 @@ class EpubChapterPipeline(
             d
         }
 
-        val stagedHtml = wrapInStageStructure(doc, chapterIndex)
-        processedChapterHtmlCache.put(htmlCacheKey, stagedHtml)
-        return stagedHtml
+        val stagedHtml = cachedHtml ?: wrapInStageStructure(doc, chapterIndex).also {
+            processedChapterHtmlCache.put(htmlCacheKey, it)
+        }
+
+        val bodyText = doc.body()?.text().orEmpty()
+        val wordCount = com.dollchestra.aperire.domain.text.WordCounter.countWords(bodyText).toLong()
+
+        val chapterIllustrations = mutableListOf<com.dollchestra.aperire.domain.model.BookIllustration>()
+        val imgs = doc.select("img[src]")
+        for ((bIdx, img) in imgs.withIndex()) {
+            val combinedClass = "${img.className()} ${img.parent()?.className().orEmpty()}"
+            if (DECORATIVE_TOKEN_REGEX.containsMatchIn(combinedClass)) continue
+
+            val src = img.attr("src").removePrefix("/")
+            if (src.isEmpty() || !archive.hasEntry(src)) continue
+            val w = img.attr("width").toIntOrNull() ?: 0
+            val h = img.attr("height").toIntOrNull() ?: 0
+            if (w > 0 && h > 0 && EpubTocParser.isQualifyingIllustration(w, h)) {
+                val rawAlt = img.attr("alt").trim().ifEmpty { null }
+                val figcaptionAlt = if (rawAlt == null) {
+                    img.parents().firstOrNull { it.normalName().equals("figure", ignoreCase = true) }
+                        ?.selectFirst("figcaption")?.text()?.trim()?.ifEmpty { null }
+                } else {
+                    null
+                }
+                chapterIllustrations.add(
+                    com.dollchestra.aperire.domain.model.BookIllustration(
+                        path = src,
+                        chapterIndex = chapterIndex,
+                        chapterTitle = targetChapter?.title.orEmpty(),
+                        alt = rawAlt ?: figcaptionAlt,
+                        width = w,
+                        height = h,
+                        blockIndex = bIdx
+                    )
+                )
+            }
+        }
+
+        return Pair(stagedHtml, ChapterHarvest(chapterIndex, wordCount, chapterIllustrations))
     }
 
     /**
      * 将正文节点包装入规范的标准章节节点结构 (`<section class="mr-chapter">`)。
+     * 直接输出标准语义化 section 外壳，坚决不嵌套任何多余的 `#mr-active-stage` 容器节点。
      */
     fun wrapInStageStructure(doc: Document, chapterIndex: Int): String {
         val body = doc.body() ?: return doc.outerHtml()
-        if (body.selectFirst("section.mr-chapter") != null || body.selectFirst("#mr-active-stage") != null) {
+
+        // 若历史遗留存在 #mr-active-stage 容器，无条件先将其解包并提升内部子节点
+        body.selectFirst("#mr-active-stage")?.unwrap()
+
+        // 若正文已具备标准 section.mr-chapter，补齐属性后返回，杜绝重复嵌套
+        val existingSection = body.selectFirst("section.mr-chapter")
+        if (existingSection != null) {
+            existingSection.attr("id", "chapter-$chapterIndex")
+            existingSection.attr("data-chapter-index", chapterIndex.toString())
             return doc.outerHtml()
         }
 
@@ -222,6 +299,7 @@ class EpubChapterPipeline(
 
     /**
      * 将 HTML 文档中所有的相对资源路径变基为以 "/" 开头的绝对规范路径，并为图片注入真实固有尺寸。
+     * 采用 NodeVisitor 单遍深度优先遍历（One-Pass Traversal），消除对 DOM 树的 9 轮重复递归。
      */
     fun rebaseRelativeUrls(
         doc: Document,
@@ -236,131 +314,129 @@ class EpubChapterPipeline(
             ""
         }
 
-        // 1. img[src]
-        for (img in doc.select("img[src]")) {
-            val src = img.attr("src").trim()
-            val resolvedPath = if (isRelativeResourceUrl(src)) {
-                val resolved = EpubArchive.resolveRelative(baseDir, src)
-                img.attr("src", "/$resolved")
-                resolved
-            } else if (src.startsWith("/")) {
-                src.removePrefix("/")
-            } else {
-                null
-            }
+        doc.traverse(object : org.jsoup.select.NodeVisitor {
+            override fun head(node: org.jsoup.nodes.Node, depth: Int) {
+                if (node !is org.jsoup.nodes.Element) return
+                val tag = node.normalName()
 
-            if (archive != null && resolvedPath != null) {
-                val hasWidth = img.attr("width").toIntOrNull()?.let { it > 0 } ?: false
-                val hasHeight = img.attr("height").toIntOrNull()?.let { it > 0 } ?: false
-                if (!hasWidth || !hasHeight) {
-                    val dims = resolveImageDimensions(archive, resolvedPath, bookId)
-                    if (dims != null && dims.first > 0 && dims.second > 0) {
-                        img.attr("width", dims.first.toString())
-                        img.attr("height", dims.second.toString())
+                if (node.hasAttr("style")) {
+                    val inlineStyle = node.attr("style")
+                    if (inlineStyle.contains("url(", ignoreCase = true)) {
+                        node.attr("style", rebaseCssUrls(inlineStyle, baseDir))
+                    }
+                }
+
+                when (tag) {
+                    "img" -> {
+                        val src = node.attr("src").trim()
+                        val resolvedPath = if (isRelativeResourceUrl(src)) {
+                            val resolved = EpubArchive.resolveRelative(baseDir, src)
+                            node.attr("src", "/$resolved")
+                            resolved
+                        } else if (src.startsWith("/")) {
+                            src.removePrefix("/")
+                        } else {
+                            null
+                        }
+
+                        if (archive != null && resolvedPath != null) {
+                            val hasWidth = node.attr("width").toIntOrNull()?.let { it > 0 } ?: false
+                            val hasHeight = node.attr("height").toIntOrNull()?.let { it > 0 } ?: false
+                            if (!hasWidth || !hasHeight) {
+                                val dims = resolveImageDimensions(archive, resolvedPath, bookId)
+                                if (dims != null && dims.first > 0 && dims.second > 0) {
+                                    node.attr("width", dims.first.toString())
+                                    node.attr("height", dims.second.toString())
+                                }
+                            }
+                        }
+
+                        rebaseSrcset(node, baseDir)
+                    }
+                    "source" -> {
+                        rebaseAttr(node, "src", baseDir)
+                        rebaseSrcset(node, baseDir)
+                    }
+                    "image" -> {
+                        val href = node.attr("href").trim()
+                        if (href.isNotEmpty() && isRelativeResourceUrl(href)) {
+                            node.attr("href", "/${EpubArchive.resolveRelative(baseDir, href)}")
+                        }
+                        val xlinkHref = node.attr("xlink:href").trim()
+                        if (xlinkHref.isNotEmpty() && isRelativeResourceUrl(xlinkHref)) {
+                            val resolved = EpubArchive.resolveRelative(baseDir, xlinkHref)
+                            node.attr("xlink:href", "/$resolved")
+                            if (!node.hasAttr("href")) {
+                                node.attr("href", "/$resolved")
+                            }
+                        }
+                    }
+                    "link" -> {
+                        if (node.attr("rel").equals("stylesheet", ignoreCase = true) || node.hasAttr("href")) {
+                            rebaseAttr(node, "href", baseDir)
+                        }
+                    }
+                    "use" -> {
+                        rebaseFragmentAttr(node, "href", baseDir)
+                        rebaseFragmentAttr(node, "xlink:href", baseDir)
+                        if (node.hasAttr("xlink:href") && !node.hasAttr("href")) {
+                            node.attr("href", node.attr("xlink:href"))
+                        }
+                    }
+                    "style" -> {
+                        val css = node.data()
+                        if (css.contains("url(", ignoreCase = true)) {
+                            val rebased = rebaseCssUrls(css, baseDir)
+                            node.empty().appendChild(DataNode(rebased))
+                        }
+                    }
+                    "video" -> {
+                        rebaseAttr(node, "src", baseDir)
+                        rebaseAttr(node, "poster", baseDir)
+                    }
+                    "audio", "track" -> {
+                        rebaseAttr(node, "src", baseDir)
                     }
                 }
             }
-        }
 
-        // srcset
-        for (el in doc.select("img[srcset], source[srcset]")) {
-            val srcset = el.attr("srcset").trim()
-            if (srcset.isNotEmpty()) {
-                val parts = srcset.split(",").map { part ->
-                    val trimmed = part.trim()
-                    val spaceIdx = trimmed.indexOfFirst { it.isWhitespace() }
-                    val url = if (spaceIdx != -1) trimmed.substring(0, spaceIdx) else trimmed
-                    val descriptor = if (spaceIdx != -1) trimmed.substring(spaceIdx) else ""
-                    if (isRelativeResourceUrl(url)) {
-                        val resolved = EpubArchive.resolveRelative(baseDir, url)
-                        "/$resolved$descriptor"
-                    } else {
-                        part
-                    }
-                }
-                el.attr("srcset", parts.joinToString(", "))
-            }
-        }
+            override fun tail(node: org.jsoup.nodes.Node, depth: Int) = Unit
+        })
+    }
 
-        // 2. SVG image[href] 与 image[xlink:href]
-        for (img in doc.select("image")) {
-            val href = img.attr("href").trim()
-            if (href.isNotEmpty() && isRelativeResourceUrl(href)) {
-                val resolved = EpubArchive.resolveRelative(baseDir, href)
-                img.attr("href", "/$resolved")
-            }
-            val xlinkHref = img.attr("xlink:href").trim()
-            if (xlinkHref.isNotEmpty() && isRelativeResourceUrl(xlinkHref)) {
-                val resolved = EpubArchive.resolveRelative(baseDir, xlinkHref)
-                img.attr("xlink:href", "/$resolved")
-                if (!img.hasAttr("href")) {
-                    img.attr("href", "/$resolved")
-                }
-            }
+    private fun rebaseAttr(el: org.jsoup.nodes.Element, attr: String, baseDir: String) {
+        val value = el.attr(attr).trim()
+        if (value.isNotEmpty() && isRelativeResourceUrl(value)) {
+            el.attr(attr, "/${EpubArchive.resolveRelative(baseDir, value)}")
         }
+    }
 
-        // 3. link[rel=stylesheet][href]
-        for (link in doc.select("link[href]")) {
-            val href = link.attr("href").trim()
-            if (href.isNotEmpty() && isRelativeResourceUrl(href)) {
-                val resolved = EpubArchive.resolveRelative(baseDir, href)
-                link.attr("href", "/$resolved")
-            }
+    private fun rebaseFragmentAttr(el: org.jsoup.nodes.Element, attr: String, baseDir: String) {
+        val value = el.attr(attr).trim()
+        if (value.isNotEmpty() && isRelativeResourceUrl(value)) {
+            val pathWithoutSuffix = value.substringBefore('#').substringBefore('?')
+            val suffix = value.removePrefix(pathWithoutSuffix)
+            val resolved = EpubArchive.resolveRelative(baseDir, pathWithoutSuffix)
+            el.attr(attr, "/$resolved$suffix")
         }
+    }
 
-        // 4. SVG use[href] 与 use[xlink:href]
-        for (use in doc.select("use")) {
-            val href = use.attr("href").trim()
-            if (href.isNotEmpty() && isRelativeResourceUrl(href)) {
-                val pathWithoutSuffix = href.substringBefore('#').substringBefore('?')
-                val suffix = href.removePrefix(pathWithoutSuffix)
-                val resolved = EpubArchive.resolveRelative(baseDir, pathWithoutSuffix)
-                use.attr("href", "/$resolved$suffix")
-            }
-            val xlinkHref = use.attr("xlink:href").trim()
-            if (xlinkHref.isNotEmpty() && isRelativeResourceUrl(xlinkHref)) {
-                val pathWithoutSuffix = xlinkHref.substringBefore('#').substringBefore('?')
-                val suffix = xlinkHref.removePrefix(pathWithoutSuffix)
-                val resolved = EpubArchive.resolveRelative(baseDir, pathWithoutSuffix)
-                use.attr("xlink:href", "/$resolved$suffix")
-                if (!use.hasAttr("href")) {
-                    use.attr("href", "/$resolved$suffix")
+    private fun rebaseSrcset(el: org.jsoup.nodes.Element, baseDir: String) {
+        val srcset = el.attr("srcset").trim()
+        if (srcset.isNotEmpty()) {
+            val parts = srcset.split(",").map { part ->
+                val trimmed = part.trim()
+                val spaceIdx = trimmed.indexOfFirst { it.isWhitespace() }
+                val url = if (spaceIdx != -1) trimmed.substring(0, spaceIdx) else trimmed
+                val descriptor = if (spaceIdx != -1) trimmed.substring(spaceIdx) else ""
+                if (isRelativeResourceUrl(url)) {
+                    val resolved = EpubArchive.resolveRelative(baseDir, url)
+                    "/$resolved$descriptor"
+                } else {
+                    part
                 }
             }
-        }
-
-        // 5. style 标签内联 CSS 中的 url(...) 相对路径
-        for (style in doc.select("style")) {
-            val css = style.data()
-            if (css.contains("url(", ignoreCase = true)) {
-                val rebased = rebaseCssUrls(css, baseDir)
-                style.empty().appendChild(DataNode(rebased))
-            }
-        }
-
-        // 6. 标签内联 style 属性中的 url(...) 相对路径
-        for (el in doc.select("[style]")) {
-            val inlineStyle = el.attr("style")
-            if (inlineStyle.contains("url(", ignoreCase = true)) {
-                val rebased = rebaseCssUrls(inlineStyle, baseDir)
-                el.attr("style", rebased)
-            }
-        }
-
-        // 7. video, audio, source, track 媒体标签
-        for (media in doc.select("video[src], audio[src], source[src], track[src]")) {
-            val src = media.attr("src").trim()
-            if (isRelativeResourceUrl(src)) {
-                val resolved = EpubArchive.resolveRelative(baseDir, src)
-                media.attr("src", "/$resolved")
-            }
-        }
-        for (video in doc.select("video[poster]")) {
-            val poster = video.attr("poster").trim()
-            if (isRelativeResourceUrl(poster)) {
-                val resolved = EpubArchive.resolveRelative(baseDir, poster)
-                video.attr("poster", "/$resolved")
-            }
+            el.attr("srcset", parts.joinToString(", "))
         }
     }
 
@@ -410,33 +486,43 @@ class EpubChapterPipeline(
             }
         }
 
+        val hasSvg = result.contains("<svg", ignoreCase = true)
+        val hasImage = result.contains("<image", ignoreCase = true)
+        val hasImg = result.contains("<img", ignoreCase = true)
+
         // 将仅包裹光栅图片的 SVG 容器无损提升为现代 HTML5 <img> 标签（彻底根治 SVG 2 / 视口变形与加载断裂）
-        result = result.replace(SVG_IMAGE_WRAPPER_REGEX) { match ->
-            val hrefVal = match.groupValues[1]
-            """<img src=$hrefVal class="viewport-img" decoding="async" loading="eager" alt="" />"""
+        if (hasSvg) {
+            result = result.replace(SVG_IMAGE_WRAPPER_REGEX) { match ->
+                val hrefVal = match.groupValues[1]
+                """<img src=$hrefVal class="viewport-img" decoding="async" loading="eager" alt="" />"""
+            }
         }
 
         // 兼容普通 SVG 内的 <image> 标签：补齐标准 href 属性
-        result = result.replace(SVG_IMAGE_XLINK_REGEX) { match ->
-            val before = match.groupValues[1]
-            val fullXlink = match.groupValues[2]
-            val hrefVal = match.groupValues[3]
-            val after = match.groupValues[4]
-            if (!before.contains("href=") && !after.contains("href=")) {
-                "<image $before href=$hrefVal $fullXlink $after>"
-            } else {
-                match.value
+        if (hasImage) {
+            result = result.replace(SVG_IMAGE_XLINK_REGEX) { match ->
+                val before = match.groupValues[1]
+                val fullXlink = match.groupValues[2]
+                val hrefVal = match.groupValues[3]
+                val after = match.groupValues[4]
+                if (!before.contains("href=") && !after.contains("href=")) {
+                    "<image $before href=$hrefVal $fullXlink $after>"
+                } else {
+                    match.value
+                }
             }
         }
 
         // 确保所有现存 <img> 标签均启用异步位图解码，杜绝 Blink 内核占用主线程进行重度 CPU 软解压
-        result = result.replace(IMG_TAG_REGEX) { match ->
-            val attrs = match.groupValues[1]
-            if (!attrs.contains("decoding=", ignoreCase = true)) {
-                val cleanAttrs = attrs.trimEnd('/', ' ')
-                "<img $cleanAttrs decoding=\"async\">"
-            } else {
-                match.value
+        if (hasImg || hasSvg) {
+            result = result.replace(IMG_TAG_REGEX) { match ->
+                val attrs = match.groupValues[1]
+                if (!attrs.contains("decoding=", ignoreCase = true)) {
+                    val cleanAttrs = attrs.trimEnd('/', ' ')
+                    "<img $cleanAttrs decoding=\"async\">"
+                } else {
+                    match.value
+                }
             }
         }
 
@@ -496,6 +582,46 @@ class EpubChapterPipeline(
             """url\(\s*(['"]?)(.*?)\1\s*\)""",
             RegexOption.IGNORE_CASE
         )
+
+        val DECORATIVE_TOKEN_REGEX = Regex(
+            """\b(gaiji|emoji|ornament|divider|icon|line|logo|badge|bullet)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private const val MAX_REPEATED_CHAPTER_OCCURRENCES = 3
+
+        /**
+         * 聚合全书各章节插图，按物理阅读顺序去重并剔除跨章节重复出现的章头装饰徽标。
+         */
+        fun aggregateBookIllustrations(
+            chapterIllustrations: List<List<com.dollchestra.aperire.domain.model.BookIllustration>>,
+            coverPath: String? = null
+        ): List<com.dollchestra.aperire.domain.model.BookIllustration> {
+            val normCover = coverPath?.let { EpubArchive.normalizePath(it).lowercase() }
+            val chapterOccurrences = mutableMapOf<String, Int>()
+            for (chList in chapterIllustrations) {
+                val uniqueInChapter = chList.map { it.path.lowercase() }.toSet()
+                for (p in uniqueInChapter) {
+                    chapterOccurrences[p] = (chapterOccurrences[p] ?: 0) + 1
+                }
+            }
+
+            val added = mutableSetOf<String>()
+            val result = mutableListOf<com.dollchestra.aperire.domain.model.BookIllustration>()
+            for (chList in chapterIllustrations) {
+                for (illust in chList) {
+                    val key = illust.path.lowercase()
+                    if (key in added) continue
+                    val isCover = normCover != null && key == normCover
+                    if (!isCover && (chapterOccurrences[key] ?: 0) >= MAX_REPEATED_CHAPTER_OCCURRENCES) {
+                        continue
+                    }
+                    added.add(key)
+                    result.add(illust)
+                }
+            }
+            return result
+        }
     }
 }
 

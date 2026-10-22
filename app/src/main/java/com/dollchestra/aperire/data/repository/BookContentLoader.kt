@@ -11,7 +11,6 @@ import com.dollchestra.aperire.domain.model.Book
 import com.dollchestra.aperire.domain.model.ReaderBlock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.jsoup.Jsoup
 import java.io.File
 import java.io.InputStream
 
@@ -110,9 +109,8 @@ class BookContentLoader(private val context: Context) {
         }
 
     /**
-     * 极速提取指定章节的首段正文摘要预览纯文本（用于书签或目录副标题展示）。
-     *
-     * 针对 EPUB 直接提取对应条目 HTML 并剥离标签；针对纯文本加载前序文本块。
+     * 极速提取指定章节的首段正文摘要预览纯文本。
+     * 采用流式标签跳过扫描，提取满足目标长度即刻短路返回，消除 Jsoup DOM 树构建开销。
      */
     suspend fun getChapterSnippet(
         bookId: Long,
@@ -134,10 +132,9 @@ class BookContentLoader(private val context: Context) {
                     val entryName = targetArchive.extractEntryPath(path)
                     if (!targetArchive.hasEntry(entryName)) continue
                     val html = targetArchive.readText(entryName)
-                    val text = Jsoup.parse(html).body()?.text() ?: ""
-                    val cleanText = text.trim()
+                    val cleanText = extractFirstVisibleText(html, maxLength)
                     if (cleanText.isNotEmpty()) {
-                        return cleanText.take(maxLength)
+                        return cleanText
                     }
                 }
                 return ""
@@ -154,5 +151,60 @@ class BookContentLoader(private val context: Context) {
             val blocks = loadChapterBlocks(bookId, chapterIndex)
             blocks.filterIsInstance<ReaderBlock.Text>().firstOrNull()?.content?.take(maxLength)?.toString() ?: ""
         }
+    }
+
+    private fun extractFirstVisibleText(html: CharSequence, maxLength: Int): String {
+        val len = html.length
+        val bodyStartIdx = html.indexOf("<body", ignoreCase = true).let {
+            if (it != -1) html.indexOf('>', it).let { gt -> if (gt != -1) gt + 1 else 0 } else 0
+        }
+        val sb = StringBuilder(maxLength)
+        var i = bodyStartIdx
+        var inTag = false
+        var inScriptOrStyle = false
+
+        while (i < len && sb.length < maxLength) {
+            val c = html[i]
+            if (c == '<') {
+                inTag = true
+                if (html.startsWith("<script", i, ignoreCase = true)) {
+                    inScriptOrStyle = true
+                } else if (html.startsWith("<style", i, ignoreCase = true)) {
+                    inScriptOrStyle = true
+                } else if (html.startsWith("</script>", i, ignoreCase = true)) {
+                    inScriptOrStyle = false
+                    i += 8
+                    inTag = false
+                } else if (html.startsWith("</style>", i, ignoreCase = true)) {
+                    inScriptOrStyle = false
+                    i += 7
+                    inTag = false
+                }
+            } else if (c == '>') {
+                inTag = false
+            } else if (!inTag && !inScriptOrStyle) {
+                if (c == '&') {
+                    val semi = html.indexOf(';', i).takeIf { it in (i + 1)..(i + 10) }
+                    if (semi != null) {
+                        val resolved = when {
+                            html.startsWith("&nbsp;", i, ignoreCase = true) -> ' '
+                            html.startsWith("&amp;", i, ignoreCase = true) -> '&'
+                            html.startsWith("&lt;", i, ignoreCase = true) -> '<'
+                            html.startsWith("&gt;", i, ignoreCase = true) -> '>'
+                            html.startsWith("&quot;", i, ignoreCase = true) -> '"'
+                            else -> null
+                        }
+                        if (resolved != null) {
+                            sb.append(resolved)
+                        }
+                        i = semi
+                    }
+                } else if (!c.isWhitespace() || (sb.isNotEmpty() && !sb.last().isWhitespace())) {
+                    sb.append(if (c.isWhitespace()) ' ' else c)
+                }
+            }
+            i++
+        }
+        return sb.toString().trim()
     }
 }

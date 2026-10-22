@@ -57,63 +57,57 @@ class BookIntegrityHealer(
      */
     suspend fun ensureBookMetadata(bookId: Long): Book? = withContext(Dispatchers.IO) {
         val cached = BookRepository.getCachedBook(bookId)
-        if (cached != null && (!cached.format.equals("epub", ignoreCase = true) || cached.illustrationsJson != null)) {
+        if (cached != null) {
             return@withContext cached
         }
 
         val entity = bookDao.getBookById(bookId) ?: return@withContext null
         val manifest = bookManifestDao.getManifest(bookId)
 
-        if (!entity.format.equals("epub", ignoreCase = true)) {
+        if (!entity.format.equals("epub", ignoreCase = true) || manifest != null) {
             val domain = entity.toDomain(manifest)
             BookRepository.putCachedBook(domain)
             return@withContext domain
         }
 
-        if (manifest?.illustrationsJson == null) {
-            try {
-                EpubArchive.open(context, entity.fileUri).use { archive ->
-                    val epubInfo = EpubParser.parseEpub(archive, bookId, entity.title)
-                    val updated = entity.copy(
-                        originalTitle = epubInfo.originalTitle ?: entity.originalTitle,
-                        subtitle = epubInfo.subtitle ?: entity.subtitle,
-                        illustrator = epubInfo.illustrator ?: entity.illustrator,
-                        translator = epubInfo.translator ?: entity.translator,
-                        publisher = epubInfo.publisher ?: entity.publisher,
-                        publishDate = epubInfo.publishDate ?: entity.publishDate,
-                        extent = epubInfo.extent ?: entity.extent,
-                        publicationType = epubInfo.publicationType ?: entity.publicationType,
-                        sourceUrl = epubInfo.sourceUrl ?: entity.sourceUrl,
-                        isbn = epubInfo.isbn ?: entity.isbn,
-                        language = epubInfo.language ?: entity.language,
-                        subjects = epubInfo.subjects ?: entity.subjects,
-                        rights = epubInfo.rights ?: entity.rights
-                    )
-                    bookDao.updateBook(updated)
+        try {
+            EpubArchive.open(context, entity.fileUri).use { archive ->
+                val epubInfo = EpubParser.parseEpub(archive, bookId, entity.title)
+                val updated = entity.copy(
+                    originalTitle = epubInfo.originalTitle ?: entity.originalTitle,
+                    subtitle = epubInfo.subtitle ?: entity.subtitle,
+                    illustrator = epubInfo.illustrator ?: entity.illustrator,
+                    translator = epubInfo.translator ?: entity.translator,
+                    publisher = epubInfo.publisher ?: entity.publisher,
+                    publishDate = epubInfo.publishDate ?: entity.publishDate,
+                    extent = epubInfo.extent ?: entity.extent,
+                    publicationType = epubInfo.publicationType ?: entity.publicationType,
+                    sourceUrl = epubInfo.sourceUrl ?: entity.sourceUrl,
+                    isbn = epubInfo.isbn ?: entity.isbn,
+                    language = epubInfo.language ?: entity.language,
+                    subjects = epubInfo.subjects ?: entity.subjects,
+                    rights = epubInfo.rights ?: entity.rights
+                )
+                bookDao.updateBook(updated)
 
-                    val updatedManifest = BookManifestEntity(
-                        bookId = bookId,
-                        description = manifest?.description ?: epubInfo.description,
-                        tocJson = if (epubInfo.tocTree.isNotEmpty()) Json.encodeToString(epubInfo.tocTree) else manifest?.tocJson,
-                        illustrationsJson = Json.encodeToString(epubInfo.illustrations)
-                    )
-                    bookManifestDao.upsertManifest(updatedManifest)
+                val updatedManifest = BookManifestEntity(
+                    bookId = bookId,
+                    description = epubInfo.description,
+                    tocJson = if (epubInfo.tocTree.isNotEmpty()) Json.encodeToString(epubInfo.tocTree) else null,
+                    illustrationsJson = if (epubInfo.illustrations.isNotEmpty()) Json.encodeToString(epubInfo.illustrations) else null
+                )
+                bookManifestDao.upsertManifest(updatedManifest)
 
-                    val domain = updated.toDomain(updatedManifest)
-                    BookRepository.putCachedBook(domain)
-                    return@withContext domain
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "EPUB metadata backfill failed for book $bookId (${entity.fileUri}); will retry on next open", e)
-                val domain = entity.toDomain(manifest)
+                val domain = updated.toDomain(updatedManifest)
                 BookRepository.putCachedBook(domain)
                 return@withContext domain
             }
+        } catch (e: Exception) {
+            Log.w(TAG, "EPUB metadata backfill failed for book $bookId (${entity.fileUri}); will retry on next open", e)
+            val domain = entity.toDomain(manifest)
+            BookRepository.putCachedBook(domain)
+            domain
         }
-
-        val domain = entity.toDomain(manifest)
-        BookRepository.putCachedBook(domain)
-        domain
     }
 
     /**

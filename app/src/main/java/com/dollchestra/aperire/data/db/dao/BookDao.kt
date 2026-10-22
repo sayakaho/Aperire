@@ -191,6 +191,16 @@ interface BookDao {
     suspend fun updateTotalChapters(bookId: Long, totalChapters: Int): Int
 
     /**
+     * 更新图书的正文字数统计（供开书后台预热精准回填）。
+     *
+     * @param id 图书主键 ID
+     * @param wordCount 精确文本字符数
+     * @return 受影响的行数
+     */
+    @Query("UPDATE books SET wordCount = :wordCount WHERE id = :id")
+    suspend fun updateWordCount(id: Long, wordCount: Long): Int
+
+    /**
      * 获取指定图书特定序号的单条章节记录。
      *
      * @param bookId 图书主键 ID

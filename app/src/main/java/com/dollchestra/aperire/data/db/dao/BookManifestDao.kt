@@ -41,6 +41,16 @@ interface BookManifestDao {
     suspend fun getManifest(bookId: Long): BookManifestEntity?
 
     /**
+     * 单独更新指定图书的插画画廊 JSON 缓存（供开书后台预热静默回填）。
+     *
+     * @param bookId 图书主键 ID
+     * @param illustrationsJson 序列化后的插图列表 JSON 字符串
+     * @return 受影响的行数
+     */
+    @Query("UPDATE book_manifests SET illustrationsJson = :illustrationsJson WHERE bookId = :bookId")
+    suspend fun updateIllustrations(bookId: Long, illustrationsJson: String?): Int
+
+    /**
      * 删除指定图书的伴生清单（通常随图书主表删除级联自动触发）。
      *
      * @param bookId 图书主键 ID

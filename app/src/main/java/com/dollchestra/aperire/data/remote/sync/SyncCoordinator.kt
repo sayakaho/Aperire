@@ -471,8 +471,11 @@ class SyncCoordinator(
                             readProgressPercent = mergedReadPercent,
                             updatedAt = record.lastReadTime
                         ),
-                        readAt = record.lastReadTime
+                        force = true
                     )
+                    if (record.lastReadTime > localBook.lastReadAt) {
+                        bookRepository.updateLastRead(localBook.id, record.lastReadTime)
+                    }
                 }
             }
         }

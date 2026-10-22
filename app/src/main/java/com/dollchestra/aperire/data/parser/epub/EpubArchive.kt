@@ -20,8 +20,9 @@ import java.nio.charset.MalformedInputException
  *
  * 职责与业务边界：
  * - 封装 Apache Commons Compress ZipFile，统一支持沙盒文件与 SAF ParcelFileDescriptor 原位零拷贝读取；
- * - 启动时全量扫描条目构建规范化路径的 O(1) 快速哈希索引；
- * - 维护最大 16MB 的有界 LRU 小资源解压缓存，提供高频小文件与纯文本的零锁/双检锁快慢通道；
+ * - 启动时全量扫描条目构建规范化路径的 O(1) 快速哈希索引，深度过滤 __MACOSX/、._ 隐藏文件与系统缓存；
+ * - 维护最大 48MB 的有界 LRU 内存缓存，单条上限放宽至 6MB，保证轻小说 1MB~3MB+ 高清跨页彩插全量常驻内存，消除重复 Deflate 软解压开销；
+ * - 具备 XML Prolog 与 HTML Meta 字符集探测能力，采用 REPORT 模式严苛解码配合 GB18030 与 Shift-JIS 真实降级自愈；
  * - 不负责章节 DOM 解析与 HTML 清洗（由 [EpubChapterPipeline] 负责）。
  *
  * 生命周期与托管约束：
@@ -50,14 +51,14 @@ class EpubArchive private constructor(
         while (enumeration.hasMoreElements()) {
             val ze = enumeration.nextElement()
             if (!ze.isDirectory) {
-                val rawName = ze.name
-                if (rawName.startsWith("__MACOSX/") || rawName.contains("/__MACOSX/") ||
-                    rawName.startsWith("._") || rawName.substringAfterLast('/').startsWith("._")
+                val normalized = normalizePath(ze.name)
+                val fileName = normalized.substringAfterLast('/')
+                if (normalized.contains("__MACOSX", ignoreCase = true) ||
+                    fileName.startsWith("._") ||
+                    fileName.startsWith(".DS_Store", ignoreCase = true) ||
+                    fileName.equals("Thumbs.db", ignoreCase = true) ||
+                    fileName.equals("desktop.ini", ignoreCase = true)
                 ) {
-                    continue
-                }
-                val normalized = normalizePath(rawName)
-                if (normalized.startsWith("__MACOSX/") || normalized.substringAfterLast('/').startsWith("._")) {
                     continue
                 }
                 map[normalized.lowercase()] = ArchiveEntry(normalized, ze)
@@ -67,10 +68,20 @@ class EpubArchive private constructor(
     }
 
     companion object {
-        private const val MAX_ENTRY_CACHE_SIZE = 3 * 1024 * 1024
-        private const val DEFAULT_ARCHIVE_CACHE_BYTES = 16 * 1024 * 1024
+        private const val MAX_ENTRY_CACHE_SIZE = 6 * 1024 * 1024
+        private const val DEFAULT_ARCHIVE_CACHE_BYTES = 48 * 1024 * 1024
         private const val MAX_READABLE_ENTRY_SIZE = 50L * 1024 * 1024
+        private const val DECOMPRESS_BUFFER_SIZE = 32 * 1024
         private val XML_ENCODING_REGEX = Regex("""<\?xml[^>]+encoding=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+        private val HTML_META_CHARSET_REGEX = Regex("""<meta[^>]+charset=["']?([^"'>\s/]+)""", RegexOption.IGNORE_CASE)
+        private val HTML_META_CONTENT_TYPE_REGEX = Regex("""<meta[^>]+content=["'][^"']*charset=([^"';\s]+)""", RegexOption.IGNORE_CASE)
+
+        private val CHARSET_GB18030: Charset by lazy {
+            runCatching { Charset.forName("GB18030") }.getOrElse { Charset.forName("GBK") }
+        }
+        private val CHARSET_SHIFT_JIS: Charset by lazy {
+            runCatching { Charset.forName("Shift-JIS") }.getOrElse { Charset.forName("Windows-31J") }
+        }
 
         /**
          * 基于沙盒物理文件打开 EPUB 归档。
@@ -156,6 +167,7 @@ class EpubArchive private constructor(
 
     /**
      * 安全地打开并消费条目输入流，流在代码块执行完毕后自动关闭。
+     * 优先检查内存 LRU 热缓存，命中则零锁零 I/O 直出。
      *
      * @param path 条目相对路径
      * @param block 消费条目输入流的业务闭包
@@ -163,14 +175,21 @@ class EpubArchive private constructor(
      */
     fun <T> useEntryStream(path: String, block: (InputStream) -> T): T? {
         val key = normalizePath(path).lowercase()
+        val cached = smallResourceCache.get(key)
+        if (cached != null) {
+            return java.io.ByteArrayInputStream(cached).use(block)
+        }
         val entry = entryIndex[key] ?: return null
         return synchronized(zipLock) {
+            smallResourceCache.get(key)?.let {
+                return java.io.ByteArrayInputStream(it).use(block)
+            }
             zipFile.getInputStream(entry.entry).use(block)
         }
     }
 
     /**
-     * 读取指定条目的完整原始字节数组，具备 LRU 热缓存加速。
+     * 读取指定条目的完整原始字节数组，具备 LRU 热缓存加速与零多余内存拷贝。
      *
      * @param path 条目相对路径
      * @return 解压后的字节数组
@@ -187,19 +206,39 @@ class EpubArchive private constructor(
         }
         val bytes = synchronized(zipLock) {
             smallResourceCache.get(key)?.let { return it }
-            val decompressed = zipFile.getInputStream(entry.entry).use { inputStream ->
-                val out = java.io.ByteArrayOutputStream(if (uncompressedSize > 0) uncompressedSize.toInt() else 8192)
-                val buffer = ByteArray(8192)
-                var totalRead = 0L
-                var bytesRead: Int
-                while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                    out.write(buffer, 0, bytesRead)
-                    totalRead += bytesRead
-                    if (totalRead > MAX_READABLE_ENTRY_SIZE) {
-                        error("Entry '$path' is too large to read into memory (limit ${MAX_READABLE_ENTRY_SIZE})")
+            val decompressed = if (uncompressedSize in 1L..MAX_READABLE_ENTRY_SIZE) {
+                // 已知准确物理尺寸，直接精准单次分配终态目标数组，彻底消除 ByteArrayOutputStream 二次深拷贝
+                val targetSize = uncompressedSize.toInt()
+                val targetBuffer = ByteArray(targetSize)
+                zipFile.getInputStream(entry.entry).use { inputStream ->
+                    var offset = 0
+                    while (offset < targetSize) {
+                        val read = inputStream.read(targetBuffer, offset, targetSize - offset)
+                        if (read == -1) break
+                        offset += read
+                    }
+                    if (offset < targetSize) {
+                        targetBuffer.copyOf(offset)
+                    } else {
+                        targetBuffer
                     }
                 }
-                out.toByteArray()
+            } else {
+                // 尺寸未知或为 0 时安全回退流式累加
+                zipFile.getInputStream(entry.entry).use { inputStream ->
+                    val out = java.io.ByteArrayOutputStream(DECOMPRESS_BUFFER_SIZE)
+                    val buffer = ByteArray(DECOMPRESS_BUFFER_SIZE)
+                    var totalRead = 0L
+                    var bytesRead: Int
+                    while (inputStream.read(buffer).also { bytesRead = it } != -1) {
+                        out.write(buffer, 0, bytesRead)
+                        totalRead += bytesRead
+                        if (totalRead > MAX_READABLE_ENTRY_SIZE) {
+                            error("Entry '$path' is too large to read into memory (limit ${MAX_READABLE_ENTRY_SIZE})")
+                        }
+                    }
+                    out.toByteArray()
+                }
             }
             if (decompressed.size <= MAX_ENTRY_CACHE_SIZE) {
                 smallResourceCache.put(key, decompressed)
@@ -211,7 +250,7 @@ class EpubArchive private constructor(
 
     /**
      * 读取指定条目并转换为指定编码的文本字符串。
-     * 具备 XML Prolog 字符集探测与智能编码降级容错。
+     * 具备 XML Prolog 与 HTML Meta 字符集探测，结合 REPORT 严苛解码与 GB18030 / Shift-JIS 真实降级自愈。
      *
      * @param path 条目相对路径
      * @param charset 文本解码字符集，默认为 UTF-8
@@ -220,19 +259,19 @@ class EpubArchive private constructor(
     fun readText(path: String, charset: Charset = Charsets.UTF_8): String {
         val raw = readBytes(path)
         if (charset != Charsets.UTF_8) {
-            return runCatching { decodeStrict(raw, charset) }.getOrElse { String(raw, charset) }
+            return runCatching { decodeStrict(raw, charset) }.getOrElse { decodeLenient(raw, charset) }
         }
-        val detectedCharset = detectXmlEncoding(raw) ?: Charsets.UTF_8
+        val detectedCharset = detectEncoding(raw) ?: Charsets.UTF_8
         return try {
             decodeStrict(raw, detectedCharset)
-        } catch (e: CharacterCodingException) {
+        } catch (_: CharacterCodingException) {
             try {
-                decodeStrict(raw, Charset.forName("GB18030"))
-            } catch (e2: CharacterCodingException) {
+                decodeStrict(raw, CHARSET_GB18030)
+            } catch (_: CharacterCodingException) {
                 try {
-                    decodeStrict(raw, Charset.forName("Shift-JIS"))
-                } catch (e3: CharacterCodingException) {
-                    String(raw, Charsets.UTF_8)
+                    decodeStrict(raw, CHARSET_SHIFT_JIS)
+                } catch (_: CharacterCodingException) {
+                    decodeLenient(raw, Charsets.UTF_8)
                 }
             }
         }
@@ -245,13 +284,33 @@ class EpubArchive private constructor(
         return decoder.decode(ByteBuffer.wrap(raw)).toString()
     }
 
-    private fun detectXmlEncoding(bytes: ByteArray): Charset? {
-        val sampleLen = minOf(bytes.size, 512)
-        if (sampleLen < 20) return null
+    private fun decodeLenient(raw: ByteArray, charset: Charset): String {
+        val decoder = charset.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPLACE)
+            .onUnmappableCharacter(CodingErrorAction.REPLACE)
+        return decoder.decode(ByteBuffer.wrap(raw)).toString()
+    }
+
+    private fun detectEncoding(bytes: ByteArray): Charset? {
+        val sampleLen = minOf(bytes.size, 1024)
+        if (sampleLen < 10) return null
         val header = String(bytes, 0, sampleLen, Charsets.ISO_8859_1)
-        val match = XML_ENCODING_REGEX.find(header) ?: return null
-        val encodingName = match.groupValues[1].trim()
-        return runCatching { Charset.forName(encodingName) }.getOrNull()
+        val xmlMatch = XML_ENCODING_REGEX.find(header)
+        if (xmlMatch != null) {
+            val name = xmlMatch.groupValues[1].trim()
+            runCatching { Charset.forName(name) }.getOrNull()?.let { return it }
+        }
+        val metaCharsetMatch = HTML_META_CHARSET_REGEX.find(header)
+        if (metaCharsetMatch != null) {
+            val name = metaCharsetMatch.groupValues[1].trim()
+            runCatching { Charset.forName(name) }.getOrNull()?.let { return it }
+        }
+        val httpEquivMatch = HTML_META_CONTENT_TYPE_REGEX.find(header)
+        if (httpEquivMatch != null) {
+            val name = httpEquivMatch.groupValues[1].trim()
+            runCatching { Charset.forName(name) }.getOrNull()?.let { return it }
+        }
+        return null
     }
 
     /**

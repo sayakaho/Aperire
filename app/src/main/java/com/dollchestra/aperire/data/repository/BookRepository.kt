@@ -3,6 +3,7 @@ package com.dollchestra.aperire.data.repository
 import android.content.Context
 import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
+import com.dollchestra.aperire.data.db.entity.BookManifestEntity
 import com.dollchestra.aperire.data.db.entity.ReadingHistoryEntity
 import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
 import com.dollchestra.aperire.domain.model.Book
@@ -14,6 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -41,6 +44,12 @@ class BookRepository(private val context: Context) {
         private val bookMemoryCache = ConcurrentHashMap<Long, Book>()
         private val chaptersMemoryCache = ConcurrentHashMap<Long, List<Chapter>>()
         private val progressMemoryCache = ConcurrentHashMap<Long, ReadingProgress>()
+        private val lastPersistedProgress = ConcurrentHashMap<Long, ReadingProgress>()
+        private val lastPersistedTime = ConcurrentHashMap<Long, Long>()
+
+        private const val PROGRESS_THROTTLE_WINDOW_MS = 5000L
+        private const val PROGRESS_MIN_CHAR_OFFSET_DELTA = 64
+        private const val PROGRESS_MIN_CHAPTER_PROGRESS_DELTA = 0.05f
 
         /**
          * 从进程级热缓存中获取书籍实体。
@@ -122,6 +131,8 @@ class BookRepository(private val context: Context) {
         fun evictChaptersAndProgressCache(bookId: Long) {
             chaptersMemoryCache.remove(bookId)
             progressMemoryCache.remove(bookId)
+            lastPersistedProgress.remove(bookId)
+            lastPersistedTime.remove(bookId)
         }
 
         /**
@@ -133,6 +144,8 @@ class BookRepository(private val context: Context) {
             bookMemoryCache.remove(bookId)
             chaptersMemoryCache.remove(bookId)
             progressMemoryCache.remove(bookId)
+            lastPersistedProgress.remove(bookId)
+            lastPersistedTime.remove(bookId)
         }
     }
 
@@ -271,21 +284,93 @@ class BookRepository(private val context: Context) {
     }
 
     /**
-     * 持久化保存阅读进度。
+     * 状态驱动的阅读进度持久化策略。
      *
-     * 常规翻页保存进度时，仅更新 reading_progress 进度表，杜绝引发后台书架列表订阅 Flow (getAllBooks) 的全量重复查询与重绘。
+     * 架构契约与并发保证：
+     * 1. 内存一级缓存无条件即时更新，确保全应用读取进度零延迟；
+     * 2. 状态驱动写入防抖节流：章内微小位移且在 [PROGRESS_THROTTLE_WINDOW_MS] 时间窗口内直接跳过 SQLite 写事务；
+     * 3. 跨章切换、显著位移或 [force] 为 true 时立即落盘；
+     * 4. 严格解耦：常规翻页时纯粹操作 reading_progress 表，绝对不触碰 books 表的 lastReadAt 字段，
+     *    杜绝引发后台回退栈书架列表订阅 Flow (getAllBooks) 全量触发查询与重绘。
      *
      * @param progress 最新阅读位置模型
-     * @param readAt 记录该次阅读的绝对毫秒时间戳，默认为当前系统时间
+     * @param force 是否强制跳过节流判定立即落盘（常用于切章或退出阅读）
      */
     suspend fun saveProgress(
         progress: ReadingProgress,
-        readAt: Long = System.currentTimeMillis()
+        force: Boolean = false
     ) = withContext(Dispatchers.IO) {
+        putCachedProgress(progress)
+
+        val bookId = progress.bookId
+        val now = System.currentTimeMillis()
+
+        if (!force) {
+            val lastSaved = lastPersistedProgress[bookId]
+            val lastTime = lastPersistedTime[bookId] ?: 0L
+
+            if (lastSaved != null && (now - lastTime < PROGRESS_THROTTLE_WINDOW_MS)) {
+                val sameChapter = lastSaved.resumeChapterIndex == progress.resumeChapterIndex &&
+                    lastSaved.readChapterIndex == progress.readChapterIndex
+                val offsetDiff = kotlin.math.abs(lastSaved.resumeCharOffset - progress.resumeCharOffset)
+                val progressDiff = kotlin.math.abs(lastSaved.resumeChapterProgress - progress.resumeChapterProgress)
+
+                if (sameChapter && offsetDiff < PROGRESS_MIN_CHAR_OFFSET_DELTA && progressDiff < PROGRESS_MIN_CHAPTER_PROGRESS_DELTA) {
+                    return@withContext
+                }
+            }
+        }
+
         db.withTransaction {
             bookDao.upsertProgress(ReadingProgressEntity.fromDomain(progress))
         }
-        putCachedProgress(progress)
+        lastPersistedProgress[bookId] = progress
+        lastPersistedTime[bookId] = now
+    }
+
+    /**
+     * 强制将内存中的当前阅读进度立即刷入数据库。
+     *
+     * @param bookId 目标书籍主键 ID
+     */
+    suspend fun flushProgress(bookId: Long) = withContext(Dispatchers.IO) {
+        val cached = getCachedProgress(bookId) ?: return@withContext
+        saveProgress(cached, force = true)
+    }
+
+    /**
+     * 将开书预热阶段异步收集到的完整有序画廊与精确字数回写至伴生清单与书籍主表。
+     */
+    suspend fun saveHarvestedMetadata(
+        bookId: Long,
+        illustrations: List<com.dollchestra.aperire.domain.model.BookIllustration>,
+        wordCount: Long
+    ) = withContext(Dispatchers.IO) {
+        if (illustrations.isNotEmpty()) {
+            val json = Json.encodeToString(illustrations)
+            val updatedRows = bookManifestDao.updateIllustrations(bookId, json)
+            val cached = getCachedBook(bookId)
+            if (updatedRows == 0) {
+                bookManifestDao.upsertManifest(
+                    BookManifestEntity(
+                        bookId = bookId,
+                        description = cached?.description,
+                        tocJson = cached?.tocJson,
+                        illustrationsJson = json
+                    )
+                )
+            }
+            if (cached != null) {
+                putCachedBook(cached.copy(illustrationsJson = json))
+            }
+        }
+        if (wordCount > 0L) {
+            bookDao.updateWordCount(bookId, wordCount)
+            val cached = getCachedBook(bookId)
+            if (cached != null) {
+                putCachedBook(cached.copy(wordCount = wordCount))
+            }
+        }
     }
 
     /**
@@ -329,7 +414,10 @@ class BookRepository(private val context: Context) {
         db.withTransaction {
             bookDao.upsertProgress(resetEntity)
         }
-        putCachedProgress(resetEntity.toDomain())
+        val domain = resetEntity.toDomain()
+        putCachedProgress(domain)
+        lastPersistedProgress[bookId] = domain
+        lastPersistedTime[bookId] = now
     }
 
     /**
