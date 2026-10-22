@@ -96,19 +96,6 @@ class EpubEngineControllerTest {
     }
 
     @Test
-    fun testChapterChangedEventRouting() {
-        var reportedChapter = -1
-        val controller = EpubEngineController(
-            onChapterIndexChanged = { reportedChapter = it }
-        )
-
-        controller.handleOutboundEvent(ReaderOutboundEvent.ChapterChanged(chapterIndex = 7))
-
-        assertEquals(7, reportedChapter)
-        assertEquals(7, controller.lastLoadedChapterIndex)
-    }
-
-    @Test
     fun testDampedPullAndTriggeredReleaseRouting() {
         var pullProgress = 0f
         var pullDirection = ""
@@ -315,7 +302,7 @@ class EpubEngineControllerTest {
     }
 
     @Test
-    fun testSeededSnapshotComputesIdenticalHashes() {
+    fun testSeededSnapshotComputesIdenticalCommands() {
         val controller = EpubEngineController()
         val settings = ReadingSettings()
         val bgHex = "#ffffff"
@@ -329,10 +316,21 @@ class EpubEngineControllerTest {
             isDark = isDark
         )
 
-        // 验证快照 Hash 与当前配置哈希完全吻合
-        assertEquals(controller.computePaletteHash(bgHex, fgHex, isDark), controller.computePaletteHash(bgHex, fgHex, isDark))
-        assertEquals(controller.computeTypographyHash(settings), controller.computeTypographyHash(settings))
-        assertEquals(controller.computePageModeHash(settings), controller.computePageModeHash(settings))
-        assertEquals(controller.computeGesturesHash(settings), controller.computeGesturesHash(settings))
+        assertEquals(
+            com.dollchestra.aperire.domain.model.reader.EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark),
+            controller.lastPaletteCommand
+        )
+        assertEquals(
+            com.dollchestra.aperire.domain.model.reader.EpubSliceMapper.createTypographyCommand(settings),
+            controller.lastTypographyCommand
+        )
+        assertEquals(
+            com.dollchestra.aperire.domain.model.reader.EpubSliceMapper.createPageModeCommand(settings, settings.scrollOverlapDp.toFloat()),
+            controller.lastPageModeCommand
+        )
+        assertEquals(
+            com.dollchestra.aperire.domain.model.reader.EpubSliceMapper.createGesturesCommand(settings),
+            controller.lastGesturesCommand
+        )
     }
 }

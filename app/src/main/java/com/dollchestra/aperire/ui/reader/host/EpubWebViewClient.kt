@@ -51,7 +51,10 @@ class EpubWebViewClient(
         view: WebView?,
         request: WebResourceRequest?
     ): WebResourceResponse? {
-        return assetProvider.provideAsset(request?.url?.toString())
+        return assetProvider.provideAsset(
+            request?.url?.toString(),
+            isForMainFrame = request?.isForMainFrame ?: true
+        )
     }
 
     override fun onPageFinished(view: WebView?, url: String?) {

@@ -68,7 +68,6 @@ fun EpubWebViewCanvas(
     val seekRequestId = state.uiState.seekRequestId
     val onPrevChapter = state.onPrevChapter
     val onNextChapter = state.onNextChapter
-    val onChapterIndexChanged = state.onChapterIndexChanged
     val onSelectChapter = state.onSelectChapter
     val onToggleControls = state.onToggleControls
     val onImageLongPress = state.onImageLongPress
@@ -78,12 +77,18 @@ fun EpubWebViewCanvas(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val readingColors = LocalReadingColors.current
-    val bgHex = String.format("#%06X", 0xFFFFFF and readingColors.background.toArgb())
-    val fgHex = String.format("#%06X", 0xFFFFFF and readingColors.onBackground.toArgb())
+    val bgHex = remember(readingColors.background) {
+        String.format("#%06X", 0xFFFFFF and readingColors.background.toArgb())
+    }
+    val fgHex = remember(readingColors.onBackground) {
+        String.format("#%06X", 0xFFFFFF and readingColors.onBackground.toArgb())
+    }
+    val currentBgHex by rememberUpdatedState(bgHex)
+    val currentFgHex by rememberUpdatedState(fgHex)
+    val currentIsDark by rememberUpdatedState(readingColors.isDark)
 
     val currentOnPrevChapter by rememberUpdatedState(onPrevChapter)
     val currentOnNextChapter by rememberUpdatedState(onNextChapter)
-    val currentOnChapterIndexChanged by rememberUpdatedState(onChapterIndexChanged)
     val currentOnSelectChapter by rememberUpdatedState(onSelectChapter)
     val currentOnToggleControls by rememberUpdatedState(onToggleControls)
     val currentOnImageLongPress by rememberUpdatedState(onImageLongPress)
@@ -105,14 +110,14 @@ fun EpubWebViewCanvas(
         EpubAssetProvider(
             context = context,
             book = book,
-            chaptersProvider = { chapters },
+            chaptersProvider = { currentChapters },
             paramsProvider = {
                 EpubRenderParams(
                     settings = currentSettings,
                     chapter = currentChapter,
-                    bgHex = bgHex,
-                    fgHex = fgHex,
-                    isDark = readingColors.isDark,
+                    bgHex = currentBgHex,
+                    fgHex = currentFgHex,
+                    isDark = currentIsDark,
                     initialChapterProgress = currentInitialChapterProgress,
                     initialCharOffset = currentInitialCharOffset,
                     seekRequestId = currentSeekRequestId
@@ -141,9 +146,6 @@ fun EpubWebViewCanvas(
             },
             onProgressUpdate = { chIdx, blkIdx, prog, cur, tot ->
                 currentOnProgressUpdate(chIdx, blkIdx, prog, cur, tot)
-            },
-            onChapterIndexChanged = { chIdx ->
-                currentOnChapterIndexChanged?.invoke(chIdx)
             },
             onPrevChapter = {
                 currentOnPrevChapter()
@@ -263,6 +265,35 @@ fun EpubWebViewCanvas(
             factory = { ctx ->
                 EpubWebViewPool.acquire(ctx).apply {
                     controller.attachWebView(this)
+                    overScrollMode = View.OVER_SCROLL_NEVER
+
+                    onOverscrollProgress = { progress, direction ->
+                        if (this.isVerticalMode) {
+                            dampedPullProgress = progress
+                            if (direction.isNotEmpty()) {
+                                dampedPullDirection = direction
+                            }
+                            isDampedPulling = progress > 0f
+                        }
+                    }
+                    onOverscrollRelease = { triggered, direction ->
+                        if (this.isVerticalMode) {
+                            isDampedPulling = false
+                            dampedPullProgress = 0f
+                            if (triggered) {
+                                if (DampedOverscrollMath.isPrevDirection(direction)) {
+                                    currentOnPrevChapter()
+                                } else if (DampedOverscrollMath.isNextDirection(direction)) {
+                                    currentOnNextChapter()
+                                }
+                            }
+                        }
+                    }
+                    onHapticTriggered = {
+                        if (currentSettings.boundaryHapticFeedback) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                    }
 
                     webChromeClient = object : WebChromeClient() {
                         override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
@@ -288,39 +319,10 @@ fun EpubWebViewCanvas(
             },
             update = { webView ->
                 controller.attachWebView(webView)
-                val isVertical = !isPaged
-                webView.isVerticalMode = isVertical
-                webView.overScrollMode = View.OVER_SCROLL_NEVER
+                webView.isVerticalMode = !isPaged
                 webView.pullThresholdDp = settings.dampedPullSensitivity.thresholdDp
                 webView.canPullPrev = chapter.index > 0
                 webView.canPullNext = chapters.isEmpty() || chapter.index < chapters.size - 1
-                webView.onOverscrollProgress = { progress, direction ->
-                    if (isVertical) {
-                        dampedPullProgress = progress
-                        if (direction.isNotEmpty()) {
-                            dampedPullDirection = direction
-                        }
-                        isDampedPulling = progress > 0f
-                    }
-                }
-                webView.onOverscrollRelease = { triggered, direction ->
-                    if (isVertical) {
-                        isDampedPulling = false
-                        dampedPullProgress = 0f
-                        if (triggered) {
-                            if (DampedOverscrollMath.isPrevDirection(direction)) {
-                                currentOnPrevChapter()
-                            } else if (DampedOverscrollMath.isNextDirection(direction)) {
-                                currentOnNextChapter()
-                            }
-                        }
-                    }
-                }
-                webView.onHapticTriggered = {
-                    if (settings.boundaryHapticFeedback) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
-                }
             },
             onRelease = { webView ->
                 controller.detachWebView()
@@ -334,25 +336,54 @@ fun EpubWebViewCanvas(
         )
 
         val isHorizontal = currentSettings.pageMode == PageMode.Horizontal
-        val resolvedDirection = when (dampedPullDirection) {
-            "prev" -> if (isHorizontal) "right" else "down"
-            "next" -> if (isHorizontal) "left" else "up"
-            else -> dampedPullDirection
-        }
-        val (indicatorAlignment, indicatorPaddingModifier, pullDirectionEnum) = when (resolvedDirection) {
-            "down" -> Triple(Alignment.TopCenter, Modifier.statusBarsPadding().padding(top = 32.dp), DampedPullDirection.Down)
-            "right" -> Triple(Alignment.CenterStart, Modifier.padding(start = 32.dp), DampedPullDirection.Right)
-            "left" -> Triple(Alignment.CenterEnd, Modifier.padding(end = 32.dp), DampedPullDirection.Left)
-            else -> Triple(Alignment.BottomCenter, Modifier.navigationBarsPadding().padding(bottom = 32.dp), DampedPullDirection.Up)
-        }
+        val indicatorLayout = resolvePullIndicatorLayout(dampedPullDirection, isHorizontal)
 
         DampedPullIndicator(
             progress = dampedPullProgress,
             visible = isDampedPulling,
-            direction = pullDirectionEnum,
+            direction = indicatorLayout.direction,
             modifier = Modifier
-                .align(indicatorAlignment)
-                .then(indicatorPaddingModifier)
+                .align(indicatorLayout.alignment)
+                .then(indicatorLayout.paddingModifier)
+        )
+    }
+}
+
+private data class IndicatorLayout(
+    val alignment: Alignment,
+    val paddingModifier: Modifier,
+    val direction: DampedPullDirection
+)
+
+private fun resolvePullIndicatorLayout(
+    rawDirection: String,
+    isHorizontal: Boolean
+): IndicatorLayout {
+    val resolvedDirection = when (rawDirection) {
+        "prev" -> if (isHorizontal) "right" else "down"
+        "next" -> if (isHorizontal) "left" else "up"
+        else -> rawDirection
+    }
+    return when (resolvedDirection) {
+        "down" -> IndicatorLayout(
+            alignment = Alignment.TopCenter,
+            paddingModifier = Modifier.statusBarsPadding().padding(top = 32.dp),
+            direction = DampedPullDirection.Down
+        )
+        "right" -> IndicatorLayout(
+            alignment = Alignment.CenterStart,
+            paddingModifier = Modifier.padding(start = 32.dp),
+            direction = DampedPullDirection.Right
+        )
+        "left" -> IndicatorLayout(
+            alignment = Alignment.CenterEnd,
+            paddingModifier = Modifier.padding(end = 32.dp),
+            direction = DampedPullDirection.Left
+        )
+        else -> IndicatorLayout(
+            alignment = Alignment.BottomCenter,
+            paddingModifier = Modifier.navigationBarsPadding().padding(bottom = 32.dp),
+            direction = DampedPullDirection.Up
         )
     }
 }

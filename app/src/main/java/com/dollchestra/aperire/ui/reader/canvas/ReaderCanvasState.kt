@@ -25,7 +25,6 @@ data class ReaderCanvasState(
     val onImageLongPress: ((url: String, alt: String?, width: Int, height: Int) -> Unit)? = null,
     val onPrevChapter: () -> Unit,
     val onNextChapter: () -> Unit,
-    val onChapterIndexChanged: ((Int) -> Unit)? = null,
     val onSelectChapter: ((Int) -> Unit)? = null,
     val onProgressUpdate: (chapterIndex: Int, charOffset: Int, chapterProgress: Float, currentPage: Int, totalPages: Int) -> Unit,
     val onToggleBookmark: (suspend (Int) -> Boolean)? = null,

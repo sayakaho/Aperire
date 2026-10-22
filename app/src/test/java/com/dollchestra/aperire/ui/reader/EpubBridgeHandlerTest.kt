@@ -147,8 +147,8 @@ class EpubBridgeHandlerTest {
         )
 
         handler.onNativeEvent(
-            type = "CHAPTER_CHANGED",
-            payloadJson = """{"chapterIndex": -1}"""
+            type = "PROGRESS_CHANGED",
+            payloadJson = """{"chapterIndex": -1, "progress": 0.5}"""
         )
         assertFalse(eventDispatched)
     }

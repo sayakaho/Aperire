@@ -60,6 +60,9 @@ class EpubAssetProvider(
     private var internalArchive: EpubArchive? = null
     private val archiveLock = Any()
 
+    private val cachedThemeCssBytes by lazy { readAssetBytes(context, "reader/reader-theme.css") }
+    private val cachedBridgeJsBytes by lazy { readAssetBytes(context, "reader/reader-bridge.js") }
+
     val virtualDomain: String = getVirtualDomain(book.bookUuid)
 
     private fun resolveArchive(): EpubArchive? {
@@ -100,7 +103,7 @@ class EpubAssetProvider(
                 val ch = chapters[idx]
                 val path = ch.primaryResourcePath ?: ch.resourcePath ?: continue
                 try {
-                    pipeline.processChapterHtml(archive, book.id, path, chapters)
+                    pipeline.processChapterHtml(archive, book.id, path, chapters, resolvedChapter = ch)
                 } catch (_: Exception) {
                     // 容错忽略格式异常章节，继续预热其他章节
                 }
@@ -121,7 +124,7 @@ class EpubAssetProvider(
      *
      * 识别虚拟域名匹配规则，分流处理内置样式/脚本、章节 XHTML 动态装配以及包内图片字体等静态二进制资源。
      */
-    fun provideAsset(url: String?): WebResourceResponse? {
+    fun provideAsset(url: String?, isForMainFrame: Boolean = true): WebResourceResponse? {
         val reqUrl = url ?: return null
         if (!reqUrl.startsWith(virtualDomain, ignoreCase = true)) return null
 
@@ -130,8 +133,7 @@ class EpubAssetProvider(
 
         // 1. 拦截内置样式与脚本 (开发与运行态实时响应最新 assets 变更，自定义 CSS 维持实时无缓存)
         if (relPath == "__aperire_theme.css") {
-            val cssStream = readAssetStream(context, "reader/reader-theme.css")
-            val response = WebResourceResponse("text/css", "UTF-8", cssStream)
+            val response = WebResourceResponse("text/css", "UTF-8", ByteArrayInputStream(cachedThemeCssBytes))
             response.responseHeaders = mapOf(
                 "Cache-Control" to "no-cache, no-store, must-revalidate",
                 "Access-Control-Allow-Origin" to "*"
@@ -153,8 +155,7 @@ class EpubAssetProvider(
             return response
         }
         if (relPath == "__aperire_bridge.js") {
-            val jsStream = readAssetStream(context, "reader/reader-bridge.js")
-            val response = WebResourceResponse("application/javascript", "UTF-8", jsStream)
+            val response = WebResourceResponse("application/javascript", "UTF-8", ByteArrayInputStream(cachedBridgeJsBytes))
             response.responseHeaders = mapOf(
                 "Cache-Control" to "no-cache, no-store, must-revalidate",
                 "Access-Control-Allow-Origin" to "*"
@@ -177,6 +178,18 @@ class EpubAssetProvider(
                 targetPath = targetPath,
                 chapters = chaptersProvider()
             )
+
+            if (!isForMainFrame) {
+                val htmlBytes = cleanHtml.toByteArray(Charsets.UTF_8)
+                val response = WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(htmlBytes))
+                response.setStatusCodeAndReasonPhrase(200, "OK")
+                response.responseHeaders = mapOf(
+                    "Content-Length" to htmlBytes.size.toString(),
+                    "Access-Control-Allow-Origin" to "*",
+                    "Cache-Control" to "no-cache"
+                )
+                return response
+            }
 
             val params = paramsProvider()
             val currentSettings = params.settings
@@ -245,8 +258,7 @@ class EpubAssetProvider(
             """.trimIndent()
 
             var modifiedHtml = cleanHtml
-            val headRegex = Regex("<head\\b[^>]*>", RegexOption.IGNORE_CASE)
-            val headMatch = headRegex.find(modifiedHtml)
+            val headMatch = HEAD_OPEN_REGEX.find(modifiedHtml)
             if (headMatch != null) {
                 val headClose = headMatch.range.last
                 modifiedHtml = modifiedHtml.substring(0, headClose + 1) + "\n" + baseThemeInjection + "\n" + modifiedHtml.substring(headClose + 1)
@@ -299,6 +311,8 @@ class EpubAssetProvider(
     }
 
     companion object {
+        val HEAD_OPEN_REGEX = Regex("<head\\b[^>]*>", RegexOption.IGNORE_CASE)
+
         /**
          * 基于书籍全局唯一 UUID 计算其专有的虚拟域名前缀。
          */
@@ -307,11 +321,17 @@ class EpubAssetProvider(
         }
 
         /**
+         * 从应用内部资产目录读取指定路径的文件字节数组。
+         */
+        fun readAssetBytes(context: Context, assetPath: String): ByteArray {
+            return context.assets.open(assetPath).use { it.readBytes() }
+        }
+
+        /**
          * 从应用内部资产目录读取指定路径的文件字节流。
          */
         fun readAssetStream(context: Context, assetPath: String): InputStream {
-            val bytes = context.assets.open(assetPath).use { it.readBytes() }
-            return ByteArrayInputStream(bytes)
+            return ByteArrayInputStream(readAssetBytes(context, assetPath))
         }
 
         /**

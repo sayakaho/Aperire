@@ -493,9 +493,6 @@ fun ReaderScreen(
                                     viewModel.switchChapter(uiState.currentChapterIndex + 1, isJump = false)
                                 }
                             },
-                            onChapterIndexChanged = { newIndex ->
-                                viewModel.updateChapterIndex(newIndex)
-                            },
                             onSelectChapter = { newIndex ->
                                 viewModel.switchChapter(newIndex)
                             },

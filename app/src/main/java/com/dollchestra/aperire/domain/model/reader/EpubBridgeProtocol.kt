@@ -20,17 +20,6 @@ val ReaderJson: Json = Json {
 
 /**
  * 传递给 Web Reader 的点击与滑动交互热区配置契约。
- *
- * @property tapSidesToTurn 是否启用屏幕边缘点击翻页
- * @property swapTapZones 是否对调上一页与下一页的热区映射
- * @property oneHandedMode 是否开启单手模式（所有翻页热区均向后翻页）
- * @property tapZoneLayout 热区布局模式 ("left_right" | "up_down" | "edge_only" | "custom")
- * @property customTapGridX1 自定义九宫格横向第一条分割线比例 [0f, 1f]
- * @property customTapGridX2 自定义九宫格横向第二条分割线比例 [0f, 1f]
- * @property customTapGridY1 自定义九宫格纵向第一条分割线比例 [0f, 1f]
- * @property customTapGridY2 自定义九宫格纵向第二条分割线比例 [0f, 1f]
- * @property customTapGridActions 自定义九宫格 9 个单元格对应的行为动作映射表
- * @property pullThresholdDp 触发过冲阻尼拉满换章的物理阈值（单位：DP）
  */
 @Serializable
 data class TapConfig(
@@ -48,19 +37,6 @@ data class TapConfig(
 
 /**
  * 首屏注入给 WebView 的全局初始配置实体 (window.__INITIAL_CONFIG__)，实现首帧零闪烁秒开排版。
- *
- * @property chapterIndex 首屏启动加载的目标章节索引
- * @property initialProgress 章节内初始恢复进度 [0f, 1f]
- * @property initialCharOffset 章节内初始字符偏移量
- * @property bgHex 页面背景十六进制色值（例如 "#FFFFFF"）
- * @property fgHex 文本前景色十六进制色值
- * @property fontSizeSp 基础正文字号 (sp)
- * @property lineHeightMultiplier 文本行高倍数
- * @property pageMode 排版模式 ("paged" 分页 | "vertical" 垂直连滚)
- * @property pageTurnAnimation 翻页动效 ("slide" | "cover" | "fade" | "none")
- * @property paragraphSpacingDp 段间距 (dp)
- * @property imgBrightness 暗色模式下的图片明度压暗系数 [0f, 1f]
- * @property requestId 单调递增的导航防重放代际请求 ID
  */
 @Serializable
 data class InitialReaderConfig(
@@ -192,12 +168,6 @@ sealed class ReaderOutboundEvent {
         val blockIndex: Int = 0,
         val currentPage: Int = 1,
         val totalPages: Int = 0
-    ) : ReaderOutboundEvent()
-
-    @Serializable
-    @SerialName("CHAPTER_CHANGED")
-    data class ChapterChanged(
-        val chapterIndex: Int
     ) : ReaderOutboundEvent()
 
     @Serializable

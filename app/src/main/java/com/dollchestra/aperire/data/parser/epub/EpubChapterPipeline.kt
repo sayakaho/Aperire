@@ -41,11 +41,6 @@ class EpubChapterPipeline(
 
     /**
      * 判断指定章节是否已完成清洗与 Stage 包装并缓存在内存中。
-     *
-     * @param bookId 图书主键 ID
-     * @param normalizedTarget 归档内的章节文件规范路径
-     * @param chapterIndex 章节序号
-     * @return 若内存缓存命中返回 true，否则返回 false
      */
     fun isCached(bookId: Long, normalizedTarget: String, chapterIndex: Int): Boolean {
         val htmlCacheKey = "$bookId:$normalizedTarget:$chapterIndex"
@@ -59,22 +54,17 @@ class EpubChapterPipeline(
     /**
      * 获取指定章节处理后的完整 HTML 字符串。
      * 若已在内存 LRU 缓存中则直接返回，否则执行合并、清洗并写入缓存。
-     *
-     * @param archive 已就绪的 [EpubArchive] 归档容器
-     * @param bookId 图书主键 ID
-     * @param targetPath 目标章节的原始相对路径或复合分卷路径
-     * @param chapters 全书章节元数据列表，用于解析分卷关联
-     * @return 预渲染清洗完毕并包装好舞台外壳的 HTML 字符串
      */
     fun processChapterHtml(
         archive: EpubArchive,
         bookId: Long,
         targetPath: String,
-        chapters: List<Chapter> = emptyList()
+        chapters: List<Chapter> = emptyList(),
+        resolvedChapter: Chapter? = null
     ): String {
         val normalizedTarget = extractEntryPath(archive, targetPath)
 
-        val targetChapter = if (targetPath.contains('#')) {
+        val targetChapter = resolvedChapter ?: if (targetPath.contains('#')) {
             chapters.find { ch ->
                 val primary = ch.primaryResourcePath ?: ch.resourcePath
                 primary != null && EpubArchive.normalizePath(primary).equals(EpubArchive.normalizePath(targetPath), ignoreCase = true)
@@ -127,10 +117,6 @@ class EpubChapterPipeline(
 
     /**
      * 将正文节点包装入预渲染舞台结构中 (`#mr-active-stage > .mr-chapter`)。
-     *
-     * @param doc Jsoup HTML 文档对象
-     * @param chapterIndex 章节序号
-     * @return 包装后的完整 HTML 字符串
      */
     fun wrapInStageStructure(doc: Document, chapterIndex: Int): String {
         val body = doc.body() ?: return doc.outerHtml()
@@ -159,10 +145,6 @@ class EpubChapterPipeline(
 
     /**
      * 将 HTML 字符串包装进舞台结构。
-     *
-     * @param html 原始 HTML 文本
-     * @param chapterIndex 章节序号
-     * @return 包装后的完整 HTML 字符串
      */
     fun wrapInStageStructure(html: String, chapterIndex: Int): String {
         return wrapInStageStructure(Jsoup.parse(html), chapterIndex)
@@ -171,12 +153,6 @@ class EpubChapterPipeline(
     /**
      * 合并多分卷 HTML 切片。
      * 在各自原始路径下完成 URL 绝对化变基后，将后续切片的样式和正文节点无损追加到首个分卷中。
-     *
-     * @param archive 已就绪的 [EpubArchive]
-     * @param splitPaths 构成该章节的多个分卷文件路径列表
-     * @param chapterIndex 章节序号
-     * @param bookId 图书主键 ID
-     * @return 合并完成的 Jsoup [Document]
      */
     fun mergeSplitHtml(
         archive: EpubArchive,
@@ -237,10 +213,6 @@ class EpubChapterPipeline(
 
     /**
      * 合并多分卷 HTML 并输出字符串。
-     *
-     * @param archive 已就绪的 [EpubArchive]
-     * @param splitPaths 构成该章节的分卷路径列表
-     * @return 合并后的完整 HTML 字符串
      */
     fun mergeSplitHtml(archive: EpubArchive, splitPaths: List<String>): String {
         return mergeSplitHtml(archive, splitPaths, 0).outerHtml()
@@ -248,11 +220,6 @@ class EpubChapterPipeline(
 
     /**
      * 将 HTML 文档中所有的相对资源路径变基为以 "/" 开头的绝对规范路径，并为图片注入真实固有尺寸。
-     *
-     * @param doc 待处理的 Jsoup [Document]
-     * @param chapterFilePath 章节文件在归档内的规范相对路径
-     * @param archive 可选的归档引用，提供时将读取图片头信息计算真实宽高
-     * @param bookId 图书主键 ID
      */
     fun rebaseRelativeUrls(
         doc: Document,
@@ -428,9 +395,6 @@ class EpubChapterPipeline(
 
     /**
      * 对 HTML 执行纯文本正则清洗与标签结构规范化。
-     *
-     * @param html 待清洗的原始 HTML 文本
-     * @return 清洗优化后的 HTML 文本
      */
     fun transformHtml(html: String): String {
         var result = html
@@ -480,11 +444,6 @@ class EpubChapterPipeline(
     /**
      * 解析指定图片资源的真实固有像素宽高。
      * 优先通过文件头快速解码，带内存 LRU 缓存加速。
-     *
-     * @param archive 已就绪的 [EpubArchive]
-     * @param imagePath 归档内图片相对路径
-     * @param bookId 图书主键 ID，用于多书缓存分区
-     * @return Pair(宽, 高) 像素尺寸，解析失败返回 null
      */
     fun resolveImageDimensions(archive: EpubArchive, imagePath: String, bookId: Long = 0L): Pair<Int, Int>? {
         val normalized = EpubArchive.normalizePath(imagePath)
@@ -546,10 +505,6 @@ class EpubChapterPipeline(
 internal object ImageHeaderParser {
     /**
      * 从归档流中提取指定图片路径的像素尺寸。
-     *
-     * @param archive 已就绪的 [EpubArchive]
-     * @param normalizedPath 归档内规范图片相对路径
-     * @return Pair(宽, 高)，解析失败返回 null
      */
     fun resolveArchiveImageDimensions(archive: EpubArchive, normalizedPath: String): Pair<Int, Int>? {
         val ext = normalizedPath.substringAfterLast('.', "").lowercase()

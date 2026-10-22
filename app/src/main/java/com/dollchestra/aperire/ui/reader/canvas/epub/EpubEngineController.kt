@@ -3,13 +3,12 @@ package com.dollchestra.aperire.ui.reader.canvas.epub
 import android.util.Log
 import android.webkit.WebView
 import com.dollchestra.aperire.domain.model.Chapter
-import com.dollchestra.aperire.domain.model.PageMode
 import com.dollchestra.aperire.domain.model.ReadingSettings
-import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
 import com.dollchestra.aperire.domain.model.reader.EpubSliceMapper
 import com.dollchestra.aperire.domain.model.reader.ReaderInboundCommand
 import com.dollchestra.aperire.domain.model.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
+import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
 import com.dollchestra.aperire.ui.reader.host.EpubBridgeCommander
 import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler
 
@@ -18,7 +17,7 @@ import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler
  *
  * 承担职责：
  * 1. 宿主解耦管理：管理与 [WebView] 的动态绑定（[attachWebView] 与 [detachWebView]）；
- * 2. 偏好切片差量调度：维护 Palette、Typography、PageMode、Gestures 四类配置切片哈希快照，在 [dispatchSettings] 中仅当字段实际变动时下发微指令；
+ * 2. 偏好切片差量调度：维护 Palette、Typography、PageMode、Gestures 四类不可变指令快照，在 [dispatchSettings] 中仅当指令结构实际变动时下发微指令；
  * 3. 寻址与章节状态机：统一管理首屏 `loadUrl` 冷加载与 SPA 动态跨章（[ReaderInboundCommand.NavigateTo] / [ReaderInboundCommand.RestoreProgress]），防止旧代际逆向回流与竞态死锁；
  * 4. 出站通信路由：装配 [EpubBridgeHandler]，接收并将 Web 微内核回传事件统一分发至原生端。
  * 边界声明：不参与 DOM 节点生成，不直接进行物理像素布局计算。
@@ -28,7 +27,6 @@ import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler
 class EpubEngineController(
     private val onNavigationAck: (requestId: Long, chapterIndex: Int) -> Unit = { _, _ -> },
     private val onProgressUpdate: (chapterIndex: Int, blockIndex: Int, progress: Float, currentPage: Int, totalPages: Int) -> Unit = { _, _, _, _, _ -> },
-    private val onChapterIndexChanged: (chapterIndex: Int) -> Unit = {},
     private val onPrevChapter: () -> Unit = {},
     private val onNextChapter: () -> Unit = {},
     private val onToggleControls: () -> Unit = {},
@@ -45,13 +43,15 @@ class EpubEngineController(
     var isInitialPageLoaded: Boolean = false
         private set
 
-    // 切片差量快照缓存
-    private var lastPaletteHash: Int? = null
-    private var lastTypographyHash: Int? = null
-    private var lastPageModeHash: Int? = null
-    private var lastGesturesHash: Int? = null
+    internal var lastPaletteCommand: ReaderInboundCommand.ApplyPalette? = null
+        private set
+    internal var lastTypographyCommand: ReaderInboundCommand.ApplyTypography? = null
+        private set
+    internal var lastPageModeCommand: ReaderInboundCommand.SetPageMode? = null
+        private set
+    internal var lastGesturesCommand: ReaderInboundCommand.UpdateGestures? = null
+        private set
 
-    // 缓存最新设置参数，供页面加载完毕后全量强制重同步
     private var lastSettings: ReadingSettings? = null
     private var lastBgHex: String? = null
     private var lastFgHex: String? = null
@@ -71,11 +71,6 @@ class EpubEngineController(
 
     internal var pendingDispatch: PendingChapterDispatch? = null
 
-    /**
-     * 将活跃的 [WebView] 宿主视图绑定至当前引擎控制器。
-     *
-     * 若存在挂起的章节寻址请求，立即触发补发调度。
-     */
     fun attachWebView(view: WebView) {
         this.webView = view
         pendingDispatch?.let { pending ->
@@ -92,25 +87,18 @@ class EpubEngineController(
         }
     }
 
-    /**
-     * 解绑当前 [WebView] 宿主并重置所有切片哈希快照。
-     */
     fun detachWebView() {
         this.webView = null
         this.isInitialPageLoaded = false
-        this.lastPaletteHash = null
-        this.lastTypographyHash = null
-        this.lastPageModeHash = null
-        this.lastGesturesHash = null
+        this.lastPaletteCommand = null
+        this.lastTypographyCommand = null
+        this.lastPageModeCommand = null
+        this.lastGesturesCommand = null
     }
 
-    /**
-     * 在 WebView 页面完成加载回调中同步引擎状态。
-     */
     fun onPageFinished(url: String?, virtualDomain: String) {
         if (url != null && url.startsWith(virtualDomain)) {
             isInitialPageLoaded = true
-            // 页面加载完成：仅对页面加载窗口期内发生偏好变动的切片进行增量调度，无需全量 force 重发
             lastSettings?.let { s ->
                 dispatchSettings(
                     settings = s,
@@ -124,59 +112,7 @@ class EpubEngineController(
     }
 
     /**
-     * Settings 切片流式差量分发
-     */
-    internal fun computePaletteHash(bgHex: String, fgHex: String, isDark: Boolean): Int {
-        return arrayOf<Any>(bgHex, fgHex, isDark).contentHashCode()
-    }
-
-    internal fun computeTypographyHash(settings: ReadingSettings): Int {
-        return arrayOf<Any?>(
-            settings.fontSizeSp,
-            settings.lineHeightMultiplier,
-            settings.paragraphSpacingDp,
-            settings.fontPreset,
-            settings.fontWeight,
-            settings.letterSpacingSp,
-            settings.wordSpacingSp,
-            settings.indentChars,
-            settings.textAlign,
-            settings.isHyphenationEnabled,
-            settings.overrideBookFont,
-            settings.overrideBookLayout,
-            settings.disabledCssFilters,
-            settings.chineseVariant,
-            settings.isMergeEmptyLinesEnabled
-        ).contentDeepHashCode()
-    }
-
-    internal fun computePageModeHash(settings: ReadingSettings): Int {
-        val isPaged = settings.pageMode == PageMode.Horizontal
-        val scrollOverlapPx = settings.scrollOverlapDp.toFloat()
-        return arrayOf<Any>(
-            isPaged,
-            settings.pageTurnAnimation,
-            scrollOverlapPx
-        ).contentHashCode()
-    }
-
-    internal fun computeGesturesHash(settings: ReadingSettings): Int {
-        return arrayOf<Any?>(
-            settings.tapSidesToTurn,
-            settings.swapTapZones,
-            settings.oneHandedMode,
-            settings.tapZoneLayout,
-            settings.customTapGridX1,
-            settings.customTapGridX2,
-            settings.customTapGridY1,
-            settings.customTapGridY2,
-            settings.customTapGridActions,
-            settings.dampedPullSensitivity
-        ).contentDeepHashCode()
-    }
-
-    /**
-     * 预置首屏初始切片快照（Seed），避免首帧组合时因 Hash 为 null 产生全部 4 类冗余 IPC 广播。
+     * 预置首屏初始切片快照（Seed），避免首帧组合时因快照为空产生全部 4 类冗余 IPC 广播。
      */
     fun seedSettingsSnapshot(
         settings: ReadingSettings,
@@ -189,17 +125,12 @@ class EpubEngineController(
         lastFgHex = fgHex
         lastIsDark = isDark
 
-        lastPaletteHash = computePaletteHash(bgHex, fgHex, isDark)
-        lastTypographyHash = computeTypographyHash(settings)
-        lastPageModeHash = computePageModeHash(settings)
-        lastGesturesHash = computeGesturesHash(settings)
+        lastPaletteCommand = EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark)
+        lastTypographyCommand = EpubSliceMapper.createTypographyCommand(settings)
+        lastPageModeCommand = EpubSliceMapper.createPageModeCommand(settings, settings.scrollOverlapDp.toFloat())
+        lastGesturesCommand = EpubSliceMapper.createGesturesCommand(settings)
     }
 
-    /**
-     * 向底层 Web Reader 差量分发偏好配置更新。
-     *
-     * 仅当下发切片字段的哈希值发生实际变动时才构造对应的微指令下发。
-     */
     fun dispatchSettings(
         settings: ReadingSettings,
         bgHex: String,
@@ -214,53 +145,31 @@ class EpubEngineController(
 
         val targetView = webView ?: return
 
-        // 1. 调色板切片
-        val paletteHash = computePaletteHash(bgHex, fgHex, isDark)
-        if (force || lastPaletteHash != paletteHash) {
-            lastPaletteHash = paletteHash
-            EpubBridgeCommander.sendCommand(
-                targetView,
-                EpubSliceMapper.createPaletteCommand(
-                    bgHex = bgHex,
-                    fgHex = fgHex,
-                    isDark = isDark
-                )
-            )
+        val paletteCommand = EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark)
+        if (force || lastPaletteCommand != paletteCommand) {
+            lastPaletteCommand = paletteCommand
+            EpubBridgeCommander.sendCommand(targetView, paletteCommand)
         }
 
-        // 2. 排版切片
-        val typographyHash = computeTypographyHash(settings)
-        if (force || lastTypographyHash != typographyHash) {
-            lastTypographyHash = typographyHash
-            EpubBridgeCommander.sendCommand(
-                targetView,
-                EpubSliceMapper.createTypographyCommand(
-                    settings = settings
-                )
-            )
+        val typographyCommand = EpubSliceMapper.createTypographyCommand(settings)
+        if (force || lastTypographyCommand != typographyCommand) {
+            lastTypographyCommand = typographyCommand
+            EpubBridgeCommander.sendCommand(targetView, typographyCommand)
         }
 
-        // 3. 布局模式切片
-        val pageModeHash = computePageModeHash(settings)
-        if (force || lastPageModeHash != pageModeHash) {
-            lastPageModeHash = pageModeHash
-            EpubBridgeCommander.sendCommand(
-                targetView,
-                EpubSliceMapper.createPageModeCommand(
-                    settings = settings,
-                    scrollOverlapPx = settings.scrollOverlapDp.toFloat()
-                )
-            )
+        val pageModeCommand = EpubSliceMapper.createPageModeCommand(
+            settings = settings,
+            scrollOverlapPx = settings.scrollOverlapDp.toFloat()
+        )
+        if (force || lastPageModeCommand != pageModeCommand) {
+            lastPageModeCommand = pageModeCommand
+            EpubBridgeCommander.sendCommand(targetView, pageModeCommand)
         }
 
-        // 4. 手势切片
-        val gesturesHash = computeGesturesHash(settings)
-        if (force || lastGesturesHash != gesturesHash) {
-            lastGesturesHash = gesturesHash
-            EpubBridgeCommander.sendCommand(
-                targetView,
-                EpubSliceMapper.createGesturesCommand(settings)
-            )
+        val gesturesCommand = EpubSliceMapper.createGesturesCommand(settings)
+        if (force || lastGesturesCommand != gesturesCommand) {
+            lastGesturesCommand = gesturesCommand
+            EpubBridgeCommander.sendCommand(targetView, gesturesCommand)
         }
     }
 
@@ -404,10 +313,6 @@ class EpubEngineController(
             is ReaderOutboundEvent.ProgressChanged -> {
                 lastLoadedChapterIndex = event.chapterIndex
                 onProgressUpdate(event.chapterIndex, event.blockIndex, event.progress, event.currentPage, event.totalPages)
-            }
-            is ReaderOutboundEvent.ChapterChanged -> {
-                lastLoadedChapterIndex = event.chapterIndex
-                onChapterIndexChanged(event.chapterIndex)
             }
             is ReaderOutboundEvent.DampedPull -> {
                 onDampedPullProgress(event.progress, event.direction)

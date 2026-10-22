@@ -57,7 +57,6 @@ class EpubBridgeHandler(
         val KNOWN_EVENT_TYPES: Set<String> = setOf(
             "NAV_ACK",
             "PROGRESS_CHANGED",
-            "CHAPTER_CHANGED",
             "DAMPED_PULL",
             "DAMPED_RELEASE",
             "TAP_CENTER",
@@ -68,14 +67,8 @@ class EpubBridgeHandler(
             "ERROR"
         )
 
-        /**
-         * 校验指定类型名是否属于已知的合法事件类型。
-         */
         fun isKnownEventType(type: String): Boolean = type in KNOWN_EVENT_TYPES
 
-        /**
-         * 将原始事件标识与 JSON 载荷解析转换为强类型领域事件。
-         */
         fun parseEvent(type: String, payloadJson: String?): ReaderOutboundEvent {
             val rawType = type.trim()
             val jsonStr = payloadJson?.trim().orEmpty()
@@ -92,11 +85,6 @@ class EpubBridgeHandler(
                         val progress = com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.ProgressChanged>(safeJsonStr)
                         require(progress.chapterIndex >= 0) { "PROGRESS_CHANGED chapterIndex cannot be negative: ${progress.chapterIndex}" }
                         progress
-                    }
-                    "CHAPTER_CHANGED" -> {
-                        val chapter = com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.ChapterChanged>(safeJsonStr)
-                        require(chapter.chapterIndex >= 0) { "CHAPTER_CHANGED chapterIndex cannot be negative: ${chapter.chapterIndex}" }
-                        chapter
                     }
                     "DAMPED_PULL" -> com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.DampedPull>(safeJsonStr)
                     "DAMPED_RELEASE" -> com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.DampedRelease>(safeJsonStr)

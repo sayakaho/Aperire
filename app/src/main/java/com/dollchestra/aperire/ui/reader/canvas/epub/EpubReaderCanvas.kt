@@ -60,7 +60,6 @@ fun EpubReaderCanvas(
             ),
             settings = state.settings.copy(autoTurnEnabled = false),
             onProgressUpdate = { _, _, _, _, _ -> },
-            onChapterIndexChanged = null,
             onImageLongPress = null
         )
     } else {

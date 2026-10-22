@@ -180,35 +180,33 @@ class ReaderViewModelTest {
     }
 
     @Test
-    fun testUpdateChapterIndexOutOfBoundsSafelyIgnored() {
+    fun testUpdateProgressOutOfBoundsSafelyIgnored() {
         val chapters = listOf(
             Chapter(id = 1, bookId = 1, index = 0, title = "Ch 0"),
             Chapter(id = 2, bookId = 1, index = 1, title = "Ch 1")
         )
         var uiState = ReaderUiState(chapters = chapters, currentChapterIndex = 0)
 
-        fun updateChapterIndex(chapterIndex: Int) {
-            if (uiState.currentChapterIndex == chapterIndex) return
-            val total = uiState.chapters.size
-            if (total <= 0 || chapterIndex !in 0 until total) {
+        fun updateProgress(chapterIndex: Int) {
+            if (uiState.chapters.isNotEmpty() && chapterIndex !in uiState.chapters.indices) {
                 // 安全丢弃，不抛异常
                 return
             }
             uiState = uiState.copy(currentChapterIndex = chapterIndex)
         }
 
-        // 负数与越界均被安全丢弃，不抛出 IllegalArgumentException
-        updateChapterIndex(-1)
+        // 负数与越界均被安全丢弃，不抛出异常
+        updateProgress(-1)
         assertEquals(0, uiState.currentChapterIndex)
 
-        updateChapterIndex(2)
+        updateProgress(2)
         assertEquals(0, uiState.currentChapterIndex)
 
-        updateChapterIndex(100)
+        updateProgress(100)
         assertEquals(0, uiState.currentChapterIndex)
 
         // 合法索引正常更新
-        updateChapterIndex(1)
+        updateProgress(1)
         assertEquals(1, uiState.currentChapterIndex)
     }
 
@@ -319,31 +317,6 @@ class ReaderViewModelTest {
     }
 
     @Test
-    fun testUpdateChapterIndexIgnoredWhileOnCover() {
-        val chapters = listOf(
-            Chapter(id = 1, bookId = 1, index = 0, title = "封面"),
-            Chapter(id = 2, bookId = 1, index = 1, title = "第一章")
-        )
-        var currentChapterIndex = 0
-
-        fun updateChapterIndex(newIndex: Int) {
-            if (currentChapterIndex == newIndex) return
-            val isCurrentCover = chapters.getOrNull(currentChapterIndex)?.isCover == true
-            if (isCurrentCover) return
-            currentChapterIndex = newIndex
-        }
-
-        // 处于封面时，来自底图预加载 WebView 的章节更新被安全拦截
-        updateChapterIndex(1)
-        assertEquals(0, currentChapterIndex)
-
-        // 模拟用户主动进入正文后，后续的章节切换正常响应
-        currentChapterIndex = 1
-        updateChapterIndex(0)
-        assertEquals(0, currentChapterIndex)
-    }
-
-    @Test
     fun testBookmarkSnippetExtractionFromBlocks() {
         val blocks = listOf(
             com.dollchestra.aperire.domain.model.ReaderBlock.Text(
@@ -390,7 +363,7 @@ class ReaderViewModelTest {
     }
 
     @Test
-    fun testUpdateChapterIndexCalculatesGlobalProgressAndLatestProgress() {
+    fun testReadingProgressCalculatesGlobalProgressAndLatestProgress() {
         val offsets = longArrayOf(0L, 1000L, 3000L, 6000L)
         val totalBytes = 6000L
 
@@ -436,53 +409,6 @@ class ReaderViewModelTest {
         archive = null
         assertTrue(closed)
         org.junit.Assert.assertNull(archive)
-    }
-
-    @Test
-    fun testUpdateChapterIndexBackwardScrollSmoothTransition() {
-        val offsets = longArrayOf(0L, 1000L, 3000L, 6000L)
-        val totalBytes = 6000L
-        val chapters = listOf(
-            Chapter(id = 1, bookId = 1, index = 0, title = "Ch 0", byteLength = 1000L),
-            Chapter(id = 2, bookId = 1, index = 1, title = "Ch 1", byteLength = 2000L),
-            Chapter(id = 3, bookId = 1, index = 2, title = "Ch 2", byteLength = 3000L)
-        )
-
-        var uiState = ReaderUiState(
-            chapters = chapters,
-            chapterByteOffsets = offsets,
-            totalBytes = totalBytes,
-            currentChapterIndex = 2,
-            currentChapterProgress = 0.1f,
-            currentProgressPercent = 0.55f
-        )
-
-        fun updateChapterIndex(newIndex: Int) {
-            val oldIndex = uiState.currentChapterIndex
-            if (oldIndex == newIndex) return
-            val isScrollingBackward = newIndex < oldIndex
-            val estimatedProgress = if (isScrollingBackward) 1.0f else 0.0f
-            val percent = ReaderSeekMath.calculateGlobalProgress(
-                chapterIndex = newIndex,
-                chapterProgress = estimatedProgress,
-                chapterByteOffsets = uiState.chapterByteOffsets,
-                totalBytes = uiState.totalBytes
-            )
-            uiState = uiState.copy(
-                currentChapterIndex = newIndex,
-                currentProgressPercent = percent,
-                currentChapterProgress = estimatedProgress
-            )
-        }
-
-        // 从第 2 章向上滑动回第 1 章（backward scroll）
-        updateChapterIndex(1)
-
-        // 验证当前章节变为第 1 章，章节内进度过渡为 1.0f (末尾) 而非被强制清零为 0f
-        assertEquals(1, uiState.currentChapterIndex)
-        assertEquals(1.0f, uiState.currentChapterProgress, 0.0001f)
-        // 第 1 章末尾全局进度为 (1000 + 2000) / 6000 = 0.5f
-        assertEquals(0.5f, uiState.currentProgressPercent, 0.0001f)
     }
 
     @Test

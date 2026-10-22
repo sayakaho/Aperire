@@ -465,4 +465,53 @@ class EpubChapterPipelineTest {
         val trackSrc = doc.selectFirst("track")?.attr("src")
         assertEquals("/OEBPS/Media/subtitles_zh.vtt", trackSrc)
     }
+
+    @Test
+    fun testProcessChapterHtmlWithResolvedChapter() {
+        val tempZip = File.createTempFile("test_pipeline_resolved_", ".epub").apply { deleteOnExit() }
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("chapter_resolved.xhtml"))
+            zip.write("""
+                <?xml version="1.0" encoding="utf-8"?>
+                <html>
+                <head><title>Resolved Test</title></head>
+                <body><p>Resolved Content</p></body>
+                </html>
+            """.trimIndent().toByteArray())
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(tempZip).use { archive ->
+            val chapter = Chapter(
+                bookId = 99L,
+                index = 5,
+                title = "第五章",
+                resourcePath = "chapter_resolved.xhtml",
+                byteLength = 100L
+            )
+
+            // 即使 chapters 列表为空，只要传入了 resolvedChapter，就能直接解析并包装出正确的 chapter-5
+            val result1 = pipeline.processChapterHtml(
+                archive = archive,
+                bookId = 99L,
+                targetPath = "chapter_resolved.xhtml",
+                chapters = emptyList(),
+                resolvedChapter = chapter
+            )
+
+            assertTrue("外壳应包含正确的章节 ID", result1.contains("""id="chapter-5""""))
+            assertTrue("应包含正文内容", result1.contains("Resolved Content"))
+            assertTrue("应包含舞台结构", result1.contains("""id="mr-active-stage""""))
+            assertTrue("应已被缓存", pipeline.isCached(99L, "chapter_resolved.xhtml", 5))
+
+            // 第二次调用直接命中缓存
+            val result2 = pipeline.processChapterHtml(
+                archive = archive,
+                bookId = 99L,
+                targetPath = "chapter_resolved.xhtml",
+                resolvedChapter = chapter
+            )
+            assertEquals("两次调用结果应完全一致并命中缓存", result1, result2)
+        }
+    }
 }

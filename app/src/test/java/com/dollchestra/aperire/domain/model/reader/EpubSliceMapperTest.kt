@@ -170,4 +170,17 @@ class EpubSliceMapperTest {
         org.junit.Assert.assertNotNull(config.tapConfig)
         assertTrue(config.tapConfig!!.tapSidesToTurn)
     }
+
+    @Test
+    fun testComputeLayoutSignatureInvalidation() {
+        val base = ReadingSettings()
+        val baseSig = EpubSliceMapper.computeLayoutSignature(base)
+
+        assertEquals(baseSig, EpubSliceMapper.computeLayoutSignature(base.copy(tapSidesToTurn = false)))
+        org.junit.Assert.assertNotEquals(baseSig, EpubSliceMapper.computeLayoutSignature(base.copy(fontSizeSp = 22f)))
+        org.junit.Assert.assertNotEquals(baseSig, EpubSliceMapper.computeLayoutSignature(base.copy(scrollOverlapDp = 64f)))
+        org.junit.Assert.assertNotEquals(baseSig, EpubSliceMapper.computeLayoutSignature(base.copy(overrideBookLayout = true)))
+        org.junit.Assert.assertNotEquals(baseSig, EpubSliceMapper.computeLayoutSignature(base.copy(pagePaddingTopDp = 32f)))
+        org.junit.Assert.assertNotEquals(baseSig, EpubSliceMapper.computeLayoutSignature(base.copy(pageMode = PageMode.Vertical)))
+    }
 }

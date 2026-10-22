@@ -23,6 +23,7 @@ import com.dollchestra.aperire.domain.model.ReadingProgress
 import com.dollchestra.aperire.domain.model.ReadingSettings
 import com.dollchestra.aperire.domain.model.ReadingSession
 import com.dollchestra.aperire.domain.model.ReadingThemePreset
+import com.dollchestra.aperire.domain.model.reader.EpubSliceMapper
 import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -40,7 +41,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.math.abs
 
 
 /**
@@ -255,21 +255,7 @@ class ReaderViewModel(
         viewModelScope.launch {
             var lastLayoutSignature: Int? = null
             settingsStore.settingsFlow.collect { readingSettings ->
-                val currentSig = arrayOf<Any?>(
-                    readingSettings.fontSizeSp,
-                    readingSettings.lineHeightMultiplier,
-                    readingSettings.paragraphSpacingDp,
-                    readingSettings.letterSpacingSp,
-                    readingSettings.wordSpacingSp,
-                    readingSettings.fontPreset,
-                    readingSettings.fontWeight,
-                    readingSettings.indentChars,
-                    readingSettings.pagePaddingTopDp,
-                    readingSettings.pagePaddingBottomDp,
-                    readingSettings.pagePaddingLeftDp,
-                    readingSettings.pagePaddingRightDp,
-                    readingSettings.pageMode
-                ).contentDeepHashCode()
+                val currentSig = EpubSliceMapper.computeLayoutSignature(readingSettings)
                 if (lastLayoutSignature != null && lastLayoutSignature != currentSig) {
                     _uiState.update { it.copy(chapterPageCounts = emptyMap()) }
                 }
@@ -527,47 +513,6 @@ class ReaderViewModel(
         }
     }
 
-    /**
-     * 在连续平滑滚动（如垂直滚动模式）或连续手势翻页时响应章节边界穿越更新。
-     */
-    fun updateChapterIndex(chapterIndex: Int) {
-        val oldIndex = _uiState.value.currentChapterIndex
-        if (oldIndex == chapterIndex) return
-        val isCurrentCover = _uiState.value.chapters.getOrNull(oldIndex)?.isCover == true
-        if (isCurrentCover) return
-        val total = _uiState.value.chapters.size
-        if (total <= 0 || chapterIndex !in 0 until total) {
-            runCatching {
-                Log.w(TAG, "Ignored out-of-bounds chapter index $chapterIndex (total: $total)")
-            }
-            return
-        }
-        val isScrollingBackward = chapterIndex < oldIndex
-        val estimatedChapterProgress = if (isScrollingBackward) 1.0f else 0.0f
-        val (initialPage, knownTotalPages) = resolveInitialPageForChapter(
-            chapterIndex = chapterIndex,
-            targetChapterProgress = estimatedChapterProgress,
-            isToEnd = isScrollingBackward,
-            cachedPageCounts = _uiState.value.chapterPageCounts
-        )
-        val percent = ReaderSeekMath.calculateGlobalProgress(
-            chapterIndex = chapterIndex,
-            chapterProgress = estimatedChapterProgress,
-            chapterByteOffsets = _uiState.value.chapterByteOffsets,
-            totalBytes = _uiState.value.totalBytes
-        )
-        _uiState.update {
-            it.copy(
-                currentChapterIndex = chapterIndex,
-                currentProgressPercent = percent,
-                currentChapterProgress = estimatedChapterProgress,
-                currentCharOffset = if (isScrollingBackward) it.currentCharOffset else 0,
-                currentPage = initialPage,
-                totalPages = knownTotalPages
-            )
-        }
-    }
-
     private fun resolveInitialPageForChapter(
         chapterIndex: Int,
         targetChapterProgress: Float,
@@ -618,7 +563,7 @@ class ReaderViewModel(
             val chapterTitle = _uiState.value.chapters.getOrNull(chapterIndex)?.title ?: "Chapter ${chapterIndex + 1}"
             val foundSnippet = _uiState.value.currentBlocks.extractSnippet(charOffset, 50)
             val snippet = foundSnippet?.ifBlank { null }
-                ?: contentLoader.getChapterSnippet(bookId, chapterIndex, 50).ifBlank { chapterTitle }
+                ?: contentLoader.getChapterSnippet(bookId, chapterIndex, 50, archive = getOrCreateEpubArchive()).ifBlank { chapterTitle }
             annotationRepository.addBookmark(
                 Bookmark(
                     bookId = bookId,
@@ -692,10 +637,6 @@ class ReaderViewModel(
         val isCurrentCover = _uiState.value.chapters.getOrNull(_uiState.value.currentChapterIndex)?.isCover == true
         if (!immediate && isCurrentCover) {
             return
-        }
-
-        if (!immediate && abs(chapterIndex - _uiState.value.currentChapterIndex) > 1) {
-            _uiState.update { it.copy(currentChapterIndex = chapterIndex) }
         }
 
         val percent = ReaderSeekMath.calculateGlobalProgress(
