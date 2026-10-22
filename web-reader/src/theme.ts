@@ -38,16 +38,20 @@ export function applyLayoutClassesToDom(isPaged: boolean): void {
     if (isPaged) {
         html.classList.remove('vertical-mode');
         html.classList.add('paged-mode');
+        html.style.touchAction = '';
         if (body) {
             body.classList.remove('vertical-mode');
             body.classList.add('paged-mode');
+            body.style.touchAction = '';
         }
     } else {
         html.classList.remove('paged-mode');
         html.classList.add('vertical-mode');
+        html.style.touchAction = 'pan-y';
         if (body) {
             body.classList.remove('paged-mode');
             body.classList.add('vertical-mode');
+            body.style.touchAction = 'pan-y';
         }
     }
 }

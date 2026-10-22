@@ -77,18 +77,23 @@ object ReaderSeekMath {
     const val DEFAULT_INTERVAL_FRACTION: Float = 1f / 3f
     const val MIN_PROXIMITY_RADIUS: Float = 0.018f
     const val DEFAULT_CHARS_PER_STANDARD_PAGE: Int = 300
+    const val EPSILON: Float = 1e-5f
 
     /**
      * 将当前离散物理页码转换为章节内相对归一化进度 [0f, 1f]。
      *
-     * @param currentPage 当前处于章节内的物理页码（从 1 开始）
+     * @param currentPage 当前处于章节内的物理页码（从 1 开始；若为离散第 0 页则传入 0 或 1）
      * @param totalPages 章节内的物理总页数
+     * @param pageOffset 页内物理微偏移量 [0f, 1f]
      * @return 章节内相对归一化进度 [0f, 1f]
      */
-    fun calculateChapterProgress(currentPage: Int, totalPages: Int): Float {
+    fun calculateChapterProgress(currentPage: Int, totalPages: Int, pageOffset: Float = 0f): Float {
         if (totalPages <= 0) return 0f
-        if (totalPages == 1) return 1.0f
-        return ((currentPage - 1).toFloat() / (totalPages - 1)).coerceIn(0f, 1f)
+        if (totalPages == 1) {
+            val clampedOffset = pageOffset.coerceIn(0f, 1f)
+            return if (currentPage <= 1 && clampedOffset == 0f) 0.0f else (if (currentPage <= 1) clampedOffset else 1.0f)
+        }
+        return (((currentPage - 1).toFloat() + pageOffset) / (totalPages - 1)).coerceIn(0f, 1f)
     }
 
     /**
@@ -153,28 +158,54 @@ object ReaderSeekMath {
         chapterByteOffsets: LongArray,
         chaptersCount: Int = (chapterByteOffsets.size - 1).coerceAtLeast(0)
     ): SeekTarget? {
-        if (chaptersCount <= 0 || chapterByteOffsets.size <= 1) return null
+        val effectiveChaptersCount = minOf(chaptersCount, (chapterByteOffsets.size - 1).coerceAtLeast(0))
+        if (effectiveChaptersCount <= 0 || chapterByteOffsets.size <= 1) return null
 
         val clampedPercent = percent.coerceIn(0f, 1f)
         val targetByte = (clampedPercent.toDouble() * totalBytes).toLong()
         val binaryIndex = chapterByteOffsets.binarySearch(targetByte)
-        val targetChapterIndex = when {
+        var targetChapterIndex = when {
             binaryIndex >= 0 -> {
-                var i = binaryIndex
-                while (i > 0 && chapterByteOffsets[i - 1] == chapterByteOffsets[i]) i--
-                if (i >= chaptersCount) chaptersCount - 1 else i
+                if (binaryIndex >= effectiveChaptersCount) effectiveChaptersCount - 1 else binaryIndex
             }
             else -> {
                 val insertionPoint = -binaryIndex - 1
-                (insertionPoint - 1).coerceIn(0, chaptersCount - 1)
+                if (insertionPoint in chapterByteOffsets.indices && totalBytes > 0L) {
+                    val nextBp = (chapterByteOffsets[insertionPoint].toDouble() / totalBytes).toFloat()
+                    if (abs(clampedPercent - nextBp) <= EPSILON && insertionPoint < effectiveChaptersCount) {
+                        insertionPoint
+                    } else {
+                        (insertionPoint - 1).coerceIn(0, effectiveChaptersCount - 1)
+                    }
+                } else {
+                    (insertionPoint - 1).coerceIn(0, effectiveChaptersCount - 1)
+                }
             }
         }
-        val safeIndex = targetChapterIndex.coerceIn(0, chapterByteOffsets.size - 2)
+
+        targetChapterIndex = targetChapterIndex.coerceIn(0, effectiveChaptersCount - 1)
+
+        // 当遇到连续相同断点（0 字节空章节）时，向右吸附至首个包含有效正文内容的章节，严禁落入无内容的空章中
+        while (targetChapterIndex < effectiveChaptersCount - 1 &&
+            chapterByteOffsets[targetChapterIndex + 1] <= chapterByteOffsets[targetChapterIndex]
+        ) {
+            targetChapterIndex++
+        }
+
+        // 若向右吸附至末尾依然无内容，则向左安全回退至最近的有效内容章节
+        while (targetChapterIndex > 0 &&
+            chapterByteOffsets[targetChapterIndex + 1] <= chapterByteOffsets[targetChapterIndex]
+        ) {
+            targetChapterIndex--
+        }
+
+        val safeIndex = targetChapterIndex.coerceIn(0, effectiveChaptersCount - 1)
         val chStartByte = chapterByteOffsets[safeIndex]
         val chEndByte = chapterByteOffsets[safeIndex + 1]
         val chBytes = (chEndByte - chStartByte).coerceAtLeast(0L)
         val targetChapterProg = if (chBytes > 0) {
-            ((targetByte - chStartByte).toDouble() / chBytes).toFloat().coerceIn(0f, 1f)
+            val prog = ((targetByte - chStartByte).toDouble() / chBytes).toFloat()
+            if (abs(prog) <= EPSILON) 0f else if (abs(prog - 1f) <= EPSILON) 1f else prog.coerceIn(0f, 1f)
         } else 0f
 
         return SeekTarget(

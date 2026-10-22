@@ -11,7 +11,6 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.dollchestra.aperire.data.datastore.AppearanceSettingsStore
 import com.dollchestra.aperire.ui.navigation.AperireNavGraph
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
-import com.dollchestra.aperire.ui.reader.host.EpubWebViewPool
 import com.dollchestra.aperire.ui.theme.AperireTheme
 
 import android.view.KeyEvent
@@ -75,15 +74,6 @@ class MainActivity : ComponentActivity(), VolumeKeyDispatcher {
             }
         }
 
-        // 启动后主线程空闲时立即预热 WebView 实例与 Chromium 内核，确保用户首次点书时池中立即可取
-        android.os.Looper.myQueue().addIdleHandler {
-            try {
-                EpubWebViewPool.warmup(applicationContext)
-            } catch (_: Throwable) {
-            }
-            false
-        }
-
         // 后台异步静默预热阅读器关键类，彻底消除主线程首次开书时的 VerifyClass 停顿与 JIT 锁冲突
         lifecycleScope.launch(Dispatchers.Default) {
             runCatching {
@@ -95,10 +85,5 @@ class MainActivity : ComponentActivity(), VolumeKeyDispatcher {
                 Class.forName("androidx.compose.ui.text.TextMeasurer")
             }
         }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        EpubWebViewPool.destroyAll()
     }
 }

@@ -1,10 +1,13 @@
 package com.dollchestra.aperire.ui.reader.canvas.epub
 
 import android.annotation.SuppressLint
+import android.content.pm.ApplicationInfo
 import android.util.Log
 import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -14,7 +17,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -38,17 +43,17 @@ import com.dollchestra.aperire.ui.reader.shell.ReaderVolumeKeyEffect
 import com.dollchestra.aperire.ui.reader.host.EpubAssetProvider
 import com.dollchestra.aperire.ui.reader.host.EpubRenderParams
 import com.dollchestra.aperire.ui.reader.host.EpubWebViewClient
-import com.dollchestra.aperire.ui.reader.host.EpubWebViewPool
+import com.dollchestra.aperire.ui.reader.host.ReaderWebView
 import com.dollchestra.aperire.ui.theme.LocalReadingColors
 
 /**
  * EPUB 富文本流核心 WebView 排版画布。
  *
  * 承担职责：
- * 1. 宿主装配：通过 [EpubWebViewPool] 获取复用池中的 [ReaderWebView] 并配置 [EpubWebViewClient] 与 [EpubBridgeHandler]；
+ * 1. 宿主装配：直接在工厂中实例化纯净专用的 [ReaderWebView] 并装配 [EpubWebViewClient] 与 [EpubBridgeHandler]；
  * 2. 状态机绑定：通过 [EpubEngineController] 驱动章节首屏加载、SPA 跨章寻址及切片差量配置分发；
  * 3. 交互与动效桥接：绑定物理音量键翻页、定时自动翻页与原生 [DampedPullIndicator] 阻尼切章指示器；
- * 4. 资源生命周期：在退出组合时解绑控制器并将 WebView 安全重置归还复用池。
+ * 4. 资源生命周期：在退出组合时解绑控制器并彻底销毁 WebView 资源。
  * 边界声明：不负责封面首帧 120fps 共享元素展开（由 [EpubNativeCoverCanvas] 专职负责）。
  */
 @SuppressLint("SetJavaScriptEnabled")
@@ -138,11 +143,12 @@ fun EpubWebViewCanvas(
         mutableStateOf(if (settings.pageMode == PageMode.Horizontal) "left" else "up")
     }
     var isDampedPulling by remember { mutableStateOf(false) }
+    var webViewRecreateEpoch by remember { mutableIntStateOf(0) }
 
     val controller = remember(book.id) {
         EpubEngineController(
-            onNavigationAck = { reqId, chIdx ->
-                currentOnNavigationAck?.invoke(reqId, chIdx)
+            onNavigationAck = { reqId, chIdx, success, error ->
+                currentOnNavigationAck?.invoke(reqId, chIdx, success, error)
             },
             onProgressUpdate = { chIdx, blkIdx, prog, cur, tot, epoch ->
                 currentOnProgressUpdate(chIdx, blkIdx, prog, cur, tot, epoch)
@@ -211,30 +217,37 @@ fun EpubWebViewCanvas(
         )
     }
 
-    // 2. 章节变更加载与主动跳转调度
+    // 2. 章节变更加载
     LaunchedEffect(
         chapter.index,
         chapter.resourcePath,
-        seekRequestId,
-        initialCharOffset,
-        initialChapterProgress,
-        targetImagePath,
+        webViewRecreateEpoch,
         controller
     ) {
-        // 关键防幽灵守卫：若 seekRequestId 归零且页面首屏已完成加载，
-        // 说明此时仅是先前寻址 Ack 完成后的状态锁清零重组，坚决杜绝幽灵重放！
-        if (seekRequestId == 0L && controller.isInitialPageLoaded && controller.lastLoadedChapterIndex == chapter.index) {
-            return@LaunchedEffect
-        }
         controller.onChapterChanged(
             chapter = chapter,
             chapters = currentChapters,
             virtualDomain = virtualDomain,
-            seekRequestId = seekRequestId,
+            seekRequestId = 0L,
             initialProgress = initialChapterProgress,
             initialCharOffset = initialCharOffset,
             targetImagePath = targetImagePath
         )
+    }
+
+    // 3. 命令式精准寻址调度（解耦状态重组与幽灵重放）
+    LaunchedEffect(seekRequestId) {
+        if (seekRequestId > 0L) {
+            controller.onChapterChanged(
+                chapter = chapter,
+                chapters = currentChapters,
+                virtualDomain = virtualDomain,
+                seekRequestId = seekRequestId,
+                initialProgress = initialChapterProgress,
+                initialCharOffset = initialCharOffset,
+                targetImagePath = targetImagePath
+            )
+        }
     }
 
     // 3. 后台全书章节异步预热（以当前章节为中心向外辐射，全书常驻内存）
@@ -261,83 +274,104 @@ fun EpubWebViewCanvas(
     )
 
     Box(modifier = modifier.fillMaxSize()) {
-        AndroidView(
-            factory = { ctx ->
-                EpubWebViewPool.acquire(ctx).apply {
-                    controller.attachWebView(this)
-                    overScrollMode = View.OVER_SCROLL_NEVER
-
-                    onOverscrollProgress = { progress, direction ->
-                        if (this.isVerticalMode) {
-                            dampedPullProgress = progress
-                            if (direction.isNotEmpty()) {
-                                dampedPullDirection = direction
-                            }
-                            isDampedPulling = progress > 0f
+        key(webViewRecreateEpoch) {
+            AndroidView(
+                factory = { ctx ->
+                    ReaderWebView(ctx).apply {
+                        if ((ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                            WebView.setWebContentsDebuggingEnabled(true)
                         }
-                    }
-                    onOverscrollRelease = { triggered, direction ->
-                        if (this.isVerticalMode) {
-                            isDampedPulling = false
-                            dampedPullProgress = 0f
-                            if (triggered) {
-                                if (DampedOverscrollMath.isPrevDirection(direction)) {
-                                    currentOnPrevChapter()
-                                } else if (DampedOverscrollMath.isNextDirection(direction)) {
-                                    currentOnNextChapter()
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        isVerticalScrollBarEnabled = false
+                        isHorizontalScrollBarEnabled = false
+                        overScrollMode = View.OVER_SCROLL_NEVER
+
+                        val webSettings = this.settings
+                        webSettings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            useWideViewPort = false
+                            loadWithOverviewMode = false
+                            cacheMode = WebSettings.LOAD_DEFAULT
+                            textZoom = 100
+                        }
+
+                        controller.attachWebView(this)
+
+                        onOverscrollProgress = { progress, direction ->
+                            if (this.isVerticalMode) {
+                                dampedPullProgress = progress
+                                if (direction.isNotEmpty()) {
+                                    dampedPullDirection = direction
+                                }
+                                isDampedPulling = progress > 0f
+                            }
+                        }
+                        onOverscrollRelease = { triggered, direction ->
+                            if (this.isVerticalMode) {
+                                isDampedPulling = false
+                                dampedPullProgress = 0f
+                                if (triggered) {
+                                    if (DampedOverscrollMath.isPrevDirection(direction)) {
+                                        currentOnPrevChapter()
+                                    } else if (DampedOverscrollMath.isNextDirection(direction)) {
+                                        currentOnNextChapter()
+                                    }
                                 }
                             }
                         }
-                    }
-                    onHapticTriggered = {
-                        if (currentSettings.boundaryHapticFeedback) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onHapticTriggered = {
+                            if (currentSettings.boundaryHapticFeedback) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
                         }
-                    }
 
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                            Log.d("ReaderConsole", "${consoleMessage?.message()} -- line ${consoleMessage?.lineNumber()} [${consoleMessage?.sourceId()}]")
-                            return true
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                                Log.d("ReaderConsole", "${consoleMessage?.message()} -- line ${consoleMessage?.lineNumber()} [${consoleMessage?.sourceId()}]")
+                                return true
+                            }
                         }
+
+                        addJavascriptInterface(controller.bridgeHandler, "ReaderBridge")
+
+                        webViewClient = EpubWebViewClient(
+                            virtualDomain = virtualDomain,
+                            chaptersProvider = { currentChapters },
+                            assetProvider = assetProvider,
+                            onSelectChapter = { index ->
+                                currentOnSelectChapter?.invoke(index)
+                            },
+                            onPageFinished = { _, url ->
+                                controller.onPageFinished(url, virtualDomain)
+                            },
+                            onRenderProcessCrashed = {
+                                controller.recoverFromFailure()
+                                webViewRecreateEpoch++
+                            }
+                        )
                     }
-
-                    addJavascriptInterface(controller.bridgeHandler, "ReaderBridge")
-
-                    webViewClient = EpubWebViewClient(
-                        virtualDomain = virtualDomain,
-                        chaptersProvider = { currentChapters },
-                        assetProvider = assetProvider,
-                        onSelectChapter = { index ->
-                            currentOnSelectChapter?.invoke(index)
-                        },
-                        onPageFinished = { _, url ->
-                            controller.onPageFinished(url, virtualDomain)
-                        },
-                        onRenderProcessCrashed = {
-                            controller.recoverFromFailure()
-                        }
-                    )
-                }
-            },
-            update = { webView ->
-                controller.attachWebView(webView)
-                webView.isVerticalMode = !isPaged
-                webView.pullThresholdDp = settings.dampedPullSensitivity.thresholdDp
-                webView.canPullPrev = chapter.index > 0
-                webView.canPullNext = chapters.isEmpty() || chapter.index < chapters.size - 1
-            },
-            onRelease = { webView ->
-                controller.bridgeHandler.deactivate()
-                controller.detachWebView()
-                webView.onOverscrollProgress = null
-                webView.onOverscrollRelease = null
-                webView.onHapticTriggered = null
-                webView.removeJavascriptInterface("ReaderBridge")
-                EpubWebViewPool.recycle(webView)
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+                },
+                update = { webView ->
+                    controller.attachWebView(webView)
+                    webView.isVerticalMode = !isPaged
+                    webView.pullThresholdDp = settings.dampedPullSensitivity.thresholdDp
+                    webView.canPullPrev = chapter.index > 0
+                    webView.canPullNext = chapters.isEmpty() || chapter.index < chapters.size - 1
+                },
+                onRelease = { webView ->
+                    controller.bridgeHandler.deactivate()
+                    controller.detachWebView()
+                    webView.onOverscrollProgress = null
+                    webView.onOverscrollRelease = null
+                    webView.onHapticTriggered = null
+                    webView.removeJavascriptInterface("ReaderBridge")
+                    webView.stopLoading()
+                    webView.destroy()
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         val isHorizontal = currentSettings.pageMode == PageMode.Horizontal
         val indicatorLayout = resolvePullIndicatorLayout(dampedPullDirection, isHorizontal)

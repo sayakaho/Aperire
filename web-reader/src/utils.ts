@@ -41,6 +41,20 @@ export function ensureActiveStage(): HTMLElement {
     return activeStage;
 }
 
+/**
+ * 幂等展示主舞台并清理初始主题内联样式标签，解决 #mr-initial-theme 残留导致动态样式失效
+ */
+export function revealStageOnce(): void {
+    if (typeof document === 'undefined') return;
+    if (document.body && !document.body.classList.contains('mr-ready')) {
+        document.body.classList.add('mr-ready');
+    }
+    const initialTheme = document.getElementById('mr-initial-theme');
+    if (initialTheme) {
+        initialTheme.remove();
+    }
+}
+
 export function getScrollX(): number {
     return window.scrollX || document.documentElement?.scrollLeft || document.body?.scrollLeft || 0;
 }
@@ -193,10 +207,12 @@ export function findImageElementByPath(
  * - 垂直滚动 (ScrollLayout): `predicate = (rect) => rect.bottom > 120`
  */
 export function findFirstVisibleBlock(
-    container: HTMLElement,
+    containerOrBlocks: HTMLElement | readonly HTMLElement[],
     predicate: (rect: DOMRect) => boolean
 ): VisibleBlock | null {
-    const blocks = container.querySelectorAll<HTMLElement>(BLOCK_SELECTOR);
+    const blocks: readonly HTMLElement[] = Array.isArray(containerOrBlocks)
+        ? containerOrBlocks
+        : Array.from((containerOrBlocks as HTMLElement).querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
     const count = blocks.length;
     if (count === 0) return null;
 

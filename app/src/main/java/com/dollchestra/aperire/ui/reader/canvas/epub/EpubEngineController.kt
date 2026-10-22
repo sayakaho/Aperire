@@ -25,7 +25,7 @@ import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler
  * 属于 UI Canvas 跨端调度控制器，生命周期由阅读器画布持有并在主线程调度。
  */
 class EpubEngineController(
-    private val onNavigationAck: (requestId: Long, chapterIndex: Int) -> Unit = { _, _ -> },
+    private val onNavigationAck: (requestId: Long, chapterIndex: Int, success: Boolean, error: String?) -> Unit = { _, _, _, _ -> },
     private val onProgressUpdate: (chapterIndex: Int, blockIndex: Int, progress: Float, currentPage: Int, totalPages: Int, epoch: Long) -> Unit = { _, _, _, _, _, _ -> },
     private val onPrevChapter: () -> Unit = {},
     private val onNextChapter: () -> Unit = {},
@@ -35,6 +35,28 @@ class EpubEngineController(
     private val onDampedPullRelease: (triggered: Boolean, direction: String) -> Unit = { _, _ -> },
     private val onHaptic: (type: String) -> Unit = {}
 ) {
+    constructor(
+        onNavigationAck: (requestId: Long, chapterIndex: Int) -> Unit,
+        onProgressUpdate: (chapterIndex: Int, blockIndex: Int, progress: Float, currentPage: Int, totalPages: Int, epoch: Long) -> Unit = { _, _, _, _, _, _ -> },
+        onPrevChapter: () -> Unit = {},
+        onNextChapter: () -> Unit = {},
+        onToggleControls: () -> Unit = {},
+        onImageLongPress: (url: String, alt: String?, width: Int, height: Int) -> Unit = { _, _, _, _ -> },
+        onDampedPullProgress: (progress: Float, direction: String) -> Unit = { _, _ -> },
+        onDampedPullRelease: (triggered: Boolean, direction: String) -> Unit = { _, _ -> },
+        onHaptic: (type: String) -> Unit = {}
+    ) : this(
+        onNavigationAck = { reqId, chIdx, _, _ -> onNavigationAck(reqId, chIdx) },
+        onProgressUpdate = onProgressUpdate,
+        onPrevChapter = onPrevChapter,
+        onNextChapter = onNextChapter,
+        onToggleControls = onToggleControls,
+        onImageLongPress = onImageLongPress,
+        onDampedPullProgress = onDampedPullProgress,
+        onDampedPullRelease = onDampedPullRelease,
+        onHaptic = onHaptic
+    )
+
     private var webView: WebView? = null
 
     var lastLoadedChapterIndex: Int? = null
@@ -45,10 +67,40 @@ class EpubEngineController(
      */
     fun recoverFromFailure() {
         lastLoadedChapterIndex = null
+        isInitialPageLoaded = false
+        isWebReady = false
+        pendingInboundCommands.clear()
     }
 
     var isInitialPageLoaded: Boolean = false
         private set
+
+    var isWebReady: Boolean = false
+        internal set
+
+    internal val pendingInboundCommands = mutableListOf<ReaderInboundCommand>()
+
+    private fun sendCommandOrQueue(command: ReaderInboundCommand) {
+        val targetView = webView
+        if (!isWebReady || targetView == null) {
+            // 在 Web 端发送 INIT_READY 之前，Native 下发的排版与样式指令先存入待发送队列
+            pendingInboundCommands.removeAll { it::class == command::class }
+            pendingInboundCommands.add(command)
+            return
+        }
+        EpubBridgeCommander.sendCommand(targetView, command)
+    }
+
+    private fun flushPendingCommands() {
+        val targetView = webView ?: return
+        if (pendingInboundCommands.isNotEmpty()) {
+            val toSend = ArrayList(pendingInboundCommands)
+            pendingInboundCommands.clear()
+            for (cmd in toSend) {
+                EpubBridgeCommander.sendCommand(targetView, cmd)
+            }
+        }
+    }
 
     internal var lastPaletteCommand: ReaderInboundCommand.ApplyPalette? = null
         private set
@@ -97,6 +149,8 @@ class EpubEngineController(
     fun detachWebView() {
         this.webView = null
         this.isInitialPageLoaded = false
+        this.isWebReady = false
+        this.pendingInboundCommands.clear()
         this.lastPaletteCommand = null
         this.lastTypographyCommand = null
         this.lastPageModeCommand = null
@@ -150,18 +204,16 @@ class EpubEngineController(
         lastFgHex = fgHex
         lastIsDark = isDark
 
-        val targetView = webView ?: return
-
         val paletteCommand = EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark)
         if (force || lastPaletteCommand != paletteCommand) {
             lastPaletteCommand = paletteCommand
-            EpubBridgeCommander.sendCommand(targetView, paletteCommand)
+            sendCommandOrQueue(paletteCommand)
         }
 
         val typographyCommand = EpubSliceMapper.createTypographyCommand(settings)
         if (force || lastTypographyCommand != typographyCommand) {
             lastTypographyCommand = typographyCommand
-            EpubBridgeCommander.sendCommand(targetView, typographyCommand)
+            sendCommandOrQueue(typographyCommand)
         }
 
         val pageModeCommand = EpubSliceMapper.createPageModeCommand(
@@ -170,13 +222,13 @@ class EpubEngineController(
         )
         if (force || lastPageModeCommand != pageModeCommand) {
             lastPageModeCommand = pageModeCommand
-            EpubBridgeCommander.sendCommand(targetView, pageModeCommand)
+            sendCommandOrQueue(pageModeCommand)
         }
 
         val gesturesCommand = EpubSliceMapper.createGesturesCommand(settings)
         if (force || lastGesturesCommand != gesturesCommand) {
             lastGesturesCommand = gesturesCommand
-            EpubBridgeCommander.sendCommand(targetView, gesturesCommand)
+            sendCommandOrQueue(gesturesCommand)
         }
     }
 
@@ -198,7 +250,7 @@ class EpubEngineController(
         val minIdx = ReaderSeekMath.resolveMinChapterIndex(chapters)
         if (chapter.index < minIdx) {
             if (seekRequestId > 0L) {
-                onNavigationAck(seekRequestId, chapter.index)
+                onNavigationAck(seekRequestId, chapter.index, false, "Chapter index below minimum: ${chapter.index} < $minIdx")
             }
             return
         }
@@ -223,7 +275,7 @@ class EpubEngineController(
                 Log.w("EpubEngineController", "Cannot navigate: missing resource path for chapter ${chapter.index}")
             }
             if (seekRequestId > 0L) {
-                onNavigationAck(seekRequestId, chapter.index)
+                onNavigationAck(seekRequestId, chapter.index, false, "Missing resource path for chapter ${chapter.index}")
             }
             return
         }
@@ -306,16 +358,22 @@ class EpubEngineController(
      */
     fun handleOutboundEvent(event: ReaderOutboundEvent) {
         when (event) {
+            is ReaderOutboundEvent.InitReady -> {
+                isWebReady = true
+                flushPendingCommands()
+            }
             is ReaderOutboundEvent.NavigationAck -> {
                 if (event.success) {
                     isInitialPageLoaded = true
+                    isWebReady = true
+                    flushPendingCommands()
                     lastLoadedChapterIndex = event.chapterIndex
                 } else {
                     runCatching {
                         Log.w("EpubEngineController", "Navigation failed for requestId=${event.requestId}, chapterIndex=${event.chapterIndex}: ${event.error}")
                     }
                 }
-                onNavigationAck(event.requestId, event.chapterIndex)
+                onNavigationAck(event.requestId, event.chapterIndex, event.success, event.error)
             }
             is ReaderOutboundEvent.ProgressChanged -> {
                 lastLoadedChapterIndex = event.chapterIndex

@@ -5,7 +5,6 @@ import type {
     LayoutEngineCallbacks
 } from './types';
 import { JUMP_TO_END_SENTINEL } from '../types';
-import { mountChapterStyles } from './parser';
 import { getPageTurnAnimation } from '../store';
 import {
     getScrollWidth,
@@ -48,8 +47,8 @@ export function computePagedPagination(
 /**
  * 在水平多栏排版下，以 O(log N) 二分探查当前可视列的第一个段落块
  */
-export function findPagedVisibleBlock(container: HTMLElement, _windowWidth: number): VisibleBlock | null {
-    return findFirstVisibleBlock(container, (rect) => rect.right > 20);
+export function findPagedVisibleBlock(containerOrBlocks: HTMLElement | readonly HTMLElement[], _windowWidth?: number): VisibleBlock | null {
+    return findFirstVisibleBlock(containerOrBlocks, (rect) => rect.right > 20);
 }
 
 /**
@@ -59,6 +58,11 @@ export function findPagedVisibleBlock(container: HTMLElement, _windowWidth: numb
 export class PagedLayout implements LayoutEngine {
     private isAnimating = false;
     private callbacks?: LayoutEngineCallbacks;
+    private viewportWidth = 0;
+    private maxScrollX = 0;
+    private cachedBlocks: HTMLElement[] = [];
+    private currentSection: HTMLElement | null = null;
+    private lastVisibleBlockIndex = 0;
 
     setCallbacks(callbacks: LayoutEngineCallbacks): void {
         this.callbacks = callbacks;
@@ -72,11 +76,19 @@ export class PagedLayout implements LayoutEngine {
         return this.isAnimating;
     }
 
-    mount(entry: StageEntry): void {
-        const activeStage = ensureActiveStage();
-        activeStage.innerHTML = '';
+    updateMetrics(section?: HTMLElement): void {
+        const sec = section || this.currentSection;
+        if (sec) {
+            this.currentSection = sec;
+            this.cachedBlocks = Array.from(sec.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
+        }
+        this.viewportWidth = window.innerWidth || 1;
+        const totalW = getScrollWidth();
+        this.maxScrollX = Math.max(0, totalW - this.viewportWidth);
+    }
 
-        // 水平分页为单章独占视图：卸载其它所有章节在 head 中的样式标签，杜绝跨章 CSS 样式污染
+    mount(entry: StageEntry): void {
+        this.currentSection = entry.section;
         const elements = document.head.querySelectorAll<HTMLStyleElement | HTMLLinkElement>(
             'style[data-chapter-index], link[data-chapter-index]'
         );
@@ -85,14 +97,34 @@ export class PagedLayout implements LayoutEngine {
                 el.remove();
             }
         });
-
-        activeStage.appendChild(entry.section);
-        mountChapterStyles(entry.chapterIndex, entry.styleElements);
         syncBodyClasses(entry.newBodyClasses, PAGED_PRESERVED_CLASSES);
+        this.updateMetrics(entry.section);
+        this.lastVisibleBlockIndex = 0;
     }
 
-    getVisibleBlockIndex(section: HTMLElement): number {
-        return findPagedVisibleBlock(section, window.innerWidth)?.index ?? 0;
+    getVisibleBlockIndex(section?: HTMLElement): number {
+        const sec = section || this.currentSection;
+        if (!sec) return this.lastVisibleBlockIndex;
+        const blocks = this.cachedBlocks.length > 0 ? this.cachedBlocks : sec;
+        const visible = findPagedVisibleBlock(blocks, this.viewportWidth);
+        const idx = visible?.index ?? 0;
+        this.lastVisibleBlockIndex = idx;
+        return idx;
+    }
+
+    scrollToBlock(blockIndex: number): void {
+        this.updateMetrics();
+        if (blockIndex <= 0 || !this.cachedBlocks[blockIndex]) {
+            return;
+        }
+        const targetBlock = this.cachedBlocks[blockIndex];
+        const step = Math.max(1, this.viewportWidth);
+        const blockLeft = targetBlock.getBoundingClientRect().left + getScrollX();
+        const targetPage = Math.floor((blockLeft + 2) / step);
+        const targetX = Math.min(this.maxScrollX, targetPage * step);
+        setScrollX(targetX, 'instant');
+        this.lastVisibleBlockIndex = blockIndex;
+        this.reportProgress(targetX, this.maxScrollX, blockIndex);
     }
 
     scrollToChapter(
@@ -102,8 +134,9 @@ export class PagedLayout implements LayoutEngine {
         initialBlockIndex?: number,
         targetImagePath?: string
     ): void {
-        const step = window.innerWidth;
-        const maxScroll = Math.max(0, getScrollWidth() - step);
+        this.updateMetrics(section);
+        const step = Math.max(1, this.viewportWidth);
+        const maxScroll = this.maxScrollX;
         const chIdx = parseInt(section.getAttribute('data-chapter-index') || '-1', 10);
         const validChIdx = !isNaN(chIdx) && chIdx >= 0 ? chIdx : undefined;
 
@@ -128,10 +161,10 @@ export class PagedLayout implements LayoutEngine {
         chapterIndex?: number,
         targetImagePath?: string
     ): void {
-        const step = window.innerWidth;
-        const maxScrollX = Math.max(0, getScrollWidth() - step);
-        const activeStage = ensureActiveStage();
-        const currentSection = activeStage.querySelector<HTMLElement>('section.mr-chapter');
+        this.updateMetrics();
+        const step = Math.max(1, this.viewportWidth);
+        const maxScrollX = this.maxScrollX;
+        const currentSection = this.currentSection || document.querySelector<HTMLElement>('#mr-active-stage > section.mr-chapter');
 
         // 跳转末尾哨兵 (Int.MAX_VALUE)
         if (blockIndex === JUMP_TO_END_SENTINEL) {
@@ -153,21 +186,21 @@ export class PagedLayout implements LayoutEngine {
             }
         }
 
-        if (currentSection && typeof blockIndex === 'number' && blockIndex > 0) {
-            const blocks = currentSection.querySelectorAll<HTMLElement>(BLOCK_SELECTOR);
-            const targetBlock = blocks[blockIndex];
+        if (typeof blockIndex === 'number' && blockIndex > 0) {
+            const targetBlock = this.cachedBlocks[blockIndex];
             if (targetBlock) {
                 const blockLeft = targetBlock.getBoundingClientRect().left + getScrollX();
                 const targetPage = Math.floor((blockLeft + 2) / step);
                 const targetX = Math.min(maxScrollX, targetPage * step);
                 setScrollX(targetX, 'instant');
+                this.lastVisibleBlockIndex = blockIndex;
                 this.reportProgress(targetX, maxScrollX, blockIndex, currentSection, chapterIndex, true);
                 return;
             }
         }
 
         const clamped = Math.min(1.0, Math.max(0.0, Number.isFinite(progress) ? progress : 0.0));
-        const totalPages = Math.max(1, Math.ceil((getScrollWidth() - 2) / step));
+        const totalPages = Math.max(1, Math.ceil((maxScrollX + step - 2) / step));
         const targetPage = Math.min(totalPages - 1, Math.floor(clamped * totalPages));
         const targetX = Math.min(maxScrollX, targetPage * step);
         setScrollX(targetX, 'instant');
@@ -176,20 +209,17 @@ export class PagedLayout implements LayoutEngine {
 
     checkScrollState(currentChapterIndex: number): void {
         const currentX = getScrollX();
-        const windowWidth = window.innerWidth;
-        const totalWidth = getScrollWidth();
+        const step = Math.max(1, this.viewportWidth || window.innerWidth);
+        const maxScroll = this.maxScrollX;
+        const clampedX = Math.min(maxScroll, Math.max(0, Number.isFinite(currentX) ? currentX : 0));
+        const percent = maxScroll > 2 ? Math.min(1.0, Math.max(0.0, clampedX / maxScroll)) : 0.0;
+        const totalPages = Math.max(1, Math.ceil((maxScroll + step - 2) / step));
+        const currentPage = Math.min(totalPages, Math.max(1, Math.round(clampedX / step) + 1));
 
-        const activeStage = ensureActiveStage();
-        const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${currentChapterIndex}"]`);
-        let blockIndex = 0;
-        if (currentSection) {
-            blockIndex = this.getVisibleBlockIndex(currentSection);
-        }
-
-        const { percent, currentPage, totalPages } = computePagedPagination(currentX, totalWidth, windowWidth);
+        // 读写分离：在滚动帧中禁止调用 getBoundingClientRect()，使用低频缓存的 lastVisibleBlockIndex
         this.callbacks?.onProgress({
             percent,
-            blockIndex,
+            blockIndex: this.lastVisibleBlockIndex,
             chapterIndex: currentChapterIndex,
             currentPage,
             totalPages
@@ -204,7 +234,7 @@ export class PagedLayout implements LayoutEngine {
         chapterIndex?: number,
         immediate?: boolean
     ): void {
-        const targetSection = section || document.querySelector<HTMLElement>('#mr-active-stage > section.mr-chapter');
+        const targetSection = section || this.currentSection || document.querySelector<HTMLElement>('#mr-active-stage > section.mr-chapter');
 
         let resolvedChapterIndex: number | undefined = (typeof chapterIndex === 'number' && Number.isInteger(chapterIndex) && chapterIndex >= 0)
             ? chapterIndex
@@ -228,12 +258,16 @@ export class PagedLayout implements LayoutEngine {
         let resolvedBlockIndex = blockIndex;
         if (resolvedBlockIndex === undefined && targetSection) {
             resolvedBlockIndex = this.getVisibleBlockIndex(targetSection);
+        } else if (resolvedBlockIndex !== undefined) {
+            this.lastVisibleBlockIndex = resolvedBlockIndex;
         }
 
+        const step = Math.max(1, this.viewportWidth || window.innerWidth);
+        const totalW = this.maxScrollX + step;
         const { percent, currentPage, totalPages } = computePagedPagination(
             current,
-            getScrollWidth(),
-            window.innerWidth
+            totalW,
+            step
         );
 
         this.callbacks?.onProgress({
@@ -254,9 +288,9 @@ export class PagedLayout implements LayoutEngine {
         const currentChapterIndex = context.currentChapterIndex;
         const totalChapters = context.totalChapters;
         const fromX = context.fromX !== undefined ? context.fromX : 0;
-        const step = window.innerWidth;
+        const step = Math.max(1, this.viewportWidth || window.innerWidth);
         const currentX = getScrollX();
-        const maxScroll = Math.max(0, getScrollWidth() - step);
+        const maxScroll = this.maxScrollX;
 
         if (currentX >= maxScroll - 5) {
             if (totalChapters === 0 || currentChapterIndex < totalChapters - 1) {
@@ -304,7 +338,7 @@ export class PagedLayout implements LayoutEngine {
         const currentChapterIndex = context.currentChapterIndex;
         const minChapterIndex = context.minChapterIndex ?? 0;
         const fromX = context.fromX !== undefined ? context.fromX : 0;
-        const step = window.innerWidth;
+        const step = Math.max(1, this.viewportWidth || window.innerWidth);
         const currentX = getScrollX();
 
         if (currentX <= 5) {
@@ -320,7 +354,7 @@ export class PagedLayout implements LayoutEngine {
 
         this.callbacks?.onHaptic?.('turn');
         const prevX = Math.max(0, currentX - step);
-        const maxScroll = Math.max(0, getScrollWidth() - step);
+        const maxScroll = this.maxScrollX;
         const animType = getPageTurnAnimation();
         const activeStage = ensureActiveStage();
 
@@ -369,8 +403,7 @@ export class PagedLayout implements LayoutEngine {
     }
 
     scrollToEnd(): void {
-        const step = window.innerWidth;
-        const maxScroll = Math.max(0, getScrollWidth() - step);
-        setScrollX(maxScroll, 'instant');
+        this.updateMetrics();
+        setScrollX(this.maxScrollX, 'instant');
     }
 }

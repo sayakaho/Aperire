@@ -9,8 +9,8 @@ export interface StageEntry {
     chapterIndex: number;
     section: HTMLElement;
     newBodyClasses: string[];
-    url: string;
-    styleElements: (HTMLStyleElement | HTMLLinkElement)[];
+    url?: string;
+    styleElements?: (HTMLStyleElement | HTMLLinkElement)[];
 }
 
 export interface TurnPageContext {
@@ -38,7 +38,7 @@ export interface LayoutEngineCallbacks {
 export interface LayoutEngine {
     setCallbacks(callbacks: LayoutEngineCallbacks): void;
     mount(entry: StageEntry): void;
-    getVisibleBlockIndex(section: HTMLElement): number;
+    getVisibleBlockIndex(section?: HTMLElement): number;
     scrollToChapter(
         section: HTMLElement,
         toEnd: boolean,
@@ -63,6 +63,8 @@ export interface LayoutEngine {
     ): void;
     turnNextPage(context: TurnPageContext): void;
     turnPrevPage(context: TurnPageContext): void;
+    scrollToBlock(blockIndex: number): void;
+    updateMetrics?(section?: HTMLElement): void;
     dragFollow?(dx: number): void;
     cancelDrag?(): void;
     springBack?(fromX: number): void;

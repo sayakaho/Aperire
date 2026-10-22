@@ -37,7 +37,10 @@ function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 imgBrightness: cmd.imgBrightness ?? 1.0,
             });
             break;
-        case 'APPLY_TYPOGRAPHY':
+        case 'APPLY_TYPOGRAPHY': {
+            const anchorBlockIndex = stageManager.isStageInitialized()
+                ? stageManager.getVisibleBlockIndex()
+                : 0;
             readerStore.update('typography', {
                 fontSizePx: cmd.fontSizePx,
                 lineHeight: cmd.lineHeight,
@@ -51,7 +54,13 @@ function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 hyphens: cmd.hyphens,
                 styleClasses: cmd.styleClasses,
             });
+            if (stageManager.isStageInitialized() && anchorBlockIndex > 0) {
+                requestAnimationFrame(() => {
+                    stageManager.scrollToBlock(anchorBlockIndex);
+                });
+            }
             break;
+        }
         case 'UPDATE_GESTURES':
             readerStore.update('gestures', cmd.tapConfig);
             break;
@@ -123,6 +132,7 @@ function bootstrap(): void {
         );
     }
     markInboundReady();
+    Bridge.notifyInitReady();
 }
 
 if (document.readyState === 'loading') {

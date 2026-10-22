@@ -30,6 +30,6 @@ data class ReaderCanvasState(
     val onToggleBookmark: (suspend (Int) -> Boolean)? = null,
     val onToggleAutoTurn: (() -> Unit)? = null,
     val onCycleTheme: (() -> Unit)? = null,
-    val onNavigationAck: ((requestId: Long, chapterIndex: Int) -> Unit)? = null,
+    val onNavigationAck: ((requestId: Long, chapterIndex: Int, success: Boolean, error: String?) -> Unit)? = null,
     val onBack: (() -> Unit)? = null
 )

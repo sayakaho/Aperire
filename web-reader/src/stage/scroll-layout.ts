@@ -6,12 +6,10 @@ import type {
 } from './types';
 import { JUMP_TO_END_SENTINEL } from '../types';
 import { SpringPhysicsTokens } from '../motion';
-import { mountChapterStyles } from './parser';
 import {
     syncBodyClasses,
     findFirstVisibleBlock,
     findImageElementByPath,
-    ensureActiveStage,
     BLOCK_SELECTOR,
     type VisibleBlock
 } from '../utils';
@@ -42,8 +40,8 @@ export function computeScrollPagination(
 /**
  * 垂直阅读模式下以 O(log N) 快速查找第一个穿过视口顶端阅读基线的段落块
  */
-export function findTopVisibleBlock(container: HTMLElement): VisibleBlock | null {
-    return findFirstVisibleBlock(container, (rect) => rect.bottom > 120);
+export function findTopVisibleBlock(containerOrBlocks: HTMLElement | readonly HTMLElement[]): VisibleBlock | null {
+    return findFirstVisibleBlock(containerOrBlocks, (rect) => rect.bottom > 120);
 }
 
 /**
@@ -55,6 +53,11 @@ export class ScrollLayout implements LayoutEngine {
     private virtualTargetY: number | null = null;
     private currentVelocity = 0;
     private scrollRafId = 0;
+    private viewportHeight = 0;
+    private maxScrollY = 0;
+    private cachedBlocks: HTMLElement[] = [];
+    private currentSection: HTMLElement | null = null;
+    private lastVisibleBlockIndex = 0;
 
     stopScroll(): void {
         this.stopSmoothScroll();
@@ -120,27 +123,48 @@ export class ScrollLayout implements LayoutEngine {
         this.callbacks = callbacks;
     }
 
-    mount(entry: StageEntry): void {
-        this.stopSmoothScroll();
-        const activeStage = ensureActiveStage();
-        activeStage.innerHTML = '';
-
-        const elements = document.head.querySelectorAll<HTMLStyleElement | HTMLLinkElement>(
-            'style[data-chapter-index], link[data-chapter-index]'
-        );
-        elements.forEach((el) => {
-            if (el.getAttribute('data-chapter-index') !== entry.chapterIndex.toString()) {
-                el.remove();
-            }
-        });
-
-        activeStage.appendChild(entry.section);
-        mountChapterStyles(entry.chapterIndex, entry.styleElements);
-        syncBodyClasses(entry.newBodyClasses, SCROLL_PRESERVED_CLASSES);
+    updateMetrics(section?: HTMLElement): void {
+        const sec = section || this.currentSection;
+        if (sec) {
+            this.currentSection = sec;
+            this.cachedBlocks = Array.from(sec.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
+        }
+        this.viewportHeight = window.innerHeight || 1;
+        const totalHeight = sec
+            ? Math.max(sec.offsetHeight, document.documentElement?.scrollHeight || 0)
+            : (document.documentElement?.scrollHeight || 0);
+        this.maxScrollY = Math.max(0, totalHeight - this.viewportHeight);
     }
 
-    getVisibleBlockIndex(section: HTMLElement): number {
-        return findTopVisibleBlock(section)?.index ?? 0;
+    mount(entry: StageEntry): void {
+        this.stopSmoothScroll();
+        this.currentSection = entry.section;
+        syncBodyClasses(entry.newBodyClasses, SCROLL_PRESERVED_CLASSES);
+        this.updateMetrics(entry.section);
+        this.lastVisibleBlockIndex = 0;
+    }
+
+    getVisibleBlockIndex(section?: HTMLElement): number {
+        const sec = section || this.currentSection;
+        if (!sec) return this.lastVisibleBlockIndex;
+        const blocks = this.cachedBlocks.length > 0 ? this.cachedBlocks : sec;
+        const visible = findTopVisibleBlock(blocks);
+        const idx = visible?.index ?? 0;
+        this.lastVisibleBlockIndex = idx;
+        return idx;
+    }
+
+    scrollToBlock(blockIndex: number): void {
+        this.updateMetrics();
+        if (blockIndex <= 0 || !this.cachedBlocks[blockIndex]) {
+            return;
+        }
+        const targetBlock = this.cachedBlocks[blockIndex];
+        const blockTop = targetBlock.getBoundingClientRect().top + window.scrollY;
+        const clampedY = Math.min(this.maxScrollY, Math.max(0, blockTop));
+        window.scrollTo({ top: clampedY, behavior: 'instant' });
+        this.lastVisibleBlockIndex = blockIndex;
+        this.reportProgress(clampedY, this.maxScrollY, blockIndex);
     }
 
     scrollToChapter(
@@ -150,6 +174,7 @@ export class ScrollLayout implements LayoutEngine {
         initialBlockIndex?: number,
         targetImagePath?: string
     ): void {
+        this.updateMetrics(section);
         if (toEnd) {
             this.scrollToEnd();
         } else if (
@@ -159,14 +184,15 @@ export class ScrollLayout implements LayoutEngine {
             const chIdx = parseInt(section.getAttribute('data-chapter-index') || '-1', 10);
             this.restoreProgress(initialProgress, initialBlockIndex, chIdx, targetImagePath);
         } else if (initialProgress > 0) {
-            const chapterMaxScroll = Math.max(1, section.offsetHeight - window.innerHeight);
-            const targetY = section.offsetTop + Math.floor(chapterMaxScroll * initialProgress);
-            window.scrollTo({ top: targetY, behavior: 'instant' });
-            this.reportProgress(targetY, document.documentElement.scrollHeight - window.innerHeight, 0, section);
+            const targetY = section.offsetTop + Math.floor(this.maxScrollY * initialProgress);
+            const clampedY = Math.min(this.maxScrollY, Math.max(0, targetY));
+            window.scrollTo({ top: clampedY, behavior: 'instant' });
+            this.reportProgress(clampedY, this.maxScrollY, 0, section);
         } else {
             const targetY = section.offsetTop;
-            window.scrollTo({ top: targetY, behavior: 'instant' });
-            this.reportProgress(targetY, document.documentElement.scrollHeight - window.innerHeight, 0, section);
+            const clampedY = Math.min(this.maxScrollY, Math.max(0, targetY));
+            window.scrollTo({ top: clampedY, behavior: 'instant' });
+            this.reportProgress(clampedY, this.maxScrollY, 0, section);
         }
     }
 
@@ -176,11 +202,10 @@ export class ScrollLayout implements LayoutEngine {
         currentChapterIndex?: number,
         targetImagePath?: string
     ): void {
-        const maxScrollY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-        const activeStage = ensureActiveStage();
+        this.updateMetrics();
+        const maxScrollY = this.maxScrollY;
         const targetIdx = currentChapterIndex ?? -1;
-        const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${targetIdx}"]`)
-            || activeStage.querySelector<HTMLElement>('section.mr-chapter');
+        const currentSection = this.currentSection;
 
         // 跳转末尾哨兵
         if (blockIndex === JUMP_TO_END_SENTINEL) {
@@ -201,23 +226,21 @@ export class ScrollLayout implements LayoutEngine {
             }
         }
 
-        if (currentSection && typeof blockIndex === 'number' && blockIndex > 0) {
-            const blocks = currentSection.querySelectorAll<HTMLElement>(BLOCK_SELECTOR);
-            const targetBlock = blocks[blockIndex];
+        if (typeof blockIndex === 'number' && blockIndex > 0) {
+            const targetBlock = this.cachedBlocks[blockIndex];
             if (targetBlock) {
                 const blockTop = targetBlock.getBoundingClientRect().top + window.scrollY;
                 const clampedY = Math.min(maxScrollY, Math.max(0, blockTop));
                 window.scrollTo({ top: clampedY, behavior: 'instant' });
+                this.lastVisibleBlockIndex = blockIndex;
                 this.reportProgress(clampedY, maxScrollY, blockIndex, currentSection, targetIdx >= 0 ? targetIdx : undefined);
                 return;
             }
         }
 
         const clamped = Math.min(1.0, Math.max(0.0, Number.isFinite(progress) ? progress : 0.0));
-        const chapterHeight = currentSection ? currentSection.offsetHeight : document.documentElement.scrollHeight;
         const chapterTop = currentSection ? currentSection.offsetTop : 0;
-        const chapterMaxScroll = Math.max(1, chapterHeight - window.innerHeight);
-        const targetY = chapterTop + Math.floor(chapterMaxScroll * clamped);
+        const targetY = chapterTop + Math.floor(maxScrollY * clamped);
         const clampedY = Math.min(maxScrollY, targetY);
         window.scrollTo({ top: clampedY, behavior: 'instant' });
         this.reportProgress(clampedY, maxScrollY, blockIndex, currentSection, targetIdx >= 0 ? targetIdx : undefined);
@@ -225,27 +248,19 @@ export class ScrollLayout implements LayoutEngine {
 
     checkScrollState(currentChapterIndex: number): void {
         const currentY = window.scrollY || document.documentElement?.scrollTop || 0;
-        const windowHeight = window.innerHeight;
+        const windowHeight = Math.max(1, this.viewportHeight || window.innerHeight);
+        const totalHeight = this.maxScrollY + windowHeight;
 
-        let blockIndex = 0;
-        const activeStage = ensureActiveStage();
-        const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${currentChapterIndex}"]`);
-        if (currentSection) {
-            blockIndex = this.getVisibleBlockIndex(currentSection);
-        }
-
-        const totalHeight = currentSection
-            ? Math.max(currentSection.offsetHeight, document.documentElement.scrollHeight)
-            : document.documentElement.scrollHeight;
         const { percent, currentPage, totalPages } = computeScrollPagination(
             currentY,
             totalHeight,
             windowHeight
         );
 
+        // 读写分离：在滚动帧中禁止调用 getBoundingClientRect()，使用低频缓存的 lastVisibleBlockIndex
         this.callbacks?.onProgress({
             percent,
-            blockIndex,
+            blockIndex: this.lastVisibleBlockIndex,
             chapterIndex: currentChapterIndex,
             currentPage,
             totalPages
@@ -259,7 +274,7 @@ export class ScrollLayout implements LayoutEngine {
         section?: HTMLElement | null,
         chapterIndex?: number
     ): void {
-        const targetSection = section || document.querySelector<HTMLElement>('#mr-active-stage > section.mr-chapter');
+        const targetSection = section || this.currentSection || document.querySelector<HTMLElement>('#mr-active-stage > section.mr-chapter');
 
         let resolvedChapterIndex: number | undefined = (typeof chapterIndex === 'number' && Number.isInteger(chapterIndex) && chapterIndex >= 0)
             ? chapterIndex
@@ -283,14 +298,12 @@ export class ScrollLayout implements LayoutEngine {
         let resolvedBlockIndex = blockIndex;
         if (resolvedBlockIndex === undefined && targetSection) {
             resolvedBlockIndex = this.getVisibleBlockIndex(targetSection);
+        } else if (resolvedBlockIndex !== undefined) {
+            this.lastVisibleBlockIndex = resolvedBlockIndex;
         }
 
-        const windowHeight = window.innerHeight;
-        const docScrollHeight = document.documentElement?.scrollHeight || 0;
-        const rawTotalHeight = targetSection
-            ? Math.max(targetSection.offsetHeight || 0, docScrollHeight)
-            : docScrollHeight;
-        const totalHeight = rawTotalHeight > 0 ? rawTotalHeight : windowHeight + Math.max(0, max);
+        const windowHeight = Math.max(1, this.viewportHeight || window.innerHeight);
+        const totalHeight = this.maxScrollY > 0 ? this.maxScrollY + windowHeight : windowHeight + Math.max(0, max);
 
         const { percent, currentPage, totalPages } = computeScrollPagination(
             current,
@@ -309,9 +322,10 @@ export class ScrollLayout implements LayoutEngine {
 
     turnNextPage(context: TurnPageContext): void {
         const scrollOverlapPx = context.scrollOverlapPx;
-        const scrollStep = Math.max(150, window.innerHeight - scrollOverlapPx);
-        const maxScrollY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-        const currentY = window.scrollY || document.documentElement.scrollTop || 0;
+        const windowHeight = Math.max(1, this.viewportHeight || window.innerHeight);
+        const scrollStep = Math.max(150, windowHeight - scrollOverlapPx);
+        const maxScrollY = this.maxScrollY;
+        const currentY = window.scrollY || document.documentElement?.scrollTop || 0;
 
         const isRolling = this.virtualTargetY !== null && Math.abs(this.virtualTargetY - currentY) > 8;
         const baseY = isRolling ? (this.virtualTargetY as number) : currentY;
@@ -328,8 +342,9 @@ export class ScrollLayout implements LayoutEngine {
 
     turnPrevPage(context: TurnPageContext): void {
         const scrollOverlapPx = context.scrollOverlapPx;
-        const scrollStep = Math.max(150, window.innerHeight - scrollOverlapPx);
-        const currentY = window.scrollY || document.documentElement.scrollTop || 0;
+        const windowHeight = Math.max(1, this.viewportHeight || window.innerHeight);
+        const scrollStep = Math.max(150, windowHeight - scrollOverlapPx);
+        const currentY = window.scrollY || document.documentElement?.scrollTop || 0;
 
         const isRolling = this.virtualTargetY !== null && Math.abs(this.virtualTargetY - currentY) > 8;
         const baseY = isRolling ? (this.virtualTargetY as number) : currentY;
@@ -346,7 +361,7 @@ export class ScrollLayout implements LayoutEngine {
 
     scrollToEnd(): void {
         this.stopSmoothScroll();
-        const maxScrollY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-        window.scrollTo({ top: maxScrollY, behavior: 'instant' });
+        this.updateMetrics();
+        window.scrollTo({ top: this.maxScrollY, behavior: 'instant' });
     }
 }

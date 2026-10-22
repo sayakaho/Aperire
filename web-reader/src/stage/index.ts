@@ -1,11 +1,11 @@
 import type { StageEntry, LayoutEngine, ScrollProgressInfo } from './types';
-import { removeChapterStyles } from './parser';
+import { removeChapterStyles, mountChapterDirect, applyChapterStyles } from './parser';
 import { PagedLayout } from './paged-layout';
 import { ScrollLayout } from './scroll-layout';
 import { ChapterCache } from './cache';
 import { Bridge } from '../bridge';
 import { readerStore, getMetadata, isPaged, getScrollOverlapPx } from '../store';
-import { ensureImagesLoaded, ensureActiveStage } from '../utils';
+import { ensureImagesLoaded, ensureActiveStage, revealStageOnce } from '../utils';
 import { animateChapterTransition } from '../motion';
 
 export { ChapterCache } from './cache';
@@ -26,6 +26,8 @@ export interface StageEngine {
     checkScrollState(): void;
     reportProgress(current: number, max: number, blockIndex?: number, section?: HTMLElement | null, chapterIndex?: number, immediate?: boolean): void;
     getCurrentChapterIndex(): number;
+    getVisibleBlockIndex(): number;
+    scrollToBlock(blockIndex: number): void;
     turnNextPage(fromX?: number): void;
     turnPrevPage(fromX?: number): void;
     dragFollow(dx: number): void;
@@ -44,7 +46,7 @@ export interface StageEngine {
  *
  * 核心职责：
  * 1. 章节生命周期与全局单一信任源 (currentChapterIndex)；
- * 2. 调度 ChapterCache 预加载与非当前章节缓存淘汰；
+ * 2. 调度 ChapterCache 纯 HTML 文本全书常驻与并发拉取去重；
  * 3. 动态委派排版策略至 LayoutEngine (PagedLayout / ScrollLayout)；
  * 4. 管理 NavigationAck (RequestId) 防倒流闭环。
  */
@@ -53,7 +55,7 @@ export class StageManager implements StageEngine {
     private isInitialized = false;
     private currentChapterIndex = -1;
     private lastAckRequestId = 0;
-    private activeNavigationEpoch = 0;
+    private activeRequestId = 0;
     private userInteractionEpoch = 0;
     private scrollRafId = 0;
 
@@ -81,7 +83,7 @@ export class StageManager implements StageEngine {
                     info.currentPage,
                     info.totalPages,
                     immediate,
-                    this.activeNavigationEpoch
+                    this.activeRequestId
                 );
             },
             onBoundary: (direction: 'next' | 'prev') => {
@@ -100,11 +102,11 @@ export class StageManager implements StageEngine {
     }
 
     notifyUserInteraction(): void {
-        this.userInteractionEpoch = this.activeNavigationEpoch;
+        this.userInteractionEpoch = this.activeRequestId;
     }
 
     private onUserInteraction = (): void => {
-        this.userInteractionEpoch = this.activeNavigationEpoch;
+        this.userInteractionEpoch = this.activeRequestId;
     };
 
     private onScrollOrResize = (): void => {
@@ -131,6 +133,14 @@ export class StageManager implements StageEngine {
 
     setAnimating(val: boolean): void {
         this.pagedLayout.setIsAnimating(val);
+    }
+
+    getVisibleBlockIndex(): number {
+        return this.getActiveLayoutEngine().getVisibleBlockIndex();
+    }
+
+    scrollToBlock(blockIndex: number): void {
+        this.getActiveLayoutEngine().scrollToBlock(blockIndex);
     }
 
     // ==========================================
@@ -163,20 +173,6 @@ export class StageManager implements StageEngine {
         this.cache.scheduleWindowPreload(centerIndex);
     }
 
-    // ==========================================
-    // 章节生命周期与淘汰 (单章/邻章缓存维护)
-    // ==========================================
-
-    private safeCleanupStages(centerIndex: number): void {
-        for (const [idx, entry] of this.cache.entries()) {
-            if (Math.abs(idx - centerIndex) > 1) {
-                entry.section.remove();
-                removeChapterStyles(idx);
-                this.cache.delete(idx);
-            }
-        }
-    }
-
     initFirstChapter(
         chapterIndex: number,
         initialProgress: number = 0,
@@ -188,8 +184,12 @@ export class StageManager implements StageEngine {
             chapterIndex = minIdx;
         }
 
+        if (requestId && requestId > 0) {
+            this.activeRequestId = requestId;
+        }
+
         if (this.isInitialized && this.currentChapterIndex === chapterIndex) {
-            document.body.classList.add('mr-ready');
+            revealStageOnce();
             requestAnimationFrame(() => {
                 this.notifyNavigationComplete(requestId, chapterIndex);
             });
@@ -199,20 +199,31 @@ export class StageManager implements StageEngine {
         this.currentChapterIndex = chapterIndex;
         const activeStage = ensureActiveStage();
 
-        const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${chapterIndex}"]`)
+        let currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${chapterIndex}"]`)
             || document.getElementById(`chapter-${chapterIndex}`)
-            || document.querySelector<HTMLElement>('section.mr-chapter');
+            || activeStage.querySelector<HTMLElement>('section.mr-chapter');
+
+        if (!currentSection) {
+            currentSection = document.querySelector<HTMLElement>('section.mr-chapter');
+            if (currentSection && !activeStage.contains(currentSection)) {
+                activeStage.appendChild(currentSection);
+            }
+        }
+
         if (!currentSection) {
             throw new Error(`[StageManager] Missing terminal stage section for chapter ${chapterIndex}`);
         }
 
-        const initialStyles = Array.from(document.head.querySelectorAll<HTMLStyleElement | HTMLLinkElement>(
-            'style:not(#mr-initial-theme), link[rel="stylesheet"]:not([href*="__aperire"])'
+        let chapterCss = '';
+        const initialStyles = Array.from(document.head.querySelectorAll<HTMLStyleElement>(
+            'style:not(#mr-initial-theme):not(#mr-chapter-style)'
         ));
         for (const el of initialStyles) {
-            if (!el.hasAttribute('data-chapter-index')) {
-                el.setAttribute('data-chapter-index', chapterIndex.toString());
-            }
+            chapterCss += (el.textContent || '') + '\n';
+            el.remove();
+        }
+        if (chapterCss) {
+            applyChapterStyles(chapterCss);
         }
 
         const entry: StageEntry = {
@@ -221,19 +232,9 @@ export class StageManager implements StageEngine {
             newBodyClasses: Array.from(document.body.classList).filter(
                 (cls) => !cls.startsWith('mr-') && cls !== 'paged-mode' && cls !== 'vertical-mode'
             ),
-            url: window.location.href,
-            styleElements: initialStyles
+            url: window.location.href
         };
-        this.cache.set(chapterIndex, entry);
         this.getActiveLayoutEngine().mount(entry);
-
-        const revealStage = () => {
-            document.body.classList.add('mr-ready');
-            const initialTheme = document.getElementById('mr-initial-theme');
-            if (initialTheme) {
-                initialTheme.remove();
-            }
-        };
 
         const hasInitialOffset = (typeof initialBlockIndex === 'number' && initialBlockIndex > 0) ||
             (initialProgress > 0 && initialProgress <= 1);
@@ -247,7 +248,7 @@ export class StageManager implements StageEngine {
                 if (hasInitialOffset) {
                     this.restoreProgress(initialProgress, initialBlockIndex, undefined, chapterIndex);
                 }
-                revealStage();
+                revealStageOnce();
                 this.notifyNavigationComplete(requestId, chapterIndex);
             });
         });
@@ -276,37 +277,58 @@ export class StageManager implements StageEngine {
 
         window.history.replaceState(null, '', url);
         this.isInitialized = true;
-        const epoch = ++this.activeNavigationEpoch;
+        if (requestId && requestId > 0) {
+            this.activeRequestId = requestId;
+        }
+        const currentReqId = this.activeRequestId;
 
-        return this.cache.loadChapterEntry(chapterIndex, url).then((entry) => {
-            if (this.activeNavigationEpoch !== epoch) return;
-            if (!entry) {
-                console.warn(`[StageManager] Failed to load chapter entry for index: ${chapterIndex}`);
+        return this.cache.loadChapterHtml(chapterIndex, url).then((htmlText) => {
+            if (this.activeRequestId !== currentReqId) return;
+            if (!htmlText) {
+                console.warn(`[StageManager] Failed to load chapter html for index: ${chapterIndex}`);
                 if (requestId && requestId > 0) {
-                    this.notifyNavigationComplete(requestId, chapterIndex, false, 'Chapter entry load failed');
+                    this.notifyNavigationComplete(requestId, chapterIndex, false, 'Chapter HTML load failed');
                 }
                 return;
             }
 
+            const activeStage = ensureActiveStage();
+            const { section, bodyClasses } = mountChapterDirect(activeStage, htmlText, chapterIndex);
+
             const engine = this.getActiveLayoutEngine();
+            const entry: StageEntry = {
+                chapterIndex,
+                section,
+                newBodyClasses: bodyClasses,
+                url
+            };
             engine.mount(entry);
             this.currentChapterIndex = chapterIndex;
-            engine.scrollToChapter(entry.section, toEnd, initialProgress, initialBlockIndex, targetImagePath);
-            animateChapterTransition(entry.section, direction);
+            revealStageOnce();
+            engine.scrollToChapter(section, toEnd, initialProgress, initialBlockIndex, targetImagePath);
+            animateChapterTransition(section, direction);
 
-            return ensureImagesLoaded(entry.section).then(() => {
-                if (this.activeNavigationEpoch !== epoch || this.currentChapterIndex !== chapterIndex) return;
+            return ensureImagesLoaded(section).then(() => {
+                if (this.activeRequestId !== currentReqId || this.currentChapterIndex !== chapterIndex) return;
                 // 若用户在导航开始后已产生触摸滑动交互，绝不能强行重置滚回初始定位锚点，消除橡皮筋抽动
-                if (this.userInteractionEpoch !== epoch) {
-                    engine.scrollToChapter(entry.section, toEnd, initialProgress, initialBlockIndex, targetImagePath);
+                if (this.userInteractionEpoch !== currentReqId) {
+                    engine.scrollToChapter(section, toEnd, initialProgress, initialBlockIndex, targetImagePath);
                 }
+                revealStageOnce();
                 requestAnimationFrame(() => {
-                    if (this.activeNavigationEpoch !== epoch) return;
+                    if (this.activeRequestId !== currentReqId) return;
                     this.notifyNavigationComplete(requestId, chapterIndex, true);
                 });
                 this.cache.scheduleWindowPreload(chapterIndex);
-                this.safeCleanupStages(chapterIndex);
             });
+        }).catch((err: any) => {
+            if (this.activeRequestId !== currentReqId) return;
+            const errMsg = err?.message || String(err);
+            console.error(`[StageManager] loadChapterSpa failed for index: ${chapterIndex}`, err);
+            if (requestId && requestId > 0) {
+                this.notifyNavigationComplete(requestId, chapterIndex, false, errMsg);
+            }
+            throw err;
         });
     }
 
@@ -330,21 +352,34 @@ export class StageManager implements StageEngine {
             targetChapter = minIdx;
         }
         this.currentChapterIndex = targetChapter;
-        const epoch = ++this.activeNavigationEpoch;
+        if (requestId && requestId > 0) {
+            this.activeRequestId = requestId;
+        }
+        const currentReqId = this.activeRequestId;
 
         const engine = this.getActiveLayoutEngine();
-        const entry = this.cache.get(this.currentChapterIndex);
-        const imagesPromise = entry ? ensureImagesLoaded(entry.section) : Promise.resolve();
+        const activeStage = ensureActiveStage();
+        const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${this.currentChapterIndex}"]`)
+            || activeStage.querySelector<HTMLElement>('section.mr-chapter');
+        const imagesPromise = currentSection ? ensureImagesLoaded(currentSection) : Promise.resolve();
 
         return imagesPromise.then(() => {
-            if (this.activeNavigationEpoch !== epoch) return;
+            if (this.activeRequestId !== currentReqId) return;
             requestAnimationFrame(() => {
-                if (this.activeNavigationEpoch !== epoch) return;
+                if (this.activeRequestId !== currentReqId) return;
                 engine.restoreProgress(progress, blockIndex, this.currentChapterIndex, targetImagePath);
                 if (requestId && requestId > 0) {
                     this.notifyNavigationComplete(requestId, this.currentChapterIndex, true);
                 }
             });
+        }).catch((err: any) => {
+            if (this.activeRequestId !== currentReqId) return;
+            const errMsg = err?.message || String(err);
+            console.error(`[StageManager] restoreProgress failed for index: ${this.currentChapterIndex}`, err);
+            if (requestId && requestId > 0) {
+                this.notifyNavigationComplete(requestId, this.currentChapterIndex, false, errMsg);
+            }
+            throw err;
         });
     }
 
@@ -369,7 +404,7 @@ export class StageManager implements StageEngine {
         const targetChapter = (typeof chapterIndex === 'number' && chapterIndex >= 0)
             ? chapterIndex
             : (this.currentChapterIndex >= 0 ? this.currentChapterIndex : undefined);
-        this.getActiveLayoutEngine().reportProgress(current, max, blockIndex ?? 0, section, targetChapter, immediate);
+        this.getActiveLayoutEngine().reportProgress(current, max, blockIndex, section, targetChapter, immediate);
     }
 
     // ==========================================
@@ -403,19 +438,19 @@ export class StageManager implements StageEngine {
     dragFollow(dx: number): void {
         this.notifyUserInteraction();
         if (isPaged()) {
-            this.pagedLayout.dragFollow(dx);
+            this.pagedLayout.dragFollow?.(dx);
         }
     }
 
     cancelDrag(): void {
         if (isPaged()) {
-            this.pagedLayout.cancelDrag();
+            this.pagedLayout.cancelDrag?.();
         }
     }
 
     springBack(fromX: number): void {
         if (isPaged()) {
-            this.pagedLayout.springBack(fromX);
+            this.pagedLayout.springBack?.(fromX);
         }
     }
 
@@ -458,7 +493,8 @@ export class StageManager implements StageEngine {
         const currentIdx = this.getCurrentChapterIndex();
         const activeStage = ensureActiveStage();
 
-        const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${currentIdx}"]`);
+        const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${currentIdx}"]`)
+            || activeStage.querySelector<HTMLElement>('section.mr-chapter');
         let currentBlockIndex = 0;
         if (currentSection) {
             const isPrevPaged = wasPaged ?? !isPaged();
@@ -468,22 +504,16 @@ export class StageManager implements StageEngine {
         activeStage.style.transform = '';
         window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
 
-        // 模式切换时：仅移除其它章节的样式并从 DOM 中分离，保留 cache.stages 内存条目，实现真正的零网络请求切换
-        for (const [idx, cachedEntry] of this.cache.entries()) {
-            if (idx !== currentIdx) {
-                removeChapterStyles(idx);
-                if (cachedEntry.section && cachedEntry.section.parentNode) {
-                    cachedEntry.section.parentNode.removeChild(cachedEntry.section);
-                }
-            }
-        }
-
-        const entry = this.cache.get(currentIdx);
-        if (entry) {
+        if (currentSection) {
             const engine = this.getActiveLayoutEngine();
-            engine.mount(entry);
+            engine.mount({
+                chapterIndex: currentIdx,
+                section: currentSection,
+                newBodyClasses: Array.from(currentSection.classList).filter(
+                    (cls) => !cls.startsWith('mr-') && cls !== 'paged-mode' && cls !== 'vertical-mode'
+                )
+            });
             engine.restoreProgress(0, currentBlockIndex, currentIdx);
-            this.safeCleanupStages(currentIdx);
         } else {
             this.isInitialized = false;
             this.initFirstChapter(currentIdx);
@@ -502,14 +532,12 @@ export class StageManager implements StageEngine {
             cancelAnimationFrame(this.scrollRafId);
             this.scrollRafId = 0;
         }
-        for (const idx of this.cache.keys()) {
-            removeChapterStyles(idx);
-        }
+        removeChapterStyles();
         this.cache.clear();
         this.isInitialized = false;
         this.currentChapterIndex = -1;
         this.lastAckRequestId = 0;
-        this.activeNavigationEpoch = 0;
+        this.activeRequestId = 0;
         this.userInteractionEpoch = 0;
     }
 }

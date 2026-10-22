@@ -11,6 +11,61 @@ import kotlinx.serialization.json.Json
 const val JUMP_TO_END_SENTINEL: Int = Int.MAX_VALUE
 
 /**
+ * Native 宿主与 Web Reader 之间的强类型契约常量集。
+ */
+object EpubBridgeConstants {
+    // 页面排版模式
+    const val PAGE_MODE_PAGED = "paged"
+    const val PAGE_MODE_VERTICAL = "vertical"
+
+    // 翻页过渡动效
+    const val ANIMATION_SLIDE = "slide"
+    const val ANIMATION_COVER = "cover"
+    const val ANIMATION_FADE = "fade"
+    const val ANIMATION_NONE = "none"
+
+    // 寻址过渡方向
+    const val DIRECTION_NEXT = "next"
+    const val DIRECTION_PREV = "prev"
+    const val DIRECTION_JUMP = "jump"
+
+    // 阻尼过卷拉动方向
+    const val PULL_DIRECTION_LEFT = "left"
+    const val PULL_DIRECTION_RIGHT = "right"
+    const val PULL_DIRECTION_UP = "up"
+    const val PULL_DIRECTION_DOWN = "down"
+
+    // 触觉反馈类型
+    const val HAPTIC_BOUNDARY = "boundary"
+    const val HAPTIC_TURN = "turn"
+
+    // 文本对齐与连字符
+    const val TEXT_ALIGN_LEFT = "left"
+    const val TEXT_ALIGN_JUSTIFY = "justify"
+    const val HYPHENS_AUTO = "auto"
+    const val HYPHENS_NONE = "none"
+
+    // 点击交互热区预设
+    const val TAP_ZONE_LAYOUT_LEFT_RIGHT = "left_right"
+    const val TAP_ZONE_LAYOUT_UP_DOWN = "up_down"
+    const val TAP_ZONE_LAYOUT_EDGE_ONLY = "edge_only"
+    const val TAP_ZONE_LAYOUT_CUSTOM = "custom"
+
+    // 出站事件类型标识符
+    const val EVENT_NAV_ACK = "NAV_ACK"
+    const val EVENT_PROGRESS_CHANGED = "PROGRESS_CHANGED"
+    const val EVENT_INIT_READY = "INIT_READY"
+    const val EVENT_DAMPED_PULL = "DAMPED_PULL"
+    const val EVENT_DAMPED_RELEASE = "DAMPED_RELEASE"
+    const val EVENT_TAP_CENTER = "TAP_CENTER"
+    const val EVENT_IMAGE_LONG_PRESS = "IMAGE_LONG_PRESS"
+    const val EVENT_PREV_CHAPTER = "PREV_CHAPTER"
+    const val EVENT_NEXT_CHAPTER = "NEXT_CHAPTER"
+    const val EVENT_HAPTIC = "HAPTIC"
+    const val EVENT_ERROR = "ERROR"
+}
+
+/**
  * Native 宿主与 Web Reader 之间的跨端 IPC 强类型 JSON 序列化器。
  */
 val ReaderJson: Json = Json {
@@ -37,6 +92,8 @@ data class TapConfig(
 
 /**
  * 首屏注入给 WebView 的全局初始配置实体 (window.__INITIAL_CONFIG__)，实现首帧零闪烁秒开排版。
+ *
+ * 字段命名与语义全链路统一对齐物理像素 (Px)，消除 Sp 与 Px 混用。
  */
 @Serializable
 data class InitialReaderConfig(
@@ -45,11 +102,11 @@ data class InitialReaderConfig(
     val initialCharOffset: Int,
     val bgHex: String,
     val fgHex: String,
-    val fontSizeSp: Float,
+    val fontSizePx: Float,
     val lineHeightMultiplier: Float,
     val pageMode: String,
     val pageTurnAnimation: String,
-    val paragraphSpacingDp: Float,
+    val paraSpacingPx: Float,
     val imgBrightness: Float,
     val fontFamily: String? = null,
     val fontWeight: Int? = null,
@@ -64,7 +121,11 @@ data class InitialReaderConfig(
     val minChapterIndex: Int? = null,
     val chapterUrls: List<String?>? = null,
     val tapConfig: TapConfig? = null,
-    val requestId: Long = 0L
+    val requestId: Long = 0L,
+    @SerialName("fontSizeSp")
+    val fontSizeSp: Float = fontSizePx,
+    @SerialName("paragraphSpacingDp")
+    val paragraphSpacingDp: Float = paraSpacingPx
 )
 
 /**
@@ -150,6 +211,10 @@ sealed class ReaderInboundCommand {
  */
 @Serializable
 sealed class ReaderOutboundEvent {
+
+    @Serializable
+    @SerialName("INIT_READY")
+    data object InitReady : ReaderOutboundEvent()
 
     @Serializable
     @SerialName("NAV_ACK")

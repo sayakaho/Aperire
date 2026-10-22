@@ -133,24 +133,27 @@ data class Chapter(
     val charCount: Long = 0L,
     val anchorId: String? = null
 ) {
-    /** 多卷合并章节中的所有子资源相对路径列表 */
-    val resourcePaths: List<String>
-        get() = resourcePath?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+    /** 多卷合并章节中的所有子资源相对路径列表（构造时一次性固化计算） */
+    val resourcePaths: List<String> = if (resourcePath.isNullOrBlank()) {
+        emptyList()
+    } else if (!resourcePath.contains('|')) {
+        listOf(resourcePath.trim())
+    } else {
+        resourcePath.split('|').map { it.trim() }.filter { it.isNotEmpty() }
+    }
 
-    /** 章节首选入口资源路径 */
-    val primaryResourcePath: String?
-        get() = resourcePaths.firstOrNull()
+    /** 章节首选入口资源路径（构造时一次性固化计算） */
+    val primaryResourcePath: String? = resourcePaths.firstOrNull()
 
     /**
-     * 判断当前章节是否为封面章节。
+     * 判断当前章节是否为封面章节（构造时一次性固化计算）。
      *
      * 判定契约为：索引必须为第 0 章，且标题或资源名中包含特定封面关键字。
      */
-    val isCover: Boolean
-        get() = index == 0 && (
-            COVER_TITLE_MARKERS.any { title.contains(it, ignoreCase = true) } ||
-            resourcePaths.any { path -> COVER_TITLE_MARKERS.any { path.contains(it, ignoreCase = true) } }
-        )
+    val isCover: Boolean = index == 0 && (
+        COVER_TITLE_MARKERS.any { title.contains(it, ignoreCase = true) } ||
+        resourcePaths.any { path -> COVER_TITLE_MARKERS.any { path.contains(it, ignoreCase = true) } }
+    )
 
     private companion object {
         val COVER_TITLE_MARKERS = listOf("封面", "cover", "表紙", "表纸")

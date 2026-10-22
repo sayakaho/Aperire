@@ -35,6 +35,8 @@ class EpubWebViewClient(
     override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
         val didCrash = detail?.didCrash() ?: true
         android.util.Log.e("EpubWebViewClient", "Chromium render process gone (didCrash=$didCrash), self-healing initiated")
+        (view?.parent as? android.view.ViewGroup)?.removeView(view)
+        view?.destroy()
         mainHandler.post {
             onRenderProcessCrashed?.invoke(didCrash)
         }

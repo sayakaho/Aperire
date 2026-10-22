@@ -360,16 +360,37 @@ class ReaderViewModel(
      * 响应渲染引擎完成寻址/翻页后的握手确认回调（ACK）。
      *
      * 验证代际 [requestId]，若匹配或超过当前挂起代数，则清理看门狗定时器并解除全局寻址互斥锁。
+     * 若 [success] 为 false，则执行状态回滚，将 [ReaderUiState.currentChapterIndex] 回退到 [lastConfirmedChapterIndex]，
+     * 并将 [activePendingEpoch] 复位，避免状态机假成功导致界面卡死。
      */
-    fun onNavigationAck(requestId: Long, chapterIndex: Int) {
+    fun onNavigationAck(
+        requestId: Long,
+        chapterIndex: Int,
+        success: Boolean = true,
+        error: String? = null
+    ) {
         if (requestId >= activePendingEpoch && activePendingEpoch != 0L) {
             activePendingEpoch = 0L
             pendingTargetChapter = -1
-            lastConfirmedChapterIndex = chapterIndex
             watchdogJob?.cancel()
             watchdogJob = null
-            if (_uiState.value.seekRequestId == requestId) {
-                _uiState.update { it.copy(seekRequestId = 0L, targetImagePath = null) }
+            if (!success) {
+                val rollbackIndex = lastConfirmedChapterIndex
+                _uiState.update {
+                    it.copy(
+                        currentChapterIndex = rollbackIndex,
+                        seekRequestId = 0L,
+                        targetImagePath = null
+                    )
+                }
+                runCatching {
+                    Log.w(TAG, "Navigation failed for requestId=$requestId, chapter=$chapterIndex (rolled back to $rollbackIndex): $error")
+                }
+            } else {
+                lastConfirmedChapterIndex = chapterIndex
+                if (_uiState.value.seekRequestId == requestId) {
+                    _uiState.update { it.copy(seekRequestId = 0L, targetImagePath = null) }
+                }
             }
         }
     }
@@ -643,7 +664,7 @@ class ReaderViewModel(
             return
         }
 
-        if (!immediate && activePendingEpoch != 0L && (epoch == 0L || epoch < activePendingEpoch)) {
+        if (!immediate && activePendingEpoch != 0L && epoch != activePendingEpoch) {
             return
         }
 

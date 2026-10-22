@@ -16,7 +16,7 @@ import java.io.InputStream
  * - 负责多分卷切片（如同一个章节拆分为多个 html 文件）的样式提取与正文 DOM 合并；
  * - 负责相对 URL 绝对化变基（以 "/" 绝对根路径重定向）、XML Prolog 剥离、SVG 单图容器升级为 HTML5 <img> 标签；
  * - 负责为未显式标注尺寸的图片提取真实固有像素尺寸并注入宽高属性，杜绝排版渲染累计布局偏移（CLS）；
- * - 负责将章节正文前置包装至标准舞台节点结构 (`#mr-active-stage > .mr-chapter`) 中，避免下游客户端执行二次 DOM 重排；
+ * - 负责将章节正文前置包装至规范的标准章节节点结构 (`<section class="mr-chapter">`) 中，避免下游客户端执行二次 DOM 重排；
  * - 不负责拦截 WebView 网络资源请求（由 EpubAssetProvider 负责）。
  *
  * 生命周期与托管约束：
@@ -119,15 +119,13 @@ class EpubChapterPipeline(
     }
 
     /**
-     * 将正文节点包装入预渲染舞台结构中 (`#mr-active-stage > .mr-chapter`)。
+     * 将正文节点包装入规范的标准章节节点结构 (`<section class="mr-chapter">`)。
      */
     fun wrapInStageStructure(doc: Document, chapterIndex: Int): String {
         val body = doc.body() ?: return doc.outerHtml()
-        if (body.selectFirst("#mr-active-stage") != null) {
+        if (body.selectFirst("section.mr-chapter") != null || body.selectFirst("#mr-active-stage") != null) {
             return doc.outerHtml()
         }
-        val activeStage = doc.createElement("div")
-        activeStage.attr("id", "mr-active-stage")
 
         val section = doc.createElement("section")
         val bodyClass = body.className().trim()
@@ -140,8 +138,7 @@ class EpubChapterPipeline(
         for (node in childNodes) {
             section.appendChild(node)
         }
-        activeStage.appendChild(section)
-        body.appendChild(activeStage)
+        body.appendChild(section)
 
         return doc.outerHtml()
     }

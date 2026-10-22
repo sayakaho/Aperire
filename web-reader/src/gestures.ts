@@ -348,6 +348,26 @@ export function initGestures(): void {
         e.preventDefault();
     });
 
+    const resetMultiTouchDefense = () => {
+        if (holdTimer !== null) {
+            clearTimeout(holdTimer);
+            holdTimer = null;
+        }
+        if (imageLongPressTimer !== null) {
+            clearTimeout(imageLongPressTimer);
+            imageLongPressTimer = null;
+        }
+        if (touchState) {
+            if (touchState.gestureMode === 'damped') {
+                Bridge.onDampedPullProgress(0, touchState.dampedDirection);
+                Bridge.onDampedPullRelease(false, touchState.dampedDirection);
+            } else if (touchState.gestureMode === 'drag') {
+                stageManager.cancelDrag();
+            }
+            touchState = null;
+        }
+    };
+
     document.addEventListener('touchstart', (e) => {
         didHoldBrake = false;
         if (holdTimer !== null) {
@@ -359,9 +379,18 @@ export function initGestures(): void {
             imageLongPressTimer = null;
         }
 
+        // 检测到多指操作立即取消并还原位移，防止双指缩放被误判为翻页或阻尼拉动
+        if (e.touches.length > 1) {
+            resetMultiTouchDefense();
+            return;
+        }
+
         if (touchState === null && e.touches.length === 1) {
             const touch = e.touches[0];
             touchState = createTouchState(touch);
+            const clientX = touch.clientX;
+            const clientY = touch.clientY;
+
             if (!isPaged()) {
                 holdTimer = setTimeout(() => {
                     didHoldBrake = true;
@@ -369,11 +398,12 @@ export function initGestures(): void {
                 }, 180);
             }
 
-            const imgTarget = findImageTargetAtPoint(touch.clientX, touch.clientY);
-            if (imgTarget) {
-                imageLongPressTimer = setTimeout(() => {
-                    imageLongPressTimer = null;
-                    if (!touchState) return;
+            // 长按图片探测完全移出 touchstart 首帧关键路径，仅在 500ms 计时器到期确认长按时才按需计算
+            imageLongPressTimer = setTimeout(() => {
+                imageLongPressTimer = null;
+                if (!touchState || touchState.consumed) return;
+                const imgTarget = findImageTargetAtPoint(clientX, clientY);
+                if (imgTarget) {
                     touchState.consumed = true;
                     if (touchState.gestureMode === 'drag') {
                         stageManager.cancelDrag();
@@ -381,14 +411,18 @@ export function initGestures(): void {
                     }
                     Bridge.onHaptic('boundary');
                     Bridge.onImageLongPress(imgTarget.url, imgTarget.alt, imgTarget.width, imgTarget.height);
-                }, 500);
-            }
+                }
+            }, 500);
         }
     }, { passive: true });
 
+    // 全局通用被动 touchmove 监听器：零阻塞滚动线程，专用于取消定时器与停止垂直惯性
     document.addEventListener('touchmove', (e) => {
-        if (!touchState) return;
-        if (touchState.consumed) return;
+        if (e.touches.length > 1) {
+            resetMultiTouchDefense();
+            return;
+        }
+        if (!touchState || touchState.consumed) return;
 
         let targetTouch: Touch | null = null;
         for (let i = 0; i < e.touches.length; i++) {
@@ -418,14 +452,55 @@ export function initGestures(): void {
             }
             stageManager.stopScroll();
         }
+    }, { passive: true });
 
-        if (isPaged()) {
-            handlePagedMove(touchState, dx, absDx, absDy);
-            if ((touchState.gestureMode === 'damped' || touchState.gestureMode === 'drag') && e.cancelable) {
-                e.preventDefault();
+    // 水平分页模式专用的非被动 touchmove 监听器：垂直模式下完全不挂载，彻底释放硬件滚动合成器
+    const onPagedTouchMove = (e: TouchEvent) => {
+        if (!isPaged() || !touchState || touchState.consumed) return;
+        if (e.touches.length > 1) {
+            resetMultiTouchDefense();
+            return;
+        }
+
+        let targetTouch: Touch | null = null;
+        for (let i = 0; i < e.touches.length; i++) {
+            if (e.touches[i].identifier === touchState.identifier) {
+                targetTouch = e.touches[i];
+                break;
             }
         }
-    }, { passive: false });
+        if (!targetTouch) return;
+
+        const currentX = targetTouch.clientX;
+        const dx = currentX - touchState.startX;
+        const absDx = Math.abs(dx);
+        const absDy = Math.abs(targetTouch.clientY - touchState.startY);
+
+        handlePagedMove(touchState, dx, absDx, absDy);
+        if ((touchState.gestureMode === 'damped' || touchState.gestureMode === 'drag') && e.cancelable) {
+            e.preventDefault();
+        }
+    };
+
+    let pagedMoveAttached = false;
+    const syncTouchMoveListener = (paged: boolean) => {
+        if (paged) {
+            if (!pagedMoveAttached) {
+                document.addEventListener('touchmove', onPagedTouchMove, { passive: false });
+                pagedMoveAttached = true;
+            }
+        } else {
+            if (pagedMoveAttached) {
+                document.removeEventListener('touchmove', onPagedTouchMove);
+                pagedMoveAttached = false;
+            }
+        }
+    };
+
+    syncTouchMoveListener(isPaged());
+    readerStore.subscribeKey('layout', (curr) => {
+        syncTouchMoveListener(curr.mode === 'paged');
+    });
 
     document.addEventListener('touchcancel', () => {
         if (holdTimer !== null) {
@@ -496,6 +571,12 @@ export function initGestures(): void {
         } finally {
             touchState = null;
             didHoldBrake = false;
+            // 段落基线对齐低频执行：仅在用户手势抬起 touchend 停止滚动后触发一次
+            requestAnimationFrame(() => {
+                if (stageManager.isStageInitialized()) {
+                    stageManager.getVisibleBlockIndex();
+                }
+            });
         }
     }, { passive: true });
 }

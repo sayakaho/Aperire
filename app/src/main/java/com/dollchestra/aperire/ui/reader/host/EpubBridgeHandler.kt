@@ -4,6 +4,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.webkit.JavascriptInterface
+import com.dollchestra.aperire.domain.model.reader.EpubBridgeConstants
+import com.dollchestra.aperire.domain.model.reader.ReaderJson
 import com.dollchestra.aperire.domain.model.reader.ReaderOutboundEvent
 
 /**
@@ -13,6 +15,7 @@ import com.dollchestra.aperire.domain.model.reader.ReaderOutboundEvent
  * 作为注入 Chromium 引擎的 JavascriptInterface 宿主对象（标识符 `"ReaderBridge"`），
  * 负责接收并反序列化来自 Web 排版引擎（`reader-bridge.js`）的事件通知，将其解析为
  * 领域层强类型契约模型 [ReaderOutboundEvent]，并通过主线程调度函数 [dispatchToMain] 投递给原生阅读器消费。
+ * 内置针对高频阅读进度的单帧批处理合流机制（Conflation），在 120Hz 极限滚屏时抑制过度重组。
  * 边界声明：不负责 Native 向 Web 发送主动控制指令。
  *
  * 属于 UI Host 跨端通信层组件，生命周期依附于 [ReaderWebView] 实例。
@@ -30,8 +33,20 @@ class EpubBridgeHandler(
     var isActive: Boolean = true
         private set
 
+    private val progressLock = Any()
+
+    @Volatile
+    private var pendingProgressEvent: ReaderOutboundEvent.ProgressChanged? = null
+
+    @Volatile
+    private var isProgressScheduled: Boolean = false
+
     fun deactivate() {
         isActive = false
+        synchronized(progressLock) {
+            pendingProgressEvent = null
+            isProgressScheduled = false
+        }
     }
 
     /**
@@ -54,6 +69,29 @@ class EpubBridgeHandler(
             }
             return
         }
+
+        // 进度事件单帧合流：高频滚动下仅合并暂存最新进度帧，避免主线程队列积压与疯狂重组
+        if (event is ReaderOutboundEvent.ProgressChanged) {
+            synchronized(progressLock) {
+                pendingProgressEvent = event
+                if (!isProgressScheduled) {
+                    isProgressScheduled = true
+                    dispatchToMain {
+                        val latest = synchronized(progressLock) {
+                            isProgressScheduled = false
+                            val p = pendingProgressEvent
+                            pendingProgressEvent = null
+                            p
+                        }
+                        if (isActive && latest != null) {
+                            onEvent(latest)
+                        }
+                    }
+                }
+            }
+            return
+        }
+
         dispatchToMain {
             if (isActive) {
                 onEvent(event)
@@ -66,16 +104,17 @@ class EpubBridgeHandler(
         private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
         val KNOWN_EVENT_TYPES: Set<String> = setOf(
-            "NAV_ACK",
-            "PROGRESS_CHANGED",
-            "DAMPED_PULL",
-            "DAMPED_RELEASE",
-            "TAP_CENTER",
-            "IMAGE_LONG_PRESS",
-            "PREV_CHAPTER",
-            "NEXT_CHAPTER",
-            "HAPTIC",
-            "ERROR"
+            EpubBridgeConstants.EVENT_NAV_ACK,
+            EpubBridgeConstants.EVENT_PROGRESS_CHANGED,
+            EpubBridgeConstants.EVENT_INIT_READY,
+            EpubBridgeConstants.EVENT_DAMPED_PULL,
+            EpubBridgeConstants.EVENT_DAMPED_RELEASE,
+            EpubBridgeConstants.EVENT_TAP_CENTER,
+            EpubBridgeConstants.EVENT_IMAGE_LONG_PRESS,
+            EpubBridgeConstants.EVENT_PREV_CHAPTER,
+            EpubBridgeConstants.EVENT_NEXT_CHAPTER,
+            EpubBridgeConstants.EVENT_HAPTIC,
+            EpubBridgeConstants.EVENT_ERROR
         )
 
         fun isKnownEventType(type: String): Boolean = type in KNOWN_EVENT_TYPES
@@ -87,28 +126,29 @@ class EpubBridgeHandler(
 
             return runCatching {
                 when (rawType) {
-                    "NAV_ACK" -> {
-                        val ack = com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.NavigationAck>(safeJsonStr)
+                    EpubBridgeConstants.EVENT_NAV_ACK -> {
+                        val ack = ReaderJson.decodeFromString<ReaderOutboundEvent.NavigationAck>(safeJsonStr)
                         require(ack.chapterIndex >= 0) { "NAV_ACK chapterIndex cannot be negative: ${ack.chapterIndex}" }
                         ack
                     }
-                    "PROGRESS_CHANGED" -> {
-                        val progress = com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.ProgressChanged>(safeJsonStr)
+                    EpubBridgeConstants.EVENT_PROGRESS_CHANGED -> {
+                        val progress = ReaderJson.decodeFromString<ReaderOutboundEvent.ProgressChanged>(safeJsonStr)
                         require(progress.chapterIndex >= 0) { "PROGRESS_CHANGED chapterIndex cannot be negative: ${progress.chapterIndex}" }
                         progress
                     }
-                    "DAMPED_PULL" -> com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.DampedPull>(safeJsonStr)
-                    "DAMPED_RELEASE" -> com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.DampedRelease>(safeJsonStr)
-                    "TAP_CENTER" -> ReaderOutboundEvent.TapCenter
-                    "IMAGE_LONG_PRESS" -> {
-                        val img = com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.ImageLongPress>(safeJsonStr)
+                    EpubBridgeConstants.EVENT_INIT_READY -> ReaderOutboundEvent.InitReady
+                    EpubBridgeConstants.EVENT_DAMPED_PULL -> ReaderJson.decodeFromString<ReaderOutboundEvent.DampedPull>(safeJsonStr)
+                    EpubBridgeConstants.EVENT_DAMPED_RELEASE -> ReaderJson.decodeFromString<ReaderOutboundEvent.DampedRelease>(safeJsonStr)
+                    EpubBridgeConstants.EVENT_TAP_CENTER -> ReaderOutboundEvent.TapCenter
+                    EpubBridgeConstants.EVENT_IMAGE_LONG_PRESS -> {
+                        val img = ReaderJson.decodeFromString<ReaderOutboundEvent.ImageLongPress>(safeJsonStr)
                         require(img.url.isNotEmpty()) { "IMAGE_LONG_PRESS url cannot be empty" }
                         img
                     }
-                    "PREV_CHAPTER" -> ReaderOutboundEvent.PrevChapter
-                    "NEXT_CHAPTER" -> ReaderOutboundEvent.NextChapter
-                    "HAPTIC" -> com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.Haptic>(safeJsonStr)
-                    "ERROR" -> com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.Error>(safeJsonStr)
+                    EpubBridgeConstants.EVENT_PREV_CHAPTER -> ReaderOutboundEvent.PrevChapter
+                    EpubBridgeConstants.EVENT_NEXT_CHAPTER -> ReaderOutboundEvent.NextChapter
+                    EpubBridgeConstants.EVENT_HAPTIC -> ReaderJson.decodeFromString<ReaderOutboundEvent.Haptic>(safeJsonStr)
+                    EpubBridgeConstants.EVENT_ERROR -> ReaderJson.decodeFromString<ReaderOutboundEvent.Error>(safeJsonStr)
                     else -> ReaderOutboundEvent.UnknownEvent(rawType)
                 }
             }.getOrElse {

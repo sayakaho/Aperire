@@ -29,7 +29,7 @@ object EpubBridgeCommander {
         if (webView == null) return
         val run = Runnable {
             runCatching {
-                val json = ReaderJson.encodeToString(command)
+                val json = ReaderJson.encodeToString(ReaderInboundCommand.serializer(), command)
                 val quoted = JSONObject.quote(json)
                 val script = "if (typeof window !== 'undefined' && window.onReaderCommand) { window.onReaderCommand($quoted); }"
                 webView.evaluateJavascript(script, null)

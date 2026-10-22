@@ -84,16 +84,16 @@ class EpubBridgeProtocolTest {
             initialCharOffset = 50,
             bgHex = "#FAF8F5",
             fgHex = "#2B2927",
-            fontSizeSp = 19f,
+            fontSizePx = 19f,
             lineHeightMultiplier = 1.65f,
             pageMode = "paged",
             pageTurnAnimation = "slide",
-            paragraphSpacingDp = 12f,
+            paraSpacingPx = 12f,
             imgBrightness = 1.0f
         )
         val initJson = ReaderJson.encodeToString(initialConfig)
         assertTrue(initJson.contains("\"chapterIndex\":1"))
-        assertTrue(initJson.contains("\"fontSizeSp\":19.0"))
+        assertTrue(initJson.contains("\"fontSizePx\":19.0"))
     }
 
     @Test
@@ -144,6 +144,9 @@ class EpubBridgeProtocolTest {
         // 5. Parameterless Events & Haptic & Error
         val tapCenterEvent = EpubBridgeHandler.parseEvent("TAP_CENTER", "")
         assertSame(ReaderOutboundEvent.TapCenter, tapCenterEvent)
+
+        val initReadyEvent = EpubBridgeHandler.parseEvent("INIT_READY", "")
+        assertSame(ReaderOutboundEvent.InitReady, initReadyEvent)
 
         val hapticDefaultEvent = EpubBridgeHandler.parseEvent("HAPTIC", "{}")
         assertEquals(ReaderOutboundEvent.Haptic("boundary"), hapticDefaultEvent)

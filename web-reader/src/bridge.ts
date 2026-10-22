@@ -11,6 +11,7 @@ export interface NativeBridge {
  * Web Reader 向 Native 宿主上报的强类型事件映射表
  */
 export interface ReaderOutboundEventMap {
+    INIT_READY: Record<string, never>;
     NAV_ACK: { requestId: number; chapterIndex: number; success?: boolean; error?: string };
     PROGRESS_CHANGED: {
         epoch: number;
@@ -165,6 +166,10 @@ export const Bridge = {
         const payload = args[0];
         const json = payload !== undefined ? JSON.stringify(payload) : '';
         bridge.onNativeEvent(type, json);
+    },
+
+    notifyInitReady(): void {
+        this.sendEvent('INIT_READY');
     },
 
     notifyNavAck(requestId: number, chapterIndex: number, success = true, error?: string): void {

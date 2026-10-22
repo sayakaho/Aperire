@@ -271,9 +271,9 @@ class BookRepository(private val context: Context) {
     }
 
     /**
-     * 持久化保存阅读进度并同步更新书籍最近阅读时间戳。
+     * 持久化保存阅读进度。
      *
-     * 在数据库事务内执行并同步更新内存缓存。
+     * 常规翻页保存进度时，仅更新 reading_progress 进度表，杜绝引发后台书架列表订阅 Flow (getAllBooks) 的全量重复查询与重绘。
      *
      * @param progress 最新阅读位置模型
      * @param readAt 记录该次阅读的绝对毫秒时间戳，默认为当前系统时间
@@ -284,9 +284,27 @@ class BookRepository(private val context: Context) {
     ) = withContext(Dispatchers.IO) {
         db.withTransaction {
             bookDao.upsertProgress(ReadingProgressEntity.fromDomain(progress))
-            bookDao.updateLastRead(progress.bookId, readAt)
         }
         putCachedProgress(progress)
+    }
+
+    /**
+     * 独立显式更新书籍最近阅读时间戳。
+     *
+     * 仅供在进入或退出阅读会话时显式更新书籍活跃时间，避免常规翻页持久化时修改 books 表。
+     *
+     * @param bookId 目标书籍数据库主键 ID
+     * @param timestamp 记录该次活跃的绝对毫秒时间戳，默认为当前系统时间
+     */
+    suspend fun updateLastRead(
+        bookId: Long,
+        timestamp: Long = System.currentTimeMillis()
+    ) = withContext(Dispatchers.IO) {
+        bookDao.updateLastRead(bookId, timestamp)
+        val cached = bookMemoryCache[bookId]
+        if (cached != null) {
+            bookMemoryCache[bookId] = cached.copy(lastReadAt = timestamp)
+        }
     }
 
     /**

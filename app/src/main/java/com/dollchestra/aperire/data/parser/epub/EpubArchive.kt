@@ -9,7 +9,11 @@ import org.apache.commons.compress.archivers.zip.ZipFile as CommonsZipFile
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.MalformedInputException
 
 /**
  * EPUB 压缩包虚拟文件系统容器。
@@ -46,7 +50,16 @@ class EpubArchive private constructor(
         while (enumeration.hasMoreElements()) {
             val ze = enumeration.nextElement()
             if (!ze.isDirectory) {
-                val normalized = normalizePath(ze.name)
+                val rawName = ze.name
+                if (rawName.startsWith("__MACOSX/") || rawName.contains("/__MACOSX/") ||
+                    rawName.startsWith("._") || rawName.substringAfterLast('/').startsWith("._")
+                ) {
+                    continue
+                }
+                val normalized = normalizePath(rawName)
+                if (normalized.startsWith("__MACOSX/") || normalized.substringAfterLast('/').startsWith("._")) {
+                    continue
+                }
                 map[normalized.lowercase()] = ArchiveEntry(normalized, ze)
             }
         }
@@ -54,7 +67,7 @@ class EpubArchive private constructor(
     }
 
     companion object {
-        private const val MAX_ENTRY_CACHE_SIZE = 512 * 1024
+        private const val MAX_ENTRY_CACHE_SIZE = 3 * 1024 * 1024
         private const val DEFAULT_ARCHIVE_CACHE_BYTES = 16 * 1024 * 1024
         private const val MAX_READABLE_ENTRY_SIZE = 50L * 1024 * 1024
         private val XML_ENCODING_REGEX = Regex("""<\?xml[^>]+encoding=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
@@ -207,15 +220,29 @@ class EpubArchive private constructor(
     fun readText(path: String, charset: Charset = Charsets.UTF_8): String {
         val raw = readBytes(path)
         if (charset != Charsets.UTF_8) {
-            return String(raw, charset)
+            return runCatching { decodeStrict(raw, charset) }.getOrElse { String(raw, charset) }
         }
         val detectedCharset = detectXmlEncoding(raw) ?: Charsets.UTF_8
-        return runCatching {
-            String(raw, detectedCharset)
-        }.getOrElse {
-            runCatching { String(raw, Charset.forName("GB18030")) }
-                .getOrElse { String(raw, Charsets.UTF_8) }
+        return try {
+            decodeStrict(raw, detectedCharset)
+        } catch (e: CharacterCodingException) {
+            try {
+                decodeStrict(raw, Charset.forName("GB18030"))
+            } catch (e2: CharacterCodingException) {
+                try {
+                    decodeStrict(raw, Charset.forName("Shift-JIS"))
+                } catch (e3: CharacterCodingException) {
+                    String(raw, Charsets.UTF_8)
+                }
+            }
         }
+    }
+
+    private fun decodeStrict(raw: ByteArray, charset: Charset): String {
+        val decoder = charset.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        return decoder.decode(ByteBuffer.wrap(raw)).toString()
     }
 
     private fun detectXmlEncoding(bytes: ByteArray): Charset? {
