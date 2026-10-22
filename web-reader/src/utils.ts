@@ -266,7 +266,7 @@ export function findImageElementByPath(
  * 通用 O(log N) 二分查找：在容器内找到第一个满足可见性谓词的段落块
  *
  * - 水平多栏 (PagedLayout): `predicate = (rect) => rect.right > 20`
- * - 垂直滚动 (SeamlessLayout): `predicate = (rect) => rect.bottom > 120`
+ * - 垂直滚动 (ScrollLayout): `predicate = (rect) => rect.bottom > 120`
  */
 export function findFirstVisibleBlock(
     container: HTMLElement,

@@ -52,7 +52,6 @@ export function applyLayoutClassesToDom(isPaged: boolean): void {
         if (body) {
             body.classList.remove('vertical-mode');
             body.classList.add('paged-mode');
-            body.classList.remove('seamless-mode');
         }
     } else {
         html.classList.remove('paged-mode');
@@ -60,7 +59,6 @@ export function applyLayoutClassesToDom(isPaged: boolean): void {
         if (body) {
             body.classList.remove('paged-mode');
             body.classList.add('vertical-mode');
-            body.classList.remove('seamless-mode');
         }
     }
 }

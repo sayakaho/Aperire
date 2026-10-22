@@ -1,7 +1,7 @@
 import type { StageEntry, LayoutEngine, ScrollProgressInfo } from './types';
 import { removeChapterStyles, mountChapterStyles } from './parser';
 import { PagedLayout, findPagedVisibleBlock } from './paged-layout';
-import { SeamlessLayout, findTopVisibleBlock } from './seamless-layout';
+import { ScrollLayout, findTopVisibleBlock } from './scroll-layout';
 import { ChapterCache } from './cache';
 import { Bridge } from '../bridge';
 import { readerStore, getMetadata, isPaged, getScrollOverlapPx } from '../store';
@@ -39,11 +39,11 @@ export interface StageEngine {
 
 /**
  * StageManager - 统一舞台控制器与策略路由器
- * 
+ *
  * 核心职责：
  * 1. 章节生命周期与全局单一信任源 (currentChapterIndex)；
  * 2. 调度 ChapterCache 预加载与非当前章节缓存淘汰；
- * 3. 动态委派排版策略至 LayoutEngine (PagedLayout / SeamlessLayout)；
+ * 3. 动态委派排版策略至 LayoutEngine (PagedLayout / ScrollLayout)；
  * 4. 管理 NavigationAck (RequestId) 防倒流闭环。
  */
 export class StageManager implements StageEngine {
@@ -59,7 +59,7 @@ export class StageManager implements StageEngine {
     }
 
     readonly pagedLayout = new PagedLayout();
-    readonly seamlessLayout = new SeamlessLayout();
+    readonly scrollLayout = new ScrollLayout();
 
     constructor() {
         if (typeof window !== 'undefined') {
@@ -83,7 +83,7 @@ export class StageManager implements StageEngine {
             }
         };
         this.pagedLayout.setCallbacks(callbacks);
-        this.seamlessLayout.setCallbacks(callbacks);
+        this.scrollLayout.setCallbacks(callbacks);
     }
 
     private onScrollOrResize = (): void => {
@@ -109,7 +109,7 @@ export class StageManager implements StageEngine {
     }
 
     private getActiveLayoutEngine(): LayoutEngine {
-        return isPaged() ? this.pagedLayout : this.seamlessLayout;
+        return isPaged() ? this.pagedLayout : this.scrollLayout;
     }
 
     isAnimating(): boolean {
@@ -162,7 +162,7 @@ export class StageManager implements StageEngine {
 
     private safeCleanupStages(centerIndex: number): void {
         if (!isPaged()) {
-            this.seamlessLayout.cleanupWindow(centerIndex, (idx) => {
+            this.scrollLayout.cleanupWindow(centerIndex, (idx) => {
                 removeChapterStyles(idx);
                 this.cache.delete(idx);
             });
@@ -243,7 +243,7 @@ export class StageManager implements StageEngine {
             chapterIndex,
             section: currentSection,
             newBodyClasses: Array.from(document.body.classList).filter(
-                (cls) => !cls.startsWith('mr-') && cls !== 'paged-mode' && cls !== 'vertical-mode' && cls !== 'seamless-mode'
+                (cls) => !cls.startsWith('mr-') && cls !== 'paged-mode' && cls !== 'vertical-mode'
             ),
             url: window.location.href,
             styleElements: initialStyles
@@ -497,7 +497,7 @@ export class StageManager implements StageEngine {
             this.pagedLayout.scrollToEnd();
         } else {
             ensureImagesLoaded(document.body).then(() => {
-                this.seamlessLayout.scrollToEnd();
+                this.scrollLayout.scrollToEnd();
             });
         }
     }

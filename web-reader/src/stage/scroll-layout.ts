@@ -11,7 +11,7 @@ import { SpringPhysicsTokens } from '../motion/tokens';
 import { mountChapterStyles } from './parser';
 import { syncBodyClasses, findFirstVisibleBlock, findImageElementByPath, ensureContainers, BLOCK_SELECTOR, type VisibleBlock } from '../utils';
 
-const SEAMLESS_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'vertical-mode']);
+const SCROLL_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'vertical-mode']);
 
 function getPaddingTop(): number {
     const raw = getComputedStyle(document.documentElement).getPropertyValue('--reader-padding-top');
@@ -19,12 +19,9 @@ function getPaddingTop(): number {
 }
 
 /**
- * 垂直连续滚动模式下的物理分页与归一化进度度量纯函数。
- *
- * 采用有效翻页步长 (windowHeight - scrollOverlapPx) 与视觉中线四舍五入映射，
- * 确保滚过半屏时切页、滚到底部 100% 抵达末页、按键翻页严格单调递增 1 页。
+ * 垂直连续滚动模式下的物理分页与归一化进度度量纯函数
  */
-export function computeSeamlessPagination(
+export function computeScrollPagination(
     currentY: number,
     totalHeight: number,
     windowHeight: number
@@ -50,10 +47,10 @@ export function findTopVisibleBlock(container: HTMLElement): VisibleBlock | null
 }
 
 /**
- * SeamlessLayout - 垂直单章滚动引擎
+ * ScrollLayout - 垂直单章滚动引擎
  * 专注于单章渲染、平滑按屏滚动、段落级进度探查与边界触达
  */
-export class SeamlessLayout implements LayoutEngine {
+export class ScrollLayout implements LayoutEngine {
     private callbacks?: LayoutEngineCallbacks;
     private virtualTargetY: number | null = null;
     private currentVelocity = 0;
@@ -131,7 +128,7 @@ export class SeamlessLayout implements LayoutEngine {
         offlinePool.innerHTML = '';
         activeStage.appendChild(entry.section);
         mountChapterStyles(entry.chapterIndex, entry.styleElements);
-        syncBodyClasses(entry.newBodyClasses, SEAMLESS_PRESERVED_CLASSES);
+        syncBodyClasses(entry.newBodyClasses, SCROLL_PRESERVED_CLASSES);
     }
 
     scrollToChapter(
@@ -235,7 +232,7 @@ export class SeamlessLayout implements LayoutEngine {
         const totalHeight = currentSection
             ? Math.max(currentSection.offsetHeight, document.documentElement.scrollHeight)
             : document.documentElement.scrollHeight;
-        const { percent, currentPage, totalPages } = computeSeamlessPagination(
+        const { percent, currentPage, totalPages } = computeScrollPagination(
             currentY,
             totalHeight,
             windowHeight
@@ -274,7 +271,7 @@ export class SeamlessLayout implements LayoutEngine {
         }
 
         if (resolvedChapterIndex === undefined) {
-            console.warn('[SeamlessLayout] reportProgress: missing valid chapterIndex, dropped');
+            console.warn('[ScrollLayout] reportProgress: missing valid chapterIndex, dropped');
             return;
         }
 
@@ -285,7 +282,7 @@ export class SeamlessLayout implements LayoutEngine {
             : docScrollHeight;
         const totalHeight = rawTotalHeight > 0 ? rawTotalHeight : windowHeight + Math.max(0, max);
 
-        const { percent, currentPage, totalPages } = computeSeamlessPagination(
+        const { percent, currentPage, totalPages } = computeScrollPagination(
             current,
             totalHeight,
             windowHeight
