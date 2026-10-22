@@ -1143,6 +1143,7 @@ private fun BookDetailFloatingTopBar(
     modifier: Modifier = Modifier
 ) {
     var showMoreMenu by remember { mutableStateOf(false) }
+    val barColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
 
     Box(
         modifier = modifier
@@ -1164,8 +1165,8 @@ private fun BookDetailFloatingTopBar(
         ) {
             Surface(
                 shape = DockShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                shadowElevation = ElevationTokens.ElevatedDock.shadow,
+                color = barColor,
+                shadowElevation = ElevationTokens.FloatingBar.shadow,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -1236,46 +1237,56 @@ private fun BookDetailFloatingTopBar(
                     .fillMaxWidth()
                     .height(48.dp)
             ) {
-                // 左侧：独立圆形返回按钮
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.82f),
-                    shadowElevation = ElevationTokens.CompactDock.shadow,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    IconButton(onClick = onBack, modifier = Modifier.fillMaxSize()) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.reader_back),
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
+                BookDetailFloatingActionDot(
+                    onClick = onBack,
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.reader_back),
+                    containerColor = barColor
+                )
 
-                // 右侧：独立圆形操作按钮
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.82f),
-                    shadowElevation = ElevationTokens.CompactDock.shadow,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                        IconButton(onClick = { showMoreMenu = true }, modifier = Modifier.fillMaxSize()) {
-                            Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = stringResource(R.string.book_detail_more_actions),
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        BookDetailMoreDropdownMenu(
-                            expanded = showMoreMenu,
-                            onDismissRequest = { showMoreMenu = false },
-                            onCopyTitle = onCopyTitle,
-                            onResetProgress = onResetProgress
-                        )
-                    }
+                Box {
+                    BookDetailFloatingActionDot(
+                        onClick = { showMoreMenu = true },
+                        icon = Icons.Default.MoreVert,
+                        contentDescription = stringResource(R.string.book_detail_more_actions),
+                        containerColor = barColor
+                    )
+                    BookDetailMoreDropdownMenu(
+                        expanded = showMoreMenu,
+                        onDismissRequest = { showMoreMenu = false },
+                        onCopyTitle = onCopyTitle,
+                        onResetProgress = onResetProgress
+                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun BookDetailFloatingActionDot(
+    onClick: () -> Unit,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    containerColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = containerColor,
+        shadowElevation = ElevationTokens.CompactDock.shadow,
+        modifier = modifier.size(44.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }
