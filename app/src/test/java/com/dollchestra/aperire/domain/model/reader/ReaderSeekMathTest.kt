@@ -145,46 +145,6 @@ class ReaderSeekMathTest {
     }
 
     @Test
-    fun testCalculateStandardPages() {
-        // 已有全书字数 300,000 字，每页 300 字 -> 1000 标准页
-        val (page1, total1) = ReaderSeekMath.calculateStandardPages(
-            globalProgress = 0.0f,
-            wordCount = 300000L,
-            totalBytes = 600000L,
-            charsPerPage = 300
-        )
-        assertEquals(1000, total1)
-        assertEquals(1, page1)
-
-        val (pageHalf, _) = ReaderSeekMath.calculateStandardPages(
-            globalProgress = 0.5f,
-            wordCount = 300000L,
-            totalBytes = 600000L,
-            charsPerPage = 300
-        )
-        assertEquals(501, pageHalf)
-
-        val (pageEnd, _) = ReaderSeekMath.calculateStandardPages(
-            globalProgress = 1.0f,
-            wordCount = 300000L,
-            totalBytes = 600000L,
-            charsPerPage = 300
-        )
-        assertEquals(1000, pageEnd)
-
-        // 字数为 0 时退化为 totalBytes / 2
-        val (pageFallback, totalFallback) = ReaderSeekMath.calculateStandardPages(
-            globalProgress = 0.2f,
-            wordCount = 0L,
-            totalBytes = 100000L,
-            charsPerPage = 250
-        )
-        // 50000 / 250 = 200 页
-        assertEquals(200, totalFallback)
-        assertEquals(41, pageFallback)
-    }
-
-    @Test
     fun testCalculateBreakpoints() {
         val chapters = listOf(
             com.dollchestra.aperire.domain.model.Chapter(

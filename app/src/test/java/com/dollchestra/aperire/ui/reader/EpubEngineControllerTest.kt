@@ -67,19 +67,22 @@ class EpubEngineControllerTest {
         var progressVal = 0f
         var curPage = 0
         var totPage = 0
+        var progressEpoch = -1L
 
         val controller = EpubEngineController(
-            onProgressUpdate = { chIdx, blkIdx, prog, cur, tot ->
+            onProgressUpdate = { chIdx, blkIdx, prog, cur, tot, epoch ->
                 progressChapter = chIdx
                 progressBlock = blkIdx
                 progressVal = prog
                 curPage = cur
                 totPage = tot
+                progressEpoch = epoch
             }
         )
 
         controller.handleOutboundEvent(
             ReaderOutboundEvent.ProgressChanged(
+                epoch = 88L,
                 chapterIndex = 3,
                 blockIndex = 10,
                 progress = 0.65f,
@@ -87,6 +90,8 @@ class EpubEngineControllerTest {
                 totalPages = 15
             )
         )
+
+        assertEquals(88L, progressEpoch)
 
         assertEquals(3, progressChapter)
         assertEquals(10, progressBlock)

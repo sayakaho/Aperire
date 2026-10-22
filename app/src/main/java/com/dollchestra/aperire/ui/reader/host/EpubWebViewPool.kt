@@ -100,6 +100,18 @@ object EpubWebViewPool {
         pooledInstance = null
     }
 
+    /**
+     * 响应系统内存修剪事件，当系统处于内存紧张或应用退至后台时释放预热的 WebView。
+     */
+    @MainThread
+    fun onTrimMemory(level: Int) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        ) {
+            destroyAll()
+        }
+    }
+
     private fun createConfiguredWebView(context: Context): ReaderWebView {
         return ReaderWebView(context).apply {
             if ((context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {

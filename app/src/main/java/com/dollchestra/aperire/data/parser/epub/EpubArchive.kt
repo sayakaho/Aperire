@@ -57,6 +57,7 @@ class EpubArchive private constructor(
         private const val MAX_ENTRY_CACHE_SIZE = 512 * 1024
         private const val DEFAULT_ARCHIVE_CACHE_BYTES = 16 * 1024 * 1024
         private const val MAX_READABLE_ENTRY_SIZE = 50L * 1024 * 1024
+        private val XML_ENCODING_REGEX = Regex("""<\?xml[^>]+encoding=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 
         /**
          * 基于沙盒物理文件打开 EPUB 归档。
@@ -197,13 +198,33 @@ class EpubArchive private constructor(
 
     /**
      * 读取指定条目并转换为指定编码的文本字符串。
+     * 具备 XML Prolog 字符集探测与智能编码降级容错。
      *
      * @param path 条目相对路径
      * @param charset 文本解码字符集，默认为 UTF-8
      * @return 解码后的字符串
      */
     fun readText(path: String, charset: Charset = Charsets.UTF_8): String {
-        return String(readBytes(path), charset)
+        val raw = readBytes(path)
+        if (charset != Charsets.UTF_8) {
+            return String(raw, charset)
+        }
+        val detectedCharset = detectXmlEncoding(raw) ?: Charsets.UTF_8
+        return runCatching {
+            String(raw, detectedCharset)
+        }.getOrElse {
+            runCatching { String(raw, Charset.forName("GB18030")) }
+                .getOrElse { String(raw, Charsets.UTF_8) }
+        }
+    }
+
+    private fun detectXmlEncoding(bytes: ByteArray): Charset? {
+        val sampleLen = minOf(bytes.size, 512)
+        if (sampleLen < 20) return null
+        val header = String(bytes, 0, sampleLen, Charsets.ISO_8859_1)
+        val match = XML_ENCODING_REGEX.find(header) ?: return null
+        val encodingName = match.groupValues[1].trim()
+        return runCatching { Charset.forName(encodingName) }.getOrNull()
     }
 
     /**

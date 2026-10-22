@@ -26,11 +26,20 @@ class EpubBridgeHandler(
     }
 ) {
 
+    @Volatile
+    var isActive: Boolean = true
+        private set
+
+    fun deactivate() {
+        isActive = false
+    }
+
     /**
      * JavaScript 端事件分发入口。
      */
     @JavascriptInterface
     fun onNativeEvent(type: String, payloadJson: String?) {
+        if (!isActive) return
         val event = runCatching { parseEvent(type, payloadJson) }
             .getOrElse { e ->
                 runCatching {
@@ -46,7 +55,9 @@ class EpubBridgeHandler(
             return
         }
         dispatchToMain {
-            onEvent(event)
+            if (isActive) {
+                onEvent(event)
+            }
         }
     }
 

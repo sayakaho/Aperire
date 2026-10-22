@@ -109,7 +109,7 @@ export class PagedLayout implements LayoutEngine {
 
         if (toEnd) {
             setScrollX(maxScroll, 'instant');
-            this.reportProgress(maxScroll, maxScroll, undefined, section, validChIdx);
+            this.reportProgress(maxScroll, maxScroll, undefined, section, validChIdx, true);
         } else if (
             (typeof targetImagePath === 'string' && targetImagePath.length > 0) ||
             initialProgress > 0 ||
@@ -118,7 +118,7 @@ export class PagedLayout implements LayoutEngine {
             this.restoreProgress(initialProgress, initialBlockIndex, validChIdx, targetImagePath);
         } else {
             setScrollX(0, 'instant');
-            this.reportProgress(0, Math.max(1, maxScroll), 0, section, validChIdx);
+            this.reportProgress(0, Math.max(1, maxScroll), 0, section, validChIdx, true);
         }
     }
 
@@ -136,7 +136,7 @@ export class PagedLayout implements LayoutEngine {
         // 跳转末尾哨兵 (Int.MAX_VALUE)
         if (blockIndex === JUMP_TO_END_SENTINEL) {
             setScrollX(maxScrollX, 'instant');
-            this.reportProgress(maxScrollX, maxScrollX, blockIndex, currentSection, chapterIndex);
+            this.reportProgress(maxScrollX, maxScrollX, blockIndex, currentSection, chapterIndex, true);
             return;
         }
 
@@ -148,7 +148,7 @@ export class PagedLayout implements LayoutEngine {
                 const targetPage = Math.max(0, Math.floor((imgLeft + 2) / step));
                 const targetX = Math.min(maxScrollX, targetPage * step);
                 setScrollX(targetX, 'instant');
-                this.reportProgress(targetX, maxScrollX, blockIndex ?? 0, currentSection, chapterIndex);
+                this.reportProgress(targetX, maxScrollX, blockIndex ?? 0, currentSection, chapterIndex, true);
                 return;
             }
         }
@@ -161,7 +161,7 @@ export class PagedLayout implements LayoutEngine {
                 const targetPage = Math.floor((blockLeft + 2) / step);
                 const targetX = Math.min(maxScrollX, targetPage * step);
                 setScrollX(targetX, 'instant');
-                this.reportProgress(targetX, maxScrollX, blockIndex, currentSection, chapterIndex);
+                this.reportProgress(targetX, maxScrollX, blockIndex, currentSection, chapterIndex, true);
                 return;
             }
         }
@@ -171,7 +171,7 @@ export class PagedLayout implements LayoutEngine {
         const targetPage = Math.min(totalPages - 1, Math.floor(clamped * totalPages));
         const targetX = Math.min(maxScrollX, targetPage * step);
         setScrollX(targetX, 'instant');
-        this.reportProgress(targetX, maxScrollX, blockIndex, currentSection, chapterIndex);
+        this.reportProgress(targetX, maxScrollX, blockIndex, currentSection, chapterIndex, true);
     }
 
     checkScrollState(currentChapterIndex: number): void {
@@ -193,7 +193,7 @@ export class PagedLayout implements LayoutEngine {
             chapterIndex: currentChapterIndex,
             currentPage,
             totalPages
-        }, true);
+        });
     }
 
     reportProgress(
@@ -201,7 +201,8 @@ export class PagedLayout implements LayoutEngine {
         _max: number,
         blockIndex?: number,
         section?: HTMLElement | null,
-        chapterIndex?: number
+        chapterIndex?: number,
+        immediate?: boolean
     ): void {
         const targetSection = section || document.querySelector<HTMLElement>('#mr-active-stage > section.mr-chapter');
 
@@ -241,7 +242,7 @@ export class PagedLayout implements LayoutEngine {
             chapterIndex: resolvedChapterIndex,
             currentPage,
             totalPages
-        }, true);
+        }, immediate);
     }
 
     turnNextPage(context: TurnPageContext): void {

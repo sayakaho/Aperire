@@ -124,7 +124,11 @@ class EpubAssetProvider(
      *
      * 识别虚拟域名匹配规则，分流处理内置样式/脚本、章节 XHTML 动态装配以及包内图片字体等静态二进制资源。
      */
-    fun provideAsset(url: String?, isForMainFrame: Boolean = true): WebResourceResponse? {
+    fun provideAsset(
+        url: String?,
+        isForMainFrame: Boolean = true,
+        requestHeaders: Map<String, String>? = null
+    ): WebResourceResponse? {
         val reqUrl = url ?: return null
         if (!reqUrl.startsWith(virtualDomain, ignoreCase = true)) return null
 
@@ -282,15 +286,37 @@ class EpubAssetProvider(
             return response
         }
 
-        // 3. 其他静态资源 (CSS, 图片, 字体, 媒体)：采用 ByteArrayInputStream 杜绝多线程读取 ZipFile 的流冲突
+        // 3. 其他静态资源 (CSS, 图片, 字体, 媒体)：支持 HTTP 206 Range 分片流
         if (archive.hasEntry(targetPath)) {
             val mimeType = getMimeType(targetPath)
             val bytes = archive.readBytes(targetPath)
+            val rangeHeader = requestHeaders?.entries?.firstOrNull { it.key.equals("Range", ignoreCase = true) }?.value
+            if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+                val rangeValue = rangeHeader.removePrefix("bytes=").trim()
+                val parts = rangeValue.split('-')
+                val start = parts.getOrNull(0)?.toLongOrNull() ?: 0L
+                val end = parts.getOrNull(1)?.toLongOrNull() ?: (bytes.size - 1L)
+                val safeStart = start.coerceIn(0L, bytes.size - 1L).toInt()
+                val safeEnd = end.coerceIn(safeStart.toLong(), bytes.size - 1L).toInt()
+                val chunkLen = safeEnd - safeStart + 1
+                val chunk = ByteArrayInputStream(bytes, safeStart, chunkLen)
+                val response = WebResourceResponse(mimeType, null, chunk)
+                response.setStatusCodeAndReasonPhrase(206, "Partial Content")
+                response.responseHeaders = mapOf(
+                    "Content-Range" to "bytes $safeStart-$safeEnd/${bytes.size}",
+                    "Content-Length" to chunkLen.toString(),
+                    "Accept-Ranges" to "bytes",
+                    "Access-Control-Allow-Origin" to "*",
+                    "Cache-Control" to "max-age=86400, immutable"
+                )
+                return response
+            }
             val encoding = if (mimeType.startsWith("text/")) "UTF-8" else null
             val response = WebResourceResponse(mimeType, encoding, ByteArrayInputStream(bytes))
             response.setStatusCodeAndReasonPhrase(200, "OK")
             response.responseHeaders = mapOf(
                 "Content-Length" to bytes.size.toString(),
+                "Accept-Ranges" to "bytes",
                 "Access-Control-Allow-Origin" to "*",
                 "Cache-Control" to "max-age=86400, immutable"
             )

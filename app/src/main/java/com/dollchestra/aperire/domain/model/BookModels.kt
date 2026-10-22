@@ -214,8 +214,18 @@ data class Bookmark(
  * @param threshold 允许的最大字符距离容差，默认为 100 字符
  * @return 若章节一致且字符偏移差值在阈值范围内返回 true，否则返回 false
  */
-fun Bookmark.matchesOffset(targetChapterIndex: Int, targetCharOffset: Int, threshold: Int = 100): Boolean {
-    return chapterIndex == targetChapterIndex && kotlin.math.abs(charOffset - targetCharOffset) < threshold
+fun Bookmark.matchesOffset(
+    targetChapterIndex: Int,
+    targetCharOffset: Int,
+    threshold: Int = 100,
+    isEpub: Boolean = false
+): Boolean {
+    if (chapterIndex != targetChapterIndex) return false
+    return if (isEpub) {
+        charOffset == targetCharOffset
+    } else {
+        kotlin.math.abs(charOffset - targetCharOffset) < threshold
+    }
 }
 
 /**

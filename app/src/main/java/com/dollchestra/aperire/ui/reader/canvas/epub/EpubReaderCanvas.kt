@@ -49,21 +49,23 @@ fun EpubReaderCanvas(
     val isInitialCover = currentChapter.isCover
 
     // 当用户处于第 0 章封面时，底层 WebView 提前静默挂载排版第一篇正文章节，实现真正的 0 白屏瞬时转场
-    val effectiveWebState = if (isInitialCover) {
-        val firstTextChapterIndex = state.uiState.chapters.indexOfFirst { !it.isCover }.takeIf { it >= 0 } ?: 0
-        state.copy(
-            uiState = state.uiState.copy(
-                currentChapterIndex = firstTextChapterIndex,
-                initialCharOffset = 0,
-                initialChapterProgress = 0f,
-                seekRequestId = 0L
-            ),
-            settings = state.settings.copy(autoTurnEnabled = false),
-            onProgressUpdate = { _, _, _, _, _ -> },
-            onImageLongPress = null
-        )
-    } else {
-        state
+    val effectiveWebState = remember(state, isInitialCover) {
+        if (isInitialCover) {
+            val firstTextChapterIndex = state.uiState.chapters.indexOfFirst { !it.isCover }.takeIf { it >= 0 } ?: 0
+            state.copy(
+                uiState = state.uiState.copy(
+                    currentChapterIndex = firstTextChapterIndex,
+                    initialCharOffset = 0,
+                    initialChapterProgress = 0f,
+                    seekRequestId = 0L
+                ),
+                settings = state.settings.copy(autoTurnEnabled = false),
+                onProgressUpdate = { _, _, _, _, _, _ -> },
+                onImageLongPress = null
+            )
+        } else {
+            state
+        }
     }
 
     val webViewAlpha by animateFloatAsState(

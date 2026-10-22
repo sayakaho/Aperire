@@ -13,6 +13,7 @@ export interface NativeBridge {
 export interface ReaderOutboundEventMap {
     NAV_ACK: { requestId: number; chapterIndex: number; success?: boolean; error?: string };
     PROGRESS_CHANGED: {
+        epoch: number;
         chapterIndex: number;
         progress: number;
         blockIndex: number;
@@ -128,8 +129,7 @@ function getBridge(): NativeBridge | null {
     return bridge;
 }
 
-let lastProgressTime = 0;
-let progressThrottleTimer: ReturnType<typeof setTimeout> | null = null;
+let progressRafId: number | null = null;
 let pendingProgressPayload: ReaderOutboundEventMap['PROGRESS_CHANGED'] | null = null;
 let lastDispatchedProgress: ReaderOutboundEventMap['PROGRESS_CHANGED'] | null = null;
 
@@ -139,6 +139,7 @@ function isSameProgressPayload(
 ): boolean {
     if (!a) return false;
     return (
+        a.epoch === b.epoch &&
         a.chapterIndex === b.chapterIndex &&
         a.blockIndex === b.blockIndex &&
         a.currentPage === b.currentPage &&
@@ -199,7 +200,8 @@ export const Bridge = {
         chapterIndex?: number,
         currentPage?: number,
         totalPages?: number,
-        immediate: boolean = false
+        immediate: boolean = false,
+        epoch: number = 0
     ): void {
         if (!Number.isFinite(percent)) {
             console.warn(`Bridge.onProgressUpdate: Non-finite progress percentage: ${percent}`);
@@ -210,6 +212,7 @@ export const Bridge = {
             return;
         }
         const payload: ReaderOutboundEventMap['PROGRESS_CHANGED'] = {
+            epoch,
             chapterIndex,
             progress: percent,
             blockIndex: Math.round(blockIndex),
@@ -217,13 +220,27 @@ export const Bridge = {
             ...(totalPages !== undefined ? { totalPages: Math.max(1, Math.round(totalPages)) } : {})
         };
 
+        const safeCancelRaf = (id: number) => {
+            if (typeof cancelAnimationFrame === 'function') {
+                cancelAnimationFrame(id);
+            } else {
+                clearTimeout(id as any);
+            }
+        };
+
+        const safeRequestRaf = (cb: () => void): number => {
+            if (typeof requestAnimationFrame === 'function') {
+                return requestAnimationFrame(cb);
+            }
+            return setTimeout(cb, 16) as unknown as number;
+        };
+
         if (immediate) {
-            if (progressThrottleTimer !== null) {
-                clearTimeout(progressThrottleTimer);
-                progressThrottleTimer = null;
+            if (progressRafId !== null) {
+                safeCancelRaf(progressRafId);
+                progressRafId = null;
             }
             pendingProgressPayload = null;
-            lastProgressTime = performance.now();
             lastDispatchedProgress = payload;
             this.sendEvent('PROGRESS_CHANGED', payload);
             return;
@@ -233,27 +250,13 @@ export const Bridge = {
             return;
         }
 
-        const now = performance.now();
-        const elapsed = now - lastProgressTime;
-        const THROTTLE_MS = 60;
-
         pendingProgressPayload = payload;
 
-        if (elapsed >= THROTTLE_MS) {
-            if (progressThrottleTimer !== null) {
-                clearTimeout(progressThrottleTimer);
-                progressThrottleTimer = null;
-            }
-            lastProgressTime = now;
-            pendingProgressPayload = null;
-            lastDispatchedProgress = payload;
-            this.sendEvent('PROGRESS_CHANGED', payload);
-        } else if (progressThrottleTimer === null) {
-            progressThrottleTimer = setTimeout(() => {
-                progressThrottleTimer = null;
+        if (progressRafId === null) {
+            progressRafId = safeRequestRaf(() => {
+                progressRafId = null;
                 if (pendingProgressPayload) {
                     if (!isSameProgressPayload(lastDispatchedProgress, pendingProgressPayload)) {
-                        lastProgressTime = performance.now();
                         const toSend = pendingProgressPayload;
                         pendingProgressPayload = null;
                         lastDispatchedProgress = toSend;
@@ -262,7 +265,7 @@ export const Bridge = {
                         pendingProgressPayload = null;
                     }
                 }
-            }, THROTTLE_MS - elapsed);
+            });
         }
     },
 
@@ -370,13 +373,16 @@ export function _resetInboundBridgeForTesting(): void {
     commandDispatcher = null;
     isClientReady = false;
     pendingCommands.length = 0;
-    if (progressThrottleTimer !== null) {
-        clearTimeout(progressThrottleTimer);
-        progressThrottleTimer = null;
+    if (progressRafId !== null) {
+        if (typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(progressRafId);
+        } else {
+            clearTimeout(progressRafId as any);
+        }
+        progressRafId = null;
     }
     pendingProgressPayload = null;
     lastDispatchedProgress = null;
-    lastProgressTime = 0;
 }
 
 /**
@@ -415,12 +421,4 @@ export function handleReaderCommand(cmdJson: string): void {
 
 if (typeof window !== 'undefined') {
     window.onReaderCommand = handleReaderCommand;
-
-    const earlyQueue = (window as any).__mr_queue;
-    if (Array.isArray(earlyQueue) && earlyQueue.length > 0) {
-        delete (window as any).__mr_queue;
-        for (const raw of earlyQueue) {
-            handleReaderCommand(raw);
-        }
-    }
 }

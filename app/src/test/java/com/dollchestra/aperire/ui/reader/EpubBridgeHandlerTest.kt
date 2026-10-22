@@ -40,15 +40,32 @@ class EpubBridgeHandlerTest {
 
         handler.onNativeEvent(
             type = "PROGRESS_CHANGED",
-            payloadJson = """{"chapterIndex":2,"progress":0.75,"blockIndex":12}"""
+            payloadJson = """{"epoch":10,"chapterIndex":2,"progress":0.75,"blockIndex":12}"""
         )
 
         assertNotNull(receivedEvent)
         assertTrue(receivedEvent is ReaderOutboundEvent.ProgressChanged)
         val progress = receivedEvent as ReaderOutboundEvent.ProgressChanged
+        assertEquals(10L, progress.epoch)
         assertEquals(2, progress.chapterIndex)
         assertEquals(0.75f, progress.progress, 0.001f)
         assertEquals(12, progress.blockIndex)
+    }
+
+    @Test
+    fun testDeactivatedHandlerDropsEvents() {
+        var receivedEvent: ReaderOutboundEvent? = null
+        val handler = EpubBridgeHandler(
+            onEvent = { receivedEvent = it },
+            dispatchToMain = { it() }
+        )
+        handler.deactivate()
+
+        handler.onNativeEvent(
+            type = "PROGRESS_CHANGED",
+            payloadJson = """{"epoch":10,"chapterIndex":2,"progress":0.75,"blockIndex":12}"""
+        )
+        org.junit.Assert.assertNull(receivedEvent)
     }
 
     @Test

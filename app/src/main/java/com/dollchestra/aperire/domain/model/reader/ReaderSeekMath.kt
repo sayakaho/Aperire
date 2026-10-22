@@ -183,32 +183,6 @@ object ReaderSeekMath {
         )
     }
 
-    /**
-     * 基于全书字数或字节数计算出版规范标准页码 (当前页 / 总页数)。
-     *
-     * @param globalProgress 全书归一化进度 [0f, 1f]
-     * @param wordCount 全书总有效字数
-     * @param totalBytes 全书总字节权重（作为字数缺失时的后备）
-     * @param charsPerPage 单个标准出版页的折算字符数，默认为 [DEFAULT_CHARS_PER_STANDARD_PAGE]
-     * @return 包含 (当前标准页码, 总标准页码) 的 [Pair]
-     */
-    fun calculateStandardPages(
-        globalProgress: Float,
-        wordCount: Long,
-        totalBytes: Long,
-        charsPerPage: Int = DEFAULT_CHARS_PER_STANDARD_PAGE
-    ): Pair<Int, Int> {
-        val effectiveWordCount = if (wordCount > 0L) {
-            wordCount
-        } else {
-            (totalBytes / 2L).coerceAtLeast(1L)
-        }
-        val safeCharsPerPage = charsPerPage.coerceAtLeast(100)
-        val totalStandardPages = ((effectiveWordCount + safeCharsPerPage - 1) / safeCharsPerPage).toInt().coerceAtLeast(1)
-        val currentStandardPage = ((globalProgress.coerceIn(0f, 1f) * totalStandardPages).toInt() + 1).coerceIn(1, totalStandardPages)
-        return Pair(currentStandardPage, totalStandardPages)
-    }
-
     const val MIN_DENSITY_SAMPLE_CHARS = 150L
     const val BASE_DENSITY_CHARS_PER_PAGE = 400.0
     const val BASE_DENSITY_FONT_SIZE_SP = 19.0

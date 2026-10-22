@@ -26,9 +26,11 @@ import java.io.InputStream
  * - 内部 LRU 缓存具备线程安全互斥保护，Jsoup DOM 变换为方法内局部实例操作，属于线程安全实现。
  */
 class EpubChapterPipeline(
-    maxCacheEntries: Int = 512
+    maxCacheBytes: Int = DEFAULT_CACHE_BYTES
 ) {
-    private val processedChapterHtmlCache = LruCache<String, String>(maxCacheEntries)
+    private val processedChapterHtmlCache = object : LruCache<String, String>(maxCacheBytes) {
+        override fun sizeOf(key: String, value: String): Int = value.length * 2
+    }
     private val imageDimensionsCache = LruCache<String, Pair<Int, Int>>(512)
 
     /**
@@ -100,6 +102,7 @@ class EpubChapterPipeline(
         } else {
             val rawHtml = archive.readText(normalizedTarget)
             val d = Jsoup.parse(transformHtml(rawHtml))
+            d.select("script").remove()
             rebaseRelativeUrls(d, normalizedTarget, archive, bookId)
             for (styleEl in d.select("head style")) {
                 styleEl.attr("data-chapter-index", chapterIndex.toString())
@@ -162,6 +165,7 @@ class EpubChapterPipeline(
     ): Document {
         val firstPath = splitPaths.first()
         val primaryDoc = Jsoup.parse(transformHtml(archive.readText(firstPath)))
+        primaryDoc.select("script").remove()
         rebaseRelativeUrls(primaryDoc, firstPath, archive, bookId)
         for (styleEl in primaryDoc.select("head style")) {
             styleEl.attr("data-chapter-index", chapterIndex.toString())
@@ -173,6 +177,7 @@ class EpubChapterPipeline(
         for (i in 1 until splitPaths.size) {
             val partPath = splitPaths[i]
             val partDoc = Jsoup.parse(transformHtml(archive.readText(partPath)))
+            partDoc.select("script").remove()
             rebaseRelativeUrls(partDoc, partPath, archive, bookId)
 
             for (styleEl in partDoc.select("head style")) {
@@ -459,6 +464,8 @@ class EpubChapterPipeline(
     }
 
     companion object {
+        const val DEFAULT_CACHE_BYTES = 32 * 1024 * 1024
+
         val SVG_VIEWBOX_REGEX = Regex(
             """viewBox\s*=\s*["'][^"']*?\b0\s+0\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)["']""",
             RegexOption.IGNORE_CASE

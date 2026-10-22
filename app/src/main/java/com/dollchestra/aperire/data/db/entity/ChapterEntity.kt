@@ -26,7 +26,7 @@ import com.dollchestra.aperire.domain.model.Chapter
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["bookId", "index"])]
+    indices = [Index(value = ["bookId", "index"], unique = true)]
 )
 data class ChapterEntity(
     @PrimaryKey(autoGenerate = true)

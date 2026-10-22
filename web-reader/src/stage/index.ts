@@ -24,7 +24,7 @@ export interface StageEngine {
     ): Promise<void>;
     restoreProgress(progress: number, blockIndex?: number, requestId?: number, chapterIndex?: number, targetImagePath?: string): Promise<void>;
     checkScrollState(): void;
-    reportProgress(current: number, max: number, blockIndex?: number, section?: HTMLElement | null, chapterIndex?: number): void;
+    reportProgress(current: number, max: number, blockIndex?: number, section?: HTMLElement | null, chapterIndex?: number, immediate?: boolean): void;
     getCurrentChapterIndex(): number;
     turnNextPage(fromX?: number): void;
     turnPrevPage(fromX?: number): void;
@@ -33,6 +33,7 @@ export interface StageEngine {
     springBack(fromX: number): void;
     scrollToEnd(): void;
     stopScroll(): void;
+    notifyUserInteraction?(): void;
     isAnimating(): boolean;
     setAnimating(val: boolean): void;
     destroy(): void;
@@ -53,6 +54,7 @@ export class StageManager implements StageEngine {
     private currentChapterIndex = -1;
     private lastAckRequestId = 0;
     private activeNavigationEpoch = 0;
+    private userInteractionEpoch = 0;
     private scrollRafId = 0;
 
     isStageInitialized(): boolean {
@@ -66,10 +68,21 @@ export class StageManager implements StageEngine {
         if (typeof window !== 'undefined') {
             window.addEventListener('scroll', this.onScrollOrResize, { passive: true });
             window.addEventListener('resize', this.onScrollOrResize, { passive: true });
+            window.addEventListener('touchstart', this.onUserInteraction, { passive: true });
+            window.addEventListener('wheel', this.onUserInteraction, { passive: true });
+            window.addEventListener('keydown', this.onUserInteraction, { passive: true });
         }
         const callbacks = {
             onProgress: (info: ScrollProgressInfo, immediate?: boolean) => {
-                Bridge.onProgressUpdate(info.percent, info.blockIndex, info.chapterIndex, info.currentPage, info.totalPages, immediate);
+                Bridge.onProgressUpdate(
+                    info.percent,
+                    info.blockIndex,
+                    info.chapterIndex,
+                    info.currentPage,
+                    info.totalPages,
+                    immediate,
+                    this.activeNavigationEpoch
+                );
             },
             onBoundary: (direction: 'next' | 'prev') => {
                 if (direction === 'next') {
@@ -85,6 +98,14 @@ export class StageManager implements StageEngine {
         this.pagedLayout.setCallbacks(callbacks);
         this.scrollLayout.setCallbacks(callbacks);
     }
+
+    notifyUserInteraction(): void {
+        this.userInteractionEpoch = this.activeNavigationEpoch;
+    }
+
+    private onUserInteraction = (): void => {
+        this.userInteractionEpoch = this.activeNavigationEpoch;
+    };
 
     private onScrollOrResize = (): void => {
         if (this.scrollRafId) cancelAnimationFrame(this.scrollRafId);
@@ -275,7 +296,10 @@ export class StageManager implements StageEngine {
 
             return ensureImagesLoaded(entry.section).then(() => {
                 if (this.activeNavigationEpoch !== epoch || this.currentChapterIndex !== chapterIndex) return;
-                engine.scrollToChapter(entry.section, toEnd, initialProgress, initialBlockIndex, targetImagePath);
+                // 若用户在导航开始后已产生触摸滑动交互，绝不能强行重置滚回初始定位锚点，消除橡皮筋抽动
+                if (this.userInteractionEpoch !== epoch) {
+                    engine.scrollToChapter(entry.section, toEnd, initialProgress, initialBlockIndex, targetImagePath);
+                }
                 requestAnimationFrame(() => {
                     if (this.activeNavigationEpoch !== epoch) return;
                     this.notifyNavigationComplete(requestId, chapterIndex, true);
@@ -339,12 +363,13 @@ export class StageManager implements StageEngine {
         max: number,
         blockIndex?: number,
         section?: HTMLElement | null,
-        chapterIndex?: number
+        chapterIndex?: number,
+        immediate?: boolean
     ): void {
         const targetChapter = (typeof chapterIndex === 'number' && chapterIndex >= 0)
             ? chapterIndex
             : (this.currentChapterIndex >= 0 ? this.currentChapterIndex : undefined);
-        this.getActiveLayoutEngine().reportProgress(current, max, blockIndex ?? 0, section, targetChapter);
+        this.getActiveLayoutEngine().reportProgress(current, max, blockIndex ?? 0, section, targetChapter, immediate);
     }
 
     // ==========================================
@@ -352,6 +377,7 @@ export class StageManager implements StageEngine {
     // ==========================================
 
     turnNextPage(fromX: number = 0): void {
+        this.notifyUserInteraction();
         const { totalChapters, minChapterIndex } = getMetadata();
         this.getActiveLayoutEngine().turnNextPage({
             currentChapterIndex: this.currentChapterIndex,
@@ -363,6 +389,7 @@ export class StageManager implements StageEngine {
     }
 
     turnPrevPage(fromX: number = 0): void {
+        this.notifyUserInteraction();
         const { totalChapters, minChapterIndex } = getMetadata();
         this.getActiveLayoutEngine().turnPrevPage({
             currentChapterIndex: this.currentChapterIndex,
@@ -374,6 +401,7 @@ export class StageManager implements StageEngine {
     }
 
     dragFollow(dx: number): void {
+        this.notifyUserInteraction();
         if (isPaged()) {
             this.pagedLayout.dragFollow(dx);
         }
@@ -463,8 +491,13 @@ export class StageManager implements StageEngine {
     }
 
     destroy(): void {
-        window.removeEventListener('scroll', this.onScrollOrResize);
-        window.removeEventListener('resize', this.onScrollOrResize);
+        if (typeof window !== 'undefined') {
+            window.removeEventListener('scroll', this.onScrollOrResize);
+            window.removeEventListener('resize', this.onScrollOrResize);
+            window.removeEventListener('touchstart', this.onUserInteraction);
+            window.removeEventListener('wheel', this.onUserInteraction);
+            window.removeEventListener('keydown', this.onUserInteraction);
+        }
         if (this.scrollRafId) {
             cancelAnimationFrame(this.scrollRafId);
             this.scrollRafId = 0;
@@ -476,6 +509,8 @@ export class StageManager implements StageEngine {
         this.isInitialized = false;
         this.currentChapterIndex = -1;
         this.lastAckRequestId = 0;
+        this.activeNavigationEpoch = 0;
+        this.userInteractionEpoch = 0;
     }
 }
 

@@ -26,29 +26,33 @@ export function removeChapterStyles(chapterIndex: number): void {
     elements.forEach((el) => el.remove());
 }
 
+let sharedParser: DOMParser | null = null;
+
+function getDOMParser(): DOMParser {
+    if (!sharedParser) {
+        sharedParser = new DOMParser();
+    }
+    return sharedParser;
+}
+
 /**
  * 解析章节 HTML 文本并提取正文 section 与关联样式
  * 数据层已在 Kotlin 管道完成终态 URL 绝对化变基与外壳包装，此处直接消费
  */
 export function parseChapterHtml(htmlText: string, chapterIndex: number): ParsedChapter | null {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(htmlText, 'text/html');
+    const doc = getDOMParser().parseFromString(htmlText, 'text/html');
 
-    // 提取章节内部样式节点并打上 data-chapter-index 标记
+    // 提取章节内部样式节点并打上 data-chapter-index 标记 (无需 cloneNode，直接复用解析节点)
     const styleElements: (HTMLStyleElement | HTMLLinkElement)[] = [];
     const styles = doc.querySelectorAll('head style:not(#mr-initial-theme), head link[rel="stylesheet"]:not([href*="__aperire"])');
     styles.forEach((st) => {
-        if (st.tagName.toLowerCase() === 'style') {
-            const clone = st.cloneNode(true) as HTMLStyleElement;
-            clone.setAttribute('data-chapter-index', chapterIndex.toString());
-            styleElements.push(clone);
-        } else if (st.tagName.toLowerCase() === 'link') {
-            const href = st.getAttribute('href');
-            if (href) {
-                const clone = st.cloneNode(true) as HTMLLinkElement;
-                clone.setAttribute('data-chapter-index', chapterIndex.toString());
-                styleElements.push(clone);
-            }
+        const tag = st.tagName.toLowerCase();
+        if (tag === 'style') {
+            st.setAttribute('data-chapter-index', chapterIndex.toString());
+            styleElements.push(st as HTMLStyleElement);
+        } else if (tag === 'link' && st.getAttribute('href')) {
+            st.setAttribute('data-chapter-index', chapterIndex.toString());
+            styleElements.push(st as HTMLLinkElement);
         }
     });
 
@@ -69,7 +73,6 @@ export function parseChapterHtml(htmlText: string, chapterIndex: number): Parsed
         section.id = `chapter-${chapterIndex}`;
         section.setAttribute('data-chapter-index', chapterIndex.toString());
 
-        // 采用节点指针搬迁（Node Adoption）替代 innerHTML 序列化，消除大章节二次反序列化解析开销
         while (newBody.firstChild) {
             section.appendChild(newBody.firstChild);
         }

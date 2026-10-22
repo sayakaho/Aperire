@@ -30,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -111,6 +112,8 @@ class ReaderViewModel(
     private var activePendingEpoch: Long = 0L
     @Volatile
     private var pendingTargetChapter: Int = -1
+    @Volatile
+    private var lastConfirmedChapterIndex: Int = initialChapterIndex ?: 0
     private val bookmarkMutex = Mutex()
     private var epubArchive: EpubArchive? = null
     private val archiveLock = Any()
@@ -362,6 +365,7 @@ class ReaderViewModel(
         if (requestId >= activePendingEpoch && activePendingEpoch != 0L) {
             activePendingEpoch = 0L
             pendingTargetChapter = -1
+            lastConfirmedChapterIndex = chapterIndex
             watchdogJob?.cancel()
             watchdogJob = null
             if (_uiState.value.seekRequestId == requestId) {
@@ -406,6 +410,7 @@ class ReaderViewModel(
         activePendingEpoch = epoch
         pendingTargetChapter = chapterIndex
 
+        val rollbackIndex = lastConfirmedChapterIndex
         // Watchdog: 5.0 秒看门狗自动恢复（必须大于 Web 端最大耗时，含 ensureImagesLoaded 1500ms + rAF + IPC 时延）
         watchdogJob?.cancel()
         watchdogJob = viewModelScope.launch {
@@ -414,7 +419,13 @@ class ReaderViewModel(
                 activePendingEpoch = 0L
                 pendingTargetChapter = -1
                 if (_uiState.value.seekRequestId == epoch) {
-                    _uiState.update { it.copy(seekRequestId = 0L, targetImagePath = null) }
+                    _uiState.update {
+                        it.copy(
+                            seekRequestId = 0L,
+                            targetImagePath = null,
+                            currentChapterIndex = rollbackIndex
+                        )
+                    }
                 }
             }
         }
@@ -552,9 +563,10 @@ class ReaderViewModel(
      */
     suspend fun toggleBookmark(charOffset: Int): Boolean = bookmarkMutex.withLock {
         val chapterIndex = _uiState.value.currentChapterIndex
+        val isEpub = _uiState.value.book?.format.equals("epub", ignoreCase = true)
         val existingBookmarks = annotationRepository.getBookmarks(bookId).first()
         val found = existingBookmarks.find {
-            it.matchesOffset(chapterIndex, charOffset)
+            it.matchesOffset(chapterIndex, charOffset, isEpub = isEpub)
         }
         if (found != null) {
             annotationRepository.deleteBookmark(found.id)
@@ -622,7 +634,8 @@ class ReaderViewModel(
         chapterProgress: Float = 0f,
         currentPage: Int = 1,
         totalPages: Int = 0,
-        immediate: Boolean = false
+        immediate: Boolean = false,
+        epoch: Long = 0L
     ) {
         if (charOffset == Int.MAX_VALUE) return
 
@@ -630,9 +643,15 @@ class ReaderViewModel(
             return
         }
 
-        if (!immediate && activePendingEpoch != 0L) {
+        if (!immediate && activePendingEpoch != 0L && (epoch == 0L || epoch < activePendingEpoch)) {
             return
         }
+
+        if (!immediate && chapterIndex != _uiState.value.currentChapterIndex) {
+            return
+        }
+
+        lastConfirmedChapterIndex = chapterIndex
 
         val isCurrentCover = _uiState.value.chapters.getOrNull(_uiState.value.currentChapterIndex)?.isCover == true
         if (!immediate && isCurrentCover) {
@@ -725,7 +744,10 @@ class ReaderViewModel(
             saveProgressJob = null
             backgroundScope.launch {
                 runCatching { repository.saveProgress(pending) }
+                backgroundScope.cancel()
             }
+        } else {
+            backgroundScope.cancel()
         }
         synchronized(archiveLock) {
             epubArchive?.close()

@@ -496,8 +496,8 @@ fun ReaderScreen(
                             onSelectChapter = { newIndex ->
                                 viewModel.switchChapter(newIndex)
                             },
-                            onProgressUpdate = { chapterIndex, offset, chapterProgress, currentPage, totalPages ->
-                                viewModel.updateProgress(chapterIndex, offset, chapterProgress, currentPage, totalPages)
+                            onProgressUpdate = { chapterIndex, offset, chapterProgress, currentPage, totalPages, epoch ->
+                                viewModel.updateProgress(chapterIndex, offset, chapterProgress, currentPage, totalPages, epoch = epoch)
                             },
                             onToggleBookmark = { offset ->
                                 viewModel.toggleBookmark(offset)

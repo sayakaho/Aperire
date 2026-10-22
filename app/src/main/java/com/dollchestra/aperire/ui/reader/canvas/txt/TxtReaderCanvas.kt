@@ -204,7 +204,7 @@ fun TxtReaderCanvas(
                             currentPage = pagerState.currentPage + 1,
                             totalPages = pages.size
                         )
-                        onProgressUpdate(uiState.currentChapterIndex, page.startCharOffset, chapterProg, pagerState.currentPage + 1, pages.size)
+                        onProgressUpdate(uiState.currentChapterIndex, page.startCharOffset, chapterProg, pagerState.currentPage + 1, pages.size, 0L)
                     }
                 }
 
@@ -400,7 +400,7 @@ fun TxtReaderCanvas(
                             currentPage = lazyListState.firstVisibleItemIndex + 1,
                             totalPages = totalBlocks
                         )
-                        onProgressUpdate(uiState.currentChapterIndex, offset, chapterProg, lazyListState.firstVisibleItemIndex + 1, totalBlocks)
+                        onProgressUpdate(uiState.currentChapterIndex, offset, chapterProg, lazyListState.firstVisibleItemIndex + 1, totalBlocks, 0L)
                     }
                 }
 

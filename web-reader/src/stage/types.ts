@@ -53,7 +53,14 @@ export interface LayoutEngine {
         targetImagePath?: string
     ): void;
     checkScrollState(currentChapterIndex: number): void;
-    reportProgress(current: number, max: number, blockIndex?: number, section?: HTMLElement | null, chapterIndex?: number): void;
+    reportProgress(
+        current: number,
+        max: number,
+        blockIndex?: number,
+        section?: HTMLElement | null,
+        chapterIndex?: number,
+        immediate?: boolean
+    ): void;
     turnNextPage(context: TurnPageContext): void;
     turnPrevPage(context: TurnPageContext): void;
     dragFollow?(dx: number): void;

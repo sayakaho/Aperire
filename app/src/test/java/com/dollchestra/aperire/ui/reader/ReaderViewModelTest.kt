@@ -2,6 +2,7 @@ package com.dollchestra.aperire.ui.reader
 
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.ReadingProgress
+import com.dollchestra.aperire.domain.model.matchesOffset
 import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
@@ -508,6 +509,28 @@ class ReaderViewModelTest {
         // 封面章节的页码绝不污染样本池
         updateProgress(chapterIndex = 0, charOffset = 0, chapterProgress = 0f, currentPage = 1, totalPages = 1)
         assertFalse(uiState.chapterPageCounts.containsKey(0))
+    }
+
+    @Test
+    fun testBookmarkMatchesOffsetEpubVsTxt() {
+        val bookmark = com.dollchestra.aperire.domain.model.Bookmark(
+            id = 1,
+            bookId = 1,
+            chapterIndex = 3,
+            charOffset = 5,
+            title = "Chapter 3",
+            snippet = "Test"
+        )
+
+        // EPUB 模式：精确块索引匹配，绝不因 100 字符容差误判相邻段落
+        assertTrue(bookmark.matchesOffset(targetChapterIndex = 3, targetCharOffset = 5, isEpub = true))
+        assertFalse(bookmark.matchesOffset(targetChapterIndex = 3, targetCharOffset = 6, isEpub = true))
+        assertFalse(bookmark.matchesOffset(targetChapterIndex = 3, targetCharOffset = 50, isEpub = true))
+
+        // TXT 模式：保留 100 字符容差匹配
+        assertTrue(bookmark.matchesOffset(targetChapterIndex = 3, targetCharOffset = 50, isEpub = false))
+        assertFalse(bookmark.matchesOffset(targetChapterIndex = 3, targetCharOffset = 150, isEpub = false))
+        assertFalse(bookmark.matchesOffset(targetChapterIndex = 4, targetCharOffset = 5, isEpub = false))
     }
 }
 

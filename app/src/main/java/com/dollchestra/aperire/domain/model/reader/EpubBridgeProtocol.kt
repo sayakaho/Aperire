@@ -163,6 +163,7 @@ sealed class ReaderOutboundEvent {
     @Serializable
     @SerialName("PROGRESS_CHANGED")
     data class ProgressChanged(
+        val epoch: Long = 0L,
         val chapterIndex: Int,
         val progress: Float,
         val blockIndex: Int = 0,

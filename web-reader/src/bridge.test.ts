@@ -166,8 +166,13 @@ describe('WebReader Bridge & Inbound Validation', () => {
                 Bridge.onProgressUpdate(0.5, 2, 3, 1, 10, true);
                 expect(events.length).toBe(1);
                 expect(events[0].type).toBe('PROGRESS_CHANGED');
+                expect(events[0].data.epoch).toBe(0);
                 expect(events[0].data.chapterIndex).toBe(3);
                 expect(events[0].data.blockIndex).toBe(2);
+
+                Bridge.onProgressUpdate(0.6, 2, 3, 1, 10, true, 42);
+                expect(events.length).toBe(2);
+                expect(events[1].data.epoch).toBe(42);
             } finally {
                 if (hadWindow) {
                     (globalThis as any).window = originalWindow;

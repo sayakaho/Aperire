@@ -26,10 +26,20 @@ class EpubWebViewClient(
     private val chaptersProvider: () -> List<Chapter>,
     private val assetProvider: EpubAssetProvider,
     var onSelectChapter: ((Int) -> Unit)? = null,
-    var onPageFinished: ((view: WebView?, url: String?) -> Unit)? = null
+    var onPageFinished: ((view: WebView?, url: String?) -> Unit)? = null,
+    var onRenderProcessCrashed: ((didCrash: Boolean) -> Unit)? = null
 ) : WebViewClient() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+        val didCrash = detail?.didCrash() ?: true
+        android.util.Log.e("EpubWebViewClient", "Chromium render process gone (didCrash=$didCrash), self-healing initiated")
+        mainHandler.post {
+            onRenderProcessCrashed?.invoke(didCrash)
+        }
+        return true
+    }
 
     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
         val url = request?.url?.toString() ?: return false
@@ -53,7 +63,8 @@ class EpubWebViewClient(
     ): WebResourceResponse? {
         return assetProvider.provideAsset(
             request?.url?.toString(),
-            isForMainFrame = request?.isForMainFrame ?: true
+            isForMainFrame = request?.isForMainFrame ?: true,
+            requestHeaders = request?.requestHeaders
         )
     }
 

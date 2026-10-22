@@ -26,7 +26,7 @@ import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler
  */
 class EpubEngineController(
     private val onNavigationAck: (requestId: Long, chapterIndex: Int) -> Unit = { _, _ -> },
-    private val onProgressUpdate: (chapterIndex: Int, blockIndex: Int, progress: Float, currentPage: Int, totalPages: Int) -> Unit = { _, _, _, _, _ -> },
+    private val onProgressUpdate: (chapterIndex: Int, blockIndex: Int, progress: Float, currentPage: Int, totalPages: Int, epoch: Long) -> Unit = { _, _, _, _, _, _ -> },
     private val onPrevChapter: () -> Unit = {},
     private val onNextChapter: () -> Unit = {},
     private val onToggleControls: () -> Unit = {},
@@ -39,6 +39,13 @@ class EpubEngineController(
 
     var lastLoadedChapterIndex: Int? = null
         internal set
+
+    /**
+     * 在看门狗超时或渲染异常时重置内部拦截状态，解除指令死锁。
+     */
+    fun recoverFromFailure() {
+        lastLoadedChapterIndex = null
+    }
 
     var isInitialPageLoaded: Boolean = false
         private set
@@ -312,7 +319,7 @@ class EpubEngineController(
             }
             is ReaderOutboundEvent.ProgressChanged -> {
                 lastLoadedChapterIndex = event.chapterIndex
-                onProgressUpdate(event.chapterIndex, event.blockIndex, event.progress, event.currentPage, event.totalPages)
+                onProgressUpdate(event.chapterIndex, event.blockIndex, event.progress, event.currentPage, event.totalPages, event.epoch)
             }
             is ReaderOutboundEvent.DampedPull -> {
                 onDampedPullProgress(event.progress, event.direction)

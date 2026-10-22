@@ -26,7 +26,7 @@ data class ReaderCanvasState(
     val onPrevChapter: () -> Unit,
     val onNextChapter: () -> Unit,
     val onSelectChapter: ((Int) -> Unit)? = null,
-    val onProgressUpdate: (chapterIndex: Int, charOffset: Int, chapterProgress: Float, currentPage: Int, totalPages: Int) -> Unit,
+    val onProgressUpdate: (chapterIndex: Int, charOffset: Int, chapterProgress: Float, currentPage: Int, totalPages: Int, epoch: Long) -> Unit,
     val onToggleBookmark: (suspend (Int) -> Boolean)? = null,
     val onToggleAutoTurn: (() -> Unit)? = null,
     val onCycleTheme: (() -> Unit)? = null,

@@ -144,8 +144,8 @@ fun EpubWebViewCanvas(
             onNavigationAck = { reqId, chIdx ->
                 currentOnNavigationAck?.invoke(reqId, chIdx)
             },
-            onProgressUpdate = { chIdx, blkIdx, prog, cur, tot ->
-                currentOnProgressUpdate(chIdx, blkIdx, prog, cur, tot)
+            onProgressUpdate = { chIdx, blkIdx, prog, cur, tot, epoch ->
+                currentOnProgressUpdate(chIdx, blkIdx, prog, cur, tot, epoch)
             },
             onPrevChapter = {
                 currentOnPrevChapter()
@@ -313,6 +313,9 @@ fun EpubWebViewCanvas(
                         },
                         onPageFinished = { _, url ->
                             controller.onPageFinished(url, virtualDomain)
+                        },
+                        onRenderProcessCrashed = {
+                            controller.recoverFromFailure()
                         }
                     )
                 }
@@ -325,6 +328,7 @@ fun EpubWebViewCanvas(
                 webView.canPullNext = chapters.isEmpty() || chapter.index < chapters.size - 1
             },
             onRelease = { webView ->
+                controller.bridgeHandler.deactivate()
                 controller.detachWebView()
                 webView.onOverscrollProgress = null
                 webView.onOverscrollRelease = null

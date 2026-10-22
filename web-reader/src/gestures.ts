@@ -152,7 +152,7 @@ function handleTap(fractionX: number, fractionY: number): void {
 }
 
 function getPullThreshold(): number {
-    return readerStore.getState().gestures.pullThresholdDp ?? 72;
+    return readerStore.getState().gestures.pullThresholdDp ?? DampedOverscrollTokens.ThresholdDp;
 }
 
 export type GestureMode = 'undecided' | 'damped' | 'drag';

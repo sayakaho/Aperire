@@ -27,6 +27,7 @@ import com.dollchestra.aperire.domain.model.Book
         Index(value = ["originalFileName", "fileSize"]),
         Index(value = ["sourceUri"]),
         Index(value = ["fileHash"]),
+        Index(value = ["lastReadAt"]),
         Index(value = ["bookUuid"], unique = true)
     ]
 )
