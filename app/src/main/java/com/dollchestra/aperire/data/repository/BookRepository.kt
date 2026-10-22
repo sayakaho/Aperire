@@ -42,6 +42,7 @@ class BookRepository(private val context: Context) {
         const val DEFAULT_INITIAL_BOOKS_LIMIT = 20
 
         private val bookMemoryCache = ConcurrentHashMap<Long, Book>()
+        private val fullyLoadedBookIds = java.util.Collections.newSetFromMap(ConcurrentHashMap<Long, Boolean>())
         private val chaptersMemoryCache = ConcurrentHashMap<Long, List<Chapter>>()
         private val progressMemoryCache = ConcurrentHashMap<Long, ReadingProgress>()
         private val lastPersistedProgress = ConcurrentHashMap<Long, ReadingProgress>()
@@ -51,39 +52,27 @@ class BookRepository(private val context: Context) {
         private const val PROGRESS_MIN_CHAR_OFFSET_DELTA = 64
         private const val PROGRESS_MIN_CHAPTER_PROGRESS_DELTA = 0.05f
 
-        /**
-         * 从进程级热缓存中获取书籍实体。
-         *
-         * @param bookId 书籍数据库主键 ID
-         * @return 命中缓存返回 [Book]，未命中返回 null
-         */
         fun getCachedBook(bookId: Long): Book? = bookMemoryCache[bookId]
 
-        /**
-         * 将书籍实体置入进程级热缓存。
-         *
-         * @param book 待缓存的书籍领域模型
-         */
         fun putCachedBook(book: Book) {
             bookMemoryCache[book.id] = book
+            if (book.description != null || book.tocJson != null || book.illustrationsJson != null) {
+                fullyLoadedBookIds.add(book.id)
+            }
         }
 
-        /**
-         * 批量将书籍列表合并入热缓存，保留已有缓存中更完整的扩展清单信息（描述、目录树、插图）。
-         *
-         * @param books 待批量置入的书籍列表
-         */
         fun putCachedBooks(books: List<Book>) {
             for (book in books) {
-                val existing = bookMemoryCache[book.id]
-                if (existing != null && (existing.description != null || existing.tocJson != null || existing.illustrationsJson != null)) {
-                    bookMemoryCache[book.id] = book.copy(
-                        description = existing.description,
-                        tocJson = existing.tocJson,
-                        illustrationsJson = existing.illustrationsJson
-                    )
-                } else {
-                    bookMemoryCache[book.id] = book
+                bookMemoryCache.compute(book.id) { _, existing ->
+                    if (existing != null && fullyLoadedBookIds.contains(book.id)) {
+                        book.copy(
+                            description = existing.description,
+                            tocJson = existing.tocJson,
+                            illustrationsJson = existing.illustrationsJson
+                        )
+                    } else {
+                        book
+                    }
                 }
             }
         }
@@ -135,12 +124,8 @@ class BookRepository(private val context: Context) {
             lastPersistedTime.remove(bookId)
         }
 
-        /**
-         * 全量驱逐指定书籍的所有内存缓存（书籍详情、章节列表与阅读进度）。
-         *
-         * @param bookId 目标书籍数据库主键 ID
-         */
         fun evictCachedBook(bookId: Long) {
+            fullyLoadedBookIds.remove(bookId)
             bookMemoryCache.remove(bookId)
             chaptersMemoryCache.remove(bookId)
             progressMemoryCache.remove(bookId)
@@ -183,21 +168,20 @@ class BookRepository(private val context: Context) {
 
     /**
      * 获取指定单本书籍详情及伴生清单（目录树、描述与插图清单）。
-     *
-     * 优先直接返回具备完整扩展信息的内存热缓存；未命中时穿透查询数据库并回填热缓存。
-     *
-     * @param bookId 目标书籍主键 ID
-     * @return 组装完整的 [Book] 领域对象；若不存在则返回 null
+     * 优先直接返回完整加载的内存热缓存；未命中时穿透查询数据库并回填热缓存。
      */
     suspend fun getBook(bookId: Long): Book? = withContext(Dispatchers.IO) {
-        val cached = getCachedBook(bookId)
-        if (cached != null && (cached.description != null || cached.tocJson != null || cached.illustrationsJson != null)) {
-            return@withContext cached
+        if (fullyLoadedBookIds.contains(bookId)) {
+            val cached = getCachedBook(bookId)
+            if (cached != null) {
+                return@withContext cached
+            }
         }
         val entity = bookDao.getBookById(bookId) ?: return@withContext null
         val manifest = bookManifestDao.getManifest(bookId)
         val domain = entity.toDomain(manifest)
         putCachedBook(domain)
+        fullyLoadedBookIds.add(bookId)
         domain
     }
 
