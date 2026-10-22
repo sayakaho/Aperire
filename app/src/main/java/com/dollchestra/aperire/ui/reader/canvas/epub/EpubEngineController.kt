@@ -27,8 +27,7 @@ import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler
  */
 class EpubEngineController(
     private val onNavigationAck: (requestId: Long, chapterIndex: Int) -> Unit = { _, _ -> },
-    private val onProgressUpdate: (chapterIndex: Int, blockIndex: Int, progress: Float) -> Unit = { _, _, _ -> },
-    private val onPageProgressChanged: (currentPage: Int, totalPages: Int) -> Unit = { _, _ -> },
+    private val onProgressUpdate: (chapterIndex: Int, blockIndex: Int, progress: Float, currentPage: Int, totalPages: Int) -> Unit = { _, _, _, _, _ -> },
     private val onChapterIndexChanged: (chapterIndex: Int) -> Unit = {},
     private val onPrevChapter: () -> Unit = {},
     private val onNextChapter: () -> Unit = {},
@@ -404,13 +403,7 @@ class EpubEngineController(
             }
             is ReaderOutboundEvent.ProgressChanged -> {
                 lastLoadedChapterIndex = event.chapterIndex
-                onProgressUpdate(event.chapterIndex, event.blockIndex, event.progress)
-                if (event.totalPages > 0) {
-                    onPageProgressChanged(event.currentPage, event.totalPages)
-                }
-            }
-            is ReaderOutboundEvent.PageProgressChanged -> {
-                onPageProgressChanged(event.currentPage, event.totalPages)
+                onProgressUpdate(event.chapterIndex, event.blockIndex, event.progress, event.currentPage, event.totalPages)
             }
             is ReaderOutboundEvent.ChapterChanged -> {
                 lastLoadedChapterIndex = event.chapterIndex

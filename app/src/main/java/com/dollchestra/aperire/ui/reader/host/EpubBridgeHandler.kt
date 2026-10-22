@@ -57,7 +57,6 @@ class EpubBridgeHandler(
         val KNOWN_EVENT_TYPES: Set<String> = setOf(
             "NAV_ACK",
             "PROGRESS_CHANGED",
-            "PAGE_PROGRESS_CHANGED",
             "CHAPTER_CHANGED",
             "DAMPED_PULL",
             "DAMPED_RELEASE",
@@ -94,7 +93,6 @@ class EpubBridgeHandler(
                         require(progress.chapterIndex >= 0) { "PROGRESS_CHANGED chapterIndex cannot be negative: ${progress.chapterIndex}" }
                         progress
                     }
-                    "PAGE_PROGRESS_CHANGED" -> com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.PageProgressChanged>(safeJsonStr)
                     "CHAPTER_CHANGED" -> {
                         val chapter = com.dollchestra.aperire.domain.model.reader.ReaderJson.decodeFromString<ReaderOutboundEvent.ChapterChanged>(safeJsonStr)
                         require(chapter.chapterIndex >= 0) { "CHAPTER_CHANGED chapterIndex cannot be negative: ${chapter.chapterIndex}" }

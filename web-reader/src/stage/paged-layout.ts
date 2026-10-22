@@ -15,6 +15,24 @@ import { executePageTurnTransition, executeSpringBackTransition, resetAnimationL
 const PAGED_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'paged-mode']);
 
 /**
+ * 水平多栏分页模式下的物理分页与归一化进度度量纯函数
+ */
+export function computePagedPagination(
+    currentX: number,
+    totalWidth: number,
+    windowWidth: number
+): { percent: number; currentPage: number; totalPages: number } {
+    const step = Math.max(1, windowWidth);
+    const maxScrollX = Math.max(0, totalWidth - step);
+    const clampedX = Math.min(maxScrollX, Math.max(0, Number.isFinite(currentX) ? currentX : 0));
+    const percent = maxScrollX > 2 ? Math.min(1.0, Math.max(0.0, clampedX / maxScrollX)) : 0.0;
+    const totalPages = Math.max(1, Math.ceil((totalWidth - 2) / step));
+    const currentPage = Math.min(totalPages, Math.max(1, Math.round(clampedX / step) + 1));
+
+    return { percent, currentPage, totalPages };
+}
+
+/**
  * 在水平多栏排版下，以 O(log N) 二分探查当前可视列的第一个段落块
  */
 export function findPagedVisibleBlock(container: HTMLElement, _windowWidth: number): VisibleBlock | null {
@@ -147,9 +165,6 @@ export class PagedLayout implements LayoutEngine {
         const windowWidth = window.innerWidth;
         const totalWidth = getScrollWidth();
 
-        const maxScrollX = Math.max(1, totalWidth - windowWidth);
-        const percent = Math.min(1.0, Math.max(0.0, currentX / maxScrollX));
-
         const { activeStage } = ensureContainers();
         const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${currentChapterIndex}"]`);
         let blockIndex = 0;
@@ -160,9 +175,7 @@ export class PagedLayout implements LayoutEngine {
             }
         }
 
-        const step = windowWidth;
-        const totalPages = Math.max(1, Math.ceil((totalWidth - 2) / step));
-        const currentPage = Math.min(totalPages, Math.max(1, Math.round(currentX / step) + 1));
+        const { percent, currentPage, totalPages } = computePagedPagination(currentX, totalWidth, windowWidth);
         this.callbacks?.onProgress({
             percent,
             blockIndex,
@@ -174,12 +187,11 @@ export class PagedLayout implements LayoutEngine {
 
     reportProgress(
         current: number,
-        max: number,
+        _max: number,
         blockIndex?: number,
         section?: HTMLElement | null,
         chapterIndex?: number
     ): void {
-        const percent = max > 0 ? Math.min(1.0, Math.max(0.0, current / max)) : 0;
         const targetSection = section || document.querySelector<HTMLElement>('#mr-active-stage > section.mr-chapter');
 
         let resolvedChapterIndex: number | undefined = (typeof chapterIndex === 'number' && Number.isInteger(chapterIndex) && chapterIndex >= 0)
@@ -207,10 +219,11 @@ export class PagedLayout implements LayoutEngine {
             resolvedBlockIndex = topBlock ? topBlock.index : 0;
         }
 
-        const step = window.innerWidth;
-        const totalWidth = getScrollWidth();
-        const totalPages = Math.max(1, Math.ceil((totalWidth - 2) / step));
-        const currentPage = Math.min(totalPages, Math.max(1, Math.round(current / step) + 1));
+        const { percent, currentPage, totalPages } = computePagedPagination(
+            current,
+            getScrollWidth(),
+            window.innerWidth
+        );
 
         this.callbacks?.onProgress({
             percent,

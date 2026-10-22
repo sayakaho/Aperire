@@ -499,8 +499,8 @@ fun ReaderScreen(
                             onSelectChapter = { newIndex ->
                                 viewModel.switchChapter(newIndex)
                             },
-                            onProgressUpdate = { chapterIndex, offset, chapterProgress ->
-                                viewModel.updateProgress(chapterIndex, offset, chapterProgress)
+                            onProgressUpdate = { chapterIndex, offset, chapterProgress, currentPage, totalPages ->
+                                viewModel.updateProgress(chapterIndex, offset, chapterProgress, currentPage, totalPages)
                             },
                             onToggleBookmark = { offset ->
                                 viewModel.toggleBookmark(offset)
@@ -510,9 +510,6 @@ fun ReaderScreen(
                             },
                             onCycleTheme = {
                                 viewModel.cycleTheme()
-                            },
-                            onPageProgressChanged = { current, total ->
-                                viewModel.updatePageProgress(current, total)
                             },
                             onNavigationAck = viewModel::onNavigationAck,
                             onBack = handleBack

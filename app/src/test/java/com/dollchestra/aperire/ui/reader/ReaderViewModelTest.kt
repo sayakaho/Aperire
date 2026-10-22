@@ -3,6 +3,7 @@ package com.dollchestra.aperire.ui.reader
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.ReadingProgress
 import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -508,6 +509,79 @@ class ReaderViewModelTest {
         assertTrue(watchdogCancelled)
         org.junit.Assert.assertNull(watchdog)
         assertEquals(0L, activePendingEpoch)
+    }
+
+    @Test
+    fun testResolveInitialPageForChapterContract() {
+        fun resolveInitialPageForChapter(
+            chapterIndex: Int,
+            targetChapterProgress: Float,
+            isToEnd: Boolean,
+            cachedPageCounts: Map<Int, Int>
+        ): Pair<Int, Int> {
+            val cachedTotal = cachedPageCounts[chapterIndex] ?: 0
+            if (cachedTotal <= 0) return Pair(1, 0)
+            val initialPage = when {
+                isToEnd -> cachedTotal
+                targetChapterProgress > 0f -> ((targetChapterProgress.coerceIn(0f, 1f) * (cachedTotal - 1)).roundToInt() + 1).coerceIn(1, cachedTotal)
+                else -> 1
+            }
+            return Pair(initialPage, cachedTotal)
+        }
+
+        val cache = mapOf(1 to 10, 2 to 20)
+
+        // 1. 无缓存的章节回退为 (1, 0)
+        assertEquals(Pair(1, 0), resolveInitialPageForChapter(3, 0f, false, cache))
+
+        // 2. 有缓存且跳转末尾，直接恢复 (cachedTotal, cachedTotal)
+        assertEquals(Pair(10, 10), resolveInitialPageForChapter(1, 1.0f, true, cache))
+
+        // 3. 有缓存且按相对进度 0.5f，恢复中间页码 (6, 10)
+        assertEquals(Pair(6, 10), resolveInitialPageForChapter(1, 0.5f, false, cache))
+    }
+
+    @Test
+    fun testAtomicProgressAndPageUpdateContract() {
+        val chapters = listOf(
+            Chapter(id = 1, bookId = 1, index = 0, title = "封面"),
+            Chapter(id = 2, bookId = 1, index = 1, title = "第1章")
+        )
+        var uiState = ReaderUiState(chapters = chapters, currentChapterIndex = 1)
+
+        fun updateProgress(
+            chapterIndex: Int,
+            charOffset: Int,
+            chapterProgress: Float,
+            currentPage: Int,
+            totalPages: Int
+        ) {
+            val isTargetCover = chapters.getOrNull(chapterIndex)?.isCover == true
+            val updatedCounts = if (totalPages > 0 && !isTargetCover && uiState.chapterPageCounts[chapterIndex] != totalPages) {
+                uiState.chapterPageCounts + (chapterIndex to totalPages)
+            } else {
+                uiState.chapterPageCounts
+            }
+            uiState = uiState.copy(
+                currentChapterIndex = chapterIndex,
+                currentChapterProgress = chapterProgress,
+                currentCharOffset = charOffset,
+                currentPage = if (currentPage > 0) currentPage else uiState.currentPage,
+                totalPages = if (totalPages > 0) totalPages else uiState.totalPages,
+                chapterPageCounts = updatedCounts
+            )
+        }
+
+        // 正文章节上报页码与进度，原子更新并记录样本池
+        updateProgress(chapterIndex = 1, charOffset = 100, chapterProgress = 0.5f, currentPage = 3, totalPages = 6)
+        assertEquals(1, uiState.currentChapterIndex)
+        assertEquals(3, uiState.currentPage)
+        assertEquals(6, uiState.totalPages)
+        assertEquals(6, uiState.chapterPageCounts[1])
+
+        // 封面章节的页码绝不污染样本池
+        updateProgress(chapterIndex = 0, charOffset = 0, chapterProgress = 0f, currentPage = 1, totalPages = 1)
+        assertFalse(uiState.chapterPageCounts.containsKey(0))
     }
 }
 

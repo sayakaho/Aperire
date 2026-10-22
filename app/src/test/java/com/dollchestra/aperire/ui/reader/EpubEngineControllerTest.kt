@@ -65,12 +65,16 @@ class EpubEngineControllerTest {
         var progressChapter = -1
         var progressBlock = -1
         var progressVal = 0f
+        var curPage = 0
+        var totPage = 0
 
         val controller = EpubEngineController(
-            onProgressUpdate = { chIdx, blkIdx, prog ->
+            onProgressUpdate = { chIdx, blkIdx, prog, cur, tot ->
                 progressChapter = chIdx
                 progressBlock = blkIdx
                 progressVal = prog
+                curPage = cur
+                totPage = tot
             }
         )
 
@@ -78,56 +82,17 @@ class EpubEngineControllerTest {
             ReaderOutboundEvent.ProgressChanged(
                 chapterIndex = 3,
                 blockIndex = 10,
-                progress = 0.65f
+                progress = 0.65f,
+                currentPage = 4,
+                totalPages = 15
             )
         )
 
         assertEquals(3, progressChapter)
         assertEquals(10, progressBlock)
         assertEquals(0.65f, progressVal, 0.0001f)
-
-        // 验证合并了页码与总页数的 ProgressChanged 能同时联动更新页码
-        var linkedCurPage = 0
-        var linkedTotPage = 0
-        val combinedController = EpubEngineController(
-            onProgressUpdate = { chIdx, blkIdx, prog ->
-                progressChapter = chIdx
-            },
-            onPageProgressChanged = { cur, tot ->
-                linkedCurPage = cur
-                linkedTotPage = tot
-            }
-        )
-        combinedController.handleOutboundEvent(
-            ReaderOutboundEvent.ProgressChanged(
-                chapterIndex = 5,
-                blockIndex = 20,
-                progress = 0.5f,
-                currentPage = 3,
-                totalPages = 12
-            )
-        )
-        assertEquals(5, progressChapter)
-        assertEquals(3, linkedCurPage)
-        assertEquals(12, linkedTotPage)
-    }
-
-    @Test
-    fun testPageProgressChangedEventRouting() {
-        var curPage = 0
-        var totPage = 0
-
-        val controller = EpubEngineController(
-            onPageProgressChanged = { cur, tot ->
-                curPage = cur
-                totPage = tot
-            }
-        )
-
-        controller.handleOutboundEvent(ReaderOutboundEvent.PageProgressChanged(currentPage = 4, totalPages = 20))
-
         assertEquals(4, curPage)
-        assertEquals(20, totPage)
+        assertEquals(15, totPage)
     }
 
     @Test

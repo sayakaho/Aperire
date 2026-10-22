@@ -190,15 +190,8 @@ sealed class ReaderOutboundEvent {
         val chapterIndex: Int,
         val progress: Float,
         val blockIndex: Int = 0,
-        val currentPage: Int = 0,
+        val currentPage: Int = 1,
         val totalPages: Int = 0
-    ) : ReaderOutboundEvent()
-
-    @Serializable
-    @SerialName("PAGE_PROGRESS_CHANGED")
-    data class PageProgressChanged(
-        val currentPage: Int,
-        val totalPages: Int
     ) : ReaderOutboundEvent()
 
     @Serializable

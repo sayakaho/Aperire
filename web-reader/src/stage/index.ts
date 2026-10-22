@@ -577,5 +577,18 @@ readerStore.subscribeKey('layout', (curr, prev) => {
     if (!stageManager.isStageInitialized()) return;
     if ((curr.mode === 'paged') !== (prev.mode === 'paged')) {
         stageManager.onPageModeChanged(prev.mode === 'paged');
+    } else if (curr.scrollOverlapPx !== prev.scrollOverlapPx) {
+        stageManager.checkScrollState();
     }
+});
+
+readerStore.subscribeKey('typography', () => {
+    if (!stageManager.isStageInitialized()) return;
+    requestAnimationFrame(() => {
+        if (!stageManager.isStageInitialized()) return;
+        if (isPaged()) {
+            stageManager.pagedLayout.updateStageColumnBreaks();
+        }
+        stageManager.checkScrollState();
+    });
 });

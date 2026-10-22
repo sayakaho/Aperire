@@ -20,7 +20,6 @@ export interface ReaderOutboundEventMap {
         currentPage?: number;
         totalPages?: number;
     };
-    PAGE_PROGRESS_CHANGED: { currentPage: number; totalPages: number };
     CHAPTER_CHANGED: { chapterIndex: number };
     DAMPED_PULL: { progress: number; direction: string };
     DAMPED_RELEASE: { triggered: boolean; direction: string };
@@ -138,6 +137,21 @@ function getBridge(): NativeBridge | null {
 let lastProgressTime = 0;
 let progressThrottleTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingProgressPayload: ReaderOutboundEventMap['PROGRESS_CHANGED'] | null = null;
+let lastDispatchedProgress: ReaderOutboundEventMap['PROGRESS_CHANGED'] | null = null;
+
+function isSameProgressPayload(
+    a: ReaderOutboundEventMap['PROGRESS_CHANGED'] | null,
+    b: ReaderOutboundEventMap['PROGRESS_CHANGED']
+): boolean {
+    if (!a) return false;
+    return (
+        a.chapterIndex === b.chapterIndex &&
+        a.blockIndex === b.blockIndex &&
+        a.currentPage === b.currentPage &&
+        a.totalPages === b.totalPages &&
+        Math.abs(a.progress - b.progress) < 0.0005
+    );
+}
 
 export const Bridge = {
     sendEvent<K extends ReaderOutboundType>(
@@ -224,7 +238,12 @@ export const Bridge = {
             }
             pendingProgressPayload = null;
             lastProgressTime = performance.now();
+            lastDispatchedProgress = payload;
             this.sendEvent('PROGRESS_CHANGED', payload);
+            return;
+        }
+
+        if (isSameProgressPayload(lastDispatchedProgress, payload)) {
             return;
         }
 
@@ -241,29 +260,24 @@ export const Bridge = {
             }
             lastProgressTime = now;
             pendingProgressPayload = null;
+            lastDispatchedProgress = payload;
             this.sendEvent('PROGRESS_CHANGED', payload);
         } else if (progressThrottleTimer === null) {
             progressThrottleTimer = setTimeout(() => {
                 progressThrottleTimer = null;
                 if (pendingProgressPayload) {
-                    lastProgressTime = performance.now();
-                    const toSend = pendingProgressPayload;
-                    pendingProgressPayload = null;
-                    this.sendEvent('PROGRESS_CHANGED', toSend);
+                    if (!isSameProgressPayload(lastDispatchedProgress, pendingProgressPayload)) {
+                        lastProgressTime = performance.now();
+                        const toSend = pendingProgressPayload;
+                        pendingProgressPayload = null;
+                        lastDispatchedProgress = toSend;
+                        this.sendEvent('PROGRESS_CHANGED', toSend);
+                    } else {
+                        pendingProgressPayload = null;
+                    }
                 }
             }, THROTTLE_MS - elapsed);
         }
-    },
-
-    onPageProgress(current: number, total: number): void {
-        if (!Number.isFinite(current) || !Number.isFinite(total)) {
-            console.warn(`Bridge.onPageProgress: Invalid page progress: ${current}/${total}`);
-            return;
-        }
-        this.sendEvent('PAGE_PROGRESS_CHANGED', {
-            currentPage: Math.round(current),
-            totalPages: Math.max(1, Math.round(total))
-        });
     },
 
     reportError(message: string, stack?: string): void {
@@ -370,6 +384,13 @@ export function _resetInboundBridgeForTesting(): void {
     commandDispatcher = null;
     isClientReady = false;
     pendingCommands.length = 0;
+    if (progressThrottleTimer !== null) {
+        clearTimeout(progressThrottleTimer);
+        progressThrottleTimer = null;
+    }
+    pendingProgressPayload = null;
+    lastDispatchedProgress = null;
+    lastProgressTime = 0;
 }
 
 /**

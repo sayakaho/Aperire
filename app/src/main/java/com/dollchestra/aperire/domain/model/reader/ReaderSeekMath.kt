@@ -337,10 +337,15 @@ object ReaderSeekMath {
         }
 
         val inChapterPage = if (totalPagesInChapter > 0) {
-            currentPageInChapter.coerceIn(1, totalPagesInChapter)
+            if (currentPageInChapter == 1 && chapterProgress > 0f) {
+                ((chapterProgress.coerceIn(0f, 1f) * (totalPagesInChapter - 1)).roundToInt() + 1).coerceIn(1, totalPagesInChapter)
+            } else {
+                currentPageInChapter.coerceIn(1, totalPagesInChapter)
+            }
         } else {
             val prog = chapterProgress.coerceIn(0f, 1f)
-            ((prog * currentChapterEstimatedPages).toInt() + 1).coerceIn(1, currentChapterEstimatedPages)
+            val span = (currentChapterEstimatedPages - 1).coerceAtLeast(0)
+            ((prog * span).roundToInt() + 1).coerceIn(1, currentChapterEstimatedPages)
         }
 
         val currentPhysicalPage = (pagesBeforeCurrentChapter + inChapterPage).coerceIn(1, totalPhysicalPages)

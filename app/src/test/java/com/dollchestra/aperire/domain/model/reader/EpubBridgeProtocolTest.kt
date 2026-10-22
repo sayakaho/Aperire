@@ -115,7 +115,7 @@ class EpubBridgeProtocolTest {
         assertEquals(3, (progEvent as ReaderOutboundEvent.ProgressChanged).chapterIndex)
         assertEquals(0.42f, progEvent.progress, 0.001f)
         assertEquals(15, progEvent.blockIndex)
-        assertEquals(0, progEvent.currentPage)
+        assertEquals(1, progEvent.currentPage)
         assertEquals(0, progEvent.totalPages)
 
         val mergedProgEvent = EpubBridgeHandler.parseEvent(
@@ -128,17 +128,7 @@ class EpubBridgeProtocolTest {
         assertEquals(2, merged.currentPage)
         assertEquals(8, merged.totalPages)
 
-        // 3. PageProgressChanged
-        val pageEvent = EpubBridgeHandler.parseEvent(
-            "PAGE_PROGRESS_CHANGED",
-            """{"currentPage":2,"totalPages":8}"""
-        )
-        assertNotNull(pageEvent)
-        assertTrue(pageEvent is ReaderOutboundEvent.PageProgressChanged)
-        assertEquals(2, (pageEvent as ReaderOutboundEvent.PageProgressChanged).currentPage)
-        assertEquals(8, pageEvent.totalPages)
-
-        // 4. DampedPull & DampedRelease
+        // 3. DampedPull & DampedRelease
         val pullEvent = EpubBridgeHandler.parseEvent("DAMPED_PULL", """{"progress":0.75,"direction":"left"}""")
         assertNotNull(pullEvent)
         assertTrue(pullEvent is ReaderOutboundEvent.DampedPull)

@@ -73,7 +73,6 @@ fun EpubWebViewCanvas(
     val onToggleControls = state.onToggleControls
     val onImageLongPress = state.onImageLongPress
     val onProgressUpdate = state.onProgressUpdate
-    val onPageProgressChanged = state.onPageProgressChanged
     val onNavigationAck = state.onNavigationAck
     val showControls = state.showControls
     val context = LocalContext.current
@@ -89,7 +88,6 @@ fun EpubWebViewCanvas(
     val currentOnToggleControls by rememberUpdatedState(onToggleControls)
     val currentOnImageLongPress by rememberUpdatedState(onImageLongPress)
     val currentOnProgressUpdate by rememberUpdatedState(onProgressUpdate)
-    val currentOnPageProgressChanged by rememberUpdatedState(onPageProgressChanged)
     val currentOnNavigationAck by rememberUpdatedState(onNavigationAck)
 
     val currentChapters by rememberUpdatedState(chapters)
@@ -141,11 +139,8 @@ fun EpubWebViewCanvas(
             onNavigationAck = { reqId, chIdx ->
                 currentOnNavigationAck?.invoke(reqId, chIdx)
             },
-            onProgressUpdate = { chIdx, blkIdx, prog ->
-                currentOnProgressUpdate(chIdx, blkIdx, prog)
-            },
-            onPageProgressChanged = { cur, tot ->
-                currentOnPageProgressChanged?.invoke(cur, tot)
+            onProgressUpdate = { chIdx, blkIdx, prog, cur, tot ->
+                currentOnProgressUpdate(chIdx, blkIdx, prog, cur, tot)
             },
             onChapterIndexChanged = { chIdx ->
                 currentOnChapterIndexChanged?.invoke(chIdx)

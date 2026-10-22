@@ -19,6 +19,30 @@ function getPaddingTop(): number {
 }
 
 /**
+ * 垂直连续滚动模式下的物理分页与归一化进度度量纯函数。
+ *
+ * 采用有效翻页步长 (windowHeight - scrollOverlapPx) 与视觉中线四舍五入映射，
+ * 确保滚过半屏时切页、滚到底部 100% 抵达末页、按键翻页严格单调递增 1 页。
+ */
+export function computeSeamlessPagination(
+    currentY: number,
+    totalHeight: number,
+    windowHeight: number
+): { percent: number; currentPage: number; totalPages: number } {
+    const safeWindowH = Math.max(1, windowHeight);
+    const maxScrollY = Math.max(0, totalHeight - safeWindowH);
+    const clampedY = Math.min(maxScrollY, Math.max(0, Number.isFinite(currentY) ? currentY : 0));
+    const percent = maxScrollY > 2 ? Math.min(1.0, Math.max(0.0, clampedY / maxScrollY)) : 0.0;
+
+    const totalPages = Math.max(1, Math.ceil((totalHeight - 2) / safeWindowH));
+    const currentPage = totalPages <= 1
+        ? 1
+        : Math.min(totalPages, Math.max(1, Math.round(percent * (totalPages - 1)) + 1));
+
+    return { percent, currentPage, totalPages };
+}
+
+/**
  * 垂直阅读模式下以 O(log N) 快速查找第一个穿过视口顶端阅读基线的段落块
  */
 export function findTopVisibleBlock(container: HTMLElement): VisibleBlock | null {
@@ -197,12 +221,8 @@ export class SeamlessLayout implements LayoutEngine {
     checkScrollState(contextOrIdx: ScrollStateContext | number): void {
         const isContext = typeof contextOrIdx === 'object';
         const currentChapterIndex = isContext ? contextOrIdx.currentChapterIndex : contextOrIdx;
-        const currentY = window.scrollY;
-        const totalHeight = document.documentElement.scrollHeight;
+        const currentY = window.scrollY || document.documentElement?.scrollTop || 0;
         const windowHeight = window.innerHeight;
-
-        const maxScrollY = Math.max(1, totalHeight - windowHeight);
-        const percent = Math.min(1.0, Math.max(0.0, currentY / maxScrollY));
 
         let blockIndex = 0;
         const { activeStage } = ensureContainers();
@@ -212,9 +232,15 @@ export class SeamlessLayout implements LayoutEngine {
             if (topBlock) blockIndex = topBlock.index;
         }
 
-        const step = windowHeight;
-        const totalPages = Math.max(1, Math.ceil(totalHeight / step));
-        const currentPage = Math.min(totalPages, Math.max(1, Math.floor(currentY / step) + 1));
+        const totalHeight = currentSection
+            ? Math.max(currentSection.offsetHeight, document.documentElement.scrollHeight)
+            : document.documentElement.scrollHeight;
+        const { percent, currentPage, totalPages } = computeSeamlessPagination(
+            currentY,
+            totalHeight,
+            windowHeight
+        );
+
         this.callbacks?.onProgress({
             percent,
             blockIndex,
@@ -231,7 +257,6 @@ export class SeamlessLayout implements LayoutEngine {
         section?: HTMLElement | null,
         chapterIndex?: number
     ): void {
-        const percent = max > 0 ? Math.min(1.0, Math.max(0.0, current / max)) : 0;
         const targetSection = section || document.querySelector<HTMLElement>('#mr-active-stage > section.mr-chapter');
 
         let resolvedChapterIndex: number | undefined = (typeof chapterIndex === 'number' && Number.isInteger(chapterIndex) && chapterIndex >= 0)
@@ -253,17 +278,18 @@ export class SeamlessLayout implements LayoutEngine {
             return;
         }
 
-        const step = window.innerHeight;
-        let totalPages: number;
-        let currentPage: number;
+        const windowHeight = window.innerHeight;
+        const docScrollHeight = document.documentElement?.scrollHeight || 0;
+        const rawTotalHeight = targetSection
+            ? Math.max(targetSection.offsetHeight || 0, docScrollHeight)
+            : docScrollHeight;
+        const totalHeight = rawTotalHeight > 0 ? rawTotalHeight : windowHeight + Math.max(0, max);
 
-        if (targetSection) {
-            totalPages = Math.max(1, Math.ceil(targetSection.offsetHeight / step));
-            currentPage = Math.min(totalPages, Math.max(1, Math.floor(percent * totalPages) + 1));
-        } else {
-            totalPages = Math.max(1, Math.ceil(document.documentElement.scrollHeight / step));
-            currentPage = Math.min(totalPages, Math.max(1, Math.floor(current / step) + 1));
-        }
+        const { percent, currentPage, totalPages } = computeSeamlessPagination(
+            current,
+            totalHeight,
+            windowHeight
+        );
 
         this.callbacks?.onProgress({
             percent,

@@ -111,7 +111,6 @@ fun TxtReaderCanvas(
     val onToggleBookmark = state.onToggleBookmark ?: { false }
     val onToggleAutoTurn = state.onToggleAutoTurn ?: {}
     val onCycleTheme = state.onCycleTheme ?: {}
-    val onPageProgressChanged = state.onPageProgressChanged
 
     val readingColors = LocalReadingColors.current
     val density = LocalDensity.current
@@ -205,8 +204,7 @@ fun TxtReaderCanvas(
                             currentPage = pagerState.currentPage + 1,
                             totalPages = pages.size
                         )
-                        onProgressUpdate(uiState.currentChapterIndex, page.startCharOffset, chapterProg)
-                        onPageProgressChanged?.invoke(pagerState.currentPage + 1, pages.size)
+                        onProgressUpdate(uiState.currentChapterIndex, page.startCharOffset, chapterProg, pagerState.currentPage + 1, pages.size)
                     }
                 }
 
@@ -402,8 +400,7 @@ fun TxtReaderCanvas(
                             currentPage = lazyListState.firstVisibleItemIndex + 1,
                             totalPages = totalBlocks
                         )
-                        onProgressUpdate(uiState.currentChapterIndex, offset, chapterProg)
-                        onPageProgressChanged?.invoke(lazyListState.firstVisibleItemIndex + 1, totalBlocks)
+                        onProgressUpdate(uiState.currentChapterIndex, offset, chapterProg, lazyListState.firstVisibleItemIndex + 1, totalBlocks)
                     }
                 }
 

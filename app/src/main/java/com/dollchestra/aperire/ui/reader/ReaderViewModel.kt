@@ -24,6 +24,7 @@ import com.dollchestra.aperire.domain.model.ReadingSettings
 import com.dollchestra.aperire.domain.model.ReadingSession
 import com.dollchestra.aperire.domain.model.ReadingThemePreset
 import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -254,12 +255,21 @@ class ReaderViewModel(
         viewModelScope.launch {
             var lastLayoutSignature: Int? = null
             settingsStore.settingsFlow.collect { readingSettings ->
-                val currentSig = arrayOf<Any>(
+                val currentSig = arrayOf<Any?>(
                     readingSettings.fontSizeSp,
                     readingSettings.lineHeightMultiplier,
                     readingSettings.paragraphSpacingDp,
+                    readingSettings.letterSpacingSp,
+                    readingSettings.wordSpacingSp,
+                    readingSettings.fontPreset,
+                    readingSettings.fontWeight,
+                    readingSettings.indentChars,
+                    readingSettings.pagePaddingTopDp,
+                    readingSettings.pagePaddingBottomDp,
+                    readingSettings.pagePaddingLeftDp,
+                    readingSettings.pagePaddingRightDp,
                     readingSettings.pageMode
-                ).contentHashCode()
+                ).contentDeepHashCode()
                 if (lastLayoutSignature != null && lastLayoutSignature != currentSig) {
                     _uiState.update { it.copy(chapterPageCounts = emptyMap()) }
                 }
@@ -430,10 +440,18 @@ class ReaderViewModel(
             totalBytes = _uiState.value.totalBytes
         )
 
+        val isToEnd = targetCharOffset == Int.MAX_VALUE
+        val isCoverChapter = _uiState.value.chapters.getOrNull(chapterIndex)?.isCover == true
+        val (initialPage, knownTotalPages) = resolveInitialPageForChapter(
+            chapterIndex = chapterIndex,
+            targetChapterProgress = if (isCoverChapter) 0f else targetChapterProgress,
+            isToEnd = isToEnd,
+            cachedPageCounts = _uiState.value.chapterPageCounts
+        )
+
         val isEpub = _uiState.value.book?.format.equals("epub", ignoreCase = true)
         if (isEpub) {
-            val isCover = _uiState.value.chapters.getOrNull(chapterIndex)?.isCover == true
-            if (isCover) {
+            if (isCoverChapter) {
                 activePendingEpoch = 0L
                 pendingTargetChapter = -1
                 watchdogJob?.cancel()
@@ -442,22 +460,24 @@ class ReaderViewModel(
             _uiState.update {
                 it.copy(
                     currentChapterIndex = chapterIndex,
-                    initialCharOffset = if (isCover) 0 else targetCharOffset,
-                    initialChapterProgress = if (isCover) 0f else targetChapterProgress,
-                    targetImagePath = if (isCover) null else targetImagePath,
+                    initialCharOffset = if (isCoverChapter) 0 else targetCharOffset,
+                    initialChapterProgress = if (isCoverChapter) 0f else targetChapterProgress,
+                    targetImagePath = if (isCoverChapter) null else targetImagePath,
                     currentProgressPercent = percent,
-                    currentChapterProgress = if (isCover) 0f else targetChapterProgress,
-                    currentCharOffset = if (isCover || targetCharOffset == Int.MAX_VALUE) 0 else targetCharOffset,
-                    seekRequestId = if (isCover) 0L else epoch,
-                    currentPage = 1,
-                    totalPages = 0
+                    currentChapterProgress = if (isCoverChapter) 0f else targetChapterProgress,
+                    currentCharOffset = if (isCoverChapter || isToEnd) 0 else targetCharOffset,
+                    seekRequestId = if (isCoverChapter) 0L else epoch,
+                    currentPage = initialPage,
+                    totalPages = knownTotalPages
                 )
             }
-            if (targetCharOffset != Int.MAX_VALUE || isCover) {
+            if (!isToEnd || isCoverChapter) {
                 updateProgress(
-                    chapterIndex,
-                    if (isCover) 0 else targetCharOffset,
-                    if (isCover) 0f else targetChapterProgress,
+                    chapterIndex = chapterIndex,
+                    charOffset = if (isCoverChapter) 0 else targetCharOffset,
+                    chapterProgress = if (isCoverChapter) 0f else targetChapterProgress,
+                    currentPage = initialPage,
+                    totalPages = knownTotalPages,
                     immediate = true
                 )
             } else {
@@ -480,15 +500,22 @@ class ReaderViewModel(
                     initialChapterProgress = targetChapterProgress,
                     currentProgressPercent = percent,
                     currentChapterProgress = targetChapterProgress,
-                    currentCharOffset = if (targetCharOffset == Int.MAX_VALUE) 0 else targetCharOffset,
+                    currentCharOffset = if (isToEnd) 0 else targetCharOffset,
                     seekRequestId = epoch,
-                    currentPage = 1,
-                    totalPages = 0,
+                    currentPage = initialPage,
+                    totalPages = knownTotalPages,
                     isLoading = false
                 )
             }
-            if (targetCharOffset != Int.MAX_VALUE) {
-                updateProgress(chapterIndex, targetCharOffset, targetChapterProgress, immediate = true)
+            if (!isToEnd) {
+                updateProgress(
+                    chapterIndex = chapterIndex,
+                    charOffset = targetCharOffset,
+                    chapterProgress = targetChapterProgress,
+                    currentPage = initialPage,
+                    totalPages = knownTotalPages,
+                    immediate = true
+                )
             } else {
                 flushProgress()
             }
@@ -517,6 +544,12 @@ class ReaderViewModel(
         }
         val isScrollingBackward = chapterIndex < oldIndex
         val estimatedChapterProgress = if (isScrollingBackward) 1.0f else 0.0f
+        val (initialPage, knownTotalPages) = resolveInitialPageForChapter(
+            chapterIndex = chapterIndex,
+            targetChapterProgress = estimatedChapterProgress,
+            isToEnd = isScrollingBackward,
+            cachedPageCounts = _uiState.value.chapterPageCounts
+        )
         val percent = ReaderSeekMath.calculateGlobalProgress(
             chapterIndex = chapterIndex,
             chapterProgress = estimatedChapterProgress,
@@ -529,29 +562,26 @@ class ReaderViewModel(
                 currentProgressPercent = percent,
                 currentChapterProgress = estimatedChapterProgress,
                 currentCharOffset = if (isScrollingBackward) it.currentCharOffset else 0,
-                currentPage = if (isScrollingBackward && it.totalPages > 0) it.totalPages else 1,
-                totalPages = it.totalPages
+                currentPage = initialPage,
+                totalPages = knownTotalPages
             )
         }
     }
 
-    /**
-     * 更新当前章节内的分页度量状态。
-     */
-    fun updatePageProgress(current: Int, total: Int) {
-        _uiState.update { state ->
-            val isCover = state.chapters.getOrNull(state.currentChapterIndex)?.isCover == true
-            val updatedCounts = if (total > 0 && !isCover && state.chapterPageCounts[state.currentChapterIndex] != total) {
-                state.chapterPageCounts + (state.currentChapterIndex to total)
-            } else {
-                state.chapterPageCounts
-            }
-            state.copy(
-                currentPage = current,
-                totalPages = total,
-                chapterPageCounts = updatedCounts
-            )
+    private fun resolveInitialPageForChapter(
+        chapterIndex: Int,
+        targetChapterProgress: Float,
+        isToEnd: Boolean,
+        cachedPageCounts: Map<Int, Int>
+    ): Pair<Int, Int> {
+        val cachedTotal = cachedPageCounts[chapterIndex] ?: 0
+        if (cachedTotal <= 0) return Pair(1, 0)
+        val initialPage = when {
+            isToEnd -> cachedTotal
+            targetChapterProgress > 0f -> ((targetChapterProgress.coerceIn(0f, 1f) * (cachedTotal - 1)).roundToInt() + 1).coerceIn(1, cachedTotal)
+            else -> 1
         }
+        return Pair(initialPage, cachedTotal)
     }
 
     /**
@@ -645,6 +675,8 @@ class ReaderViewModel(
         chapterIndex: Int,
         charOffset: Int,
         chapterProgress: Float = 0f,
+        currentPage: Int = 1,
+        totalPages: Int = 0,
         immediate: Boolean = false
     ) {
         if (charOffset == Int.MAX_VALUE) return
@@ -673,12 +705,25 @@ class ReaderViewModel(
             totalBytes = _uiState.value.totalBytes
         )
 
-        _uiState.update {
-            it.copy(
-                currentChapterIndex = if (chapterIndex in it.chapters.indices) chapterIndex else it.currentChapterIndex,
+        val targetChapter = _uiState.value.chapters.getOrNull(chapterIndex)
+        val isTargetCover = targetChapter?.isCover == true
+        val updatedCounts = if (totalPages > 0 && !isTargetCover && _uiState.value.chapterPageCounts[chapterIndex] != totalPages) {
+            _uiState.value.chapterPageCounts + (chapterIndex to totalPages)
+        } else {
+            _uiState.value.chapterPageCounts
+        }
+
+        _uiState.update { current ->
+            val resolvedCurrentPage = if (currentPage > 0) currentPage else current.currentPage
+            val resolvedTotalPages = if (totalPages > 0) totalPages else current.totalPages
+            current.copy(
+                currentChapterIndex = if (chapterIndex in current.chapters.indices) chapterIndex else current.currentChapterIndex,
                 currentProgressPercent = percent,
                 currentChapterProgress = chapterProgress,
-                currentCharOffset = charOffset
+                currentCharOffset = charOffset,
+                currentPage = resolvedCurrentPage,
+                totalPages = resolvedTotalPages,
+                chapterPageCounts = updatedCounts
             )
         }
         updateSessionChapter(chapterIndex)
