@@ -74,11 +74,17 @@ class BookContentLoader(private val context: Context) {
                 if (success && coverFile.exists() && coverFile.length() > 0) {
                     if (book.coverPath != targetRelative) {
                         bookDao.updateCoverPath(book.id, targetRelative)
+                        BookRepository.getCachedBook(book.id)?.let {
+                            BookRepository.putCachedBook(it.copy(coverPath = targetRelative))
+                        }
                     }
                     return@withContext coverFile
                 } else {
                     if (book.coverPath == null) {
                         bookDao.updateCoverPath(book.id, "")
+                        BookRepository.getCachedBook(book.id)?.let {
+                            BookRepository.putCachedBook(it.copy(coverPath = ""))
+                        }
                     }
                 }
             }

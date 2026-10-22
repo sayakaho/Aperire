@@ -221,13 +221,6 @@ class EpubChapterPipeline(
     }
 
     /**
-     * 将 HTML 字符串包装进舞台结构。
-     */
-    fun wrapInStageStructure(html: String, chapterIndex: Int): String {
-        return wrapInStageStructure(Jsoup.parse(html), chapterIndex)
-    }
-
-    /**
      * 合并多分卷 HTML 切片。
      * 在各自原始路径下完成 URL 绝对化变基后，将后续切片的样式和正文节点无损追加到首个分卷中。
      */
@@ -328,6 +321,9 @@ class EpubChapterPipeline(
 
                 when (tag) {
                     "img" -> {
+                        if (!node.hasAttr("decoding")) {
+                            node.attr("decoding", "async")
+                        }
                         val src = node.attr("src").trim()
                         val resolvedPath = if (isRelativeResourceUrl(src)) {
                             val resolved = EpubArchive.resolveRelative(baseDir, src)
@@ -488,7 +484,6 @@ class EpubChapterPipeline(
 
         val hasSvg = result.contains("<svg", ignoreCase = true)
         val hasImage = result.contains("<image", ignoreCase = true)
-        val hasImg = result.contains("<img", ignoreCase = true)
 
         // 将仅包裹光栅图片的 SVG 容器无损提升为现代 HTML5 <img> 标签（彻底根治 SVG 2 / 视口变形与加载断裂）
         if (hasSvg) {
@@ -513,7 +508,7 @@ class EpubChapterPipeline(
             }
         }
 
-        // 确保所有现存 <img> 标签均启用异步位图解码，杜绝 Blink 内核占用主线程进行重度 CPU 软解压
+        val hasImg = result.contains("<img", ignoreCase = true)
         if (hasImg || hasSvg) {
             result = result.replace(IMG_TAG_REGEX) { match ->
                 val attrs = match.groupValues[1]

@@ -250,22 +250,22 @@ class EpubArchive private constructor(
 
     /**
      * 读取指定条目并转换为指定编码的文本字符串。
-     * 具备 XML Prolog 与 HTML Meta 字符集探测，结合 REPORT 严苛解码与 GB18030 / Shift-JIS 真实降级自愈。
-     *
-     * @param path 条目相对路径
-     * @param charset 文本解码字符集，默认为 UTF-8
-     * @return 解码后的字符串
+     * 具备 UTF-8 极速零正则快车道，并在异常时自动降级至探测字符集及 GB18030 / Shift-JIS 自愈解码。
      */
     fun readText(path: String, charset: Charset = Charsets.UTF_8): String {
         val raw = readBytes(path)
         if (charset != Charsets.UTF_8) {
             return runCatching { decodeStrict(raw, charset) }.getOrElse { decodeLenient(raw, charset) }
         }
-        val detectedCharset = detectEncoding(raw) ?: Charsets.UTF_8
         return try {
-            decodeStrict(raw, detectedCharset)
+            decodeStrict(raw, Charsets.UTF_8)
         } catch (_: CharacterCodingException) {
-            try {
+            val detectedCharset = detectEncoding(raw)
+            if (detectedCharset != null && detectedCharset != Charsets.UTF_8) {
+                runCatching { decodeStrict(raw, detectedCharset) }.getOrNull()
+            } else {
+                null
+            } ?: try {
                 decodeStrict(raw, CHARSET_GB18030)
             } catch (_: CharacterCodingException) {
                 try {

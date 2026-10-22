@@ -62,6 +62,10 @@ class EpubAssetProvider(
 
     private val cachedThemeCssBytes by lazy { readAssetBytes(context, "reader/reader-theme.css") }
     private val cachedBridgeJsBytes by lazy { readAssetBytes(context, "reader/reader-bridge.js") }
+    private val hasCustomCss by lazy {
+        val customFile = context.filesDir.resolve("custom_reader.css")
+        customFile.exists() && customFile.length() > 0
+    }
 
     val virtualDomain: String = getVirtualDomain(book.bookUuid)
 
@@ -84,13 +88,15 @@ class EpubAssetProvider(
     }
 
     /**
-     * 在后台 IO 协程中以中心章节为圆心由近及远异步预热全书章节 HTML 内存缓存。
+     * 在后台 IO 协程中以中心章节为圆心由近及远异步预热全书章节 HTML 内存缓存，
+     * 并伴随按阅读物理顺序收集全书合规插画与精确文本字数。
      *
      * 预热完成的章节在后续 WebView 发起网络请求时将直接命中内存字节流，消除磁盘读取延迟。
      */
     fun preloadChaptersAsync(
         scope: CoroutineScope,
-        centerChapterIndex: Int = 0
+        centerChapterIndex: Int = 0,
+        onHarvestComplete: ((illustrations: List<com.dollchestra.aperire.domain.model.BookIllustration>, totalWordCount: Long) -> Unit)? = null
     ): Job {
         return scope.launch(Dispatchers.IO) {
             val archive = resolveArchive() ?: return@launch
@@ -98,15 +104,30 @@ class EpubAssetProvider(
             if (chapters.isEmpty()) return@launch
 
             val sortedIndices = chapters.indices.sortedBy { abs(it - centerChapterIndex) }
+            val chapterIllustrations = java.util.concurrent.ConcurrentHashMap<Int, List<com.dollchestra.aperire.domain.model.BookIllustration>>()
+            val chapterWordCounts = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+
             for (idx in sortedIndices) {
                 if (!isActive) break
                 val ch = chapters[idx]
                 val path = ch.primaryResourcePath ?: ch.resourcePath ?: continue
                 try {
-                    pipeline.processChapterHtml(archive, book.id, path, chapters, resolvedChapter = ch)
+                    val (_, harvest) = pipeline.processAndHarvestChapter(archive, book.id, path, chapters, resolvedChapter = ch)
+                    chapterIllustrations[idx] = harvest.illustrations
+                    chapterWordCounts[idx] = harvest.wordCount
                 } catch (_: Exception) {
                     // 容错忽略格式异常章节，继续预热其他章节
                 }
+            }
+
+            if (isActive && onHarvestComplete != null) {
+                val orderedChapterIllustrations = chapters.indices.map { chapterIllustrations[it].orEmpty() }
+                val allIllustrations = EpubChapterPipeline.aggregateBookIllustrations(
+                    chapterIllustrations = orderedChapterIllustrations,
+                    coverPath = book.coverPath
+                )
+                val totalWords = chapterWordCounts.values.sum()
+                onHarvestComplete(allIllustrations, totalWords)
             }
         }
     }
@@ -204,8 +225,7 @@ class EpubAssetProvider(
             val currentInitialChapterProgress = params.initialChapterProgress
             val currentInitialCharOffset = params.initialCharOffset
 
-            val customFile = context.filesDir.resolve("custom_reader.css")
-            val customCssLink = if (customFile.exists() && customFile.length() > 0) {
+            val customCssLink = if (hasCustomCss) {
                 """<link rel="stylesheet" type="text/css" href="${virtualDomain}__aperire_custom.css"/>"""
             } else {
                 ""
@@ -261,20 +281,7 @@ class EpubAssetProvider(
                 <script src="${virtualDomain}__aperire_bridge.js"></script>
             """.trimIndent()
 
-            var modifiedHtml = cleanHtml
-            val headMatch = HEAD_OPEN_REGEX.find(modifiedHtml)
-            if (headMatch != null) {
-                val headClose = headMatch.range.last
-                modifiedHtml = modifiedHtml.substring(0, headClose + 1) + "\n" + baseThemeInjection + "\n" + modifiedHtml.substring(headClose + 1)
-            }
-
-            val headEnd = modifiedHtml.indexOf("</head>", ignoreCase = true)
-            if (headEnd != -1) {
-                modifiedHtml = modifiedHtml.substring(0, headEnd) + "\n" + tailInjection + "\n" + modifiedHtml.substring(headEnd)
-            } else if (headMatch == null) {
-                modifiedHtml = baseThemeInjection + "\n" + tailInjection + "\n" + modifiedHtml
-            }
-
+            val modifiedHtml = injectShellAndConfig(cleanHtml, baseThemeInjection, tailInjection)
             val htmlBytes = modifiedHtml.toByteArray(Charsets.UTF_8)
             val response = WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(htmlBytes))
             response.setStatusCodeAndReasonPhrase(200, "OK")
@@ -337,27 +344,72 @@ class EpubAssetProvider(
     }
 
     companion object {
-        val HEAD_OPEN_REGEX = Regex("<head\\b[^>]*>", RegexOption.IGNORE_CASE)
-
         /**
-         * 基于书籍全局唯一 UUID 计算其专有的虚拟域名前缀。
+         * 以零 substring 切片与零正则匹配开销，将主题样式与桥接脚本注入 HTML。
+         * 基于前导轻量字符扫描定位 `<head>` 开口与 `</head>` 闭合，采用单次 StringBuilder 原位流式组装。
          */
+        fun injectShellAndConfig(
+            cleanHtml: String,
+            baseThemeInjection: String,
+            tailInjection: String
+        ): String {
+            val searchLimit = minOf(cleanHtml.length, 8192)
+            var headStart = -1
+            for (i in 0 until searchLimit - 5) {
+                if (cleanHtml[i] == '<' &&
+                    (cleanHtml[i + 1] == 'h' || cleanHtml[i + 1] == 'H') &&
+                    (cleanHtml[i + 2] == 'e' || cleanHtml[i + 2] == 'E') &&
+                    (cleanHtml[i + 3] == 'a' || cleanHtml[i + 3] == 'A') &&
+                    (cleanHtml[i + 4] == 'd' || cleanHtml[i + 4] == 'D')
+                ) {
+                    val next = cleanHtml.getOrNull(i + 5)
+                    if (next == null || next == '>' || next.isWhitespace()) {
+                        headStart = i
+                        break
+                    }
+                }
+            }
+
+            val headOpenInsertPos = if (headStart != -1) {
+                val gt = cleanHtml.indexOf('>', headStart)
+                if (gt != -1) gt + 1 else -1
+            } else {
+                -1
+            }
+
+            val headEndPos = if (headOpenInsertPos != -1) {
+                cleanHtml.indexOf("</head>", headOpenInsertPos, ignoreCase = true)
+            } else {
+                -1
+            }
+
+            val totalCapacity = cleanHtml.length + baseThemeInjection.length + tailInjection.length + 64
+            val sb = java.lang.StringBuilder(totalCapacity)
+
+            if (headOpenInsertPos != -1 && headEndPos != -1) {
+                sb.append(cleanHtml, 0, headOpenInsertPos)
+                sb.append('\n').append(baseThemeInjection).append('\n')
+                sb.append(cleanHtml, headOpenInsertPos, headEndPos)
+                sb.append('\n').append(tailInjection).append('\n')
+                sb.append(cleanHtml, headEndPos, cleanHtml.length)
+            } else if (headOpenInsertPos != -1) {
+                sb.append(cleanHtml, 0, headOpenInsertPos)
+                sb.append('\n').append(baseThemeInjection).append('\n').append(tailInjection).append('\n')
+                sb.append(cleanHtml, headOpenInsertPos, cleanHtml.length)
+            } else {
+                sb.append(baseThemeInjection).append('\n').append(tailInjection).append('\n')
+                sb.append(cleanHtml)
+            }
+
+            return sb.toString()
+        }
+
         fun getVirtualDomain(bookUuid: String): String {
             return "https://book-${bookUuid.lowercase()}.epub.local/"
         }
 
-        /**
-         * 从应用内部资产目录读取指定路径的文件字节数组。
-         */
         fun readAssetBytes(context: Context, assetPath: String): ByteArray {
             return context.assets.open(assetPath).use { it.readBytes() }
-        }
-
-        /**
-         * 从应用内部资产目录读取指定路径的文件字节流。
-         */
-        fun readAssetStream(context: Context, assetPath: String): InputStream {
-            return ByteArrayInputStream(readAssetBytes(context, assetPath))
         }
 
         /**
