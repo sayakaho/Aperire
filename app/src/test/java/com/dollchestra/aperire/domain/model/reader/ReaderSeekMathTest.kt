@@ -515,5 +515,74 @@ class ReaderSeekMathTest {
         org.junit.Assert.assertTrue(draggingResult.isNotEmpty())
         org.junit.Assert.assertTrue(draggingResult.contains(0.5f))
     }
+
+    @Test
+    fun testCalculateEstimatedPhysicalPages() {
+        val chapters = listOf(
+            Chapter(id = 1L, bookId = 1L, index = 0, title = "封面", byteLength = 500L, charCount = 0L),
+            Chapter(id = 2L, bookId = 1L, index = 1, title = "第一章", byteLength = 4000L, charCount = 4000L),
+            Chapter(id = 3L, bookId = 1L, index = 2, title = "第二章", byteLength = 8000L, charCount = 8000L),
+            Chapter(id = 4L, bookId = 1L, index = 3, title = "尾声", byteLength = 100L, charCount = 80L)
+        )
+
+        // 1. 冷启动（尚无任何章节排版样本）: 依靠 19sp / 1.65 先验密度 (约 400 字/页)
+        // 封面 1 页, 第一章 4000/400 = 10 页, 第二章 8000/400 = 20 页, 尾声 (<150字) 1 页 -> 总计 1 + 10 + 20 + 1 = 32 页
+        val (pageCold, totalCold) = ReaderSeekMath.calculateEstimatedPhysicalPages(
+            chapters = chapters,
+            currentChapterIndex = 0,
+            currentPageInChapter = 1,
+            totalPagesInChapter = 0,
+            chapterProgress = 0f,
+            chapterPageSamples = emptyMap(),
+            fontSizeSp = 19f,
+            lineHeightMultiplier = 1.65f
+        )
+        assertEquals(32, totalCold)
+        assertEquals(1, pageCold)
+
+        // 2. 第一章排版完成：实际排版为 8 页 (有效样本: 4000 字 / 8 页 = 500 字/页)
+        // 封面 1 页 (真实/固定), 第一章 8 页 (真实), 第二章 8000/500 = 16 页 (预估), 尾声 1 页 -> 总计 1 + 8 + 16 + 1 = 26 页
+        val samples = mapOf(1 to 8)
+        val (pageCh1, totalCh1) = ReaderSeekMath.calculateEstimatedPhysicalPages(
+            chapters = chapters,
+            currentChapterIndex = 1,
+            currentPageInChapter = 3,
+            totalPagesInChapter = 8,
+            chapterProgress = 0.25f,
+            chapterPageSamples = samples,
+            fontSizeSp = 19f,
+            lineHeightMultiplier = 1.65f
+        )
+        assertEquals(26, totalCh1)
+        // 当前在第一章第 3 页: 前序封面 1 页 + 本章第 3 页 = 4
+        assertEquals(4, pageCh1)
+
+        // 3. 字号调大到 28sp (字号放大，密度自适应降低，总页数增加)
+        val (_, totalLargeFont) = ReaderSeekMath.calculateEstimatedPhysicalPages(
+            chapters = chapters,
+            currentChapterIndex = 0,
+            currentPageInChapter = 1,
+            totalPagesInChapter = 0,
+            chapterProgress = 0f,
+            chapterPageSamples = emptyMap(),
+            fontSizeSp = 28f,
+            lineHeightMultiplier = 1.65f
+        )
+        org.junit.Assert.assertTrue("Large font should yield more total pages", totalLargeFont > totalCold)
+
+        // 4. 空章节与单调性保护
+        val (emptyP, emptyTot) = ReaderSeekMath.calculateEstimatedPhysicalPages(
+            chapters = emptyList(),
+            currentChapterIndex = 0,
+            currentPageInChapter = 1,
+            totalPagesInChapter = 0,
+            chapterProgress = 0f,
+            chapterPageSamples = emptyMap(),
+            fontSizeSp = 19f,
+            lineHeightMultiplier = 1.65f
+        )
+        assertEquals(1, emptyP)
+        assertEquals(1, emptyTot)
+    }
 }
 

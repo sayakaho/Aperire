@@ -393,7 +393,7 @@ fun ReaderScreen(
             label = "reader_bg"
         )
 
-        val statusBarMetrics = remember(uiState, settings.standardPageCharCount) {
+        val statusBarMetrics = remember(uiState, settings) {
             ReaderStatusBarMetrics.from(uiState, settings)
         }
 

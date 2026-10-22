@@ -251,6 +251,21 @@ class ReaderViewModel(
                 _uiState.update { it.copy(isSkeuomorphicCover = bookshelfSettings.skeuomorphicCover) }
             }
         }
+        viewModelScope.launch {
+            var lastLayoutSignature: Int? = null
+            settingsStore.settingsFlow.collect { readingSettings ->
+                val currentSig = arrayOf<Any>(
+                    readingSettings.fontSizeSp,
+                    readingSettings.lineHeightMultiplier,
+                    readingSettings.paragraphSpacingDp,
+                    readingSettings.pageMode
+                ).contentHashCode()
+                if (lastLayoutSignature != null && lastLayoutSignature != currentSig) {
+                    _uiState.update { it.copy(chapterPageCounts = emptyMap()) }
+                }
+                lastLayoutSignature = currentSig
+            }
+        }
         loadBook()
     }
 
@@ -524,10 +539,17 @@ class ReaderViewModel(
      * 更新当前章节内的分页度量状态。
      */
     fun updatePageProgress(current: Int, total: Int) {
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            val isCover = state.chapters.getOrNull(state.currentChapterIndex)?.isCover == true
+            val updatedCounts = if (total > 0 && !isCover && state.chapterPageCounts[state.currentChapterIndex] != total) {
+                state.chapterPageCounts + (state.currentChapterIndex to total)
+            } else {
+                state.chapterPageCounts
+            }
+            state.copy(
                 currentPage = current,
-                totalPages = total
+                totalPages = total,
+                chapterPageCounts = updatedCounts
             )
         }
     }

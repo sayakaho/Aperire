@@ -32,6 +32,7 @@ data class ReaderUiState(
     val seekRequestId: Long = 0L,
     val currentPage: Int = 1,
     val totalPages: Int = 0,
+    val chapterPageCounts: Map<Int, Int> = emptyMap(),
     val currentProgressPercent: Float = 0f,
     val currentChapterProgress: Float = 0f,
     val currentCharOffset: Int = 0,
@@ -60,6 +61,7 @@ data class ReaderUiState(
         if (seekRequestId != other.seekRequestId) return false
         if (currentPage != other.currentPage) return false
         if (totalPages != other.totalPages) return false
+        if (chapterPageCounts != other.chapterPageCounts) return false
         if (currentProgressPercent != other.currentProgressPercent) return false
         if (currentChapterProgress != other.currentChapterProgress) return false
         if (currentCharOffset != other.currentCharOffset) return false
@@ -86,6 +88,7 @@ data class ReaderUiState(
         result = 31 * result + seekRequestId.hashCode()
         result = 31 * result + currentPage
         result = 31 * result + totalPages
+        result = 31 * result + chapterPageCounts.hashCode()
         result = 31 * result + currentProgressPercent.hashCode()
         result = 31 * result + currentChapterProgress.hashCode()
         result = 31 * result + currentCharOffset
@@ -106,11 +109,17 @@ fun ReaderStatusBarMetrics.Companion.from(uiState: ReaderUiState, settings: Read
     val currentProgressPercent = uiState.currentProgressPercent
     val currentChapterProgress = uiState.currentChapterProgress
     val chapterNumber = (uiState.currentChapterIndex + 1).coerceIn(1, totalChapters)
-    val (currentStandardPage, totalStandardPages) = ReaderSeekMath.calculateStandardPages(
-        globalProgress = currentProgressPercent,
+    val (currentPhysicalPage, totalPhysicalPages) = ReaderSeekMath.calculateEstimatedPhysicalPages(
+        chapters = uiState.chapters,
+        currentChapterIndex = uiState.currentChapterIndex,
+        currentPageInChapter = uiState.currentPage,
+        totalPagesInChapter = uiState.totalPages,
+        chapterProgress = currentChapterProgress,
+        chapterPageSamples = uiState.chapterPageCounts,
+        fontSizeSp = settings.fontSizeSp,
+        lineHeightMultiplier = settings.lineHeightMultiplier,
         wordCount = uiState.book?.wordCount ?: 0L,
-        totalBytes = uiState.totalBytes,
-        charsPerPage = settings.standardPageCharCount
+        totalBytes = uiState.totalBytes
     )
     return ReaderStatusBarMetrics(
         chapterTitle = currentChapterTitle,
@@ -120,8 +129,8 @@ fun ReaderStatusBarMetrics.Companion.from(uiState: ReaderUiState, settings: Read
         totalPages = uiState.totalPages,
         progressPercent = currentProgressPercent,
         chapterProgress = currentChapterProgress,
-        currentStandardPage = currentStandardPage,
-        totalStandardPages = totalStandardPages
+        currentStandardPage = currentPhysicalPage,
+        totalStandardPages = totalPhysicalPages
     )
 }
 

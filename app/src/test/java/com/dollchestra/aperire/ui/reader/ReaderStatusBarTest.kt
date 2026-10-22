@@ -64,8 +64,8 @@ class ReaderStatusBarTest {
         assertEquals(5, metrics.currentPage)
         assertEquals(10, metrics.totalPages)
         assertEquals(0.40f, metrics.progressPercent, 0.001f)
-        assertEquals(100, metrics.totalStandardPages) // 30000 / 300 = 100
-        assertEquals(41, metrics.currentStandardPage) // 0.40 * 100 + 1 = 41
+        assertEquals(30, metrics.totalStandardPages)
+        assertEquals(10, metrics.currentStandardPage)
     }
 
     @Test

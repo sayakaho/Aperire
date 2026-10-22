@@ -2,6 +2,7 @@ package com.dollchestra.aperire.domain.model.reader
 
 import com.dollchestra.aperire.domain.model.Chapter
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -206,6 +207,145 @@ object ReaderSeekMath {
         val totalStandardPages = ((effectiveWordCount + safeCharsPerPage - 1) / safeCharsPerPage).toInt().coerceAtLeast(1)
         val currentStandardPage = ((globalProgress.coerceIn(0f, 1f) * totalStandardPages).toInt() + 1).coerceIn(1, totalStandardPages)
         return Pair(currentStandardPage, totalStandardPages)
+    }
+
+    const val MIN_DENSITY_SAMPLE_CHARS = 150L
+    const val BASE_DENSITY_CHARS_PER_PAGE = 400.0
+    const val BASE_DENSITY_FONT_SIZE_SP = 19.0
+    const val BASE_DENSITY_LINE_HEIGHT = 1.65
+
+    /**
+     * 解析章节等效排版权重（优先字符数，后备字数映射或字节折算）。
+     */
+    fun resolveChapterWeight(
+        chapter: Chapter,
+        wordCount: Long,
+        totalBytes: Long,
+        totalChapters: Int
+    ): Long {
+        if (chapter.charCount > 0L) return chapter.charCount
+        if (wordCount > 0L && totalBytes > 0L) {
+            val estimated = (chapter.byteLength.toDouble() / totalBytes * wordCount).toLong()
+            return estimated.coerceAtLeast(1L)
+        }
+        if (chapter.byteLength > 0L) {
+            return (chapter.byteLength / 2L).coerceAtLeast(1L)
+        }
+        if (wordCount > 0L && totalChapters > 0) {
+            return (wordCount / totalChapters).coerceAtLeast(1L)
+        }
+        return 1L
+    }
+
+    /**
+     * 基于已排版章节的物理页数与字数，动态拟合当前排版配置下的字符密度，
+     * 并推导全书预估物理总页数与当前读者所在的物理页码。
+     *
+     * @param chapters 全书章节列表
+     * @param currentChapterIndex 读者当前所处章节索引
+     * @param currentPageInChapter 读者当前在章节内的实际页码 (1 起始)
+     * @param totalPagesInChapter 渲染引擎上报的当前章节真实物理总页数 (若未完成排版则为 0)
+     * @param chapterProgress 读者在当前章节内的相对归一化进度 [0f, 1f]
+     * @param chapterPageSamples 历史及相邻已排版章节的物理总页数样本池 (chapterIndex -> totalPages)
+     * @param fontSizeSp 当前排版字号
+     * @param lineHeightMultiplier 当前排版行高倍数
+     * @param wordCount 全书总字数 (用于无 charCount 时的备用折算)
+     * @param totalBytes 全书总字节权重
+     * @return 包含 (当前全书物理页码, 全书物理总页数) 的 [Pair]
+     */
+    fun calculateEstimatedPhysicalPages(
+        chapters: List<Chapter>,
+        currentChapterIndex: Int,
+        currentPageInChapter: Int,
+        totalPagesInChapter: Int,
+        chapterProgress: Float,
+        chapterPageSamples: Map<Int, Int>,
+        fontSizeSp: Float,
+        lineHeightMultiplier: Float,
+        wordCount: Long = 0L,
+        totalBytes: Long = 1L
+    ): Pair<Int, Int> {
+        if (chapters.isEmpty()) return Pair(1, 1)
+
+        val safeFontSize = fontSizeSp.coerceIn(10f, 60f).toDouble()
+        val safeLineHeight = lineHeightMultiplier.coerceIn(1.0f, 3.0f).toDouble()
+        val priorDensity = BASE_DENSITY_CHARS_PER_PAGE *
+            ((BASE_DENSITY_FONT_SIZE_SP / safeFontSize).pow(2.0)) *
+            (BASE_DENSITY_LINE_HEIGHT / safeLineHeight)
+
+        var totalSampleWeight = 0L
+        var totalSamplePages = 0L
+
+        val mergedSamples = if (totalPagesInChapter > 0 && currentChapterIndex in chapters.indices) {
+            chapterPageSamples + (currentChapterIndex to totalPagesInChapter)
+        } else {
+            chapterPageSamples
+        }
+
+        for ((idx, pages) in mergedSamples) {
+            val ch = chapters.getOrNull(idx) ?: continue
+            if (ch.isCover || pages <= 0) continue
+            val weight = resolveChapterWeight(ch, wordCount, totalBytes, chapters.size)
+            if (weight >= MIN_DENSITY_SAMPLE_CHARS) {
+                totalSampleWeight += weight
+                totalSamplePages += pages
+            }
+        }
+
+        val effectiveDensity = if (totalSamplePages > 0) {
+            (totalSampleWeight.toDouble() / totalSamplePages).coerceIn(40.0, 3000.0)
+        } else {
+            priorDensity.coerceIn(40.0, 3000.0)
+        }
+
+        val safeCurrentChapterIndex = currentChapterIndex.coerceIn(0, chapters.size - 1)
+        var totalPhysicalPages = 0
+        var pagesBeforeCurrentChapter = 0
+
+        for (i in chapters.indices) {
+            val ch = chapters[i]
+            val actualPages = mergedSamples[i]
+
+            val chapterPages = if (ch.isCover) {
+                actualPages?.coerceAtLeast(1) ?: 1
+            } else if (actualPages != null && actualPages > 0) {
+                actualPages
+            } else {
+                val weight = resolveChapterWeight(ch, wordCount, totalBytes, chapters.size)
+                if (weight < MIN_DENSITY_SAMPLE_CHARS) {
+                    1
+                } else {
+                    (weight / effectiveDensity).roundToInt().coerceAtLeast(1)
+                }
+            }
+
+            if (i < safeCurrentChapterIndex) {
+                pagesBeforeCurrentChapter += chapterPages
+            }
+            totalPhysicalPages += chapterPages
+        }
+
+        totalPhysicalPages = totalPhysicalPages.coerceAtLeast(1)
+
+        val currentChapterEstimatedPages = if (chapters[safeCurrentChapterIndex].isCover) {
+            mergedSamples[safeCurrentChapterIndex]?.coerceAtLeast(1) ?: 1
+        } else {
+            mergedSamples[safeCurrentChapterIndex] ?: run {
+                val weight = resolveChapterWeight(chapters[safeCurrentChapterIndex], wordCount, totalBytes, chapters.size)
+                if (weight < MIN_DENSITY_SAMPLE_CHARS) 1 else (weight / effectiveDensity).roundToInt().coerceAtLeast(1)
+            }
+        }
+
+        val inChapterPage = if (totalPagesInChapter > 0) {
+            currentPageInChapter.coerceIn(1, totalPagesInChapter)
+        } else {
+            val prog = chapterProgress.coerceIn(0f, 1f)
+            ((prog * currentChapterEstimatedPages).toInt() + 1).coerceIn(1, currentChapterEstimatedPages)
+        }
+
+        val currentPhysicalPage = (pagesBeforeCurrentChapter + inChapterPage).coerceIn(1, totalPhysicalPages)
+
+        return Pair(currentPhysicalPage, totalPhysicalPages)
     }
 
     /**
