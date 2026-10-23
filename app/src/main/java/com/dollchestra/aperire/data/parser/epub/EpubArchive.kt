@@ -29,7 +29,9 @@ import java.nio.charset.MalformedInputException
  * - 实现 [AutoCloseable]，生命周期为按需打开的瞬态资源容器，必须使用 `use` 闭包或在销毁时显式调用 [close] 释放底层的 Zip 描述符与 PFD。
  *
  * 并发与线程安全模型：
- * - 针对解压流与缓存维护 `zipLock` 串行互斥锁，小文件热缓存读取走无锁并发路径，属于线程安全实现。
+ * - [zipLock] 同时串行化 ZipFile 解压与 LRU 缓存读写，[org.apache.commons.compress.archivers.zip.ZipFile] 与
+ *   [androidx.collection.LruCache] 均非线程安全，容器被 Chromium 并发网络线程直接调用，禁止在锁外触碰二者；
+ *   条目索引表在构造后不可变，可无锁并发查询。
  */
 class EpubArchive private constructor(
     private val zipFile: CommonsZipFile,
@@ -176,15 +178,12 @@ class EpubArchive private constructor(
      */
     fun <T> useEntryStream(path: String, block: (InputStream) -> T): T? {
         val key = normalizePath(path).lowercase()
-        val cached = smallResourceCache.get(key)
-        if (cached != null) {
-            return java.io.ByteArrayInputStream(cached).use(block)
-        }
-        val entry = entryIndex[key] ?: return null
+        // 缓存与 ZipFile 必须同处一把锁：Chromium 网络线程会并发调用本容器，LRU 本身不保证线程安全
         return synchronized(zipLock) {
             smallResourceCache.get(key)?.let {
                 return java.io.ByteArrayInputStream(it).use(block)
             }
+            val entry = entryIndex[key] ?: return null
             zipFile.getInputStream(entry.entry).use(block)
         }
     }
@@ -198,7 +197,6 @@ class EpubArchive private constructor(
      */
     fun readBytes(path: String): ByteArray {
         val key = normalizePath(path).lowercase()
-        smallResourceCache.get(key)?.let { return it }
 
         val entry = entryIndex[key] ?: error("Entry '$path' not found in EPUB archive")
         val uncompressedSize = entry.entry.size
@@ -405,8 +403,8 @@ class EpubArchive private constructor(
      * 释放归档容器持有的资源，清理内存解压缓存并关闭底层 ZipFile 及 ParcelFileDescriptor。
      */
     override fun close() {
-        smallResourceCache.evictAll()
         synchronized(zipLock) {
+            smallResourceCache.evictAll()
             zipFile.close()
         }
         pfdToClose?.close()

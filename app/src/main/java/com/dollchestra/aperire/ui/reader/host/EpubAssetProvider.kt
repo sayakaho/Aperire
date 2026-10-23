@@ -62,19 +62,19 @@ class EpubAssetProvider(
 
     private val cachedThemeCssBytes by lazy { readAssetBytes(context, "reader/reader-theme.css") }
     private val cachedBridgeJsBytes by lazy { readAssetBytes(context, "reader/reader-bridge.js") }
-    private val hasCustomCss by lazy {
-        val customFile = context.filesDir.resolve("custom_reader.css")
-        customFile.exists() && customFile.length() > 0
-    }
+    private val customCssFile by lazy { context.filesDir.resolve(CUSTOM_CSS_FILE_NAME) }
+
+    private val hasCustomCss: Boolean
+        get() = customCssFile.let { it.exists() && it.length() > 0 }
 
     val virtualDomain: String = getVirtualDomain(book.bookUuid)
 
     private var cachedChapterUrls: List<String?>? = null
-    private var lastChapterCount: Int = -1
+    private var cachedChapterUrlsSource: List<Chapter>? = null
 
     private fun resolveChapterUrls(): List<String?> {
         val chapters = chaptersProvider()
-        if (cachedChapterUrls != null && lastChapterCount == chapters.size) {
+        if (cachedChapterUrls != null && cachedChapterUrlsSource === chapters) {
             return cachedChapterUrls!!
         }
         val urls = chapters.map { ch ->
@@ -82,7 +82,7 @@ class EpubAssetProvider(
             if (res != null) "$virtualDomain${res.substringBefore('#')}" else null
         }
         cachedChapterUrls = urls
-        lastChapterCount = chapters.size
+        cachedChapterUrlsSource = chapters
         return urls
     }
 
@@ -183,13 +183,8 @@ class EpubAssetProvider(
             return response
         }
         if (relPath == "__aperire_custom.css") {
-            val customFile = context.filesDir.resolve("custom_reader.css")
-            val stream = if (customFile.exists()) {
-                ByteArrayInputStream(customFile.inputStream().use { it.readBytes() })
-            } else {
-                ByteArrayInputStream(ByteArray(0))
-            }
-            val response = WebResourceResponse("text/css", "UTF-8", stream)
+            val bytes = if (hasCustomCss) customCssFile.readBytes() else EMPTY_BYTES
+            val response = WebResourceResponse("text/css", "UTF-8", ByteArrayInputStream(bytes))
             response.responseHeaders = mapOf(
                 "Cache-Control" to "no-cache, no-store, must-revalidate",
                 "Access-Control-Allow-Origin" to "*"
@@ -312,7 +307,7 @@ class EpubAssetProvider(
             val mimeType = getMimeType(targetPath)
             val bytes = archive.readBytes(targetPath)
             val rangeHeader = requestHeaders?.entries?.firstOrNull { it.key.equals("Range", ignoreCase = true) }?.value
-            if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+            if (rangeHeader != null && rangeHeader.startsWith("bytes=") && bytes.isNotEmpty()) {
                 val rangeValue = rangeHeader.removePrefix("bytes=").trim()
                 val parts = rangeValue.split('-')
                 val start = parts.getOrNull(0)?.toLongOrNull() ?: 0L
@@ -358,6 +353,9 @@ class EpubAssetProvider(
     }
 
     companion object {
+        private const val CUSTOM_CSS_FILE_NAME = "custom_reader.css"
+        private val EMPTY_BYTES = ByteArray(0)
+
         /**
          * 以零 substring 切片与零正则匹配开销，将主题样式与桥接脚本注入 HTML。
          * 基于前导轻量字符扫描定位 `<head>` 开口与 `</head>` 闭合，采用单次 StringBuilder 原位流式组装。

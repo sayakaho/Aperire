@@ -54,6 +54,33 @@ class EpubParserTest {
     }
 
     @Test
+    fun testExtractCoverWritesAtomicallyWithoutTempResidue() {
+        val tempZip = File.createTempFile("test_cover_atomic_", ".epub").apply { deleteOnExit() }
+        val coverBytes = ByteArray(64 * 1024) { (it % 251).toByte() }
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("Images/cover.png"))
+            zip.write(coverBytes)
+            zip.closeEntry()
+        }
+
+        val targetDir = File.createTempFile("cover_dir_", "").apply {
+            delete()
+            mkdirs()
+            deleteOnExit()
+        }
+        val target = File(targetDir, "book_uuid.jpg")
+
+        EpubArchive.open(tempZip).use { archive ->
+            assertTrue(EpubParser.extractCover(archive, "Images/cover.png", target))
+        }
+
+        assertEquals(coverBytes.size.toLong(), target.length())
+        // 临时文件不得遗留：失败半成品会被封面预检 (`length() > 0`) 误判为有效封面并永不重试
+        val residue = targetDir.listFiles()?.filter { it.name != target.name }.orEmpty()
+        assertTrue("封面目录不得残留临时文件：$residue", residue.isEmpty())
+    }
+
+    @Test
     fun testSplitChaptersWithIdenticalTitleMerged() {
         val tempZip = File.createTempFile("test_split_merge_", ".epub").apply { deleteOnExit() }
         ZipOutputStream(FileOutputStream(tempZip)).use { zip ->

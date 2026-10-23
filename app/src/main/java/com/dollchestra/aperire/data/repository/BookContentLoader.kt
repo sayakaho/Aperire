@@ -201,7 +201,15 @@ class BookContentLoader(private val context: Context) {
                     }
                     if (resolved != null) {
                         sb.append(resolved)
-                        i += 4
+                        // 各实体长度不同：&lt; 为 4 字符，&nbsp; / &quot; 为 6 字符，统一 +4 会漏掉末位字符
+                        i += if (prefix.startsWith("&nbsp;", i, ignoreCase = true) ||
+                            prefix.startsWith("&quot;", i, ignoreCase = true)
+                        ) {
+                            6
+                        } else {
+                            4
+                        }
+                        continue
                     }
                 } else if (!c.isWhitespace() || (sb.isNotEmpty() && !sb.last().isWhitespace())) {
                     sb.append(if (c.isWhitespace()) ' ' else c)

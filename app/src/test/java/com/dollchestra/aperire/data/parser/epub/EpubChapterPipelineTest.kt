@@ -13,7 +13,6 @@ import java.util.zip.ZipOutputStream
 class EpubChapterPipelineTest {
 
     private val pipeline = EpubChapterPipeline()
-
     @Test
     fun testTransformHtmlRemovesXmlProlog() {
         val input = """
@@ -70,6 +69,74 @@ class EpubChapterPipelineTest {
 
         val output = pipeline.transformHtml(input)
         assertTrue("普通 SVG 内部 image 标签应补齐 href 属性", output.contains("""href="graphic.png""""))
+    }
+
+    @Test
+    fun testMergeSplitHtmlScopesIdsAndFragmentsOfLaterParts() {
+        val tempZip = File.createTempFile("test_split_ids_", ".epub").apply { deleteOnExit() }
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("Text/part1.xhtml"))
+            zip.write("""
+                <html>
+                <head><title>第一章</title></head>
+                <body><p id="lead">Part 1</p><a href="#note">见注</a></body>
+                </html>
+            """.trimIndent().toByteArray())
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry("Text/part2.xhtml"))
+            zip.write("""
+                <html>
+                <head><title>第一章</title></head>
+                <body><p id="lead">Part 2</p><p id="note">Part 2 note</p><a href="#lead">回看</a></body>
+                </html>
+            """.trimIndent().toByteArray())
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(tempZip).use { archive ->
+            val merged = pipeline.mergeSplitHtml(
+                archive,
+                listOf("Text/part1.xhtml", "Text/part2.xhtml"),
+                chapterIndex = 0
+            )
+
+            // 分卷 2 的 id 必须加前缀，否则与分卷 1 同名 id 在合并后互相覆盖
+            assertEquals("Part 1", merged.select("#lead").text())
+            assertEquals("Part 2", merged.select("#part1_lead").text())
+            assertEquals(1, merged.select("#part1_note").size)
+
+            // 分卷 2 内的页内锚点必须同步指向加前缀后的目标
+            assertEquals(1, merged.select("""a[href="#part1_lead"]""").size)
+        }
+    }
+
+    @Test
+    fun testMergeSplitHtmlKeepsCrossPartAnchorsIntact() {
+        val tempZip = File.createTempFile("test_split_cross_anchor_", ".epub").apply { deleteOnExit() }
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("Text/part1.xhtml"))
+            zip.write("""<html><body><p>Part 1</p></body></html>""".trimIndent().toByteArray())
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry("Text/part2.xhtml"))
+            zip.write("""
+                <html><body><p id="note">Note</p><a href="#shared">公共锚点</a><a href="#note">本卷锚点</a></body></html>
+            """.trimIndent().toByteArray())
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(tempZip).use { archive ->
+            val merged = pipeline.mergeSplitHtml(
+                archive,
+                listOf("Text/part1.xhtml", "Text/part2.xhtml"),
+                chapterIndex = 0
+            )
+
+            // 指向分卷外部的锚点不能被误加前缀，否则链接全部失效
+            assertEquals(1, merged.select("""a[href="#shared"]""").size)
+            assertEquals(1, merged.select("""a[href="#part1_note"]""").size)
+        }
     }
 
     @Test

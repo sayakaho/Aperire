@@ -237,6 +237,35 @@ class EpubChapterPipeline(
             val prefix = "part${i}_"
             val fragmentAttrs = listOf("href", "xlink:href")
             val urlRefAttrs = listOf("fill", "stroke", "clip-path", "filter", "marker-start", "marker-mid", "marker-end")
+            // 仅重写指向本分卷内部 id 的引用；指向其他分卷或全书公共锚点的引用必须原样保留
+            val localIds = partDoc.select("[id]").mapNotNullTo(HashSet()) { it.id().takeIf(String::isNotEmpty) }
+
+            // 必须先于节点搬移执行：appendChild 会把节点从 partDoc 摘除，之后遍历将无法再访问分卷正文
+            partDoc.traverse(object : org.jsoup.select.NodeVisitor {
+                override fun head(node: org.jsoup.nodes.Node, depth: Int) {
+                    if (node !is org.jsoup.nodes.Element) return
+                    if (node.hasAttr("id")) {
+                        node.attr("id", prefix + node.attr("id"))
+                    }
+                    for (attr in fragmentAttrs) {
+                        val value = node.attr(attr)
+                        if (value.startsWith("#") && localIds.contains(value.substring(1))) {
+                            node.attr(attr, "#" + prefix + value.substring(1))
+                        }
+                    }
+                    for (attr in urlRefAttrs) {
+                        val value = node.attr(attr)
+                        if (value.startsWith("url(#")) {
+                            val targetId = value.removePrefix("url(#").substringBefore(')')
+                            if (localIds.contains(targetId)) {
+                                node.attr(attr, value.replaceFirst("url(#", "url(#$prefix"))
+                            }
+                        }
+                    }
+                }
+
+                override fun tail(node: org.jsoup.nodes.Node, depth: Int) = Unit
+            })
 
             for (styleEl in partDoc.select("head style")) {
                 styleEl.attr("data-chapter-index", chapterIndex.toString())
@@ -254,29 +283,6 @@ class EpubChapterPipeline(
             for (node in bodyNodes) {
                 primaryDoc.body()?.appendChild(node)
             }
-
-            partDoc.traverse(object : org.jsoup.select.NodeVisitor {
-                override fun head(node: org.jsoup.nodes.Node, depth: Int) {
-                    if (node !is org.jsoup.nodes.Element) return
-                    if (node.hasAttr("id")) {
-                        node.attr("id", prefix + node.attr("id"))
-                    }
-                    for (attr in fragmentAttrs) {
-                        val value = node.attr(attr)
-                        if (value.startsWith("#")) {
-                            node.attr(attr, "#" + prefix + value.substring(1))
-                        }
-                    }
-                    for (attr in urlRefAttrs) {
-                        val value = node.attr(attr)
-                        if (value.startsWith("url(#")) {
-                            node.attr(attr, value.replaceFirst("url(#", "url(#$prefix"))
-                        }
-                    }
-                }
-
-                override fun tail(node: org.jsoup.nodes.Node, depth: Int) = Unit
-            })
         }
         return primaryDoc
     }

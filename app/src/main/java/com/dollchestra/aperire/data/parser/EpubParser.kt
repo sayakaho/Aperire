@@ -23,6 +23,8 @@ import java.io.FileOutputStream
  */
 object EpubParser : BookParser {
 
+    private const val TEMP_FILE_SUFFIX = ".tmp"
+
     override fun canParse(extension: String): Boolean =
         extension.equals("epub", ignoreCase = true)
 
@@ -99,16 +101,34 @@ object EpubParser : BookParser {
 
     /**
      * 从已就绪的归档容器中以零内存拷贝流式管道提取封面图片至文件。
+     *
+     * 先写入同目录临时文件再原子改名为终态路径：解压异常或进程中被并发读取时，
+     * 终态封面文件要么完整存在，要么完全不存在，杜绝库预检 (`length() > 0`) 命中半截文件后永不重试。
      */
     fun extractCover(archive: EpubArchive, coverPath: String?, outputFile: File): Boolean {
         if (coverPath == null || !archive.hasEntry(coverPath)) return false
-        outputFile.parentFile?.mkdirs()
-        return archive.useEntryStream(coverPath) { input ->
-            FileOutputStream(outputFile).use { out ->
-                input.copyTo(out)
+        val parent = outputFile.parentFile ?: return false
+        parent.mkdirs()
+        // 唯一临时名：同一本书的封面可能被多个调用方并发请求，共享临时名会写入互相覆盖
+        val tempFile = File.createTempFile("${outputFile.name}.", TEMP_FILE_SUFFIX, parent)
+        return try {
+            val written = archive.useEntryStream(coverPath) { input ->
+                FileOutputStream(tempFile).use { out ->
+                    input.copyTo(out)
+                    out.fd.sync()
+                }
+                true
+            } ?: false
+            if (!written || tempFile.length() == 0L || !tempFile.renameTo(outputFile)) {
+                tempFile.delete()
+                false
+            } else {
+                true
             }
-            true
-        } ?: false
+        } catch (e: java.io.IOException) {
+            tempFile.delete()
+            throw e
+        }
     }
 
     /**
