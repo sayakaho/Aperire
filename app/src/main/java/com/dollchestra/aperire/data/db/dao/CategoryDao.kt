@@ -1,13 +1,11 @@
 package com.dollchestra.aperire.data.db.dao
 
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
-import com.dollchestra.aperire.data.db.entity.BookEntity
 import com.dollchestra.aperire.data.db.entity.CategoryEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -16,7 +14,7 @@ import kotlinx.coroutines.flow.Flow
  *
  * 职责与业务边界：
  * - 负责 `categories` 自定义分类主表及 `book_category_cross_ref` 关联多对多映射表的持久化维护；
- * - 负责提供分类下图书列表观察及各分类关联图书数量统计；
+ * - 负责提供分类列表观察及图书所属分类关系查询；
  * - 不负责书架界面的分类显示顺序与交互偏好（由 BookshelfSettingsStore 负责）。
  *
  * 生命周期与托管约束：
@@ -29,22 +27,13 @@ import kotlinx.coroutines.flow.Flow
 interface CategoryDao {
 
     /**
-     * 插入单个分类，若已存在冲突以 REPLACE 覆盖。
+     * 插入单个分类。遇到名称冲突时中断并抛出异常。
      *
      * @param category 待插入的分类实体
      * @return 插入生成的自增主键 ID
      */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert
     suspend fun insertCategory(category: CategoryEntity): Long
-
-    /**
-     * 批量插入分类实体列表。
-     *
-     * @param categories 分类实体列表
-     * @return 插入生成的自增主键 ID 列表
-     */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertCategories(categories: List<CategoryEntity>): List<Long>
 
     /**
      * 更新已有分类实体。
@@ -118,15 +107,6 @@ interface CategoryDao {
     suspend fun insertBookCategoryCrossRefs(crossRefs: List<BookCategoryCrossRef>): List<Long>
 
     /**
-     * 删除单条图书与分类关联交叉引用。
-     *
-     * @param crossRef 待删除的交叉引用实体
-     * @return 删除的行数
-     */
-    @Delete
-    suspend fun deleteBookCategoryCrossRef(crossRef: BookCategoryCrossRef): Int
-
-    /**
      * 解除指定图书与特定分类的绑定关联。
      *
      * @param bookId 图书主键 ID
@@ -158,20 +138,6 @@ interface CategoryDao {
         ORDER BY c.displayOrder ASC
     """)
     fun getCategoriesForBook(bookId: Long): Flow<List<CategoryEntity>>
-
-    /**
-     * 响应式观察归属于指定分类的所有图书列表，按最后阅读时间倒序排列。
-     *
-     * @param categoryId 分类主键 ID
-     * @return 发射分类内图书列表的 [Flow]
-     */
-    @Query("""
-        SELECT b.* FROM books b
-        INNER JOIN book_category_cross_ref ref ON b.id = ref.bookId
-        WHERE ref.categoryId = :categoryId
-        ORDER BY b.lastReadAt DESC
-    """)
-    fun getBooksForCategory(categoryId: Long): Flow<List<BookEntity>>
 
     /**
      * 响应式观察系统内所有图书-分类交叉引用的全量快照。

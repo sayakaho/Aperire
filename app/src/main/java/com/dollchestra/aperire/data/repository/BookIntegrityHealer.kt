@@ -47,7 +47,6 @@ class BookIntegrityHealer(
 
     private val db = AppDatabase.getInstance(context)
     private val bookDao = db.bookDao()
-    private val bookManifestDao = db.bookManifestDao()
 
     /**
      * 获取指定图书，并在其缺少扩展元信息时自动从物理文件中按需补齐并写回数据库。
@@ -66,7 +65,7 @@ class BookIntegrityHealer(
         }
 
         val entity = bookDao.getBookById(bookId) ?: return@withContext null
-        val manifest = bookManifestDao.getManifest(bookId)
+        val manifest = bookDao.getManifest(bookId)
 
         if (!entity.format.equals("epub", ignoreCase = true) || manifest != null) {
             val domain = entity.toDomain(manifest)
@@ -103,7 +102,7 @@ class BookIntegrityHealer(
                     tocJson = if (epubInfo.tocTree.isNotEmpty()) Json.encodeToString(epubInfo.tocTree) else null,
                     illustrationsJson = if (epubInfo.illustrations.isNotEmpty()) Json.encodeToString(epubInfo.illustrations) else null
                 )
-                bookManifestDao.upsertManifest(updatedManifest)
+                bookDao.upsertManifest(updatedManifest)
 
                 val domain = updated.toDomain(updatedManifest)
                 bookRepository.putCachedBook(domain)
@@ -259,7 +258,7 @@ class BookIntegrityHealer(
             )
             bookDao.updateBook(updatedEntity)
 
-            val existingManifest = bookManifestDao.getManifest(bookId)
+            val existingManifest = bookDao.getManifest(bookId)
             val updatedManifest = BookManifestEntity(
                 bookId = bookId,
                 description = parsed.description ?: existingManifest?.description,
@@ -270,11 +269,11 @@ class BookIntegrityHealer(
                     existingManifest?.illustrationsJson
                 }
             )
-            bookManifestDao.upsertManifest(updatedManifest)
+            bookDao.upsertManifest(updatedManifest)
         }
 
         bookRepository.evictChaptersAndProgressCache(bookId)
-        val freshManifest = bookManifestDao.getManifest(bookId)
+        val freshManifest = bookDao.getManifest(bookId)
         bookDao.getBookById(bookId)?.toDomain(freshManifest)?.also { bookRepository.putCachedBook(it) }
     }
 

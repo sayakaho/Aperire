@@ -27,7 +27,6 @@ import androidx.room.Index
         )
     ],
     indices = [
-        Index(value = ["bookId"]),
         Index(value = ["categoryId"])
     ]
 )

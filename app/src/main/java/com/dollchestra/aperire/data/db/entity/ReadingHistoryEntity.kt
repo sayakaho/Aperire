@@ -29,7 +29,6 @@ import com.dollchestra.aperire.domain.library.ReadingSession
         )
     ],
     indices = [
-        Index(value = ["bookId"]),
         Index(value = ["endedAt"]),
         Index(value = ["bookId", "startedAt"])
     ]

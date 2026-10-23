@@ -74,7 +74,6 @@ class BookRepository(
 
     private val db = AppDatabase.getInstance(context)
     private val bookDao = db.bookDao()
-    private val bookManifestDao = db.bookManifestDao()
     private val readingHistoryDao = db.readingHistoryDao()
 
     /**
@@ -116,7 +115,7 @@ class BookRepository(
             }
         }
         val entity = bookDao.getBookById(bookId) ?: return@withContext null
-        val manifest = bookManifestDao.getManifest(bookId)
+        val manifest = bookDao.getManifest(bookId)
         val domain = entity.toDomain(manifest)
         putCachedBook(domain)
         cache.markFullyLoaded(bookId)
@@ -270,10 +269,10 @@ class BookRepository(
         val illustrationsJson = if (illustrations.isNotEmpty()) Json.encodeToString(illustrations) else null
         db.withTransaction {
             if (illustrationsJson != null) {
-                val updatedRows = bookManifestDao.updateIllustrations(bookId, illustrationsJson)
+                val updatedRows = bookDao.updateIllustrations(bookId, illustrationsJson)
                 if (updatedRows == 0) {
                     val cached = getCachedBook(bookId)
-                    bookManifestDao.upsertManifest(
+                    bookDao.upsertManifest(
                         BookManifestEntity(
                             bookId = bookId,
                             description = cached?.description,

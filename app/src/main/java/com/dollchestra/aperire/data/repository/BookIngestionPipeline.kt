@@ -65,7 +65,6 @@ class BookIngestionPipeline(
 
     private val db = AppDatabase.getInstance(context)
     private val bookDao = db.bookDao()
-    private val bookManifestDao = db.bookManifestDao()
     private val categoryDao = db.categoryDao()
 
     /**
@@ -252,8 +251,8 @@ class BookIngestionPipeline(
         )
         bookDao.updateBook(updated)
         if (!manifest.description.isNullOrBlank()) {
-            val oldManifest = bookManifestDao.getManifest(bookId)
-            bookManifestDao.upsertManifest(
+            val oldManifest = bookDao.getManifest(bookId)
+            bookDao.upsertManifest(
                 BookManifestEntity(
                     bookId = bookId,
                     description = manifest.description,
@@ -262,7 +261,7 @@ class BookIngestionPipeline(
                 )
             )
         }
-        val currentManifest = bookManifestDao.getManifest(bookId)
+        val currentManifest = bookDao.getManifest(bookId)
         bookRepository.putCachedBook(updated.toDomain(currentManifest))
     }
 
@@ -568,7 +567,7 @@ class BookIngestionPipeline(
                 null
             }
         )
-        bookManifestDao.upsertManifest(manifestEntity)
+        bookDao.upsertManifest(manifestEntity)
 
         val chaptersToInsert = parsed.chapters.mapIndexed { idx, ch ->
             ChapterEntity(

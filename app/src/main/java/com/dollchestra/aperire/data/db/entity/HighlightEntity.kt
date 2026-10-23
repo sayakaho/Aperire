@@ -33,8 +33,7 @@ import com.dollchestra.aperire.domain.book.Highlight
         )
     ],
     indices = [
-        Index(value = ["bookId"]),
-        Index(value = ["bookId", "chapterIndex"])
+        Index(value = ["bookId", "chapterIndex", "startCharOffset"])
     ]
 )
 data class HighlightEntity(

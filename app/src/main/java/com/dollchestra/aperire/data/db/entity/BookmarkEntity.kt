@@ -27,8 +27,7 @@ import com.dollchestra.aperire.domain.book.Bookmark
         )
     ],
     indices = [
-        Index(value = ["bookId"]),
-        Index(value = ["bookId", "chapterIndex"])
+        Index(value = ["bookId", "chapterIndex", "charOffset"])
     ]
 )
 data class BookmarkEntity(

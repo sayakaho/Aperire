@@ -4,7 +4,6 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Update
 import com.dollchestra.aperire.data.db.entity.HighlightEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -12,7 +11,8 @@ import kotlinx.coroutines.flow.Flow
  * 文本划线高亮与批注数据访问对象（DAO）。
  *
  * 职责与业务边界：
- * - 负责 `highlights` 表的增删改查、章节级过滤与单书数量统计；
+ * - 负责 `highlights` 表的增删、批量同步插入、全量备份导出、章节级过滤与单书数量统计；
+ * - 图书维度的划线记录清理依托底层外键级联（CASCADE）自动处理；
  * - 不负责划线在阅读视图上的反查着色与锚点重寻（由 FuzzyAnchoringEngine 与 UI 负责）。
  *
  * 生命周期与托管约束：
@@ -51,15 +51,6 @@ interface HighlightDao {
     suspend fun getAllHighlights(): List<HighlightEntity>
 
     /**
-     * 更新已有划线高亮实体。
-     *
-     * @param highlight 待更新的高亮实体
-     * @return 受影响的行数
-     */
-    @Update
-    suspend fun updateHighlight(highlight: HighlightEntity): Int
-
-    /**
      * 根据主键 ID 删除单条划线高亮。
      *
      * @param id 高亮主键 ID
@@ -67,15 +58,6 @@ interface HighlightDao {
      */
     @Query("DELETE FROM highlights WHERE id = :id")
     suspend fun deleteHighlight(id: Long): Int
-
-    /**
-     * 清空指定图书的所有划线高亮记录。
-     *
-     * @param bookId 图书主键 ID
-     * @return 删除的行数
-     */
-    @Query("DELETE FROM highlights WHERE bookId = :bookId")
-    suspend fun deleteHighlightsForBook(bookId: Long): Int
 
     /**
      * 响应式观察指定图书的所有高亮，按章节索引及字符起始偏移升序排列。
@@ -104,13 +86,4 @@ interface HighlightDao {
      */
     @Query("SELECT * FROM highlights WHERE bookId = :bookId AND chapterIndex = :chapterIndex ORDER BY startCharOffset ASC")
     fun getHighlightsForChapter(bookId: Long, chapterIndex: Int): Flow<List<HighlightEntity>>
-
-    /**
-     * 根据主键 ID 检索单条划线高亮实体。
-     *
-     * @param id 高亮主键 ID
-     * @return 匹配的高亮实体，不存在返回 null
-     */
-    @Query("SELECT * FROM highlights WHERE id = :id LIMIT 1")
-    suspend fun getHighlightById(id: Long): HighlightEntity?
 }

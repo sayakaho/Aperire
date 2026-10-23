@@ -5,7 +5,6 @@ import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
 import com.dollchestra.aperire.data.db.entity.CategoryEntity
-import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookCategoryBinding
 import com.dollchestra.aperire.domain.library.Category
 import kotlinx.coroutines.Dispatchers
@@ -193,15 +192,6 @@ class CategoryRepository(context: Context) {
      */
     fun getCategoriesForBook(bookId: Long): Flow<List<Category>> =
         categoryDao.getCategoriesForBook(bookId).map { list -> list.map { it.toDomain() } }
-
-    /**
-     * 响应式获取指定分类下的所有书籍。
-     *
-     * @param categoryId 目标分类主键 ID
-     * @return 书籍列表流 [Flow]
-     */
-    fun getBooksForCategory(categoryId: Long): Flow<List<Book>> =
-        categoryDao.getBooksForCategory(categoryId).map { list -> list.map { it.toDomain() } }
 
     /**
      * 将 DataStore 中的自定义分类名称列表单向同步至 Room 数据库。

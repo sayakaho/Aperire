@@ -4,7 +4,6 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Update
 import com.dollchestra.aperire.data.db.entity.BookmarkEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -12,7 +11,8 @@ import kotlinx.coroutines.flow.Flow
  * 书签记录数据访问对象（DAO）。
  *
  * 职责与业务边界：
- * - 负责 `bookmarks` 表的增删改查、批量同步插入与图书维度书签数量统计；
+ * - 负责 `bookmarks` 表的增删、批量同步插入、全量备份导出与图书维度书签数量统计；
+ * - 图书维度的书签清理依托底层外键级联（CASCADE）自动处理；
  * - 不负责书签的展示渲染与跨端冲突消解（由 AnnotationRepository 与 SyncCoordinator 负责）。
  *
  * 生命周期与托管约束：
@@ -51,15 +51,6 @@ interface BookmarkDao {
     suspend fun getAllBookmarks(): List<BookmarkEntity>
 
     /**
-     * 更新已有书签记录。
-     *
-     * @param bookmark 待更新的书签实体
-     * @return 受影响的行数
-     */
-    @Update
-    suspend fun updateBookmark(bookmark: BookmarkEntity): Int
-
-    /**
      * 根据主键 ID 删除单条书签。
      *
      * @param id 书签自增主键 ID
@@ -67,15 +58,6 @@ interface BookmarkDao {
      */
     @Query("DELETE FROM bookmarks WHERE id = :id")
     suspend fun deleteBookmark(id: Long): Int
-
-    /**
-     * 清空指定图书关联的所有书签记录。
-     *
-     * @param bookId 图书主键 ID
-     * @return 删除的行数
-     */
-    @Query("DELETE FROM bookmarks WHERE bookId = :bookId")
-    suspend fun deleteBookmarksForBook(bookId: Long): Int
 
     /**
      * 响应式观察指定图书的所有书签，按章节序号及字符偏移升序排列。
@@ -94,13 +76,4 @@ interface BookmarkDao {
      */
     @Query("SELECT COUNT(*) FROM bookmarks WHERE bookId = :bookId")
     suspend fun getBookmarkCountForBook(bookId: Long): Int
-
-    /**
-     * 根据主键 ID 检索单条书签。
-     *
-     * @param id 书签自增主键 ID
-     * @return 匹配的书签实体，不存在返回 null
-     */
-    @Query("SELECT * FROM bookmarks WHERE id = :id LIMIT 1")
-    suspend fun getBookmarkById(id: Long): BookmarkEntity?
 }

@@ -6,17 +6,18 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.dollchestra.aperire.data.db.entity.BookEntity
+import com.dollchestra.aperire.data.db.entity.BookManifestEntity
 import com.dollchestra.aperire.data.db.entity.ChapterEntity
 import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
 import kotlinx.coroutines.flow.Flow
 
 /**
- * 图书主表、章节元数据与阅读进度的数据访问对象（DAO）。
+ * 图书核心聚合根持久化数据访问对象（DAO）。
  *
  * 职责与业务边界：
- * - 负责 `books` 核心实体表、`chapters` 章节表以及 `reading_progress` 进度表的增删改查；
- * - 负责提供书架内置汇总统计（总数、含作者数、含系列数）的响应式查询；
- * - 不负责伴生大文本字段读写（由 [BookManifestDao] 负责）及分类多对多映射（由 [CategoryDao] 负责）。
+ * - 全权托管图书聚合根旗下所有物理拆分表（`books` 主表、`book_manifests` 伴生清单表、`chapters` 章节表以及 `reading_progress` 进度表）的增删改查；
+ * - 兼顾轻量元数据快速检索与大文本清单（简介、TOC 树与插图 JSON）的隔离读写；
+ * - 不负责书架自定义分类多对多映射（由 [CategoryDao] 负责）。
  *
  * 生命周期与托管约束：
  * - 由 [AppDatabase] 单例构建并持有其实例，随数据库生命周期存续。
@@ -28,12 +29,12 @@ import kotlinx.coroutines.flow.Flow
 interface BookDao {
 
     /**
-     * 插入单本图书记录，若已存在冲突则以 REPLACE 策略覆盖。
+     * 插入单本图书记录。遇到唯一键或主键约束冲突时中断并抛出异常。
      *
      * @param book 待插入的图书实体
      * @return 插入生成的自增主键 ID
      */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert
     suspend fun insertBook(book: BookEntity): Long
 
     /**
@@ -165,16 +166,6 @@ interface BookDao {
     suspend fun deleteChaptersByBookId(bookId: Long): Int
 
     /**
-     * 更新图书记录中的总章节数量。
-     *
-     * @param bookId 图书主键 ID
-     * @param totalChapters 章节总数
-     * @return 受影响的行数
-     */
-    @Query("UPDATE books SET totalChapters = :totalChapters WHERE id = :bookId")
-    suspend fun updateTotalChapters(bookId: Long, totalChapters: Int): Int
-
-    /**
      * 更新图书的正文字数统计（供开书后台预热精准回填）。
      *
      * @param id 图书主键 ID
@@ -228,4 +219,32 @@ interface BookDao {
      */
     @Query("SELECT * FROM reading_progress")
     fun getAllProgress(): Flow<List<ReadingProgressEntity>>
+
+    /**
+     * 插入或覆盖更新图书伴生清单实体。
+     *
+     * @param manifest 包含简介、目录树 JSON 与插图清单的伴生实体
+     * @return 插入或替换记录的主键 ID
+     */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertManifest(manifest: BookManifestEntity): Long
+
+    /**
+     * 根据图书主表 ID 获取对应的伴生清单。
+     *
+     * @param bookId 图书主键 ID
+     * @return 伴生清单实体，不存在时返回 null
+     */
+    @Query("SELECT * FROM book_manifests WHERE bookId = :bookId LIMIT 1")
+    suspend fun getManifest(bookId: Long): BookManifestEntity?
+
+    /**
+     * 单独更新指定图书的插画画廊 JSON 缓存。
+     *
+     * @param bookId 图书主键 ID
+     * @param illustrationsJson 序列化后的插图列表 JSON 字符串
+     * @return 受影响的行数
+     */
+    @Query("UPDATE book_manifests SET illustrationsJson = :illustrationsJson WHERE bookId = :bookId")
+    suspend fun updateIllustrations(bookId: Long, illustrationsJson: String?): Int
 }
