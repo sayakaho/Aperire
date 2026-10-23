@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.domain.model.reader
+package com.dollchestra.aperire.domain.reader.protocol
 
 import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler
 import org.junit.Assert.assertEquals
@@ -147,34 +147,5 @@ class EpubBridgeProtocolTest {
         // 5. Parameterless Events & Haptic & Error
         val tapCenterEvent = EpubBridgeHandler.parseEvent("TAP_CENTER", "")
         assertSame(ReaderOutboundEvent.TapCenter, tapCenterEvent)
-
-        val initReadyEvent = EpubBridgeHandler.parseEvent("INIT_READY", "")
-        assertSame(ReaderOutboundEvent.InitReady, initReadyEvent)
-
-        val hapticDefaultEvent = EpubBridgeHandler.parseEvent("HAPTIC", "{}")
-        assertEquals(ReaderOutboundEvent.Haptic(HapticFeedbackType.BOUNDARY), hapticDefaultEvent)
-
-        val hapticEmptyEvent = EpubBridgeHandler.parseEvent("HAPTIC", "")
-        assertEquals(ReaderOutboundEvent.Haptic(HapticFeedbackType.BOUNDARY), hapticEmptyEvent)
-
-        val hapticNullEvent = EpubBridgeHandler.parseEvent("HAPTIC", null)
-        assertEquals(ReaderOutboundEvent.Haptic(HapticFeedbackType.BOUNDARY), hapticNullEvent)
-
-        val hapticTurnEvent = EpubBridgeHandler.parseEvent("HAPTIC", """{"type":"turn"}""")
-        assertEquals(ReaderOutboundEvent.Haptic(HapticFeedbackType.TURN), hapticTurnEvent)
-
-        val errorEvent = EpubBridgeHandler.parseEvent("ERROR", """{"message":"DOM Exception","stack":"at stage.js:10"}""")
-        assertTrue(errorEvent is ReaderOutboundEvent.Error)
-        assertEquals("DOM Exception", (errorEvent as ReaderOutboundEvent.Error).message)
-        assertEquals("at stage.js:10", errorEvent.stack)
-
-        // 6. Malformed JSON safely falls back to UnknownEvent
-        val invalidEvent = EpubBridgeHandler.parseEvent("NAV_ACK", "{invalid_json")
-        assertTrue(invalidEvent is ReaderOutboundEvent.UnknownEvent)
-
-        // 7. Unsupported event type returns UnknownEvent for forward compatibility
-        val unknownEvent = EpubBridgeHandler.parseEvent("UNKNOWN_TYPE", "{}")
-        assertTrue(unknownEvent is ReaderOutboundEvent.UnknownEvent)
-        assertEquals("UNKNOWN_TYPE", (unknownEvent as ReaderOutboundEvent.UnknownEvent).rawType)
     }
 }

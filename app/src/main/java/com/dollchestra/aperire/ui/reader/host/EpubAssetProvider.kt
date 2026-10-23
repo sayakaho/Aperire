@@ -9,8 +9,8 @@ import com.dollchestra.aperire.domain.model.book.Book
 import com.dollchestra.aperire.domain.model.book.Chapter
 import com.dollchestra.aperire.domain.model.settings.ReadingSettings
 import com.dollchestra.aperire.domain.reader.service.EpubSliceMapper
-import com.dollchestra.aperire.domain.model.reader.InitialReaderConfig
-import com.dollchestra.aperire.domain.model.reader.ReaderJson
+import com.dollchestra.aperire.domain.reader.protocol.InitialReaderConfig
+import com.dollchestra.aperire.domain.reader.protocol.ReaderJson
 import com.dollchestra.aperire.domain.reader.math.ReaderSeekMath
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

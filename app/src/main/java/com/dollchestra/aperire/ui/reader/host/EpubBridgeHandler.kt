@@ -4,8 +4,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.webkit.JavascriptInterface
-import com.dollchestra.aperire.domain.model.reader.ReaderJson
-import com.dollchestra.aperire.domain.model.reader.ReaderOutboundEvent
+import com.dollchestra.aperire.domain.reader.protocol.ReaderJson
+import com.dollchestra.aperire.domain.reader.protocol.ReaderOutboundEvent
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**

@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.domain.model.reader
+package com.dollchestra.aperire.domain.reader.protocol
 
 import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
 import kotlinx.serialization.SerialName

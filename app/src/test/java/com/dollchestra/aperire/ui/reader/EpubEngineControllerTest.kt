@@ -2,9 +2,9 @@ package com.dollchestra.aperire.ui.reader
 
 import com.dollchestra.aperire.domain.model.book.Chapter
 import com.dollchestra.aperire.domain.model.settings.ReadingSettings
-import com.dollchestra.aperire.domain.model.reader.HapticFeedbackType
-import com.dollchestra.aperire.domain.model.reader.PullDirection
-import com.dollchestra.aperire.domain.model.reader.ReaderOutboundEvent
+import com.dollchestra.aperire.domain.reader.protocol.HapticFeedbackType
+import com.dollchestra.aperire.domain.reader.protocol.PullDirection
+import com.dollchestra.aperire.domain.reader.protocol.ReaderOutboundEvent
 import com.dollchestra.aperire.ui.reader.canvas.epub.EpubEngineController
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

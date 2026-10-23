@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.domain.model.settings
 
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.model.book.Book
 import com.dollchestra.aperire.ui.settings.labelRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -1,12 +1,12 @@
 package com.dollchestra.aperire.domain.reader.service
 
-import com.dollchestra.aperire.domain.model.reader.InitialReaderConfig
-import com.dollchestra.aperire.domain.model.reader.ReaderHyphens
-import com.dollchestra.aperire.domain.model.reader.ReaderInboundCommand
-import com.dollchestra.aperire.domain.model.reader.ReaderPageMode
-import com.dollchestra.aperire.domain.model.reader.ReaderPageTurnAnimation
-import com.dollchestra.aperire.domain.model.reader.ReaderTextAlign
-import com.dollchestra.aperire.domain.model.reader.TapConfig
+import com.dollchestra.aperire.domain.reader.protocol.InitialReaderConfig
+import com.dollchestra.aperire.domain.reader.protocol.ReaderHyphens
+import com.dollchestra.aperire.domain.reader.protocol.ReaderInboundCommand
+import com.dollchestra.aperire.domain.reader.protocol.ReaderPageMode
+import com.dollchestra.aperire.domain.reader.protocol.ReaderPageTurnAnimation
+import com.dollchestra.aperire.domain.reader.protocol.ReaderTextAlign
+import com.dollchestra.aperire.domain.reader.protocol.TapConfig
 import com.dollchestra.aperire.domain.model.settings.PageMode
 import com.dollchestra.aperire.domain.model.settings.PageTurnAnimation as SettingsTurnAnimation
 import com.dollchestra.aperire.domain.model.settings.ReaderTapAction
