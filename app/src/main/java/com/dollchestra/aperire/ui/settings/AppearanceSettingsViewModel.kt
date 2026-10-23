@@ -4,10 +4,10 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
-import com.dollchestra.aperire.domain.settings.AppearanceSettings
-import com.dollchestra.aperire.domain.settings.ColorSpecVersion
-import com.dollchestra.aperire.domain.settings.DarkModePreference
-import com.dollchestra.aperire.domain.settings.PaletteStylePreference
+import com.dollchestra.aperire.domain.system.AppearanceSettings
+import com.dollchestra.aperire.domain.system.ColorSpecVersion
+import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn

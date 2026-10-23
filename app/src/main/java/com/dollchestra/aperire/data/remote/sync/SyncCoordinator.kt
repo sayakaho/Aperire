@@ -18,7 +18,7 @@ import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.book.Highlight
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.ReadingSession
-import com.dollchestra.aperire.domain.settings.SyncSettings
+import com.dollchestra.aperire.domain.system.SyncSettings
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import java.io.File

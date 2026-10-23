@@ -10,8 +10,8 @@ import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
-import com.dollchestra.aperire.domain.settings.DarkModePreference
-import com.dollchestra.aperire.domain.settings.PaletteStylePreference
+import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.domain.system.PaletteStylePreference
 
 /* =========================================================================
  * 外观与主题偏好展示映射 (Appearance & Theme Presentation)

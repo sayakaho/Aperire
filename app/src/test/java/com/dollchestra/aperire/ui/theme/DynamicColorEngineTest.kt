@@ -1,10 +1,10 @@
 package com.dollchestra.aperire.ui.theme
 
 import androidx.compose.ui.graphics.Color
-import com.dollchestra.aperire.domain.settings.AppearanceSettings
-import com.dollchestra.aperire.domain.settings.ColorSpecVersion
-import com.dollchestra.aperire.domain.settings.DarkModePreference
-import com.dollchestra.aperire.domain.settings.PaletteStylePreference
+import com.dollchestra.aperire.domain.system.AppearanceSettings
+import com.dollchestra.aperire.domain.system.ColorSpecVersion
+import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.materialkolor.PaletteStyle
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -49,7 +49,7 @@ class DynamicColorEngineTest {
         val settings = AppearanceSettings()
         assertEquals(DarkModePreference.System, settings.darkMode)
         assertEquals(false, settings.amoledDark)
-        assertEquals(com.dollchestra.aperire.domain.settings.SYSTEM_DYNAMIC_COLOR_HEX, settings.seedColorHex)
+        assertEquals(com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX, settings.seedColorHex)
         assertEquals(PaletteStylePreference.TonalSpot, settings.paletteStyle)
         assertEquals(ColorSpecVersion.Spec2025, settings.specVersion)
     }

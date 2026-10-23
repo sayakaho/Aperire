@@ -57,8 +57,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.toPath
-import com.dollchestra.aperire.domain.settings.AppearanceSettings
-import com.dollchestra.aperire.domain.settings.DarkModePreference
+import com.dollchestra.aperire.domain.system.AppearanceSettings
+import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.theme.AperireTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable

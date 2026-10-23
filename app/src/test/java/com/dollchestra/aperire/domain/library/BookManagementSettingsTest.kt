@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.domain.settings
+package com.dollchestra.aperire.domain.library
 
 import com.dollchestra.aperire.domain.book.BookFormat
 

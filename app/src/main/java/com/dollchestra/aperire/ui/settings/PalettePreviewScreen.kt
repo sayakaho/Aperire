@@ -58,11 +58,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.settings.AppearanceSettings
-import com.dollchestra.aperire.domain.settings.ColorSpecVersion
-import com.dollchestra.aperire.domain.settings.DarkModePreference
-import com.dollchestra.aperire.domain.settings.PaletteStylePreference
-import com.dollchestra.aperire.domain.settings.SYSTEM_DYNAMIC_COLOR_HEX
+import com.dollchestra.aperire.domain.system.AppearanceSettings
+import com.dollchestra.aperire.domain.system.ColorSpecVersion
+import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.domain.system.PaletteStylePreference
+import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
 import com.dollchestra.aperire.ui.components.ButtonGroup
 import com.dollchestra.aperire.ui.components.ButtonGroupVariant
 import com.dollchestra.aperire.ui.theme.CardShape

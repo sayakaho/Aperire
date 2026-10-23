@@ -18,7 +18,7 @@ import com.dollchestra.aperire.data.remote.sync.SyncBookManifestRecord
 import com.dollchestra.aperire.data.storage.BookScanner
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.data.storage.ScannedFile
-import com.dollchestra.aperire.domain.settings.BookManagementSettings
+import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.book.FileDescriptorOpenFailedException
 import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
 import kotlinx.coroutines.Dispatchers

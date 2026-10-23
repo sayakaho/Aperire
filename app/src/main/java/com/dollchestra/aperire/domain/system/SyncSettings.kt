@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.domain.settings
+package com.dollchestra.aperire.domain.system
 
 import kotlinx.serialization.Serializable
 

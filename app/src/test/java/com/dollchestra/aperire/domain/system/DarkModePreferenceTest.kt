@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.domain.settings
+package com.dollchestra.aperire.domain.system
 
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.settings.labelRes
