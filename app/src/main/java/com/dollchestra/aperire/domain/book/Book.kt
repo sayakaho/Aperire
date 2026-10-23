@@ -9,6 +9,23 @@ private val tocJsonParser = Json {
 }
 
 @Serializable
+enum class BookFormat(
+    val extension: String,
+    val displayName: String
+) {
+    TXT("txt", "TXT"),
+    EPUB("epub", "EPUB");
+
+    companion object {
+        val DEFAULT_EXTENSIONS: Set<String> = entries.map { it.extension }.toSet()
+
+        fun fromExtension(ext: String): BookFormat? {
+            return entries.firstOrNull { it.extension.equals(ext, ignoreCase = true) }
+        }
+    }
+}
+
+@Serializable
 data class BookIllustration(
     val path: String,
     val chapterIndex: Int,
@@ -84,12 +101,3 @@ data class Book(
     }
 }
 
-/**
- * 图书伴生扩展清单，独立于书籍主表存储大文本 JSON（目录树、描述与插图清单）。
- */
-data class BookManifest(
-    val bookId: Long,
-    val description: String? = null,
-    val tocJson: String? = null,
-    val illustrationsJson: String? = null
-)
