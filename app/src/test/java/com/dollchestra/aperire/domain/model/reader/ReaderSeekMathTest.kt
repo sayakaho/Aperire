@@ -14,8 +14,8 @@ class ReaderSeekMathTest {
         assertEquals(0f, ReaderSeekMath.calculateChapterProgress(currentPage = 1, totalPages = 0), 0.001f)
         assertEquals(0f, ReaderSeekMath.calculateChapterProgress(currentPage = 1, totalPages = -1), 0.001f)
 
-        // 单页章节始终为 100%
-        assertEquals(1.0f, ReaderSeekMath.calculateChapterProgress(currentPage = 1, totalPages = 1), 0.001f)
+        // 单页章节消除进度漂移，第 1 页起点为 0.0f
+        assertEquals(0.0f, ReaderSeekMath.calculateChapterProgress(currentPage = 1, totalPages = 1), 0.001f)
 
         // 常规多页
         assertEquals(0.0f, ReaderSeekMath.calculateChapterProgress(currentPage = 1, totalPages = 10), 0.001f)
@@ -543,6 +543,51 @@ class ReaderSeekMathTest {
         )
         assertEquals(1, emptyP)
         assertEquals(1, emptyTot)
+    }
+
+    @Test
+    fun testZeroByteEmptyChaptersSeekAndFindIndex() {
+        // 场景 1: 首章为 0 字节空章（例如纯封面卷名），第二章为有效正文 (1000B)
+        // offsets: [0, 0, 1000]
+        val offsetsLeadingZero = longArrayOf(0L, 0L, 1000L)
+        val breakpointsLeadingZero = floatArrayOf(0.0f, 0.0f, 1.0f)
+
+        // 寻址 0% 进度时应自动跳过第 0 章空章，命中第 1 章有效正文开头
+        val targetAtZero = ReaderSeekMath.seekToGlobalProgress(0.0f, 1000L, offsetsLeadingZero, 2)
+        assertNotNull(targetAtZero)
+        assertEquals(1, targetAtZero!!.chapterIndex)
+        assertEquals(0.0f, targetAtZero.chapterProgress, 0.001f)
+
+        // findChapterIndex 在 0.0f 也应跳过空章命中第 1 章
+        assertEquals(1, ReaderSeekMath.findChapterIndex(0.0f, breakpointsLeadingZero, 2))
+
+        // 场景 2: 中间夹杂 0 字节空章：Ch0 (1000B), Ch1 (0B), Ch2 (0B), Ch3 (2000B)
+        // offsets: [0, 1000, 1000, 1000, 3000]
+        val offsetsMidZero = longArrayOf(0L, 1000L, 1000L, 1000L, 3000L)
+        val breakpointsMidZero = floatArrayOf(0.0f, 1000f / 3000f, 1000f / 3000f, 1000f / 3000f, 1.0f)
+
+        // 跳转到断点交界处 (1000B / 3000B = 0.33333f)，跳过空章命中 Ch3 正文开头
+        val targetMid = ReaderSeekMath.seekToGlobalProgress(1000f / 3000f, 3000L, offsetsMidZero, 4)
+        assertNotNull(targetMid)
+        assertEquals(3, targetMid!!.chapterIndex)
+        assertEquals(0.0f, targetMid.chapterProgress, 0.001f)
+
+        // findChapterIndex 在 1000/3000 处也命中 Ch3
+        assertEquals(3, ReaderSeekMath.findChapterIndex(1000f / 3000f, breakpointsMidZero, 4))
+
+        // 场景 3: 尾章为 0 字节空章：Ch0 (1000B), Ch1 (0B)
+        val offsetsTrailingZero = longArrayOf(0L, 1000L, 1000L)
+        val targetEnd = ReaderSeekMath.seekToGlobalProgress(1.0f, 1000L, offsetsTrailingZero, 2)
+        assertNotNull(targetEnd)
+        assertEquals(0, targetEnd!!.chapterIndex)
+        assertEquals(1.0f, targetEnd.chapterProgress, 0.001f)
+
+        // 场景 4: 全书所有章节均为 0 字节空章（极端边界防护，保证永不死循环）
+        val offsetsAllZero = longArrayOf(0L, 0L, 0L)
+        val targetAllZero = ReaderSeekMath.seekToGlobalProgress(0.5f, 0L, offsetsAllZero, 2)
+        assertNotNull(targetAllZero)
+        assertEquals(0, targetAllZero!!.chapterIndex)
+        assertEquals(0.0f, targetAllZero.chapterProgress, 0.001f)
     }
 }
 

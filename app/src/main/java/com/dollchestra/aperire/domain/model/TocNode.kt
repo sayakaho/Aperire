@@ -37,21 +37,25 @@ data class TocNode(
      * 递归查找指定章节索引在当前子树下的完整祖先节点 ID 链条。
      *
      * 优先深度遍历子节点，保证卷容器与首个子章节 targetChapterIndex 相同（如均为 0）时卷节点能被正确命中展开。
+     * 采用回溯路径收集，消除递归过程中的中间集合分配。
      *
      * @param targetIndex 目标章节序号
      * @return 若命中则返回包含自身在内的有序祖先 ID 列表，未命中返回 null
      */
     fun findAncestors(targetIndex: Int): List<String>? {
+        val path = ArrayList<String>()
+        return if (collectAncestors(targetIndex, path)) path else null
+    }
+
+    private fun collectAncestors(targetIndex: Int, path: ArrayList<String>): Boolean {
         for (child in children) {
-            val childAncestors = child.findAncestors(targetIndex)
-            if (childAncestors != null) {
-                return listOf(id) + childAncestors
+            path.add(id)
+            if (child.collectAncestors(targetIndex, path)) {
+                return true
             }
+            path.removeAt(path.size - 1)
         }
-        if (targetChapterIndex == targetIndex) {
-            return emptyList()
-        }
-        return null
+        return targetChapterIndex == targetIndex
     }
 }
 

@@ -100,7 +100,11 @@ object ReaderTapZoneMath {
         }
 
         return if (settings.swapTapZones) {
-            if (baseAction == ReaderTapAction.PrevPage) ReaderTapAction.NextPage else ReaderTapAction.PrevPage
+            when (baseAction) {
+                ReaderTapAction.PrevPage -> ReaderTapAction.NextPage
+                ReaderTapAction.NextPage -> ReaderTapAction.PrevPage
+                else -> baseAction
+            }
         } else {
             baseAction
         }

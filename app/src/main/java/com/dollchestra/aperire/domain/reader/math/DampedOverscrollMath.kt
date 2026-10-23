@@ -61,7 +61,7 @@ object DampedOverscrollMath {
      */
     fun calculateFriction(accumulatedPx: Float, thresholdPx: Float): Float {
         if (thresholdPx <= 0f) return 1.0f
-        val ratio = (accumulatedPx / (thresholdPx * DECAY_RANGE_FACTOR)).coerceIn(0f, 1f)
+        val ratio = (accumulatedPx.coerceAtLeast(0f) / (thresholdPx * DECAY_RANGE_FACTOR)).coerceIn(0f, 1f)
         return (1f - ratio).coerceAtLeast(MIN_FRICTION)
     }
 

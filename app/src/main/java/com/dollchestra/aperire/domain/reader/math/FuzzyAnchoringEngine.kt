@@ -42,12 +42,13 @@ object FuzzyAnchoringEngine {
     /**
      * 在目标章节完整文本中寻找划线文本的最优模糊锚点区间。
      *
-     * 算法采用 4 级阶梯式匹配降级策略：
+     * 算法采用多级阶梯式就近降级策略（全程以原始偏移量为中心向两侧双向辐射，杜绝从头盲搜导致的归零缺陷）：
      * 1. 阶段一（原位精准）：比对 [originalStartOffset] 原位是否精确对应 [selectedText]；
-     * 2. 阶段二（完整上下文）：比对 `prefix + selectedText + suffix` 完整上下文三元组；
-     * 3. 阶段三（局部上下文）：比对 `prefix + selectedText` 或 `selectedText + suffix` 局部前/后缀二元组；
-     * 4. 阶段四（最近距离）：在正文全章节遍历所有 [selectedText] 实例，选取距离 [originalStartOffset] 最近的一处；
-     * 5. 失败兜底：无法匹配时标记为 [FuzzyAnchorResult.MatchConfidence.FAILED]，并将原偏移夹紧在文本长度内返回。
+     * 2. 阶段二（原始文本双向辐射）：在原始文本中寻找包含完整上下文或局部上下文的最近实例；
+     * 3. 阶段三（规范化空白折叠空间双向辐射）：在折叠空白映射空间中消除缩进与空行差异执行双向辐射匹配；
+     * 4. 阶段四（紧凑排版字符空间双向辐射）：消除 CJK 汉字间软换行、不换行空格与零宽字符阻断；
+     * 5. 阶段五（双向辐射最近邻）：在全章节正文中选取距离 [originalStartOffset] 最近的目标正文实例；
+     * 6. 阶段六（失败兜底）：无法匹配时标记为 [FuzzyAnchorResult.MatchConfidence.FAILED]，将原偏移安全夹紧返回。
      *
      * @param fullChapterText 目标章节的完整纯文本内容
      * @param originalStartOffset 原始记录的起始字符绝对偏移量
@@ -87,149 +88,99 @@ object FuzzyAnchoringEngine {
         val cleanPrefix = prefixText.trim()
         val cleanSuffix = suffixText.trim()
 
-        // 2. 阶段二（完整上下文）：原始文本尝试
-        if (cleanPrefix.isNotEmpty() && cleanSuffix.isNotEmpty()) {
-            val fullPattern = cleanPrefix + selectedText + cleanSuffix
-            val fullIndex = fullChapterText.indexOf(fullPattern)
-            if (fullIndex != -1) {
-                val start = fullIndex + cleanPrefix.length
+        // 2. 阶段二（原始文本双向辐射搜索）：以 originalStartOffset 为中心向两侧寻找最近上下文匹配项
+        val rawRadiator = RadiatingSearchIterator(fullChapterText, selectedText, originalStartOffset)
+        var rawNearestMatch = -1
+        while (rawRadiator.hasNext()) {
+            val matchPos = rawRadiator.next()
+            if (rawNearestMatch == -1) {
+                rawNearestMatch = matchPos
+            }
+
+            val hasPrefix = if (cleanPrefix.isNotEmpty()) {
+                val preSub = fullChapterText.substring(0, matchPos).trimEnd()
+                preSub.endsWith(cleanPrefix)
+            } else false
+
+            val hasSuffix = if (cleanSuffix.isNotEmpty()) {
+                val postSub = fullChapterText.substring(matchPos + selectedLen).trimStart()
+                postSub.startsWith(cleanSuffix)
+            } else false
+
+            if (cleanPrefix.isNotEmpty() && cleanSuffix.isNotEmpty() && hasPrefix && hasSuffix) {
                 return FuzzyAnchorResult(
-                    startOffset = start,
-                    endOffset = start + selectedLen,
+                    startOffset = matchPos,
+                    endOffset = matchPos + selectedLen,
                     confidence = FuzzyAnchorResult.MatchConfidence.CONTEXT_FULL
                 )
             }
-        }
-
-        // 3. 阶段三（局部上下文）：原始文本尝试
-        if (cleanPrefix.isNotEmpty()) {
-            val prefixPattern = cleanPrefix + selectedText
-            val prefixIndex = fullChapterText.indexOf(prefixPattern)
-            if (prefixIndex != -1) {
-                val start = prefixIndex + cleanPrefix.length
+            if ((cleanPrefix.isNotEmpty() && hasPrefix) || (cleanSuffix.isNotEmpty() && hasSuffix)) {
                 return FuzzyAnchorResult(
-                    startOffset = start,
-                    endOffset = start + selectedLen,
+                    startOffset = matchPos,
+                    endOffset = matchPos + selectedLen,
                     confidence = FuzzyAnchorResult.MatchConfidence.CONTEXT_PART
                 )
             }
         }
 
-        if (cleanSuffix.isNotEmpty()) {
-            val suffixPattern = selectedText + cleanSuffix
-            val suffixIndex = fullChapterText.indexOf(suffixPattern)
-            if (suffixIndex != -1) {
-                return FuzzyAnchorResult(
-                    startOffset = suffixIndex,
-                    endOffset = suffixIndex + selectedLen,
-                    confidence = FuzzyAnchorResult.MatchConfidence.CONTEXT_PART
-                )
-            }
-        }
-
-        // 建立空白折叠索引映射表，在规范化空白空间中执行子串容差匹配（解决段首缩进与空行调整问题）
+        // 3. 阶段三（规范化空白空间双向辐射）：消除排版缩进、空行增减与普通软换行影响
         val folded = buildFoldedText(fullChapterText)
         val normSelected = normalizeString(selectedText).trim()
         val normPrefix = normalizeString(prefixText).trim()
         val normSuffix = normalizeString(suffixText).trim()
 
         if (normSelected.isNotEmpty() && folded.text.isNotEmpty()) {
-            // 规范化空间阶段二：完整上下文匹配
-            if (normPrefix.isNotEmpty() && normSuffix.isNotEmpty()) {
-                val fullRegex = Regex(Regex.escape(normPrefix) + "\\s*" + Regex.escape(normSelected) + "\\s*" + Regex.escape(normSuffix))
-                val match = fullRegex.find(folded.text)
-                if (match != null) {
-                    val matchStart = match.range.first
-                    val matchVal = match.value
-                    val afterPrefix = matchVal.substring(normPrefix.length).trimStart()
-                    val selectedStartInFolded = matchStart + (matchVal.length - afterPrefix.length)
-                    val selectedEndInFolded = selectedStartInFolded + normSelected.length
-                    val (start, end) = folded.mapToOrig(selectedStartInFolded, selectedEndInFolded)
-                    return FuzzyAnchorResult(
-                        startOffset = start,
-                        endOffset = end,
-                        confidence = FuzzyAnchorResult.MatchConfidence.CONTEXT_FULL
-                    )
+            val normCenter = folded.origToFolded(originalStartOffset)
+            val foldedRadiator = RadiatingSearchIterator(folded.text, normSelected, normCenter)
+            var bestFullMatchFolded = -1
+            var bestPartMatchFolded = -1
+            var bestNearestFolded = -1
+
+            while (foldedRadiator.hasNext()) {
+                val matchPos = foldedRadiator.next()
+                if (bestNearestFolded == -1) {
+                    bestNearestFolded = matchPos
+                }
+
+                val hasPrefix = if (normPrefix.isNotEmpty()) {
+                    val preSub = folded.text.substring(0, matchPos).trimEnd()
+                    preSub.endsWith(normPrefix)
+                } else false
+
+                val hasSuffix = if (normSuffix.isNotEmpty()) {
+                    val postSub = folded.text.substring(matchPos + normSelected.length).trimStart()
+                    postSub.startsWith(normSuffix)
+                } else false
+
+                if (normPrefix.isNotEmpty() && normSuffix.isNotEmpty() && hasPrefix && hasSuffix) {
+                    bestFullMatchFolded = matchPos
+                    break
+                }
+                if (bestPartMatchFolded == -1 && ((normPrefix.isNotEmpty() && hasPrefix) || (normSuffix.isNotEmpty() && hasSuffix))) {
+                    bestPartMatchFolded = matchPos
                 }
             }
 
-            // 规范化空间阶段三：局部前缀或后缀匹配
-            if (normPrefix.isNotEmpty()) {
-                val prefixRegex = Regex(Regex.escape(normPrefix) + "\\s*" + Regex.escape(normSelected))
-                val match = prefixRegex.find(folded.text)
-                if (match != null) {
-                    val matchStart = match.range.first
-                    val matchVal = match.value
-                    val afterPrefix = matchVal.substring(normPrefix.length).trimStart()
-                    val selectedStartInFolded = matchStart + (matchVal.length - afterPrefix.length)
-                    val selectedEndInFolded = selectedStartInFolded + normSelected.length
-                    val (start, end) = folded.mapToOrig(selectedStartInFolded, selectedEndInFolded)
-                    return FuzzyAnchorResult(
-                        startOffset = start,
-                        endOffset = end,
-                        confidence = FuzzyAnchorResult.MatchConfidence.CONTEXT_PART
-                    )
-                }
+            if (bestFullMatchFolded != -1) {
+                val (origStart, origEnd) = folded.foldedToOrig(bestFullMatchFolded, bestFullMatchFolded + normSelected.length)
+                return FuzzyAnchorResult(
+                    startOffset = origStart,
+                    endOffset = origEnd,
+                    confidence = FuzzyAnchorResult.MatchConfidence.CONTEXT_FULL
+                )
             }
 
-            if (normSuffix.isNotEmpty()) {
-                val suffixRegex = Regex(Regex.escape(normSelected) + "\\s*" + Regex.escape(normSuffix))
-                val match = suffixRegex.find(folded.text)
-                if (match != null) {
-                    val selectedStartInFolded = match.range.first
-                    val selectedEndInFolded = selectedStartInFolded + normSelected.length
-                    val (start, end) = folded.mapToOrig(selectedStartInFolded, selectedEndInFolded)
-                    return FuzzyAnchorResult(
-                        startOffset = start,
-                        endOffset = end,
-                        confidence = FuzzyAnchorResult.MatchConfidence.CONTEXT_PART
-                    )
-                }
-            }
-        }
-
-        // 4. 阶段四（双向辐射窗口搜索）：以原始偏移量为中心向左右两侧双向辐射扩展，选取最近实例
-        val center = originalStartOffset.coerceIn(0, (textLength - selectedLen).coerceAtLeast(0))
-        val rightIndex = fullChapterText.indexOf(selectedText, center)
-        val leftIndex = fullChapterText.lastIndexOf(selectedText, center)
-
-        val bestRawIndex = when {
-            rightIndex != -1 && leftIndex != -1 -> {
-                if (abs(rightIndex - originalStartOffset) < abs(leftIndex - originalStartOffset)) rightIndex else leftIndex
-            }
-            rightIndex != -1 -> rightIndex
-            leftIndex != -1 -> leftIndex
-            else -> -1
-        }
-
-        if (bestRawIndex != -1) {
-            return FuzzyAnchorResult(
-                startOffset = bestRawIndex,
-                endOffset = bestRawIndex + selectedLen,
-                confidence = FuzzyAnchorResult.MatchConfidence.NEAREST
-            )
-        }
-
-        // 若原始文本未命中，在规范化空白空间中执行双向辐射搜索
-        if (normSelected.isNotEmpty() && folded.text.isNotEmpty()) {
-            val normCenter = findNormIndex(folded.origStarts, originalStartOffset)
-                .coerceIn(0, (folded.text.length - normSelected.length).coerceAtLeast(0))
-            val normRight = folded.text.indexOf(normSelected, normCenter)
-            val normLeft = folded.text.lastIndexOf(normSelected, normCenter)
-
-            val bestNormIndex = when {
-                normRight != -1 && normLeft != -1 -> {
-                    val (rStart, _) = folded.mapToOrig(normRight, normRight + normSelected.length)
-                    val (lStart, _) = folded.mapToOrig(normLeft, normLeft + normSelected.length)
-                    if (abs(rStart - originalStartOffset) < abs(lStart - originalStartOffset)) normRight else normLeft
-                }
-                normRight != -1 -> normRight
-                normLeft != -1 -> normLeft
-                else -> -1
+            if (bestPartMatchFolded != -1) {
+                val (origStart, origEnd) = folded.foldedToOrig(bestPartMatchFolded, bestPartMatchFolded + normSelected.length)
+                return FuzzyAnchorResult(
+                    startOffset = origStart,
+                    endOffset = origEnd,
+                    confidence = FuzzyAnchorResult.MatchConfidence.CONTEXT_PART
+                )
             }
 
-            if (bestNormIndex != -1) {
-                val (origStart, origEnd) = folded.mapToOrig(bestNormIndex, bestNormIndex + normSelected.length)
+            if (rawNearestMatch == -1 && bestNearestFolded != -1) {
+                val (origStart, origEnd) = folded.foldedToOrig(bestNearestFolded, bestNearestFolded + normSelected.length)
                 return FuzzyAnchorResult(
                     startOffset = origStart,
                     endOffset = origEnd,
@@ -238,7 +189,80 @@ object FuzzyAnchoringEngine {
             }
         }
 
-        // 5. 失败兜底
+        // 4. 阶段四（紧凑排版字符空间双向辐射）：解决 CJK 汉字软换行、不换行空格与零宽排版字符阻断
+        val compact = buildCompactText(fullChapterText)
+        val compactSelected = stripAllWhitespace(selectedText)
+        val compactPrefix = stripAllWhitespace(prefixText)
+        val compactSuffix = stripAllWhitespace(suffixText)
+
+        if (compactSelected.isNotEmpty() && compact.text.isNotEmpty()) {
+            val compactCenter = compact.origToCompact(originalStartOffset)
+            val compactRadiator = RadiatingSearchIterator(compact.text, compactSelected, compactCenter)
+            var bestFullMatchCompact = -1
+            var bestPartMatchCompact = -1
+            var bestNearestCompact = -1
+
+            while (compactRadiator.hasNext()) {
+                val matchPos = compactRadiator.next()
+                if (bestNearestCompact == -1) {
+                    bestNearestCompact = matchPos
+                }
+
+                val hasPrefix = if (compactPrefix.isNotEmpty()) {
+                    compact.text.substring(0, matchPos).endsWith(compactPrefix)
+                } else false
+
+                val hasSuffix = if (compactSuffix.isNotEmpty()) {
+                    compact.text.substring(matchPos + compactSelected.length).startsWith(compactSuffix)
+                } else false
+
+                if (compactPrefix.isNotEmpty() && compactSuffix.isNotEmpty() && hasPrefix && hasSuffix) {
+                    bestFullMatchCompact = matchPos
+                    break
+                }
+                if (bestPartMatchCompact == -1 && ((compactPrefix.isNotEmpty() && hasPrefix) || (compactSuffix.isNotEmpty() && hasSuffix))) {
+                    bestPartMatchCompact = matchPos
+                }
+            }
+
+            if (bestFullMatchCompact != -1) {
+                val (origStart, origEnd) = compact.compactToOrig(bestFullMatchCompact, bestFullMatchCompact + compactSelected.length)
+                return FuzzyAnchorResult(
+                    startOffset = origStart,
+                    endOffset = origEnd,
+                    confidence = FuzzyAnchorResult.MatchConfidence.CONTEXT_FULL
+                )
+            }
+
+            if (bestPartMatchCompact != -1) {
+                val (origStart, origEnd) = compact.compactToOrig(bestPartMatchCompact, bestPartMatchCompact + compactSelected.length)
+                return FuzzyAnchorResult(
+                    startOffset = origStart,
+                    endOffset = origEnd,
+                    confidence = FuzzyAnchorResult.MatchConfidence.CONTEXT_PART
+                )
+            }
+
+            if (rawNearestMatch == -1 && bestNearestCompact != -1) {
+                val (origStart, origEnd) = compact.compactToOrig(bestNearestCompact, bestNearestCompact + compactSelected.length)
+                return FuzzyAnchorResult(
+                    startOffset = origStart,
+                    endOffset = origEnd,
+                    confidence = FuzzyAnchorResult.MatchConfidence.NEAREST
+                )
+            }
+        }
+
+        // 阶段五（原始文本最近邻）
+        if (rawNearestMatch != -1) {
+            return FuzzyAnchorResult(
+                startOffset = rawNearestMatch,
+                endOffset = rawNearestMatch + selectedLen,
+                confidence = FuzzyAnchorResult.MatchConfidence.NEAREST
+            )
+        }
+
+        // 6. 阶段六（失败兜底）
         return FuzzyAnchorResult(
             startOffset = originalStartOffset.coerceIn(0, textLength),
             endOffset = originalEndOffset.coerceIn(0, textLength),
@@ -246,14 +270,111 @@ object FuzzyAnchoringEngine {
         )
     }
 
+    /**
+     * 以指定中心点向左右两侧双向交替辐射查找目标子串的迭代器。
+     *
+     * 保证产出的匹配位置按与 [center] 的绝对物理距离单调递增，杜绝首位误判。
+     */
+    private class RadiatingSearchIterator(
+        private val source: String,
+        private val target: String,
+        private val center: Int
+    ) {
+        private val targetLen = target.length
+        private val maxStart = (source.length - targetLen).coerceAtLeast(0)
+        private val safeCenter = center.coerceIn(0, maxStart)
+
+        private var rightNext = safeCenter
+        private var leftNext = safeCenter
+        private var pendingRight: Int? = null
+        private var pendingLeft: Int? = null
+
+        init {
+            advanceRight()
+            advanceLeft()
+        }
+
+        private fun advanceRight() {
+            pendingRight = if (rightNext <= maxStart) {
+                val idx = source.indexOf(target, rightNext)
+                if (idx != -1) {
+                    rightNext = idx + 1
+                    idx
+                } else {
+                    rightNext = maxStart + 1
+                    null
+                }
+            } else null
+        }
+
+        private fun advanceLeft() {
+            pendingLeft = if (leftNext >= 0) {
+                val idx = source.lastIndexOf(target, leftNext)
+                if (idx != -1) {
+                    leftNext = idx - 1
+                    idx
+                } else {
+                    leftNext = -1
+                    null
+                }
+            } else null
+        }
+
+        fun hasNext(): Boolean = pendingRight != null || pendingLeft != null
+
+        fun next(): Int {
+            val r = pendingRight
+            val l = pendingLeft
+            return when {
+                r != null && l != null -> {
+                    if (r == l) {
+                        advanceLeft()
+                        advanceRight()
+                        r
+                    } else if (abs(r - safeCenter) <= abs(l - safeCenter)) {
+                        advanceRight()
+                        r
+                    } else {
+                        advanceLeft()
+                        l
+                    }
+                }
+                r != null -> {
+                    advanceRight()
+                    r
+                }
+                l != null -> {
+                    advanceLeft()
+                    l
+                }
+                else -> -1
+            }
+        }
+    }
+
+    /**
+     * 空白规范化折叠文本与其在源文本中的原始坐标双向映射表。
+     */
     private class FoldedText(
         val text: String,
-        val origStarts: IntArray,
-        val origEnds: IntArray
+        private val origStarts: IntArray,
+        private val origEnds: IntArray
     ) {
-        fun mapToOrig(normStart: Int, normEnd: Int): Pair<Int, Int> {
-            val safeStart = normStart.coerceIn(0, origStarts.size - 1)
-            val safeEndIdx = (normEnd - 1).coerceIn(0, origEnds.size - 1)
+        fun origToFolded(origOffset: Int): Int {
+            if (origStarts.isEmpty()) return 0
+            val binaryIndex = origStarts.binarySearch(origOffset)
+            return if (binaryIndex >= 0) {
+                binaryIndex
+            } else {
+                val ip = -binaryIndex - 1
+                (ip - 1).coerceIn(0, origStarts.size - 1)
+            }
+        }
+
+        fun foldedToOrig(foldedStart: Int, foldedEnd: Int): Pair<Int, Int> {
+            if (origStarts.isEmpty()) return Pair(0, 0)
+            val safeStart = foldedStart.coerceIn(0, origStarts.size - 1)
+            val safeEndIdx = (foldedEnd - 1).coerceIn(0, origEnds.size - 1)
             val start = origStarts[safeStart]
             val end = origEnds[safeEndIdx]
             return Pair(start, end)
@@ -269,9 +390,11 @@ object FuzzyAnchoringEngine {
         var i = 0
         while (i < len) {
             val c = raw[i]
-            if (c.isFoldableWhitespace()) {
+            if (c.isZeroWidth()) {
+                i++
+            } else if (c.isFoldableWhitespace()) {
                 val startOrig = i
-                while (i < len && raw[i].isFoldableWhitespace()) {
+                while (i < len && (raw[i].isFoldableWhitespace() || raw[i].isZeroWidth())) {
                     i++
                 }
                 sb.append(' ')
@@ -293,8 +416,74 @@ object FuzzyAnchoringEngine {
         )
     }
 
+    /**
+     * 去除所有空白与零宽字符的纯净文本与其在源文本中的原始坐标映射。
+     */
+    private class CompactText(
+        val text: String,
+        private val origStarts: IntArray,
+        private val origEnds: IntArray
+    ) {
+        fun origToCompact(origOffset: Int): Int {
+            if (origStarts.isEmpty()) return 0
+            val binaryIndex = origStarts.binarySearch(origOffset)
+            return if (binaryIndex >= 0) {
+                binaryIndex
+            } else {
+                val ip = -binaryIndex - 1
+                (ip - 1).coerceIn(0, origStarts.size - 1)
+            }
+        }
+
+        fun compactToOrig(compactStart: Int, compactEnd: Int): Pair<Int, Int> {
+            if (origStarts.isEmpty()) return Pair(0, 0)
+            val safeStart = compactStart.coerceIn(0, origStarts.size - 1)
+            val safeEndIdx = (compactEnd - 1).coerceIn(0, origEnds.size - 1)
+            val start = origStarts[safeStart]
+            val end = origEnds[safeEndIdx]
+            return Pair(start, end)
+        }
+    }
+
+    private fun buildCompactText(raw: String): CompactText {
+        val len = raw.length
+        val sb = StringBuilder(len)
+        val starts = IntArray(len)
+        val ends = IntArray(len)
+        var count = 0
+        var i = 0
+        while (i < len) {
+            val c = raw[i]
+            if (c.isZeroWidth() || c.isFoldableWhitespace()) {
+                i++
+            } else {
+                sb.append(c)
+                starts[count] = i
+                ends[count] = i + 1
+                count++
+                i++
+            }
+        }
+        return CompactText(
+            text = sb.toString(),
+            origStarts = starts.copyOf(count),
+            origEnds = ends.copyOf(count)
+        )
+    }
+
+    private fun Char.isZeroWidth(): Boolean {
+        val code = this.code
+        return code == 0xFEFF || code in 0x200B..0x200D
+    }
+
     private fun Char.isFoldableWhitespace(): Boolean {
-        return this.isWhitespace() || this == '　' || this == ' ' || this == '﻿'
+        if (this.isWhitespace()) return true
+        val code = this.code
+        return code == 0x3000 || // 全角空格 IDEOGRAPHIC SPACE
+            code == 0x00A0 || // NO-BREAK SPACE
+            code in 0x2000..0x200A || // EN QUAD .. HAIR SPACE
+            code == 0x202F || // NARROW NO-BREAK SPACE
+            code == 0x205F // MEDIUM MATHEMATICAL SPACE
     }
 
     private fun normalizeString(s: String): String {
@@ -303,8 +492,10 @@ object FuzzyAnchoringEngine {
         var i = 0
         while (i < s.length) {
             val c = s[i]
-            if (c.isFoldableWhitespace()) {
-                while (i < s.length && s[i].isFoldableWhitespace()) {
+            if (c.isZeroWidth()) {
+                i++
+            } else if (c.isFoldableWhitespace()) {
+                while (i < s.length && (s[i].isFoldableWhitespace() || s[i].isZeroWidth())) {
                     i++
                 }
                 sb.append(' ')
@@ -316,14 +507,15 @@ object FuzzyAnchoringEngine {
         return sb.toString()
     }
 
-    private fun findNormIndex(origStarts: IntArray, targetOffset: Int): Int {
-        if (origStarts.isEmpty()) return 0
-        val binaryIndex = origStarts.binarySearch(targetOffset)
-        return if (binaryIndex >= 0) {
-            binaryIndex
-        } else {
-            val ip = -binaryIndex - 1
-            (ip - 1).coerceIn(0, origStarts.size - 1)
+    private fun stripAllWhitespace(s: String): String {
+        if (s.isEmpty()) return ""
+        val sb = StringBuilder(s.length)
+        for (i in s.indices) {
+            val c = s[i]
+            if (!c.isZeroWidth() && !c.isFoldableWhitespace()) {
+                sb.append(c)
+            }
         }
+        return sb.toString()
     }
 }

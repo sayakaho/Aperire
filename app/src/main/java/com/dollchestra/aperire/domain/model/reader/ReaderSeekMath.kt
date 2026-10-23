@@ -89,11 +89,16 @@ object ReaderSeekMath {
      */
     fun calculateChapterProgress(currentPage: Int, totalPages: Int, pageOffset: Float = 0f): Float {
         if (totalPages <= 0) return 0f
+        val clampedOffset = pageOffset.coerceIn(0f, 1f)
         if (totalPages == 1) {
-            val clampedOffset = pageOffset.coerceIn(0f, 1f)
-            return if (currentPage <= 1 && clampedOffset == 0f) 0.0f else (if (currentPage <= 1) clampedOffset else 1.0f)
+            return when {
+                currentPage < 1 -> 0f
+                currentPage > 1 -> 1f
+                else -> clampedOffset
+            }
         }
-        return (((currentPage - 1).toFloat() + pageOffset) / (totalPages - 1)).coerceIn(0f, 1f)
+        val clampedPage = currentPage.coerceIn(1, totalPages)
+        return (((clampedPage - 1).toFloat() + clampedOffset) / (totalPages - 1)).coerceIn(0f, 1f)
     }
 
     /**
@@ -139,7 +144,8 @@ object ReaderSeekMath {
         val prevBytes = if (chapterIndex in chapterByteOffsets.indices) chapterByteOffsets[chapterIndex] else 0L
         val nextBytes = if (chapterIndex + 1 in chapterByteOffsets.indices) chapterByteOffsets[chapterIndex + 1] else prevBytes
         val currentChapterBytes = (nextBytes - prevBytes).coerceAtLeast(0L)
-        val readBytes = prevBytes + (currentChapterBytes * chapterProgress.coerceIn(0f, 1f)).toLong()
+        val clampedProgress = chapterProgress.coerceIn(0f, 1f)
+        val readBytes = prevBytes + (currentChapterBytes.toDouble() * clampedProgress).toLong()
         return (readBytes.toDouble() / totalBytes).toFloat().coerceIn(0f, 1f)
     }
 
@@ -162,7 +168,11 @@ object ReaderSeekMath {
         if (effectiveChaptersCount <= 0 || chapterByteOffsets.size <= 1) return null
 
         val clampedPercent = percent.coerceIn(0f, 1f)
-        val targetByte = (clampedPercent.toDouble() * totalBytes).toLong()
+        val targetByte = when {
+            clampedPercent <= EPSILON -> 0L
+            clampedPercent >= 1f - EPSILON -> totalBytes
+            else -> (clampedPercent.toDouble() * totalBytes).toLong()
+        }
         val binaryIndex = chapterByteOffsets.binarySearch(targetByte)
         var targetChapterIndex = when {
             binaryIndex >= 0 -> {
@@ -181,7 +191,7 @@ object ReaderSeekMath {
                     (insertionPoint - 1).coerceIn(0, effectiveChaptersCount - 1)
                 }
             }
-        }
+        }.coerceIn(0, effectiveChaptersCount - 1)
 
         targetChapterIndex = targetChapterIndex.coerceIn(0, effectiveChaptersCount - 1)
 
@@ -488,18 +498,28 @@ object ReaderSeekMath {
         chapterCount: Int
     ): Int {
         if (chapterCount <= 0 || breakpoints.isEmpty()) return 0
-        val binaryIndex = breakpoints.binarySearch(progress)
-        return when {
+        val clampedProgress = progress.coerceIn(0f, 1f)
+        val binaryIndex = breakpoints.binarySearch(clampedProgress)
+        var index = when {
             binaryIndex >= 0 -> {
-                var i = binaryIndex
-                while (i > 0 && breakpoints[i - 1] == breakpoints[i]) i--
-                i.coerceIn(0, chapterCount - 1)
+                binaryIndex.coerceIn(0, chapterCount - 1)
             }
             else -> {
                 val insertionPoint = -binaryIndex - 1
                 (insertionPoint - 1).coerceIn(0, chapterCount - 1)
             }
         }
+
+        // 若定位到的章节跨度为 0（0 字节空章节），向右吸附至首个包含有效正文内容的章节
+        while (index < chapterCount - 1 && index + 1 < breakpoints.size && breakpoints[index + 1] <= breakpoints[index]) {
+            index++
+        }
+        // 若向右吸附至末尾依然无内容，则向左安全回退至最近的有效内容章节
+        while (index > 0 && index + 1 < breakpoints.size && breakpoints[index + 1] <= breakpoints[index]) {
+            index--
+        }
+
+        return index.coerceIn(0, chapterCount - 1)
     }
 
     /**

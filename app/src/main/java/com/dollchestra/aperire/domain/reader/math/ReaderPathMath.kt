@@ -13,11 +13,26 @@ object ReaderPathMath {
     /**
      * 规范化文件路径：统一斜杠方向、处理相对路径中的 '.' 与 '..'，转为标准 UNIX 分隔符并剥离首部斜杠。
      *
+     * 针对已规范路径提供零分配快速路径（Fast-path）。
+     *
      * @param path 原始路径字符串
      * @return 消除冗余段落的标准规范化相对路径
      */
     fun normalizePath(path: String): String {
-        val clean = path.replace('\\', '/').trim().removePrefix("/")
+        val trimmed = path.trim()
+        if (trimmed.isEmpty()) return ""
+
+        if (!trimmed.contains('\\') &&
+            !trimmed.startsWith('/') &&
+            !trimmed.contains("//") &&
+            !trimmed.contains("/.") &&
+            !trimmed.startsWith("./") &&
+            !trimmed.startsWith("../")
+        ) {
+            return trimmed
+        }
+
+        val clean = trimmed.replace('\\', '/').removePrefix("/")
         val parts = clean.split('/')
         val stack = ArrayList<String>(parts.size)
         for (part in parts) {
@@ -51,9 +66,10 @@ object ReaderPathMath {
      * 根据目标相对路径或带有锚点 '#' 的 URL，在章节列表中精准匹配对应的目标章节。
      *
      * 匹配优先级契约：
-     * 1. 包含锚点时，优先完全匹配包含对应锚点的资源路径（如 'part1.xhtml#section2'）；
-     * 2. 若未精准命中特定锚点，则回退匹配文件基准路径一致（忽略锚点）的章节；
-     * 3. 不包含锚点时，直接比对文件基准路径。
+     * 1. 自动兼容 URL 百分号编码（如 %20）；
+     * 2. 包含锚点时，优先完全匹配包含对应锚点的资源路径（如 'part1.xhtml#section2'）；
+     * 3. 若未精准命中特定锚点，则回退匹配文件基准路径一致（忽略锚点）的章节；
+     * 4. 不包含锚点时，直接比对文件基准路径。
      *
      * @param chapters 候选章节列表
      * @param targetPath 目标资源路径或带锚点 URL
@@ -63,15 +79,17 @@ object ReaderPathMath {
         chapters: List<Chapter>,
         targetPath: String
     ): Chapter? {
-        val clean = targetPath.trim()
-        val normalizedFilePath = normalizePath(clean.substringBefore('#'))
-        val anchor = clean.substringAfter('#', "")
+        val decoded = safeDecodeUrl(targetPath.trim())
+        val normalizedFilePath = normalizePath(decoded.substringBefore('#'))
+        val anchor = decoded.substringAfter('#', "")
 
         if (anchor.isNotEmpty()) {
             val targetExact = "$normalizedFilePath#$anchor"
             val exactMatch = chapters.find { ch ->
                 ch.resourcePaths.any { path ->
-                    normalizePath(path).equals(targetExact, ignoreCase = true)
+                    val normChPath = normalizePath(path)
+                    normChPath.equals(targetExact, ignoreCase = true) ||
+                        safeDecodeUrl(normChPath).equals(targetExact, ignoreCase = true)
                 }
             }
             if (exactMatch != null) return exactMatch
@@ -79,8 +97,21 @@ object ReaderPathMath {
 
         return chapters.find { ch ->
             ch.resourcePaths.any { path ->
-                normalizePath(path).substringBefore('#').equals(normalizedFilePath, ignoreCase = true)
+                val normChPath = normalizePath(path)
+                val base = normChPath.substringBefore('#')
+                base.equals(normalizedFilePath, ignoreCase = true) ||
+                    safeDecodeUrl(base).equals(normalizedFilePath, ignoreCase = true)
             }
+        }
+    }
+
+    private fun safeDecodeUrl(path: String): String {
+        if (!path.contains('%')) return path
+        return try {
+            val guarded = path.replace("+", "%2B")
+            java.net.URLDecoder.decode(guarded, "UTF-8")
+        } catch (_: Exception) {
+            path
         }
     }
 }

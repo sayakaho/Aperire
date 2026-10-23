@@ -86,4 +86,20 @@ class ReaderPathMathTest {
         val foundNone = ReaderPathMath.findChapterByPathOrAnchor(chapters, "other.xhtml")
         assertNull(foundNone)
     }
+
+    @Test
+    fun findChapterByPathOrAnchor_handlesUrlEncodedPaths() {
+        val ch0 = Chapter(
+            bookId = 1L,
+            index = 0,
+            title = "Chapter 1",
+            resourcePath = "Text/Chapter 01.xhtml"
+        )
+        val chapters = listOf(ch0)
+
+        // 传入浏览器或 URL 编码后的路径 "Text/Chapter%2001.xhtml"
+        val found = ReaderPathMath.findChapterByPathOrAnchor(chapters, "Text/Chapter%2001.xhtml")
+        assertNotNull(found)
+        assertEquals(0, found?.index)
+    }
 }

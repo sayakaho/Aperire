@@ -113,6 +113,36 @@ data class BookManifest(
     val illustrationsJson: String? = null
 )
 
+private val COVER_TITLE_MARKERS = listOf("封面", "cover", "表紙", "表纸")
+
+private fun parseResourcePaths(raw: String?): List<String> {
+    if (raw.isNullOrBlank()) return emptyList()
+    val pipeIndex = raw.indexOf('|')
+    if (pipeIndex == -1) {
+        val trimmed = raw.trim()
+        return if (trimmed.isEmpty()) emptyList() else listOf(trimmed)
+    }
+    val result = ArrayList<String>(4)
+    var start = 0
+    val len = raw.length
+    while (start < len) {
+        val nextPipe = raw.indexOf('|', start).let { if (it == -1) len else it }
+        val segment = raw.substring(start, nextPipe).trim()
+        if (segment.isNotEmpty()) {
+            result.add(segment)
+        }
+        start = nextPipe + 1
+    }
+    return result
+}
+
+private fun hasCoverMarker(text: String): Boolean {
+    for (marker in COVER_TITLE_MARKERS) {
+        if (text.contains(marker, ignoreCase = true)) return true
+    }
+    return false
+}
+
 /**
  * 章节领域实体。
  *
@@ -134,13 +164,7 @@ data class Chapter(
     val anchorId: String? = null
 ) {
     /** 多卷合并章节中的所有子资源相对路径列表（构造时一次性固化计算） */
-    val resourcePaths: List<String> = if (resourcePath.isNullOrBlank()) {
-        emptyList()
-    } else if (!resourcePath.contains('|')) {
-        listOf(resourcePath.trim())
-    } else {
-        resourcePath.split('|').map { it.trim() }.filter { it.isNotEmpty() }
-    }
+    val resourcePaths: List<String> = parseResourcePaths(resourcePath)
 
     /** 章节首选入口资源路径（构造时一次性固化计算） */
     val primaryResourcePath: String? = resourcePaths.firstOrNull()
@@ -151,13 +175,8 @@ data class Chapter(
      * 判定契约为：索引必须为第 0 章，且标题或资源名中包含特定封面关键字。
      */
     val isCover: Boolean = index == 0 && (
-        COVER_TITLE_MARKERS.any { title.contains(it, ignoreCase = true) } ||
-        resourcePaths.any { path -> COVER_TITLE_MARKERS.any { path.contains(it, ignoreCase = true) } }
+        hasCoverMarker(title) || resourcePaths.any { hasCoverMarker(it) }
     )
-
-    private companion object {
-        val COVER_TITLE_MARKERS = listOf("封面", "cover", "表紙", "表纸")
-    }
 }
 
 /**
