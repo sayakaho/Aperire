@@ -137,9 +137,9 @@ class BookContentLoader(private val context: Context) {
                 for (path in paths) {
                     val entryName = targetArchive.extractEntryPath(path)
                     if (!targetArchive.hasEntry(entryName)) continue
-                    val text = targetArchive.useEntryStream(entryName) { stream ->
-                        extractFirstVisibleTextFromStream(stream, maxLength)
-                    }.orEmpty()
+                    val text = targetArchive.readTextPrefix(entryName).let { prefix ->
+                        extractFirstVisibleText(prefix, maxLength)
+                    }
                     if (text.isNotEmpty()) {
                         return text
                     }
@@ -160,67 +160,54 @@ class BookContentLoader(private val context: Context) {
         }
     }
 
-    private fun extractFirstVisibleTextFromStream(stream: InputStream, maxLength: Int): String {
-        val reader = java.io.InputStreamReader(stream, Charsets.UTF_8)
-        val buffer = CharArray(8192)
+    private fun extractFirstVisibleText(prefix: String, maxLength: Int): String {
+        val len = prefix.length
+        val bodyStartIdx = prefix.indexOf("<body", ignoreCase = true).let {
+            if (it != -1) prefix.indexOf('>', it).let { gt -> if (gt != -1) gt + 1 else 0 } else 0
+        }
         val sb = StringBuilder(maxLength)
-        var totalCharsRead = 0
+        var i = bodyStartIdx
         var inTag = false
         var inScriptOrStyle = false
-        val tagBuffer = StringBuilder()
 
-        var charsRead: Int
-        while (reader.read(buffer).also { charsRead = it } != -1 && totalCharsRead < 65536) {
-            totalCharsRead += charsRead
-            var i = 0
-            while (i < charsRead && sb.length < maxLength) {
-                val c = buffer[i]
-                if (c == '<') {
-                    inTag = true
-                    tagBuffer.setLength(0)
-                } else if (c == '>') {
+        while (i < len && sb.length < maxLength) {
+            val c = prefix[i]
+            if (c == '<') {
+                inTag = true
+                if (prefix.startsWith("<script", i, ignoreCase = true) ||
+                    prefix.startsWith("<style", i, ignoreCase = true)
+                ) {
+                    inScriptOrStyle = true
+                } else if (prefix.startsWith("</script>", i, ignoreCase = true)) {
+                    inScriptOrStyle = false
+                    i += 8
                     inTag = false
-                    val tag = tagBuffer.toString().trim()
-                    if (tag.startsWith("script", ignoreCase = true) || tag.startsWith("style", ignoreCase = true)) {
-                        inScriptOrStyle = true
-                    } else if (tag.startsWith("/script", ignoreCase = true) || tag.startsWith("/style", ignoreCase = true)) {
-                        inScriptOrStyle = false
-                    }
-                } else if (inTag) {
-                    if (tagBuffer.length < 15) {
-                        tagBuffer.append(c)
-                    }
-                } else if (!inScriptOrStyle) {
-                    if (c == '&') {
-                        var entityEnd = -1
-                        for (j in (i + 1)..minOf(i + 10, charsRead - 1)) {
-                            if (buffer[j] == ';') {
-                                entityEnd = j
-                                break
-                            }
-                        }
-                        if (entityEnd != -1) {
-                            val entity = String(buffer, i, entityEnd - i + 1).lowercase()
-                            val resolved = when (entity) {
-                                "&nbsp;" -> ' '
-                                "&amp;" -> '&'
-                                "&lt;" -> '<'
-                                "&gt;" -> '>'
-                                "&quot;" -> '"'
-                                else -> null
-                            }
-                            if (resolved != null) {
-                                sb.append(resolved)
-                            }
-                            i = entityEnd
-                        }
-                    } else if (!c.isWhitespace() || (sb.isNotEmpty() && !sb.last().isWhitespace())) {
-                        sb.append(if (c.isWhitespace()) ' ' else c)
-                    }
+                } else if (prefix.startsWith("</style>", i, ignoreCase = true)) {
+                    inScriptOrStyle = false
+                    i += 7
+                    inTag = false
                 }
-                i++
+            } else if (c == '>') {
+                inTag = false
+            } else if (!inTag && !inScriptOrStyle) {
+                if (c == '&') {
+                    val resolved = when {
+                        prefix.startsWith("&nbsp;", i, ignoreCase = true) -> ' '
+                        prefix.startsWith("&amp;", i, ignoreCase = true) -> '&'
+                        prefix.startsWith("&lt;", i, ignoreCase = true) -> '<'
+                        prefix.startsWith("&gt;", i, ignoreCase = true) -> '>'
+                        prefix.startsWith("&quot;", i, ignoreCase = true) -> '"'
+                        else -> null
+                    }
+                    if (resolved != null) {
+                        sb.append(resolved)
+                        i += 4
+                    }
+                } else if (!c.isWhitespace() || (sb.isNotEmpty() && !sb.last().isWhitespace())) {
+                    sb.append(if (c.isWhitespace()) ' ' else c)
+                }
             }
-            if (sb.length >= maxLength) break
+            i++
         }
         return sb.toString().trim()
     }

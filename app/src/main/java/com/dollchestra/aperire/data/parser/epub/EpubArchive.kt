@@ -72,6 +72,7 @@ class EpubArchive private constructor(
         private const val DEFAULT_ARCHIVE_CACHE_BYTES = 48 * 1024 * 1024
         private const val MAX_READABLE_ENTRY_SIZE = 50L * 1024 * 1024
         private const val DECOMPRESS_BUFFER_SIZE = 32 * 1024
+        private const val PREFIX_READ_BYTES = 64 * 1024
         private val XML_ENCODING_REGEX = Regex("""<\?xml[^>]+encoding=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
         private val HTML_META_CHARSET_REGEX = Regex("""<meta[^>]+charset=["']?([^"'>\s/]+)""", RegexOption.IGNORE_CASE)
         private val HTML_META_CONTENT_TYPE_REGEX = Regex("""<meta[^>]+content=["'][^"']*charset=([^"';\s]+)""", RegexOption.IGNORE_CASE)
@@ -275,6 +276,38 @@ class EpubArchive private constructor(
                 }
             }
         }
+    }
+
+    /**
+     * 读取条目前部有限字节并解码为文本前缀，用于无需全量解压的摘要提取。
+     * 字符集判定与 [readText] 一致：优先 UTF-8，失败后退至探测字符集、GB18030 与 Shift-JIS。
+     * 前缀可能截断多字节序列，故统一采用容错解码。
+     */
+    fun readTextPrefix(path: String, maxBytes: Int = PREFIX_READ_BYTES): String {
+        val key = normalizePath(path).lowercase()
+        val entry = entryIndex[key] ?: error("Entry '$path' not found in EPUB archive")
+        val limit = minOf(maxBytes.toLong(), entry.entry.size.takeIf { it > 0 } ?: maxBytes.toLong()).toInt()
+        val raw = synchronized(zipLock) {
+            zipFile.getInputStream(entry.entry).use { input ->
+                val buffer = ByteArray(limit)
+                var offset = 0
+                while (offset < limit) {
+                    val read = input.read(buffer, offset, limit - offset)
+                    if (read == -1) break
+                    offset += read
+                }
+                if (offset < limit) buffer.copyOf(offset) else buffer
+            }
+        }
+        if (raw.isEmpty()) return ""
+        val utf8 = runCatching { decodeStrict(raw, Charsets.UTF_8) }.getOrNull()
+        if (utf8 != null) return utf8
+        val detected = detectEncoding(raw)
+        if (detected != null && detected != Charsets.UTF_8) {
+            runCatching { decodeLenient(raw, detected) }.getOrNull()?.let { return it }
+        }
+        runCatching { decodeLenient(raw, CHARSET_GB18030) }.getOrNull()?.let { return it }
+        return decodeLenient(raw, CHARSET_SHIFT_JIS)
     }
 
     private fun decodeStrict(raw: ByteArray, charset: Charset): String {

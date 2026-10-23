@@ -225,12 +225,18 @@ class EpubChapterPipeline(
         for (linkEl in primaryDoc.select("head link[rel=stylesheet]")) {
             linkEl.attr("data-chapter-index", chapterIndex.toString())
         }
+        val appendedStylesheetHrefs = primaryDoc.select("head link[rel=stylesheet]")
+            .mapNotNullTo(HashSet()) { it.attr("href").takeIf(String::isNotEmpty) }
 
         for (i in 1 until splitPaths.size) {
             val partPath = splitPaths[i]
             val partDoc = Jsoup.parse(transformHtml(archive.readText(partPath)))
             partDoc.select("script").remove()
             rebaseRelativeUrls(partDoc, partPath, archive, bookId)
+
+            val prefix = "part${i}_"
+            val fragmentAttrs = listOf("href", "xlink:href")
+            val urlRefAttrs = listOf("fill", "stroke", "clip-path", "filter", "marker-start", "marker-mid", "marker-end")
 
             for (styleEl in partDoc.select("head style")) {
                 styleEl.attr("data-chapter-index", chapterIndex.toString())
@@ -239,24 +245,8 @@ class EpubChapterPipeline(
             for (linkEl in partDoc.select("head link[rel=stylesheet]")) {
                 linkEl.attr("data-chapter-index", chapterIndex.toString())
                 val href = linkEl.attr("href")
-                if (href.isNotEmpty() && primaryDoc.select("head link").none { it.attr("href") == href }) {
+                if (href.isEmpty() || appendedStylesheetHrefs.add(href)) {
                     primaryDoc.head()?.appendChild(linkEl)
-                }
-            }
-            val prefix = "part${i}_"
-            for (el in partDoc.select("[id]")) {
-                el.attr("id", prefix + el.attr("id"))
-            }
-            for (el in partDoc.select("[href^=#]")) {
-                el.attr("href", "#" + prefix + el.attr("href").substring(1))
-            }
-            for (el in partDoc.select("[xlink:href^=#]")) {
-                el.attr("xlink:href", "#" + prefix + el.attr("xlink:href").substring(1))
-            }
-            for (attr in listOf("fill", "stroke", "clip-path", "filter", "marker-start", "marker-mid", "marker-end")) {
-                for (el in partDoc.select("[$attr^=url(#]")) {
-                    val value = el.attr(attr)
-                    el.attr(attr, value.replace("url(#", "url(#$prefix"))
                 }
             }
 
@@ -264,6 +254,29 @@ class EpubChapterPipeline(
             for (node in bodyNodes) {
                 primaryDoc.body()?.appendChild(node)
             }
+
+            partDoc.traverse(object : org.jsoup.select.NodeVisitor {
+                override fun head(node: org.jsoup.nodes.Node, depth: Int) {
+                    if (node !is org.jsoup.nodes.Element) return
+                    if (node.hasAttr("id")) {
+                        node.attr("id", prefix + node.attr("id"))
+                    }
+                    for (attr in fragmentAttrs) {
+                        val value = node.attr(attr)
+                        if (value.startsWith("#")) {
+                            node.attr(attr, "#" + prefix + value.substring(1))
+                        }
+                    }
+                    for (attr in urlRefAttrs) {
+                        val value = node.attr(attr)
+                        if (value.startsWith("url(#")) {
+                            node.attr(attr, value.replaceFirst("url(#", "url(#$prefix"))
+                        }
+                    }
+                }
+
+                override fun tail(node: org.jsoup.nodes.Node, depth: Int) = Unit
+            })
         }
         return primaryDoc
     }
@@ -281,7 +294,7 @@ class EpubChapterPipeline(
         archive: EpubArchive? = null,
         bookId: Long = 0L
     ) {
-        rebaseAndHarvest(doc, chapterFilePath, archive, bookId, 0, "")
+        rebaseAndHarvest(doc, chapterFilePath, archive, bookId, 0, "", harvest = false)
     }
 
     /**
@@ -289,6 +302,7 @@ class EpubChapterPipeline(
      * 1. 相对 URL 绝对化变基与图片固有宽高注入；
      * 2. 遍历 TextNode 流式累计有效词素字数，消除全章 bodyText 临时字符串拼接分配；
      * 3. 伴随收集合格插画与说明文本，消除二次 CSS 选择器遍历。
+     * 分卷逐片变基时传入 [harvest] = false 跳过统计与画廊收集；合并后再对整体做 harvest 收集。
      */
     fun rebaseAndHarvest(
         doc: Document,
@@ -297,7 +311,8 @@ class EpubChapterPipeline(
         bookId: Long = 0L,
         chapterIndex: Int = 0,
         chapterTitle: String = "",
-        rebaseUrls: Boolean = true
+        rebaseUrls: Boolean = true,
+        harvest: Boolean = true
     ): Pair<Long, List<com.dollchestra.aperire.domain.model.BookIllustration>> {
         val normChapterPath = EpubArchive.normalizePath(chapterFilePath)
         val baseDir = if (normChapterPath.contains('/')) {
@@ -314,7 +329,7 @@ class EpubChapterPipeline(
         doc.traverse(object : org.jsoup.select.NodeVisitor {
             override fun head(node: org.jsoup.nodes.Node, depth: Int) {
                 if (node is org.jsoup.nodes.TextNode) {
-                    if (bodyDepth >= 0) {
+                    if (harvest && bodyDepth >= 0) {
                         val text = node.getWholeText()
                         if (text.isNotBlank()) {
                             totalWords += com.dollchestra.aperire.domain.text.WordCounter.countWords(text)
@@ -367,26 +382,28 @@ class EpubChapterPipeline(
                                 node.attr("height", h.toString())
                             }
                         }
-                        val combinedClass = "${node.className()} ${node.parent()?.className().orEmpty()}"
-                        if (!DECORATIVE_TOKEN_REGEX.containsMatchIn(combinedClass) &&
-                            w > 0 && h > 0 && EpubTocParser.isQualifyingIllustration(w, h)
-                        ) {
-                            val rawAlt = node.attr("alt").trim().ifEmpty { null }
-                            val figcaptionAlt = if (rawAlt == null) {
-                                node.parents().firstOrNull { it.normalName().equals("figure", ignoreCase = true) }
-                                    ?.selectFirst("figcaption")?.text()?.trim()?.ifEmpty { null }
-                            } else null
-                            illustrations.add(
-                                com.dollchestra.aperire.domain.model.BookIllustration(
-                                    path = resolvedPath,
-                                    chapterIndex = chapterIndex,
-                                    chapterTitle = chapterTitle,
-                                    alt = rawAlt ?: figcaptionAlt,
-                                    width = w,
-                                    height = h,
-                                    blockIndex = blockIdx++
+                        if (harvest) {
+                            val combinedClass = "${node.className()} ${node.parent()?.className().orEmpty()}"
+                            if (!DECORATIVE_TOKEN_REGEX.containsMatchIn(combinedClass) &&
+                                w > 0 && h > 0 && EpubTocParser.isQualifyingIllustration(w, h)
+                            ) {
+                                val rawAlt = node.attr("alt").trim().ifEmpty { null }
+                                val figcaptionAlt = if (rawAlt == null) {
+                                    node.parents().firstOrNull { it.normalName().equals("figure", ignoreCase = true) }
+                                        ?.selectFirst("figcaption")?.text()?.trim()?.ifEmpty { null }
+                                } else null
+                                illustrations.add(
+                                    com.dollchestra.aperire.domain.model.BookIllustration(
+                                        path = resolvedPath,
+                                        chapterIndex = chapterIndex,
+                                        chapterTitle = chapterTitle,
+                                        alt = rawAlt ?: figcaptionAlt,
+                                        width = w,
+                                        height = h,
+                                        blockIndex = blockIdx++
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                     return
