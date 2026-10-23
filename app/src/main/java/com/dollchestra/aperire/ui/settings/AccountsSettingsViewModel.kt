@@ -12,10 +12,10 @@ import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.data.repository.WebDavRepository
 import com.dollchestra.aperire.data.repository.resolveUserProfile
-import com.dollchestra.aperire.domain.library.UserProfile
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.SyncSettings
+import com.dollchestra.aperire.domain.system.UserProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted

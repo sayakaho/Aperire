@@ -4,9 +4,9 @@ import com.dollchestra.aperire.data.preferences.GoogleAccountStore
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
 import com.dollchestra.aperire.data.remote.sync.RemoteBinaryGateway
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
-import com.dollchestra.aperire.domain.library.UserProfile
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
+import com.dollchestra.aperire.domain.system.UserProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine

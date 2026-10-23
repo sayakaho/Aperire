@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.domain.library
+package com.dollchestra.aperire.domain.system
 
 import com.dollchestra.aperire.data.repository.resolveUserProfile
 import com.dollchestra.aperire.domain.system.CloudServiceType

@@ -1,0 +1,147 @@
+package com.dollchestra.aperire.domain.library
+
+import kotlinx.serialization.Serializable
+
+/**
+ * 自定义分类实体。
+ */
+data class Category(
+    val id: Long = 0,
+    val name: String,
+    val displayOrder: Int = 0,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * 书籍与自定义书架分类之间的领域绑定关系。
+ */
+data class BookCategoryBinding(
+    val bookId: Long,
+    val categoryId: Long
+)
+
+/**
+ * 书架顶部分类过滤胶囊密封类型体系。
+ */
+sealed interface BookshelfCategory {
+    val key: String
+
+    sealed class BuiltIn(
+        override val key: String
+    ) : BookshelfCategory
+
+    data object All : BuiltIn(key = "all")
+    data object Author : BuiltIn(key = "author")
+    data object Series : BuiltIn(key = "series")
+
+    data class Custom(val name: String) : BookshelfCategory {
+        override val key: String get() = "$PREFIX$name"
+
+        companion object {
+            const val PREFIX = "custom:"
+        }
+    }
+
+    companion object {
+        val BUILT_IN: List<BookshelfCategory> = listOf(All, Author, Series)
+
+        fun fromKey(rawKey: String): BookshelfCategory {
+            return when (rawKey) {
+                All.key, "ALL" -> All
+                Author.key, "作者", "Author" -> Author
+                Series.key, "系列", "Series" -> Series
+                else -> {
+                    val name = if (rawKey.startsWith(Custom.PREFIX)) {
+                        rawKey.removePrefix(Custom.PREFIX)
+                    } else {
+                        rawKey
+                    }
+                    Custom(name)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 书架视图展示模式。
+ */
+@Serializable
+enum class BookshelfViewMode {
+    Grid,
+    List
+}
+
+/**
+ * 默认排序依据。
+ */
+@Serializable
+enum class BookshelfSortBy {
+    Title,
+    Author,
+    Series,
+    DateAdded,
+    PublishDate
+}
+
+/**
+ * 排序升降序。
+ */
+@Serializable
+enum class BookshelfSortOrder {
+    Descending,
+    Ascending
+}
+
+/**
+ * 书架全局配置模型。
+ */
+@Serializable
+data class BookshelfSettings(
+    val viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
+    val coverOnly: Boolean = false,
+    val directReading: Boolean = true,
+    val skeuomorphicCover: Boolean = true,
+    val showProgressIndicator: Boolean = true,
+    val showCardShadow: Boolean = false,
+    val gridColumns: Int = 0,
+    val twoLineTitle: Boolean = false,
+    val sortBy: BookshelfSortBy = BookshelfSortBy.DateAdded,
+    val sortOrder: BookshelfSortOrder = BookshelfSortOrder.Descending,
+    val showCategoryCount: Boolean = false,
+    val customCategories: List<String> = emptyList(),
+    val refreshAutoScan: Boolean = false,
+    val refreshCloudSync: Boolean = false
+) {
+    companion object {
+        val DEFAULT = BookshelfSettings()
+    }
+}
+
+/**
+ * 存量书籍物理探针巡检与原位自愈结果。
+ */
+data class BookshelfInspectionResult(
+    val totalChecked: Int = 0,
+    val healedCount: Int = 0,
+    val missingCount: Int = 0,
+    val missingBookIds: List<Long> = emptyList()
+)
+
+/**
+ * 云端同步操作结果状态。
+ */
+sealed interface CloudSyncOutcome {
+    data object Skipped : CloudSyncOutcome
+    data object Success : CloudSyncOutcome
+    data class Failed(val message: String?) : CloudSyncOutcome
+}
+
+/**
+ * 下拉刷新三级任务聚合概要。
+ */
+data class BookshelfRefreshSummary(
+    val inspection: BookshelfInspectionResult = BookshelfInspectionResult(),
+    val importedCount: Int = 0,
+    val cloudSyncOutcome: CloudSyncOutcome = CloudSyncOutcome.Skipped
+)

@@ -1,6 +1,4 @@
-package com.dollchestra.aperire.domain.library
-
-import com.dollchestra.aperire.domain.system.CloudServiceType
+package com.dollchestra.aperire.domain.system
 
 /**
  * 用户全局统一身份与档案数据模型。
