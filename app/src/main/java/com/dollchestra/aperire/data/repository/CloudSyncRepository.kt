@@ -1,6 +1,6 @@
 package com.dollchestra.aperire.data.repository
 
-import com.dollchestra.aperire.data.datastore.GoogleAccountStore
+import com.dollchestra.aperire.data.preferences.GoogleAccountStore
 import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
 import com.dollchestra.aperire.data.remote.sync.RemoteBinaryGateway

@@ -3,7 +3,7 @@ package com.dollchestra.aperire.ui.settings
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.dollchestra.aperire.data.datastore.BookshelfSettingsStore
+import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.domain.model.settings.BookshelfSettings
 import com.dollchestra.aperire.domain.model.settings.BookshelfViewMode

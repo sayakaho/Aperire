@@ -1,13 +1,13 @@
 package com.dollchestra.aperire.data.repository
 
 import android.content.Context
-import com.dollchestra.aperire.data.datastore.AppearanceSettingsStore
-import com.dollchestra.aperire.data.datastore.BookManagementSettingsStore
-import com.dollchestra.aperire.data.datastore.BookshelfSettingsStore
-import com.dollchestra.aperire.data.datastore.GoogleAccountStore
-import com.dollchestra.aperire.data.datastore.ReadingSettingsStore
-import com.dollchestra.aperire.data.datastore.SyncSettingsStore
-import com.dollchestra.aperire.data.datastore.WebDavConfigStore
+import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
+import com.dollchestra.aperire.data.preferences.BookManagementSettingsStore
+import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
+import com.dollchestra.aperire.data.preferences.GoogleAccountStore
+import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
+import com.dollchestra.aperire.data.preferences.SyncSettingsStore
+import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
 
 /**
@@ -34,14 +34,15 @@ object RepositoryProvider {
         val bookRepository = BookRepository(context)
         val categoryRepository = CategoryRepository(context)
         val annotationRepository = AnnotationRepository(context)
-        val bookContentLoader = BookContentLoader(context)
+        val bookContentAccessor = BookContentAccessor(context, bookRepository)
         val bookIntegrityHealer = BookIntegrityHealer(
             context = context,
             bookRepository = bookRepository
         )
         val bookIngestionPipeline = BookIngestionPipeline(
             context = context,
-            categoryRepository = categoryRepository
+            categoryRepository = categoryRepository,
+            bookRepository = bookRepository
         )
         val readingSettingsStore = ReadingSettingsStore(context)
         val bookshelfSettingsStore = BookshelfSettingsStore(context)
@@ -55,7 +56,7 @@ object RepositoryProvider {
             bookRepository = bookRepository,
             categoryRepository = categoryRepository,
             annotationRepository = annotationRepository,
-            bookContentLoader = bookContentLoader,
+            bookContentAccessor = bookContentAccessor,
             bookIngestionPipeline = bookIngestionPipeline,
             syncSettingsStore = syncSettingsStore,
             appearanceSettingsStore = appearanceSettingsStore,
@@ -109,9 +110,9 @@ object RepositoryProvider {
      * 获取正文富文本块、内容摘要与封面解码读取器单例。
      *
      * @param context Android 上下文环境
-     * @return [BookContentLoader] 进程单例
+     * @return [BookContentAccessor] 进程单例
      */
-    fun bookContentLoader(context: Context): BookContentLoader = holder(context).bookContentLoader
+    fun bookContentAccessor(context: Context): BookContentAccessor = holder(context).bookContentAccessor
 
     /**
      * 获取存量图书物理探针巡检与原位修改自愈服务单例。

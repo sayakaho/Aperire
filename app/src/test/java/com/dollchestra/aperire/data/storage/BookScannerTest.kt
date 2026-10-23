@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.data.scanner
+package com.dollchestra.aperire.data.storage
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

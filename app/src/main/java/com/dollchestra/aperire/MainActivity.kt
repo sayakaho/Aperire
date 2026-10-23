@@ -8,7 +8,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import com.dollchestra.aperire.data.datastore.AppearanceSettingsStore
+import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.ui.navigation.AperireNavGraph
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.theme.AperireTheme
@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity(), VolumeKeyDispatcher {
                 Class.forName("com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasKt")
                 Class.forName("com.dollchestra.aperire.ui.reader.canvas.epub.EpubWebViewCanvasKt")
                 Class.forName("com.dollchestra.aperire.ui.reader.canvas.txt.TextPaginator")
-                Class.forName("com.dollchestra.aperire.data.datastore.ReadingSettingsStoreKt")
+                Class.forName("com.dollchestra.aperire.data.preferences.ReadingSettingsStoreKt")
                 Class.forName("androidx.compose.ui.text.TextMeasurer")
             }
         }

@@ -3,7 +3,7 @@ package com.dollchestra.aperire.ui.settings
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.dollchestra.aperire.data.datastore.AppearanceSettingsStore
+import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.domain.model.settings.AppearanceSettings
 import com.dollchestra.aperire.domain.model.settings.ColorSpecVersion
 import com.dollchestra.aperire.domain.model.settings.DarkModePreference

@@ -2,7 +2,7 @@ package com.dollchestra.aperire.data.repository
 
 import android.content.Context
 import android.util.Log
-import com.dollchestra.aperire.data.datastore.WebDavConfigStore
+import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.RemoteBodyException
 import com.dollchestra.aperire.data.remote.sync.RemoteBinaryGateway
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator

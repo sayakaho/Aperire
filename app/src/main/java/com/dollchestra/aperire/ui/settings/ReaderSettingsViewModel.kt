@@ -3,7 +3,7 @@ package com.dollchestra.aperire.ui.settings
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.dollchestra.aperire.data.datastore.ReadingSettingsStore
+import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.domain.model.settings.DoubleTapAction
 import com.dollchestra.aperire.domain.model.settings.PageMode
 import com.dollchestra.aperire.domain.model.settings.PageTurnAnimation

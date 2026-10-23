@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.data.security
+package com.dollchestra.aperire.data.storage
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties

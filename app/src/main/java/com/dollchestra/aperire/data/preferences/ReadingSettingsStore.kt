@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.data.datastore
+package com.dollchestra.aperire.data.preferences
 
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey

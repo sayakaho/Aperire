@@ -3,7 +3,7 @@ package com.dollchestra.aperire.data.parser.epub
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import androidx.collection.LruCache
-import com.dollchestra.aperire.data.repository.BookStorageHelper
+import com.dollchestra.aperire.data.storage.BookStorageHelper
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipFile as CommonsZipFile
 import java.io.File

@@ -7,6 +7,7 @@ import com.dollchestra.aperire.data.parser.BookParserRegistry
 import com.dollchestra.aperire.data.parser.EpubParser
 import com.dollchestra.aperire.data.parser.epub.CoverBitmapDecoder
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
+import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.model.book.Book
 import com.dollchestra.aperire.domain.model.reader.ReaderBlock
 import kotlinx.coroutines.Dispatchers
@@ -15,21 +16,21 @@ import java.io.File
 import java.io.InputStream
 
 /**
- * 图书多媒体正文与封面资源内容加载服务。
+ * 图书多媒体正文与封面资源内容访问器。
  *
  * 职责与业务边界：
  * - 负责读取并解析排版引擎所需的章节结构化富文本块 [ReaderBlock]；
  * - 负责提取用于书签副标题展示的章节首段纯文本摘要；
  * - 负责封面图像物理文件的按需解压、数据库路径回写与硬件加速下采样 [Bitmap] 解码；
- * - 不负责图书的初次导入解析（由 BookIngestionPipeline 负责）或阅读进度维护（由 BookRepository 负责）。
+ * - 明确不负责图书的初次导入解析（由 BookIngestionPipeline 负责）或阅读进度维护（由 BookRepository 负责）。
  *
  * 生命周期与托管约束：
  * - 进程级单例，由 [RepositoryProvider] 延迟双检锁全局托管，生命周期跟随 Application [Context]。
- *
- * 并发与线程安全模型：
- * - 依赖的 DAO 与解析工具具备线程安全性，所有耗时 I/O 与解码操作均显式调度在 `Dispatchers.IO` 上执行。
  */
-class BookContentLoader(private val context: Context) {
+class BookContentAccessor(
+    private val context: Context,
+    private val bookRepository: BookRepository? = null
+) {
 
     companion object {
         const val DEFAULT_SNIPPET_MAX_LENGTH = 50
@@ -44,16 +45,18 @@ class BookContentLoader(private val context: Context) {
         BookStorageHelper.openInputStream(context, book.fileUri)
 
     /**
-     * 安全打开指定书籍文件的 EPUB 虚拟归档文件系统。
+     * 打开指定书籍文件的 EPUB 虚拟归档文件系统。
+     *
+     * 保持原始异常抛出语义，严禁在此处静默 swallow 异常，以便上层区分权限缺失与文件损坏。
      */
-    fun openEpubArchive(fileUri: String): EpubArchive? =
-        runCatching { EpubArchive.open(context, fileUri) }.getOrNull()
+    fun openEpubArchive(fileUri: String): EpubArchive =
+        EpubArchive.open(context, fileUri)
 
     /**
      * 获取或按需提取书籍封面图像物理文件。
      *
      * 若数据库已记录有效封面路径且物理文件存在，直接返回该文件；
-     * 若为 EPUB 且尚未提取封面，会尝试从归档中解压封面并持久化至 `covers/` 目录，同时回写数据库。
+     * 若为 EPUB 且尚未提取封面，会尝试从归档中解压封面并持久化至 `covers/` 目录，同时回写数据库与一级缓存。
      */
     suspend fun getOrExtractCoverFile(bookId: Long): File? = withContext(Dispatchers.IO) {
         val book = bookDao.getBookById(bookId) ?: return@withContext null
@@ -74,16 +77,16 @@ class BookContentLoader(private val context: Context) {
                 if (success && coverFile.exists() && coverFile.length() > 0) {
                     if (book.coverPath != targetRelative) {
                         bookDao.updateCoverPath(book.id, targetRelative)
-                        BookRepository.getCachedBook(book.id)?.let {
-                            BookRepository.putCachedBook(it.copy(coverPath = targetRelative))
+                        bookRepository?.getCachedBook(book.id)?.let {
+                            bookRepository.putCachedBook(it.copy(coverPath = targetRelative))
                         }
                     }
                     return@withContext coverFile
                 } else {
                     if (book.coverPath == null) {
                         bookDao.updateCoverPath(book.id, "")
-                        BookRepository.getCachedBook(book.id)?.let {
-                            BookRepository.putCachedBook(it.copy(coverPath = ""))
+                        bookRepository?.getCachedBook(book.id)?.let {
+                            bookRepository.putCachedBook(it.copy(coverPath = ""))
                         }
                     }
                 }
@@ -201,7 +204,6 @@ class BookContentLoader(private val context: Context) {
                     }
                     if (resolved != null) {
                         sb.append(resolved)
-                        // 各实体长度不同：&lt; 为 4 字符，&nbsp; / &quot; 为 6 字符，统一 +4 会漏掉末位字符
                         i += if (prefix.startsWith("&nbsp;", i, ignoreCase = true) ||
                             prefix.startsWith("&quot;", i, ignoreCase = true)
                         ) {

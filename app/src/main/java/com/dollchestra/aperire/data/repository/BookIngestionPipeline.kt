@@ -15,8 +15,9 @@ import com.dollchestra.aperire.data.parser.ParsedBook
 import com.dollchestra.aperire.data.parser.TxtParser
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.remote.sync.SyncBookManifestRecord
-import com.dollchestra.aperire.data.scanner.BookScanner
-import com.dollchestra.aperire.data.scanner.ScannedFile
+import com.dollchestra.aperire.data.storage.BookScanner
+import com.dollchestra.aperire.data.storage.BookStorageHelper
+import com.dollchestra.aperire.data.storage.ScannedFile
 import com.dollchestra.aperire.domain.model.settings.BookManagementSettings
 import com.dollchestra.aperire.domain.model.book.ExistingBookFingerprints
 import com.dollchestra.aperire.domain.model.exception.FileDescriptorOpenFailedException
@@ -53,7 +54,8 @@ import java.util.UUID
  */
 class BookIngestionPipeline(
     private val context: Context,
-    private val categoryRepository: CategoryRepository
+    private val categoryRepository: CategoryRepository,
+    private val bookRepository: BookRepository? = null
 ) {
     companion object {
         const val SANDBOX_BOOKS_DIR = "books"
@@ -263,7 +265,7 @@ class BookIngestionPipeline(
             )
         }
         val currentManifest = bookManifestDao.getManifest(bookId)
-        BookRepository.putCachedBook(updated.toDomain(currentManifest))
+        bookRepository?.putCachedBook(updated.toDomain(currentManifest))
     }
 
     /**

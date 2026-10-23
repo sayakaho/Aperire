@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.data.scanner
+package com.dollchestra.aperire.data.storage
 
 import android.content.Context
 import android.net.Uri

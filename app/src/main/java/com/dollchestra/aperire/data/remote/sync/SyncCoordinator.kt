@@ -4,13 +4,13 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
-import com.dollchestra.aperire.data.datastore.AppearanceSettingsStore
-import com.dollchestra.aperire.data.datastore.BookManagementSettingsStore
-import com.dollchestra.aperire.data.datastore.BookshelfSettingsStore
-import com.dollchestra.aperire.data.datastore.ReadingSettingsStore
-import com.dollchestra.aperire.data.datastore.SyncSettingsStore
+import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
+import com.dollchestra.aperire.data.preferences.BookManagementSettingsStore
+import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
+import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
+import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.repository.AnnotationRepository
-import com.dollchestra.aperire.data.repository.BookContentLoader
+import com.dollchestra.aperire.data.repository.BookContentAccessor
 import com.dollchestra.aperire.data.repository.BookIngestionPipeline
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
@@ -99,8 +99,8 @@ class SyncCoordinator(
     private val bookRepository: BookRepository = BookRepository(context),
     private val categoryRepository: CategoryRepository = CategoryRepository(context),
     private val annotationRepository: AnnotationRepository = AnnotationRepository(context),
-    private val bookContentLoader: BookContentLoader = BookContentLoader(context),
-    private val bookIngestionPipeline: BookIngestionPipeline = BookIngestionPipeline(context, categoryRepository),
+    private val bookContentAccessor: BookContentAccessor = BookContentAccessor(context, bookRepository),
+    private val bookIngestionPipeline: BookIngestionPipeline = BookIngestionPipeline(context, categoryRepository, bookRepository),
     private val syncSettingsStore: SyncSettingsStore = SyncSettingsStore(context),
     private val appearanceSettingsStore: AppearanceSettingsStore = AppearanceSettingsStore(context),
     private val readingSettingsStore: ReadingSettingsStore = ReadingSettingsStore(context),
@@ -364,7 +364,7 @@ class SyncCoordinator(
                     gateway.uploadBookFile(
                         fileName = remoteFileName,
                         contentLength = book.fileSize,
-                        streamProvider = { bookContentLoader.openBookInputStream(book) }
+                        streamProvider = { bookContentAccessor.openBookInputStream(book) }
                     )
                 }
                 result.exceptionOrNull()?.let {

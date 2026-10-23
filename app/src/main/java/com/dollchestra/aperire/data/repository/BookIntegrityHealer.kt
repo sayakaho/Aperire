@@ -10,6 +10,8 @@ import com.dollchestra.aperire.data.parser.EpubParser
 import com.dollchestra.aperire.data.parser.ParsedBook
 import com.dollchestra.aperire.data.parser.TxtParser
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
+import com.dollchestra.aperire.data.storage.BookStorageHelper
+import com.dollchestra.aperire.data.storage.FileProbe
 import com.dollchestra.aperire.domain.model.book.Book
 import com.dollchestra.aperire.domain.model.settings.BookshelfInspectionResult
 import kotlinx.coroutines.Dispatchers
@@ -56,7 +58,7 @@ class BookIntegrityHealer(
      * @return 补齐并持久化后的最新图书领域模型；若书籍不存在则返回 null
      */
     suspend fun ensureBookMetadata(bookId: Long): Book? = withContext(Dispatchers.IO) {
-        val cached = BookRepository.getCachedBook(bookId)
+        val cached = bookRepository.getCachedBook(bookId)
         if (cached != null) {
             return@withContext cached
         }
@@ -66,7 +68,7 @@ class BookIntegrityHealer(
 
         if (!entity.format.equals("epub", ignoreCase = true) || manifest != null) {
             val domain = entity.toDomain(manifest)
-            BookRepository.putCachedBook(domain)
+            bookRepository.putCachedBook(domain)
             return@withContext domain
         }
 
@@ -99,13 +101,13 @@ class BookIntegrityHealer(
                 bookManifestDao.upsertManifest(updatedManifest)
 
                 val domain = updated.toDomain(updatedManifest)
-                BookRepository.putCachedBook(domain)
+                bookRepository.putCachedBook(domain)
                 return@withContext domain
             }
         } catch (e: Exception) {
             Log.w(TAG, "EPUB metadata backfill failed for book $bookId (${entity.fileUri}); will retry on next open", e)
             val domain = entity.toDomain(manifest)
-            BookRepository.putCachedBook(domain)
+            bookRepository.putCachedBook(domain)
             domain
         }
     }
@@ -265,9 +267,9 @@ class BookIntegrityHealer(
             bookManifestDao.upsertManifest(updatedManifest)
         }
 
-        BookRepository.evictChaptersAndProgressCache(bookId)
+        bookRepository.evictChaptersAndProgressCache(bookId)
         val freshManifest = bookManifestDao.getManifest(bookId)
-        bookDao.getBookById(bookId)?.toDomain(freshManifest)?.also { BookRepository.putCachedBook(it) }
+        bookDao.getBookById(bookId)?.toDomain(freshManifest)?.also { bookRepository.putCachedBook(it) }
     }
 
     /**

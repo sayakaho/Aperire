@@ -99,7 +99,7 @@ interface BookParser {
      * @return 供阅读器排版消费的富文本内容块列表 [ReaderBlock]
      */
     suspend fun loadChapterBlocks(context: android.content.Context, book: Book, chapter: Chapter): List<ReaderBlock> {
-        val sandboxFile = com.dollchestra.aperire.data.repository.BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
+        val sandboxFile = com.dollchestra.aperire.data.storage.BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
         return if (sandboxFile != null) {
             loadChapterBlocks(sandboxFile, book, chapter)
         } else {

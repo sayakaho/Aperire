@@ -89,8 +89,8 @@ private data class ProcessedDetailData(
 class BookDetailViewModel(
     application: Application,
     val bookId: Long,
-    initialBook: Book? = BookRepository.getCachedBook(bookId),
-    initialProgress: ReadingProgress? = BookRepository.getCachedProgress(bookId)
+    initialBook: Book? = null,
+    initialProgress: ReadingProgress? = null
 ) : AndroidViewModel(application) {
 
     private val bookRepository = RepositoryProvider.bookRepository(application)
@@ -99,9 +99,9 @@ class BookDetailViewModel(
 
     private val _uiState = MutableStateFlow(
         run {
-            val book = initialBook ?: BookRepository.getCachedBook(bookId)
-            val cachedChapters = BookRepository.getCachedChapters(bookId).orEmpty()
-            val progress = initialProgress ?: BookRepository.getCachedProgress(bookId)
+            val book = initialBook ?: bookRepository.getCachedBook(bookId)
+            val cachedChapters = bookRepository.getCachedChapters(bookId).orEmpty()
+            val progress = initialProgress ?: bookRepository.getCachedProgress(bookId)
             val initialTree = if (book != null && (cachedChapters.isNotEmpty() || book.tocTree.isNotEmpty())) {
                 buildFullTocTree(book.tocTree, cachedChapters)
             } else {

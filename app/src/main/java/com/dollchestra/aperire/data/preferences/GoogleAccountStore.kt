@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.data.datastore
+package com.dollchestra.aperire.data.preferences
 
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -8,7 +8,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
-import com.dollchestra.aperire.data.security.CryptoEngine
+import com.dollchestra.aperire.data.storage.CryptoEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map

@@ -6,6 +6,7 @@ import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.entity.BookManifestEntity
 import com.dollchestra.aperire.data.db.entity.ReadingHistoryEntity
 import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
+import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.model.book.Book
 import com.dollchestra.aperire.domain.model.book.Chapter
 import com.dollchestra.aperire.domain.model.history.ReadingHistoryEntry
@@ -36,103 +37,36 @@ import java.util.concurrent.ConcurrentHashMap
  * 并发与线程安全模型：
  * - 内部热缓存基于 [ConcurrentHashMap] 实现无锁高并发读取；所有数据库写操作均通过 Room `withTransaction` 事务并在 `Dispatchers.IO` 上调度执行，具备强线程安全性。
  */
-class BookRepository(private val context: Context) {
+class BookRepository(
+    private val context: Context,
+    private val cache: BookMemoryCache = BookMemoryCache()
+) {
 
     companion object {
         const val DEFAULT_INITIAL_BOOKS_LIMIT = 20
 
-        private val bookMemoryCache = ConcurrentHashMap<Long, Book>()
-        private val fullyLoadedBookIds = java.util.Collections.newSetFromMap(ConcurrentHashMap<Long, Boolean>())
-        private val chaptersMemoryCache = ConcurrentHashMap<Long, List<Chapter>>()
-        private val progressMemoryCache = ConcurrentHashMap<Long, ReadingProgress>()
-        private val lastPersistedProgress = ConcurrentHashMap<Long, ReadingProgress>()
-        private val lastPersistedTime = ConcurrentHashMap<Long, Long>()
-
         private const val PROGRESS_THROTTLE_WINDOW_MS = 5000L
         private const val PROGRESS_MIN_CHAR_OFFSET_DELTA = 64
         private const val PROGRESS_MIN_CHAPTER_PROGRESS_DELTA = 0.05f
-
-        fun getCachedBook(bookId: Long): Book? = bookMemoryCache[bookId]
-
-        fun putCachedBook(book: Book) {
-            bookMemoryCache[book.id] = book
-            if (book.description != null || book.tocJson != null || book.illustrationsJson != null) {
-                fullyLoadedBookIds.add(book.id)
-            }
-        }
-
-        fun putCachedBooks(books: List<Book>) {
-            for (book in books) {
-                bookMemoryCache.compute(book.id) { _, existing ->
-                    if (existing != null && fullyLoadedBookIds.contains(book.id)) {
-                        book.copy(
-                            description = existing.description,
-                            tocJson = existing.tocJson,
-                            illustrationsJson = existing.illustrationsJson
-                        )
-                    } else {
-                        book
-                    }
-                }
-            }
-        }
-
-        /**
-         * 获取指定书籍的已缓存章节列表。
-         *
-         * @param bookId 书籍数据库主键 ID
-         * @return 缓存的章节列表；未命中返回 null
-         */
-        fun getCachedChapters(bookId: Long): List<Chapter>? = chaptersMemoryCache[bookId]
-
-        /**
-         * 将指定书籍的章节列表置入热缓存。
-         *
-         * @param bookId 书籍数据库主键 ID
-         * @param chapters 章节领域模型列表
-         */
-        fun putCachedChapters(bookId: Long, chapters: List<Chapter>) {
-            chaptersMemoryCache[bookId] = chapters
-        }
-
-        /**
-         * 获取指定书籍的阅读进度热缓存。
-         *
-         * @param bookId 书籍数据库主键 ID
-         * @return 缓存的 [ReadingProgress]，未命中返回 null
-         */
-        fun getCachedProgress(bookId: Long): ReadingProgress? = progressMemoryCache[bookId]
-
-        /**
-         * 更新指定书籍的阅读进度热缓存。
-         *
-         * @param progress 待置入的最新阅读进度
-         */
-        fun putCachedProgress(progress: ReadingProgress) {
-            progressMemoryCache[progress.bookId] = progress
-        }
-
-        /**
-         * 驱逐指定书籍的章节列表与阅读进度内存缓存（通常在原位修改自愈或重新扫章后调用）。
-         *
-         * @param bookId 目标书籍数据库主键 ID
-         */
-        fun evictChaptersAndProgressCache(bookId: Long) {
-            chaptersMemoryCache.remove(bookId)
-            progressMemoryCache.remove(bookId)
-            lastPersistedProgress.remove(bookId)
-            lastPersistedTime.remove(bookId)
-        }
-
-        fun evictCachedBook(bookId: Long) {
-            fullyLoadedBookIds.remove(bookId)
-            bookMemoryCache.remove(bookId)
-            chaptersMemoryCache.remove(bookId)
-            progressMemoryCache.remove(bookId)
-            lastPersistedProgress.remove(bookId)
-            lastPersistedTime.remove(bookId)
-        }
     }
+
+    fun getCachedBook(bookId: Long): Book? = cache.getBook(bookId)
+
+    fun putCachedBook(book: Book) = cache.putBook(book)
+
+    fun putCachedBooks(books: List<Book>) = cache.putBooks(books)
+
+    fun getCachedChapters(bookId: Long): List<Chapter>? = cache.getChapters(bookId)
+
+    fun putCachedChapters(bookId: Long, chapters: List<Chapter>) = cache.putChapters(bookId, chapters)
+
+    fun getCachedProgress(bookId: Long): ReadingProgress? = cache.getProgress(bookId)
+
+    fun putCachedProgress(progress: ReadingProgress) = cache.putProgress(progress)
+
+    fun evictChaptersAndProgressCache(bookId: Long) = cache.evictChaptersAndProgress(bookId)
+
+    fun evictCachedBook(bookId: Long) = cache.evictBook(bookId)
 
     private val db = AppDatabase.getInstance(context)
     private val bookDao = db.bookDao()
@@ -171,7 +105,7 @@ class BookRepository(private val context: Context) {
      * 优先直接返回完整加载的内存热缓存；未命中时穿透查询数据库并回填热缓存。
      */
     suspend fun getBook(bookId: Long): Book? = withContext(Dispatchers.IO) {
-        if (fullyLoadedBookIds.contains(bookId)) {
+        if (cache.isFullyLoaded(bookId)) {
             val cached = getCachedBook(bookId)
             if (cached != null) {
                 return@withContext cached
@@ -181,7 +115,7 @@ class BookRepository(private val context: Context) {
         val manifest = bookManifestDao.getManifest(bookId)
         val domain = entity.toDomain(manifest)
         putCachedBook(domain)
-        fullyLoadedBookIds.add(bookId)
+        cache.markFullyLoaded(bookId)
         domain
     }
 
@@ -290,8 +224,8 @@ class BookRepository(private val context: Context) {
         val now = System.currentTimeMillis()
 
         if (!force) {
-            val lastSaved = lastPersistedProgress[bookId]
-            val lastTime = lastPersistedTime[bookId] ?: 0L
+            val lastSaved = cache.getLastPersistedProgress(bookId)
+            val lastTime = cache.getLastPersistedTime(bookId)
 
             if (lastSaved != null && (now - lastTime < PROGRESS_THROTTLE_WINDOW_MS)) {
                 val sameChapter = lastSaved.resumeChapterIndex == progress.resumeChapterIndex &&
@@ -308,8 +242,7 @@ class BookRepository(private val context: Context) {
         db.withTransaction {
             bookDao.upsertProgress(ReadingProgressEntity.fromDomain(progress))
         }
-        lastPersistedProgress[bookId] = progress
-        lastPersistedTime[bookId] = now
+        cache.setLastPersistedProgress(bookId, progress, now)
     }
 
     /**
@@ -374,9 +307,9 @@ class BookRepository(private val context: Context) {
         timestamp: Long = System.currentTimeMillis()
     ) = withContext(Dispatchers.IO) {
         bookDao.updateLastRead(bookId, timestamp)
-        val cached = bookMemoryCache[bookId]
+        val cached = cache.getBook(bookId)
         if (cached != null) {
-            bookMemoryCache[bookId] = cached.copy(lastReadAt = timestamp)
+            cache.putBook(cached.copy(lastReadAt = timestamp))
         }
     }
 
@@ -404,8 +337,7 @@ class BookRepository(private val context: Context) {
         }
         val domain = resetEntity.toDomain()
         putCachedProgress(domain)
-        lastPersistedProgress[bookId] = domain
-        lastPersistedTime[bookId] = now
+        cache.setLastPersistedProgress(bookId, domain, now)
     }
 
     /**
