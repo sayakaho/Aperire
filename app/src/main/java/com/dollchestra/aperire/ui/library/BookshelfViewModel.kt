@@ -92,6 +92,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val _books = MutableStateFlow<List<Book>>(emptyList())
     val books: StateFlow<List<Book>> = _books.asStateFlow()
 
+    private val _categoryBookCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val categoryBookCounts: StateFlow<Map<String, Int>> = _categoryBookCounts.asStateFlow()
+
     /** 点击瞬间即生效的分类选择，待 DataStore 回写并读回一致值后清除 */
     private val pendingCategory = MutableStateFlow<BookshelfCategory?>(null)
 
@@ -127,9 +130,12 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 selectedCategory,
                 settingsStore.settingsFlow
             ) { allBooks, categories, categoryBookMap, selectedCat, currentSettings ->
-                filterAndSortBooks(allBooks, categories, categoryBookMap, selectedCat, currentSettings)
-            }.collect { fullList ->
+                val fullList = filterAndSortBooks(allBooks, categories, categoryBookMap, selectedCat, currentSettings)
+                val counts = calculateCategoryBookCounts(allBooks, categories, categoryBookMap, currentSettings.customCategories)
+                fullList to counts
+            }.collect { (fullList, counts) ->
                 _books.value = fullList
+                _categoryBookCounts.value = counts
                 _isInitialDataLoaded.value = true
             }
         }
@@ -203,13 +209,27 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    val categoryBookCounts: StateFlow<Map<String, Int>> = categoryRepository
-        .observeCategoryItemCounts(settingsStore.customCategoriesFlow)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = emptyMap()
+    private fun calculateCategoryBookCounts(
+        allBooks: List<Book>,
+        categories: List<Category>,
+        categoryBookMap: Map<Long, Set<Long>>,
+        customCategories: List<String>
+    ): Map<String, Int> {
+        val counts = mutableMapOf(
+            BookshelfCategory.All.key to allBooks.size,
+            BookshelfCategory.Author.key to allBooks.count { !it.author.isNullOrBlank() },
+            BookshelfCategory.Series.key to allBooks.count { !it.series.isNullOrBlank() }
         )
+        val categoryIdByName = categories.associate { it.name to it.id }
+        for (customName in customCategories) {
+            val trimmed = customName.trim()
+            if (trimmed.isEmpty()) continue
+            val key = BookshelfCategory.Custom(trimmed).key
+            val categoryId = categoryIdByName[trimmed]
+            counts[key] = if (categoryId != null) categoryBookMap[categoryId]?.size ?: 0 else 0
+        }
+        return counts
+    }
 
     val readingProgressMap: StateFlow<Map<Long, ReadingProgress>> = bookRepository.getAllProgress().stateIn(
         scope = viewModelScope,

@@ -4,15 +4,11 @@ import android.content.Context
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
 import com.dollchestra.aperire.data.db.entity.CategoryEntity
-import com.dollchestra.aperire.data.db.projection.BookshelfBuiltInCounts
-import com.dollchestra.aperire.data.db.projection.CategoryBookCount
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookCategoryBinding
-import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.Category
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -36,36 +32,6 @@ class CategoryRepository(context: Context) {
 
     private val db = AppDatabase.getInstance(context)
     private val categoryDao = db.categoryDao()
-    private val bookDao = db.bookDao()
-
-    /**
-     * 响应式监听书架所有分类（内建与自定义）的书籍数量统计映射。
-     *
-     * 自动聚合内置维度（全部/作者/系列）与动态自定义分类的数量字典。
-     *
-     * @param customCategoriesFlow 来自偏好存储的有序自定义分类列表流
-     * @return 分类 Key 对应图书数量的统计字典流 [Flow]
-     */
-    fun observeCategoryItemCounts(customCategoriesFlow: Flow<List<BookshelfCategory.Custom>>): Flow<Map<String, Int>> =
-        combine(
-            bookDao.observeBookshelfBuiltInCounts(),
-            categoryDao.observeCategoryBookCounts(),
-            categoryDao.getAllCategories(),
-            customCategoriesFlow
-        ) { builtIn, customCounts, categories, customCats ->
-            val counts = mutableMapOf(
-                BookshelfCategory.All.key to builtIn.totalBooks,
-                BookshelfCategory.Author.key to builtIn.booksWithAuthor,
-                BookshelfCategory.Series.key to builtIn.booksWithSeries
-            )
-            val countByCategoryId = customCounts.associate { it.categoryId to it.bookCount }
-            val categoryIdByName = categories.associate { it.name to it.id }
-            customCats.forEach { customCat ->
-                val categoryId = categoryIdByName[customCat.name]
-                counts[customCat.key] = if (categoryId != null) countByCategoryId[categoryId] ?: 0 else 0
-            }
-            counts
-        }
 
     /**
      * 响应式监听全部自定义分类列表（按 displayOrder 升序排列）。

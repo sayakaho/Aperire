@@ -8,7 +8,6 @@ import androidx.room.Update
 import com.dollchestra.aperire.data.db.entity.BookEntity
 import com.dollchestra.aperire.data.db.entity.ChapterEntity
 import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
-import com.dollchestra.aperire.data.db.projection.BookshelfBuiltInCounts
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -53,21 +52,6 @@ interface BookDao {
      */
     @Query("SELECT * FROM books ORDER BY lastReadAt DESC")
     fun getAllBooks(): Flow<List<BookEntity>>
-
-    /**
-     * 响应式观察书架内建维度（全部/作者/系列）的图书数量统计。
-     *
-     * @return 发射内建分类图书数量聚合实体的 [Flow]
-     */
-    @Query(
-        """
-        SELECT COUNT(*) AS totalBooks,
-               COALESCE(SUM(CASE WHEN TRIM(IFNULL(author, '')) <> '' THEN 1 ELSE 0 END), 0) AS booksWithAuthor,
-               COALESCE(SUM(CASE WHEN TRIM(IFNULL(series, '')) <> '' THEN 1 ELSE 0 END), 0) AS booksWithSeries
-        FROM books
-        """
-    )
-    fun observeBookshelfBuiltInCounts(): Flow<BookshelfBuiltInCounts>
 
     /**
      * 分页快速获取冷启动初始图书列表，按最后阅读时间倒序排列。

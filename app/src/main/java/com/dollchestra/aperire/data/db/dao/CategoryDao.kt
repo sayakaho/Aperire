@@ -9,7 +9,6 @@ import androidx.room.Update
 import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
 import com.dollchestra.aperire.data.db.entity.BookEntity
 import com.dollchestra.aperire.data.db.entity.CategoryEntity
-import com.dollchestra.aperire.data.db.projection.CategoryBookCount
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -189,12 +188,4 @@ interface CategoryDao {
      */
     @Query("SELECT * FROM book_category_cross_ref")
     suspend fun getAllBookCategoryCrossRefsSnapshot(): List<BookCategoryCrossRef>
-
-    /**
-     * 响应式观察各自定义分类下的图书数量统计。
-     *
-     * @return 发射各个分类图书数量聚合列表的 [Flow]
-     */
-    @Query("SELECT categoryId, COUNT(*) AS bookCount FROM book_category_cross_ref GROUP BY categoryId")
-    fun observeCategoryBookCounts(): Flow<List<CategoryBookCount>>
 }
