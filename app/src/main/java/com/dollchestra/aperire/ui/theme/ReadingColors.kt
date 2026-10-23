@@ -8,9 +8,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.settings.ReaderThemeItem
-import com.dollchestra.aperire.domain.model.settings.ReadingSettings
-import com.dollchestra.aperire.domain.model.settings.ReadingThemePreset
+import com.dollchestra.aperire.domain.reader.ReaderThemeItem
+import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.ReadingThemePreset
 
 /**
  * 阅读器正文渲染专用色彩方案。

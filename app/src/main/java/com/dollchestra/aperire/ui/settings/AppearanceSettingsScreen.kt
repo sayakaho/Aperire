@@ -65,10 +65,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.settings.ColorSpecVersion
-import com.dollchestra.aperire.domain.model.settings.DarkModePreference
-import com.dollchestra.aperire.domain.model.settings.PaletteStylePreference
-import com.dollchestra.aperire.domain.model.settings.SYSTEM_DYNAMIC_COLOR_HEX
+import com.dollchestra.aperire.domain.settings.ColorSpecVersion
+import com.dollchestra.aperire.domain.settings.DarkModePreference
+import com.dollchestra.aperire.domain.settings.PaletteStylePreference
+import com.dollchestra.aperire.domain.settings.SYSTEM_DYNAMIC_COLOR_HEX
 import com.dollchestra.aperire.ui.components.ColorPickerDialog
 import com.dollchestra.aperire.ui.theme.FourZoneColors
 import com.dollchestra.aperire.ui.theme.getSystemDynamicSwatch
@@ -83,7 +83,7 @@ import com.dollchestra.aperire.ui.theme.parseHexColor
 import com.dollchestra.aperire.ui.theme.previewColorsForStyle
 
 import androidx.compose.ui.tooling.preview.Preview
-import com.dollchestra.aperire.domain.model.settings.AppearanceSettings
+import com.dollchestra.aperire.domain.settings.AppearanceSettings
 import com.dollchestra.aperire.ui.theme.AperireTheme
 
 sealed interface AppearanceAction {

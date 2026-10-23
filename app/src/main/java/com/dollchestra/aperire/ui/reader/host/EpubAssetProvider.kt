@@ -5,9 +5,9 @@ import android.net.Uri
 import android.webkit.WebResourceResponse
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.parser.epub.EpubChapterPipeline
-import com.dollchestra.aperire.domain.model.book.Book
-import com.dollchestra.aperire.domain.model.book.Chapter
-import com.dollchestra.aperire.domain.model.settings.ReadingSettings
+import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.service.EpubSliceMapper
 import com.dollchestra.aperire.domain.reader.protocol.InitialReaderConfig
 import com.dollchestra.aperire.domain.reader.protocol.ReaderJson
@@ -113,7 +113,7 @@ class EpubAssetProvider(
     fun preloadChaptersAsync(
         scope: CoroutineScope,
         centerChapterIndex: Int = 0,
-        onHarvestComplete: ((illustrations: List<com.dollchestra.aperire.domain.model.book.BookIllustration>, totalWordCount: Long) -> Unit)? = null
+        onHarvestComplete: ((illustrations: List<com.dollchestra.aperire.domain.book.BookIllustration>, totalWordCount: Long) -> Unit)? = null
     ): Job {
         return scope.launch(Dispatchers.IO) {
             val archive = resolveArchive() ?: return@launch
@@ -121,7 +121,7 @@ class EpubAssetProvider(
             if (chapters.isEmpty()) return@launch
 
             val sortedIndices = chapters.indices.sortedBy { abs(it - centerChapterIndex) }
-            val chapterIllustrations = java.util.concurrent.ConcurrentHashMap<Int, List<com.dollchestra.aperire.domain.model.book.BookIllustration>>()
+            val chapterIllustrations = java.util.concurrent.ConcurrentHashMap<Int, List<com.dollchestra.aperire.domain.book.BookIllustration>>()
             val chapterWordCounts = java.util.concurrent.ConcurrentHashMap<Int, Long>()
 
             for (idx in sortedIndices) {

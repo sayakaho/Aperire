@@ -40,8 +40,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.ButtonGroup as M3ButtonGroup
-import com.dollchestra.aperire.domain.model.settings.AppearanceSettings
-import com.dollchestra.aperire.domain.model.settings.DarkModePreference
+import com.dollchestra.aperire.domain.settings.AppearanceSettings
+import com.dollchestra.aperire.domain.settings.DarkModePreference
 import com.dollchestra.aperire.ui.theme.AperireTheme
 
 // =============================================================================

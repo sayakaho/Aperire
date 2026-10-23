@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.settings.ReadingSettings
+import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.reader.shell.ReaderSettingsSheetContent
 import com.dollchestra.aperire.ui.theme.DefaultReaderFontOptions
 import com.dollchestra.aperire.ui.theme.PillShape

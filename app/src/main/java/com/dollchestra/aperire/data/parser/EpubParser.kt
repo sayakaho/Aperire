@@ -3,7 +3,7 @@ package com.dollchestra.aperire.data.parser
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.parser.epub.EpubMetadataParser
 import com.dollchestra.aperire.data.parser.epub.EpubTocParser
-import com.dollchestra.aperire.domain.model.book.BookFormat
+import com.dollchestra.aperire.domain.book.BookFormat
 import java.io.File
 import java.io.FileOutputStream
 

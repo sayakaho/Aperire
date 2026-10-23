@@ -3,7 +3,7 @@ package com.dollchestra.aperire.data.db.entity
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import com.dollchestra.aperire.domain.model.library.Category
+import com.dollchestra.aperire.domain.library.Category
 
 /**
  * 书架自定义分类持久化实体。

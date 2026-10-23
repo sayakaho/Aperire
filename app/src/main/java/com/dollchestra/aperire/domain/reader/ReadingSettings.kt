@@ -1,0 +1,235 @@
+package com.dollchestra.aperire.domain.reader
+
+import kotlinx.serialization.Serializable
+
+/**
+ * 阅读器页面排版模式。
+ */
+@Serializable
+enum class PageMode {
+    Horizontal,
+    Vertical
+}
+
+/**
+ * 水平翻页模式下的动效风格。
+ */
+@Serializable
+enum class PageTurnAnimation {
+    Slide,
+    Cover,
+    Fade,
+    Curl,
+    None
+}
+
+/**
+ * 边界过冲阻尼拉动灵敏度预设。
+ */
+@Serializable
+enum class DampedPullSensitivity(val thresholdDp: Float) {
+    Low(56f),
+    Medium(72f),
+    High(96f)
+}
+
+/**
+ * 屏幕点击交互抽象意图。
+ */
+@Serializable
+enum class ReaderTapAction {
+    PrevPage,
+    NextPage,
+    ToggleControls
+}
+
+/** 默认自定义九宫格点击映射预设 */
+val DEFAULT_CUSTOM_TAP_GRID_ACTIONS: List<ReaderTapAction> = listOf(
+    ReaderTapAction.PrevPage, ReaderTapAction.PrevPage, ReaderTapAction.NextPage,
+    ReaderTapAction.PrevPage, ReaderTapAction.ToggleControls, ReaderTapAction.NextPage,
+    ReaderTapAction.PrevPage, ReaderTapAction.NextPage, ReaderTapAction.NextPage
+)
+
+/**
+ * 屏幕翻页热区几何划分模式。
+ */
+@Serializable
+enum class TapZoneLayout {
+    LeftRight,
+    UpDown,
+    EdgeOnly,
+    Custom
+}
+
+/**
+ * 屏幕双击快捷动作配置。
+ */
+@Serializable
+enum class DoubleTapAction {
+    None,
+    ToggleBookmark,
+    ToggleAutoTurn,
+    ToggleTheme
+}
+
+/**
+ * 阅读预设主题风格枚举。
+ */
+@Serializable
+enum class ReadingThemePreset(val id: String) {
+    Paper("paper"),
+    Wheat("wheat"),
+    Grass("grass"),
+    DeepSea("deep_sea"),
+    Sunset("sunset")
+}
+
+/**
+ * 状态栏展示组件类型。
+ */
+@Serializable
+enum class StatusBarComponent {
+    ChapterTitle,
+    ReadingProgress,
+    TimeAndBattery
+}
+
+/**
+ * 阅读界面顶部与底部状态栏的插槽位置枚举。
+ */
+@Serializable
+enum class StatusBarSlot {
+    HeaderLeft, HeaderCenter, HeaderRight,
+    FooterLeft, FooterCenter, FooterRight
+}
+
+/**
+ * 时间与电量指示器的展示形态细分枚举。
+ */
+@Serializable
+enum class TimeBatteryVariant {
+    TimeAndIcon,
+    TimeAndPercentage,
+    TimeAndIconAndPercentage,
+    TimeOnly,
+    IconOnly,
+    PercentageOnly
+}
+
+/**
+ * 章节标题形态细分枚举。
+ */
+@Serializable
+enum class ChapterTitleVariant {
+    TitleOnly,
+    TitleAndChapterPages
+}
+
+/**
+ * 阅读进度形态细分枚举。
+ */
+@Serializable
+enum class ProgressVariant {
+    TotalPercentage,
+    TotalChapters,
+    StandardPages
+}
+
+/**
+ * 自定义阅读配色主题项。
+ */
+@Serializable
+data class ReaderThemeItem(
+    val id: String,
+    val name: String,
+    val isBuiltIn: Boolean,
+    val lightBgHex: String,
+    val lightTextHex: String,
+    val darkBgHex: String,
+    val darkTextHex: String
+)
+
+/**
+ * 阅读器全局排版、主题、手势与状态栏综合配置模型。
+ */
+@Serializable
+data class ReadingSettings(
+    val fontSizeSp: Float = 19f,
+    val lineHeightMultiplier: Float = 1.65f,
+    val paragraphSpacingDp: Float = 12f,
+    val pagePaddingTopDp: Float = 24f,
+    val pagePaddingBottomDp: Float = 24f,
+    val pagePaddingLeftDp: Float = 18f,
+    val pagePaddingRightDp: Float = 18f,
+    val themePreset: ReadingThemePreset = ReadingThemePreset.Wheat,
+    val selectedThemeId: String = "wheat",
+    val customThemes: List<ReaderThemeItem> = emptyList(),
+    val themeFollowSystem: Boolean = true,
+    val themeManualDarkMode: Boolean = false,
+    val pageMode: PageMode = PageMode.Horizontal,
+
+    val dampedPullSensitivity: DampedPullSensitivity = DampedPullSensitivity.Medium,
+    val pageTurnAnimation: PageTurnAnimation = PageTurnAnimation.Slide,
+    val scrollOverlapDp: Float = 40f,
+    val edgeFadeMask: Boolean = false,
+    val hideScrollBar: Boolean = false,
+
+    val tapSidesToTurn: Boolean = true,
+    val swapTapZones: Boolean = false,
+    val oneHandedMode: Boolean = false,
+    val tapZoneLayout: TapZoneLayout = TapZoneLayout.LeftRight,
+    val customTapGridX1: Float = 0.33f,
+    val customTapGridX2: Float = 0.67f,
+    val customTapGridY1: Float = 0.33f,
+    val customTapGridY2: Float = 0.67f,
+    val customTapGridActions: List<ReaderTapAction> = DEFAULT_CUSTOM_TAP_GRID_ACTIONS,
+
+    val autoTurnEnabled: Boolean = false,
+    val autoTurnIntervalSeconds: Int = 5,
+    val doubleTapAction: DoubleTapAction = DoubleTapAction.None,
+
+    val volumeKeyTurn: Boolean = true,
+    val reverseVolumeKeys: Boolean = false,
+    val hapticFeedback: Boolean = false,
+    val boundaryHapticFeedback: Boolean = true,
+    val keepScreenOn: Boolean = true,
+
+    val overrideBookFont: Boolean = false,
+    val fontPreset: String = "system",
+    val fontWeight: Int = 400,
+    val overrideBookLayout: Boolean = false,
+    val letterSpacingSp: Float = 0f,
+    val wordSpacingSp: Float = 0f,
+    val indentChars: Float = 2f,
+    val textAlign: String = "justify",
+    val isHyphenationEnabled: Boolean = true,
+    val disabledCssFilters: Set<String> = emptySet(),
+    val chineseVariant: Int = 0,
+    val isMergeEmptyLinesEnabled: Boolean = true,
+
+    val headerLeftComponent: StatusBarComponent? = StatusBarComponent.ChapterTitle,
+    val headerCenterComponent: StatusBarComponent? = null,
+    val headerRightComponent: StatusBarComponent? = null,
+    val footerLeftComponent: StatusBarComponent? = StatusBarComponent.ReadingProgress,
+    val footerCenterComponent: StatusBarComponent? = null,
+    val footerRightComponent: StatusBarComponent? = StatusBarComponent.TimeAndBattery,
+    val statusBarFontSizeSp: Float = 11f,
+    val statusBarDimmed: Boolean = true,
+    val timeBatteryVariant: TimeBatteryVariant = TimeBatteryVariant.TimeAndIcon,
+    val chapterTitleVariant: ChapterTitleVariant = ChapterTitleVariant.TitleOnly,
+    val progressVariant: ProgressVariant = ProgressVariant.TotalPercentage,
+    val standardPageCharCount: Int = 800
+) {
+    fun getSlotComponent(slot: StatusBarSlot): StatusBarComponent? = when (slot) {
+        StatusBarSlot.HeaderLeft -> headerLeftComponent
+        StatusBarSlot.HeaderCenter -> headerCenterComponent
+        StatusBarSlot.HeaderRight -> headerRightComponent
+        StatusBarSlot.FooterLeft -> footerLeftComponent
+        StatusBarSlot.FooterCenter -> footerCenterComponent
+        StatusBarSlot.FooterRight -> footerRightComponent
+    }
+
+    companion object {
+        val DEFAULT: ReadingSettings = ReadingSettings()
+    }
+}

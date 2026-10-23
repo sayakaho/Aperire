@@ -5,8 +5,8 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import com.dollchestra.aperire.domain.model.library.ReadingHistoryEntry
-import com.dollchestra.aperire.domain.model.library.ReadingSession
+import com.dollchestra.aperire.domain.library.ReadingHistoryEntry
+import com.dollchestra.aperire.domain.library.ReadingSession
 
 /**
  * 单次阅读历史会话物理记录实体。

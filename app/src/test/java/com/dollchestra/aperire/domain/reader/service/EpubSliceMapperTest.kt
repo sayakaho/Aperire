@@ -4,9 +4,9 @@ import com.dollchestra.aperire.domain.reader.protocol.ReaderHyphens
 import com.dollchestra.aperire.domain.reader.protocol.ReaderPageMode
 import com.dollchestra.aperire.domain.reader.protocol.ReaderPageTurnAnimation
 import com.dollchestra.aperire.domain.reader.protocol.ReaderTextAlign
-import com.dollchestra.aperire.domain.model.settings.PageMode
-import com.dollchestra.aperire.domain.model.settings.PageTurnAnimation
-import com.dollchestra.aperire.domain.model.settings.ReadingSettings
+import com.dollchestra.aperire.domain.reader.PageMode
+import com.dollchestra.aperire.domain.reader.PageTurnAnimation
+import com.dollchestra.aperire.domain.reader.ReadingSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

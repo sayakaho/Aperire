@@ -4,7 +4,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import com.dollchestra.aperire.domain.model.book.Bookmark
+import com.dollchestra.aperire.domain.book.Bookmark
 
 /**
  * 书签记录持久化实体。

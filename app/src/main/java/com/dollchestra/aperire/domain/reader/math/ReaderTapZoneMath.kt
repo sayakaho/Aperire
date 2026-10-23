@@ -1,8 +1,8 @@
 package com.dollchestra.aperire.domain.reader.math
 
-import com.dollchestra.aperire.domain.model.settings.ReaderTapAction
-import com.dollchestra.aperire.domain.model.settings.ReadingSettings
-import com.dollchestra.aperire.domain.model.settings.TapZoneLayout
+import com.dollchestra.aperire.domain.reader.ReaderTapAction
+import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.TapZoneLayout
 
 /**
  * 阅读器点击热区几何数学判定引擎 (SSOT)。

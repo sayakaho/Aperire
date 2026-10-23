@@ -1,10 +1,10 @@
 package com.dollchestra.aperire.data.parser
 
-import com.dollchestra.aperire.domain.model.book.Book
-import com.dollchestra.aperire.domain.model.book.BookIllustration
-import com.dollchestra.aperire.domain.model.book.Chapter
-import com.dollchestra.aperire.domain.model.reader.ReaderBlock
-import com.dollchestra.aperire.domain.model.book.TocNode
+import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookIllustration
+import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.reader.ReaderBlock
+import com.dollchestra.aperire.domain.book.TocNode
 import java.io.File
 
 /**

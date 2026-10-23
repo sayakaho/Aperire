@@ -99,7 +99,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
-import com.dollchestra.aperire.domain.model.book.BookIllustration
+import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.ui.icons.MyLocationIcon
 import com.dollchestra.aperire.ui.theme.AperireTheme
 import kotlinx.coroutines.Dispatchers

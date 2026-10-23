@@ -75,8 +75,8 @@ import kotlin.math.roundToInt
 
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.dollchestra.aperire.domain.model.settings.ReaderThemeItem
-import com.dollchestra.aperire.domain.model.settings.ReadingSettings
+import com.dollchestra.aperire.domain.reader.ReaderThemeItem
+import com.dollchestra.aperire.domain.reader.ReadingSettings
 import androidx.compose.ui.tooling.preview.Preview
 import com.dollchestra.aperire.ui.theme.AperireTheme
 

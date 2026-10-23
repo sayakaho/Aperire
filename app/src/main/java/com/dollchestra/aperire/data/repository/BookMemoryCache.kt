@@ -1,8 +1,8 @@
 package com.dollchestra.aperire.data.repository
 
-import com.dollchestra.aperire.domain.model.book.Book
-import com.dollchestra.aperire.domain.model.book.Chapter
-import com.dollchestra.aperire.domain.model.book.ReadingProgress
+import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.book.ReadingProgress
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 

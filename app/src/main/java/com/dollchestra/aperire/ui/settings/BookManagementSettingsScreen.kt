@@ -66,8 +66,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.book.BookFormat
-import com.dollchestra.aperire.domain.model.settings.FileSizeOption
+import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.settings.FileSizeOption
 import com.dollchestra.aperire.ui.components.SectionHeader
 import com.dollchestra.aperire.ui.components.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.components.SegmentedGroup
@@ -79,7 +79,7 @@ import java.util.Date
 import java.util.Locale
 
 import androidx.compose.ui.tooling.preview.Preview
-import com.dollchestra.aperire.domain.model.settings.BookManagementSettings
+import com.dollchestra.aperire.domain.settings.BookManagementSettings
 import com.dollchestra.aperire.ui.theme.AperireTheme
 
 sealed interface BookManagementAction {

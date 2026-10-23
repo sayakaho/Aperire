@@ -2,8 +2,8 @@ package com.dollchestra.aperire.ui.reader.canvas.epub
 
 import android.util.Log
 import android.webkit.WebView
-import com.dollchestra.aperire.domain.model.book.Chapter
-import com.dollchestra.aperire.domain.model.settings.ReadingSettings
+import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.service.EpubSliceMapper
 import com.dollchestra.aperire.domain.reader.protocol.HapticFeedbackType
 import com.dollchestra.aperire.domain.reader.protocol.NavigationDirection

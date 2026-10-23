@@ -28,8 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.settings.BookshelfSettings
-import com.dollchestra.aperire.domain.model.settings.BookshelfViewMode
+import com.dollchestra.aperire.domain.library.BookshelfSettings
+import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.ui.components.AperireScaffold
 import com.dollchestra.aperire.ui.components.AperireTopAppBar
 import com.dollchestra.aperire.ui.components.ButtonGroup

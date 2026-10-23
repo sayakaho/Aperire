@@ -9,11 +9,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import com.dollchestra.aperire.domain.model.settings.AppearanceSettings
-import com.dollchestra.aperire.domain.model.settings.ColorSpecVersion
-import com.dollchestra.aperire.domain.model.settings.DarkModePreference
-import com.dollchestra.aperire.domain.model.settings.PaletteStylePreference
-import com.dollchestra.aperire.domain.model.settings.SYSTEM_DYNAMIC_COLOR_HEX
+import com.dollchestra.aperire.domain.settings.AppearanceSettings
+import com.dollchestra.aperire.domain.settings.ColorSpecVersion
+import com.dollchestra.aperire.domain.settings.DarkModePreference
+import com.dollchestra.aperire.domain.settings.PaletteStylePreference
+import com.dollchestra.aperire.domain.settings.SYSTEM_DYNAMIC_COLOR_HEX
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamicColorScheme
 

@@ -1,6 +1,6 @@
 package com.dollchestra.aperire.domain.reader.math
 
-import com.dollchestra.aperire.domain.model.book.Chapter
+import com.dollchestra.aperire.domain.book.Chapter
 
 /**
  * 路径与章节资源寻址纯领域数学工具 (SSOT)。

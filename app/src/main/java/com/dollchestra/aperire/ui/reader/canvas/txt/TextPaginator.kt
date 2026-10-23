@@ -8,11 +8,11 @@ import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
-import com.dollchestra.aperire.domain.model.reader.ReaderBlock
-import com.dollchestra.aperire.domain.model.reader.ReaderPage
-import com.dollchestra.aperire.domain.model.settings.ReadingSettings
-import com.dollchestra.aperire.domain.model.reader.BlockTextAlign
-import com.dollchestra.aperire.domain.model.reader.TextType
+import com.dollchestra.aperire.domain.reader.ReaderBlock
+import com.dollchestra.aperire.domain.reader.ReaderPage
+import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.BlockTextAlign
+import com.dollchestra.aperire.domain.reader.TextType
 import com.dollchestra.aperire.ui.theme.toReaderFontFamily
 
 /**

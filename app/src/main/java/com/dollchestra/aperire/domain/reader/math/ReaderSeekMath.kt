@@ -1,6 +1,6 @@
 package com.dollchestra.aperire.domain.reader.math
 
-import com.dollchestra.aperire.domain.model.book.Chapter
+import com.dollchestra.aperire.domain.book.Chapter
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow

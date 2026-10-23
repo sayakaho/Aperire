@@ -53,8 +53,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
-import com.dollchestra.aperire.domain.model.settings.AppearanceSettings
-import com.dollchestra.aperire.domain.model.settings.DarkModePreference
+import com.dollchestra.aperire.domain.settings.AppearanceSettings
+import com.dollchestra.aperire.domain.settings.DarkModePreference
 import com.dollchestra.aperire.ui.motion.MotionTokens
 import com.dollchestra.aperire.ui.navigation.PageLayerTransform
 import com.dollchestra.aperire.ui.navigation.StageScrim

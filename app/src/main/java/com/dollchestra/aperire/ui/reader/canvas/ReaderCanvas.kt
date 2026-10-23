@@ -8,8 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import com.dollchestra.aperire.LocalVolumeKeyDispatcher
-import com.dollchestra.aperire.domain.model.settings.ReaderTapAction
-import com.dollchestra.aperire.domain.model.settings.ReadingSettings
+import com.dollchestra.aperire.domain.reader.ReaderTapAction
+import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.math.ReaderTapZoneMath
 import com.dollchestra.aperire.ui.reader.canvas.epub.EpubReaderCanvas
 import com.dollchestra.aperire.ui.reader.canvas.txt.TxtReaderCanvas

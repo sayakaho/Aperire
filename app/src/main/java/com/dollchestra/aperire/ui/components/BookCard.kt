@@ -76,10 +76,10 @@ import java.io.File
 import androidx.compose.ui.unit.sp
 import androidx.collection.LruCache
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.settings.AppearanceSettings
-import com.dollchestra.aperire.domain.model.book.Book
-import com.dollchestra.aperire.domain.model.settings.BookshelfViewMode
-import com.dollchestra.aperire.domain.model.settings.DarkModePreference
+import com.dollchestra.aperire.domain.settings.AppearanceSettings
+import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.library.BookshelfViewMode
+import com.dollchestra.aperire.domain.settings.DarkModePreference
 import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.theme.PillShape

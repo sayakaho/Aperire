@@ -40,8 +40,8 @@ import com.dollchestra.aperire.ui.settings.labelRes
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.settings.BookshelfSortBy
-import com.dollchestra.aperire.domain.model.settings.BookshelfSortOrder
+import com.dollchestra.aperire.domain.library.BookshelfSortBy
+import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.ui.theme.SheetShape
 
 /**

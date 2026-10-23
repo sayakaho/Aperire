@@ -1,7 +1,7 @@
 package com.dollchestra.aperire.ui.reader
 
-import com.dollchestra.aperire.domain.model.book.Chapter
-import com.dollchestra.aperire.domain.model.settings.ReadingSettings
+import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.protocol.HapticFeedbackType
 import com.dollchestra.aperire.domain.reader.protocol.PullDirection
 import com.dollchestra.aperire.domain.reader.protocol.ReaderOutboundEvent

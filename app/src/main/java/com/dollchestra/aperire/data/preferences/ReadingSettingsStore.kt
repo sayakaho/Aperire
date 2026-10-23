@@ -13,21 +13,21 @@ import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
-import com.dollchestra.aperire.domain.model.settings.DoubleTapAction
-import com.dollchestra.aperire.domain.model.settings.PageMode
-import com.dollchestra.aperire.domain.model.settings.PageTurnAnimation
-import com.dollchestra.aperire.domain.model.settings.DampedPullSensitivity
-import com.dollchestra.aperire.domain.model.settings.ReadingSettings
-import com.dollchestra.aperire.domain.model.settings.DEFAULT_CUSTOM_TAP_GRID_ACTIONS
-import com.dollchestra.aperire.domain.model.settings.ReaderTapAction
-import com.dollchestra.aperire.domain.model.settings.ReadingThemePreset
-import com.dollchestra.aperire.domain.model.settings.TapZoneLayout
-import com.dollchestra.aperire.domain.model.settings.StatusBarComponent
-import com.dollchestra.aperire.domain.model.settings.StatusBarSlot
-import com.dollchestra.aperire.domain.model.settings.TimeBatteryVariant
-import com.dollchestra.aperire.domain.model.settings.ChapterTitleVariant
-import com.dollchestra.aperire.domain.model.settings.ProgressVariant
-import com.dollchestra.aperire.domain.model.settings.ReaderThemeItem
+import com.dollchestra.aperire.domain.reader.DoubleTapAction
+import com.dollchestra.aperire.domain.reader.PageMode
+import com.dollchestra.aperire.domain.reader.PageTurnAnimation
+import com.dollchestra.aperire.domain.reader.DampedPullSensitivity
+import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.DEFAULT_CUSTOM_TAP_GRID_ACTIONS
+import com.dollchestra.aperire.domain.reader.ReaderTapAction
+import com.dollchestra.aperire.domain.reader.ReadingThemePreset
+import com.dollchestra.aperire.domain.reader.TapZoneLayout
+import com.dollchestra.aperire.domain.reader.StatusBarComponent
+import com.dollchestra.aperire.domain.reader.StatusBarSlot
+import com.dollchestra.aperire.domain.reader.TimeBatteryVariant
+import com.dollchestra.aperire.domain.reader.ChapterTitleVariant
+import com.dollchestra.aperire.domain.reader.ProgressVariant
+import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 
 private val Context.dataStore by preferencesDataStore(name = "reading_settings")
 

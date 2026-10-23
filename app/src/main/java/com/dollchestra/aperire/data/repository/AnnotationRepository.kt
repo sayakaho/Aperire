@@ -4,8 +4,8 @@ import android.content.Context
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.entity.BookmarkEntity
 import com.dollchestra.aperire.data.db.entity.HighlightEntity
-import com.dollchestra.aperire.domain.model.book.Bookmark
-import com.dollchestra.aperire.domain.model.book.Highlight
+import com.dollchestra.aperire.domain.book.Bookmark
+import com.dollchestra.aperire.domain.book.Highlight
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map

@@ -4,9 +4,9 @@ import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
-import com.dollchestra.aperire.domain.model.book.BookFileNotFoundException
-import com.dollchestra.aperire.domain.model.book.FileDescriptorOpenFailedException
-import com.dollchestra.aperire.domain.model.book.StoragePermissionRevokedException
+import com.dollchestra.aperire.domain.book.BookFileNotFoundException
+import com.dollchestra.aperire.domain.book.FileDescriptorOpenFailedException
+import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream

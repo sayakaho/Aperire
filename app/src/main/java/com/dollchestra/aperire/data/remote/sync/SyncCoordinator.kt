@@ -14,11 +14,11 @@ import com.dollchestra.aperire.data.repository.BookContentAccessor
 import com.dollchestra.aperire.data.repository.BookIngestionPipeline
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
-import com.dollchestra.aperire.domain.model.book.Bookmark
-import com.dollchestra.aperire.domain.model.book.Highlight
-import com.dollchestra.aperire.domain.model.book.ReadingProgress
-import com.dollchestra.aperire.domain.model.library.ReadingSession
-import com.dollchestra.aperire.domain.model.settings.SyncSettings
+import com.dollchestra.aperire.domain.book.Bookmark
+import com.dollchestra.aperire.domain.book.Highlight
+import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.library.ReadingSession
+import com.dollchestra.aperire.domain.settings.SyncSettings
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import java.io.File

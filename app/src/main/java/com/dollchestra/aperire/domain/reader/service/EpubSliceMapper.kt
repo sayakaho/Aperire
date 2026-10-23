@@ -7,11 +7,11 @@ import com.dollchestra.aperire.domain.reader.protocol.ReaderPageMode
 import com.dollchestra.aperire.domain.reader.protocol.ReaderPageTurnAnimation
 import com.dollchestra.aperire.domain.reader.protocol.ReaderTextAlign
 import com.dollchestra.aperire.domain.reader.protocol.TapConfig
-import com.dollchestra.aperire.domain.model.settings.PageMode
-import com.dollchestra.aperire.domain.model.settings.PageTurnAnimation as SettingsTurnAnimation
-import com.dollchestra.aperire.domain.model.settings.ReaderTapAction
-import com.dollchestra.aperire.domain.model.settings.ReadingSettings
-import com.dollchestra.aperire.domain.model.settings.TapZoneLayout
+import com.dollchestra.aperire.domain.reader.PageMode
+import com.dollchestra.aperire.domain.reader.PageTurnAnimation as SettingsTurnAnimation
+import com.dollchestra.aperire.domain.reader.ReaderTapAction
+import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.TapZoneLayout
 import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
 
 /**

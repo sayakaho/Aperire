@@ -1,0 +1,63 @@
+package com.dollchestra.aperire.domain.library
+
+import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
+import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
+import com.dollchestra.aperire.data.repository.resolveUserProfile
+import com.dollchestra.aperire.domain.settings.CloudServiceType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UserProfileTest {
+
+    @Test
+    fun resolveUserProfile_whenGoogleConnected_prioritizesGoogleIdentity() {
+        val google = GoogleAccountProfile(
+            email = "sayaka@example.com",
+            displayName = "Sayaka Miki",
+            profilePictureUri = "https://lh3.googleusercontent.com/avatar.jpg",
+            isConnected = true
+        )
+        val webDav = WebDavConfig(
+            serverUrl = "https://dav.example.com",
+            username = "webdav_user",
+            password = "pwd"
+        )
+
+        val profile = resolveUserProfile(google, webDav)
+
+        assertEquals("Sayaka Miki", profile.displayName)
+        assertEquals("https://lh3.googleusercontent.com/avatar.jpg", profile.avatarUri)
+        assertEquals(CloudServiceType.GoogleDrive, profile.serviceType)
+        assertTrue(profile.isConfigured)
+    }
+
+    @Test
+    fun resolveUserProfile_whenOnlyWebDavConfigured_usesWebDavUsername() {
+        val google = GoogleAccountProfile()
+        val webDav = WebDavConfig(
+            serverUrl = "https://dav.example.com",
+            username = "madoka",
+            password = "pwd"
+        )
+
+        val profile = resolveUserProfile(google, webDav)
+
+        assertEquals("madoka", profile.displayName)
+        assertNull(profile.avatarUri)
+        assertEquals(CloudServiceType.WebDAV, profile.serviceType)
+        assertTrue(profile.isConfigured)
+    }
+
+    @Test
+    fun resolveUserProfile_whenNeitherConfigured_fallsBackToGuest() {
+        val profile = resolveUserProfile(GoogleAccountProfile(), WebDavConfig())
+
+        assertEquals("", profile.displayName)
+        assertNull(profile.avatarUri)
+        assertNull(profile.serviceType)
+        assertFalse(profile.isConfigured)
+    }
+}

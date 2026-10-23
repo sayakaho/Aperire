@@ -68,7 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.book.Chapter
+import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.math.ReaderSeekMath
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.Info

@@ -1,13 +1,13 @@
 package com.dollchestra.aperire.ui.reader
 
-import com.dollchestra.aperire.domain.model.book.Book
-import com.dollchestra.aperire.domain.model.book.BookIllustration
-import com.dollchestra.aperire.domain.model.book.Chapter
-import com.dollchestra.aperire.domain.model.reader.ReaderBlock
-import com.dollchestra.aperire.domain.model.settings.ReadingSettings
-import com.dollchestra.aperire.domain.model.book.TocNode
+import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookIllustration
+import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.reader.ReaderBlock
+import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.reader.math.ReaderSeekMath
-import com.dollchestra.aperire.domain.model.reader.ReaderStatusBarMetrics
+import com.dollchestra.aperire.domain.reader.ReaderStatusBarMetrics
 
 /**
  * 阅读器主界面不可变 UI 状态载体。

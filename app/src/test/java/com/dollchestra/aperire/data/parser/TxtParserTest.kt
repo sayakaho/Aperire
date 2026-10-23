@@ -62,7 +62,7 @@ class TxtParserTest {
 
         val blocks = TxtParser.parseContentToBlocks(raw)
         assertEquals(3, blocks.size)
-        assertTrue(blocks[0] is com.dollchestra.aperire.domain.model.reader.ReaderBlock.Text)
+        assertTrue(blocks[0] is com.dollchestra.aperire.domain.reader.ReaderBlock.Text)
     }
 
     @Test

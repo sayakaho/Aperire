@@ -4,7 +4,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import com.dollchestra.aperire.domain.model.book.Highlight
+import com.dollchestra.aperire.domain.book.Highlight
 
 /**
  * 文本划线高亮与笔记批注持久化实体。

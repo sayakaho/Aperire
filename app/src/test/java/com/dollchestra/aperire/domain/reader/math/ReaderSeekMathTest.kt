@@ -1,6 +1,6 @@
 package com.dollchestra.aperire.domain.reader.math
 
-import com.dollchestra.aperire.domain.model.book.Chapter
+import com.dollchestra.aperire.domain.book.Chapter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -147,13 +147,13 @@ class ReaderSeekMathTest {
     @Test
     fun testCalculateBreakpoints() {
         val chapters = listOf(
-            com.dollchestra.aperire.domain.model.book.Chapter(
+            com.dollchestra.aperire.domain.book.Chapter(
                 id = 1L, bookId = 1L, index = 0, title = "Ch 1", byteLength = 1000L
             ),
-            com.dollchestra.aperire.domain.model.book.Chapter(
+            com.dollchestra.aperire.domain.book.Chapter(
                 id = 2L, bookId = 1L, index = 1, title = "Ch 2", byteLength = 2000L
             ),
-            com.dollchestra.aperire.domain.model.book.Chapter(
+            com.dollchestra.aperire.domain.book.Chapter(
                 id = 3L, bookId = 1L, index = 2, title = "Ch 3", byteLength = 3000L
             )
         )
@@ -166,7 +166,7 @@ class ReaderSeekMathTest {
 
         // 验证单章节场景末尾包含 1.0f
         val singleChapter = listOf(
-            com.dollchestra.aperire.domain.model.book.Chapter(
+            com.dollchestra.aperire.domain.book.Chapter(
                 id = 1L, bookId = 1L, index = 0, title = "Ch 1", byteLength = 500L
             )
         )

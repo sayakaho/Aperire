@@ -12,8 +12,8 @@ import com.dollchestra.aperire.data.parser.TxtParser
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.data.storage.FileProbe
-import com.dollchestra.aperire.domain.model.book.Book
-import com.dollchestra.aperire.domain.model.settings.BookshelfInspectionResult
+import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.library.BookshelfInspectionResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext

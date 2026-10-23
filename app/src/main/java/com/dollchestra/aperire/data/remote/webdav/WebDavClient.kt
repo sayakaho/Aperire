@@ -6,7 +6,6 @@ import com.dollchestra.aperire.data.remote.RemoteForbiddenException
 import com.dollchestra.aperire.data.remote.RemoteHttpException
 import com.dollchestra.aperire.data.remote.RemoteNetworkException
 import com.dollchestra.aperire.data.remote.RemoteNotFoundException
-import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials

@@ -1,7 +1,7 @@
 package com.dollchestra.aperire.ui.settings
 
 import androidx.compose.ui.graphics.Color
-import com.dollchestra.aperire.domain.model.settings.PaletteStylePreference
+import com.dollchestra.aperire.domain.settings.PaletteStylePreference
 import com.dollchestra.aperire.ui.theme.toMaterialKolorStyle
 import com.materialkolor.MaterialKolors
 import com.materialkolor.ktx.toDynamicScheme

@@ -34,7 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.book.TocNode
+import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.ui.components.FlatTocItem
 import com.dollchestra.aperire.ui.components.TocListPane
 import com.dollchestra.aperire.ui.components.TopNodeRail

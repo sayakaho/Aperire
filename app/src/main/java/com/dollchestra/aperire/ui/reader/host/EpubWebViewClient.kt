@@ -6,7 +6,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import com.dollchestra.aperire.domain.model.book.Chapter
+import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.math.ReaderPathMath
 
 /**
