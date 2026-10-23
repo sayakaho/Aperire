@@ -31,5 +31,7 @@ data class ReaderCanvasState(
     val onToggleAutoTurn: (() -> Unit)? = null,
     val onCycleTheme: (() -> Unit)? = null,
     val onNavigationAck: ((requestId: Long, chapterIndex: Int, success: Boolean, error: String?) -> Unit)? = null,
+    val onResolveCurrentProgress: (() -> Pair<Int, Float>)? = null,
+    val onChaptersHarvested: ((illustrations: List<com.dollchestra.aperire.domain.model.BookIllustration>, wordCount: Long) -> Unit)? = null,
     val onBack: (() -> Unit)? = null
 )

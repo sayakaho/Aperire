@@ -19,7 +19,7 @@ import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
  *    在 [draw] 中执行 RenderNode Stretch 弹性拉伸与阻尼回弹。
  * 边界声明：不负责 EPUB 包内容解析或 DOM 结构重排。
  *
- * 属于 UI Host 视图像素级基础设施，生命周期由 [EpubWebViewPool] 托管。
+ * 属于 UI Host 视图像素级基础设施，生命周期绑定于阅读会话宿主节点，退出即销毁。
  * 必须在主线程（Main Thread）中初始化与操作，非线程安全。
  */
 @SuppressLint("ViewConstructor")

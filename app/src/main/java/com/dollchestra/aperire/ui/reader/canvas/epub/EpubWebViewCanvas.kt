@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.pm.ApplicationInfo
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
@@ -22,7 +23,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,11 +50,11 @@ import com.dollchestra.aperire.ui.theme.LocalReadingColors
  * EPUB 富文本流核心 WebView 排版画布。
  *
  * 承担职责：
- * 1. 宿主装配：直接在工厂中实例化纯净专用的 [ReaderWebView] 并装配 [EpubWebViewClient] 与 [EpubBridgeHandler]；
- * 2. 状态机绑定：通过 [EpubEngineController] 驱动章节首屏加载、SPA 跨章寻址及切片差量配置分发；
- * 3. 交互与动效桥接：绑定物理音量键翻页、定时自动翻页与原生 [DampedPullIndicator] 阻尼切章指示器；
- * 4. 资源生命周期：在退出组合时解绑控制器并彻底销毁 WebView 资源。
- * 边界声明：不负责封面首帧 120fps 共享元素展开（由 [EpubNativeCoverCanvas] 专职负责）。
+ * 1. 宿主装配：实例化专用的 [ReaderWebView] 并装配 [EpubWebViewClient] 与 [EpubEngineController]；
+ * 2. 状态机绑定：通过 [EpubHostBridge] 动态同步宿主状态，消灭多层级 rememberUpdatedState 开销；
+ * 3. 命令式精准寻址：由唯一的 [seekRequestId] 驱动跨章/章内定位，杜绝声明式回流死锁；
+ * 4. 崩溃自愈：监听 Chromium 进程崩溃并通过 [webViewRecreateEpoch] 无感知精准复原当前阅读锚点；
+ * 5. 退出彻底析构：在 [AndroidView.onRelease] 中彻底清理手势与桥接并销毁原生视图。
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -71,71 +71,16 @@ fun EpubWebViewCanvas(
     val initialChapterProgress = state.uiState.initialChapterProgress
     val targetImagePath = state.uiState.targetImagePath
     val seekRequestId = state.uiState.seekRequestId
-    val onPrevChapter = state.onPrevChapter
-    val onNextChapter = state.onNextChapter
-    val onSelectChapter = state.onSelectChapter
-    val onToggleControls = state.onToggleControls
-    val onImageLongPress = state.onImageLongPress
-    val onProgressUpdate = state.onProgressUpdate
-    val onNavigationAck = state.onNavigationAck
     val showControls = state.showControls
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val readingColors = LocalReadingColors.current
+
     val bgHex = remember(readingColors.background) {
         String.format("#%06X", 0xFFFFFF and readingColors.background.toArgb())
     }
     val fgHex = remember(readingColors.onBackground) {
         String.format("#%06X", 0xFFFFFF and readingColors.onBackground.toArgb())
-    }
-    val currentBgHex by rememberUpdatedState(bgHex)
-    val currentFgHex by rememberUpdatedState(fgHex)
-    val currentIsDark by rememberUpdatedState(readingColors.isDark)
-
-    val currentOnPrevChapter by rememberUpdatedState(onPrevChapter)
-    val currentOnNextChapter by rememberUpdatedState(onNextChapter)
-    val currentOnSelectChapter by rememberUpdatedState(onSelectChapter)
-    val currentOnToggleControls by rememberUpdatedState(onToggleControls)
-    val currentOnImageLongPress by rememberUpdatedState(onImageLongPress)
-    val currentOnProgressUpdate by rememberUpdatedState(onProgressUpdate)
-    val currentOnNavigationAck by rememberUpdatedState(onNavigationAck)
-
-    val currentChapters by rememberUpdatedState(chapters)
-    val currentChapter by rememberUpdatedState(chapter)
-    val currentSettings by rememberUpdatedState(settings)
-    val currentInitialCharOffset by rememberUpdatedState(initialCharOffset)
-    val currentInitialChapterProgress by rememberUpdatedState(initialChapterProgress)
-    val currentSeekRequestId by rememberUpdatedState(seekRequestId)
-
-    val virtualDomain = remember(book.bookUuid) {
-        EpubAssetProvider.getVirtualDomain(book.bookUuid)
-    }
-
-    val assetProvider = remember(book.id, book.fileUri) {
-        EpubAssetProvider(
-            context = context,
-            book = book,
-            chaptersProvider = { currentChapters },
-            paramsProvider = {
-                EpubRenderParams(
-                    settings = currentSettings,
-                    chapter = currentChapter,
-                    bgHex = currentBgHex,
-                    fgHex = currentFgHex,
-                    isDark = currentIsDark,
-                    initialChapterProgress = currentInitialChapterProgress,
-                    initialCharOffset = currentInitialCharOffset,
-                    seekRequestId = currentSeekRequestId
-                )
-            },
-            archiveProvider = { state.onResolveArchive?.invoke() }
-        )
-    }
-
-    DisposableEffect(assetProvider) {
-        onDispose {
-            assetProvider.close()
-        }
     }
 
     var dampedPullProgress by remember { mutableFloatStateOf(0f) }
@@ -146,56 +91,83 @@ fun EpubWebViewCanvas(
     var webViewRecreateEpoch by remember { mutableIntStateOf(0) }
 
     val controller = remember(book.id) {
-        EpubEngineController(
-            onNavigationAck = { reqId, chIdx, success, error ->
-                currentOnNavigationAck?.invoke(reqId, chIdx, success, error)
-            },
-            onProgressUpdate = { chIdx, blkIdx, prog, cur, tot, epoch ->
-                currentOnProgressUpdate(chIdx, blkIdx, prog, cur, tot, epoch)
-            },
-            onPrevChapter = {
-                currentOnPrevChapter()
-            },
-            onNextChapter = {
-                currentOnNextChapter()
-            },
-            onToggleControls = {
-                currentOnToggleControls()
-            },
-            onImageLongPress = { url, alt, width, height ->
-                currentOnImageLongPress?.invoke(url, alt, width, height)
-            },
-            onDampedPullProgress = { progress, direction ->
-                if (currentSettings.pageMode == PageMode.Horizontal) {
-                    dampedPullProgress = progress
-                    dampedPullDirection = direction
-                    isDampedPulling = progress > 0f
-                }
-            },
-            onDampedPullRelease = { triggered, _ ->
-                if (currentSettings.pageMode == PageMode.Horizontal) {
-                    isDampedPulling = false
-                    dampedPullProgress = 0f
-                }
-            },
-            onHaptic = { type ->
-                if (type == "turn") {
-                    if (currentSettings.hapticFeedback) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
-                } else {
-                    if (currentSettings.boundaryHapticFeedback) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
-                }
-            }
-        ).apply {
+        EpubEngineController().apply {
             seedSettingsSnapshot(
                 settings = settings,
                 bgHex = bgHex,
                 fgHex = fgHex,
                 isDark = readingColors.isDark
             )
+        }
+    }
+
+    controller.bindHost(
+        object : EpubHostBridge {
+            override val state: ReaderCanvasState get() = state
+            override val bgHex: String get() = bgHex
+            override val fgHex: String get() = fgHex
+            override val isDark: Boolean get() = readingColors.isDark
+
+            override fun onDampedPullProgress(progress: Float, direction: String) {
+                if (state.settings.pageMode == PageMode.Horizontal) {
+                    dampedPullProgress = progress
+                    dampedPullDirection = direction
+                    isDampedPulling = progress > 0f
+                }
+            }
+
+            override fun onDampedPullRelease(triggered: Boolean, direction: String) {
+                if (state.settings.pageMode == PageMode.Horizontal) {
+                    isDampedPulling = false
+                    dampedPullProgress = 0f
+                }
+            }
+
+            override fun onHaptic(type: String) {
+                if (type == "turn") {
+                    if (state.settings.hapticFeedback) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                } else {
+                    if (state.settings.boundaryHapticFeedback) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                }
+            }
+        }
+    )
+
+    val virtualDomain = remember(book.bookUuid) {
+        EpubAssetProvider.getVirtualDomain(book.bookUuid)
+    }
+
+    val assetProvider = remember(book.id, book.fileUri) {
+        EpubAssetProvider(
+            context = context,
+            book = book,
+            chaptersProvider = { state.uiState.chapters },
+            paramsProvider = {
+                val isExplicitSeek = state.uiState.seekRequestId > 0L
+                val (latestOffset, latestProgress) = state.onResolveCurrentProgress?.invoke()
+                    ?: (state.uiState.currentCharOffset to state.uiState.currentChapterProgress)
+                EpubRenderParams(
+                    settings = state.settings,
+                    chapter = state.uiState.chapters.getOrNull(state.uiState.currentChapterIndex) ?: chapter,
+                    bgHex = bgHex,
+                    fgHex = fgHex,
+                    isDark = readingColors.isDark,
+                    initialChapterProgress = if (isExplicitSeek) state.uiState.initialChapterProgress else latestProgress,
+                    initialCharOffset = if (isExplicitSeek) state.uiState.initialCharOffset else latestOffset,
+                    seekRequestId = state.uiState.seekRequestId
+                )
+            },
+            archiveProvider = { state.onResolveArchive?.invoke() }
+        )
+    }
+
+    DisposableEffect(assetProvider) {
+        onDispose {
+            assetProvider.close()
         }
     }
 
@@ -217,30 +189,32 @@ fun EpubWebViewCanvas(
         )
     }
 
-    // 2. 章节变更加载
-    LaunchedEffect(
-        chapter.index,
-        chapter.resourcePath,
-        webViewRecreateEpoch,
-        controller
-    ) {
-        controller.onChapterChanged(
-            chapter = chapter,
-            chapters = currentChapters,
-            virtualDomain = virtualDomain,
-            seekRequestId = 0L,
-            initialProgress = initialChapterProgress,
-            initialCharOffset = initialCharOffset,
-            targetImagePath = targetImagePath
-        )
-    }
-
-    // 3. 命令式精准寻址调度（解耦状态重组与幽灵重放）
-    LaunchedEffect(seekRequestId) {
-        if (seekRequestId > 0L) {
+    // 2. 宿主就绪或崩溃自愈时触发冷加载（携带当前最新进度自愈）
+    LaunchedEffect(webViewRecreateEpoch, controller) {
+        if (!controller.isInitialPageLoaded) {
+            val isExplicitSeek = seekRequestId > 0L
+            val (latestOffset, latestProgress) = state.onResolveCurrentProgress?.invoke()
+                ?: (state.uiState.currentCharOffset to state.uiState.currentChapterProgress)
+            val targetProgress = if (isExplicitSeek) initialChapterProgress else latestProgress
+            val targetOffset = if (isExplicitSeek) initialCharOffset else latestOffset
             controller.onChapterChanged(
                 chapter = chapter,
-                chapters = currentChapters,
+                chapters = chapters,
+                virtualDomain = virtualDomain,
+                seekRequestId = seekRequestId,
+                initialProgress = targetProgress,
+                initialCharOffset = targetOffset,
+                targetImagePath = targetImagePath
+            )
+        }
+    }
+
+    // 3. 唯一定向命令式寻址（与声明式重组彻底解耦，消除竞态死锁）
+    LaunchedEffect(seekRequestId) {
+        if (seekRequestId > 0L) {
+            controller.performSeek(
+                chapter = chapter,
+                chapters = chapters,
                 virtualDomain = virtualDomain,
                 seekRequestId = seekRequestId,
                 initialProgress = initialChapterProgress,
@@ -250,18 +224,20 @@ fun EpubWebViewCanvas(
         }
     }
 
-    // 3. 后台全书章节异步预热（以当前章节为中心向外辐射，全书常驻内存）
+    // 4. 后台全书章节异步预热与画廊字数静默回填
     LaunchedEffect(assetProvider, chapter.index) {
-        assetProvider.preloadChaptersAsync(this, centerChapterIndex = chapter.index)
+        assetProvider.preloadChaptersAsync(
+            scope = this,
+            centerChapterIndex = chapter.index,
+            onHarvestComplete = state.onChaptersHarvested
+        )
     }
 
     ReaderVolumeKeyEffect(
         volumeDispatcher = volumeDispatcher,
         enabled = settings.volumeKeyTurn && !showControls,
         reverse = settings.reverseVolumeKeys,
-        onTurnPage = { forward ->
-            controller.turnPage(forward)
-        }
+        onTurnPage = controller::turnPage
     )
 
     ReaderAutoTurnEffect(
@@ -313,15 +289,15 @@ fun EpubWebViewCanvas(
                                 dampedPullProgress = 0f
                                 if (triggered) {
                                     if (DampedOverscrollMath.isPrevDirection(direction)) {
-                                        currentOnPrevChapter()
+                                        state.onPrevChapter()
                                     } else if (DampedOverscrollMath.isNextDirection(direction)) {
-                                        currentOnNextChapter()
+                                        state.onNextChapter()
                                     }
                                 }
                             }
                         }
                         onHapticTriggered = {
-                            if (currentSettings.boundaryHapticFeedback) {
+                            if (state.settings.boundaryHapticFeedback) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
                         }
@@ -337,10 +313,10 @@ fun EpubWebViewCanvas(
 
                         webViewClient = EpubWebViewClient(
                             virtualDomain = virtualDomain,
-                            chaptersProvider = { currentChapters },
+                            chaptersProvider = { state.uiState.chapters },
                             assetProvider = assetProvider,
                             onSelectChapter = { index ->
-                                currentOnSelectChapter?.invoke(index)
+                                state.onSelectChapter?.invoke(index)
                             },
                             onPageFinished = { _, url ->
                                 controller.onPageFinished(url, virtualDomain)
@@ -362,18 +338,18 @@ fun EpubWebViewCanvas(
                 onRelease = { webView ->
                     controller.bridgeHandler.deactivate()
                     controller.detachWebView()
-                    webView.onOverscrollProgress = null
-                    webView.onOverscrollRelease = null
-                    webView.onHapticTriggered = null
+                    webView.resetOverscrollState()
                     webView.removeJavascriptInterface("ReaderBridge")
+                    (webView.parent as? ViewGroup)?.removeView(webView)
                     webView.stopLoading()
+                    webView.removeAllViews()
                     webView.destroy()
                 },
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        val isHorizontal = currentSettings.pageMode == PageMode.Horizontal
+        val isHorizontal = settings.pageMode == PageMode.Horizontal
         val indicatorLayout = resolvePullIndicatorLayout(dampedPullDirection, isHorizontal)
 
         DampedPullIndicator(

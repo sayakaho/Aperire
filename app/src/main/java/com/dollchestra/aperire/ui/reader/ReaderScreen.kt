@@ -509,6 +509,10 @@ fun ReaderScreen(
                                 viewModel.cycleTheme()
                             },
                             onNavigationAck = viewModel::onNavigationAck,
+                            onResolveCurrentProgress = {
+                                viewModel.uiState.value.currentCharOffset to viewModel.uiState.value.currentChapterProgress
+                            },
+                            onChaptersHarvested = viewModel::onChaptersHarvested,
                             onBack = handleBack
                         )
                     }
