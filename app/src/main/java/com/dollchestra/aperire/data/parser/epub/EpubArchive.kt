@@ -14,7 +14,6 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
-import java.nio.charset.MalformedInputException
 
 /**
  * EPUB 压缩包虚拟文件系统容器。

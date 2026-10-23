@@ -163,7 +163,7 @@ object TxtParser : BookParser {
      * @param sampleBytes 采样字节数组
      * @return 探测到的 [Charset]
      */
-    fun detectCharset(sampleBytes: ByteArray): Charset {
+    internal fun detectCharset(sampleBytes: ByteArray): Charset {
         require(sampleBytes.isNotEmpty()) { "Sample bytes must not be empty" }
 
         // 1. 检查常见 BOM
@@ -203,7 +203,7 @@ object TxtParser : BookParser {
      * @param line 待检测的文本行
      * @return 提取出的纯净章节标题字符串，未匹配返回 null
      */
-    fun matchChapterTitle(line: String): String? {
+    internal fun matchChapterTitle(line: String): String? {
         val trimmed = line.trim()
         if (trimmed.isEmpty() || trimmed.length > MAX_TITLE_LENGTH) return null
         for (pattern in CHAPTER_PATTERNS) {
@@ -231,7 +231,7 @@ object TxtParser : BookParser {
      * @param charset 文本采用的字符编码
      * @return 包含分章列表与字数统计的聚合结果 [TxtChaptersResult]
      */
-    fun extractChaptersWithCount(
+    internal fun extractChaptersWithCount(
         inputStream: InputStream,
         bookId: Long,
         charset: Charset
@@ -300,7 +300,7 @@ object TxtParser : BookParser {
     }
 
     private class ByteLineReader(private val inputStream: InputStream) {
-        private val buffer = ByteArray(16384)
+        private val buffer = ByteArray(LINE_READER_BUFFER_SIZE)
         private var bufferPos = 0
         private var bufferLimit = 0
         private var isEof = false
@@ -353,7 +353,7 @@ object TxtParser : BookParser {
      * @param rawContent 章节全部纯文本内容
      * @return 包含标题和段落的富文本块列表
      */
-    fun parseContentToBlocks(rawContent: String): List<ReaderBlock> {
+    internal fun parseContentToBlocks(rawContent: String): List<ReaderBlock> {
         val lines = rawContent.lines()
         val blocks = mutableListOf<ReaderBlock>()
 

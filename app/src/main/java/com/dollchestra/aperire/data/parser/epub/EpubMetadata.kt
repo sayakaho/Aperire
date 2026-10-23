@@ -74,7 +74,7 @@ object EpubMetadataParser {
      * @return 归档内 OPF 文件的规范路径
      * @throws IllegalStateException 当归档内未发现有效的 OPF 包文件时抛出
      */
-    fun locateOpfPath(archive: EpubArchive): String {
+    private fun locateOpfPath(archive: EpubArchive): String {
         if (archive.hasEntry("META-INF/container.xml")) {
             val xml = archive.readText("META-INF/container.xml")
             val doc = Jsoup.parse(xml, "", Parser.xmlParser())

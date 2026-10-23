@@ -461,9 +461,9 @@ class EpubMetadataAndTocTest {
 
     @Test
     fun testIllustrationsExtractionFiltersSmallDividersAndRepeatedOrnaments() {
-        assertTrue(EpubTocParser.isQualifyingIllustration(800, 1200))
-        assertFalse(EpubTocParser.isQualifyingIllustration(48, 48))
-        assertFalse(EpubTocParser.isQualifyingIllustration(800, 30))
+        assertTrue(EpubChapterPipeline.isQualifyingIllustration(800, 1200))
+        assertFalse(EpubChapterPipeline.isQualifyingIllustration(48, 48))
+        assertFalse(EpubChapterPipeline.isQualifyingIllustration(800, 30))
 
         val tempZip = File.createTempFile("test_epub_illust_", ".epub").apply { deleteOnExit() }
         ZipOutputStream(FileOutputStream(tempZip)).use { zip ->

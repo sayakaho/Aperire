@@ -176,7 +176,7 @@ class EpubChapterPipeline(
      * 将正文节点包装入规范的标准章节节点结构 (`<section class="mr-chapter">`)。
      * 直接输出标准语义化 section 外壳，坚决不嵌套任何多余的 `#mr-active-stage` 容器节点。
      */
-    fun wrapInStageStructure(doc: Document, chapterIndex: Int): String {
+    internal fun wrapInStageStructure(doc: Document, chapterIndex: Int): String {
         val body = doc.body() ?: return doc.outerHtml()
 
         // 若正文已具备标准 section.mr-chapter，补齐属性后返回，杜绝重复嵌套
@@ -207,7 +207,7 @@ class EpubChapterPipeline(
      * 合并多分卷 HTML 切片。
      * 在各自原始路径下完成 URL 绝对化变基后，将后续切片的样式和正文节点无损追加到首个分卷中。
      */
-    fun mergeSplitHtml(
+    internal fun mergeSplitHtml(
         archive: EpubArchive,
         splitPaths: List<String>,
         chapterIndex: Int = 0,
@@ -288,11 +288,11 @@ class EpubChapterPipeline(
     /**
      * 合并多分卷 HTML 并输出字符串。
      */
-    fun mergeSplitHtml(archive: EpubArchive, splitPaths: List<String>): String {
+    internal fun mergeSplitHtml(archive: EpubArchive, splitPaths: List<String>): String {
         return mergeSplitHtml(archive, splitPaths, 0).outerHtml()
     }
 
-    fun rebaseRelativeUrls(
+    internal fun rebaseRelativeUrls(
         doc: Document,
         chapterFilePath: String,
         archive: EpubArchive? = null,
@@ -308,7 +308,7 @@ class EpubChapterPipeline(
      * 3. 伴随收集合格插画与说明文本，消除二次 CSS 选择器遍历。
      * 分卷逐片变基时传入 [harvest] = false 跳过统计与画廊收集；合并后再对整体做 harvest 收集。
      */
-    fun rebaseAndHarvest(
+    internal fun rebaseAndHarvest(
         doc: Document,
         chapterFilePath: String,
         archive: EpubArchive? = null,
@@ -389,7 +389,7 @@ class EpubChapterPipeline(
                         if (harvest) {
                             val combinedClass = "${node.className()} ${node.parent()?.className().orEmpty()}"
                             if (!DECORATIVE_TOKEN_REGEX.containsMatchIn(combinedClass) &&
-                                w > 0 && h > 0 && EpubTocParser.isQualifyingIllustration(w, h)
+                                w > 0 && h > 0 && isQualifyingIllustration(w, h)
                             ) {
                                 val rawAlt = node.attr("alt").trim().ifEmpty { null }
                                 val figcaptionAlt = if (rawAlt == null) {
@@ -539,7 +539,7 @@ class EpubChapterPipeline(
     /**
      * 对 HTML 执行纯文本正则清洗与标签结构规范化。
      */
-    fun transformHtml(html: String): String {
+    internal fun transformHtml(html: String): String {
         var result = html
 
         // 移除 XML Prolog 声明（如 <?xml version="1.0"...?>），避免触发严格 XML 解析器错误
@@ -597,7 +597,7 @@ class EpubChapterPipeline(
      * 解析指定图片资源的真实固有像素宽高。
      * 优先通过文件头快速解码，带内存 LRU 缓存加速。
      */
-    fun resolveImageDimensions(archive: EpubArchive, imagePath: String, bookId: Long = 0L): Pair<Int, Int>? {
+    private fun resolveImageDimensions(archive: EpubArchive, imagePath: String, bookId: Long = 0L): Pair<Int, Int>? {
         val normalized = ReaderPathMath.normalizePath(imagePath)
         val cacheKey = if (bookId != 0L) "$bookId:$normalized" else normalized
         imageDimensionsCache.get(cacheKey)?.let { return it }
@@ -612,6 +612,22 @@ class EpubChapterPipeline(
 
     companion object {
         const val DEFAULT_CACHE_BYTES = 32 * 1024 * 1024
+
+        private const val MIN_ILLUSTRATION_DIMENSION = 120
+        private const val MIN_ILLUSTRATION_AREA = 36_000L
+        private const val MAX_ILLUSTRATION_ASPECT_RATIO = 5.5f
+
+        /**
+         * 插图几何尺寸与比例过滤规则，剔除细长分割线、装饰性小图标与非标比例位图。
+         */
+        internal fun isQualifyingIllustration(width: Int, height: Int): Boolean {
+            if (width < MIN_ILLUSTRATION_DIMENSION || height < MIN_ILLUSTRATION_DIMENSION) return false
+            if (width.toLong() * height.toLong() < MIN_ILLUSTRATION_AREA) return false
+            val maxDim = maxOf(width, height).toFloat()
+            val minDim = minOf(width, height).toFloat()
+            if (maxDim / minDim > MAX_ILLUSTRATION_ASPECT_RATIO) return false
+            return true
+        }
 
         val SVG_VIEWBOX_REGEX = Regex(
             """viewBox\s*=\s*["'][^"']*?\b0\s+0\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)["']""",

@@ -4,7 +4,6 @@ import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.reader.math.ReaderPathMath
 import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 
@@ -136,7 +135,7 @@ object EpubTocParser {
      * @param items 树状目录条目列表
      * @return 展平后的一维目录条目列表
      */
-    fun flattenToc(items: List<EpubTocItem>): List<EpubTocItem> {
+    internal fun flattenToc(items: List<EpubTocItem>): List<EpubTocItem> {
         val result = mutableListOf<EpubTocItem>()
         fun collect(item: EpubTocItem, parentHref: String?) {
             val hasHref = item.href.isNotEmpty()
@@ -394,26 +393,10 @@ object EpubTocParser {
 
     private val HEADING_REGEX = Regex("""<h[12]\b[^>]*>([^<]+)</h[12]>""", RegexOption.IGNORE_CASE)
 
-    private const val MIN_ILLUSTRATION_DIMENSION = 120
-    private const val MIN_ILLUSTRATION_AREA = 36_000L
-    private const val MAX_ILLUSTRATION_ASPECT_RATIO = 5.5f
-
-    /**
-     * 插图几何尺寸与比例过滤规则，剔除细长分割线、装饰性小图标与非标比例位图。
-     */
-    internal fun isQualifyingIllustration(width: Int, height: Int): Boolean {
-        if (width < MIN_ILLUSTRATION_DIMENSION || height < MIN_ILLUSTRATION_DIMENSION) return false
-        if (width.toLong() * height.toLong() < MIN_ILLUSTRATION_AREA) return false
-        val maxDim = maxOf(width, height).toFloat()
-        val minDim = minOf(width, height).toFloat()
-        if (maxDim / minDim > MAX_ILLUSTRATION_ASPECT_RATIO) return false
-        return true
-    }
-
     /**
      * 将平级但语义上属于分类标题（无超链接且无直接子项）的节点，归纳为其后紧随子项的父级容器。
      */
-    fun normalizeTocTree(items: List<EpubTocItem>): List<EpubTocItem> {
+    internal fun normalizeTocTree(items: List<EpubTocItem>): List<EpubTocItem> {
         if (items.isEmpty()) return emptyList()
         val normalized = mutableListOf<EpubTocItem>()
         var currentCategory: EpubTocItem? = null
@@ -448,7 +431,7 @@ object EpubTocParser {
     /**
      * 将解析出的 [EpubTocItem] 树转换为与底层 [Chapter.index] 双向绑定的领域目录模型 [TocNode] 树。
      */
-    fun buildTocTree(
+    internal fun buildTocTree(
         tocItems: List<EpubTocItem>,
         chapters: List<Chapter>,
         level: Int = 0,
