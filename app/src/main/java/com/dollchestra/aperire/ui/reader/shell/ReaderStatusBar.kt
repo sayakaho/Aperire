@@ -45,11 +45,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dollchestra.aperire.domain.model.ChapterTitleVariant
-import com.dollchestra.aperire.domain.model.ProgressVariant
-import com.dollchestra.aperire.domain.model.ReadingSettings
-import com.dollchestra.aperire.domain.model.StatusBarComponent
-import com.dollchestra.aperire.domain.model.TimeBatteryVariant
+import com.dollchestra.aperire.domain.model.settings.ChapterTitleVariant
+import com.dollchestra.aperire.domain.model.settings.ProgressVariant
+import com.dollchestra.aperire.domain.model.settings.ReadingSettings
+import com.dollchestra.aperire.domain.model.settings.StatusBarComponent
+import com.dollchestra.aperire.domain.model.settings.TimeBatteryVariant
 import com.dollchestra.aperire.domain.model.reader.ReaderStatusBarMetrics
 import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.LocalReadingColors

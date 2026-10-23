@@ -10,8 +10,8 @@ import com.dollchestra.aperire.data.parser.EpubParser
 import com.dollchestra.aperire.data.parser.ParsedBook
 import com.dollchestra.aperire.data.parser.TxtParser
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
-import com.dollchestra.aperire.domain.model.Book
-import com.dollchestra.aperire.domain.model.BookshelfInspectionResult
+import com.dollchestra.aperire.domain.model.book.Book
+import com.dollchestra.aperire.domain.model.settings.BookshelfInspectionResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext

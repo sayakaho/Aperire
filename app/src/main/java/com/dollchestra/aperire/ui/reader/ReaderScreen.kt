@@ -61,8 +61,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.PageMode
-import com.dollchestra.aperire.domain.model.matchesOffset
+import com.dollchestra.aperire.domain.model.settings.PageMode
+import com.dollchestra.aperire.domain.model.book.matchesOffset
 import com.dollchestra.aperire.domain.model.reader.ReaderStatusBarMetrics
 import com.dollchestra.aperire.ui.theme.bookCoverShape
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvas

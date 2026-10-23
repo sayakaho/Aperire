@@ -1,6 +1,6 @@
 package com.dollchestra.aperire.domain.reader.math
 
-import com.dollchestra.aperire.domain.model.Chapter
+import com.dollchestra.aperire.domain.model.book.Chapter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull

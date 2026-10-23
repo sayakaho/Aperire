@@ -85,8 +85,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.dollchestra.aperire.domain.model.AppearanceSettings
-import com.dollchestra.aperire.domain.model.DarkModePreference
+import com.dollchestra.aperire.domain.model.settings.AppearanceSettings
+import com.dollchestra.aperire.domain.model.settings.DarkModePreference
 import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.PillShape
 import kotlin.math.abs

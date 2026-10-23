@@ -83,9 +83,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.Category
-import com.dollchestra.aperire.domain.model.ImportCandidateBook
-import com.dollchestra.aperire.domain.model.ImportConfirmState
+import com.dollchestra.aperire.domain.model.book.Category
+import com.dollchestra.aperire.domain.model.book.ImportCandidateBook
+import com.dollchestra.aperire.domain.model.book.ImportConfirmState
 import com.dollchestra.aperire.ui.components.segmentedListItemShapes
 import com.dollchestra.aperire.ui.theme.PillShape
 import com.dollchestra.aperire.ui.theme.SheetShape

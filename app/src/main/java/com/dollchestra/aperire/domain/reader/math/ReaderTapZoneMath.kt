@@ -1,47 +1,37 @@
 package com.dollchestra.aperire.domain.reader.math
 
-import com.dollchestra.aperire.domain.model.ReaderTapAction
-import com.dollchestra.aperire.domain.model.ReadingSettings
-import com.dollchestra.aperire.domain.model.TapZoneLayout
+import com.dollchestra.aperire.domain.model.settings.ReaderTapAction
+import com.dollchestra.aperire.domain.model.settings.ReadingSettings
+import com.dollchestra.aperire.domain.model.settings.TapZoneLayout
 
 /**
  * 阅读器点击热区几何数学判定引擎 (SSOT)。
  *
- * 接收归一化相对视口坐标 [0f, 1f] 与阅读偏好设置，输出抽象点击意图 (PrevPage / NextPage / ToggleControls)。
+ * 接收归一化相对视口坐标 `[0f, 1f]` 与阅读偏好设置，输出抽象点击意图。
  * 纯 Kotlin 逻辑，零 UI / Compose 依赖。
  */
 object ReaderTapZoneMath {
 
-    /** 左右与上下分栏的默认边缘触发比例（小于 30% 翻上一页，大于 70% 翻下一页） */
-    const val DEFAULT_SIDE_ZONE_RATIO = 0.30f
-    const val DEFAULT_CENTER_ZONE_START_RATIO = 0.30f
-    const val DEFAULT_CENTER_ZONE_END_RATIO = 0.70f
+    const val DEFAULT_SIDE_ZONE_RATIO: Float = 0.30f
+    const val DEFAULT_CENTER_ZONE_START_RATIO: Float = 0.30f
+    const val DEFAULT_CENTER_ZONE_END_RATIO: Float = 0.70f
 
-    /** 窄边模式触发阈值（两侧各占 15% 宽度，中间 70% 呼出菜单） */
-    const val EDGE_ZONE_LEFT_RATIO = 0.15f
-    const val EDGE_ZONE_RIGHT_RATIO = 0.85f
+    const val EDGE_ZONE_LEFT_RATIO: Float = 0.15f
+    const val EDGE_ZONE_RIGHT_RATIO: Float = 0.85f
+
+    private const val GRID_COLUMNS: Int = 3
 
     /**
-     * 依据视口归一化相对触摸坐标与阅读设置，裁决用户触发的点击行为意图。
+     * 依据视口归一化触摸坐标与阅读设置裁决点击行为意图。
      *
-     * 决策流程：
-     * 1. 若 [ReadingSettings.tapSidesToTurn] 为 false，所有点击直接视为切换控制坞显示；
-     * 2. 将输入的 [fractionX] 与 [fractionY] 夹紧至 [0f, 1f] 合法视口区间；
-     * 3. 依据 [ReadingSettings.tapZoneLayout] 划分几何矩形，解析出基础意图；
-     * 4. 若为单手模式（[ReadingSettings.oneHandedMode]），两侧翻页热区统一映射为向后翻页；
-     * 5. 若勾选翻页热区互换（[ReadingSettings.swapTapZones]），将 PrevPage 与 NextPage 对调输出。
-     *
-     * @param fractionX 触摸点横向相对于屏幕宽度的归一化比例 [0f, 1f]
-     * @param fractionY 触摸点纵向相对于屏幕高度的归一化比例 [0f, 1f]
-     * @param settings 当前生效的阅读交互配置模型
-     * @return 经过单手模式与互换调整后的最终 [ReaderTapAction] 意图
+     * 对非有限浮点坐标安全回退为呼出控制栏；对自定义 3x3 网格分割线自动执行有序夹紧，防止逆序配置产生死区。
      */
     fun resolveTapActionByFraction(
         fractionX: Float,
         fractionY: Float,
         settings: ReadingSettings
     ): ReaderTapAction {
-        if (!settings.tapSidesToTurn) {
+        if (!settings.tapSidesToTurn || !fractionX.isFinite() || !fractionY.isFinite()) {
             return ReaderTapAction.ToggleControls
         }
 
@@ -71,10 +61,15 @@ object ReaderTapZoneMath {
                 }
             }
             TapZoneLayout.Custom -> {
-                val x1 = settings.customTapGridX1
-                val x2 = settings.customTapGridX2
-                val y1 = settings.customTapGridY1
-                val y2 = settings.customTapGridY2
+                val rawX1 = if (settings.customTapGridX1.isFinite()) settings.customTapGridX1.coerceIn(0f, 1f) else DEFAULT_CENTER_ZONE_START_RATIO
+                val rawX2 = if (settings.customTapGridX2.isFinite()) settings.customTapGridX2.coerceIn(0f, 1f) else DEFAULT_CENTER_ZONE_END_RATIO
+                val x1 = minOf(rawX1, rawX2)
+                val x2 = maxOf(rawX1, rawX2)
+
+                val rawY1 = if (settings.customTapGridY1.isFinite()) settings.customTapGridY1.coerceIn(0f, 1f) else DEFAULT_CENTER_ZONE_START_RATIO
+                val rawY2 = if (settings.customTapGridY2.isFinite()) settings.customTapGridY2.coerceIn(0f, 1f) else DEFAULT_CENTER_ZONE_END_RATIO
+                val y1 = minOf(rawY1, rawY2)
+                val y2 = maxOf(rawY1, rawY2)
 
                 val col = when {
                     clampedX < x1 -> 0
@@ -86,7 +81,7 @@ object ReaderTapZoneMath {
                     clampedY < y2 -> 1
                     else -> 2
                 }
-                val index = row * 3 + col
+                val index = row * GRID_COLUMNS + col
                 settings.customTapGridActions.getOrElse(index) { ReaderTapAction.ToggleControls }
             }
         }

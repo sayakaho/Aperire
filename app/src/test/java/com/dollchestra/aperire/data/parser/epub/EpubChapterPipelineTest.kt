@@ -1,6 +1,6 @@
 package com.dollchestra.aperire.data.parser.epub
 
-import com.dollchestra.aperire.domain.model.Chapter
+import com.dollchestra.aperire.domain.model.book.Chapter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

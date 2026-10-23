@@ -7,11 +7,11 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.dollchestra.aperire.domain.model.AppearanceSettings
-import com.dollchestra.aperire.domain.model.ColorSpecVersion
-import com.dollchestra.aperire.domain.model.DarkModePreference
-import com.dollchestra.aperire.domain.model.PaletteStylePreference
-import com.dollchestra.aperire.domain.model.SYSTEM_DYNAMIC_COLOR_HEX
+import com.dollchestra.aperire.domain.model.settings.AppearanceSettings
+import com.dollchestra.aperire.domain.model.settings.ColorSpecVersion
+import com.dollchestra.aperire.domain.model.settings.DarkModePreference
+import com.dollchestra.aperire.domain.model.settings.PaletteStylePreference
+import com.dollchestra.aperire.domain.model.settings.SYSTEM_DYNAMIC_COLOR_HEX
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 

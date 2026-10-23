@@ -61,8 +61,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.dollchestra.aperire.domain.model.AppearanceSettings
-import com.dollchestra.aperire.domain.model.DarkModePreference
+import com.dollchestra.aperire.domain.model.settings.AppearanceSettings
+import com.dollchestra.aperire.domain.model.settings.DarkModePreference
 import com.dollchestra.aperire.ui.motion.MotionTokens
 import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.CardShape

@@ -6,11 +6,11 @@ import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.entity.BookManifestEntity
 import com.dollchestra.aperire.data.db.entity.ReadingHistoryEntity
 import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
-import com.dollchestra.aperire.domain.model.Book
-import com.dollchestra.aperire.domain.model.Chapter
-import com.dollchestra.aperire.domain.model.ReadingHistoryEntry
-import com.dollchestra.aperire.domain.model.ReadingProgress
-import com.dollchestra.aperire.domain.model.ReadingSession
+import com.dollchestra.aperire.domain.model.book.Book
+import com.dollchestra.aperire.domain.model.book.Chapter
+import com.dollchestra.aperire.domain.model.history.ReadingHistoryEntry
+import com.dollchestra.aperire.domain.model.book.ReadingProgress
+import com.dollchestra.aperire.domain.model.history.ReadingSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -327,7 +327,7 @@ class BookRepository(private val context: Context) {
      */
     suspend fun saveHarvestedMetadata(
         bookId: Long,
-        illustrations: List<com.dollchestra.aperire.domain.model.BookIllustration>,
+        illustrations: List<com.dollchestra.aperire.domain.model.book.BookIllustration>,
         wordCount: Long
     ) = withContext(Dispatchers.IO) {
         val illustrationsJson = if (illustrations.isNotEmpty()) Json.encodeToString(illustrations) else null

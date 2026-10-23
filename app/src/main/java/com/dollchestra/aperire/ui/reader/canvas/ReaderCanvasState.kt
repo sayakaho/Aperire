@@ -3,7 +3,7 @@ package com.dollchestra.aperire.ui.reader.canvas
 import android.graphics.Bitmap
 import androidx.compose.runtime.Immutable
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
-import com.dollchestra.aperire.domain.model.ReadingSettings
+import com.dollchestra.aperire.domain.model.settings.ReadingSettings
 import com.dollchestra.aperire.ui.reader.ReaderUiState
 
 /**
@@ -32,6 +32,6 @@ data class ReaderCanvasState(
     val onCycleTheme: (() -> Unit)? = null,
     val onNavigationAck: ((requestId: Long, chapterIndex: Int, success: Boolean, error: String?) -> Unit)? = null,
     val onResolveCurrentProgress: (() -> Pair<Int, Float>)? = null,
-    val onChaptersHarvested: ((illustrations: List<com.dollchestra.aperire.domain.model.BookIllustration>, wordCount: Long) -> Unit)? = null,
+    val onChaptersHarvested: ((illustrations: List<com.dollchestra.aperire.domain.model.book.BookIllustration>, wordCount: Long) -> Unit)? = null,
     val onBack: (() -> Unit)? = null
 )

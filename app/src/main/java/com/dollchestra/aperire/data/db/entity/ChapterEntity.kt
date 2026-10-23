@@ -4,7 +4,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import com.dollchestra.aperire.domain.model.Chapter
+import com.dollchestra.aperire.domain.model.book.Chapter
 
 /**
  * 图书章节索引持久化实体。

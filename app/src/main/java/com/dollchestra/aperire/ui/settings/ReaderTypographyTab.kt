@@ -29,8 +29,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.BookCssStyleFilter
-import com.dollchestra.aperire.domain.model.ReadingSettings
+import com.dollchestra.aperire.domain.model.reader.BookCssStyleFilter
+import com.dollchestra.aperire.domain.model.settings.ReadingSettings
 import com.dollchestra.aperire.ui.components.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.components.SectionHeader
 import com.dollchestra.aperire.ui.components.SegmentedDropdownItem

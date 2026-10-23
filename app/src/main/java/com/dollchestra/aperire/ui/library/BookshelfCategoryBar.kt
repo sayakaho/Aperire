@@ -53,7 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.BookshelfCategory
+import com.dollchestra.aperire.domain.model.book.BookshelfCategory
 import com.dollchestra.aperire.ui.motion.MotionTokens
 import com.dollchestra.aperire.ui.theme.DockShape
 import com.dollchestra.aperire.ui.theme.ElevationTokens

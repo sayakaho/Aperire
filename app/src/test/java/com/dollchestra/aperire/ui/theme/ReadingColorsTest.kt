@@ -1,7 +1,7 @@
 package com.dollchestra.aperire.ui.theme
 
-import com.dollchestra.aperire.domain.model.ReadingSettings
-import com.dollchestra.aperire.domain.model.ReadingThemePreset
+import com.dollchestra.aperire.domain.model.settings.ReadingSettings
+import com.dollchestra.aperire.domain.model.settings.ReadingThemePreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

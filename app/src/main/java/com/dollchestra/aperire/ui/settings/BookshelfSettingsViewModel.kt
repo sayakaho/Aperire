@@ -5,8 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.datastore.BookshelfSettingsStore
 import com.dollchestra.aperire.data.repository.RepositoryProvider
-import com.dollchestra.aperire.domain.model.BookshelfSettings
-import com.dollchestra.aperire.domain.model.BookshelfViewMode
+import com.dollchestra.aperire.domain.model.settings.BookshelfSettings
+import com.dollchestra.aperire.domain.model.settings.BookshelfViewMode
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn

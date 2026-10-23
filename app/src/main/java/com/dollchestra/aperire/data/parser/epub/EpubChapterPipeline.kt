@@ -2,7 +2,7 @@ package com.dollchestra.aperire.data.parser.epub
 
 import android.graphics.BitmapFactory
 import androidx.collection.LruCache
-import com.dollchestra.aperire.domain.model.Chapter
+import com.dollchestra.aperire.domain.model.book.Chapter
 import org.jsoup.Jsoup
 import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Document
@@ -14,7 +14,7 @@ import java.io.InputStream
 data class ChapterHarvest(
     val chapterIndex: Int,
     val wordCount: Long,
-    val illustrations: List<com.dollchestra.aperire.domain.model.BookIllustration>
+    val illustrations: List<com.dollchestra.aperire.domain.model.book.BookIllustration>
 )
 
 /**
@@ -128,7 +128,7 @@ class EpubChapterPipeline(
 
         val doc: Document
         val wordCount: Long
-        val chapterIllustrations: List<com.dollchestra.aperire.domain.model.BookIllustration>
+        val chapterIllustrations: List<com.dollchestra.aperire.domain.model.book.BookIllustration>
 
         if (splitPaths.size > 1) {
             doc = mergeSplitHtml(archive, splitPaths, chapterIndex, bookId)
@@ -319,7 +319,7 @@ class EpubChapterPipeline(
         chapterTitle: String = "",
         rebaseUrls: Boolean = true,
         harvest: Boolean = true
-    ): Pair<Long, List<com.dollchestra.aperire.domain.model.BookIllustration>> {
+    ): Pair<Long, List<com.dollchestra.aperire.domain.model.book.BookIllustration>> {
         val normChapterPath = EpubArchive.normalizePath(chapterFilePath)
         val baseDir = if (normChapterPath.contains('/')) {
             normChapterPath.substringBeforeLast('/') + "/"
@@ -328,7 +328,7 @@ class EpubChapterPipeline(
         }
 
         var totalWords = 0L
-        val illustrations = mutableListOf<com.dollchestra.aperire.domain.model.BookIllustration>()
+        val illustrations = mutableListOf<com.dollchestra.aperire.domain.model.book.BookIllustration>()
         var blockIdx = 0
         var bodyDepth = -1
 
@@ -338,7 +338,7 @@ class EpubChapterPipeline(
                     if (harvest && bodyDepth >= 0) {
                         val text = node.getWholeText()
                         if (text.isNotBlank()) {
-                            totalWords += com.dollchestra.aperire.domain.text.WordCounter.countWords(text)
+                            totalWords += com.dollchestra.aperire.domain.reader.service.WordCounter.countWords(text)
                         }
                     }
                     return
@@ -399,7 +399,7 @@ class EpubChapterPipeline(
                                         ?.selectFirst("figcaption")?.text()?.trim()?.ifEmpty { null }
                                 } else null
                                 illustrations.add(
-                                    com.dollchestra.aperire.domain.model.BookIllustration(
+                                    com.dollchestra.aperire.domain.model.book.BookIllustration(
                                         path = resolvedPath,
                                         chapterIndex = chapterIndex,
                                         chapterTitle = chapterTitle,
@@ -660,9 +660,9 @@ class EpubChapterPipeline(
          * 聚合全书各章节插图，按物理阅读顺序去重并剔除跨章节重复出现的章头装饰徽标。
          */
         fun aggregateBookIllustrations(
-            chapterIllustrations: List<List<com.dollchestra.aperire.domain.model.BookIllustration>>,
+            chapterIllustrations: List<List<com.dollchestra.aperire.domain.model.book.BookIllustration>>,
             coverPath: String? = null
-        ): List<com.dollchestra.aperire.domain.model.BookIllustration> {
+        ): List<com.dollchestra.aperire.domain.model.book.BookIllustration> {
             val normCover = coverPath?.let { EpubArchive.normalizePath(it).lowercase() }
             val chapterOccurrences = mutableMapOf<String, Int>()
             for (chList in chapterIllustrations) {
@@ -673,7 +673,7 @@ class EpubChapterPipeline(
             }
 
             val added = mutableSetOf<String>()
-            val result = mutableListOf<com.dollchestra.aperire.domain.model.BookIllustration>()
+            val result = mutableListOf<com.dollchestra.aperire.domain.model.book.BookIllustration>()
             for (chList in chapterIllustrations) {
                 for (illust in chList) {
                     val key = illust.path.lowercase()

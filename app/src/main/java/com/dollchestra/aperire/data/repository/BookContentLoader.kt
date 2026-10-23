@@ -7,8 +7,8 @@ import com.dollchestra.aperire.data.parser.BookParserRegistry
 import com.dollchestra.aperire.data.parser.EpubParser
 import com.dollchestra.aperire.data.parser.epub.CoverBitmapDecoder
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
-import com.dollchestra.aperire.domain.model.Book
-import com.dollchestra.aperire.domain.model.ReaderBlock
+import com.dollchestra.aperire.domain.model.book.Book
+import com.dollchestra.aperire.domain.model.reader.ReaderBlock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File

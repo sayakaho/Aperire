@@ -8,11 +8,11 @@ import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
-import com.dollchestra.aperire.domain.model.ReaderBlock
-import com.dollchestra.aperire.domain.model.ReaderPage
-import com.dollchestra.aperire.domain.model.ReadingSettings
-import com.dollchestra.aperire.domain.model.ReaderTextAlign
-import com.dollchestra.aperire.domain.model.TextType
+import com.dollchestra.aperire.domain.model.reader.ReaderBlock
+import com.dollchestra.aperire.domain.model.reader.ReaderPage
+import com.dollchestra.aperire.domain.model.settings.ReadingSettings
+import com.dollchestra.aperire.domain.model.reader.BlockTextAlign
+import com.dollchestra.aperire.domain.model.reader.TextType
 import com.dollchestra.aperire.ui.theme.toReaderFontFamily
 
 /**
@@ -81,14 +81,14 @@ class TextPaginator(
         val targetFamily = settings.fontPreset.toReaderFontFamily()
         val letterSpacing = settings.letterSpacingSp.sp
 
-        fun getTextStyle(type: TextType, textAlign: ReaderTextAlign): TextStyle {
+        fun getTextStyle(type: TextType, textAlign: BlockTextAlign): TextStyle {
             val baseSp = settings.fontSizeSp
             val lineHeight = (baseSp * settings.lineHeightMultiplier).sp
             val align = when (textAlign) {
-                ReaderTextAlign.Start -> TextAlign.Start
-                ReaderTextAlign.Center -> TextAlign.Center
-                ReaderTextAlign.End -> TextAlign.End
-                ReaderTextAlign.Justify -> TextAlign.Justify
+                BlockTextAlign.Start -> TextAlign.Start
+                BlockTextAlign.Center -> TextAlign.Center
+                BlockTextAlign.End -> TextAlign.End
+                BlockTextAlign.Justify -> TextAlign.Justify
             }
             val effectiveAlign = if (settings.overrideBookLayout) {
                 if (settings.textAlign == "left") TextAlign.Start else TextAlign.Justify

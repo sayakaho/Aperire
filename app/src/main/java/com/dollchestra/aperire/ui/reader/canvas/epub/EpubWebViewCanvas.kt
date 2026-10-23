@@ -33,7 +33,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.dollchestra.aperire.VolumeKeyDispatcher
-import com.dollchestra.aperire.domain.model.PageMode
+import com.dollchestra.aperire.domain.model.settings.PageMode
 import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
 import com.dollchestra.aperire.ui.reader.shell.DampedPullDirection

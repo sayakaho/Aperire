@@ -17,10 +17,10 @@ import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.remote.sync.SyncBookManifestRecord
 import com.dollchestra.aperire.data.scanner.BookScanner
 import com.dollchestra.aperire.data.scanner.ScannedFile
-import com.dollchestra.aperire.domain.model.BookManagementSettings
-import com.dollchestra.aperire.domain.model.ExistingBookFingerprints
-import com.dollchestra.aperire.domain.model.FileDescriptorOpenFailedException
-import com.dollchestra.aperire.domain.model.StoragePermissionRevokedException
+import com.dollchestra.aperire.domain.model.settings.BookManagementSettings
+import com.dollchestra.aperire.domain.model.book.ExistingBookFingerprints
+import com.dollchestra.aperire.domain.model.exception.FileDescriptorOpenFailedException
+import com.dollchestra.aperire.domain.model.exception.StoragePermissionRevokedException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex

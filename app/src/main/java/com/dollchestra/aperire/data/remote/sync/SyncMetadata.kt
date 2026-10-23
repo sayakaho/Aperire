@@ -1,9 +1,9 @@
 package com.dollchestra.aperire.data.remote.sync
 
-import com.dollchestra.aperire.domain.model.AppearanceSettings
-import com.dollchestra.aperire.domain.model.BookManagementSettings
-import com.dollchestra.aperire.domain.model.BookshelfSettings
-import com.dollchestra.aperire.domain.model.ReadingSettings
+import com.dollchestra.aperire.domain.model.settings.AppearanceSettings
+import com.dollchestra.aperire.domain.model.settings.BookManagementSettings
+import com.dollchestra.aperire.domain.model.settings.BookshelfSettings
+import com.dollchestra.aperire.domain.model.settings.ReadingSettings
 import kotlinx.serialization.Serializable
 
 /**

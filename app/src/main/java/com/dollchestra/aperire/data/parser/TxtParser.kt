@@ -1,14 +1,14 @@
 package com.dollchestra.aperire.data.parser
 
-import com.dollchestra.aperire.domain.model.Chapter
-import com.dollchestra.aperire.domain.model.Book
-import com.dollchestra.aperire.domain.model.BookFormat
-import com.dollchestra.aperire.domain.model.TocNode
-import com.dollchestra.aperire.domain.text.WordCounter
+import com.dollchestra.aperire.domain.model.book.Chapter
+import com.dollchestra.aperire.domain.model.book.Book
+import com.dollchestra.aperire.domain.model.book.BookFormat
+import com.dollchestra.aperire.domain.model.book.TocNode
+import com.dollchestra.aperire.domain.reader.service.WordCounter
 import java.io.FileInputStream
 
-import com.dollchestra.aperire.domain.model.ReaderBlock
-import com.dollchestra.aperire.domain.model.TextType
+import com.dollchestra.aperire.domain.model.reader.ReaderBlock
+import com.dollchestra.aperire.domain.model.reader.TextType
 import java.io.File
 import java.io.InputStream
 import java.nio.ByteBuffer

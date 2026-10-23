@@ -1,8 +1,8 @@
 package com.dollchestra.aperire.domain.reader.math
 
-import com.dollchestra.aperire.domain.model.ReaderTapAction
-import com.dollchestra.aperire.domain.model.ReadingSettings
-import com.dollchestra.aperire.domain.model.TapZoneLayout
+import com.dollchestra.aperire.domain.model.settings.ReaderTapAction
+import com.dollchestra.aperire.domain.model.settings.ReadingSettings
+import com.dollchestra.aperire.domain.model.settings.TapZoneLayout
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

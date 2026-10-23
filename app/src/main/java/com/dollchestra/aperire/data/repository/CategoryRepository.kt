@@ -6,8 +6,8 @@ import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
 import com.dollchestra.aperire.data.db.entity.BookshelfBuiltInCounts
 import com.dollchestra.aperire.data.db.entity.CategoryBookCount
 import com.dollchestra.aperire.data.db.entity.CategoryEntity
-import com.dollchestra.aperire.domain.model.Book
-import com.dollchestra.aperire.domain.model.Category
+import com.dollchestra.aperire.domain.model.book.Book
+import com.dollchestra.aperire.domain.model.book.Category
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first

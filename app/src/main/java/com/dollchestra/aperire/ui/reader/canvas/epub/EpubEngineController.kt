@@ -2,15 +2,15 @@ package com.dollchestra.aperire.ui.reader.canvas.epub
 
 import android.util.Log
 import android.webkit.WebView
-import com.dollchestra.aperire.domain.model.Chapter
-import com.dollchestra.aperire.domain.model.ReadingSettings
-import com.dollchestra.aperire.domain.model.reader.EpubSliceMapper
+import com.dollchestra.aperire.domain.model.book.Chapter
+import com.dollchestra.aperire.domain.model.settings.ReadingSettings
+import com.dollchestra.aperire.domain.reader.service.EpubSliceMapper
 import com.dollchestra.aperire.domain.model.reader.HapticFeedbackType
 import com.dollchestra.aperire.domain.model.reader.NavigationDirection
 import com.dollchestra.aperire.domain.model.reader.PullDirection
 import com.dollchestra.aperire.domain.model.reader.ReaderInboundCommand
 import com.dollchestra.aperire.domain.model.reader.ReaderOutboundEvent
-import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
+import com.dollchestra.aperire.domain.reader.math.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
 import com.dollchestra.aperire.ui.reader.host.EpubBridgeCommander

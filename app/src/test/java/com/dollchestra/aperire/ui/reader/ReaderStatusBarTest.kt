@@ -1,8 +1,8 @@
 package com.dollchestra.aperire.ui.reader
 
-import com.dollchestra.aperire.domain.model.Book
-import com.dollchestra.aperire.domain.model.Chapter
-import com.dollchestra.aperire.domain.model.ReadingSettings
+import com.dollchestra.aperire.domain.model.book.Book
+import com.dollchestra.aperire.domain.model.book.Chapter
+import com.dollchestra.aperire.domain.model.settings.ReadingSettings
 import com.dollchestra.aperire.domain.model.reader.ReaderStatusBarMetrics
 import com.dollchestra.aperire.ui.reader.shell.parseBatteryState
 import org.junit.Assert.assertEquals

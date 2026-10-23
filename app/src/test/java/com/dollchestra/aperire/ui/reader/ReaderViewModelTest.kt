@@ -1,9 +1,9 @@
 package com.dollchestra.aperire.ui.reader
 
-import com.dollchestra.aperire.domain.model.Chapter
-import com.dollchestra.aperire.domain.model.ReadingProgress
-import com.dollchestra.aperire.domain.model.matchesOffset
-import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
+import com.dollchestra.aperire.domain.model.book.Chapter
+import com.dollchestra.aperire.domain.model.book.ReadingProgress
+import com.dollchestra.aperire.domain.model.book.matchesOffset
+import com.dollchestra.aperire.domain.reader.math.ReaderSeekMath
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -320,18 +320,18 @@ class ReaderViewModelTest {
     @Test
     fun testBookmarkSnippetExtractionFromBlocks() {
         val blocks = listOf(
-            com.dollchestra.aperire.domain.model.ReaderBlock.Text(
+            com.dollchestra.aperire.domain.model.reader.ReaderBlock.Text(
                 "第一段内容，这是测试的第一句话。"
             ),
-            com.dollchestra.aperire.domain.model.ReaderBlock.Text(
+            com.dollchestra.aperire.domain.model.reader.ReaderBlock.Text(
                 "第二段开始，这里是第二段比较长的文本，用于测试书签提取摘要是否精确。"
             )
         )
 
-        fun extractSnippet(charOffset: Int, blocks: List<com.dollchestra.aperire.domain.model.ReaderBlock>): String? {
+        fun extractSnippet(charOffset: Int, blocks: List<com.dollchestra.aperire.domain.model.reader.ReaderBlock>): String? {
             var accumulatedOffset = 0
             for (block in blocks) {
-                if (block is com.dollchestra.aperire.domain.model.ReaderBlock.Text) {
+                if (block is com.dollchestra.aperire.domain.model.reader.ReaderBlock.Text) {
                     val blockLength = block.content.length
                     if (charOffset in accumulatedOffset until (accumulatedOffset + blockLength)) {
                         val relativeOffset = (charOffset - accumulatedOffset).coerceIn(0, blockLength)
@@ -351,7 +351,7 @@ class ReaderViewModelTest {
         assertEquals("这是测试的第一句话。", extractSnippet(6, blocks))
 
         // 命中第二段开头 (第一段长度为 16)
-        val firstBlockLen = blocks[0].let { (it as com.dollchestra.aperire.domain.model.ReaderBlock.Text).content.length }
+        val firstBlockLen = blocks[0].let { (it as com.dollchestra.aperire.domain.model.reader.ReaderBlock.Text).content.length }
         assertEquals(16, firstBlockLen)
         assertEquals("第二段开始，这里是第二段比较长的文本，用于测试书签提取摘要是否精确。", extractSnippet(16, blocks))
 
@@ -513,7 +513,7 @@ class ReaderViewModelTest {
 
     @Test
     fun testBookmarkMatchesOffsetEpubVsTxt() {
-        val bookmark = com.dollchestra.aperire.domain.model.Bookmark(
+        val bookmark = com.dollchestra.aperire.domain.model.book.Bookmark(
             id = 1,
             bookId = 1,
             chapterIndex = 3,

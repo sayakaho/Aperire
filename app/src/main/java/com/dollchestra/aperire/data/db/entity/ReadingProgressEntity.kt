@@ -3,7 +3,7 @@ package com.dollchestra.aperire.data.db.entity
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.PrimaryKey
-import com.dollchestra.aperire.domain.model.ReadingProgress
+import com.dollchestra.aperire.domain.model.book.ReadingProgress
 
 /**
  * 图书阅读双游标进度持久化实体。

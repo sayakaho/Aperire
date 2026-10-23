@@ -2,7 +2,7 @@ package com.dollchestra.aperire.data.repository
 
 import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
 import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
-import com.dollchestra.aperire.domain.model.CloudServiceType
+import com.dollchestra.aperire.domain.model.settings.CloudServiceType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

@@ -6,11 +6,11 @@ import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.RepositoryProvider
-import com.dollchestra.aperire.domain.model.Book
-import com.dollchestra.aperire.domain.model.Chapter
-import com.dollchestra.aperire.domain.model.ReadingProgress
-import com.dollchestra.aperire.domain.model.TocNode
-import com.dollchestra.aperire.domain.model.buildFullTocTree
+import com.dollchestra.aperire.domain.model.book.Book
+import com.dollchestra.aperire.domain.model.book.Chapter
+import com.dollchestra.aperire.domain.model.book.ReadingProgress
+import com.dollchestra.aperire.domain.model.book.TocNode
+import com.dollchestra.aperire.domain.model.book.buildFullTocTree
 import com.dollchestra.aperire.ui.components.FlatTocItem
 import com.dollchestra.aperire.ui.components.flattenAllNodes
 import kotlinx.coroutines.Dispatchers

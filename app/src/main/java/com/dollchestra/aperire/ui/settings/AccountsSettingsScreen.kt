@@ -85,8 +85,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.remote.webdav.WebDavConnectionState
-import com.dollchestra.aperire.domain.model.CloudServiceType
-import com.dollchestra.aperire.domain.model.SyncSettings
+import com.dollchestra.aperire.domain.model.settings.CloudServiceType
+import com.dollchestra.aperire.domain.model.settings.SyncSettings
 import com.dollchestra.aperire.ui.components.AperireConfirmDialog
 import com.dollchestra.aperire.ui.components.ExpressiveUserAvatar
 import com.dollchestra.aperire.ui.components.SectionHeader

@@ -8,8 +8,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.dollchestra.aperire.domain.model.BookFormat
-import com.dollchestra.aperire.domain.model.BookManagementSettings
+import com.dollchestra.aperire.domain.model.book.BookFormat
+import com.dollchestra.aperire.domain.model.settings.BookManagementSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 

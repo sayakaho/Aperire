@@ -63,15 +63,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.VolumeKeyDispatcher
-import com.dollchestra.aperire.domain.model.DoubleTapAction
-import com.dollchestra.aperire.domain.model.PageMode
-import com.dollchestra.aperire.domain.model.PageTurnAnimation
-import com.dollchestra.aperire.domain.model.ReaderBlock
-import com.dollchestra.aperire.domain.model.ReaderPage
-import com.dollchestra.aperire.domain.model.ReaderTapAction
-import com.dollchestra.aperire.domain.model.ReadingSettings
-import com.dollchestra.aperire.domain.model.TextType
-import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
+import com.dollchestra.aperire.domain.model.settings.DoubleTapAction
+import com.dollchestra.aperire.domain.model.settings.PageMode
+import com.dollchestra.aperire.domain.model.settings.PageTurnAnimation
+import com.dollchestra.aperire.domain.model.reader.ReaderBlock
+import com.dollchestra.aperire.domain.model.reader.ReaderPage
+import com.dollchestra.aperire.domain.model.settings.ReaderTapAction
+import com.dollchestra.aperire.domain.model.settings.ReadingSettings
+import com.dollchestra.aperire.domain.model.reader.TextType
+import com.dollchestra.aperire.domain.reader.math.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
 import com.dollchestra.aperire.ui.reader.shell.DampedPullDirection
@@ -745,10 +745,10 @@ fun BlockContentView(
                 if (settings.textAlign == "left") TextAlign.Start else TextAlign.Justify
             } else {
                 when (block.textAlign) {
-                    com.dollchestra.aperire.domain.model.ReaderTextAlign.Start -> TextAlign.Start
-                    com.dollchestra.aperire.domain.model.ReaderTextAlign.Center -> TextAlign.Center
-                    com.dollchestra.aperire.domain.model.ReaderTextAlign.End -> TextAlign.End
-                    com.dollchestra.aperire.domain.model.ReaderTextAlign.Justify -> TextAlign.Justify
+                    com.dollchestra.aperire.domain.model.reader.BlockTextAlign.Start -> TextAlign.Start
+                    com.dollchestra.aperire.domain.model.reader.BlockTextAlign.Center -> TextAlign.Center
+                    com.dollchestra.aperire.domain.model.reader.BlockTextAlign.End -> TextAlign.End
+                    com.dollchestra.aperire.domain.model.reader.BlockTextAlign.Justify -> TextAlign.Justify
                 }
             }
             val textIndent = if (block.type == TextType.Paragraph && settings.indentChars > 0f) {

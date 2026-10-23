@@ -1,9 +1,9 @@
 package com.dollchestra.aperire.data.parser.epub
 
-import com.dollchestra.aperire.domain.model.BookIllustration
-import com.dollchestra.aperire.domain.model.Chapter
-import com.dollchestra.aperire.domain.model.TocNode
-import com.dollchestra.aperire.domain.model.findAncestorsForChapter
+import com.dollchestra.aperire.domain.model.book.BookIllustration
+import com.dollchestra.aperire.domain.model.book.Chapter
+import com.dollchestra.aperire.domain.model.book.TocNode
+import com.dollchestra.aperire.domain.model.book.findAncestorsForChapter
 import com.dollchestra.aperire.ui.reader.host.EpubAssetProvider
 import com.dollchestra.aperire.ui.reader.shell.ReaderImagePreview
 import com.dollchestra.aperire.ui.reader.shell.resolveGalleryItems

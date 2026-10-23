@@ -1,6 +1,6 @@
 package com.dollchestra.aperire.domain.reader.math
 
-import com.dollchestra.aperire.domain.model.Chapter
+import com.dollchestra.aperire.domain.model.book.Chapter
 
 /**
  * 路径与章节资源寻址纯领域数学工具 (SSOT)。
@@ -11,107 +11,149 @@ import com.dollchestra.aperire.domain.model.Chapter
 object ReaderPathMath {
 
     /**
-     * 规范化文件路径：统一斜杠方向、处理相对路径中的 '.' 与 '..'，转为标准 UNIX 分隔符并剥离首部斜杠。
-     *
-     * 针对已规范路径提供零分配快速路径（Fast-path）。
-     *
-     * @param path 原始路径字符串
-     * @return 消除冗余段落的标准规范化相对路径
+     * 规范化文件路径：统一斜杠方向、折叠相对跳跃 `.` 与 `..`、剥离首尾多余斜杠。
+     * 对已处于规范形态的相对路径提供零分配快速返回路径。
      */
     fun normalizePath(path: String): String {
         val trimmed = path.trim()
-        if (trimmed.isEmpty()) return ""
+        if (trimmed.isEmpty() || trimmed == "." || trimmed == "..") return ""
 
-        if (!trimmed.contains('\\') &&
-            !trimmed.startsWith('/') &&
-            !trimmed.contains("//") &&
-            !trimmed.contains("/.") &&
-            !trimmed.startsWith("./") &&
-            !trimmed.startsWith("../")
-        ) {
+        if (isAlreadyNormalized(trimmed)) {
             return trimmed
         }
 
-        val clean = trimmed.replace('\\', '/').removePrefix("/")
-        val parts = clean.split('/')
-        val stack = ArrayList<String>(parts.size)
-        for (part in parts) {
-            if (part.isEmpty() || part == ".") continue
-            if (part == "..") {
-                if (stack.isNotEmpty()) {
-                    stack.removeAt(stack.size - 1)
+        val clean = trimmed.replace('\\', '/')
+        val stack = ArrayList<String>(8)
+        var start = 0
+        val len = clean.length
+        while (start < len) {
+            val nextSlash = clean.indexOf('/', start).let { if (it == -1) len else it }
+            if (nextSlash > start) {
+                val part = clean.substring(start, nextSlash)
+                if (part == "..") {
+                    if (stack.isNotEmpty()) {
+                        stack.removeAt(stack.size - 1)
+                    }
+                } else if (part != ".") {
+                    stack.add(part)
                 }
-            } else {
-                stack.add(part)
             }
+            start = nextSlash + 1
         }
         return stack.joinToString("/")
     }
 
+    private fun isAlreadyNormalized(s: String): Boolean {
+        if (s.startsWith('/') || s.endsWith('/') || s.startsWith("./") || s.startsWith("../")) {
+            return false
+        }
+        for (i in s.indices) {
+            val c = s[i]
+            if (c == '\\') return false
+            if (c == '/' && i + 1 < s.length) {
+                val next = s[i + 1]
+                if (next == '/' || next == '.') return false
+            }
+        }
+        return true
+    }
+
     /**
-     * 解析相对于基准目录的相对路径并返回规范化路径。
-     *
-     * @param baseDir 基准父目录路径
-     * @param relativePath 目标相对路径
-     * @return 合并规范化后的完整相对路径
+     * 解析相对于基准目录 [baseDir] 的相对路径 [relativePath] 并返回规范化路径。
      */
     fun resolveRelative(baseDir: String, relativePath: String): String {
-        val cleanBase = baseDir.replace('\\', '/').trim().removePrefix("/")
+        val cleanBase = baseDir.replace('\\', '/').trim().trim('/')
         val cleanRel = relativePath.replace('\\', '/').trim().removePrefix("/")
+        if (cleanRel.isEmpty()) return normalizePath(cleanBase)
         val combined = if (cleanBase.isEmpty()) cleanRel else "$cleanBase/$cleanRel"
         return normalizePath(combined)
     }
 
     /**
-     * 根据目标相对路径或带有锚点 '#' 的 URL，在章节列表中精准匹配对应的目标章节。
+     * 根据目标相对路径或带 `#` 锚点的 URL 在章节列表中定位目标章节。
      *
-     * 匹配优先级契约：
-     * 1. 自动兼容 URL 百分号编码（如 %20）；
-     * 2. 包含锚点时，优先完全匹配包含对应锚点的资源路径（如 'part1.xhtml#section2'）；
-     * 3. 若未精准命中特定锚点，则回退匹配文件基准路径一致（忽略锚点）的章节；
-     * 4. 不包含锚点时，直接比对文件基准路径。
-     *
-     * @param chapters 候选章节列表
-     * @param targetPath 目标资源路径或带锚点 URL
-     * @return 匹配命中的 [Chapter]；若完全未匹配则返回 null
+     * 包含锚点时优先精确匹配 `filePath#anchor`，未命中特定锚点时回退匹配基准文件路径。
      */
     fun findChapterByPathOrAnchor(
         chapters: List<Chapter>,
         targetPath: String
     ): Chapter? {
-        val decoded = safeDecodeUrl(targetPath.trim())
-        val normalizedFilePath = normalizePath(decoded.substringBefore('#'))
-        val anchor = decoded.substringAfter('#', "")
+        if (chapters.isEmpty()) return null
+        val rawTrimmed = targetPath.trim()
+        if (rawTrimmed.isEmpty()) return null
 
-        if (anchor.isNotEmpty()) {
-            val targetExact = "$normalizedFilePath#$anchor"
+        val rawBeforeHash = rawTrimmed.substringBefore('#').substringBefore('?')
+        val rawAnchor = rawTrimmed.substringAfter('#', "")
+
+        val normalizedFilePath = normalizePath(safeDecodeUrl(rawBeforeHash))
+        val decodedAnchor = safeDecodeUrl(rawAnchor).trim()
+
+        if (decodedAnchor.isNotEmpty()) {
+            val targetExact = "$normalizedFilePath#$decodedAnchor"
             val exactMatch = chapters.find { ch ->
                 ch.resourcePaths.any { path ->
-                    val normChPath = normalizePath(path)
-                    normChPath.equals(targetExact, ignoreCase = true) ||
-                        safeDecodeUrl(normChPath).equals(targetExact, ignoreCase = true)
+                    matchesExactResourceWithAnchor(path, targetExact)
                 }
             }
             if (exactMatch != null) return exactMatch
         }
 
+        if (normalizedFilePath.isEmpty()) return null
+
         return chapters.find { ch ->
             ch.resourcePaths.any { path ->
-                val normChPath = normalizePath(path)
-                val base = normChPath.substringBefore('#')
-                base.equals(normalizedFilePath, ignoreCase = true) ||
-                    safeDecodeUrl(base).equals(normalizedFilePath, ignoreCase = true)
+                val chBase = normalizePath(safeDecodeUrl(path.substringBefore('#')))
+                chBase.equals(normalizedFilePath, ignoreCase = true)
             }
         }
     }
 
+    private fun matchesExactResourceWithAnchor(resourcePath: String, targetExact: String): Boolean {
+        if (!resourcePath.contains('#')) return false
+        val chBase = normalizePath(safeDecodeUrl(resourcePath.substringBefore('#')))
+        val chAnchor = safeDecodeUrl(resourcePath.substringAfter('#', "")).trim()
+        return "$chBase#$chAnchor".equals(targetExact, ignoreCase = true)
+    }
+
+    /**
+     * 纯 Kotlin 容错 UTF-8 百分号解码器：仅对合法 `%XX` 十六进制字节序列按 UTF-8 解码，
+     * 保留孤立 `%` 与 `+` 原义，彻底消除非法转义字符引发的异常中断。
+     */
     private fun safeDecodeUrl(path: String): String {
         if (!path.contains('%')) return path
-        return try {
-            val guarded = path.replace("+", "%2B")
-            java.net.URLDecoder.decode(guarded, "UTF-8")
-        } catch (_: Exception) {
-            path
+        val len = path.length
+        val sb = StringBuilder(len)
+        var byteBuffer: ByteArray? = null
+        var i = 0
+        while (i < len) {
+            val c = path[i]
+            if (c == '%' && i + 2 < len) {
+                val h1 = hexDigitToInt(path[i + 1])
+                val h2 = hexDigitToInt(path[i + 2])
+                if (h1 >= 0 && h2 >= 0) {
+                    val buf = byteBuffer ?: ByteArray(len).also { byteBuffer = it }
+                    var byteCount = 0
+                    while (i + 2 < len && path[i] == '%') {
+                        val d1 = hexDigitToInt(path[i + 1])
+                        val d2 = hexDigitToInt(path[i + 2])
+                        if (d1 < 0 || d2 < 0) break
+                        buf[byteCount++] = ((d1 shl 4) or d2).toByte()
+                        i += 3
+                    }
+                    sb.append(buf.decodeToString(0, byteCount))
+                    continue
+                }
+            }
+            sb.append(c)
+            i++
         }
+        return sb.toString()
+    }
+
+    private fun hexDigitToInt(c: Char): Int = when (c) {
+        in '0'..'9' -> c - '0'
+        in 'a'..'f' -> c - 'a' + 10
+        in 'A'..'F' -> c - 'A' + 10
+        else -> -1
     }
 }

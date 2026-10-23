@@ -6,12 +6,12 @@ package com.dollchestra.aperire.ui.settings
 
 import androidx.annotation.StringRes
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.BookCssStyleFilter
-import com.dollchestra.aperire.domain.model.BookshelfSortBy
-import com.dollchestra.aperire.domain.model.BookshelfSortOrder
-import com.dollchestra.aperire.domain.model.BookshelfViewMode
-import com.dollchestra.aperire.domain.model.DarkModePreference
-import com.dollchestra.aperire.domain.model.PaletteStylePreference
+import com.dollchestra.aperire.domain.model.reader.BookCssStyleFilter
+import com.dollchestra.aperire.domain.model.settings.BookshelfSortBy
+import com.dollchestra.aperire.domain.model.settings.BookshelfSortOrder
+import com.dollchestra.aperire.domain.model.settings.BookshelfViewMode
+import com.dollchestra.aperire.domain.model.settings.DarkModePreference
+import com.dollchestra.aperire.domain.model.settings.PaletteStylePreference
 
 /* =========================================================================
  * 外观与主题偏好展示映射 (Appearance & Theme Presentation)

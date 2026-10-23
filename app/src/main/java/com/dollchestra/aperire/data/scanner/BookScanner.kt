@@ -4,7 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
-import com.dollchestra.aperire.domain.model.BookManagementSettings
+import com.dollchestra.aperire.domain.model.settings.BookManagementSettings
 import java.util.ArrayDeque
 
 /**

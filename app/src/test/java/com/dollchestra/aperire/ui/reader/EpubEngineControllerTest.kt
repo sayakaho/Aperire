@@ -1,7 +1,7 @@
 package com.dollchestra.aperire.ui.reader
 
-import com.dollchestra.aperire.domain.model.Chapter
-import com.dollchestra.aperire.domain.model.ReadingSettings
+import com.dollchestra.aperire.domain.model.book.Chapter
+import com.dollchestra.aperire.domain.model.settings.ReadingSettings
 import com.dollchestra.aperire.domain.model.reader.HapticFeedbackType
 import com.dollchestra.aperire.domain.model.reader.PullDirection
 import com.dollchestra.aperire.domain.model.reader.ReaderOutboundEvent
@@ -324,19 +324,19 @@ class EpubEngineControllerTest {
         )
 
         assertEquals(
-            com.dollchestra.aperire.domain.model.reader.EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark),
+            com.dollchestra.aperire.domain.reader.service.EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark),
             controller.lastPaletteCommand
         )
         assertEquals(
-            com.dollchestra.aperire.domain.model.reader.EpubSliceMapper.createTypographyCommand(settings),
+            com.dollchestra.aperire.domain.reader.service.EpubSliceMapper.createTypographyCommand(settings),
             controller.lastTypographyCommand
         )
         assertEquals(
-            com.dollchestra.aperire.domain.model.reader.EpubSliceMapper.createPageModeCommand(settings, settings.scrollOverlapDp.toFloat()),
+            com.dollchestra.aperire.domain.reader.service.EpubSliceMapper.createPageModeCommand(settings, settings.scrollOverlapDp.toFloat()),
             controller.lastPageModeCommand
         )
         assertEquals(
-            com.dollchestra.aperire.domain.model.reader.EpubSliceMapper.createGesturesCommand(settings),
+            com.dollchestra.aperire.domain.reader.service.EpubSliceMapper.createGesturesCommand(settings),
             controller.lastGesturesCommand
         )
     }

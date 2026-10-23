@@ -112,10 +112,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.Book
-import com.dollchestra.aperire.domain.model.Chapter
-import com.dollchestra.aperire.domain.model.ReadingProgress
-import com.dollchestra.aperire.domain.model.TocNode
+import com.dollchestra.aperire.domain.model.book.Book
+import com.dollchestra.aperire.domain.model.book.Chapter
+import com.dollchestra.aperire.domain.model.book.ReadingProgress
+import com.dollchestra.aperire.domain.model.book.TocNode
 import com.dollchestra.aperire.ui.components.BookCover
 import com.dollchestra.aperire.ui.components.CoverBlurBackdrop
 import com.dollchestra.aperire.ui.components.CoverBlurScrim
