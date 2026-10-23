@@ -4,28 +4,34 @@ import type {
 } from './types';
 import { THEME_MANAGED_CLASSES } from './types';
 import { readerStore } from './store';
+import { purgeInitialTheme } from './utils';
 
 export function applyPaletteToDom(palette: PaletteState): void {
     const root = document.documentElement;
-    root.style.setProperty('--reader-bg', palette.bgHex);
-    root.style.setProperty('--reader-fg', palette.fgHex);
-    root.style.setProperty('--reader-img-brightness', `${palette.imgBrightness ?? 1.0}`);
+    root.style.setProperty('--reader-bg', palette.bgHex, 'important');
+    root.style.setProperty('--reader-fg', palette.fgHex, 'important');
+    root.style.setProperty('--reader-img-brightness', `${palette.imgBrightness ?? 1.0}`, 'important');
+
+    if (document.body) {
+        document.body.style.setProperty('background-color', palette.bgHex, 'important');
+        document.body.style.setProperty('color', palette.fgHex, 'important');
+    }
 }
 
 export function applyTypographyToDom(typography: TypographyState): void {
     updateViewportVars();
     const root = document.documentElement;
-    root.style.setProperty('--reader-font-size', `${typography.fontSizePx}px`);
-    root.style.setProperty('--reader-line-height', typography.lineHeight.toString());
-    root.style.setProperty('--reader-para-spacing', `${typography.paraSpacingPx}px`);
+    root.style.setProperty('--reader-font-size', `${typography.fontSizePx}px`, 'important');
+    root.style.setProperty('--reader-line-height', typography.lineHeight.toString(), 'important');
+    root.style.setProperty('--reader-para-spacing', `${typography.paraSpacingPx}px`, 'important');
 
-    if (typography.fontFamily) root.style.setProperty('--reader-font-family', typography.fontFamily);
-    if (typography.fontWeight !== undefined) root.style.setProperty('--reader-font-weight', `${typography.fontWeight}`);
-    if (typography.letterSpacingPx !== undefined) root.style.setProperty('--reader-letter-spacing', `${typography.letterSpacingPx}px`);
-    if (typography.wordSpacingPx !== undefined) root.style.setProperty('--reader-word-spacing', `${typography.wordSpacingPx}px`);
-    if (typography.indentEm !== undefined) root.style.setProperty('--reader-indent', `${typography.indentEm}em`);
-    if (typography.textAlign) root.style.setProperty('--reader-text-align', typography.textAlign);
-    if (typography.hyphens) root.style.setProperty('--reader-hyphens', typography.hyphens);
+    if (typography.fontFamily) root.style.setProperty('--reader-font-family', typography.fontFamily, 'important');
+    if (typography.fontWeight !== undefined) root.style.setProperty('--reader-font-weight', `${typography.fontWeight}`, 'important');
+    if (typography.letterSpacingPx !== undefined) root.style.setProperty('--reader-letter-spacing', `${typography.letterSpacingPx}px`, 'important');
+    if (typography.wordSpacingPx !== undefined) root.style.setProperty('--reader-word-spacing', `${typography.wordSpacingPx}px`, 'important');
+    if (typography.indentEm !== undefined) root.style.setProperty('--reader-indent', `${typography.indentEm}em`, 'important');
+    if (typography.textAlign) root.style.setProperty('--reader-text-align', typography.textAlign, 'important');
+    if (typography.hyphens) root.style.setProperty('--reader-hyphens', typography.hyphens, 'important');
 
     if (typography.styleClasses) {
         setStyleClasses(typography.styleClasses);
@@ -71,6 +77,7 @@ export function setStyleClasses(classes: string[]): void {
  * 在 DOM 就绪时全量同步当前 Store 的全部主题与布局类名至 DOM
  */
 export function syncAllThemeToDom(): void {
+    purgeInitialTheme();
     const state = readerStore.getState();
     applyPaletteToDom(state.palette);
     applyTypographyToDom(state.typography);

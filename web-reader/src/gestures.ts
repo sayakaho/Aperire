@@ -206,8 +206,9 @@ function handlePagedMove(
     if (state.gestureMode === 'undecided') {
         if (absDx < 10 || absDx <= absDy) return;
 
-        const step = window.innerWidth;
-        const maxScroll = Math.max(0, getScrollWidth() - step);
+        // 从 PagedLayout 纯内存度量缓存直接读取，零 DOM 查询，彻底杜绝 touchmove 关键路径上的强制同步重排
+        const metrics = stageManager.pagedLayout.getMetrics();
+        const maxScroll = metrics.maxScroll;
         const currentChapterIdx = stageManager.getCurrentChapterIndex();
         const { totalChapters } = getMetadata();
 
@@ -343,6 +344,7 @@ export function initGestures(): void {
     let holdTimer: ReturnType<typeof setTimeout> | null = null;
     let imageLongPressTimer: ReturnType<typeof setTimeout> | null = null;
     let didHoldBrake = false;
+    let isMultiTouchLocked = false;
 
     document.addEventListener('contextmenu', (e) => {
         e.preventDefault();
@@ -379,9 +381,15 @@ export function initGestures(): void {
             imageLongPressTimer = null;
         }
 
-        // 检测到多指操作立即取消并还原位移，防止双指缩放被误判为翻页或阻尼拉动
+        // 检测到多指操作立即进入多指闭锁状态并重置手势，防止双指缩放被误判为翻页或阻尼拉动
         if (e.touches.length > 1) {
+            isMultiTouchLocked = true;
             resetMultiTouchDefense();
+            return;
+        }
+
+        // 若前序多指尚未完全离屏（touches 仍有残留手指），拒绝接受新的单指手势
+        if (isMultiTouchLocked) {
             return;
         }
 
@@ -419,10 +427,11 @@ export function initGestures(): void {
     // 全局通用被动 touchmove 监听器：零阻塞滚动线程，专用于取消定时器与停止垂直惯性
     document.addEventListener('touchmove', (e) => {
         if (e.touches.length > 1) {
+            isMultiTouchLocked = true;
             resetMultiTouchDefense();
             return;
         }
-        if (!touchState || touchState.consumed) return;
+        if (isMultiTouchLocked || !touchState || touchState.consumed) return;
 
         let targetTouch: Touch | null = null;
         for (let i = 0; i < e.touches.length; i++) {
@@ -456,8 +465,9 @@ export function initGestures(): void {
 
     // 水平分页模式专用的非被动 touchmove 监听器：垂直模式下完全不挂载，彻底释放硬件滚动合成器
     const onPagedTouchMove = (e: TouchEvent) => {
-        if (!isPaged() || !touchState || touchState.consumed) return;
+        if (!isPaged() || isMultiTouchLocked || !touchState || touchState.consumed) return;
         if (e.touches.length > 1) {
+            isMultiTouchLocked = true;
             resetMultiTouchDefense();
             return;
         }
@@ -502,7 +512,7 @@ export function initGestures(): void {
         syncTouchMoveListener(curr.mode === 'paged');
     });
 
-    document.addEventListener('touchcancel', () => {
+    document.addEventListener('touchcancel', (e) => {
         if (holdTimer !== null) {
             clearTimeout(holdTimer);
             holdTimer = null;
@@ -512,6 +522,9 @@ export function initGestures(): void {
             imageLongPressTimer = null;
         }
         didHoldBrake = false;
+        if (e.touches.length === 0) {
+            isMultiTouchLocked = false;
+        }
         if (!touchState) return;
         try {
             if (touchState.gestureMode === 'damped') {
@@ -534,6 +547,12 @@ export function initGestures(): void {
             clearTimeout(imageLongPressTimer);
             imageLongPressTimer = null;
         }
+
+        // 所有手指完全离开屏幕时解除多指闭锁状态
+        if (e.touches.length === 0) {
+            isMultiTouchLocked = false;
+        }
+
         if (!touchState) return;
         try {
             let targetTouch: Touch | null = null;

@@ -42,6 +42,17 @@ export function ensureActiveStage(): HTMLElement {
 }
 
 /**
+ * 幂等且同步清除初始主题内联样式标签，彻底根除 #mr-initial-theme 残留导致的 !important 样式阻断
+ */
+export function purgeInitialTheme(): void {
+    if (typeof document === 'undefined') return;
+    const initialTheme = document.getElementById('mr-initial-theme');
+    if (initialTheme) {
+        initialTheme.remove();
+    }
+}
+
+/**
  * 幂等展示主舞台并清理初始主题内联样式标签，解决 #mr-initial-theme 残留导致动态样式失效
  */
 export function revealStageOnce(): void {
@@ -49,10 +60,7 @@ export function revealStageOnce(): void {
     if (document.body && !document.body.classList.contains('mr-ready')) {
         document.body.classList.add('mr-ready');
     }
-    const initialTheme = document.getElementById('mr-initial-theme');
-    if (initialTheme) {
-        initialTheme.remove();
-    }
+    purgeInitialTheme();
 }
 
 export function getScrollX(): number {

@@ -10,7 +10,15 @@ export interface StageEntry {
     section: HTMLElement;
     newBodyClasses: string[];
     url?: string;
-    styleElements?: (HTMLStyleElement | HTMLLinkElement)[];
+}
+
+export interface LayoutMetrics {
+    readonly viewportWidth: number;
+    readonly viewportHeight: number;
+    readonly totalExtent: number;
+    readonly maxScroll: number;
+    readonly totalPages: number;
+    readonly step: number;
 }
 
 export interface TurnPageContext {
@@ -38,6 +46,8 @@ export interface LayoutEngineCallbacks {
 export interface LayoutEngine {
     setCallbacks(callbacks: LayoutEngineCallbacks): void;
     mount(entry: StageEntry): void;
+    getMetrics(): LayoutMetrics;
+    markDirty(): void;
     getVisibleBlockIndex(section?: HTMLElement): number;
     scrollToChapter(
         section: HTMLElement,
@@ -64,7 +74,7 @@ export interface LayoutEngine {
     turnNextPage(context: TurnPageContext): void;
     turnPrevPage(context: TurnPageContext): void;
     scrollToBlock(blockIndex: number): void;
-    updateMetrics?(section?: HTMLElement): void;
+    updateMetrics(section?: HTMLElement): LayoutMetrics;
     dragFollow?(dx: number): void;
     cancelDrag?(): void;
     springBack?(fromX: number): void;

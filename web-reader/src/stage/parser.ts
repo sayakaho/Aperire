@@ -12,6 +12,15 @@ export interface ExtractedChapter {
     cleanHtml: string;
 }
 
+const CHARSET_REGEX = /@charset\s+["'][^"']*["'];?/gi;
+const INITIAL_THEME_ID_REGEX = /\bid\s*=\s*["']mr-initial-theme["']/i;
+const CHAPTER_STYLE_ID_REGEX = /\bid\s*=\s*["']mr-chapter-style["']/i;
+const STYLE_TAG_REGEX = /<style(?:\s+[^>]*)?>([\s\S]*?)<\/style>/gi;
+const LINK_STYLESHEET_REGEX = /<link\b(?=[^>]*\brel=["']stylesheet["'])(?=[^>]*\bhref=["']([^"']+)["'])[^>]*>/gi;
+const BODY_CLASS_REGEX = /<body[^>]*class=["']([^"']*)["'][^>]*>/i;
+const SECTION_MR_CHAPTER_REGEX = /<section[^>]*class=["'][^"']*mr-chapter[^"']*["'][^>]*>([\s\S]*?)<\/section>/i;
+const BODY_CONTENT_REGEX = /<body[^>]*>([\s\S]*?)<\/body>/i;
+
 /**
  * 在 <head> 中维护单一专用的 <style id="mr-chapter-style">，切章时直接替换 textContent 为当前章节 CSS
  */
@@ -27,7 +36,7 @@ export function applyChapterStyles(cssText: string): void {
 }
 
 /**
- * 清空或移除专属章节样式
+ * 清空专属章节样式
  */
 export function removeChapterStyles(_chapterIndex?: number): void {
     if (typeof document === 'undefined') return;
@@ -42,35 +51,55 @@ export function removeChapterStyles(_chapterIndex?: number): void {
 }
 
 /**
- * 极简高效纯文本提取章节数据：提取 CSS 文本、body 类名和正文 section HTML，彻底消除 DOMParser 开销
+ * 健壮且极速地从 HTML 纯文本提取章节样式、body 类名及规范化正文
+ * 1. 外联 <link rel="stylesheet" href="..."> 转换为头部 @import url("...")，保证外部 CSS 级联生效
+ * 2. 剥离内联 <style> 中的 @charset，杜绝多 style 合并时的语法解析中断
+ * 3. 严格排除 #mr-initial-theme 与 #mr-chapter-style
  */
 export function extractChapterData(htmlText: string, chapterIndex: number): ExtractedChapter {
-    let cssText = '';
-    const styleRegex = /<style(?:\s+[^>]*)?>([\s\S]*?)<\/style>/gi;
-    let match: RegExpExecArray | null;
-    while ((match = styleRegex.exec(htmlText)) !== null) {
-        const fullTag = match[0];
-        if (!fullTag.includes('id="mr-initial-theme"') && !fullTag.includes("id='mr-initial-theme'")) {
-            cssText += match[1] + '\n';
+    const importRules: string[] = [];
+    const styleRules: string[] = [];
+
+    // 1. 扫描并转换外联样式表为 @import 规则
+    let linkMatch: RegExpExecArray | null;
+    LINK_STYLESHEET_REGEX.lastIndex = 0;
+    while ((linkMatch = LINK_STYLESHEET_REGEX.exec(htmlText)) !== null) {
+        const href = linkMatch[1]?.trim();
+        if (href && !href.includes('__aperire')) {
+            importRules.push(`@import url("${href}");`);
         }
     }
 
-    const bodyClassMatch = /<body[^>]*class=["']([^"']*)["'][^>]*>/i.exec(htmlText);
+    // 2. 扫描并清洗内联样式标签
+    let styleMatch: RegExpExecArray | null;
+    STYLE_TAG_REGEX.lastIndex = 0;
+    while ((styleMatch = STYLE_TAG_REGEX.exec(htmlText)) !== null) {
+        const fullTag = styleMatch[0];
+        if (!INITIAL_THEME_ID_REGEX.test(fullTag) && !CHAPTER_STYLE_ID_REGEX.test(fullTag)) {
+            const rawCss = styleMatch[1].replace(CHARSET_REGEX, '').trim();
+            if (rawCss) {
+                styleRules.push(rawCss);
+            }
+        }
+    }
+
+    // 3. 构建合法的单一样式表：@import 规则置顶，后接内联局部样式
+    const cssText = [...importRules, ...styleRules].join('\n');
+
+    // 4. 提取 body 类名
+    const bodyClassMatch = BODY_CLASS_REGEX.exec(htmlText);
     const bodyClasses = bodyClassMatch && bodyClassMatch[1]
         ? bodyClassMatch[1].trim().split(/\s+/).filter(Boolean)
         : [];
 
+    // 5. 提取正文内容
     let bodyContent = '';
-    const sectionMatch = /<section[^>]*class=["'][^"']*mr-chapter[^"']*["'][^>]*>([\s\S]*?)<\/section>/i.exec(htmlText);
+    const sectionMatch = SECTION_MR_CHAPTER_REGEX.exec(htmlText);
     if (sectionMatch) {
         bodyContent = sectionMatch[1];
     } else {
-        const bodyContentMatch = /<body[^>]*>([\s\S]*?)<\/body>/i.exec(htmlText);
-        if (bodyContentMatch) {
-            bodyContent = bodyContentMatch[1];
-        } else {
-            bodyContent = htmlText;
-        }
+        const bodyContentMatch = BODY_CONTENT_REGEX.exec(htmlText);
+        bodyContent = bodyContentMatch ? bodyContentMatch[1] : htmlText;
     }
 
     const filteredClasses = bodyClasses.filter(
@@ -89,8 +118,9 @@ export function extractChapterData(htmlText: string, chapterIndex: number): Extr
 
 /**
  * 极简原子直连切章挂载：
- * 1. 在 <head> 中更新单一专用的 <style id="mr-chapter-style"> 为当前章节 CSS；
- * 2. 将清洗好的 HTML 字符串直接注入 activeStage 容器。
+ * 1. 样式优先原子注入：确保 DOM 挂载时 CSSOM 规则已就绪，消除 FOUC
+ * 2. innerHTML 单步直连：原生 C++ 构建当前章节 DOM，一步回收旧章节
+ * 3. firstElementChild 优先获取：以 O(1) 替代慢速 querySelector 属性检索
  */
 export function mountChapterDirect(
     activeStage: HTMLElement,
@@ -100,8 +130,8 @@ export function mountChapterDirect(
     const data = extractChapterData(htmlText, chapterIndex);
     applyChapterStyles(data.cssText);
     activeStage.innerHTML = data.cleanHtml;
-    const section = (activeStage.querySelector<HTMLElement>(`[data-chapter-index="${chapterIndex}"]`)
-        || activeStage.firstElementChild) as HTMLElement;
+    const section = (activeStage.firstElementChild ||
+        activeStage.querySelector<HTMLElement>(`[data-chapter-index="${chapterIndex}"]`)) as HTMLElement;
     return {
         section,
         bodyClasses: data.bodyClasses
