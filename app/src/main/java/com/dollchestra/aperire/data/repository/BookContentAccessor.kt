@@ -3,8 +3,8 @@ package com.dollchestra.aperire.data.repository
 import android.content.Context
 import android.graphics.Bitmap
 import com.dollchestra.aperire.data.db.AppDatabase
-import com.dollchestra.aperire.data.parser.BookParserRegistry
 import com.dollchestra.aperire.data.parser.EpubParser
+import com.dollchestra.aperire.data.parser.TxtParser
 import com.dollchestra.aperire.data.parser.epub.CoverBitmapDecoder
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.storage.BookStorageHelper
@@ -29,7 +29,7 @@ import java.io.InputStream
  */
 class BookContentAccessor(
     private val context: Context,
-    private val bookRepository: BookRepository? = null
+    private val bookRepository: BookRepository
 ) {
 
     companion object {
@@ -77,7 +77,7 @@ class BookContentAccessor(
                 if (success && coverFile.exists() && coverFile.length() > 0) {
                     if (book.coverPath != targetRelative) {
                         bookDao.updateCoverPath(book.id, targetRelative)
-                        bookRepository?.getCachedBook(book.id)?.let {
+                        bookRepository.getCachedBook(book.id)?.let {
                             bookRepository.putCachedBook(it.copy(coverPath = targetRelative))
                         }
                     }
@@ -85,7 +85,7 @@ class BookContentAccessor(
                 } else {
                     if (book.coverPath == null) {
                         bookDao.updateCoverPath(book.id, "")
-                        bookRepository?.getCachedBook(book.id)?.let {
+                        bookRepository.getCachedBook(book.id)?.let {
                             bookRepository.putCachedBook(it.copy(coverPath = ""))
                         }
                     }
@@ -109,12 +109,17 @@ class BookContentAccessor(
      */
     suspend fun loadChapterBlocks(bookId: Long, chapterIndex: Int): List<ReaderBlock> =
         withContext(Dispatchers.IO) {
-            val book = bookDao.getBookById(bookId) ?: error("Book $bookId not found")
+            val book = bookRepository.getCachedBook(bookId)
+                ?: bookDao.getBookById(bookId)?.toDomain()
+                ?: error("Book $bookId not found")
             val chapter = bookDao.getChapter(bookId, chapterIndex)
                 ?: error("Chapter $chapterIndex for book $bookId not found")
 
-            val parser = BookParserRegistry.getParser(book.format)
-            parser.loadChapterBlocks(context, book.toDomain(), chapter.toDomain())
+            if (book.format.equals("txt", ignoreCase = true)) {
+                TxtParser.loadChapterBlocks(context, book, chapter.toDomain())
+            } else {
+                emptyList()
+            }
         }
 
     /**
@@ -127,7 +132,9 @@ class BookContentAccessor(
         maxLength: Int = DEFAULT_SNIPPET_MAX_LENGTH,
         archive: EpubArchive? = null
     ): String = withContext(Dispatchers.IO) {
-        val book = bookDao.getBookById(bookId) ?: return@withContext ""
+        val book = bookRepository.getCachedBook(bookId)
+            ?: bookDao.getBookById(bookId)?.toDomain()
+            ?: return@withContext ""
         val chapter = bookDao.getChapter(bookId, chapterIndex)?.toDomain() ?: return@withContext ""
 
         if (book.format.equals("epub", ignoreCase = true)) {

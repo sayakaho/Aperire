@@ -57,8 +57,6 @@ class BookParserRegistryTest {
             override fun canParse(extension: String): Boolean = extension == "dummy"
             override suspend fun parseBook(file: File, bookId: Long, fallbackTitle: String): ParsedBook =
                 ParsedBook(title = "Dummy", format = "dummy", charset = "UTF-8", chapters = emptyList())
-            override suspend fun loadChapterBlocks(file: File, book: Book, chapter: Chapter): List<ReaderBlock> =
-                emptyList()
         }
 
         BookParserRegistry.register(dummyParser)
@@ -90,7 +88,7 @@ class BookParserRegistryTest {
             totalChapters = parsed.chapters.size
         )
 
-        val blocksCh1 = parser.loadChapterBlocks(tempFile, book, parsed.chapters[0])
+        val blocksCh1 = TxtParser.loadChapterBlocks(tempFile, book, parsed.chapters[0])
         assertTrue(blocksCh1.isNotEmpty())
     }
 }

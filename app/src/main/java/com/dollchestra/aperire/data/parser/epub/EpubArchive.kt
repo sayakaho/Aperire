@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import androidx.collection.LruCache
 import com.dollchestra.aperire.data.storage.BookStorageHelper
+import com.dollchestra.aperire.domain.reader.math.ReaderPathMath.normalizePath
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipFile as CommonsZipFile
 import java.io.File
@@ -125,25 +126,6 @@ class EpubArchive private constructor(
                 open(pfd)
             }
         }
-
-        /**
-         * 规范化路径：委托至领域层统一工具 [com.dollchestra.aperire.domain.reader.math.ReaderPathMath.normalizePath]。
-         *
-         * @param path 原始路径字符串
-         * @return 消除冗余斜杠与相对跳跃的规范化路径
-         */
-        fun normalizePath(path: String): String =
-            com.dollchestra.aperire.domain.reader.math.ReaderPathMath.normalizePath(path)
-
-        /**
-         * 解析相对于基准目录的相对路径：委托至领域层统一工具 [com.dollchestra.aperire.domain.reader.math.ReaderPathMath.resolveRelative]。
-         *
-         * @param baseDir 基准目录路径
-         * @param relativePath 目标相对路径
-         * @return 绝对化规范路径
-         */
-        fun resolveRelative(baseDir: String, relativePath: String): String =
-            com.dollchestra.aperire.domain.reader.math.ReaderPathMath.resolveRelative(baseDir, relativePath)
     }
 
     /**

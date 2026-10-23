@@ -7,7 +7,7 @@ import com.dollchestra.aperire.data.remote.RemoteBodyException
 import com.dollchestra.aperire.data.remote.sync.RemoteBinaryGateway
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
 import com.dollchestra.aperire.data.remote.webdav.WebDavClient
-import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
+import com.dollchestra.aperire.domain.system.WebDavConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.io.File
@@ -40,16 +40,6 @@ class WebDavRepository(
         const val REMOTE_COVERS_DIR = "covers"
         const val GC_ORPHAN_HASH_MIN_LENGTH = 8
     }
-
-    constructor(
-        context: Context,
-        configStore: WebDavConfigStore = WebDavConfigStore(context),
-        bookRepository: BookRepository = BookRepository(context)
-    ) : this(
-        configStore = configStore,
-        bookRepository = bookRepository,
-        syncCoordinator = SyncCoordinator(context, bookRepository = bookRepository)
-    )
 
     /**
      * 响应式监听当前保存的 WebDAV 配置。

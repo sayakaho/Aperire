@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
+import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import java.util.ArrayDeque
 
@@ -19,16 +20,6 @@ data class ScannedFile(
     val size: Long,
     val directoryName: String = ""
 )
-
-/**
- * 当设定的扫描目录 SAF 访问权限已被系统吊销、失效或重置时抛出的领域安全异常。
- *
- * @property directoryUriString 失去持久化授权的树根 URI 字符串
- */
-class DirectoryPermissionRevokedException(
-    val directoryUriString: String,
-    cause: Throwable? = null
-) : SecurityException("SAF directory permission has expired or was revoked for: $directoryUriString", cause)
 
 /**
  * 本地书籍文件 SAF 树状目录遍历扫描器。
@@ -216,7 +207,7 @@ class BookScanner(private val context: Context) {
                     }
                 } catch (e: SecurityException) {
                     Log.e(TAG, "SAF permission denied for directory: $dirUriString (currentDocId: $currentDocId)", e)
-                    throw DirectoryPermissionRevokedException(dirUriString, e)
+                    throw StoragePermissionRevokedException(dirUriString, e)
                 } catch (e: Exception) {
                     Log.e(TAG, "Unexpected error querying children for: $dirUriString", e)
                     throw e

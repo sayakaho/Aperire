@@ -6,8 +6,7 @@ package com.dollchestra.aperire.data.repository
 data class ExistingBookFingerprints(
     val sourceUris: Set<String> = emptySet(),
     val fileNamesAndSizes: Set<Pair<String, Long>> = emptySet(),
-    val titlesAndSizes: Set<Pair<String, Long>> = emptySet(),
-    val hashes: Set<String> = emptySet()
+    val titlesAndSizes: Set<Pair<String, Long>> = emptySet()
 ) {
     /**
      * 判断指定文件是否与库中已有书籍发生特征碰撞。

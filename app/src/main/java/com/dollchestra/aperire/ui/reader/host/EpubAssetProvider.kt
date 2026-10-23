@@ -7,6 +7,7 @@ import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.parser.epub.EpubChapterPipeline
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.reader.math.ReaderPathMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.service.EpubSliceMapper
 import com.dollchestra.aperire.domain.reader.protocol.InitialReaderConfig
@@ -54,8 +55,7 @@ class EpubAssetProvider(
     private val book: Book,
     private val chaptersProvider: () -> List<Chapter>,
     private val paramsProvider: () -> EpubRenderParams,
-    private val pipeline: EpubChapterPipeline = EpubChapterPipeline(),
-    private val archiveProvider: (() -> EpubArchive?)? = null
+    private val pipeline: EpubChapterPipeline = EpubChapterPipeline()
 ) : AutoCloseable {
     private var internalArchive: EpubArchive? = null
     private val archiveLock = Any()
@@ -87,9 +87,6 @@ class EpubAssetProvider(
     }
 
     private fun resolveArchive(): EpubArchive? {
-        if (archiveProvider != null) {
-            return archiveProvider.invoke()
-        }
         return internalArchive ?: synchronized(archiveLock) {
             internalArchive ?: runCatching {
                 EpubArchive.open(context, book.fileUri)
@@ -201,7 +198,7 @@ class EpubAssetProvider(
         }
 
         val archive = resolveArchive() ?: return createNotFoundResponse()
-        val targetPath = EpubArchive.normalizePath(relPath)
+        val targetPath = ReaderPathMath.normalizePath(relPath)
 
         // 2. 如果是章节 HTML，以 text/html 格式返回预装配渲染外壳与桥接脚本的完整流
         if (targetPath.endsWith(".xhtml", ignoreCase = true) ||

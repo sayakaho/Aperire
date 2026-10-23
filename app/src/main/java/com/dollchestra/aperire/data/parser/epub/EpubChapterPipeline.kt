@@ -3,6 +3,7 @@ package com.dollchestra.aperire.data.parser.epub
 import android.graphics.BitmapFactory
 import androidx.collection.LruCache
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.reader.math.ReaderPathMath
 import org.jsoup.Jsoup
 import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Document
@@ -73,17 +74,17 @@ class EpubChapterPipeline(
         chapters: List<Chapter>
     ): Chapter? {
         if (chapters.isEmpty()) return null
-        val normTarget = EpubArchive.normalizePath(targetPath)
+        val normTarget = ReaderPathMath.normalizePath(targetPath)
         chapters.find { ch ->
             val primary = ch.primaryResourcePath ?: ch.resourcePath
-            primary != null && EpubArchive.normalizePath(primary).equals(normTarget, ignoreCase = true)
+            primary != null && ReaderPathMath.normalizePath(primary).equals(normTarget, ignoreCase = true)
         }?.let { return it }
 
         return chapters.find { ch ->
             val primary = ch.primaryResourcePath?.substringBefore('#')
-            (primary != null && EpubArchive.normalizePath(primary).equals(normalizedTarget, ignoreCase = true)) ||
+            (primary != null && ReaderPathMath.normalizePath(primary).equals(normalizedTarget, ignoreCase = true)) ||
                 ch.resourcePaths.any { path ->
-                    EpubArchive.normalizePath(path.substringBefore('#')).equals(normalizedTarget, ignoreCase = true)
+                    ReaderPathMath.normalizePath(path.substringBefore('#')).equals(normalizedTarget, ignoreCase = true)
                 }
         }
     }
@@ -177,9 +178,6 @@ class EpubChapterPipeline(
      */
     fun wrapInStageStructure(doc: Document, chapterIndex: Int): String {
         val body = doc.body() ?: return doc.outerHtml()
-
-        // 若历史遗留存在 #mr-active-stage 容器，无条件先将其解包并提升内部子节点
-        body.selectFirst("#mr-active-stage")?.unwrap()
 
         // 若正文已具备标准 section.mr-chapter，补齐属性后返回，杜绝重复嵌套
         val existingSection = body.selectFirst("section.mr-chapter")
@@ -320,7 +318,7 @@ class EpubChapterPipeline(
         rebaseUrls: Boolean = true,
         harvest: Boolean = true
     ): Pair<Long, List<com.dollchestra.aperire.domain.book.BookIllustration>> {
-        val normChapterPath = EpubArchive.normalizePath(chapterFilePath)
+        val normChapterPath = ReaderPathMath.normalizePath(chapterFilePath)
         val baseDir = if (normChapterPath.contains('/')) {
             normChapterPath.substringBeforeLast('/') + "/"
         } else {
@@ -364,7 +362,7 @@ class EpubChapterPipeline(
                     val resolvedPath = when {
                         src.startsWith("/") -> src.removePrefix("/")
                         rebaseUrls && isRelativeResourceUrl(src) -> {
-                            val resolved = EpubArchive.resolveRelative(baseDir, src)
+                            val resolved = ReaderPathMath.resolveRelative(baseDir, src)
                             node.attr("src", "/$resolved")
                             resolved
                         }
@@ -425,11 +423,11 @@ class EpubChapterPipeline(
                     "image" -> {
                         val href = node.attr("href").trim()
                         if (href.isNotEmpty() && isRelativeResourceUrl(href)) {
-                            node.attr("href", "/${EpubArchive.resolveRelative(baseDir, href)}")
+                            node.attr("href", "/${ReaderPathMath.resolveRelative(baseDir, href)}")
                         }
                         val xlinkHref = node.attr("xlink:href").trim()
                         if (xlinkHref.isNotEmpty() && isRelativeResourceUrl(xlinkHref)) {
-                            val resolved = EpubArchive.resolveRelative(baseDir, xlinkHref)
+                            val resolved = ReaderPathMath.resolveRelative(baseDir, xlinkHref)
                             node.attr("xlink:href", "/$resolved")
                             if (!node.hasAttr("href")) {
                                 node.attr("href", "/$resolved")
@@ -474,7 +472,7 @@ class EpubChapterPipeline(
     private fun rebaseAttr(el: org.jsoup.nodes.Element, attr: String, baseDir: String) {
         val value = el.attr(attr).trim()
         if (value.isNotEmpty() && isRelativeResourceUrl(value)) {
-            el.attr(attr, "/${EpubArchive.resolveRelative(baseDir, value)}")
+            el.attr(attr, "/${ReaderPathMath.resolveRelative(baseDir, value)}")
         }
     }
 
@@ -483,7 +481,7 @@ class EpubChapterPipeline(
         if (value.isNotEmpty() && isRelativeResourceUrl(value)) {
             val pathWithoutSuffix = value.substringBefore('#').substringBefore('?')
             val suffix = value.removePrefix(pathWithoutSuffix)
-            val resolved = EpubArchive.resolveRelative(baseDir, pathWithoutSuffix)
+            val resolved = ReaderPathMath.resolveRelative(baseDir, pathWithoutSuffix)
             el.attr(attr, "/$resolved$suffix")
         }
     }
@@ -497,7 +495,7 @@ class EpubChapterPipeline(
                 val url = if (spaceIdx != -1) trimmed.substring(0, spaceIdx) else trimmed
                 val descriptor = if (spaceIdx != -1) trimmed.substring(spaceIdx) else ""
                 if (isRelativeResourceUrl(url)) {
-                    val resolved = EpubArchive.resolveRelative(baseDir, url)
+                    val resolved = ReaderPathMath.resolveRelative(baseDir, url)
                     "/$resolved$descriptor"
                 } else {
                     part
@@ -514,7 +512,7 @@ class EpubChapterPipeline(
             if (isRelativeResourceUrl(rawUrl)) {
                 val pathWithoutSuffix = rawUrl.substringBefore('#').substringBefore('?')
                 val suffix = rawUrl.removePrefix(pathWithoutSuffix)
-                val resolved = EpubArchive.resolveRelative(baseDir, pathWithoutSuffix)
+                val resolved = ReaderPathMath.resolveRelative(baseDir, pathWithoutSuffix)
                 "url($quote/$resolved$suffix$quote)"
             } else {
                 match.value
@@ -600,7 +598,7 @@ class EpubChapterPipeline(
      * 优先通过文件头快速解码，带内存 LRU 缓存加速。
      */
     fun resolveImageDimensions(archive: EpubArchive, imagePath: String, bookId: Long = 0L): Pair<Int, Int>? {
-        val normalized = EpubArchive.normalizePath(imagePath)
+        val normalized = ReaderPathMath.normalizePath(imagePath)
         val cacheKey = if (bookId != 0L) "$bookId:$normalized" else normalized
         imageDimensionsCache.get(cacheKey)?.let { return it }
 
@@ -663,7 +661,7 @@ class EpubChapterPipeline(
             chapterIllustrations: List<List<com.dollchestra.aperire.domain.book.BookIllustration>>,
             coverPath: String? = null
         ): List<com.dollchestra.aperire.domain.book.BookIllustration> {
-            val normCover = coverPath?.let { EpubArchive.normalizePath(it).lowercase() }
+            val normCover = coverPath?.let { ReaderPathMath.normalizePath(it).lowercase() }
             val chapterOccurrences = mutableMapOf<String, Int>()
             for (chList in chapterIllustrations) {
                 val uniqueInChapter = chList.map { it.path.lowercase() }.toSet()

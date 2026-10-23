@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.data.repository
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
 import com.dollchestra.aperire.data.db.entity.CategoryEntity
@@ -155,10 +156,12 @@ class CategoryRepository(context: Context) {
      * @param categoryIds 需关联绑定的目标分类 ID 列表
      */
     suspend fun setBookCategories(bookId: Long, categoryIds: List<Long>) = withContext(Dispatchers.IO) {
-        categoryDao.deleteCategoriesForBook(bookId)
-        val refs = categoryIds.map { BookCategoryCrossRef(bookId = bookId, categoryId = it) }
-        if (refs.isNotEmpty()) {
-            categoryDao.insertBookCategoryCrossRefs(refs)
+        db.withTransaction {
+            categoryDao.deleteCategoriesForBook(bookId)
+            val refs = categoryIds.map { BookCategoryCrossRef(bookId = bookId, categoryId = it) }
+            if (refs.isNotEmpty()) {
+                categoryDao.insertBookCategoryCrossRefs(refs)
+            }
         }
     }
 

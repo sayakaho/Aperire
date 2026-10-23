@@ -160,8 +160,7 @@ fun EpubWebViewCanvas(
                     initialCharOffset = if (isExplicitSeek) state.uiState.initialCharOffset else latestOffset,
                     seekRequestId = state.uiState.seekRequestId
                 )
-            },
-            archiveProvider = { state.onResolveArchive?.invoke() }
+            }
         )
     }
 

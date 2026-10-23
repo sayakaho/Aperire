@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.data.parser.epub
 
+import com.dollchestra.aperire.domain.reader.math.ReaderPathMath
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 
@@ -80,7 +81,7 @@ object EpubMetadataParser {
             val rootfile = doc.selectFirst("rootfile[full-path]")?.attr("full-path")?.trim()
             if (!rootfile.isNullOrEmpty()) {
                 val resolved = archive.resolveEntryPath(rootfile) ?: rootfile
-                return EpubArchive.normalizePath(resolved)
+                return ReaderPathMath.normalizePath(resolved)
             }
         }
         return archive.findFirstEntry { it.endsWith(".opf", ignoreCase = true) }
@@ -147,7 +148,7 @@ object EpubMetadataParser {
             val properties = item.attr("properties")
             if (id.isNotBlank() && href.isNotBlank()) {
                 val decodedHref = decodeUrl(href)
-                val resolvedPath = EpubArchive.resolveRelative(opfDir, decodedHref)
+                val resolvedPath = ReaderPathMath.resolveRelative(opfDir, decodedHref)
                 manifest[id] = EpubManifestItem(
                     id = id,
                     href = href,
@@ -386,7 +387,7 @@ object EpubMetadataParser {
                 manifest[id] = EpubManifestItem(
                     id = id,
                     href = href,
-                    fullPath = EpubArchive.resolveRelative(opfDir, decodedHref),
+                    fullPath = ReaderPathMath.resolveRelative(opfDir, decodedHref),
                     mediaType = mediaType,
                     properties = properties
                 )

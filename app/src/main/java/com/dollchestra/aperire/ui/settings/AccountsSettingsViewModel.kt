@@ -8,16 +8,15 @@ import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.remote.RemoteHttpException
 import com.dollchestra.aperire.data.remote.RemoteSyncException
-import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
-import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
-import com.dollchestra.aperire.data.remote.webdav.WebDavConnectionState
 import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.data.repository.WebDavRepository
 import com.dollchestra.aperire.data.repository.resolveUserProfile
-import com.dollchestra.aperire.domain.system.CloudServiceType
-import com.dollchestra.aperire.domain.system.SyncSettings
 import com.dollchestra.aperire.domain.library.UserProfile
+import com.dollchestra.aperire.domain.system.CloudServiceType
+import com.dollchestra.aperire.domain.system.GoogleAccountProfile
+import com.dollchestra.aperire.domain.system.SyncSettings
+import com.dollchestra.aperire.domain.system.WebDavConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +24,15 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/**
+ * WebDAV 连接探活与同步状态密封接口。
+ */
+sealed interface WebDavConnectionState {
+    data object Disconnected : WebDavConnectionState
+    data object Connecting : WebDavConnectionState
+    data class Connected(val lastVerifiedTime: Long = System.currentTimeMillis()) : WebDavConnectionState
+    data class Error(val message: String, val timestamp: Long = System.currentTimeMillis()) : WebDavConnectionState
+}
 
 /**
  * 面向用户展示的一次性 UI 提示消息模型。

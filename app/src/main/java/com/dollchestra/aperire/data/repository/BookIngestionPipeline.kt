@@ -54,7 +54,7 @@ import java.util.UUID
 class BookIngestionPipeline(
     private val context: Context,
     private val categoryRepository: CategoryRepository,
-    private val bookRepository: BookRepository? = null
+    private val bookRepository: BookRepository
 ) {
     companion object {
         const val SANDBOX_BOOKS_DIR = "books"
@@ -185,8 +185,7 @@ class BookIngestionPipeline(
         ExistingBookFingerprints(
             sourceUris = existingBooks.mapNotNull { it.sourceUri }.toSet(),
             fileNamesAndSizes = existingBooks.map { it.originalFileName to it.fileSize }.toSet(),
-            titlesAndSizes = existingBooks.map { it.title.lowercase().trim() to it.fileSize }.toSet(),
-            hashes = existingBooks.mapNotNull { it.fileHash }.toSet()
+            titlesAndSizes = existingBooks.map { it.title.lowercase().trim() to it.fileSize }.toSet()
         )
     }
 
@@ -264,7 +263,7 @@ class BookIngestionPipeline(
             )
         }
         val currentManifest = bookManifestDao.getManifest(bookId)
-        bookRepository?.putCachedBook(updated.toDomain(currentManifest))
+        bookRepository.putCachedBook(updated.toDomain(currentManifest))
     }
 
     /**

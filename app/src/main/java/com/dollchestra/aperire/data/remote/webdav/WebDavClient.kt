@@ -6,6 +6,8 @@ import com.dollchestra.aperire.data.remote.RemoteForbiddenException
 import com.dollchestra.aperire.data.remote.RemoteHttpException
 import com.dollchestra.aperire.data.remote.RemoteNetworkException
 import com.dollchestra.aperire.data.remote.RemoteNotFoundException
+import com.dollchestra.aperire.domain.system.WebDavConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
@@ -86,6 +88,7 @@ class WebDavClient(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
@@ -134,6 +137,7 @@ class WebDavClient(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
@@ -182,6 +186,7 @@ class WebDavClient(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
@@ -226,6 +231,7 @@ class WebDavClient(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
@@ -266,6 +272,7 @@ class WebDavClient(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
@@ -320,19 +327,22 @@ class WebDavClient(
                     runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it)
                 }
 
+                val targetPath = targetUrl.substringAfter("://").substringAfter('/', "").trimEnd('/')
                 val resultFiles = decodedHrefs
                     .map { it.trimEnd('/') }
                     .filter { href ->
-                        val fileName = href.substringAfterLast('/')
-                        fileName.isNotEmpty() && !href.endsWith(cleanDir, ignoreCase = true) && !targetUrl.contains(fileName)
+                        val cleanHref = href.substringAfter("://").substringAfter('/', "").trimEnd('/')
+                        cleanHref.isNotEmpty() && !cleanHref.equals(targetPath, ignoreCase = true)
                     }
                     .map { it.substringAfterLast('/') }
+                    .filter { it.isNotEmpty() }
                     .distinct()
                     .toList()
 
                 Result.success(resultFiles)
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
@@ -398,6 +408,7 @@ class WebDavClient(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
@@ -449,6 +460,7 @@ class WebDavClient(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }

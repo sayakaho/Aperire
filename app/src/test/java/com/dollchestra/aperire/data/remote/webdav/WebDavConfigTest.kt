@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.data.remote.webdav
 
+import com.dollchestra.aperire.domain.system.WebDavConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

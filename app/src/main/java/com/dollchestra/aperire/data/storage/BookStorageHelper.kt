@@ -110,23 +110,6 @@ object BookStorageHelper {
     }
 
     /**
-     * 获取书籍文件的实际物理字节大小。
-     *
-     * @param context Android 上下文对象
-     * @param fileUri 书籍文件存储路径或 URI
-     * @return 文件的物理字节大小（Bytes）
-     * @throws StoragePermissionRevokedException SAF 权限失效时抛出
-     * @throws FileDescriptorOpenFailedException 描述符获取失败时抛出
-     */
-    fun getFileSize(context: Context, fileUri: String): Long {
-        val sandboxFile = getSandboxFileOrNull(context, fileUri)
-        if (sandboxFile != null) {
-            return sandboxFile.length()
-        }
-        return openFileDescriptor(context, fileUri).use { it.statSize }
-    }
-
-    /**
      * 极速探测底层物理文件的实时状态（大小与最后修改时间戳，耗时通常 < 0.1ms）。
      *
      * 针对 SAF URI 优先通过 DocumentsContract 查询最后修改时间，避免全量读盘。
@@ -182,16 +165,18 @@ object BookStorageHelper {
         val sizeBytes = ByteBuffer.allocate(FILE_SIZE_BUFFER_BYTES).putLong(size).array()
         md.update(sizeBytes)
         val buffer = ByteArray(FINGERPRINT_SAMPLE_BYTES)
-        file.inputStream().use { input ->
-            val readFirst = input.read(buffer)
+        FileInputStream(file).use { stream ->
+            val channel = stream.channel
+            channel.position(0)
+            val byteBuffer = ByteBuffer.wrap(buffer)
+            val readFirst = channel.read(byteBuffer)
             if (readFirst > 0) {
                 md.update(buffer, 0, readFirst)
             }
-        }
-        if (size > FINGERPRINT_SAMPLE_BYTES * 2) {
-            file.inputStream().use { input ->
-                input.skip(size - FINGERPRINT_SAMPLE_BYTES)
-                val readLast = input.read(buffer)
+            if (size > FINGERPRINT_SAMPLE_BYTES * 2) {
+                channel.position(size - FINGERPRINT_SAMPLE_BYTES)
+                byteBuffer.clear()
+                val readLast = channel.read(byteBuffer)
                 if (readLast > 0) {
                     md.update(buffer, 0, readLast)
                 }

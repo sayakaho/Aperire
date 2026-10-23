@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
+import com.dollchestra.aperire.data.remote.RemoteBodyException
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.data.preferences.BookManagementSettingsStore
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
@@ -409,9 +410,10 @@ class SyncCoordinator(
         val settings = overrideSettings ?: syncSettingsStore.settingsFlow.first()
         val metadata = runCatching {
             json.decodeFromString(SyncMetadata.serializer(), content)
-        }.onFailure {
-            Log.e(TAG, "Remote snapshot deserialization failed; skipping merge", it)
-        }.getOrNull() ?: return
+        }.getOrElse { e ->
+            Log.e(TAG, "Remote snapshot deserialization failed", e)
+            throw RemoteBodyException("Remote snapshot deserialization failed", e)
+        }
 
         // 1. 优先执行书籍文件与元数据同步（使新下载入库的书籍在同一轮同步中即可立即接收进度、书签、分类与历史）
         if (settings.syncBookFiles && !metadata.booksManifest.isNullOrEmpty()) {

@@ -469,7 +469,6 @@ fun ReaderScreen(
                             uiState = uiState,
                             settings = settings,
                             showControls = showControls,
-                            onResolveArchive = viewModel::getOrCreateEpubArchive,
                             onResolveCoverBitmap = { reqWidth, reqHeight ->
                                 viewModel.loadCoverBitmap(reqWidth, reqHeight)
                             },
@@ -667,7 +666,7 @@ fun ReaderScreen(
                 illustrations = uiState.illustrations,
                 currentChapterIndex = uiState.currentChapterIndex,
                 currentChapterTitle = statusBarMetrics.chapterTitle,
-                onResolveArchive = viewModel::getOrCreateEpubArchive,
+                onLoadImageBytes = viewModel::resolveImageBytes,
                 onJumpToLocation = { chapterIndex, blockIndex, imagePath ->
                     activeImagePreview = null
                     viewModel.switchChapter(

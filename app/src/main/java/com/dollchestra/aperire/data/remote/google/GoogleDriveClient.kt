@@ -4,6 +4,7 @@ import com.dollchestra.aperire.data.remote.RemoteAuthException
 import com.dollchestra.aperire.data.remote.RemoteBodyException
 import com.dollchestra.aperire.data.remote.RemoteHttpException
 import com.dollchestra.aperire.data.remote.RemoteNetworkException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType
@@ -88,6 +89,7 @@ class GoogleDriveClient(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
@@ -155,6 +157,7 @@ class GoogleDriveClient(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
@@ -195,6 +198,7 @@ class GoogleDriveClient(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
@@ -233,6 +237,7 @@ class GoogleDriveClient(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
@@ -309,6 +314,7 @@ class GoogleDriveClient(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
@@ -360,6 +366,7 @@ class GoogleDriveClient(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }

@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.data.remote.google
 
 import com.dollchestra.aperire.data.remote.RemoteBodyException
+import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import android.content.Context
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -10,6 +11,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -88,6 +90,7 @@ class GoogleAuthManager(context: Context) {
         } catch (e: GetCredentialException) {
             Result.failure(e)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }
@@ -102,6 +105,7 @@ class GoogleAuthManager(context: Context) {
             credentialManager.clearCredentialState(ClearCredentialStateRequest())
             Result.success(Unit)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Result.failure(e)
         }
     }

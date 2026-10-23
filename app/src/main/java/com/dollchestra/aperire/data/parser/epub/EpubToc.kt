@@ -90,7 +90,7 @@ object EpubTocParser {
                     val fullHref = if (rawHref.startsWith("#")) {
                         navItem.fullPath + rawHref
                     } else {
-                        EpubArchive.resolveRelative(navBaseDir, decodeUrl(rawHref))
+                        ReaderPathMath.resolveRelative(navBaseDir, decodeUrl(rawHref))
                     }
                     val (filePath, anchor) = archive.splitHref(fullHref)
                     val resolvedHref = if (!anchor.isNullOrEmpty()) "$filePath#$anchor" else filePath
@@ -118,7 +118,7 @@ object EpubTocParser {
                 val fullHref = if (rawSrc.startsWith("#")) {
                     ncxItem.fullPath + rawSrc
                 } else {
-                    EpubArchive.resolveRelative(ncxBaseDir, decodeUrl(rawSrc))
+                    ReaderPathMath.resolveRelative(ncxBaseDir, decodeUrl(rawSrc))
                 }
                 val (filePath, anchor) = archive.splitHref(fullHref)
                 if (!anchor.isNullOrEmpty()) "$filePath#$anchor" else filePath
@@ -144,8 +144,8 @@ object EpubTocParser {
                 if (parentHref.equals(item.href, ignoreCase = true)) {
                     true
                 } else {
-                    val parentFile = EpubArchive.normalizePath(parentHref.substringBefore('#'))
-                    val itemFile = EpubArchive.normalizePath(item.href.substringBefore('#'))
+                    val parentFile = ReaderPathMath.normalizePath(parentHref.substringBefore('#'))
+                    val itemFile = ReaderPathMath.normalizePath(item.href.substringBefore('#'))
                     val parentHasAnchor = parentHref.contains('#')
                     val itemHasAnchor = item.href.contains('#')
                     !parentHasAnchor && !itemHasAnchor && parentFile.equals(itemFile, ignoreCase = true)
@@ -199,7 +199,7 @@ object EpubTocParser {
         var totalEstimatedWordCount = 0L
 
         val spineMetas = packageInfo.spine.mapIndexed { index, entryPath ->
-            val normPath = EpubArchive.normalizePath(entryPath)
+            val normPath = ReaderPathMath.normalizePath(entryPath)
             val byteSize = archive.getEntrySize(normPath)
             val tocItems = tocItemsBySpine[normPath.lowercase()] ?: emptyList()
 

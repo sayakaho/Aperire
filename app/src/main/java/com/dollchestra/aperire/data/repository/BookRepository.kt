@@ -68,6 +68,10 @@ class BookRepository(
 
     fun evictCachedBook(bookId: Long) = cache.evictBook(bookId)
 
+    fun isFullyLoaded(bookId: Long): Boolean = cache.isFullyLoaded(bookId)
+
+    fun markFullyLoaded(bookId: Long) = cache.markFullyLoaded(bookId)
+
     private val db = AppDatabase.getInstance(context)
     private val bookDao = db.bookDao()
     private val bookManifestDao = db.bookManifestDao()
@@ -372,6 +376,9 @@ class BookRepository(
                 val currentBook = bookDao.getBookById(bookId)
                 if (currentBook != null && maxEnd > currentBook.lastReadAt) {
                     bookDao.updateLastRead(bookId, maxEnd)
+                    cache.getBook(bookId)?.let { cached ->
+                        cache.putBook(cached.copy(lastReadAt = maxEnd))
+                    }
                 }
             }
         }
@@ -386,6 +393,9 @@ class BookRepository(
         db.withTransaction {
             readingHistoryDao.insertHistory(ReadingHistoryEntity.fromDomain(session))
             bookDao.updateLastRead(session.bookId, session.endedAt)
+            cache.getBook(session.bookId)?.let { cached ->
+                cache.putBook(cached.copy(lastReadAt = session.endedAt))
+            }
         }
     }
 }

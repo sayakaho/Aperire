@@ -3,7 +3,6 @@ package com.dollchestra.aperire.data.parser
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
-import com.dollchestra.aperire.domain.reader.ReaderBlock
 import com.dollchestra.aperire.domain.book.TocNode
 import java.io.File
 
@@ -77,35 +76,6 @@ interface BookParser {
      * @return 包含全量元数据与章节列表的解析结果 [ParsedBook]
      */
     suspend fun parseBook(file: File, bookId: Long, fallbackTitle: String): ParsedBook
-
-    /**
-     * 读取并解析指定章节的富文本正文内容块（基于沙盒文件）。
-     *
-     * @param file 物理书籍文件
-     * @param book 图书领域实体
-     * @param chapter 目标章节实体
-     * @return 供阅读器排版消费的富文本内容块列表 [ReaderBlock]
-     * @throws IllegalStateException 当该格式不支持 ReaderBlock 结构提取时抛出
-     */
-    suspend fun loadChapterBlocks(file: File, book: Book, chapter: Chapter): List<ReaderBlock> =
-        error("Format ${book.format} does not support ReaderBlock parsing")
-
-    /**
-     * 读取并解析指定章节的富文本正文内容块（支持沙盒文件与外部 SAF URI 自动路由）。
-     *
-     * @param context Android 上下文环境
-     * @param book 图书领域实体
-     * @param chapter 目标章节实体
-     * @return 供阅读器排版消费的富文本内容块列表 [ReaderBlock]
-     */
-    suspend fun loadChapterBlocks(context: android.content.Context, book: Book, chapter: Chapter): List<ReaderBlock> {
-        val sandboxFile = com.dollchestra.aperire.data.storage.BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
-        return if (sandboxFile != null) {
-            loadChapterBlocks(sandboxFile, book, chapter)
-        } else {
-            error("Format ${book.format} does not support SAF in-place reading yet")
-        }
-    }
 }
 
 /**

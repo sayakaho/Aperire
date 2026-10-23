@@ -190,10 +190,29 @@ class ReaderViewModel(
     /**
      * 获取或延迟初始化当前电子书的 EPUB 归档解压句柄。
      */
-    fun getOrCreateEpubArchive(): EpubArchive? {
+    private fun getOrCreateEpubArchive(): EpubArchive? {
         val uri = _uiState.value.book?.fileUri ?: return null
         return epubArchive ?: synchronized(archiveLock) {
             epubArchive ?: runCatching { contentAccessor.openEpubArchive(uri) }.getOrNull().also { epubArchive = it }
+        }
+    }
+
+    /**
+     * 按相对路径提取并读取 EPUB 归档内部资源原始字节流（供大图查看器等 UI 组件按需消费）。
+     */
+    fun resolveImageBytes(urlOrPath: String): ByteArray? {
+        val archive = getOrCreateEpubArchive() ?: return null
+        val targetPath = com.dollchestra.aperire.domain.reader.math.ReaderPathMath.normalizePath(
+            if (urlOrPath.contains(".epub.local/")) {
+                urlOrPath.substringAfter(".epub.local/").substringBefore('?').substringBefore('#')
+            } else {
+                urlOrPath.substringBefore('?').substringBefore('#')
+            }
+        )
+        return if (targetPath.isNotEmpty() && archive.hasEntry(targetPath)) {
+            runCatching { archive.readBytes(targetPath) }.getOrNull()
+        } else {
+            null
         }
     }
 

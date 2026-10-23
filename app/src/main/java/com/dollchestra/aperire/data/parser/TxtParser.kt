@@ -91,7 +91,7 @@ object TxtParser : BookParser {
         )
     }
 
-    override suspend fun loadChapterBlocks(file: File, book: Book, chapter: Chapter): List<ReaderBlock> {
+    suspend fun loadChapterBlocks(file: File, book: Book, chapter: Chapter): List<ReaderBlock> {
         return loadChapterBlocks(
             inputStreamProvider = { FileInputStream(file) },
             charsetName = book.charset,
@@ -99,7 +99,7 @@ object TxtParser : BookParser {
         )
     }
 
-    override suspend fun loadChapterBlocks(context: android.content.Context, book: Book, chapter: Chapter): List<ReaderBlock> {
+    suspend fun loadChapterBlocks(context: android.content.Context, book: Book, chapter: Chapter): List<ReaderBlock> {
         val sandboxFile = com.dollchestra.aperire.data.storage.BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
         return if (sandboxFile != null) {
             loadChapterBlocks(sandboxFile, book, chapter)

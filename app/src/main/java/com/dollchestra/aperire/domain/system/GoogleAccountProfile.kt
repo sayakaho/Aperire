@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.data.remote.google
+package com.dollchestra.aperire.domain.system
 
 import kotlinx.serialization.Serializable
 

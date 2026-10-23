@@ -901,11 +901,11 @@ class ReadingSettingsStore(private val context: Context) {
         context.dataStore.edit { preferences ->
             preferences[Keys.SELECTED_THEME_ID] = themeId
             val matchedPreset = when (themeId) {
-                "paper", "onyx" -> ReadingThemePreset.Paper
-                "wheat", "parchment" -> ReadingThemePreset.Wheat
-                "grass", "bamboo" -> ReadingThemePreset.Grass
+                "paper" -> ReadingThemePreset.Paper
+                "wheat" -> ReadingThemePreset.Wheat
+                "grass" -> ReadingThemePreset.Grass
                 "deep_sea" -> ReadingThemePreset.DeepSea
-                "sunset", "aurora" -> ReadingThemePreset.Sunset
+                "sunset" -> ReadingThemePreset.Sunset
                 else -> null
             }
             if (matchedPreset != null) {

@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.data.remote.webdav
+package com.dollchestra.aperire.domain.system
 
 /**
  * WebDAV 客户端网络连接配置模型。
@@ -28,20 +28,4 @@ data class WebDavConfig(
             val trimmed = rootDirectory.trim().trim('/')
             return if (trimmed.isEmpty()) "" else "/$trimmed"
         }
-}
-
-/**
- * WebDAV 连接探活与同步状态密封接口。
- *
- * 状态流转多态维度：
- * - [Disconnected]：未配置或已断开；
- * - [Connecting]：网络探活或传输执行中；
- * - [Connected]：最近一次探活或同步成功；
- * - [Error]：发生鉴权错误或网络故障。
- */
-sealed interface WebDavConnectionState {
-    data object Disconnected : WebDavConnectionState
-    data object Connecting : WebDavConnectionState
-    data class Connected(val lastVerifiedTime: Long = System.currentTimeMillis()) : WebDavConnectionState
-    data class Error(val message: String, val timestamp: Long = System.currentTimeMillis()) : WebDavConnectionState
 }

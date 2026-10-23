@@ -2,7 +2,6 @@ package com.dollchestra.aperire.ui.reader.canvas
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.Immutable
-import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.reader.ReaderUiState
 
@@ -19,7 +18,6 @@ data class ReaderCanvasState(
     val uiState: ReaderUiState,
     val settings: ReadingSettings,
     val showControls: Boolean,
-    val onResolveArchive: (() -> EpubArchive?)? = null,
     val onResolveCoverBitmap: (suspend (reqWidth: Int, reqHeight: Int) -> Bitmap?)? = null,
     val onToggleControls: () -> Unit,
     val onImageLongPress: ((url: String, alt: String?, width: Int, height: Int) -> Unit)? = null,

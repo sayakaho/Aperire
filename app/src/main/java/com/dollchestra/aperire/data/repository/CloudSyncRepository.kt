@@ -1,13 +1,15 @@
 package com.dollchestra.aperire.data.repository
 
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
-import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
 import com.dollchestra.aperire.data.remote.sync.RemoteBinaryGateway
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
-import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
-import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.library.UserProfile
+import com.dollchestra.aperire.domain.system.CloudServiceType
+import com.dollchestra.aperire.domain.system.GoogleAccountProfile
+import com.dollchestra.aperire.domain.system.WebDavConfig
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import java.io.File
 import java.io.InputStream
 
@@ -56,6 +58,16 @@ class CloudSyncRepository(
     private val webDavRepository: WebDavRepository,
     private val googleDriveClient: GoogleDriveClient = GoogleDriveClient()
 ) {
+    /**
+     * 响应式监听根据当前生效的凭据配置状态聚合计算得到的统一用户身份流。
+     */
+    val userProfileFlow: Flow<UserProfile> = combine(
+        googleAccountStore.profileFlow,
+        webDavRepository.configFlow
+    ) { google, webDav ->
+        resolveUserProfile(google, webDav)
+    }
+
     companion object {
         const val SYNC_METADATA_FILENAME = "sync_metadata.json"
         const val REMOTE_BOOK_PREFIX = "book_"

@@ -136,8 +136,7 @@ class AppDatabaseTest {
         val fingerprints = ExistingBookFingerprints(
             sourceUris = setOf("content://tree/doc/1"),
             fileNamesAndSizes = setOf("BookA.epub" to 5000L),
-            titlesAndSizes = setOf("bookb" to 3000L),
-            hashes = setOf("hash123")
+            titlesAndSizes = setOf("bookb" to 3000L)
         )
 
         // FileName + Size match

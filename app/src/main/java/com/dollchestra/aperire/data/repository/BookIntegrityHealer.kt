@@ -58,9 +58,11 @@ class BookIntegrityHealer(
      * @return 补齐并持久化后的最新图书领域模型；若书籍不存在则返回 null
      */
     suspend fun ensureBookMetadata(bookId: Long): Book? = withContext(Dispatchers.IO) {
-        val cached = bookRepository.getCachedBook(bookId)
-        if (cached != null) {
-            return@withContext cached
+        if (bookRepository.isFullyLoaded(bookId)) {
+            val cached = bookRepository.getCachedBook(bookId)
+            if (cached != null) {
+                return@withContext cached
+            }
         }
 
         val entity = bookDao.getBookById(bookId) ?: return@withContext null
@@ -69,6 +71,9 @@ class BookIntegrityHealer(
         if (!entity.format.equals("epub", ignoreCase = true) || manifest != null) {
             val domain = entity.toDomain(manifest)
             bookRepository.putCachedBook(domain)
+            if (manifest != null) {
+                bookRepository.markFullyLoaded(bookId)
+            }
             return@withContext domain
         }
 
@@ -102,6 +107,7 @@ class BookIntegrityHealer(
 
                 val domain = updated.toDomain(updatedManifest)
                 bookRepository.putCachedBook(domain)
+                bookRepository.markFullyLoaded(bookId)
                 return@withContext domain
             }
         } catch (e: Exception) {

@@ -98,8 +98,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.domain.book.BookIllustration
+import com.dollchestra.aperire.domain.reader.math.ReaderPathMath
 import com.dollchestra.aperire.ui.icons.MyLocationIcon
 import com.dollchestra.aperire.ui.theme.AperireTheme
 import kotlinx.coroutines.Dispatchers
@@ -148,7 +148,7 @@ fun ReaderImageViewer(
     illustrations: List<BookIllustration> = emptyList(),
     currentChapterIndex: Int = 0,
     currentChapterTitle: String = "",
-    onResolveArchive: (() -> EpubArchive?)?,
+    onLoadImageBytes: ((path: String) -> ByteArray?)?,
     onJumpToLocation: ((chapterIndex: Int, blockIndex: Int, imagePath: String) -> Unit)? = null,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -315,7 +315,7 @@ fun ReaderImageViewer(
                 GalleryZoomablePage(
                     item = item,
                     isSelectedPage = isSelectedPage,
-                    onResolveArchive = onResolveArchive,
+                    onLoadImageBytes = onLoadImageBytes,
                     onZoomChanged = { zoomed ->
                         if (isSelectedPage) {
                             isCurrentPageZoomed = zoomed
@@ -403,7 +403,7 @@ fun ReaderImageViewer(
                             val target = currentItem ?: return@FilledTonalIconButton
                             scope.launch {
                                 val bytes = withContext(Dispatchers.IO) {
-                                    resolveImageBytes(target.sourceUrlOrPath, onResolveArchive)
+                                    resolveImageBytes(target.sourceUrlOrPath, onLoadImageBytes)
                                 }
                                 if (bytes != null && bytes.isNotEmpty()) {
                                     val ext = resolveExtension(target.sourceUrlOrPath)
@@ -499,7 +499,7 @@ fun ReaderImageViewer(
                                 GalleryThumbnailCard(
                                     item = item,
                                     isSelected = index == pagerState.currentPage,
-                                    onResolveArchive = onResolveArchive,
+                                    onLoadImageBytes = onLoadImageBytes,
                                     onClick = {
                                         scope.launch {
                                             pagerState.animateScrollToPage(index)
@@ -519,7 +519,7 @@ fun ReaderImageViewer(
 private fun GalleryZoomablePage(
     item: GalleryImageItem,
     isSelectedPage: Boolean,
-    onResolveArchive: (() -> EpubArchive?)?,
+    onLoadImageBytes: ((path: String) -> ByteArray?)?,
     onZoomChanged: (Boolean) -> Unit,
     onToggleHud: () -> Unit
 ) {
@@ -557,7 +557,7 @@ private fun GalleryZoomablePage(
     LaunchedEffect(item.key) {
         isLoading = true
         withContext(Dispatchers.IO) {
-            val bytes = resolveImageBytes(item.sourceUrlOrPath, onResolveArchive)
+            val bytes = resolveImageBytes(item.sourceUrlOrPath, onLoadImageBytes)
             if (bytes != null && bytes.isNotEmpty()) {
                 val maxDimension = maxOf(item.width, item.height)
                 val inSampleSize = if (maxDimension > 4096) 2 else 1
@@ -695,7 +695,7 @@ private fun GalleryZoomablePage(
 private fun GalleryThumbnailCard(
     item: GalleryImageItem,
     isSelected: Boolean,
-    onResolveArchive: (() -> EpubArchive?)?,
+    onLoadImageBytes: ((path: String) -> ByteArray?)?,
     onClick: () -> Unit
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -716,7 +716,7 @@ private fun GalleryThumbnailCard(
     ) {
         if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {
-            val bytes = resolveImageBytes(item.sourceUrlOrPath, onResolveArchive) ?: return@withContext null
+            val bytes = resolveImageBytes(item.sourceUrlOrPath, onLoadImageBytes) ?: return@withContext null
             decodeThumbnailBitmap(bytes, item.width, item.height)?.also { bmp ->
                 thumbnailMemoryCache.put(item.key, bmp)
             }
@@ -777,7 +777,7 @@ internal fun resolveGalleryItems(
     }
 
     val mapped = illustrations.map { illust ->
-        val normPath = EpubArchive.normalizePath(illust.path)
+        val normPath = ReaderPathMath.normalizePath(illust.path)
         GalleryImageItem(
             key = "${bookId}_${illust.chapterIndex}_${illust.blockIndex}_$normPath",
             sourceUrlOrPath = normPath,
@@ -824,7 +824,7 @@ internal fun extractNormalizedArchivePath(urlOrPath: String): String {
         urlOrPath.substringBefore('?').substringBefore('#')
     }
     val decoded = runCatching { Uri.decode(rawPath) }.getOrNull() ?: rawPath
-    return EpubArchive.normalizePath(decoded)
+    return ReaderPathMath.normalizePath(decoded)
 }
 
 private fun decodeThumbnailBitmap(bytes: ByteArray, rawWidth: Int, rawHeight: Int): ImageBitmap? {
@@ -857,7 +857,7 @@ private fun decodeThumbnailBitmap(bytes: ByteArray, rawWidth: Int, rawHeight: In
 
 private fun resolveImageBytes(
     urlOrPath: String,
-    onResolveArchive: (() -> EpubArchive?)?
+    onLoadImageBytes: ((String) -> ByteArray?)?
 ): ByteArray? {
     if (urlOrPath.startsWith("data:image/", ignoreCase = true)) {
         val base64Part = urlOrPath.substringAfter("base64,", "")
@@ -866,10 +866,9 @@ private fun resolveImageBytes(
         }
     }
 
-    val archive = onResolveArchive?.invoke() ?: return null
     val targetPath = extractNormalizedArchivePath(urlOrPath)
-    if (targetPath.isNotEmpty() && archive.hasEntry(targetPath)) {
-        return runCatching { archive.readBytes(targetPath) }.getOrNull()
+    if (targetPath.isNotEmpty()) {
+        return onLoadImageBytes?.invoke(targetPath)
     }
     return null
 }
@@ -975,7 +974,7 @@ private fun ReaderImageViewerPreview() {
             ),
             currentChapterIndex = 0,
             currentChapterTitle = "第一章 初始之地",
-            onResolveArchive = { null },
+            onLoadImageBytes = { null },
             onDismiss = {}
         )
     }
