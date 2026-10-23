@@ -35,11 +35,11 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.model.settings.BookshelfSettings
 import com.dollchestra.aperire.domain.model.settings.BookshelfViewMode
-import com.dollchestra.aperire.domain.model.history.ReadingHistoryBucket
-import com.dollchestra.aperire.domain.model.history.ReadingHistoryEntry
-import com.dollchestra.aperire.domain.model.history.ReadingHistorySection
+import com.dollchestra.aperire.domain.model.library.ReadingHistoryBucket
+import com.dollchestra.aperire.domain.model.library.ReadingHistoryEntry
+import com.dollchestra.aperire.domain.model.library.ReadingHistorySection
 import com.dollchestra.aperire.domain.model.book.ReadingProgress
-import com.dollchestra.aperire.domain.model.history.buildReadingHistorySections
+import com.dollchestra.aperire.domain.model.library.buildReadingHistorySections
 import com.dollchestra.aperire.ui.components.BookCard
 import com.dollchestra.aperire.ui.components.EmptyStateDecoration
 import com.dollchestra.aperire.ui.components.ExpressiveEmptyState

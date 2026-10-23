@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.domain.model.history
+package com.dollchestra.aperire.domain.model.library
 
 /**
  * 一次连续阅读行为的时间区间与统计数据。

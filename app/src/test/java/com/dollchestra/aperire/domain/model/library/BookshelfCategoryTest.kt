@@ -1,6 +1,7 @@
-package com.dollchestra.aperire.domain.model.book
+package com.dollchestra.aperire.domain.model.library
 
 import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
+import com.dollchestra.aperire.domain.model.book.Book
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

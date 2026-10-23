@@ -121,10 +121,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.book.BookshelfCategory
+import com.dollchestra.aperire.domain.model.library.BookshelfCategory
 import com.dollchestra.aperire.domain.model.settings.BookshelfSortBy
 import com.dollchestra.aperire.domain.model.settings.BookshelfSortOrder
-import com.dollchestra.aperire.domain.model.book.Category
+import com.dollchestra.aperire.domain.model.library.Category
 import com.dollchestra.aperire.domain.model.settings.CloudSyncOutcome
 import com.dollchestra.aperire.ui.theme.CardShape
 import com.dollchestra.aperire.ui.theme.DockMetrics

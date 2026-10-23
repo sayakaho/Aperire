@@ -5,11 +5,11 @@ import com.dollchestra.aperire.data.db.entity.BookmarkEntity
 import com.dollchestra.aperire.data.db.entity.CategoryEntity
 import com.dollchestra.aperire.data.db.entity.HighlightEntity
 import com.dollchestra.aperire.domain.model.book.Bookmark
-import com.dollchestra.aperire.domain.model.book.Category
+import com.dollchestra.aperire.domain.model.library.Category
 import com.dollchestra.aperire.domain.model.book.Highlight
 import com.dollchestra.aperire.data.db.entity.BookEntity
 import com.dollchestra.aperire.domain.model.book.Book
-import com.dollchestra.aperire.domain.model.book.ExistingBookFingerprints
+import com.dollchestra.aperire.data.repository.ExistingBookFingerprints
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

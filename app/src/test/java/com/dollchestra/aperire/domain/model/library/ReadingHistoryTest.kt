@@ -1,7 +1,6 @@
-package com.dollchestra.aperire.domain.model.history
+package com.dollchestra.aperire.domain.model.library
 
 import com.dollchestra.aperire.domain.model.book.Book
-
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,7 +21,8 @@ class ReadingHistoryTest {
             fileUri = "/books/$id.epub",
             fileSize = 1024L,
             charset = "UTF-8",
-            totalChapters = 10
+            totalChapters = 10,
+            createdAt = 1000L
         ),
         lastReadAt = lastReadAt
     )

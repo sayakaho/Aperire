@@ -17,7 +17,7 @@ import com.dollchestra.aperire.data.repository.WebDavRepository
 import com.dollchestra.aperire.data.repository.resolveUserProfile
 import com.dollchestra.aperire.domain.model.settings.CloudServiceType
 import com.dollchestra.aperire.domain.model.settings.SyncSettings
-import com.dollchestra.aperire.domain.model.history.UserProfile
+import com.dollchestra.aperire.domain.model.library.UserProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow

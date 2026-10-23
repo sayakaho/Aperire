@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.domain.model.book
+package com.dollchestra.aperire.domain.model.library
 
 data class Category(
     val id: Long = 0,
@@ -34,15 +34,16 @@ sealed interface BookshelfCategory {
 
         fun fromKey(rawKey: String): BookshelfCategory {
             return when (rawKey) {
-                All.key -> All
-                Author.key -> Author
-                Series.key -> Series
+                All.key, "ALL" -> All
+                Author.key, "作者", "Author" -> Author
+                Series.key, "系列", "Series" -> Series
                 else -> {
-                    if (rawKey.startsWith(Custom.PREFIX)) {
-                        Custom(rawKey.removePrefix(Custom.PREFIX))
+                    val name = if (rawKey.startsWith(Custom.PREFIX)) {
+                        rawKey.removePrefix(Custom.PREFIX)
                     } else {
-                        All
+                        rawKey
                     }
+                    Custom(name)
                 }
             }
         }

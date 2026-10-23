@@ -9,9 +9,9 @@ import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.model.book.Book
 import com.dollchestra.aperire.domain.model.book.Chapter
-import com.dollchestra.aperire.domain.model.history.ReadingHistoryEntry
+import com.dollchestra.aperire.domain.model.library.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.model.book.ReadingProgress
-import com.dollchestra.aperire.domain.model.history.ReadingSession
+import com.dollchestra.aperire.domain.model.library.ReadingSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map

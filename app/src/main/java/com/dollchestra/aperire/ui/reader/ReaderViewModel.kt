@@ -22,7 +22,7 @@ import com.dollchestra.aperire.domain.model.book.matchesOffset
 import com.dollchestra.aperire.domain.model.reader.extractSnippet
 import com.dollchestra.aperire.domain.model.book.ReadingProgress
 import com.dollchestra.aperire.domain.model.settings.ReadingSettings
-import com.dollchestra.aperire.domain.model.history.ReadingSession
+import com.dollchestra.aperire.domain.model.library.ReadingSession
 import com.dollchestra.aperire.domain.model.settings.ReadingThemePreset
 import com.dollchestra.aperire.domain.reader.service.EpubSliceMapper
 import com.dollchestra.aperire.domain.reader.math.ReaderSeekMath

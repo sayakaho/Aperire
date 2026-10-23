@@ -7,7 +7,7 @@ import com.dollchestra.aperire.data.remote.sync.RemoteBinaryGateway
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
 import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
 import com.dollchestra.aperire.domain.model.settings.CloudServiceType
-import com.dollchestra.aperire.domain.model.history.UserProfile
+import com.dollchestra.aperire.domain.model.library.UserProfile
 import java.io.File
 import java.io.InputStream
 

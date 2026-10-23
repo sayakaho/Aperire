@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.domain.model.history
+package com.dollchestra.aperire.domain.model.library
 
 import com.dollchestra.aperire.domain.model.settings.CloudServiceType
 

@@ -1,10 +1,9 @@
-package com.dollchestra.aperire.domain.model.history
-
-import com.dollchestra.aperire.domain.model.settings.CloudServiceType
+package com.dollchestra.aperire.domain.model.library
 
 import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
 import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
 import com.dollchestra.aperire.data.repository.resolveUserProfile
+import com.dollchestra.aperire.domain.model.settings.CloudServiceType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

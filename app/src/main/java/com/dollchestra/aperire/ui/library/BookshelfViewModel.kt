@@ -9,18 +9,16 @@ import com.dollchestra.aperire.data.remote.google.GoogleAccountProfile
 import com.dollchestra.aperire.data.remote.webdav.WebDavConfig
 import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.domain.model.book.Book
-import com.dollchestra.aperire.domain.model.book.BookshelfCategory
+import com.dollchestra.aperire.domain.model.library.BookshelfCategory
 import com.dollchestra.aperire.domain.model.settings.BookshelfInspectionResult
 import com.dollchestra.aperire.domain.model.settings.BookshelfRefreshSummary
 import com.dollchestra.aperire.domain.model.settings.BookshelfSettings
 import com.dollchestra.aperire.domain.model.settings.BookshelfSortBy
 import com.dollchestra.aperire.domain.model.settings.BookshelfSortOrder
-import com.dollchestra.aperire.domain.model.book.Category
+import com.dollchestra.aperire.data.repository.ExistingBookFingerprints
+import com.dollchestra.aperire.domain.model.library.Category
 import com.dollchestra.aperire.domain.model.settings.CloudSyncOutcome
-import com.dollchestra.aperire.domain.model.book.ImportCandidateBook
-import com.dollchestra.aperire.domain.model.book.ImportCandidateGroup
-import com.dollchestra.aperire.domain.model.book.ImportConfirmState
-import com.dollchestra.aperire.domain.model.history.ReadingHistoryEntry
+import com.dollchestra.aperire.domain.model.library.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.model.book.ReadingProgress
 import com.dollchestra.aperire.ui.components.preloadAvatarBitmap
 import kotlinx.coroutines.CancellationException
@@ -50,7 +48,7 @@ data class BookshelfUiState(
     val books: List<Book> = emptyList(),
     val readingProgressMap: Map<Long, ReadingProgress> = emptyMap(),
     val isImporting: Boolean = false,
-    val importConfirmState: ImportConfirmState? = null,
+    val importConfirmState: ImportConfirmUiState? = null,
     val selectedCategory: BookshelfCategory = BookshelfCategory.All,
     val allCategories: List<BookshelfCategory> = BookshelfCategory.BUILT_IN,
     val categoryBookCounts: Map<String, Int> = emptyMap(),
@@ -244,8 +242,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isImporting = MutableStateFlow(false)
     val isImporting: StateFlow<Boolean> = _isImporting.asStateFlow()
 
-    private val _importConfirmState = MutableStateFlow<ImportConfirmState?>(null)
-    val importConfirmState: StateFlow<ImportConfirmState?> = _importConfirmState.asStateFlow()
+    private val _importConfirmState = MutableStateFlow<ImportConfirmUiState?>(null)
+    val importConfirmState: StateFlow<ImportConfirmUiState?> = _importConfirmState.asStateFlow()
 
     val uiState: StateFlow<BookshelfUiState> = combine(
         combine(books, readingProgressMap, isImporting, importConfirmState) { b, rp, imp, conf ->
@@ -263,7 +261,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             books = p1[0] as List<Book>,
             readingProgressMap = p1[1] as Map<Long, ReadingProgress>,
             isImporting = p1[2] as Boolean,
-            importConfirmState = p1[3] as ImportConfirmState?,
+            importConfirmState = p1[3] as ImportConfirmUiState?,
             selectedCategory = p2[0] as BookshelfCategory,
             allCategories = p2[1] as List<BookshelfCategory>,
             categoryBookCounts = p2[2] as Map<String, Int>,
@@ -545,7 +543,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
 
-                _importConfirmState.value = ImportConfirmState(
+                _importConfirmState.value = ImportConfirmUiState(
                     standaloneBooks = candidateBooks,
                     groups = emptyList(),
                     initialSelectedCategoryIds = initialCatIds,
@@ -574,7 +572,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             }
 
             // 立即弹出底栏并进入扫描状态（不设置 _isImporting，避免触发外层全屏遮罩）
-            _importConfirmState.value = ImportConfirmState(isScanning = true)
+            _importConfirmState.value = ImportConfirmUiState(isScanning = true)
 
             try {
                 val scanned = try {
@@ -632,7 +630,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
 
-                _importConfirmState.value = ImportConfirmState(
+                _importConfirmState.value = ImportConfirmUiState(
                     isScanning = false,
                     standaloneBooks = standaloneBooks,
                     groups = groups,

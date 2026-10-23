@@ -7,7 +7,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.dollchestra.aperire.domain.model.book.BookshelfCategory
+import com.dollchestra.aperire.domain.model.library.BookshelfCategory
 import com.dollchestra.aperire.domain.model.settings.BookshelfSettings
 import com.dollchestra.aperire.domain.model.settings.BookshelfSortBy
 import com.dollchestra.aperire.domain.model.settings.BookshelfSortOrder

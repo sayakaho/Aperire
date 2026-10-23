@@ -83,9 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.model.book.Category
-import com.dollchestra.aperire.domain.model.book.ImportCandidateBook
-import com.dollchestra.aperire.domain.model.book.ImportConfirmState
+import com.dollchestra.aperire.domain.model.library.Category
 import com.dollchestra.aperire.ui.components.segmentedListItemShapes
 import com.dollchestra.aperire.ui.theme.PillShape
 import com.dollchestra.aperire.ui.theme.SheetShape
@@ -97,7 +95,7 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BookImportConfirmBottomSheet(
-    state: ImportConfirmState,
+    state: ImportConfirmUiState,
     allCategories: List<Category>,
     isImporting: Boolean,
     onDismissRequest: () -> Unit,
