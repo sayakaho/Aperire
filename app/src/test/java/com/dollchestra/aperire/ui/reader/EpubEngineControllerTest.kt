@@ -2,6 +2,8 @@ package com.dollchestra.aperire.ui.reader
 
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.ReadingSettings
+import com.dollchestra.aperire.domain.model.reader.HapticFeedbackType
+import com.dollchestra.aperire.domain.model.reader.PullDirection
 import com.dollchestra.aperire.domain.model.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.ui.reader.canvas.epub.EpubEngineController
 import org.junit.Assert.assertEquals
@@ -122,12 +124,12 @@ class EpubEngineControllerTest {
             onNextChapter = { nextCalled = true }
         )
 
-        controller.handleOutboundEvent(ReaderOutboundEvent.DampedPull(progress = 0.8f, direction = "left"))
+        controller.handleOutboundEvent(ReaderOutboundEvent.DampedPull(progress = 0.8f, direction = PullDirection.LEFT))
         assertEquals(0.8f, pullProgress, 0.0001f)
         assertEquals("left", pullDirection)
 
         // left 方向为 next，触发切章时应调起 onNextChapter
-        controller.handleOutboundEvent(ReaderOutboundEvent.DampedRelease(triggered = true, direction = "left"))
+        controller.handleOutboundEvent(ReaderOutboundEvent.DampedRelease(triggered = true, direction = PullDirection.LEFT))
         assertTrue(releaseTriggered)
         assertEquals("left", releaseDirection)
         assertTrue(nextCalled)
@@ -183,7 +185,7 @@ class EpubEngineControllerTest {
             onHaptic = { hapticType = it }
         )
 
-        controller.handleOutboundEvent(ReaderOutboundEvent.Haptic(type = "turn"))
+        controller.handleOutboundEvent(ReaderOutboundEvent.Haptic(type = HapticFeedbackType.TURN))
         assertEquals("turn", hapticType)
     }
 
@@ -337,5 +339,37 @@ class EpubEngineControllerTest {
             com.dollchestra.aperire.domain.model.reader.EpubSliceMapper.createGesturesCommand(settings),
             controller.lastGesturesCommand
         )
+    }
+
+    @Test
+    fun testNavigationFailureRollsBackToLastConfirmedChapter() {
+        val controller = EpubEngineController()
+        // 初始成功加载第 1 章
+        controller.handleOutboundEvent(
+            ReaderOutboundEvent.NavigationAck(requestId = 100L, chapterIndex = 1, success = true)
+        )
+        assertEquals(1, controller.lastConfirmedChapterIndex)
+        assertEquals(1, controller.lastLoadedChapterIndex)
+
+        // 尝试切到第 2 章失败
+        controller.handleOutboundEvent(
+            ReaderOutboundEvent.NavigationAck(
+                requestId = 101L,
+                chapterIndex = 2,
+                success = false,
+                error = "Network timeout"
+            )
+        )
+
+        // 校验：lastLoadedChapterIndex 必须自愈回滚至上次已确认章节 1，杜绝假成功与悬空死锁
+        assertEquals(1, controller.lastLoadedChapterIndex)
+    }
+
+    @Test
+    fun testRecoverFromFailureResetsPendingCommands() {
+        val controller = EpubEngineController()
+        controller.recoverFromFailure(fallbackChapterIndex = 0)
+        assertEquals(0, controller.lastLoadedChapterIndex)
+        assertTrue(controller.pendingInboundCommands.isEmpty())
     }
 }

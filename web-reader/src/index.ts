@@ -54,10 +54,19 @@ function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 hyphens: cmd.hyphens,
                 styleClasses: cmd.styleClasses,
             });
-            if (stageManager.isStageInitialized() && anchorBlockIndex > 0) {
-                requestAnimationFrame(() => {
+            if (stageManager.isStageInitialized() && anchorBlockIndex >= 0) {
+                const reanchor = () => {
                     stageManager.scrollToBlock(anchorBlockIndex);
-                });
+                };
+                if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
+                    document.fonts.ready.then(() => {
+                        requestAnimationFrame(reanchor);
+                    }).catch(() => {
+                        requestAnimationFrame(reanchor);
+                    });
+                } else {
+                    requestAnimationFrame(reanchor);
+                }
             }
             break;
         }
@@ -71,33 +80,18 @@ function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 ...(typeof cmd.scrollOverlapPx === 'number' ? { scrollOverlapPx: cmd.scrollOverlapPx } : {})
             });
             break;
-        case 'NAVIGATE_TO':
-            stageManager.loadChapterSpa(
-                cmd.url,
-                cmd.chapterIndex,
-                cmd.direction,
-                cmd.toEnd,
-                cmd.initialProgress,
-                cmd.initialCharOffset,
-                cmd.requestId,
-                cmd.targetImagePath
-            ).catch((err: any) => {
-                console.error('[WebReader] NAVIGATE_TO failed:', err);
-                Bridge.reportError(err?.message || String(err), err?.stack);
-                if (cmd.requestId && cmd.requestId > 0) {
-                    Bridge.notifyNavAck(cmd.requestId, cmd.chapterIndex, false, err?.message || String(err));
-                }
-            });
-            break;
-        case 'RESTORE_PROGRESS':
-            stageManager.restoreProgress(
-                cmd.initialProgress,
-                cmd.initialCharOffset,
-                cmd.requestId,
-                cmd.chapterIndex,
-                cmd.targetImagePath
-            ).catch((err: any) => {
-                console.error('[WebReader] RESTORE_PROGRESS failed:', err);
+        case 'NAVIGATE':
+            stageManager.navigate({
+                requestId: cmd.requestId,
+                chapterIndex: cmd.chapterIndex,
+                url: cmd.url,
+                direction: cmd.direction,
+                toEnd: cmd.toEnd,
+                initialProgress: cmd.initialProgress,
+                initialCharOffset: cmd.initialCharOffset,
+                targetImagePath: cmd.targetImagePath
+            }).catch((err: any) => {
+                console.error('[WebReader] NAVIGATE failed:', err);
                 Bridge.reportError(err?.message || String(err), err?.stack);
                 if (cmd.requestId && cmd.requestId > 0) {
                     Bridge.notifyNavAck(cmd.requestId, cmd.chapterIndex, false, err?.message || String(err));

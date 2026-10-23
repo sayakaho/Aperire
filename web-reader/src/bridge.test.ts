@@ -16,9 +16,9 @@ describe('WebReader Bridge & Inbound Validation', () => {
     });
 
     describe('validateInboundCommand', () => {
-        it('should validate legal NAVIGATE_TO command', () => {
+        it('should validate legal NAVIGATE command', () => {
             const cmd = {
-                type: 'NAVIGATE_TO',
+                type: 'NAVIGATE',
                 requestId: 1,
                 chapterIndex: 0,
                 url: 'http://localhost/ch0.xhtml',
@@ -28,9 +28,9 @@ describe('WebReader Bridge & Inbound Validation', () => {
             expect(validateInboundCommand(cmd)).toBe(true);
         });
 
-        it('should reject NAVIGATE_TO with negative chapterIndex', () => {
+        it('should reject NAVIGATE with negative chapterIndex', () => {
             const cmd = {
-                type: 'NAVIGATE_TO',
+                type: 'NAVIGATE',
                 requestId: 1,
                 chapterIndex: -1,
                 url: 'http://localhost/ch0.xhtml'
@@ -38,27 +38,18 @@ describe('WebReader Bridge & Inbound Validation', () => {
             expect(validateInboundCommand(cmd)).toBe(false);
         });
 
-        it('should reject NAVIGATE_TO with missing url or requestId', () => {
-            expect(validateInboundCommand({ type: 'NAVIGATE_TO', chapterIndex: 0 })).toBe(false);
-            expect(validateInboundCommand({ type: 'NAVIGATE_TO', requestId: 1, chapterIndex: 0 })).toBe(false);
+        it('should reject NAVIGATE with missing requestId', () => {
+            expect(validateInboundCommand({ type: 'NAVIGATE', chapterIndex: 0 })).toBe(false);
         });
 
-        it('should validate legal RESTORE_PROGRESS command', () => {
+        it('should validate legal in-chapter NAVIGATE command', () => {
             const cmd = {
-                type: 'RESTORE_PROGRESS',
+                type: 'NAVIGATE',
+                requestId: 12,
                 chapterIndex: 2,
                 initialProgress: 0.5
             };
             expect(validateInboundCommand(cmd)).toBe(true);
-        });
-
-        it('should reject RESTORE_PROGRESS with negative chapterIndex', () => {
-            const cmd = {
-                type: 'RESTORE_PROGRESS',
-                chapterIndex: -1,
-                initialProgress: 0.5
-            };
-            expect(validateInboundCommand(cmd)).toBe(false);
         });
 
         it('should validate styling and typography commands', () => {
@@ -82,7 +73,7 @@ describe('WebReader Bridge & Inbound Validation', () => {
 
             handleReaderCommand(JSON.stringify({ type: 'APPLY_PALETTE', bgHex: '#fff', fgHex: '#000' }));
             handleReaderCommand(JSON.stringify({
-                type: 'NAVIGATE_TO',
+                type: 'NAVIGATE',
                 requestId: 10,
                 chapterIndex: 1,
                 url: 'http://localhost/ch1.xhtml',
@@ -94,7 +85,7 @@ describe('WebReader Bridge & Inbound Validation', () => {
             setupInboundBridge(dispatcher);
             markInboundReady();
 
-            expect(executed).toEqual(['NAVIGATE_TO', 'TURN_PAGE']);
+            expect(executed).toEqual(['NAVIGATE', 'TURN_PAGE']);
         });
     });
 
@@ -115,26 +106,17 @@ describe('WebReader Bridge & Inbound Validation', () => {
     });
 
     describe('Navigation & Progress Outbound Safeguards', () => {
-        it('hasPendingNavigation should exclude RESTORE_PROGRESS and same-chapter NAVIGATE_TO', () => {
+        it('hasPendingNavigation should exclude same-chapter NAVIGATE', () => {
             handleReaderCommand(JSON.stringify({
-                type: 'RESTORE_PROGRESS',
+                type: 'NAVIGATE',
+                requestId: 1,
                 chapterIndex: 0,
                 initialProgress: 0.5
             }));
             expect(hasPendingNavigation(0)).toBe(false);
 
             handleReaderCommand(JSON.stringify({
-                type: 'NAVIGATE_TO',
-                requestId: 1,
-                chapterIndex: 0,
-                url: 'http://localhost/ch0.xhtml',
-                direction: 'next',
-                toEnd: false
-            }));
-            expect(hasPendingNavigation(0)).toBe(false);
-
-            handleReaderCommand(JSON.stringify({
-                type: 'NAVIGATE_TO',
+                type: 'NAVIGATE',
                 requestId: 2,
                 chapterIndex: 1,
                 url: 'http://localhost/ch1.xhtml',

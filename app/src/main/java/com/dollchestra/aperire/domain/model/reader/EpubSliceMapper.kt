@@ -1,7 +1,7 @@
 package com.dollchestra.aperire.domain.model.reader
 
 import com.dollchestra.aperire.domain.model.PageMode
-import com.dollchestra.aperire.domain.model.PageTurnAnimation
+import com.dollchestra.aperire.domain.model.PageTurnAnimation as SettingsTurnAnimation
 import com.dollchestra.aperire.domain.model.ReaderTapAction
 import com.dollchestra.aperire.domain.model.ReadingSettings
 import com.dollchestra.aperire.domain.model.TapZoneLayout
@@ -30,11 +30,11 @@ object EpubSliceMapper {
         else -> fontPreset
     }
 
-    fun mapTextAlign(textAlign: String): String =
-        if (textAlign == "left") "left" else "justify"
+    fun mapTextAlign(textAlign: String): ReaderTextAlign =
+        if (textAlign == "left") ReaderTextAlign.LEFT else ReaderTextAlign.JUSTIFY
 
-    fun mapHyphens(isHyphenationEnabled: Boolean): String =
-        if (isHyphenationEnabled) "auto" else "none"
+    fun mapHyphens(isHyphenationEnabled: Boolean): ReaderHyphens =
+        if (isHyphenationEnabled) ReaderHyphens.AUTO else ReaderHyphens.NONE
 
     fun mapChineseVariant(chineseVariant: Int): String? = when (chineseVariant) {
         1 -> "simplified"
@@ -68,15 +68,15 @@ object EpubSliceMapper {
         }
     }
 
-    fun mapPageMode(pageMode: PageMode): String =
-        if (pageMode == PageMode.Horizontal) "paged" else "vertical"
+    fun mapPageMode(pageMode: PageMode): ReaderPageMode =
+        if (pageMode == PageMode.Horizontal) ReaderPageMode.PAGED else ReaderPageMode.VERTICAL
 
-    fun mapPageTurnAnimation(animation: PageTurnAnimation): String = when (animation) {
-        PageTurnAnimation.Slide -> "slide"
-        PageTurnAnimation.Cover -> "cover"
-        PageTurnAnimation.Fade -> "fade"
-        PageTurnAnimation.Curl -> "cover"
-        PageTurnAnimation.None -> "none"
+    fun mapPageTurnAnimation(animation: SettingsTurnAnimation): ReaderPageTurnAnimation = when (animation) {
+        SettingsTurnAnimation.Slide -> ReaderPageTurnAnimation.SLIDE
+        SettingsTurnAnimation.Cover -> ReaderPageTurnAnimation.COVER
+        SettingsTurnAnimation.Fade -> ReaderPageTurnAnimation.FADE
+        SettingsTurnAnimation.Curl -> ReaderPageTurnAnimation.COVER
+        SettingsTurnAnimation.None -> ReaderPageTurnAnimation.NONE
     }
 
     fun mapImageBrightness(isDark: Boolean): Float =

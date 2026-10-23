@@ -14,6 +14,7 @@ import com.dollchestra.aperire.data.repository.BookIntegrityHealer
 import com.dollchestra.aperire.data.repository.BookRepository
 import android.graphics.Bitmap
 import com.dollchestra.aperire.data.repository.RepositoryProvider
+import com.dollchestra.aperire.domain.model.BookIllustration
 import com.dollchestra.aperire.domain.model.Bookmark
 import com.dollchestra.aperire.domain.model.TocNode
 import com.dollchestra.aperire.domain.model.buildFullTocTree
@@ -107,7 +108,7 @@ class ReaderViewModel(
     private var saveProgressJob: Job? = null
     private var lastPersistTime: Long = 0L
     private var watchdogJob: Job? = null
-    private val currentEpoch = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+    private val currentEpoch = java.util.concurrent.atomic.AtomicLong(1L)
     @Volatile
     private var activePendingEpoch: Long = 0L
     @Volatile
@@ -781,6 +782,24 @@ class ReaderViewModel(
      */
     suspend fun loadCoverBitmap(reqWidth: Int, reqHeight: Int): Bitmap? {
         return contentLoader.loadCoverBitmap(bookId, reqWidth, reqHeight)
+    }
+
+    /**
+     * 响应后台章节预热流水线收获的真实有序画廊与精确字数。
+     * 立即更新 UI 状态供画廊抽屉使用，并在后台调度仓储层静默持久化。
+     */
+    fun onChaptersHarvested(illustrations: List<BookIllustration>, wordCount: Long) {
+        if (illustrations.isNotEmpty() || wordCount > 0L) {
+            _uiState.update { current ->
+                current.copy(
+                    illustrations = if (illustrations.isNotEmpty() && current.illustrations.isEmpty()) illustrations else current.illustrations,
+                    book = if (wordCount > 0L && (current.book?.wordCount ?: 0L) <= 0L) current.book?.copy(wordCount = wordCount) else current.book
+                )
+            }
+            backgroundScope.launch {
+                repository.saveHarvestedMetadata(bookId, illustrations, wordCount)
+            }
+        }
     }
 
     /**

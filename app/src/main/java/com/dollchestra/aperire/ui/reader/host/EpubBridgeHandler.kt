@@ -4,23 +4,19 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.webkit.JavascriptInterface
-import com.dollchestra.aperire.domain.model.reader.EpubBridgeConstants
 import com.dollchestra.aperire.domain.model.reader.ReaderJson
 import com.dollchestra.aperire.domain.model.reader.ReaderOutboundEvent
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Web Reader 出站通信网关（Outbound Bridge Gateway）。
  *
  * 承担职责：
- * 作为注入 Chromium 引擎的 JavascriptInterface 宿主对象（标识符 `"ReaderBridge"`），
- * 负责接收并反序列化来自 Web 排版引擎（`reader-bridge.js`）的事件通知，将其解析为
- * 领域层强类型契约模型 [ReaderOutboundEvent]，并通过主线程调度函数 [dispatchToMain] 投递给原生阅读器消费。
- * 内置针对高频阅读进度的单帧批处理合流机制（Conflation），在 120Hz 极限滚屏时抑制过度重组。
- * 边界声明：不负责 Native 向 Web 发送主动控制指令。
- *
- * 属于 UI Host 跨端通信层组件，生命周期依附于 [ReaderWebView] 实例。
- * 具备线程安全保证：[onNativeEvent] 会在 Chromium 内部专有的 JavaBridge IPC 线程被并发触发，
- * 解析完成后统一派发至 Android 主线程调度器。
+ * 1. 作为注入 Chromium 引擎的 JavascriptInterface 宿主对象（标识符 `"ReaderBridge"`）；
+ * 2. 接收来自 Web 排版引擎（`reader-bridge.js`）的 IPC 回调事件，并在主线程调度前完成结构校验；
+ * 3. 单帧批处理合流机制 (Per-Frame Conflation)：针对 120Hz 高刷屏高频滑动的 `PROGRESS_CHANGED` 与连续手势拖拽的 `DAMPED_PULL`，
+ *    在 JavaBridge 拦截端直接进行单帧快照合流，仅调度与反序列化最新帧，杜绝主线程 Looper 拥塞与过度重组风暴；
+ * 4. 离散控制事件（`INIT_READY`, `NAV_ACK`, `DAMPED_RELEASE`, `TAP_CENTER` 等）严格实时保序派发。
  */
 class EpubBridgeHandler(
     private val onEvent: (ReaderOutboundEvent) -> Unit,
@@ -34,57 +30,49 @@ class EpubBridgeHandler(
         private set
 
     private val progressLock = Any()
-
     @Volatile
-    private var pendingProgressEvent: ReaderOutboundEvent.ProgressChanged? = null
+    private var pendingProgressPayload: String? = null
+    private val isProgressScheduled = AtomicBoolean(false)
 
+    private val pullLock = Any()
     @Volatile
-    private var isProgressScheduled: Boolean = false
+    private var pendingPullPayload: String? = null
+    private val isPullScheduled = AtomicBoolean(false)
 
     fun deactivate() {
         isActive = false
         synchronized(progressLock) {
-            pendingProgressEvent = null
-            isProgressScheduled = false
+            pendingProgressPayload = null
+            isProgressScheduled.set(false)
+        }
+        synchronized(pullLock) {
+            pendingPullPayload = null
+            isPullScheduled.set(false)
         }
     }
 
     /**
-     * JavaScript 端事件分发入口。
+     * JavaScript 端出站事件分发入口（在 Chromium JavaBridge 专有 IPC 线程并发回调）。
      */
     @JavascriptInterface
     fun onNativeEvent(type: String, payloadJson: String?) {
         if (!isActive) return
-        val event = runCatching { parseEvent(type, payloadJson) }
-            .getOrElse { e ->
-                runCatching {
-                    Log.e(TAG, "Failed to parse outbound event type='$type', payload='$payloadJson'", e)
-                }
-                return
-            }
         val rawType = type.trim()
-        if (event is ReaderOutboundEvent.UnknownEvent && isKnownEventType(rawType)) {
-            runCatching {
-                Log.w(TAG, "Dropped malformed payload for known outbound event type='$type', payload='$payloadJson'")
-            }
-            return
-        }
 
-        // 进度事件单帧合流：高频滚动下仅合并暂存最新进度帧，避免主线程队列积压与疯狂重组
-        if (event is ReaderOutboundEvent.ProgressChanged) {
+        // 1. 高频阅读进度单帧合流：仅缓存最新帧原始负载，单帧只调度一次主线程反序列化与分发
+        if (rawType == EVENT_PROGRESS_CHANGED) {
             synchronized(progressLock) {
-                pendingProgressEvent = event
-                if (!isProgressScheduled) {
-                    isProgressScheduled = true
+                pendingProgressPayload = payloadJson
+                if (isProgressScheduled.compareAndSet(false, true)) {
                     dispatchToMain {
-                        val latest = synchronized(progressLock) {
-                            isProgressScheduled = false
-                            val p = pendingProgressEvent
-                            pendingProgressEvent = null
+                        val latestPayload = synchronized(progressLock) {
+                            isProgressScheduled.set(false)
+                            val p = pendingProgressPayload
+                            pendingProgressPayload = null
                             p
                         }
-                        if (isActive && latest != null) {
-                            onEvent(latest)
+                        if (isActive && latestPayload != null) {
+                            parseAndDispatch(EVENT_PROGRESS_CHANGED, latestPayload)
                         }
                     }
                 }
@@ -92,29 +80,80 @@ class EpubBridgeHandler(
             return
         }
 
+        // 2. 高频阻尼拖拽单帧合流：快速手势滑动时合并过度密集的 touchmove 帧
+        if (rawType == EVENT_DAMPED_PULL) {
+            synchronized(pullLock) {
+                pendingPullPayload = payloadJson
+                if (isPullScheduled.compareAndSet(false, true)) {
+                    dispatchToMain {
+                        val latestPayload = synchronized(pullLock) {
+                            isPullScheduled.set(false)
+                            val p = pendingPullPayload
+                            pendingPullPayload = null
+                            p
+                        }
+                        if (isActive && latestPayload != null) {
+                            parseAndDispatch(EVENT_DAMPED_PULL, latestPayload)
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        // 3. 离散语义事件与终态 ACK：立即解析并投递主线程，保证零丢失与绝对保序
         dispatchToMain {
             if (isActive) {
-                onEvent(event)
+                parseAndDispatch(rawType, payloadJson)
             }
         }
+    }
+
+    private fun parseAndDispatch(rawType: String, payloadJson: String?) {
+        val event = runCatching { parseEvent(rawType, payloadJson) }
+            .getOrElse { e ->
+                runCatching {
+                    Log.e(TAG, "Failed to parse outbound event type='$rawType', payload='$payloadJson'", e)
+                }
+                return
+            }
+        if (event is ReaderOutboundEvent.UnknownEvent && isKnownEventType(rawType)) {
+            runCatching {
+                Log.w(TAG, "Dropped malformed payload for known outbound event type='$rawType', payload='$payloadJson'")
+            }
+            return
+        }
+        onEvent(event)
     }
 
     companion object {
         private const val TAG = "EpubBridgeHandler"
         private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
+        const val EVENT_NAV_ACK = "NAV_ACK"
+        const val EVENT_PROGRESS_CHANGED = "PROGRESS_CHANGED"
+        const val EVENT_INIT_READY = "INIT_READY"
+        const val EVENT_DAMPED_PULL = "DAMPED_PULL"
+        const val EVENT_DAMPED_RELEASE = "DAMPED_RELEASE"
+        const val EVENT_TAP_CENTER = "TAP_CENTER"
+        const val EVENT_IMAGE_LONG_PRESS = "IMAGE_LONG_PRESS"
+        const val EVENT_PREV_CHAPTER = "PREV_CHAPTER"
+        const val EVENT_NEXT_CHAPTER = "NEXT_CHAPTER"
+        const val EVENT_HAPTIC = "HAPTIC"
+        const val EVENT_ERROR = "ERROR"
+
         val KNOWN_EVENT_TYPES: Set<String> = setOf(
-            EpubBridgeConstants.EVENT_NAV_ACK,
-            EpubBridgeConstants.EVENT_PROGRESS_CHANGED,
-            EpubBridgeConstants.EVENT_INIT_READY,
-            EpubBridgeConstants.EVENT_DAMPED_PULL,
-            EpubBridgeConstants.EVENT_DAMPED_RELEASE,
-            EpubBridgeConstants.EVENT_TAP_CENTER,
-            EpubBridgeConstants.EVENT_IMAGE_LONG_PRESS,
-            EpubBridgeConstants.EVENT_PREV_CHAPTER,
-            EpubBridgeConstants.EVENT_NEXT_CHAPTER,
-            EpubBridgeConstants.EVENT_HAPTIC,
-            EpubBridgeConstants.EVENT_ERROR
+            EVENT_NAV_ACK,
+            EVENT_PROGRESS_CHANGED,
+            EVENT_INIT_READY,
+            EVENT_DAMPED_PULL,
+            EVENT_DAMPED_RELEASE,
+            EVENT_TAP_CENTER,
+            EVENT_IMAGE_LONG_PRESS,
+            EVENT_PREV_CHAPTER,
+            EVENT_NEXT_CHAPTER,
+            EVENT_HAPTIC,
+            EVENT_ERROR
         )
 
         fun isKnownEventType(type: String): Boolean = type in KNOWN_EVENT_TYPES
@@ -126,29 +165,29 @@ class EpubBridgeHandler(
 
             return runCatching {
                 when (rawType) {
-                    EpubBridgeConstants.EVENT_NAV_ACK -> {
+                    EVENT_NAV_ACK -> {
                         val ack = ReaderJson.decodeFromString<ReaderOutboundEvent.NavigationAck>(safeJsonStr)
                         require(ack.chapterIndex >= 0) { "NAV_ACK chapterIndex cannot be negative: ${ack.chapterIndex}" }
                         ack
                     }
-                    EpubBridgeConstants.EVENT_PROGRESS_CHANGED -> {
+                    EVENT_PROGRESS_CHANGED -> {
                         val progress = ReaderJson.decodeFromString<ReaderOutboundEvent.ProgressChanged>(safeJsonStr)
                         require(progress.chapterIndex >= 0) { "PROGRESS_CHANGED chapterIndex cannot be negative: ${progress.chapterIndex}" }
                         progress
                     }
-                    EpubBridgeConstants.EVENT_INIT_READY -> ReaderOutboundEvent.InitReady
-                    EpubBridgeConstants.EVENT_DAMPED_PULL -> ReaderJson.decodeFromString<ReaderOutboundEvent.DampedPull>(safeJsonStr)
-                    EpubBridgeConstants.EVENT_DAMPED_RELEASE -> ReaderJson.decodeFromString<ReaderOutboundEvent.DampedRelease>(safeJsonStr)
-                    EpubBridgeConstants.EVENT_TAP_CENTER -> ReaderOutboundEvent.TapCenter
-                    EpubBridgeConstants.EVENT_IMAGE_LONG_PRESS -> {
+                    EVENT_INIT_READY -> ReaderOutboundEvent.InitReady
+                    EVENT_DAMPED_PULL -> ReaderJson.decodeFromString<ReaderOutboundEvent.DampedPull>(safeJsonStr)
+                    EVENT_DAMPED_RELEASE -> ReaderJson.decodeFromString<ReaderOutboundEvent.DampedRelease>(safeJsonStr)
+                    EVENT_TAP_CENTER -> ReaderOutboundEvent.TapCenter
+                    EVENT_IMAGE_LONG_PRESS -> {
                         val img = ReaderJson.decodeFromString<ReaderOutboundEvent.ImageLongPress>(safeJsonStr)
                         require(img.url.isNotEmpty()) { "IMAGE_LONG_PRESS url cannot be empty" }
                         img
                     }
-                    EpubBridgeConstants.EVENT_PREV_CHAPTER -> ReaderOutboundEvent.PrevChapter
-                    EpubBridgeConstants.EVENT_NEXT_CHAPTER -> ReaderOutboundEvent.NextChapter
-                    EpubBridgeConstants.EVENT_HAPTIC -> ReaderJson.decodeFromString<ReaderOutboundEvent.Haptic>(safeJsonStr)
-                    EpubBridgeConstants.EVENT_ERROR -> ReaderJson.decodeFromString<ReaderOutboundEvent.Error>(safeJsonStr)
+                    EVENT_PREV_CHAPTER -> ReaderOutboundEvent.PrevChapter
+                    EVENT_NEXT_CHAPTER -> ReaderOutboundEvent.NextChapter
+                    EVENT_HAPTIC -> ReaderJson.decodeFromString<ReaderOutboundEvent.Haptic>(safeJsonStr)
+                    EVENT_ERROR -> ReaderJson.decodeFromString<ReaderOutboundEvent.Error>(safeJsonStr)
                     else -> ReaderOutboundEvent.UnknownEvent(rawType)
                 }
             }.getOrElse {

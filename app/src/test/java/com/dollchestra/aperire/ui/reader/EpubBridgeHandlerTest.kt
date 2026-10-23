@@ -88,11 +88,11 @@ class EpubBridgeHandlerTest {
         assertEquals(2, events.size)
         val pull = events[0] as ReaderOutboundEvent.DampedPull
         assertEquals(0.4f, pull.progress, 0.001f)
-        assertEquals("left", pull.direction)
+        assertEquals(com.dollchestra.aperire.domain.model.reader.PullDirection.LEFT, pull.direction)
 
         val release = events[1] as ReaderOutboundEvent.DampedRelease
         assertTrue(release.triggered)
-        assertEquals("left", release.direction)
+        assertEquals(com.dollchestra.aperire.domain.model.reader.PullDirection.LEFT, release.direction)
     }
 
     @Test
@@ -207,5 +207,60 @@ class EpubBridgeHandlerTest {
         assertNotNull(receivedEvent)
         assertTrue(receivedEvent is ReaderOutboundEvent.UnknownEvent)
         assertEquals("SOME_FUTURE_EXTENSION", (receivedEvent as ReaderOutboundEvent.UnknownEvent).rawType)
+    }
+
+    @Test
+    fun testProgressAndPullConflationOnlyDispatchesLatestFrame() {
+        val dispatchedEvents = mutableListOf<ReaderOutboundEvent>()
+        val mainTasks = mutableListOf<() -> Unit>()
+
+        val handler = EpubBridgeHandler(
+            onEvent = { dispatchedEvents.add(it) },
+            dispatchToMain = { task -> mainTasks.add(task) }
+        )
+
+        // 模拟 120Hz 极速连续上报 3 帧 PROGRESS_CHANGED
+        handler.onNativeEvent(
+            type = "PROGRESS_CHANGED",
+            payloadJson = """{"epoch":1,"chapterIndex":0,"progress":0.1,"blockIndex":1}"""
+        )
+        handler.onNativeEvent(
+            type = "PROGRESS_CHANGED",
+            payloadJson = """{"epoch":1,"chapterIndex":0,"progress":0.2,"blockIndex":2}"""
+        )
+        handler.onNativeEvent(
+            type = "PROGRESS_CHANGED",
+            payloadJson = """{"epoch":1,"chapterIndex":0,"progress":0.3,"blockIndex":3}"""
+        )
+
+        // 校验：调度队列只排队了 1 次主线程任务
+        assertEquals(1, mainTasks.size)
+
+        // 执行主线程调度
+        mainTasks.removeAt(0).invoke()
+
+        // 校验：主线程仅反序列化并消费了最新的第 3 帧
+        assertEquals(1, dispatchedEvents.size)
+        val progress = dispatchedEvents[0] as ReaderOutboundEvent.ProgressChanged
+        assertEquals(0.3f, progress.progress, 0.001f)
+        assertEquals(3, progress.blockIndex)
+
+        // 同样模拟连续上报 2 帧 DAMPED_PULL
+        dispatchedEvents.clear()
+        handler.onNativeEvent(
+            type = "DAMPED_PULL",
+            payloadJson = """{"progress":0.2,"direction":"left"}"""
+        )
+        handler.onNativeEvent(
+            type = "DAMPED_PULL",
+            payloadJson = """{"progress":0.5,"direction":"left"}"""
+        )
+
+        assertEquals(1, mainTasks.size)
+        mainTasks.removeAt(0).invoke()
+
+        assertEquals(1, dispatchedEvents.size)
+        val pull = dispatchedEvents[0] as ReaderOutboundEvent.DampedPull
+        assertEquals(0.5f, pull.progress, 0.001f)
     }
 }

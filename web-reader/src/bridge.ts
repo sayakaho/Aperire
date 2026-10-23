@@ -72,29 +72,14 @@ export interface InboundSetPageModeCommand {
     scrollOverlapPx?: number;
 }
 
-export interface InboundNavigateToCommand {
-    type: 'NAVIGATE_TO';
+export interface InboundNavigateCommand {
+    type: 'NAVIGATE';
     requestId: number;
     chapterIndex: number;
-    url: string;
-    direction: 'next' | 'prev' | 'jump';
-    toEnd: boolean;
+    url?: string;
+    direction?: 'next' | 'prev' | 'jump';
+    toEnd?: boolean;
     initialProgress?: number;
-    /**
-     * 富文本阅读流下的段落/块索引 (blockIndex)，支持 Int.MAX_VALUE (2147483647) 作为跳转末尾哨兵
-     */
-    initialCharOffset?: number;
-    targetImagePath?: string;
-}
-
-export interface InboundRestoreProgressCommand {
-    type: 'RESTORE_PROGRESS';
-    requestId?: number;
-    chapterIndex: number;
-    initialProgress: number;
-    /**
-     * 富文本阅读流下的段落/块索引 (blockIndex)，支持 Int.MAX_VALUE (2147483647) 作为跳转末尾哨兵
-     */
     initialCharOffset?: number;
     targetImagePath?: string;
 }
@@ -109,15 +94,14 @@ export type ReaderInboundCommand =
     | InboundApplyTypographyCommand
     | InboundSetPageModeCommand
     | InboundUpdateGesturesCommand
-    | InboundNavigateToCommand
-    | InboundRestoreProgressCommand
+    | InboundNavigateCommand
     | InboundTurnPageCommand;
 
 declare global {
     interface Window {
         ReaderBridge?: NativeBridge;
         __INITIAL_CONFIG__?: InitialReaderConfig;
-        onReaderCommand?(cmdJson: string): void;
+        onReaderCommand?(cmd: string | ReaderInboundCommand): void;
     }
 }
 
@@ -311,18 +295,11 @@ const pendingCommands: ReaderInboundCommand[] = [];
 export function validateInboundCommand(cmd: any): boolean {
     if (!cmd || typeof cmd !== 'object' || typeof cmd.type !== 'string') return false;
     switch (cmd.type) {
-        case 'NAVIGATE_TO':
+        case 'NAVIGATE':
             return (
                 typeof cmd.requestId === 'number' &&
                 typeof cmd.chapterIndex === 'number' &&
-                cmd.chapterIndex >= 0 &&
-                typeof cmd.url === 'string'
-            );
-        case 'RESTORE_PROGRESS':
-            return (
-                typeof cmd.chapterIndex === 'number' &&
-                cmd.chapterIndex >= 0 &&
-                typeof cmd.initialProgress === 'number'
+                cmd.chapterIndex >= 0
             );
         case 'APPLY_PALETTE':
             return typeof cmd.bgHex === 'string' && typeof cmd.fgHex === 'string';
@@ -335,7 +312,7 @@ export function validateInboundCommand(cmd: any): boolean {
         case 'TURN_PAGE':
             return typeof cmd.forward === 'boolean';
         default:
-            return true;
+            return false;
     }
 }
 
@@ -396,27 +373,27 @@ export function _resetInboundBridgeForTesting(): void {
  */
 export function hasPendingNavigation(currentChapterIndex?: number): boolean {
     return pendingCommands.some(
-        (c) => c.type === 'NAVIGATE_TO' && (currentChapterIndex === undefined || c.chapterIndex !== currentChapterIndex)
+        (c) => c.type === 'NAVIGATE' && (currentChapterIndex === undefined || c.chapterIndex !== currentChapterIndex)
     );
 }
 
-export function handleReaderCommand(cmdJson: string): void {
+export function handleReaderCommand(cmd: string | ReaderInboundCommand): void {
     try {
-        if (!cmdJson) {
+        if (!cmd) {
             throw new Error('Reader command payload cannot be empty');
         }
-        const cmd = typeof cmdJson === 'string' ? JSON.parse(cmdJson) : cmdJson;
-        if (!cmd || typeof cmd.type !== 'string') {
-            throw new Error(`Invalid ReaderInboundCommand: missing valid 'type' property: ${JSON.stringify(cmd)}`);
+        const parsedCmd = typeof cmd === 'string' ? JSON.parse(cmd) : cmd;
+        if (!parsedCmd || typeof parsedCmd.type !== 'string') {
+            throw new Error(`Invalid ReaderInboundCommand: missing valid 'type' property: ${JSON.stringify(parsedCmd)}`);
         }
-        if (!validateInboundCommand(cmd)) {
-            throw new Error(`Invalid ReaderInboundCommand payload: ${JSON.stringify(cmd)}`);
+        if (!validateInboundCommand(parsedCmd)) {
+            throw new Error(`Invalid ReaderInboundCommand payload: ${JSON.stringify(parsedCmd)}`);
         }
 
         if (commandDispatcher && isClientReady) {
-            commandDispatcher(cmd);
+            commandDispatcher(parsedCmd);
         } else {
-            pendingCommands.push(cmd);
+            pendingCommands.push(parsedCmd);
         }
     } catch (err: any) {
         console.error('[WebReader] onReaderCommand failed:', err);

@@ -16,27 +16,29 @@ class EpubBridgeProtocolTest {
 
     @Test
     fun testInboundCommandSerialization() {
-        val navigateTo = ReaderInboundCommand.NavigateTo(
+        val navigate = ReaderInboundCommand.Navigate(
             requestId = 1001L,
             chapterIndex = 3,
             url = "https://book.epub.local/text/ch3.xhtml",
-            direction = "jump",
+            direction = NavigationDirection.JUMP,
             toEnd = false,
             initialProgress = 0.5f,
             initialCharOffset = 200
         )
-        val navJson = ReaderJson.encodeToString<ReaderInboundCommand>(navigateTo)
+        val navJson = ReaderJson.encodeToString<ReaderInboundCommand>(navigate)
         assertTrue(navJson.contains("\"requestId\":1001"))
         assertTrue(navJson.contains("\"direction\":\"jump\""))
+        assertTrue(navJson.contains("\"type\":\"NAVIGATE\""))
 
         val setPageMode = ReaderInboundCommand.SetPageMode(
-            mode = "vertical",
-            animation = "slide",
+            mode = ReaderPageMode.VERTICAL,
+            animation = ReaderPageTurnAnimation.SLIDE,
             scrollOverlapPx = 50f
         )
         val modeJson = ReaderJson.encodeToString<ReaderInboundCommand>(setPageMode)
         assertTrue(modeJson.contains("\"type\":\"SET_PAGE_MODE\""))
         assertTrue(modeJson.contains("\"scrollOverlapPx\":50.0"))
+        assertTrue(modeJson.contains("\"mode\":\"vertical\""))
 
         val applyPalette = ReaderInboundCommand.ApplyPalette(
             bgHex = "#121212",
@@ -57,8 +59,8 @@ class EpubBridgeProtocolTest {
             letterSpacingPx = 0.5f,
             wordSpacingPx = 1f,
             indentEm = 2f,
-            textAlign = "left",
-            hyphens = "none",
+            textAlign = ReaderTextAlign.LEFT,
+            hyphens = ReaderHyphens.NONE,
             styleClasses = listOf("filter-colors")
         )
         val typoJson = ReaderJson.encodeToString<ReaderInboundCommand>(applyTypography)
@@ -86,14 +88,15 @@ class EpubBridgeProtocolTest {
             fgHex = "#2B2927",
             fontSizePx = 19f,
             lineHeightMultiplier = 1.65f,
-            pageMode = "paged",
-            pageTurnAnimation = "slide",
+            pageMode = ReaderPageMode.PAGED,
+            pageTurnAnimation = ReaderPageTurnAnimation.SLIDE,
             paraSpacingPx = 12f,
             imgBrightness = 1.0f
         )
         val initJson = ReaderJson.encodeToString(initialConfig)
         assertTrue(initJson.contains("\"chapterIndex\":1"))
         assertTrue(initJson.contains("\"fontSizePx\":19.0"))
+        assertTrue(initJson.contains("\"pageMode\":\"paged\""))
     }
 
     @Test
@@ -133,13 +136,13 @@ class EpubBridgeProtocolTest {
         assertNotNull(pullEvent)
         assertTrue(pullEvent is ReaderOutboundEvent.DampedPull)
         assertEquals(0.75f, (pullEvent as ReaderOutboundEvent.DampedPull).progress, 0.001f)
-        assertEquals("left", pullEvent.direction)
+        assertEquals(PullDirection.LEFT, pullEvent.direction)
 
         val releaseEvent = EpubBridgeHandler.parseEvent("DAMPED_RELEASE", """{"triggered":true,"direction":"right"}""")
         assertNotNull(releaseEvent)
         assertTrue(releaseEvent is ReaderOutboundEvent.DampedRelease)
         assertTrue((releaseEvent as ReaderOutboundEvent.DampedRelease).triggered)
-        assertEquals("right", releaseEvent.direction)
+        assertEquals(PullDirection.RIGHT, releaseEvent.direction)
 
         // 5. Parameterless Events & Haptic & Error
         val tapCenterEvent = EpubBridgeHandler.parseEvent("TAP_CENTER", "")
@@ -149,16 +152,16 @@ class EpubBridgeProtocolTest {
         assertSame(ReaderOutboundEvent.InitReady, initReadyEvent)
 
         val hapticDefaultEvent = EpubBridgeHandler.parseEvent("HAPTIC", "{}")
-        assertEquals(ReaderOutboundEvent.Haptic("boundary"), hapticDefaultEvent)
+        assertEquals(ReaderOutboundEvent.Haptic(HapticFeedbackType.BOUNDARY), hapticDefaultEvent)
 
         val hapticEmptyEvent = EpubBridgeHandler.parseEvent("HAPTIC", "")
-        assertEquals(ReaderOutboundEvent.Haptic("boundary"), hapticEmptyEvent)
+        assertEquals(ReaderOutboundEvent.Haptic(HapticFeedbackType.BOUNDARY), hapticEmptyEvent)
 
         val hapticNullEvent = EpubBridgeHandler.parseEvent("HAPTIC", null)
-        assertEquals(ReaderOutboundEvent.Haptic("boundary"), hapticNullEvent)
+        assertEquals(ReaderOutboundEvent.Haptic(HapticFeedbackType.BOUNDARY), hapticNullEvent)
 
         val hapticTurnEvent = EpubBridgeHandler.parseEvent("HAPTIC", """{"type":"turn"}""")
-        assertEquals(ReaderOutboundEvent.Haptic("turn"), hapticTurnEvent)
+        assertEquals(ReaderOutboundEvent.Haptic(HapticFeedbackType.TURN), hapticTurnEvent)
 
         val errorEvent = EpubBridgeHandler.parseEvent("ERROR", """{"message":"DOM Exception","stack":"at stage.js:10"}""")
         assertTrue(errorEvent is ReaderOutboundEvent.Error)

@@ -5,13 +5,25 @@ import { ScrollLayout } from './scroll-layout';
 import { ChapterCache } from './cache';
 import { Bridge } from '../bridge';
 import { readerStore, getMetadata, isPaged, getScrollOverlapPx } from '../store';
-import { ensureImagesLoaded, ensureActiveStage, revealStageOnce } from '../utils';
+import { ensureImagesLoaded, ensureActiveStage, revealStageOnce, purgeInitialTheme } from '../utils';
 import { animateChapterTransition } from '../motion';
 
 export { ChapterCache } from './cache';
 
+export interface NavigationOptions {
+    requestId?: number;
+    chapterIndex: number;
+    url?: string;
+    direction?: 'next' | 'prev' | 'jump';
+    toEnd?: boolean;
+    initialProgress?: number;
+    initialCharOffset?: number;
+    targetImagePath?: string;
+}
+
 export interface StageEngine {
     initFirstChapter(chapterIndex: number, initialProgress?: number, initialBlockIndex?: number, requestId?: number): void;
+    navigate(options: NavigationOptions): Promise<void>;
     loadChapterSpa(
         url: string,
         chapterIndex: number,
@@ -58,6 +70,8 @@ export class StageManager implements StageEngine {
     private activeRequestId = 0;
     private userInteractionEpoch = 0;
     private scrollRafId = 0;
+    private resizeRafId = 0;
+    private isNavigating = false;
 
     isStageInitialized(): boolean {
         return this.isInitialized;
@@ -68,14 +82,17 @@ export class StageManager implements StageEngine {
 
     constructor() {
         if (typeof window !== 'undefined') {
-            window.addEventListener('scroll', this.onScrollOrResize, { passive: true });
-            window.addEventListener('resize', this.onScrollOrResize, { passive: true });
+            window.addEventListener('scroll', this.onScrollPassive, { passive: true });
+            window.addEventListener('resize', this.onResizeDebounced, { passive: true });
             window.addEventListener('touchstart', this.onUserInteraction, { passive: true });
             window.addEventListener('wheel', this.onUserInteraction, { passive: true });
             window.addEventListener('keydown', this.onUserInteraction, { passive: true });
         }
         const callbacks = {
             onProgress: (info: ScrollProgressInfo, immediate?: boolean) => {
+                if (this.isNavigating) {
+                    return;
+                }
                 Bridge.onProgressUpdate(
                     info.percent,
                     info.blockIndex,
@@ -109,9 +126,27 @@ export class StageManager implements StageEngine {
         this.userInteractionEpoch = this.activeRequestId;
     };
 
-    private onScrollOrResize = (): void => {
-        if (this.scrollRafId) cancelAnimationFrame(this.scrollRafId);
+    /**
+     * 高频被动滚动监听器：零布局计算，纯内存只读状态广播
+     */
+    private onScrollPassive = (): void => {
+        if (this.scrollRafId) return;
         this.scrollRafId = requestAnimationFrame(() => {
+            this.scrollRafId = 0;
+            this.checkScrollState();
+        });
+    };
+
+    /**
+     * 结构性尺寸形变监听器：先标记脏指标，在首个 rAF 帧内集中重测并广播
+     */
+    private onResizeDebounced = (): void => {
+        if (this.resizeRafId) cancelAnimationFrame(this.resizeRafId);
+        this.resizeRafId = requestAnimationFrame(() => {
+            this.resizeRafId = 0;
+            this.pagedLayout.markDirty();
+            this.scrollLayout.markDirty();
+            this.getActiveLayoutEngine().updateMetrics();
             this.checkScrollState();
         });
     };
@@ -179,6 +214,8 @@ export class StageManager implements StageEngine {
         initialBlockIndex?: number,
         requestId?: number
     ): void {
+        purgeInitialTheme();
+
         const minIdx = getMetadata().minChapterIndex;
         if (chapterIndex < minIdx) {
             chapterIndex = minIdx;
@@ -215,15 +252,28 @@ export class StageManager implements StageEngine {
         }
 
         let chapterCss = '';
+        const importRules: string[] = [];
+        const legacyLinks = Array.from(document.head.querySelectorAll<HTMLLinkElement>(
+            'link[rel="stylesheet"]:not([href*="__aperire"])'
+        ));
+        for (const link of legacyLinks) {
+            const href = link.getAttribute('href');
+            if (href) {
+                importRules.push(`@import url("${href}");`);
+            }
+            link.remove();
+        }
+
         const initialStyles = Array.from(document.head.querySelectorAll<HTMLStyleElement>(
             'style:not(#mr-initial-theme):not(#mr-chapter-style)'
         ));
         for (const el of initialStyles) {
-            chapterCss += (el.textContent || '') + '\n';
+            chapterCss += (el.textContent || '').replace(/@charset\s+["'][^"']*["'];?/gi, '') + '\n';
             el.remove();
         }
-        if (chapterCss) {
-            applyChapterStyles(chapterCss);
+        const consolidatedCss = [...importRules, chapterCss.trim()].filter(Boolean).join('\n');
+        if (consolidatedCss) {
+            applyChapterStyles(consolidatedCss);
         }
 
         const entry: StageEntry = {
@@ -234,27 +284,126 @@ export class StageManager implements StageEngine {
             ),
             url: window.location.href
         };
-        this.getActiveLayoutEngine().mount(entry);
+        const engine = this.getActiveLayoutEngine();
+        engine.mount(entry);
 
-        const hasInitialOffset = (typeof initialBlockIndex === 'number' && initialBlockIndex > 0) ||
+        const hasInitialOffset = (typeof initialBlockIndex === 'number' && initialBlockIndex >= 0) ||
             (initialProgress > 0 && initialProgress <= 1);
 
         if (!hasInitialOffset) {
             this.reportProgress(0, 100, 0, currentSection, chapterIndex);
         }
 
+        this.isNavigating = true;
         ensureImagesLoaded(currentSection).then(() => {
             requestAnimationFrame(() => {
+                engine.updateMetrics(currentSection);
                 if (hasInitialOffset) {
                     this.restoreProgress(initialProgress, initialBlockIndex, undefined, chapterIndex);
                 }
                 revealStageOnce();
+                this.isNavigating = false;
                 this.notifyNavigationComplete(requestId, chapterIndex);
             });
         });
 
         this.cache.scheduleWindowPreload(chapterIndex);
         this.isInitialized = true;
+    }
+
+    navigate(options: NavigationOptions): Promise<void> {
+        const {
+            requestId,
+            chapterIndex,
+            url,
+            direction = 'jump',
+            toEnd = false,
+            initialProgress = 0,
+            initialCharOffset,
+            targetImagePath
+        } = options;
+
+        const meta = getMetadata();
+        const minIdx = meta.minChapterIndex;
+        let resolvedChapter = chapterIndex;
+        if (resolvedChapter < minIdx) {
+            resolvedChapter = minIdx;
+        }
+
+        if (requestId && requestId > 0) {
+            this.activeRequestId = requestId;
+        }
+        const currentReqId = this.activeRequestId;
+        this.isNavigating = true;
+
+        const isSameChapter = this.isInitialized && this.currentChapterIndex === resolvedChapter;
+        const validUrl = (resolvedChapter >= 0 && resolvedChapter < meta.chapterUrls.length) ? meta.chapterUrls[resolvedChapter] : null;
+        const effectiveUrl = url || validUrl || window.location.href;
+
+        if (isSameChapter && !toEnd && (effectiveUrl === window.location.href || !url)) {
+            return this.restoreProgress(initialProgress, initialCharOffset, requestId, resolvedChapter, targetImagePath)
+                .finally(() => {
+                    if (this.activeRequestId === currentReqId) {
+                        this.isNavigating = false;
+                    }
+                });
+        }
+
+        window.history.replaceState(null, '', effectiveUrl);
+        this.isInitialized = true;
+
+        return this.cache.loadChapterHtml(resolvedChapter, effectiveUrl).then((htmlText) => {
+            if (this.activeRequestId !== currentReqId) return;
+            if (!htmlText) {
+                console.warn(`[StageManager] Failed to load chapter html for index: ${resolvedChapter}`);
+                this.isNavigating = false;
+                if (requestId && requestId > 0) {
+                    this.notifyNavigationComplete(requestId, resolvedChapter, false, 'Chapter HTML load failed');
+                }
+                return;
+            }
+
+            const activeStage = ensureActiveStage();
+            const { section, bodyClasses } = mountChapterDirect(activeStage, htmlText, resolvedChapter);
+
+            const engine = this.getActiveLayoutEngine();
+            const entry: StageEntry = {
+                chapterIndex: resolvedChapter,
+                section,
+                newBodyClasses: bodyClasses,
+                url: effectiveUrl
+            };
+            engine.mount(entry);
+            this.currentChapterIndex = resolvedChapter;
+            revealStageOnce();
+            engine.scrollToChapter(section, toEnd, initialProgress, initialCharOffset, targetImagePath);
+            animateChapterTransition(section, direction);
+
+            return ensureImagesLoaded(section).then(() => {
+                if (this.activeRequestId !== currentReqId || this.currentChapterIndex !== resolvedChapter) return;
+                engine.updateMetrics(section);
+                if (this.userInteractionEpoch !== currentReqId) {
+                    engine.scrollToChapter(section, toEnd, initialProgress, initialCharOffset, targetImagePath);
+                }
+                revealStageOnce();
+                requestAnimationFrame(() => {
+                    if (this.activeRequestId !== currentReqId) return;
+                    this.isNavigating = false;
+                    this.notifyNavigationComplete(requestId, resolvedChapter, true);
+                    this.checkScrollState();
+                });
+                this.cache.scheduleWindowPreload(resolvedChapter);
+            });
+        }).catch((err: any) => {
+            if (this.activeRequestId !== currentReqId) return;
+            this.isNavigating = false;
+            const errMsg = err?.message || String(err);
+            console.error(`[StageManager] navigate failed for index: ${resolvedChapter}`, err);
+            if (requestId && requestId > 0) {
+                this.notifyNavigationComplete(requestId, resolvedChapter, false, errMsg);
+            }
+            throw err;
+        });
     }
 
     loadChapterSpa(
@@ -267,68 +416,15 @@ export class StageManager implements StageEngine {
         requestId?: number,
         targetImagePath?: string
     ): Promise<void> {
-        const meta = getMetadata();
-        const minIdx = meta.minChapterIndex;
-        if (chapterIndex < minIdx) {
-            chapterIndex = minIdx;
-            const validUrl = (chapterIndex >= 0 && chapterIndex < meta.chapterUrls.length) ? meta.chapterUrls[chapterIndex] : null;
-            if (validUrl) url = validUrl;
-        }
-
-        window.history.replaceState(null, '', url);
-        this.isInitialized = true;
-        if (requestId && requestId > 0) {
-            this.activeRequestId = requestId;
-        }
-        const currentReqId = this.activeRequestId;
-
-        return this.cache.loadChapterHtml(chapterIndex, url).then((htmlText) => {
-            if (this.activeRequestId !== currentReqId) return;
-            if (!htmlText) {
-                console.warn(`[StageManager] Failed to load chapter html for index: ${chapterIndex}`);
-                if (requestId && requestId > 0) {
-                    this.notifyNavigationComplete(requestId, chapterIndex, false, 'Chapter HTML load failed');
-                }
-                return;
-            }
-
-            const activeStage = ensureActiveStage();
-            const { section, bodyClasses } = mountChapterDirect(activeStage, htmlText, chapterIndex);
-
-            const engine = this.getActiveLayoutEngine();
-            const entry: StageEntry = {
-                chapterIndex,
-                section,
-                newBodyClasses: bodyClasses,
-                url
-            };
-            engine.mount(entry);
-            this.currentChapterIndex = chapterIndex;
-            revealStageOnce();
-            engine.scrollToChapter(section, toEnd, initialProgress, initialBlockIndex, targetImagePath);
-            animateChapterTransition(section, direction);
-
-            return ensureImagesLoaded(section).then(() => {
-                if (this.activeRequestId !== currentReqId || this.currentChapterIndex !== chapterIndex) return;
-                // 若用户在导航开始后已产生触摸滑动交互，绝不能强行重置滚回初始定位锚点，消除橡皮筋抽动
-                if (this.userInteractionEpoch !== currentReqId) {
-                    engine.scrollToChapter(section, toEnd, initialProgress, initialBlockIndex, targetImagePath);
-                }
-                revealStageOnce();
-                requestAnimationFrame(() => {
-                    if (this.activeRequestId !== currentReqId) return;
-                    this.notifyNavigationComplete(requestId, chapterIndex, true);
-                });
-                this.cache.scheduleWindowPreload(chapterIndex);
-            });
-        }).catch((err: any) => {
-            if (this.activeRequestId !== currentReqId) return;
-            const errMsg = err?.message || String(err);
-            console.error(`[StageManager] loadChapterSpa failed for index: ${chapterIndex}`, err);
-            if (requestId && requestId > 0) {
-                this.notifyNavigationComplete(requestId, chapterIndex, false, errMsg);
-            }
-            throw err;
+        return this.navigate({
+            url,
+            chapterIndex,
+            direction,
+            toEnd,
+            initialProgress,
+            initialCharOffset: initialBlockIndex,
+            requestId,
+            targetImagePath
         });
     }
 
@@ -367,6 +463,7 @@ export class StageManager implements StageEngine {
             if (this.activeRequestId !== currentReqId) return;
             requestAnimationFrame(() => {
                 if (this.activeRequestId !== currentReqId) return;
+                engine.updateMetrics(currentSection ?? undefined);
                 engine.restoreProgress(progress, blockIndex, this.currentChapterIndex, targetImagePath);
                 if (requestId && requestId > 0) {
                     this.notifyNavigationComplete(requestId, this.currentChapterIndex, true);
@@ -506,6 +603,7 @@ export class StageManager implements StageEngine {
 
         if (currentSection) {
             const engine = this.getActiveLayoutEngine();
+            engine.markDirty();
             engine.mount({
                 chapterIndex: currentIdx,
                 section: currentSection,
@@ -522,8 +620,8 @@ export class StageManager implements StageEngine {
 
     destroy(): void {
         if (typeof window !== 'undefined') {
-            window.removeEventListener('scroll', this.onScrollOrResize);
-            window.removeEventListener('resize', this.onScrollOrResize);
+            window.removeEventListener('scroll', this.onScrollPassive);
+            window.removeEventListener('resize', this.onResizeDebounced);
             window.removeEventListener('touchstart', this.onUserInteraction);
             window.removeEventListener('wheel', this.onUserInteraction);
             window.removeEventListener('keydown', this.onUserInteraction);
@@ -531,6 +629,10 @@ export class StageManager implements StageEngine {
         if (this.scrollRafId) {
             cancelAnimationFrame(this.scrollRafId);
             this.scrollRafId = 0;
+        }
+        if (this.resizeRafId) {
+            cancelAnimationFrame(this.resizeRafId);
+            this.resizeRafId = 0;
         }
         removeChapterStyles();
         this.cache.clear();
@@ -555,6 +657,8 @@ readerStore.subscribeKey('layout', (curr, prev) => {
 
 readerStore.subscribeKey('typography', () => {
     if (!stageManager.isStageInitialized()) return;
+    stageManager.pagedLayout.markDirty();
+    stageManager.scrollLayout.markDirty();
     requestAnimationFrame(() => {
         if (!stageManager.isStageInitialized()) return;
         stageManager.checkScrollState();

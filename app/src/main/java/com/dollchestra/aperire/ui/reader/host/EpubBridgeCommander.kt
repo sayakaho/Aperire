@@ -6,17 +6,13 @@ import android.util.Log
 import android.webkit.WebView
 import com.dollchestra.aperire.domain.model.reader.ReaderInboundCommand
 import com.dollchestra.aperire.domain.model.reader.ReaderJson
-import org.json.JSONObject
 
 /**
  * 原生向 Web Reader 下发控制指令的执行器（Inbound Bridge Commander）。
  *
  * 承担职责：
- * 将领域层强类型入站指令（[ReaderInboundCommand]）序列化为 JSON 字符串，
- * 安全转义后通过 [WebView.evaluateJavascript] 注入至 Web Reader 内部挂载的 `window.onReaderCommand` 或备用排队池中。
- * 边界声明：不负责接收 Web 端主动回传的事件。
- *
- * 属于 UI Host 跨端通信层静态单例工具（`object`）。
+ * 将领域层强类型入站指令（[ReaderInboundCommand]）序列化为规范 JSON 结构，
+ * 作为 JavaScript 对象字面量直接注入至 `window.onReaderCommand`，彻底消除二次字符串转义与二次解析开销。
  * 具备主线程调度安全保证：若在后台线程调用，自动路由至 [Looper.getMainLooper] 主线程异步执行。
  */
 object EpubBridgeCommander {
@@ -30,8 +26,7 @@ object EpubBridgeCommander {
         val run = Runnable {
             runCatching {
                 val json = ReaderJson.encodeToString(ReaderInboundCommand.serializer(), command)
-                val quoted = JSONObject.quote(json)
-                val script = "if (typeof window !== 'undefined' && window.onReaderCommand) { window.onReaderCommand($quoted); }"
+                val script = "if (typeof window !== 'undefined' && window.onReaderCommand) { window.onReaderCommand($json); }"
                 webView.evaluateJavascript(script, null)
             }.onFailure { e ->
                 runCatching {
@@ -46,4 +41,3 @@ object EpubBridgeCommander {
         }
     }
 }
-

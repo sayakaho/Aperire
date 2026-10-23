@@ -11,58 +11,90 @@ import kotlinx.serialization.json.Json
 const val JUMP_TO_END_SENTINEL: Int = Int.MAX_VALUE
 
 /**
- * Native 宿主与 Web Reader 之间的强类型契约常量集。
+ * 阅读器页面排版流向模式。
  */
-object EpubBridgeConstants {
-    // 页面排版模式
-    const val PAGE_MODE_PAGED = "paged"
-    const val PAGE_MODE_VERTICAL = "vertical"
+@Serializable
+enum class ReaderPageMode {
+    @SerialName("paged")
+    PAGED,
+    @SerialName("vertical")
+    VERTICAL
+}
 
-    // 翻页过渡动效
-    const val ANIMATION_SLIDE = "slide"
-    const val ANIMATION_COVER = "cover"
-    const val ANIMATION_FADE = "fade"
-    const val ANIMATION_NONE = "none"
+/**
+ * 翻页动效物理类型。
+ */
+@Serializable
+enum class ReaderPageTurnAnimation {
+    @SerialName("slide")
+    SLIDE,
+    @SerialName("cover")
+    COVER,
+    @SerialName("fade")
+    FADE,
+    @SerialName("none")
+    NONE
+}
 
-    // 寻址过渡方向
-    const val DIRECTION_NEXT = "next"
-    const val DIRECTION_PREV = "prev"
-    const val DIRECTION_JUMP = "jump"
+/**
+ * 章节寻址与导航物理朝向。
+ */
+@Serializable
+enum class NavigationDirection {
+    @SerialName("next")
+    NEXT,
+    @SerialName("prev")
+    PREV,
+    @SerialName("jump")
+    JUMP
+}
 
-    // 阻尼过卷拉动方向
-    const val PULL_DIRECTION_LEFT = "left"
-    const val PULL_DIRECTION_RIGHT = "right"
-    const val PULL_DIRECTION_UP = "up"
-    const val PULL_DIRECTION_DOWN = "down"
+/**
+ * 阻尼过卷拉动方向。
+ */
+@Serializable
+enum class PullDirection {
+    @SerialName("left")
+    LEFT,
+    @SerialName("right")
+    RIGHT,
+    @SerialName("up")
+    UP,
+    @SerialName("down")
+    DOWN
+}
 
-    // 触觉反馈类型
-    const val HAPTIC_BOUNDARY = "boundary"
-    const val HAPTIC_TURN = "turn"
+/**
+ * 跨端触觉振动反馈类型。
+ */
+@Serializable
+enum class HapticFeedbackType {
+    @SerialName("boundary")
+    BOUNDARY,
+    @SerialName("turn")
+    TURN
+}
 
-    // 文本对齐与连字符
-    const val TEXT_ALIGN_LEFT = "left"
-    const val TEXT_ALIGN_JUSTIFY = "justify"
-    const val HYPHENS_AUTO = "auto"
-    const val HYPHENS_NONE = "none"
+/**
+ * 文本水平对齐排版规则。
+ */
+@Serializable
+enum class ReaderTextAlign {
+    @SerialName("left")
+    LEFT,
+    @SerialName("justify")
+    JUSTIFY
+}
 
-    // 点击交互热区预设
-    const val TAP_ZONE_LAYOUT_LEFT_RIGHT = "left_right"
-    const val TAP_ZONE_LAYOUT_UP_DOWN = "up_down"
-    const val TAP_ZONE_LAYOUT_EDGE_ONLY = "edge_only"
-    const val TAP_ZONE_LAYOUT_CUSTOM = "custom"
-
-    // 出站事件类型标识符
-    const val EVENT_NAV_ACK = "NAV_ACK"
-    const val EVENT_PROGRESS_CHANGED = "PROGRESS_CHANGED"
-    const val EVENT_INIT_READY = "INIT_READY"
-    const val EVENT_DAMPED_PULL = "DAMPED_PULL"
-    const val EVENT_DAMPED_RELEASE = "DAMPED_RELEASE"
-    const val EVENT_TAP_CENTER = "TAP_CENTER"
-    const val EVENT_IMAGE_LONG_PRESS = "IMAGE_LONG_PRESS"
-    const val EVENT_PREV_CHAPTER = "PREV_CHAPTER"
-    const val EVENT_NEXT_CHAPTER = "NEXT_CHAPTER"
-    const val EVENT_HAPTIC = "HAPTIC"
-    const val EVENT_ERROR = "ERROR"
+/**
+ * 连字符断词排版规则。
+ */
+@Serializable
+enum class ReaderHyphens {
+    @SerialName("auto")
+    AUTO,
+    @SerialName("none")
+    NONE
 }
 
 /**
@@ -71,6 +103,7 @@ object EpubBridgeConstants {
 val ReaderJson: Json = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
+    isLenient = true
 }
 
 /**
@@ -104,8 +137,8 @@ data class InitialReaderConfig(
     val fgHex: String,
     val fontSizePx: Float,
     val lineHeightMultiplier: Float,
-    val pageMode: String,
-    val pageTurnAnimation: String,
+    val pageMode: ReaderPageMode,
+    val pageTurnAnimation: ReaderPageTurnAnimation,
     val paraSpacingPx: Float,
     val imgBrightness: Float,
     val fontFamily: String? = null,
@@ -113,19 +146,15 @@ data class InitialReaderConfig(
     val letterSpacingPx: Float? = null,
     val wordSpacingPx: Float? = null,
     val indentEm: Float? = null,
-    val textAlign: String? = null,
-    val hyphens: String? = null,
+    val textAlign: ReaderTextAlign? = null,
+    val hyphens: ReaderHyphens? = null,
     val scrollOverlapPx: Float? = null,
     val styleClasses: List<String> = emptyList(),
     val totalChapters: Int? = null,
     val minChapterIndex: Int? = null,
     val chapterUrls: List<String?>? = null,
     val tapConfig: TapConfig? = null,
-    val requestId: Long = 0L,
-    @SerialName("fontSizeSp")
-    val fontSizeSp: Float = fontSizePx,
-    @SerialName("paragraphSpacingDp")
-    val paragraphSpacingDp: Float = paraSpacingPx
+    val requestId: Long = 0L
 )
 
 /**
@@ -155,8 +184,8 @@ sealed class ReaderInboundCommand {
         val letterSpacingPx: Float,
         val wordSpacingPx: Float,
         val indentEm: Float,
-        val textAlign: String,
-        val hyphens: String,
+        val textAlign: ReaderTextAlign,
+        val hyphens: ReaderHyphens,
         val styleClasses: List<String>
     ) : ReaderInboundCommand()
 
@@ -169,30 +198,20 @@ sealed class ReaderInboundCommand {
     @Serializable
     @SerialName("SET_PAGE_MODE")
     data class SetPageMode(
-        val mode: String, // "paged" | "vertical"
-        val animation: String, // "slide" | "cover" | "fade" | "none"
+        val mode: ReaderPageMode,
+        val animation: ReaderPageTurnAnimation,
         val scrollOverlapPx: Float = 40f
     ) : ReaderInboundCommand()
 
     @Serializable
-    @SerialName("NAVIGATE_TO")
-    data class NavigateTo(
+    @SerialName("NAVIGATE")
+    data class Navigate(
         val requestId: Long,
         val chapterIndex: Int,
-        val url: String,
-        val direction: String, // "next" | "prev" | "jump"
-        val toEnd: Boolean,
+        val url: String? = null,
+        val direction: NavigationDirection = NavigationDirection.JUMP,
+        val toEnd: Boolean = false,
         val initialProgress: Float = 0f,
-        val initialCharOffset: Int = 0,
-        val targetImagePath: String? = null
-    ) : ReaderInboundCommand()
-
-    @Serializable
-    @SerialName("RESTORE_PROGRESS")
-    data class RestoreProgress(
-        val requestId: Long = 0L,
-        val chapterIndex: Int,
-        val initialProgress: Float,
         val initialCharOffset: Int = 0,
         val targetImagePath: String? = null
     ) : ReaderInboundCommand()
@@ -240,14 +259,14 @@ sealed class ReaderOutboundEvent {
     @SerialName("DAMPED_PULL")
     data class DampedPull(
         val progress: Float,
-        val direction: String // "left" | "right" | "up" | "down"
+        val direction: PullDirection
     ) : ReaderOutboundEvent()
 
     @Serializable
     @SerialName("DAMPED_RELEASE")
     data class DampedRelease(
         val triggered: Boolean,
-        val direction: String
+        val direction: PullDirection
     ) : ReaderOutboundEvent()
 
     @Serializable
@@ -274,7 +293,7 @@ sealed class ReaderOutboundEvent {
     @Serializable
     @SerialName("HAPTIC")
     data class Haptic(
-        val type: String = "boundary"
+        val type: HapticFeedbackType = HapticFeedbackType.BOUNDARY
     ) : ReaderOutboundEvent()
 
     @Serializable

@@ -5,24 +5,43 @@ import android.webkit.WebView
 import com.dollchestra.aperire.domain.model.Chapter
 import com.dollchestra.aperire.domain.model.ReadingSettings
 import com.dollchestra.aperire.domain.model.reader.EpubSliceMapper
+import com.dollchestra.aperire.domain.model.reader.HapticFeedbackType
+import com.dollchestra.aperire.domain.model.reader.NavigationDirection
+import com.dollchestra.aperire.domain.model.reader.PullDirection
 import com.dollchestra.aperire.domain.model.reader.ReaderInboundCommand
 import com.dollchestra.aperire.domain.model.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.domain.model.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
+import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
 import com.dollchestra.aperire.ui.reader.host.EpubBridgeCommander
 import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler
+
+/**
+ * EPUB 富文本渲染引擎控制器宿主桥接契约。
+ *
+ * 聚合 Compose 画布状态与手势回调，支持每帧无开销更新引用，
+ * 消除 Composable 宿主层堆叠的 rememberUpdatedState。
+ */
+interface EpubHostBridge {
+    val state: ReaderCanvasState
+    val bgHex: String
+    val fgHex: String
+    val isDark: Boolean
+    fun onDampedPullProgress(progress: Float, direction: String)
+    fun onDampedPullRelease(triggered: Boolean, direction: String)
+    fun onHaptic(type: String)
+}
 
 /**
  * EPUB 富文本渲染引擎控制器（Engine Controller）。
  *
  * 承担职责：
- * 1. 宿主解耦管理：管理与 [WebView] 的动态绑定（[attachWebView] 与 [detachWebView]）；
+ * 1. 宿主生命周期协调：管理与 [WebView] 的动态绑定（[attachWebView] 与 [detachWebView]）；
  * 2. 偏好切片差量调度：维护 Palette、Typography、PageMode、Gestures 四类不可变指令快照，在 [dispatchSettings] 中仅当指令结构实际变动时下发微指令；
- * 3. 寻址与章节状态机：统一管理首屏 `loadUrl` 冷加载与 SPA 动态跨章（[ReaderInboundCommand.NavigateTo] / [ReaderInboundCommand.RestoreProgress]），防止旧代际逆向回流与竞态死锁；
- * 4. 出站通信路由：装配 [EpubBridgeHandler]，接收并将 Web 微内核回传事件统一分发至原生端。
- * 边界声明：不参与 DOM 节点生成，不直接进行物理像素布局计算。
- *
- * 属于 UI Canvas 跨端调度控制器，生命周期由阅读器画布持有并在主线程调度。
+ * 3. 寻址与章节状态机：统一管理首屏 `loadUrl` 冷加载与 SPA 动态跨章寻址（[ReaderInboundCommand.Navigate]），防止旧代际逆向回流与竞态死锁；
+ * 4. 指令缓冲与就绪握手：在 Web 端发送 [ReaderOutboundEvent.InitReady] 前，将所有排版与寻址指令暂存于待发队列，就绪后按拓扑序原子下发，杜绝冷启动静默吞噬；
+ * 5. 双向 ACK 容错与回滚：切章失败时自动回滚内部代际状态至 [lastConfirmedChapterIndex]，配合看门狗超时实现彻底自愈；
+ * 6. 出站通信路由：装配 [EpubBridgeHandler]，接收并将 Web 微内核回传事件统一分发至原生端。
  */
 class EpubEngineController(
     private val onNavigationAck: (requestId: Long, chapterIndex: Int, success: Boolean, error: String?) -> Unit = { _, _, _, _ -> },
@@ -57,23 +76,30 @@ class EpubEngineController(
         onHaptic = onHaptic
     )
 
+    private var hostBridge: EpubHostBridge? = null
+
+    fun bindHost(bridge: EpubHostBridge) {
+        this.hostBridge = bridge
+    }
+
     private var webView: WebView? = null
 
     var lastLoadedChapterIndex: Int? = null
         internal set
 
+    var lastConfirmedChapterIndex: Int? = null
+        internal set
+
     /**
-     * 在看门狗超时或渲染异常时重置内部拦截状态，解除指令死锁。
+     * 在看门狗超时或渲染异常时重置内部拦截状态，解除指令死锁并回滚至已确认章节。
      */
-    fun recoverFromFailure() {
-        lastLoadedChapterIndex = null
-        isInitialPageLoaded = false
-        isWebReady = false
+    fun recoverFromFailure(fallbackChapterIndex: Int? = null) {
+        lastLoadedChapterIndex = fallbackChapterIndex ?: lastConfirmedChapterIndex
         pendingInboundCommands.clear()
     }
 
     var isInitialPageLoaded: Boolean = false
-        private set
+        internal set
 
     var isWebReady: Boolean = false
         internal set
@@ -83,7 +109,7 @@ class EpubEngineController(
     private fun sendCommandOrQueue(command: ReaderInboundCommand) {
         val targetView = webView
         if (!isWebReady || targetView == null) {
-            // 在 Web 端发送 INIT_READY 之前，Native 下发的排版与样式指令先存入待发送队列
+            // 排版与手势指令按类去重保留最新帧；导航指令按类保留最新代际
             pendingInboundCommands.removeAll { it::class == command::class }
             pendingInboundCommands.add(command)
             return
@@ -96,6 +122,8 @@ class EpubEngineController(
         if (pendingInboundCommands.isNotEmpty()) {
             val toSend = ArrayList(pendingInboundCommands)
             pendingInboundCommands.clear()
+            // 拓扑排序保障：排版与热区指令必须先于寻址指令下发，确保首帧布局样式就绪
+            toSend.sortBy { if (it is ReaderInboundCommand.Navigate) 1 else 0 }
             for (cmd in toSend) {
                 EpubBridgeCommander.sendCommand(targetView, cmd)
             }
@@ -232,13 +260,7 @@ class EpubEngineController(
         }
     }
 
-    /**
-     * 响应章节变动并驱动底层 WebView 执行首屏加载或 SPA 跨章寻址。
-     *
-     * 区分首屏直接加载、同章节内进度还原（[ReaderInboundCommand.RestoreProgress]）
-     * 以及跨章节平滑过渡（[ReaderInboundCommand.NavigateTo]）。
-     */
-    fun onChapterChanged(
+    fun performSeek(
         chapter: Chapter,
         chapters: List<Chapter>,
         virtualDomain: String,
@@ -250,7 +272,7 @@ class EpubEngineController(
         val minIdx = ReaderSeekMath.resolveMinChapterIndex(chapters)
         if (chapter.index < minIdx) {
             if (seekRequestId > 0L) {
-                onNavigationAck(seekRequestId, chapter.index, false, "Chapter index below minimum: ${chapter.index} < $minIdx")
+                dispatchNavigationAck(seekRequestId, chapter.index, false, "Chapter index below minimum: ${chapter.index} < $minIdx")
             }
             return
         }
@@ -269,19 +291,19 @@ class EpubEngineController(
             return
         }
         pendingDispatch = null
+
         val resourcePath = chapter.primaryResourcePath ?: chapter.resourcePath
         if (resourcePath == null) {
             runCatching {
-                Log.w("EpubEngineController", "Cannot navigate: missing resource path for chapter ${chapter.index}")
+                Log.w(TAG, "Cannot navigate: missing resource path for chapter ${chapter.index}")
             }
             if (seekRequestId > 0L) {
-                onNavigationAck(seekRequestId, chapter.index, false, "Missing resource path for chapter ${chapter.index}")
+                dispatchNavigationAck(seekRequestId, chapter.index, false, "Missing resource path for chapter ${chapter.index}")
             }
             return
         }
         val entryPath = resourcePath.substringBefore('#')
         val url = "$virtualDomain$entryPath"
-
         val lastIndex = lastLoadedChapterIndex
 
         if (!isInitialPageLoaded || lastIndex == null) {
@@ -291,49 +313,84 @@ class EpubEngineController(
             return
         }
 
-        val isSeek = seekRequestId > 0L
-        if (isSeek) {
-            if (lastIndex == chapter.index) {
-                EpubBridgeCommander.sendCommand(
-                    targetView,
-                    ReaderInboundCommand.RestoreProgress(
-                        requestId = seekRequestId,
-                        chapterIndex = chapter.index,
-                        initialProgress = initialProgress,
-                        initialCharOffset = initialCharOffset,
-                        targetImagePath = targetImagePath
-                    )
-                )
-            } else {
-                val direction = resolveDirection(chapter.index, lastIndex)
-                val toEnd = initialCharOffset == Int.MAX_VALUE
-                EpubBridgeCommander.sendCommand(
-                    targetView,
-                    ReaderInboundCommand.NavigateTo(
-                        requestId = seekRequestId,
-                        chapterIndex = chapter.index,
-                        url = url,
-                        direction = direction,
-                        toEnd = toEnd,
-                        initialProgress = initialProgress,
-                        initialCharOffset = initialCharOffset,
-                        targetImagePath = targetImagePath
-                    )
-                )
+        val direction = resolveDirection(chapter.index, lastIndex)
+        val toEnd = initialCharOffset == Int.MAX_VALUE
+        sendCommandOrQueue(
+            ReaderInboundCommand.Navigate(
+                requestId = seekRequestId,
+                chapterIndex = chapter.index,
+                url = url,
+                direction = direction,
+                toEnd = toEnd,
+                initialProgress = initialProgress,
+                initialCharOffset = initialCharOffset,
+                targetImagePath = targetImagePath
+            )
+        )
+    }
+
+    /**
+     * 响应章节变动并驱动底层 WebView 执行首屏加载或 SPA 跨章寻址。
+     */
+    fun onChapterChanged(
+        chapter: Chapter,
+        chapters: List<Chapter>,
+        virtualDomain: String,
+        seekRequestId: Long,
+        initialProgress: Float,
+        initialCharOffset: Int,
+        targetImagePath: String? = null
+    ) {
+        val minIdx = ReaderSeekMath.resolveMinChapterIndex(chapters)
+        if (chapter.index < minIdx) {
+            if (seekRequestId > 0L) {
+                dispatchNavigationAck(seekRequestId, chapter.index, false, "Chapter index below minimum: ${chapter.index} < $minIdx")
             }
             return
         }
 
-        // Web 端主动连续滚动切章上报时，已更新 lastLoadedChapterIndex，无需反向重发指令打断自然滑动
-        if (lastIndex == chapter.index) {
+        val targetView = webView
+        if (targetView == null) {
+            pendingDispatch = PendingChapterDispatch(
+                chapter = chapter,
+                chapters = chapters,
+                virtualDomain = virtualDomain,
+                seekRequestId = seekRequestId,
+                initialProgress = initialProgress,
+                initialCharOffset = initialCharOffset,
+                targetImagePath = targetImagePath
+            )
             return
         }
 
-        // 关键防护：在首屏加载已完成的运行时态，所有主动跨章节寻址均必须持有合法 seekRequestId (> 0L)。
-        // 若 seekRequestId == 0L 且 lastIndex != chapter.index，说明是超时/异常丢弃后的无效调用或状态不同步，
-        // 坚决杜绝向 Web 派发无状态锁和无看门狗保护的跨章指令，仅记录日志并安全拦截。
-        runCatching {
-            Log.w("EpubEngineController", "Ignored unsolicited chapter change without seekRequestId: target=${chapter.index}, last=$lastIndex")
+        val lastIndex = lastLoadedChapterIndex
+        if (!isInitialPageLoaded || lastIndex == null) {
+            val resourcePath = chapter.primaryResourcePath ?: chapter.resourcePath
+            if (resourcePath == null) {
+                if (seekRequestId > 0L) {
+                    dispatchNavigationAck(seekRequestId, chapter.index, false, "Missing resource path for chapter ${chapter.index}")
+                }
+                return
+            }
+            pendingDispatch = null
+            isInitialPageLoaded = false
+            lastLoadedChapterIndex = chapter.index
+            val entryPath = resourcePath.substringBefore('#')
+            val url = "$virtualDomain$entryPath"
+            targetView.loadUrl(url)
+            return
+        }
+
+        if (seekRequestId > 0L) {
+            performSeek(
+                chapter = chapter,
+                chapters = chapters,
+                virtualDomain = virtualDomain,
+                seekRequestId = seekRequestId,
+                initialProgress = initialProgress,
+                initialCharOffset = initialCharOffset,
+                targetImagePath = targetImagePath
+            )
         }
     }
 
@@ -341,15 +398,23 @@ class EpubEngineController(
      * 向底层 Web Reader 发送前后单页翻页控制指令。
      */
     fun turnPage(forward: Boolean) {
-        val targetView = webView ?: return
-        EpubBridgeCommander.sendCommand(targetView, ReaderInboundCommand.TurnPage(forward))
+        sendCommandOrQueue(ReaderInboundCommand.TurnPage(forward))
     }
 
-    private fun resolveDirection(targetIndex: Int, lastIndex: Int): String {
+    private fun resolveDirection(targetIndex: Int, lastIndex: Int): NavigationDirection {
         return when {
-            targetIndex == lastIndex + 1 -> "next"
-            targetIndex == lastIndex - 1 -> "prev"
-            else -> "jump"
+            targetIndex == lastIndex + 1 -> NavigationDirection.NEXT
+            targetIndex == lastIndex - 1 -> NavigationDirection.PREV
+            else -> NavigationDirection.JUMP
+        }
+    }
+
+    private fun dispatchNavigationAck(requestId: Long, chapterIndex: Int, success: Boolean, error: String?) {
+        val bridge = hostBridge
+        if (bridge != null) {
+            bridge.state.onNavigationAck?.invoke(requestId, chapterIndex, success, error)
+        } else {
+            onNavigationAck(requestId, chapterIndex, success, error)
         }
     }
 
@@ -357,6 +422,7 @@ class EpubEngineController(
      * 处理由 [EpubBridgeHandler] 派发的 Web 微内核出站事件。
      */
     fun handleOutboundEvent(event: ReaderOutboundEvent) {
+        val bridge = hostBridge
         when (event) {
             is ReaderOutboundEvent.InitReady -> {
                 isWebReady = true
@@ -368,51 +434,95 @@ class EpubEngineController(
                     isWebReady = true
                     flushPendingCommands()
                     lastLoadedChapterIndex = event.chapterIndex
+                    lastConfirmedChapterIndex = event.chapterIndex
                 } else {
                     runCatching {
-                        Log.w("EpubEngineController", "Navigation failed for requestId=${event.requestId}, chapterIndex=${event.chapterIndex}: ${event.error}")
+                        Log.w(TAG, "Navigation failed for requestId=${event.requestId}, chapterIndex=${event.chapterIndex}: ${event.error}")
                     }
+                    lastLoadedChapterIndex = lastConfirmedChapterIndex ?: lastLoadedChapterIndex
                 }
-                onNavigationAck(event.requestId, event.chapterIndex, event.success, event.error)
+                dispatchNavigationAck(event.requestId, event.chapterIndex, event.success, event.error)
             }
             is ReaderOutboundEvent.ProgressChanged -> {
                 lastLoadedChapterIndex = event.chapterIndex
-                onProgressUpdate(event.chapterIndex, event.blockIndex, event.progress, event.currentPage, event.totalPages, event.epoch)
+                if (bridge != null) {
+                    bridge.state.onProgressUpdate(
+                        event.chapterIndex, event.blockIndex, event.progress, event.currentPage, event.totalPages, event.epoch
+                    )
+                } else {
+                    onProgressUpdate(event.chapterIndex, event.blockIndex, event.progress, event.currentPage, event.totalPages, event.epoch)
+                }
             }
             is ReaderOutboundEvent.DampedPull -> {
-                onDampedPullProgress(event.progress, event.direction)
+                val dirStr = when (event.direction) {
+                    PullDirection.LEFT -> "left"
+                    PullDirection.RIGHT -> "right"
+                    PullDirection.UP -> "up"
+                    PullDirection.DOWN -> "down"
+                }
+                if (bridge != null) {
+                    bridge.onDampedPullProgress(event.progress, dirStr)
+                } else {
+                    onDampedPullProgress(event.progress, dirStr)
+                }
             }
             is ReaderOutboundEvent.DampedRelease -> {
-                onDampedPullRelease(event.triggered, event.direction)
+                val dirStr = when (event.direction) {
+                    PullDirection.LEFT -> "left"
+                    PullDirection.RIGHT -> "right"
+                    PullDirection.UP -> "up"
+                    PullDirection.DOWN -> "down"
+                }
+                if (bridge != null) {
+                    bridge.onDampedPullRelease(event.triggered, dirStr)
+                } else {
+                    onDampedPullRelease(event.triggered, dirStr)
+                }
                 if (event.triggered) {
-                    if (DampedOverscrollMath.isPrevDirection(event.direction)) {
-                        onPrevChapter()
-                    } else if (DampedOverscrollMath.isNextDirection(event.direction)) {
-                        onNextChapter()
+                    if (event.direction == PullDirection.RIGHT || event.direction == PullDirection.DOWN) {
+                        if (bridge != null) bridge.state.onPrevChapter() else onPrevChapter()
+                    } else if (event.direction == PullDirection.LEFT || event.direction == PullDirection.UP) {
+                        if (bridge != null) bridge.state.onNextChapter() else onNextChapter()
                     }
                 }
             }
             is ReaderOutboundEvent.TapCenter -> {
-                onToggleControls()
+                if (bridge != null) bridge.state.onToggleControls() else onToggleControls()
             }
             is ReaderOutboundEvent.ImageLongPress -> {
-                onImageLongPress(event.url, event.alt, event.width, event.height)
+                if (bridge != null) {
+                    bridge.state.onImageLongPress?.invoke(event.url, event.alt, event.width, event.height)
+                } else {
+                    onImageLongPress(event.url, event.alt, event.width, event.height)
+                }
             }
             is ReaderOutboundEvent.PrevChapter -> {
-                onPrevChapter()
+                if (bridge != null) bridge.state.onPrevChapter() else onPrevChapter()
             }
             is ReaderOutboundEvent.NextChapter -> {
-                onNextChapter()
+                if (bridge != null) bridge.state.onNextChapter() else onNextChapter()
             }
             is ReaderOutboundEvent.Haptic -> {
-                onHaptic(event.type)
+                val typeStr = when (event.type) {
+                    HapticFeedbackType.BOUNDARY -> "boundary"
+                    HapticFeedbackType.TURN -> "turn"
+                }
+                if (bridge != null) {
+                    bridge.onHaptic(typeStr)
+                } else {
+                    onHaptic(typeStr)
+                }
             }
             is ReaderOutboundEvent.Error -> {
-                Log.e("EpubEngineController", "Web Reader Error: ${event.message}${event.stack?.let { "\n$it" }.orEmpty()}")
+                Log.e(TAG, "Web Reader Error: ${event.message}${event.stack?.let { "\n$it" }.orEmpty()}")
             }
             is ReaderOutboundEvent.UnknownEvent -> {
                 // Ignore for forward compatibility
             }
         }
+    }
+
+    companion object {
+        private const val TAG = "EpubEngineController"
     }
 }

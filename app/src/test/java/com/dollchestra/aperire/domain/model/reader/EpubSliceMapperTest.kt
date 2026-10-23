@@ -21,15 +21,15 @@ class EpubSliceMapperTest {
 
     @Test
     fun testTextAlignMapping() {
-        assertEquals("left", EpubSliceMapper.mapTextAlign("left"))
-        assertEquals("justify", EpubSliceMapper.mapTextAlign("justify"))
-        assertEquals("justify", EpubSliceMapper.mapTextAlign("center"))
+        assertEquals(ReaderTextAlign.LEFT, EpubSliceMapper.mapTextAlign("left"))
+        assertEquals(ReaderTextAlign.JUSTIFY, EpubSliceMapper.mapTextAlign("justify"))
+        assertEquals(ReaderTextAlign.JUSTIFY, EpubSliceMapper.mapTextAlign("center"))
     }
 
     @Test
     fun testHyphensMapping() {
-        assertEquals("auto", EpubSliceMapper.mapHyphens(true))
-        assertEquals("none", EpubSliceMapper.mapHyphens(false))
+        assertEquals(ReaderHyphens.AUTO, EpubSliceMapper.mapHyphens(true))
+        assertEquals(ReaderHyphens.NONE, EpubSliceMapper.mapHyphens(false))
     }
 
     @Test
@@ -51,17 +51,17 @@ class EpubSliceMapperTest {
 
     @Test
     fun testPageModeMapping() {
-        assertEquals("paged", EpubSliceMapper.mapPageMode(PageMode.Horizontal))
-        assertEquals("vertical", EpubSliceMapper.mapPageMode(PageMode.Vertical))
+        assertEquals(ReaderPageMode.PAGED, EpubSliceMapper.mapPageMode(PageMode.Horizontal))
+        assertEquals(ReaderPageMode.VERTICAL, EpubSliceMapper.mapPageMode(PageMode.Vertical))
     }
 
     @Test
     fun testPageTurnAnimationMapping() {
-        assertEquals("slide", EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Slide))
-        assertEquals("cover", EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Cover))
-        assertEquals("fade", EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Fade))
-        assertEquals("cover", EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Curl))
-        assertEquals("none", EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.None))
+        assertEquals(ReaderPageTurnAnimation.SLIDE, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Slide))
+        assertEquals(ReaderPageTurnAnimation.COVER, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Cover))
+        assertEquals(ReaderPageTurnAnimation.FADE, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Fade))
+        assertEquals(ReaderPageTurnAnimation.COVER, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Curl))
+        assertEquals(ReaderPageTurnAnimation.NONE, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.None))
     }
 
     @Test
@@ -91,7 +91,7 @@ class EpubSliceMapperTest {
         assertEquals("serif", typographyCmd.fontFamily)
 
         val pageModeCmd = EpubSliceMapper.createPageModeCommand(settings, scrollOverlapPx = 48f)
-        assertEquals("paged", pageModeCmd.mode)
+        assertEquals(ReaderPageMode.PAGED, pageModeCmd.mode)
         assertEquals(48f, pageModeCmd.scrollOverlapPx, 0.001f)
 
         val gesturesCmd = EpubSliceMapper.createGesturesCommand(settings)
@@ -155,11 +155,11 @@ class EpubSliceMapperTest {
         assertEquals(120, config.initialCharOffset)
         assertEquals("#FFFFFF", config.bgHex)
         assertEquals("#000000", config.fgHex)
-        assertEquals(18f, config.fontSizeSp, 0.001f)
+        assertEquals(18f, config.fontSizePx, 0.001f)
         assertEquals(1.5f, config.lineHeightMultiplier, 0.001f)
-        assertEquals(10f, config.paragraphSpacingDp, 0.001f)
-        assertEquals("paged", config.pageMode)
-        assertEquals("slide", config.pageTurnAnimation)
+        assertEquals(10f, config.paraSpacingPx, 0.001f)
+        assertEquals(ReaderPageMode.PAGED, config.pageMode)
+        assertEquals(ReaderPageTurnAnimation.SLIDE, config.pageTurnAnimation)
         assertEquals("sans-serif", config.fontFamily)
         assertEquals(1.0f, config.imgBrightness, 0.001f)
         assertEquals(10, config.totalChapters)
