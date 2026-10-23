@@ -19,8 +19,8 @@ import com.dollchestra.aperire.data.storage.BookScanner
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.data.storage.ScannedFile
 import com.dollchestra.aperire.domain.model.settings.BookManagementSettings
-import com.dollchestra.aperire.domain.model.exception.FileDescriptorOpenFailedException
-import com.dollchestra.aperire.domain.model.exception.StoragePermissionRevokedException
+import com.dollchestra.aperire.domain.model.book.FileDescriptorOpenFailedException
+import com.dollchestra.aperire.domain.model.book.StoragePermissionRevokedException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex

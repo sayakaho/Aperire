@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.domain.model.exception
+package com.dollchestra.aperire.domain.model.book
 
 import java.io.IOException
 
