@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.data.db.entity
+package com.dollchestra.aperire.data.db.projection
 
 /**
  * 书架内建分类（全部 / 作者 / 系列）的书籍数量轻量聚合查询模型。

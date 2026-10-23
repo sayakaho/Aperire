@@ -227,16 +227,16 @@ class SyncCoordinator(
             val bookshelfSettings = bookshelfSettingsStore.settingsFlow.first()
             val dbCategories = categoryRepository.getAllCategories().first()
             val categoryIdToName = dbCategories.associate { it.id to it.name }
-            val crossRefs = categoryRepository.getAllBookCategoryCrossRefs().first()
+            val categoryBindings = categoryRepository.getAllCategoryBindings()
 
             val orderedCategoryNames = (bookshelfSettings.customCategories + dbCategories.map { it.name })
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
 
-            val bindings = crossRefs.mapNotNull { ref ->
-                val catName = categoryIdToName[ref.categoryId] ?: return@mapNotNull null
-                val hash = bookIdToHash[ref.bookId] ?: return@mapNotNull null
+            val bindings = categoryBindings.mapNotNull { binding ->
+                val catName = categoryIdToName[binding.categoryId] ?: return@mapNotNull null
+                val hash = bookIdToHash[binding.bookId] ?: return@mapNotNull null
                 SyncCategoryBinding(categoryName = catName, fileHash = hash)
             }
 

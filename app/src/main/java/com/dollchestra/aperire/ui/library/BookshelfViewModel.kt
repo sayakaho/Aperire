@@ -123,11 +123,11 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             combine(
                 bookRepository.getAllBooks(),
                 categoryRepository.getAllCategories(),
-                categoryRepository.getAllBookCategoryCrossRefs(),
+                categoryRepository.observeCategoryBookIdMap(),
                 selectedCategory,
                 settingsStore.settingsFlow
-            ) { allBooks, categories, crossRefs, selectedCat, currentSettings ->
-                filterAndSortBooks(allBooks, categories, crossRefs, selectedCat, currentSettings)
+            ) { allBooks, categories, categoryBookMap, selectedCat, currentSettings ->
+                filterAndSortBooks(allBooks, categories, categoryBookMap, selectedCat, currentSettings)
             }.collect { fullList ->
                 _books.value = fullList
                 _isInitialDataLoaded.value = true
@@ -170,7 +170,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private fun filterAndSortBooks(
         allBooks: List<Book>,
         categories: List<Category>,
-        crossRefs: List<com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef>,
+        categoryBookMap: Map<Long, Set<Long>>,
         selectedCat: BookshelfCategory,
         currentSettings: BookshelfSettings
     ): List<Book> {
@@ -179,15 +179,12 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             is BookshelfCategory.Author -> allBooks.filter { !it.author.isNullOrBlank() }
             is BookshelfCategory.Series -> allBooks.filter { !it.series.isNullOrBlank() }
             is BookshelfCategory.Custom -> {
-                val categoryEntity = categories.find { it.name == selectedCat.name }
-                if (categoryEntity == null) {
+                val category = categories.find { it.name == selectedCat.name }
+                if (category == null) {
                     emptyList()
                 } else {
-                    val bookIdsInCat = crossRefs
-                        .filter { it.categoryId == categoryEntity.id }
-                        .map { it.bookId }
-                        .toSet()
-                    allBooks.filter { it.id in bookIdsInCat }
+                    val bookIds = categoryBookMap[category.id].orEmpty()
+                    allBooks.filter { it.id in bookIds }
                 }
             }
         }
@@ -197,7 +194,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             BookshelfSortBy.Author -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.author.orEmpty() }
             BookshelfSortBy.Series -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.series.orEmpty() }
             BookshelfSortBy.DateAdded -> compareBy { it.createdAt }
-            BookshelfSortBy.PublishDate -> compareBy { it.createdAt }
+            BookshelfSortBy.PublishDate -> compareBy(nullsLast()) { it.publishDate }
         }
         return if (currentSettings.sortOrder == BookshelfSortOrder.Descending) {
             filteredBooks.sortedWith(comparator.reversed())
@@ -206,29 +203,13 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    val categoryBookCounts: StateFlow<Map<String, Int>> = combine(
-        categoryRepository.getBookshelfBuiltInCounts(),
-        categoryRepository.getCategoryBookCounts(),
-        categoryRepository.getAllCategories(),
-        settingsStore.customCategoriesFlow
-    ) { builtIn, customCounts, categories, customCats ->
-        val counts = mutableMapOf(
-            BookshelfCategory.All.key to builtIn.totalBooks,
-            BookshelfCategory.Author.key to builtIn.booksWithAuthor,
-            BookshelfCategory.Series.key to builtIn.booksWithSeries
+    val categoryBookCounts: StateFlow<Map<String, Int>> = categoryRepository
+        .observeCategoryItemCounts(settingsStore.customCategoriesFlow)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyMap()
         )
-        val countByCategoryId = customCounts.associate { it.categoryId to it.bookCount }
-        val categoryIdByName = categories.associate { it.name to it.id }
-        customCats.forEach { customCat ->
-            val categoryId = categoryIdByName[customCat.name]
-            counts[customCat.key] = if (categoryId != null) countByCategoryId[categoryId] ?: 0 else 0
-        }
-        counts
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = emptyMap()
-    )
 
     val readingProgressMap: StateFlow<Map<Long, ReadingProgress>> = bookRepository.getAllProgress().stateIn(
         scope = viewModelScope,
@@ -460,9 +441,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            val entity = categoryRepository.getOrCreateCategory(trimmed)
+            val category = categoryRepository.getOrCreateCategory(trimmed)
             settingsStore.addCategory(trimmed)
-            onCreated(entity.id)
+            onCreated(category.id)
         }
     }
 

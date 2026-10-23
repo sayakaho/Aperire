@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.domain.library
 
-import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
 import com.dollchestra.aperire.domain.book.Book
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -67,13 +66,10 @@ class BookshelfCategoryTest {
         val seriesBooks = allBooks.filter { !it.series.isNullOrBlank() }
         assertEquals(listOf(book2, book3), seriesBooks)
 
-        // Custom category cross-ref matching
+        // Custom category book map matching
         val categoryId = 10L
-        val crossRefs = listOf(
-            BookCategoryCrossRef(bookId = 1L, categoryId = categoryId),
-            BookCategoryCrossRef(bookId = 3L, categoryId = categoryId)
-        )
-        val matchedIds = crossRefs.filter { it.categoryId == categoryId }.map { it.bookId }.toSet()
+        val categoryBookMap = mapOf(categoryId to setOf(1L, 3L))
+        val matchedIds = categoryBookMap[categoryId].orEmpty()
         val customCategoryBooks = allBooks.filter { it.id in matchedIds }
         assertEquals(listOf(book1, book3), customCategoryBooks)
     }

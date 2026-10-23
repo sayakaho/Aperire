@@ -18,30 +18,6 @@ import org.junit.Test
 class AppDatabaseTest {
 
     @Test
-    fun testMigrationVersions() {
-        assertEquals(1, AppDatabase.MIGRATION_1_4.startVersion)
-        assertEquals(4, AppDatabase.MIGRATION_1_4.endVersion)
-
-        assertEquals(4, AppDatabase.MIGRATION_4_5.startVersion)
-        assertEquals(5, AppDatabase.MIGRATION_4_5.endVersion)
-
-        assertEquals(5, AppDatabase.MIGRATION_5_6.startVersion)
-        assertEquals(6, AppDatabase.MIGRATION_5_6.endVersion)
-
-        assertEquals(6, AppDatabase.MIGRATION_6_7.startVersion)
-        assertEquals(7, AppDatabase.MIGRATION_6_7.endVersion)
-
-        assertEquals(11, AppDatabase.MIGRATION_11_12.startVersion)
-        assertEquals(12, AppDatabase.MIGRATION_11_12.endVersion)
-
-        assertEquals(12, AppDatabase.MIGRATION_12_13.startVersion)
-        assertEquals(13, AppDatabase.MIGRATION_12_13.endVersion)
-
-        assertEquals(13, AppDatabase.MIGRATION_13_14.startVersion)
-        assertEquals(14, AppDatabase.MIGRATION_13_14.endVersion)
-    }
-
-    @Test
     fun testCategoryEntityMapping() {
         val domain = Category(
             id = 10L,

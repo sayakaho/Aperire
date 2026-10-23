@@ -8,6 +8,14 @@ data class Category(
 )
 
 /**
+ * 书籍与自定义书架分类之间的领域绑定关系。
+ */
+data class BookCategoryBinding(
+    val bookId: Long,
+    val categoryId: Long
+)
+
+/**
  * 书架顶部分类过滤胶囊密封类型体系。
  */
 sealed interface BookshelfCategory {

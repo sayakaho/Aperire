@@ -8,8 +8,8 @@ import androidx.room.Query
 import androidx.room.Update
 import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
 import com.dollchestra.aperire.data.db.entity.BookEntity
-import com.dollchestra.aperire.data.db.entity.CategoryBookCount
 import com.dollchestra.aperire.data.db.entity.CategoryEntity
+import com.dollchestra.aperire.data.db.projection.CategoryBookCount
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -181,6 +181,14 @@ interface CategoryDao {
      */
     @Query("SELECT * FROM book_category_cross_ref")
     fun getAllBookCategoryCrossRefs(): Flow<List<BookCategoryCrossRef>>
+
+    /**
+     * 一次性全量查询系统内所有图书-分类交叉引用实体列表。
+     *
+     * @return 全量交叉引用实体列表
+     */
+    @Query("SELECT * FROM book_category_cross_ref")
+    suspend fun getAllBookCategoryCrossRefsSnapshot(): List<BookCategoryCrossRef>
 
     /**
      * 响应式观察各自定义分类下的图书数量统计。

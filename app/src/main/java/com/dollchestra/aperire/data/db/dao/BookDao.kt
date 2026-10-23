@@ -6,9 +6,9 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.dollchestra.aperire.data.db.entity.BookEntity
-import com.dollchestra.aperire.data.db.entity.BookshelfBuiltInCounts
 import com.dollchestra.aperire.data.db.entity.ChapterEntity
 import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
+import com.dollchestra.aperire.data.db.projection.BookshelfBuiltInCounts
 import kotlinx.coroutines.flow.Flow
 
 /**

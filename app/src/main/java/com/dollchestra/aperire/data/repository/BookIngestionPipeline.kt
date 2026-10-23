@@ -506,9 +506,7 @@ class BookIngestionPipeline(
     private suspend fun bindInitialCategoryIfPresent(bookId: Long, categoryName: String?) {
         if (!categoryName.isNullOrBlank()) {
             val category = categoryRepository.getOrCreateCategory(categoryName)
-            categoryDao.insertBookCategoryCrossRef(
-                BookCategoryCrossRef(bookId = bookId, categoryId = category.id)
-            )
+            categoryRepository.addBookToCategory(bookId = bookId, categoryId = category.id)
         }
     }
 

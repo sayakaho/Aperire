@@ -3,13 +3,16 @@ package com.dollchestra.aperire.data.repository
 import android.content.Context
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
-import com.dollchestra.aperire.data.db.entity.BookshelfBuiltInCounts
-import com.dollchestra.aperire.data.db.entity.CategoryBookCount
 import com.dollchestra.aperire.data.db.entity.CategoryEntity
+import com.dollchestra.aperire.data.db.projection.BookshelfBuiltInCounts
+import com.dollchestra.aperire.data.db.projection.CategoryBookCount
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.library.BookCategoryBinding
+import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.Category
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -36,20 +39,33 @@ class CategoryRepository(context: Context) {
     private val bookDao = db.bookDao()
 
     /**
-     * 响应式监听书架内置系统视图（全部、包含作者、包含系列）的书籍数量统计。
+     * 响应式监听书架所有分类（内建与自定义）的书籍数量统计映射。
      *
-     * @return 内置系统视图统计数据流 [Flow]
-     */
-    fun getBookshelfBuiltInCounts(): Flow<BookshelfBuiltInCounts> =
-        bookDao.observeBookshelfBuiltInCounts()
-
-    /**
-     * 响应式监听各个自定义分类下的当前关联图书总数。
+     * 自动聚合内置维度（全部/作者/系列）与动态自定义分类的数量字典。
      *
-     * @return 分类统计计数列表流 [Flow]
+     * @param customCategoriesFlow 来自偏好存储的有序自定义分类列表流
+     * @return 分类 Key 对应图书数量的统计字典流 [Flow]
      */
-    fun getCategoryBookCounts(): Flow<List<CategoryBookCount>> =
-        categoryDao.observeCategoryBookCounts()
+    fun observeCategoryItemCounts(customCategoriesFlow: Flow<List<BookshelfCategory.Custom>>): Flow<Map<String, Int>> =
+        combine(
+            bookDao.observeBookshelfBuiltInCounts(),
+            categoryDao.observeCategoryBookCounts(),
+            categoryDao.getAllCategories(),
+            customCategoriesFlow
+        ) { builtIn, customCounts, categories, customCats ->
+            val counts = mutableMapOf(
+                BookshelfCategory.All.key to builtIn.totalBooks,
+                BookshelfCategory.Author.key to builtIn.booksWithAuthor,
+                BookshelfCategory.Series.key to builtIn.booksWithSeries
+            )
+            val countByCategoryId = customCounts.associate { it.categoryId to it.bookCount }
+            val categoryIdByName = categories.associate { it.name to it.id }
+            customCats.forEach { customCat ->
+                val categoryId = categoryIdByName[customCat.name]
+                counts[customCat.key] = if (categoryId != null) countByCategoryId[categoryId] ?: 0 else 0
+            }
+            counts
+        }
 
     /**
      * 响应式监听全部自定义分类列表（按 displayOrder 升序排列）。
@@ -60,28 +76,43 @@ class CategoryRepository(context: Context) {
         categoryDao.getAllCategories().map { list -> list.map { it.toDomain() } }
 
     /**
-     * 响应式监听全量书籍与分类的多对多交叉引用记录。
+     * 响应式监听各自定义分类包含的书籍 ID 集合映射。
      *
-     * @return 交叉引用记录列表流 [Flow]
+     * @return 分类 ID 到书籍 ID 集合的映射流 [Flow]
      */
-    fun getAllBookCategoryCrossRefs(): Flow<List<BookCategoryCrossRef>> =
-        categoryDao.getAllBookCategoryCrossRefs()
+    fun observeCategoryBookIdMap(): Flow<Map<Long, Set<Long>>> =
+        categoryDao.getAllBookCategoryCrossRefs().map { refs ->
+            val map = mutableMapOf<Long, MutableSet<Long>>()
+            for (ref in refs) {
+                map.getOrPut(ref.categoryId) { mutableSetOf() }.add(ref.bookId)
+            }
+            map
+        }
+
+    /**
+     * 一次性获取全量书籍-分类关联绑定快照（供云端备份与同步导出）。
+     *
+     * @return 关联绑定领域模型列表
+     */
+    suspend fun getAllCategoryBindings(): List<BookCategoryBinding> = withContext(Dispatchers.IO) {
+        categoryDao.getAllBookCategoryCrossRefsSnapshot().map { BookCategoryBinding(it.bookId, it.categoryId) }
+    }
 
     /**
      * 按分类名称查询已有分类，不存在时原子创建并返回。
      *
      * @param name 分类名称（自动去除首尾空白）
      * @param order 初始排序显示权重
-     * @return 对应的 [CategoryEntity] 实体
+     * @return 对应的 [Category] 领域模型
      */
-    suspend fun getOrCreateCategory(name: String, order: Int = 0): CategoryEntity = withContext(Dispatchers.IO) {
+    suspend fun getOrCreateCategory(name: String, order: Int = 0): Category = withContext(Dispatchers.IO) {
         val trimmed = name.trim()
         val existing = categoryDao.getCategoryByName(trimmed)
         if (existing != null) {
-            existing
+            existing.toDomain()
         } else {
             val id = categoryDao.insertCategory(CategoryEntity(name = trimmed, displayOrder = order))
-            categoryDao.getCategoryById(id) ?: CategoryEntity(id = id, name = trimmed, displayOrder = order)
+            categoryDao.getCategoryById(id)?.toDomain() ?: Category(id = id, name = trimmed, displayOrder = order)
         }
     }
 
