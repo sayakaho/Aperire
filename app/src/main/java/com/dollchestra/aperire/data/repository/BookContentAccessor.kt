@@ -4,16 +4,17 @@ import android.content.Context
 import android.graphics.Bitmap
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.entity.BookEntity
-import com.dollchestra.aperire.data.parser.epub.CoverBitmapDecoder
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.parser.epub.EpubParser
 import com.dollchestra.aperire.data.parser.txt.TxtParser
 import com.dollchestra.aperire.data.storage.BookStorageHelper
+import com.dollchestra.aperire.data.storage.CoverBitmapDecoder
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.reader.ReaderBlock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
 import java.io.InputStream
 
 /**
@@ -108,7 +109,16 @@ class BookContentAccessor(
                 ?: error("Chapter $chapterIndex for book $bookId not found")
 
             if (book.format.equals("txt", ignoreCase = true)) {
-                TxtParser.loadChapterBlocks(context, book, chapter)
+                val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
+                if (sandboxFile != null) {
+                    TxtParser.loadChapterBlocks(sandboxFile, book, chapter)
+                } else {
+                    BookStorageHelper.openFileDescriptor(context, book.fileUri).use { pfd ->
+                        FileInputStream(pfd.fileDescriptor).channel.use { channel ->
+                            TxtParser.loadChapterBlocks(channel, book.charset, chapter)
+                        }
+                    }
+                }
             } else {
                 emptyList()
             }

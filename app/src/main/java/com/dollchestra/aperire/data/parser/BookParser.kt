@@ -2,20 +2,13 @@ package com.dollchestra.aperire.data.parser
 
 import com.dollchestra.aperire.data.parser.epub.EpubParser
 import com.dollchestra.aperire.data.parser.txt.TxtParser
-import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * 书籍元数据、章节索引树与插图资源解析结果快照。
- *
- * @property bookUuid 跨设备与多端同步的唯一业务标识符，由文件解析器生成或提取
- * @property wordCount 全书净正文字符总数估算值
- * @property tocTree 保持层级嵌套结构的目录大纲节点树
- * @property illustrations 解析提取的内嵌合格插图画廊清单
- * @property coverPath 封面图片相对于沙盒存储目录的相对路径
+ * 书籍元数据、章节索引树解析结果快照。
  */
 data class ParsedBook(
     val title: String,
@@ -29,7 +22,6 @@ data class ParsedBook(
     val wordCount: Long = 0L,
     val chapters: List<Chapter>,
     val tocTree: List<TocNode> = emptyList(),
-    val illustrations: List<BookIllustration> = emptyList(),
     val coverPath: String? = null,
     val originalTitle: String? = null,
     val subtitle: String? = null,
@@ -48,76 +40,27 @@ data class ParsedBook(
 
 /**
  * 书籍文件格式解析策略接口。
- *
- * 职责与业务边界：
- * - 规范不同书籍格式（如 TXT、EPUB）的元数据解包、章节边界切分以及富文本内容块提取行为；
- * - 不负责物理文件的 SAF 导入复制或沙盒管理（由 BookStorageHelper 负责）；
- * - 不负责解析产物的数据库持久化（由 BookIngestionPipeline 负责）。
- *
- * 生命周期与托管约束：
- * - 解析器实现通常为无状态单例对象（`object`），注册于 [BookParserRegistry] 中供全局调用。
- *
- * 并发与线程安全模型：
- * - 实现类必须保证挂起函数与内部状态的线程安全性，调用方应调度在 `Dispatchers.IO` 上执行。
  */
 interface BookParser {
-    /**
-     * 判断当前策略是否支持指定的文件扩展名。
-     *
-     * @param extension 不含点号的文件后缀（如 "epub"、"txt"），大小写不敏感
-     * @return 若当前解析器支持该扩展名返回 true，否则返回 false
-     */
     fun canParse(extension: String): Boolean
 
-    /**
-     * 解析书籍文件的全量元数据、章节切片索引与大纲目录。
-     *
-     * @param file 沙盒内的物理书籍文件
-     * @param bookId 预分配的数据库主键 ID
-     * @param fallbackTitle 文件名等备用书名
-     * @return 包含全量元数据与章节列表的解析结果 [ParsedBook]
-     */
-    suspend fun parseBook(file: File, bookId: Long, fallbackTitle: String): ParsedBook
+    fun parseBook(file: File, fallbackTitle: String): ParsedBook
 }
 
 /**
- * 书籍解析策略注册与分发中心。
- *
- * 职责与业务边界：
- * - 维护已注册的解析器优先级列表，根据文件扩展名分发对应的 [BookParser] 实例；
- * - 属于进程全局静态注册表。
- *
- * 并发与线程安全模型：
- * - 启动时静态预注册内建解析器，查询操作只读，具备跨协程并发安全性。
+ * 书籍解析策略分发中心。
  */
 object BookParserRegistry {
-    private val parsers = CopyOnWriteArrayList<BookParser>(
-        listOf(
-            TxtParser,
-            EpubParser
-        )
-    )
+    private val parsers = CopyOnWriteArrayList<BookParser>(listOf(TxtParser, EpubParser))
 
-    /**
-     * 注册新的解析策略，新注册项具备最高匹配优先级。
-     *
-     * @param parser 待注册的解析器实例
-     */
     fun register(parser: BookParser) {
         if (!parsers.contains(parser)) {
             parsers.add(0, parser)
         }
     }
 
-    /**
-     * 根据文件扩展名查找匹配的解析策略。
-     *
-     * @param extension 文件扩展名字符串（可带或不带点号）
-     * @return 能够处理该扩展名的 [BookParser] 实例
-     * @throws IllegalStateException 当没有策略支持该格式时抛出
-     */
     fun getParser(extension: String): BookParser {
-        val cleanExt = extension.lowercase().removePrefix(".")
+        val cleanExt = extension.trim().removePrefix(".").lowercase()
         return parsers.firstOrNull { it.canParse(cleanExt) }
             ?: error("Unsupported file format: .$cleanExt")
     }

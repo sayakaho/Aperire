@@ -1,9 +1,7 @@
 package com.dollchestra.aperire.data.parser.txt
 
-import android.content.Context
 import com.dollchestra.aperire.data.parser.BookParser
 import com.dollchestra.aperire.data.parser.ParsedBook
-import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.Chapter
@@ -15,65 +13,57 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.util.regex.Pattern
 
 /**
  * TXT 纯文本小说分章、字符编码探测与正文块切片解析器。
- *
- * 职责与业务边界：
- * - 负责纯文本字符集（BOM / UTF-8 / GB18030 / UTF-16）智能嗅探；
- * - 负责基于正则特征的流式轻量分章、全书字数统计与物理字节偏移计算；
- * - 负责将章节纯文本切片包装为阅读器消费的 [ReaderBlock] 富文本块；
- * - 不负责纯文本离线排版测量与翻页切片（由 TextPaginator 负责）。
- *
- * 生命周期与托管约束：
- * - 全局静态无状态单例对象（`object`）。
- *
- * 并发与线程安全模型：
- * - 内部正则与常量不可变，所有解析函数均为线程安全实现，调用方应调度在 `Dispatchers.IO` 上执行。
  */
 object TxtParser : BookParser {
 
     private const val CHARSET_SAMPLE_SIZE = 8192
     private const val LINE_READER_BUFFER_SIZE = 16384
+    private const val INITIAL_LINE_BYTES_CAPACITY = 256
     private const val MAX_TITLE_LENGTH = 50
 
     override fun canParse(extension: String): Boolean =
         extension.equals("txt", ignoreCase = true)
 
-    override suspend fun parseBook(file: File, bookId: Long, fallbackTitle: String): ParsedBook {
+    override fun parseBook(file: File, fallbackTitle: String): ParsedBook {
         return parseBook(
             inputStreamProvider = { FileInputStream(file) },
             fileSize = file.length(),
-            bookId = bookId,
             fallbackTitle = fallbackTitle
         )
     }
 
     /**
      * 流式解析纯文本输入源的章节元数据与分章索引。
-     *
-     * @param inputStreamProvider 提供原始字节流的供应器闭包
-     * @param fileSize 文本文件物理字节总大小
-     * @param bookId 预分配的数据库图书主键 ID
-     * @param fallbackTitle 备用书名
-     * @return 解析完成的书籍结构快照 [ParsedBook]
      */
-    suspend fun parseBook(
+    fun parseBook(
         inputStreamProvider: () -> InputStream,
         fileSize: Long,
-        bookId: Long,
         fallbackTitle: String
     ): ParsedBook {
-        val sampleSize = fileSize.coerceAtMost(CHARSET_SAMPLE_SIZE.toLong()).toInt()
+        val sampleSize = fileSize.coerceIn(0L, CHARSET_SAMPLE_SIZE.toLong()).toInt()
         val sampleBytes = ByteArray(sampleSize)
-        inputStreamProvider().use { it.read(sampleBytes) }
-        val detectedCharset = detectCharset(sampleBytes)
+        var bytesRead = 0
+        if (sampleSize > 0) {
+            inputStreamProvider().use { stream ->
+                while (bytesRead < sampleSize) {
+                    val r = stream.read(sampleBytes, bytesRead, sampleSize - bytesRead)
+                    if (r <= 0) break
+                    bytesRead += r
+                }
+            }
+        }
+        val actualSample = if (bytesRead == sampleSize) sampleBytes else sampleBytes.copyOf(bytesRead)
+        val detectedCharset = detectCharset(actualSample)
 
         val chaptersResult = inputStreamProvider().use { input ->
-            extractChaptersWithCount(input, bookId, detectedCharset)
+            extractChaptersWithCount(input, detectedCharset)
         }
 
         return ParsedBook(
@@ -94,34 +84,37 @@ object TxtParser : BookParser {
         )
     }
 
-    suspend fun loadChapterBlocks(file: File, book: Book, chapter: Chapter): List<ReaderBlock> {
-        return loadChapterBlocks(
-            inputStreamProvider = { FileInputStream(file) },
-            charsetName = book.charset,
-            chapter = chapter
-        )
-    }
-
-    suspend fun loadChapterBlocks(context: Context, book: Book, chapter: Chapter): List<ReaderBlock> {
-        val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
-        return if (sandboxFile != null) {
-            loadChapterBlocks(sandboxFile, book, chapter)
-        } else {
-            loadChapterBlocks(
-                inputStreamProvider = { BookStorageHelper.openInputStream(context, book.fileUri) },
-                charsetName = book.charset,
-                chapter = chapter
-            )
+    fun loadChapterBlocks(file: File, book: Book, chapter: Chapter): List<ReaderBlock> {
+        return FileInputStream(file).channel.use { channel ->
+            loadChapterBlocks(channel, book.charset, chapter)
         }
     }
 
     /**
-     * 根据章节物理字节偏移精准定位并读取该章节的正文内容块。
-     *
-     * @param inputStreamProvider 原始流提供闭包
-     * @param charsetName 文本编码名称（如 "UTF-8"、"GB18030"）
-     * @param chapter 目标章节实体（包含字节起止偏移与长度）
-     * @return 切分后的段落块列表 [ReaderBlock]
+     * 使用 FileChannel 在系统调用层执行 O(1) 随机寻址零拷贝读取章节正文。
+     */
+    fun loadChapterBlocks(
+        channel: FileChannel,
+        charsetName: String,
+        chapter: Chapter
+    ): List<ReaderBlock> {
+        val charset = Charset.forName(charsetName)
+        val targetSize = chapter.byteLength.toInt()
+        val buffer = ByteBuffer.allocate(targetSize)
+        var totalRead = 0
+        var currentPos = chapter.startByteOffset
+        while (totalRead < targetSize) {
+            val read = channel.read(buffer, currentPos)
+            if (read == -1) break
+            totalRead += read
+            currentPos += read
+        }
+        val rawText = String(buffer.array(), 0, totalRead, charset)
+        return parseContentToBlocks(rawText)
+    }
+
+    /**
+     * 根据章节物理字节偏移流式定位并读取该章节的正文内容块（适用于非 Channel 兼容流）。
      */
     fun loadChapterBlocks(
         inputStreamProvider: () -> InputStream,
@@ -154,22 +147,23 @@ object TxtParser : BookParser {
     }
 
     private val CHAPTER_PATTERNS = listOf(
-        Pattern.compile("""^\s*(第[0-9零一二两三四五六七八九十百千万]+[章节回卷折篇集幕部节].{0,40})\s*$"""),
+        Pattern.compile("""^\s*(第[0-9零一二两三四五六七八九十百千万]+[章节回卷折篇集幕部].{0,40})\s*$"""),
         Pattern.compile("""^\s*(Chapter\s+[0-9]+.{0,40})\s*$""", Pattern.CASE_INSENSITIVE),
         Pattern.compile("""^\s*(楔子|序章|尾声|番外|后记|前言|引子)\s*$""")
     )
 
+    private fun isPossibleChapterStart(c: Char): Boolean = when (c) {
+        '第', 'C', 'c', '楔', '序', '尾', '番', '后', '前', '引' -> true
+        else -> false
+    }
+
     /**
      * 智能探测输入字节序列的字符编码。
      * 优先匹配 BOM 签名，其次使用严格 UTF-8 解码采样，解码失败时回退为 GB18030。
-     *
-     * @param sampleBytes 采样字节数组
-     * @return 探测到的 [Charset]
      */
     internal fun detectCharset(sampleBytes: ByteArray): Charset {
-        require(sampleBytes.isNotEmpty()) { "Sample bytes must not be empty" }
+        if (sampleBytes.isEmpty()) return Charsets.UTF_8
 
-        // 1. 检查常见 BOM
         if (sampleBytes.size >= 3 &&
             sampleBytes[0] == 0xEF.toByte() &&
             sampleBytes[1] == 0xBB.toByte() &&
@@ -186,12 +180,14 @@ object TxtParser : BookParser {
             }
         }
 
-        // 2. 尝试将采样字节使用严格 UTF-8 解码
+        val validUtf8Len = trimIncompleteUtf8TrailingBytes(sampleBytes)
+        val testBytes = if (validUtf8Len == sampleBytes.size) sampleBytes else sampleBytes.copyOf(validUtf8Len)
+
         val decoder = Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
 
-        val byteBuffer = ByteBuffer.wrap(sampleBytes)
+        val byteBuffer = ByteBuffer.wrap(testBytes)
         return try {
             decoder.decode(byteBuffer)
             Charsets.UTF_8
@@ -200,15 +196,36 @@ object TxtParser : BookParser {
         }
     }
 
+    private fun trimIncompleteUtf8TrailingBytes(bytes: ByteArray): Int {
+        val size = bytes.size
+        var i = size - 1
+        var continuationCount = 0
+        while (i >= 0 && continuationCount < 3 && (bytes[i].toInt() and 0xC0) == 0x80) {
+            continuationCount++
+            i--
+        }
+        if (i >= 0) {
+            val lead = bytes[i].toInt() and 0xFF
+            val neededContinuations = when {
+                (lead and 0xE0) == 0xC0 -> 1
+                (lead and 0xF0) == 0xE0 -> 2
+                (lead and 0xF8) == 0xF0 -> 3
+                else -> 0
+            }
+            if (neededContinuations > 0 && continuationCount < neededContinuations) {
+                return i
+            }
+        }
+        return size
+    }
+
     /**
      * 校验指定文本行是否符合章节标题的正则特征。
-     *
-     * @param line 待检测的文本行
-     * @return 提取出的纯净章节标题字符串，未匹配返回 null
      */
     internal fun matchChapterTitle(line: String): String? {
         val trimmed = line.trim()
         if (trimmed.isEmpty() || trimmed.length > MAX_TITLE_LENGTH) return null
+        if (!isPossibleChapterStart(trimmed[0])) return null
         for (pattern in CHAPTER_PATTERNS) {
             val matcher = pattern.matcher(trimmed)
             if (matcher.matches()) {
@@ -218,9 +235,6 @@ object TxtParser : BookParser {
         return null
     }
 
-    /**
-     * TXT 分章扫描与字数统计聚合数据模型。
-     */
     data class TxtChaptersResult(
         val chapters: List<Chapter>,
         val wordCount: Long
@@ -228,19 +242,13 @@ object TxtParser : BookParser {
 
     /**
      * 流式扫描文本分章索引，精准计算每行的物理字节边界并统计全书字数。
-     *
-     * @param inputStream 原始输入字节流
-     * @param bookId 预分配的图书主键 ID
-     * @param charset 文本采用的字符编码
-     * @return 包含分章列表与字数统计的聚合结果 [TxtChaptersResult]
      */
     internal fun extractChaptersWithCount(
         inputStream: InputStream,
-        bookId: Long,
         charset: Charset
     ): TxtChaptersResult {
         val chapters = mutableListOf<Chapter>()
-        val lineReader = ByteLineReader(inputStream)
+        val lineReader = ByteLineReader(inputStream, charset)
 
         var currentTitle = "序言"
         var currentStartOffset = 0L
@@ -251,19 +259,17 @@ object TxtParser : BookParser {
         var totalWordCount = 0L
 
         while (true) {
-            val lineResult = lineReader.readLine(charset) ?: break
-            val lineContent = lineResult.first
-            val lineBytes = lineResult.second
-            val lineWords = WordCounter.countWords(lineContent).toLong()
+            val lineContent = lineReader.readNextLine() ?: break
+            val lineBytes = lineReader.lastLineByteCount
+            val lineWords = WordCounter.countWords(lineContent)
             totalWordCount += lineWords
             val matchedTitle = matchChapterTitle(lineContent)
 
             if (matchedTitle != null) {
-                // 如果之前已经有累积内容，封装为一个章节
                 if (currentBytes > 0) {
                     chapters.add(
                         Chapter(
-                            bookId = bookId,
+                            bookId = 0L,
                             index = chapterIndex++,
                             title = currentTitle,
                             startByteOffset = currentStartOffset,
@@ -284,11 +290,10 @@ object TxtParser : BookParser {
             totalBytesRead += lineBytes
         }
 
-        // 最后一章
         if (currentBytes > 0 || chapters.isEmpty()) {
             chapters.add(
                 Chapter(
-                    bookId = bookId,
+                    bookId = 0L,
                     index = chapterIndex,
                     title = currentTitle,
                     startByteOffset = currentStartOffset,
@@ -302,19 +307,79 @@ object TxtParser : BookParser {
         return TxtChaptersResult(chapters, totalWordCount)
     }
 
-    private class ByteLineReader(private val inputStream: InputStream) {
+    private class ByteLineReader(
+        private val inputStream: InputStream,
+        private val charset: Charset
+    ) {
         private val buffer = ByteArray(LINE_READER_BUFFER_SIZE)
         private var bufferPos = 0
         private var bufferLimit = 0
         private var isEof = false
-        private val lineBytesStream = java.io.ByteArrayOutputStream(256)
 
-        fun readLine(charset: Charset): Pair<String, Long>? {
+        private var lineBuffer = ByteArray(INITIAL_LINE_BYTES_CAPACITY)
+        private var lineLen = 0
+
+        var lastLineByteCount: Long = 0L
+            private set
+
+        private val isUtf16Le = charset == Charsets.UTF_16LE
+        private val isUtf16Be = charset == Charsets.UTF_16BE
+
+        private fun appendToLine(b: Byte) {
+            if (lineLen >= lineBuffer.size) {
+                lineBuffer = lineBuffer.copyOf(lineBuffer.size * 2)
+            }
+            lineBuffer[lineLen++] = b
+        }
+
+        private fun appendRangeToLine(src: ByteArray, offset: Int, length: Int) {
+            if (length <= 0) return
+            if (lineLen + length > lineBuffer.size) {
+                var newCap = lineBuffer.size * 2
+                while (newCap < lineLen + length) newCap *= 2
+                lineBuffer = lineBuffer.copyOf(newCap)
+            }
+            System.arraycopy(src, offset, lineBuffer, lineLen, length)
+            lineLen += length
+        }
+
+        fun readNextLine(): String? {
             if (isEof && bufferPos >= bufferLimit) return null
 
-            lineBytesStream.reset()
-            var totalBytesCount = 0L
+            lineLen = 0
+            lastLineByteCount = 0L
 
+            if (isUtf16Le || isUtf16Be) {
+                readUtf16Line()
+            } else {
+                readSingleByteDelimitedLine()
+            }
+
+            if (lastLineByteCount == 0L && isEof) return null
+
+            var contentLen = lineLen
+            if (isUtf16Le) {
+                if (contentLen >= 2 && lineBuffer[contentLen - 2] == '\r'.code.toByte() && lineBuffer[contentLen - 1] == 0.toByte()) {
+                    contentLen -= 2
+                }
+            } else if (isUtf16Be) {
+                if (contentLen >= 2 && lineBuffer[contentLen - 2] == 0.toByte() && lineBuffer[contentLen - 1] == '\r'.code.toByte()) {
+                    contentLen -= 2
+                }
+            } else {
+                if (contentLen >= 1 && lineBuffer[contentLen - 1] == '\r'.code.toByte()) {
+                    contentLen -= 1
+                }
+            }
+
+            var text = String(lineBuffer, 0, contentLen, charset)
+            if (text.isNotEmpty() && text[0].code == 0xFEFF) {
+                text = text.substring(1)
+            }
+            return text
+        }
+
+        private fun readSingleByteDelimitedLine() {
             while (true) {
                 if (bufferPos >= bufferLimit) {
                     if (isEof) break
@@ -336,54 +401,66 @@ object TxtParser : BookParser {
 
                 if (newlineIdx != -1) {
                     val len = newlineIdx - bufferPos
-                    if (len > 0) {
-                        lineBytesStream.write(buffer, bufferPos, len)
-                    }
-                    totalBytesCount += (len + 1)
+                    appendRangeToLine(buffer, bufferPos, len)
+                    lastLineByteCount += (len + 1)
                     bufferPos = newlineIdx + 1
                     break
                 } else {
                     val len = bufferLimit - bufferPos
-                    if (len > 0) {
-                        lineBytesStream.write(buffer, bufferPos, len)
-                        totalBytesCount += len
-                    }
+                    appendRangeToLine(buffer, bufferPos, len)
+                    lastLineByteCount += len
                     bufferPos = bufferLimit
                 }
             }
+        }
 
-            if (totalBytesCount == 0L && isEof) return null
+        private fun readNextByte(): Int {
+            if (bufferPos >= bufferLimit) {
+                if (isEof) return -1
+                bufferLimit = inputStream.read(buffer)
+                bufferPos = 0
+                if (bufferLimit <= 0) {
+                    isEof = true
+                    return -1
+                }
+            }
+            return buffer[bufferPos++].toInt() and 0xFF
+        }
 
-            val rawLine = lineBytesStream.toByteArray()
-            val lineLength = if (rawLine.isNotEmpty() && rawLine.last() == '\r'.code.toByte()) {
-                rawLine.size - 1
-            } else {
-                rawLine.size
+        private fun readUtf16Line() {
+            while (true) {
+                val b0 = readNextByte()
+                if (b0 == -1) break
+                val b1 = readNextByte()
+                if (b1 == -1) {
+                    appendToLine(b0.toByte())
+                    lastLineByteCount += 1L
+                    break
+                }
+                lastLineByteCount += 2L
+                val isLf = if (isUtf16Le) {
+                    b0 == '\n'.code && b1 == 0
+                } else {
+                    b0 == 0 && b1 == '\n'.code
+                }
+                if (isLf) break
+                appendToLine(b0.toByte())
+                appendToLine(b1.toByte())
             }
-            var text = String(rawLine, 0, lineLength, charset)
-            if (text.startsWith("\uFEFF")) {
-                text = text.substring(1)
-            }
-            return Pair(text, totalBytesCount)
         }
     }
 
     /**
      * 将章节纯文本切分为结构化富文本内容块 [ReaderBlock]。
-     *
-     * @param rawContent 章节全部纯文本内容
-     * @return 包含标题和段落的富文本块列表
      */
     internal fun parseContentToBlocks(rawContent: String): List<ReaderBlock> {
-        val lines = rawContent.lines()
         val blocks = mutableListOf<ReaderBlock>()
         var isFirstNonBlank = true
 
-        for (rawLine in lines) {
+        for (rawLine in rawContent.lineSequence()) {
             val line = rawLine.trim()
             if (line.isEmpty()) continue
 
-            // 首个非空行如果与章节标题特征相符，渲染为 Title
             val titleMatch = matchChapterTitle(line)
             if (isFirstNonBlank && titleMatch != null) {
                 blocks.add(
@@ -393,11 +470,9 @@ object TxtParser : BookParser {
                     )
                 )
             } else {
-                // 正文段落默认缩进两全角空格
-                val formattedParagraph = "　　$line"
                 blocks.add(
                     ReaderBlock.Text(
-                        content = formattedParagraph,
+                        content = "　　$line",
                         type = TextType.Paragraph
                     )
                 )

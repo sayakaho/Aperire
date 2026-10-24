@@ -92,4 +92,29 @@ class EpubArchiveTest {
             assertTrue("第二次读取应命中内存缓存", firstRead === secondRead)
         }
     }
+
+    @Test
+    fun testReadTextPrefixMidUtf8CharDoesNotFallbackToGb18030() {
+        val tempZip = File.createTempFile("test_prefix_utf8_cut_", ".epub").apply { deleteOnExit() }
+        val html = "<html><body><p>这是一段标准的UTF-8中文正文内容</p></body></html>"
+        val utf8Bytes = html.toByteArray(Charsets.UTF_8)
+
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("Text/ch1.xhtml"))
+            zip.write(utf8Bytes)
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(tempZip).use { archive ->
+            // “这”在偏移 15..17 (3 字节)，在偏移 16 和 17 处截断处于汉字内部
+            val prefixCut1 = archive.readTextPrefix("Text/ch1.xhtml", maxBytes = 16)
+            assertEquals("<html><body><p>", prefixCut1)
+
+            val prefixCut2 = archive.readTextPrefix("Text/ch1.xhtml", maxBytes = 17)
+            assertEquals("<html><body><p>", prefixCut2)
+
+            val prefixFullChar = archive.readTextPrefix("Text/ch1.xhtml", maxBytes = 18)
+            assertEquals("<html><body><p>这", prefixFullChar)
+        }
+    }
 }

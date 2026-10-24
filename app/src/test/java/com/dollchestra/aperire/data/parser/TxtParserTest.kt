@@ -45,7 +45,7 @@ class TxtParserTest {
         """.trimIndent()
 
         val inputStream = ByteArrayInputStream(text.toByteArray(Charsets.UTF_8))
-        val chapters = TxtParser.extractChaptersWithCount(inputStream, bookId = 1L, Charsets.UTF_8).chapters
+        val chapters = TxtParser.extractChaptersWithCount(inputStream, Charsets.UTF_8).chapters
 
         assertEquals(3, chapters.size)
         assertEquals("序言", chapters[0].title)
@@ -86,7 +86,7 @@ class TxtParserTest {
         val text = "序言内容\r\n第一章 真实开篇\r\n正文内容第一行\r\n第二章 风暴来临\r\n正文第二行\r\n"
         val bytes = text.toByteArray(Charsets.UTF_8)
         val inputStream = ByteArrayInputStream(bytes)
-        val chapters = TxtParser.extractChaptersWithCount(inputStream, bookId = 1L, Charsets.UTF_8).chapters
+        val chapters = TxtParser.extractChaptersWithCount(inputStream, Charsets.UTF_8).chapters
 
         assertEquals(3, chapters.size)
         assertEquals("序言", chapters[0].title)
@@ -103,5 +103,51 @@ class TxtParserTest {
         val ch2Text = String(ch2Bytes, Charsets.UTF_8)
         assertTrue(ch2Text.startsWith("第二章 风暴来临\r\n"))
         assertTrue(ch2Text.contains("正文第二行\r\n"))
+    }
+
+    @Test
+    fun testDetectCharsetEmptyBytesReturnsUtf8() {
+        assertEquals(Charsets.UTF_8, TxtParser.detectCharset(ByteArray(0)))
+    }
+
+    @Test
+    fun testExtractChaptersUtf16LeAndBeWith0x0ALowByteCharacters() {
+        // “上”(U+4E0A) 与 “强”(U+5F3A) 低字节均为 0x0A ('\n')，验证 UTF-16LE/BE 不会将汉字腰斩或错位
+        val text = "序言 强者至上\r\n第一章 迎难而上\r\n她是最强剑客，凌驾于九天之上。\r\n第二章 至高无上\r\n终局之战。\r\n"
+
+        for (charset in listOf(Charsets.UTF_16LE, Charsets.UTF_16BE)) {
+            val bom = if (charset == Charsets.UTF_16LE) {
+                byteArrayOf(0xFF.toByte(), 0xFE.toByte())
+            } else {
+                byteArrayOf(0xFE.toByte(), 0xFF.toByte())
+            }
+            val fullBytes = bom + text.toByteArray(charset)
+            assertEquals(charset, TxtParser.detectCharset(fullBytes))
+
+            val result = TxtParser.extractChaptersWithCount(ByteArrayInputStream(fullBytes), charset)
+            val chapters = result.chapters
+            assertEquals(3, chapters.size)
+            assertEquals("序言", chapters[0].title)
+            assertEquals("第一章 迎难而上", chapters[1].title)
+            assertEquals("第二章 至高无上", chapters[2].title)
+
+            val ch1Blocks = TxtParser.loadChapterBlocks(
+                inputStreamProvider = { ByteArrayInputStream(fullBytes) },
+                charsetName = charset.name(),
+                chapter = chapters[1]
+            )
+            assertEquals(2, ch1Blocks.size)
+            assertEquals("第一章 迎难而上", (ch1Blocks[0] as com.dollchestra.aperire.domain.reader.ReaderBlock.Text).content)
+            assertEquals("　　她是最强剑客，凌驾于九天之上。", (ch1Blocks[1] as com.dollchestra.aperire.domain.reader.ReaderBlock.Text).content)
+        }
+    }
+
+    @Test
+    fun testDetectCharsetWithTruncatedUtf8TrailingByteDoesNotFallbackToGbk() {
+        val full = "这是标准UTF-8中文文本，用来测试在采样边界恰好切断多字节汉字时能否正确探测UTF-8而不误判为GB18030"
+        val bytes = full.toByteArray(Charsets.UTF_8)
+        // 切断最后 1 或 2 字节（处于末尾多字节汉字内部）
+        val truncated = bytes.copyOf(bytes.size - 1)
+        assertEquals(Charsets.UTF_8, TxtParser.detectCharset(truncated))
     }
 }

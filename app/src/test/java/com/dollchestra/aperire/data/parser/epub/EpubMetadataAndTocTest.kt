@@ -38,6 +38,45 @@ class EpubMetadataAndTocTest {
     }
 
     @Test
+    fun testParsePackageHandlesColonIdsAndPlusInHref() {
+        val tempZip = File.createTempFile("test_colon_id_plus_href_", ".epub").apply { deleteOnExit() }
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("content.opf"))
+            zip.write(
+                """
+                <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="calibre:id.1">
+                    <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                        <dc:identifier id="calibre:id.1">urn:uuid:12345678-1234-1234-1234-1234567890ab</dc:identifier>
+                        <dc:title id="title:main.1">C++ Primer</dc:title>
+                        <dc:creator id="creator:aut.1">Stanley B. Lippman</dc:creator>
+                        <meta refines="#creator:aut.1" property="role">aut</meta>
+                        <meta property="belongs-to-collection" id="series:col.1">C++ Series</meta>
+                        <meta refines="#series:col.1" property="group-position">1.5</meta>
+                    </metadata>
+                    <manifest>
+                        <item id="ch1" href="Text/C++_Guide%201.xhtml" media-type="application/xhtml+xml"/>
+                    </manifest>
+                    <spine>
+                        <itemref idref="ch1"/>
+                    </spine>
+                </package>
+                """.trimIndent().toByteArray()
+            )
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(tempZip).use { archive ->
+            val pkg = EpubMetadataParser.parsePackage(archive, "Fallback")
+            assertEquals("12345678-1234-1234-1234-1234567890ab", pkg.bookUuid)
+            assertEquals("C++ Primer", pkg.title)
+            assertEquals("Stanley B. Lippman", pkg.author)
+            assertEquals("C++ Series", pkg.series)
+            assertEquals(1.5f, pkg.seriesPosition)
+            assertEquals(listOf("Text/C++_Guide 1.xhtml"), pkg.spine)
+        }
+    }
+
+    @Test
     fun testAssetProviderMimeTypeMapping() {
         assertEquals("image/avif", EpubAssetProvider.getMimeType("cover.avif"))
         assertEquals("image/bmp", EpubAssetProvider.getMimeType("pic.bmp"))
@@ -135,7 +174,7 @@ class EpubMetadataAndTocTest {
 
         EpubArchive.open(tempZip).use { archive ->
             val packageInfo = EpubMetadataParser.parsePackage(archive, "测试书籍")
-            val result = EpubTocParser.buildChapters(1L, packageInfo, archive)
+            val result = EpubTocParser.buildChapters(packageInfo, archive)
 
             assertEquals(3, result.chapters.size)
             assertEquals("切片 1", result.chapters[0].title)
@@ -210,7 +249,7 @@ class EpubMetadataAndTocTest {
 
         EpubArchive.open(tempZip).use { archive ->
             val pkg = EpubMetadataParser.parsePackage(archive, "C# Book")
-            val result = EpubTocParser.buildChapters(1L, pkg, archive)
+            val result = EpubTocParser.buildChapters(pkg, archive)
 
             assertEquals(1, result.chapters.size)
             assertEquals("第一章 C# 入门", result.chapters[0].title)
@@ -554,7 +593,7 @@ class EpubMetadataAndTocTest {
 
         EpubArchive.open(tempZip).use { archive ->
             val pkg = EpubMetadataParser.parsePackage(archive, "Illust Book")
-            val chaptersResult = EpubTocParser.buildChapters(1L, pkg, archive)
+            val chaptersResult = EpubTocParser.buildChapters(pkg, archive)
             val pipeline = EpubChapterPipeline()
 
             val chapterHarvests = chaptersResult.chapters.map { ch ->

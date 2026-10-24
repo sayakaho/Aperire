@@ -30,15 +30,15 @@ object EpubParser : BookParser {
     override fun canParse(extension: String): Boolean =
         extension.equals("epub", ignoreCase = true)
 
-    override suspend fun parseBook(file: File, bookId: Long, fallbackTitle: String): ParsedBook =
-        parseEpub(file, bookId, fallbackTitle)
+    override fun parseBook(file: File, fallbackTitle: String): ParsedBook =
+        parseEpub(file, fallbackTitle)
 
     /**
      * 基于物理文件解析 EPUB 归档容器元数据及章节列表。
      */
-    fun parseEpub(file: File, bookId: Long, fallbackTitle: String): ParsedBook {
+    fun parseEpub(file: File, fallbackTitle: String): ParsedBook {
         return EpubArchive.open(file).use { archive ->
-            parseEpub(archive, bookId, fallbackTitle)
+            parseEpub(archive, fallbackTitle)
         }
     }
 
@@ -47,11 +47,10 @@ object EpubParser : BookParser {
      */
     fun parseEpub(
         archive: EpubArchive,
-        bookId: Long,
         fallbackTitle: String
     ): ParsedBook {
         val pkg = EpubMetadataParser.parsePackage(archive, fallbackTitle)
-        val result = EpubTocParser.buildChapters(bookId, pkg, archive)
+        val result = EpubTocParser.buildChapters(pkg, archive)
 
         return ParsedBook(
             title = pkg.title.ifEmpty { fallbackTitle },
@@ -99,7 +98,7 @@ object EpubParser : BookParser {
      * 终态封面文件要么完整存在，要么完全不存在，杜绝库预检 (`length() > 0`) 命中半截文件后永不重试。
      */
     fun extractCover(archive: EpubArchive, coverPath: String?, outputFile: File): Boolean {
-        if (coverPath == null || !archive.hasEntry(coverPath)) return false
+        if (coverPath == null || coverPath.endsWith(".svg", ignoreCase = true) || !archive.hasEntry(coverPath)) return false
         val parent = outputFile.parentFile ?: return false
         parent.mkdirs()
         // 唯一临时名：同一本书的封面可能被多个调用方并发请求，共享临时名会写入互相覆盖
@@ -132,9 +131,9 @@ object EpubParser : BookParser {
                 )
                 true
             }
-        } catch (e: java.io.IOException) {
+        } catch (t: Throwable) {
             tempFile.delete()
-            throw e
+            throw t
         }
     }
 

@@ -39,6 +39,7 @@ class EpubArchive private constructor(
 ) : AutoCloseable {
 
     private val zipLock = Any()
+    private val cacheLock = Any()
     private val smallResourceCache = object : LruCache<String, ByteArray>(DEFAULT_ARCHIVE_CACHE_BYTES) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
@@ -88,33 +89,36 @@ class EpubArchive private constructor(
 
         /**
          * 基于沙盒物理文件打开 EPUB 归档。
-         *
-         * @param file 沙盒内的 EPUB 文件
-         * @return 初始化就绪的 [EpubArchive]
          */
         fun open(file: File): EpubArchive {
             val zipFile = CommonsZipFile.builder().setFile(file).get()
-            return EpubArchive(zipFile = zipFile)
+            return try {
+                EpubArchive(zipFile = zipFile)
+            } catch (t: Throwable) {
+                runCatching { zipFile.close() }
+                throw t
+            }
         }
 
         /**
          * 基于 SAF [ParcelFileDescriptor] 打开外部原位 EPUB 归档（零拷贝）。
-         *
-         * @param pfd 外部 SAF 文件描述符
-         * @return 初始化就绪的 [EpubArchive]，容器关闭时将自动释放传入的 PFD
+         * 容器关闭时自动释放传入的 PFD；打开失败时安全回滚关闭。
          */
         fun open(pfd: ParcelFileDescriptor): EpubArchive {
-            val channel = FileInputStream(pfd.fileDescriptor).channel
-            val zipFile = CommonsZipFile.builder().setSeekableByteChannel(channel).get()
-            return EpubArchive(zipFile = zipFile, pfdToClose = pfd)
+            var zipFile: CommonsZipFile? = null
+            return try {
+                val channel = FileInputStream(pfd.fileDescriptor).channel
+                zipFile = CommonsZipFile.builder().setSeekableByteChannel(channel).get()
+                EpubArchive(zipFile = zipFile, pfdToClose = pfd)
+            } catch (t: Throwable) {
+                runCatching { zipFile?.close() }
+                runCatching { pfd.close() }
+                throw t
+            }
         }
 
         /**
          * 自动根据 URI 路由选择沙盒或 SAF 打开 EPUB 归档。
-         *
-         * @param context Android 上下文环境
-         * @param fileUri 沙盒相对路径或 content:// URI
-         * @return 初始化就绪的 [EpubArchive]
          */
         fun open(context: Context, fileUri: String): EpubArchive {
             val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, fileUri)
@@ -127,42 +131,32 @@ class EpubArchive private constructor(
         }
     }
 
+    private fun entryKey(path: String): String = normalizePath(path).lowercase()
+
     /**
      * 检查归档内是否存在指定路径的文件条目（大小写不敏感匹配）。
-     *
-     * @param path 文件条目相对路径
-     * @return 存在返回 true，否则返回 false
      */
-    fun hasEntry(path: String): Boolean {
-        val key = normalizePath(path).lowercase()
-        return entryIndex.containsKey(key)
-    }
+    fun hasEntry(path: String): Boolean = entryIndex.containsKey(entryKey(path))
 
     /**
      * 根据输入路径查找归档内实际存储的准确大小写路径。
-     *
-     * @param path 待查找的相对路径
-     * @return 归档内真实注册的路径字符串，不存在返回 null
      */
-    fun resolveEntryPath(path: String): String? {
-        val key = normalizePath(path).lowercase()
-        return entryIndex[key]?.path
-    }
+    fun resolveEntryPath(path: String): String? = entryIndex[entryKey(path)]?.path
 
     /**
      * 安全地打开并消费条目输入流，流在代码块执行完毕后自动关闭。
      * 优先检查内存 LRU 热缓存，命中则零锁零 I/O 直出。
-     *
-     * @param path 条目相对路径
-     * @param block 消费条目输入流的业务闭包
-     * @return 闭包执行结果，条目不存在时返回 null
      */
     fun <T> useEntryStream(path: String, block: (InputStream) -> T): T? {
-        val key = normalizePath(path).lowercase()
-        // 缓存与 ZipFile 必须同处一把锁：Chromium 网络线程会并发调用本容器，LRU 本身不保证线程安全
+        val key = entryKey(path)
+        val cached = synchronized(cacheLock) { smallResourceCache.get(key) }
+        if (cached != null) {
+            return java.io.ByteArrayInputStream(cached).use(block)
+        }
         return synchronized(zipLock) {
-            smallResourceCache.get(key)?.let {
-                return java.io.ByteArrayInputStream(it).use(block)
+            val doubleCheck = synchronized(cacheLock) { smallResourceCache.get(key) }
+            if (doubleCheck != null) {
+                return java.io.ByteArrayInputStream(doubleCheck).use(block)
             }
             val entry = entryIndex[key] ?: return null
             zipFile.getInputStream(entry.entry).use(block)
@@ -171,23 +165,23 @@ class EpubArchive private constructor(
 
     /**
      * 读取指定条目的完整原始字节数组，具备 LRU 热缓存加速与零多余内存拷贝。
-     *
-     * @param path 条目相对路径
-     * @return 解压后的字节数组
-     * @throws IllegalStateException 当条目不存在或解压尺寸超出单条上限 (50MB) 时抛出
      */
     fun readBytes(path: String): ByteArray {
-        val key = normalizePath(path).lowercase()
+        val key = entryKey(path)
+        val cached = synchronized(cacheLock) { smallResourceCache.get(key) }
+        if (cached != null) return cached
 
         val entry = entryIndex[key] ?: error("Entry '$path' not found in EPUB archive")
         val uncompressedSize = entry.entry.size
         if (uncompressedSize != -1L && uncompressedSize > MAX_READABLE_ENTRY_SIZE) {
             error("Entry '$path' is too large to read into memory (${uncompressedSize} bytes, limit ${MAX_READABLE_ENTRY_SIZE})")
         }
-        val bytes = synchronized(zipLock) {
-            smallResourceCache.get(key)?.let { return it }
+
+        return synchronized(zipLock) {
+            val doubleCheck = synchronized(cacheLock) { smallResourceCache.get(key) }
+            if (doubleCheck != null) return doubleCheck
+
             val decompressed = if (uncompressedSize in 1L..MAX_READABLE_ENTRY_SIZE) {
-                // 已知准确物理尺寸，直接精准单次分配终态目标数组，彻底消除 ByteArrayOutputStream 二次深拷贝
                 val targetSize = uncompressedSize.toInt()
                 val targetBuffer = ByteArray(targetSize)
                 zipFile.getInputStream(entry.entry).use { inputStream ->
@@ -204,7 +198,6 @@ class EpubArchive private constructor(
                     }
                 }
             } else {
-                // 尺寸未知或为 0 时安全回退流式累加
                 zipFile.getInputStream(entry.entry).use { inputStream ->
                     val out = java.io.ByteArrayOutputStream(DECOMPRESS_BUFFER_SIZE)
                     val buffer = ByteArray(DECOMPRESS_BUFFER_SIZE)
@@ -221,11 +214,16 @@ class EpubArchive private constructor(
                 }
             }
             if (decompressed.size <= MAX_ENTRY_CACHE_SIZE) {
-                smallResourceCache.put(key, decompressed)
+                synchronized(cacheLock) { smallResourceCache.put(key, decompressed) }
             }
             decompressed
         }
-        return bytes
+    }
+
+    fun readBytesOrNull(path: String): ByteArray? {
+        val key = entryKey(path)
+        if (!entryIndex.containsKey(key)) return null
+        return readBytes(path)
     }
 
     /**
@@ -257,29 +255,48 @@ class EpubArchive private constructor(
         }
     }
 
+    fun readTextOrNull(path: String, charset: Charset = Charsets.UTF_8): String? {
+        val key = entryKey(path)
+        if (!entryIndex.containsKey(key)) return null
+        return readText(path, charset)
+    }
+
     /**
      * 读取条目前部有限字节并解码为文本前缀，用于无需全量解压的摘要提取。
      * 字符集判定与 [readText] 一致：优先 UTF-8，失败后退至探测字符集、GB18030 与 Shift-JIS。
-     * 前缀可能截断多字节序列，故统一采用容错解码。
      */
     fun readTextPrefix(path: String, maxBytes: Int = PREFIX_READ_BYTES): String {
-        val key = normalizePath(path).lowercase()
-        val entry = entryIndex[key] ?: error("Entry '$path' not found in EPUB archive")
-        val limit = minOf(maxBytes.toLong(), entry.entry.size.takeIf { it > 0 } ?: maxBytes.toLong()).toInt()
-        val raw = synchronized(zipLock) {
-            zipFile.getInputStream(entry.entry).use { input ->
-                val buffer = ByteArray(limit)
-                var offset = 0
-                while (offset < limit) {
-                    val read = input.read(buffer, offset, limit - offset)
-                    if (read == -1) break
-                    offset += read
+        val key = entryKey(path)
+        val cached = synchronized(cacheLock) { smallResourceCache.get(key) }
+        val raw = if (cached != null) {
+            val limit = minOf(maxBytes, cached.size)
+            if (limit == cached.size) cached else cached.copyOf(limit)
+        } else {
+            val entry = entryIndex[key] ?: error("Entry '$path' not found in EPUB archive")
+            val limit = minOf(maxBytes.toLong(), entry.entry.size.takeIf { it > 0 } ?: maxBytes.toLong()).toInt()
+            synchronized(zipLock) {
+                val doubleCheck = synchronized(cacheLock) { smallResourceCache.get(key) }
+                if (doubleCheck != null) {
+                    val doubleLimit = minOf(maxBytes, doubleCheck.size)
+                    if (doubleLimit == doubleCheck.size) doubleCheck else doubleCheck.copyOf(doubleLimit)
+                } else {
+                    zipFile.getInputStream(entry.entry).use { input ->
+                        val buffer = ByteArray(limit)
+                        var offset = 0
+                        while (offset < limit) {
+                            val read = input.read(buffer, offset, limit - offset)
+                            if (read == -1) break
+                            offset += read
+                        }
+                        if (offset < limit) buffer.copyOf(offset) else buffer
+                    }
                 }
-                if (offset < limit) buffer.copyOf(offset) else buffer
             }
         }
         if (raw.isEmpty()) return ""
-        val utf8 = runCatching { decodeStrict(raw, Charsets.UTF_8) }.getOrNull()
+        val validUtf8Len = trimIncompleteUtf8TrailingBytes(raw)
+        val utf8Bytes = if (validUtf8Len == raw.size) raw else raw.copyOf(validUtf8Len)
+        val utf8 = runCatching { decodeStrict(utf8Bytes, Charsets.UTF_8) }.getOrNull()
         if (utf8 != null) return utf8
         val detected = detectEncoding(raw)
         if (detected != null && detected != Charsets.UTF_8) {
@@ -287,6 +304,29 @@ class EpubArchive private constructor(
         }
         runCatching { decodeLenient(raw, CHARSET_GB18030) }.getOrNull()?.let { return it }
         return decodeLenient(raw, CHARSET_SHIFT_JIS)
+    }
+
+    private fun trimIncompleteUtf8TrailingBytes(bytes: ByteArray): Int {
+        val size = bytes.size
+        var i = size - 1
+        var continuationCount = 0
+        while (i >= 0 && continuationCount < 3 && (bytes[i].toInt() and 0xC0) == 0x80) {
+            continuationCount++
+            i--
+        }
+        if (i >= 0) {
+            val lead = bytes[i].toInt() and 0xFF
+            val neededContinuations = when {
+                (lead and 0xE0) == 0xC0 -> 1
+                (lead and 0xF0) == 0xE0 -> 2
+                (lead and 0xF8) == 0xF0 -> 3
+                else -> 0
+            }
+            if (neededContinuations > 0 && continuationCount < neededContinuations) {
+                return i
+            }
+        }
+        return size
     }
 
     private fun decodeStrict(raw: ByteArray, charset: Charset): String {
@@ -327,9 +367,6 @@ class EpubArchive private constructor(
 
     /**
      * 根据断言条件查找首个匹配的文件条目规范路径。
-     *
-     * @param predicate 路径断言谓词
-     * @return 首个命中的路径，未找到返回 null
      */
     fun findFirstEntry(predicate: (String) -> Boolean): String? {
         return entryIndex.values.firstOrNull { predicate(it.path) }?.path
@@ -337,9 +374,6 @@ class EpubArchive private constructor(
 
     /**
      * 获取指定条目的未压缩物理字节大小。
-     *
-     * @param path 条目相对路径
-     * @return 未压缩字节数，不存在或未知时返回 0
      */
     fun getEntrySize(path: String): Long {
         val key = normalizePath(path).lowercase()
@@ -354,29 +388,28 @@ class EpubArchive private constructor(
 
     /**
      * 将带有锚点的 href 拆解为归档内真实文件路径与锚点名称的二元组。
-     *
-     * @param href 原始超链接引用
-     * @return Pair(归档内规范文件路径, 锚点ID)，无锚点时 second 为 null
      */
     fun splitHref(href: String): Pair<String, String?> {
         if (href.isEmpty()) return Pair("", null)
         val pathWithoutPipe = href.substringBefore('|')
-        if (hasEntry(pathWithoutPipe)) {
-            return Pair(normalizePath(pathWithoutPipe), null)
+        val normBase = normalizePath(pathWithoutPipe)
+        if (entryIndex.containsKey(normBase.lowercase())) {
+            return Pair(normBase, null)
         }
         var candidate = pathWithoutPipe
         while (candidate.contains('#')) {
             val filePart = candidate.substringBeforeLast('#')
             val anchorPart = pathWithoutPipe.substring(filePart.length + 1)
-            if (hasEntry(filePart)) {
-                return Pair(normalizePath(filePart), anchorPart)
+            val normFile = normalizePath(filePart)
+            if (entryIndex.containsKey(normFile.lowercase())) {
+                return Pair(normFile, anchorPart)
             }
             candidate = filePart
         }
         return if (pathWithoutPipe.contains('#')) {
             Pair(normalizePath(pathWithoutPipe.substringBeforeLast('#')), pathWithoutPipe.substringAfterLast('#'))
         } else {
-            Pair(normalizePath(pathWithoutPipe), null)
+            Pair(normBase, null)
         }
     }
 
@@ -384,8 +417,10 @@ class EpubArchive private constructor(
      * 释放归档容器持有的资源，清理内存解压缓存并关闭底层 ZipFile 及 ParcelFileDescriptor。
      */
     override fun close() {
-        synchronized(zipLock) {
+        synchronized(cacheLock) {
             smallResourceCache.evictAll()
+        }
+        synchronized(zipLock) {
             zipFile.close()
         }
         pfdToClose?.close()

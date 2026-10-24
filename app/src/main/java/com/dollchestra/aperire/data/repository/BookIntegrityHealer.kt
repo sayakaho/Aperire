@@ -74,7 +74,7 @@ class BookIntegrityHealer(
 
         try {
             EpubArchive.open(context, entity.fileUri).use { archive ->
-                val epubInfo = EpubParser.parseEpub(archive, bookId, entity.title)
+                val epubInfo = EpubParser.parseEpub(archive, entity.title)
                 val updated = entity.copy(
                     originalTitle = epubInfo.originalTitle ?: entity.originalTitle,
                     subtitle = epubInfo.subtitle ?: entity.subtitle,
@@ -96,7 +96,7 @@ class BookIntegrityHealer(
                     bookId = bookId,
                     description = epubInfo.description,
                     tocJson = if (epubInfo.tocTree.isNotEmpty()) Json.encodeToString(epubInfo.tocTree) else null,
-                    illustrationsJson = if (epubInfo.illustrations.isNotEmpty()) Json.encodeToString(epubInfo.illustrations) else null
+                    illustrationsJson = manifest?.illustrationsJson
                 )
                 bookDao.upsertManifest(updatedManifest)
 
@@ -154,7 +154,7 @@ class BookIntegrityHealer(
             if (extension == "epub") {
                 val pfd = BookStorageHelper.openFileDescriptor(context, entity.fileUri)
                 EpubArchive.open(pfd).use { archive ->
-                    val epubParsed = EpubParser.parseEpub(archive, bookId, cleanTitle).copy(bookUuid = entity.bookUuid)
+                    val epubParsed = EpubParser.parseEpub(archive, cleanTitle).copy(bookUuid = entity.bookUuid)
                     if (epubParsed.coverPath != null) {
                         runCatching {
                             val coversDir = File(context.filesDir, BookIngestionPipeline.COVERS_DIR).apply { if (!exists()) mkdirs() }
@@ -171,7 +171,6 @@ class BookIntegrityHealer(
                 TxtParser.parseBook(
                     inputStreamProvider = { BookStorageHelper.openInputStream(context, entity.fileUri) },
                     fileSize = probe.size,
-                    bookId = bookId,
                     fallbackTitle = cleanTitle
                 )
             }
@@ -265,11 +264,7 @@ class BookIntegrityHealer(
                 bookId = bookId,
                 description = parsed.description ?: existingManifest?.description,
                 tocJson = if (parsed.tocTree.isNotEmpty()) Json.encodeToString(parsed.tocTree) else existingManifest?.tocJson,
-                illustrationsJson = if (extension.equals("epub", ignoreCase = true)) {
-                    Json.encodeToString(parsed.illustrations)
-                } else {
-                    existingManifest?.illustrationsJson
-                }
+                illustrationsJson = existingManifest?.illustrationsJson
             )
             bookDao.upsertManifest(updatedManifest)
             updatedEntity to updatedManifest
@@ -315,16 +310,15 @@ class BookIntegrityHealer(
             } else {
                 val isEpub = book.format.equals("epub", ignoreCase = true)
                 val needsMetadataBackfill = isEpub && (
-                    (book.publisher == null &&
+                    book.publisher == null &&
                         book.originalTitle == null &&
                         book.illustrator == null &&
                         book.translator == null &&
                         book.isbn == null &&
                         book.sourceUrl == null &&
                         book.extent == null &&
-                        book.subjects == null) ||
-                        book.illustrationsJson == null
-                    )
+                        book.subjects == null
+                )
 
                 if (needsMetadataBackfill) {
                     ensureBookMetadata(book.id)

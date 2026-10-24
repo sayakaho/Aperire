@@ -119,7 +119,7 @@ class EpubChapterPipeline(
 
         val doc: Document
         val wordCount: Long
-        val chapterIllustrations: List<com.dollchestra.aperire.domain.book.BookIllustration>
+        val chapterIllustrations: List<BookIllustration>
 
         if (splitPaths.size > 1) {
             doc = mergeSplitHtml(archive, splitPaths, chapterIndex, bookId)
@@ -307,7 +307,7 @@ class EpubChapterPipeline(
         chapterTitle: String = "",
         rebaseUrls: Boolean = true,
         harvest: Boolean = true
-    ): Pair<Long, List<com.dollchestra.aperire.domain.book.BookIllustration>> {
+    ): Pair<Long, List<BookIllustration>> {
         val normChapterPath = ReaderPathMath.normalizePath(chapterFilePath)
         val baseDir = if (normChapterPath.contains('/')) {
             normChapterPath.substringBeforeLast('/') + "/"
@@ -316,7 +316,7 @@ class EpubChapterPipeline(
         }
 
         var totalWords = 0L
-        val illustrations = mutableListOf<com.dollchestra.aperire.domain.book.BookIllustration>()
+        val illustrations = mutableListOf<BookIllustration>()
         var blockIdx = 0
         var bodyDepth = -1
 
@@ -387,7 +387,7 @@ class EpubChapterPipeline(
                                         ?.selectFirst("figcaption")?.text()?.trim()?.ifEmpty { null }
                                 } else null
                                 illustrations.add(
-                                    com.dollchestra.aperire.domain.book.BookIllustration(
+                                    BookIllustration(
                                         path = resolvedPath,
                                         chapterIndex = chapterIndex,
                                         chapterTitle = chapterTitle,
@@ -416,11 +416,15 @@ class EpubChapterPipeline(
                             node.attr("href", "/${ReaderPathMath.resolveRelative(baseDir, href)}")
                         }
                         val xlinkHref = node.attr("xlink:href").trim()
-                        if (xlinkHref.isNotEmpty() && isRelativeResourceUrl(xlinkHref)) {
-                            val resolved = ReaderPathMath.resolveRelative(baseDir, xlinkHref)
-                            node.attr("xlink:href", "/$resolved")
-                            if (!node.hasAttr("href")) {
-                                node.attr("href", "/$resolved")
+                        if (xlinkHref.isNotEmpty()) {
+                            if (isRelativeResourceUrl(xlinkHref)) {
+                                val resolved = ReaderPathMath.resolveRelative(baseDir, xlinkHref)
+                                node.attr("xlink:href", "/$resolved")
+                                if (!node.hasAttr("href")) {
+                                    node.attr("href", "/$resolved")
+                                }
+                            } else if (!node.hasAttr("href")) {
+                                node.attr("href", xlinkHref)
                             }
                         }
                     }
@@ -534,49 +538,18 @@ class EpubChapterPipeline(
 
         // 移除 XML Prolog 声明（如 <?xml version="1.0"...?>），避免触发严格 XML 解析器错误
         result = result.removePrefix("\uFEFF")
-        if (result.trimStart().startsWith("<?xml", ignoreCase = true)) {
-            val xmlEnd = result.indexOf("?>")
+        val firstNonWs = result.indexOfFirst { !it.isWhitespace() }
+        if (firstNonWs != -1 && result.startsWith("<?xml", firstNonWs, ignoreCase = true)) {
+            val xmlEnd = result.indexOf("?>", firstNonWs)
             if (xmlEnd != -1) {
                 result = result.substring(xmlEnd + 2)
             }
         }
 
-        val hasSvg = result.contains("<svg", ignoreCase = true)
-        val hasImage = result.contains("<image", ignoreCase = true)
-
-        // 将仅包裹光栅图片的 SVG 容器无损提升为现代 HTML5 <img> 标签（彻底根治 SVG 2 / 视口变形与加载断裂）
-        if (hasSvg) {
+        if (result.contains("<svg", ignoreCase = true)) {
             result = result.replace(SVG_IMAGE_WRAPPER_REGEX) { match ->
                 val hrefVal = match.groupValues[1]
                 """<img src=$hrefVal class="viewport-img" decoding="async" loading="eager" alt="" />"""
-            }
-        }
-
-        // 兼容普通 SVG 内的 <image> 标签：补齐标准 href 属性
-        if (hasImage) {
-            result = result.replace(SVG_IMAGE_XLINK_REGEX) { match ->
-                val before = match.groupValues[1]
-                val fullXlink = match.groupValues[2]
-                val hrefVal = match.groupValues[3]
-                val after = match.groupValues[4]
-                if (!before.contains("href=") && !after.contains("href=")) {
-                    "<image $before href=$hrefVal $fullXlink $after>"
-                } else {
-                    match.value
-                }
-            }
-        }
-
-        val hasImg = result.contains("<img", ignoreCase = true)
-        if (hasImg || hasSvg) {
-            result = result.replace(IMG_TAG_REGEX) { match ->
-                val attrs = match.groupValues[1]
-                if (!attrs.contains("decoding=", ignoreCase = true)) {
-                    val cleanAttrs = attrs.trimEnd('/', ' ')
-                    "<img $cleanAttrs decoding=\"async\">"
-                } else {
-                    match.value
-                }
             }
         }
 
@@ -664,9 +637,9 @@ class EpubChapterPipeline(
          * 聚合全书各章节插图，按物理阅读顺序去重并剔除跨章节重复出现的章头装饰徽标。
          */
         fun aggregateBookIllustrations(
-            chapterIllustrations: List<List<com.dollchestra.aperire.domain.book.BookIllustration>>,
+            chapterIllustrations: List<List<BookIllustration>>,
             coverPath: String? = null
-        ): List<com.dollchestra.aperire.domain.book.BookIllustration> {
+        ): List<BookIllustration> {
             val normCover = coverPath?.let { ReaderPathMath.normalizePath(it).lowercase() }
             val chapterOccurrences = mutableMapOf<String, Int>()
             for (chList in chapterIllustrations) {
@@ -677,7 +650,7 @@ class EpubChapterPipeline(
             }
 
             val added = mutableSetOf<String>()
-            val result = mutableListOf<com.dollchestra.aperire.domain.book.BookIllustration>()
+            val result = mutableListOf<BookIllustration>()
             for (chList in chapterIllustrations) {
                 for (illust in chList) {
                     val key = illust.path.lowercase()
@@ -699,10 +672,13 @@ class EpubChapterPipeline(
  * 纯 Kotlin 轻量图片文件头尺寸提取器 (PNG / JPEG / GIF / WebP / SVG)。
  *
  * 职责与业务边界：
- * - 仅读取图片流前部数千字节 Header 即可算出几何尺寸，避免将全图像素解码载入堆内存；
+ * - 仅读取图片流前部 Header 或流式跳过 JPEG 元数据段即可算出几何尺寸，避免将全图像素解码载入堆内存；
  * - 耗时小于 0.1ms，脱机单元测试友好。
  */
 private object ImageHeaderParser {
+    private const val INITIAL_HEADER_BYTES = 4096
+    private const val MAX_JPEG_SCAN_BYTES = 256 * 1024
+
     /**
      * 从归档流中提取指定图片路径的像素尺寸。
      */
@@ -755,7 +731,7 @@ private object ImageHeaderParser {
     }
 
     fun parseDimensions(stream: InputStream): Pair<Int, Int>? {
-        val data = ByteArray(4096)
+        val data = ByteArray(INITIAL_HEADER_BYTES)
         var totalRead = 0
         while (totalRead < data.size) {
             val r = stream.read(data, totalRead, data.size - totalRead)
@@ -783,32 +759,9 @@ private object ImageHeaderParser {
             if (w > 0 && h > 0) return Pair(w, h)
         }
 
-        // 3. JPEG (SOI 0xFFD8, 遍历标记查找 SOF 段)
+        // 3. JPEG (SOI 0xFFD8, 支持穿透 >4KB 的 EXIF / ICC Profile 段流式寻找 SOF)
         if (totalRead >= 4 && data[0] == 0xFF.toByte() && data[1] == 0xD8.toByte()) {
-            var offset = 2
-            while (offset + 4 <= totalRead) {
-                if (data[offset] != 0xFF.toByte()) {
-                    offset++
-                    continue
-                }
-                val marker = data[offset + 1].toInt() and 0xFF
-                offset += 2
-                if (marker == 0xFF || marker == 0x00) continue
-                if (marker == 0xDA || marker == 0xD9) break // SOS 或 EOI
-
-                if (offset + 2 > totalRead) break
-                val length = readShortBigEndian(data, offset)
-                if (length < 2) break
-
-                val isSof = (marker in 0xC0..0xC3) || (marker in 0xC5..0xC7) ||
-                    (marker in 0xC9..0xCB) || (marker in 0xCD..0xCF)
-                if (isSof && offset + 7 <= totalRead) {
-                    val h = readShortBigEndian(data, offset + 3)
-                    val w = readShortBigEndian(data, offset + 5)
-                    if (w > 0 && h > 0) return Pair(w, h)
-                }
-                offset += length
-            }
+            return parseJpegDimensions(data, totalRead, stream)
         }
 
         // 4. WebP ("RIFF" ... "WEBP")
@@ -855,6 +808,84 @@ private object ImageHeaderParser {
             }
         }
 
+        return null
+    }
+
+    private fun parseJpegDimensions(
+        initialBuf: ByteArray,
+        initialLen: Int,
+        stream: InputStream
+    ): Pair<Int, Int>? {
+        var pos = 2
+        var totalConsumed = initialLen
+
+        fun readByte(): Int {
+            if (pos < initialLen) {
+                return initialBuf[pos++].toInt() and 0xFF
+            }
+            if (totalConsumed >= MAX_JPEG_SCAN_BYTES) return -1
+            val b = stream.read()
+            if (b != -1) totalConsumed++
+            return b
+        }
+
+        fun skipBytes(count: Int): Boolean {
+            var remaining = count
+            val fromBuf = minOf(remaining, (initialLen - pos).coerceAtLeast(0))
+            pos += fromBuf
+            remaining -= fromBuf
+            while (remaining > 0) {
+                if (totalConsumed >= MAX_JPEG_SCAN_BYTES) return false
+                val skipped = stream.skip(remaining.toLong()).toInt()
+                if (skipped > 0) {
+                    remaining -= skipped
+                    totalConsumed += skipped
+                } else {
+                    if (stream.read() == -1) return false
+                    remaining--
+                    totalConsumed++
+                }
+            }
+            return true
+        }
+
+        while (totalConsumed <= MAX_JPEG_SCAN_BYTES) {
+            var b = readByte()
+            while (b != -1 && b != 0xFF) {
+                b = readByte()
+            }
+            if (b == -1) return null
+
+            var marker = readByte()
+            while (marker == 0xFF) {
+                marker = readByte()
+            }
+            if (marker == -1 || marker == 0xDA || marker == 0xD9) return null
+            if (marker == 0x00 || marker == 0x01 || marker in 0xD0..0xD7) continue
+
+            val lenHi = readByte()
+            val lenLo = readByte()
+            if (lenHi == -1 || lenLo == -1) return null
+            val segLen = (lenHi shl 8) or lenLo
+            if (segLen < 2) return null
+
+            val isSof = (marker in 0xC0..0xC3) || (marker in 0xC5..0xC7) ||
+                (marker in 0xC9..0xCB) || (marker in 0xCD..0xCF)
+            if (isSof) {
+                if (segLen < 7) return null
+                val precision = readByte()
+                val hHi = readByte()
+                val hLo = readByte()
+                val wHi = readByte()
+                val wLo = readByte()
+                if (precision == -1 || hHi == -1 || hLo == -1 || wHi == -1 || wLo == -1) return null
+                val h = (hHi shl 8) or hLo
+                val w = (wHi shl 8) or wLo
+                return if (w > 0 && h > 0) Pair(w, h) else null
+            }
+
+            if (!skipBytes(segLen - 2)) return null
+        }
         return null
     }
 

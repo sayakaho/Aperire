@@ -9,9 +9,6 @@ import org.jsoup.parser.Parser
 
 /**
  * EPUB 原始目录大纲条目数据模型。
- *
- * @property href 相对归档的超链接目标（可能携带锚点，如 "ch1.xhtml#sec1"）
- * @property children 嵌套子目录列表
  */
 internal data class EpubTocItem(
     val title: String,
@@ -24,7 +21,6 @@ internal data class EpubTocItem(
  */
 internal data class EpubChaptersResult(
     val chapters: List<Chapter>,
-    val toc: List<EpubTocItem>,
     val wordCount: Long,
     val tocTree: List<TocNode> = emptyList()
 )
@@ -35,12 +31,12 @@ internal data class EpubChaptersResult(
  */
 internal object EpubTocParser {
 
+    private const val HEADING_SNIFF_MAX_BYTES = 8192
+    private val HEADING_REGEX = Regex("""<h[12]\b[^>]*>(.*?)</h[12]>""", RegexOption.IGNORE_CASE)
+    private val HTML_TAG_REGEX = Regex("""<[^>]+>""")
+
     /**
      * 从 EPUB 归档中解析出完整的原始目录大纲树。
-     *
-     * @param archive 已就绪的 [EpubArchive]
-     * @param packageInfo OPF 包文件元数据
-     * @return 包含层级关系的 [EpubTocItem] 列表
      */
     internal fun parseToc(archive: EpubArchive, packageInfo: EpubPackageInfo): List<EpubTocItem> {
         // 1. 优先尝试 EPUB 3 Nav
@@ -89,7 +85,7 @@ internal object EpubTocParser {
                     val fullHref = if (rawHref.startsWith("#")) {
                         navItem.fullPath + rawHref
                     } else {
-                        ReaderPathMath.resolveRelative(navBaseDir, EpubMetadataParser.decodeUrl(rawHref))
+                        ReaderPathMath.resolveRelative(navBaseDir, ReaderPathMath.safeDecodeUrl(rawHref))
                     }
                     val (filePath, anchor) = archive.splitHref(fullHref)
                     val resolvedHref = if (!anchor.isNullOrEmpty()) "$filePath#$anchor" else filePath
@@ -117,7 +113,7 @@ internal object EpubTocParser {
                 val fullHref = if (rawSrc.startsWith("#")) {
                     ncxItem.fullPath + rawSrc
                 } else {
-                    ReaderPathMath.resolveRelative(ncxBaseDir, EpubMetadataParser.decodeUrl(rawSrc))
+                    ReaderPathMath.resolveRelative(ncxBaseDir, ReaderPathMath.safeDecodeUrl(rawSrc))
                 }
                 val (filePath, anchor) = archive.splitHref(fullHref)
                 if (!anchor.isNullOrEmpty()) "$filePath#$anchor" else filePath
@@ -131,9 +127,6 @@ internal object EpubTocParser {
 
     /**
      * 将树状层级目录展平为一维扁平列表，自动消除同级与父级重复锚点。
-     *
-     * @param items 树状目录条目列表
-     * @return 展平后的一维目录条目列表
      */
     internal fun flattenToc(items: List<EpubTocItem>): List<EpubTocItem> {
         val result = mutableListOf<EpubTocItem>()
@@ -181,7 +174,6 @@ internal object EpubTocParser {
      * 导入阶段仅基于清单与目录索引快速划分章节边界，正文 XHTML 解包与精准排版由阅读流水线延迟按需处理。
      */
     internal fun buildChapters(
-        bookId: Long,
         packageInfo: EpubPackageInfo,
         archive: EpubArchive
     ): EpubChaptersResult {
@@ -212,10 +204,13 @@ internal object EpubTocParser {
 
             val heading = if (flatToc.isEmpty() && archive.hasEntry(normPath)) {
                 try {
-                    val html = archive.readText(normPath)
-                    HEADING_REGEX.find(html)?.groupValues?.get(1)?.trim()?.takeIf {
-                        it.length <= 60 && !it.equals(bookTitle, ignoreCase = true)
-                    }
+                    val html = archive.readTextPrefix(normPath, HEADING_SNIFF_MAX_BYTES)
+                    val rawH = HEADING_REGEX.find(html)?.groupValues?.get(1)
+                    if (rawH != null) {
+                        HTML_TAG_REGEX.replace(rawH, "").trim().takeIf {
+                            it.length <= 60 && !it.equals(bookTitle, ignoreCase = true)
+                        }
+                    } else null
                 } catch (_: Exception) {
                     null
                 }
@@ -246,11 +241,11 @@ internal object EpubTocParser {
             var byteLength: Long = initialByteLength
             var wordCount: Long = initialWordCount
 
-            fun toChapter(bookId: Long, index: Int): Chapter {
+            fun toChapter(index: Int): Chapter {
                 val path = spinePaths.joinToString("|")
                 val anchorId = path.substringAfter('#', "").takeIf { it.isNotEmpty() }
                 return Chapter(
-                    bookId = bookId,
+                    bookId = 0L,
                     index = index,
                     title = title,
                     byteLength = byteLength,
@@ -272,7 +267,7 @@ internal object EpubTocParser {
                     else "第 ${chapters.size + 1} 节"
                 chapters.add(
                     Chapter(
-                        bookId = bookId,
+                        bookId = 0L,
                         index = chapters.size,
                         title = title,
                         byteLength = meta.byteSize,
@@ -286,14 +281,14 @@ internal object EpubTocParser {
                 if (meta.tocItems.size > 1) {
                     // 单文件内嵌多锚点章节（如短篇合集）
                     if (currentDraft != null) {
-                        chapters.add(currentDraft.toChapter(bookId, chapters.size))
+                        chapters.add(currentDraft.toChapter(chapters.size))
                         currentDraft = null
                     }
                     for (item in meta.tocItems) {
                         val anchorId = item.href.substringAfter('#', "").takeIf { it.isNotEmpty() }
                         chapters.add(
                             Chapter(
-                                bookId = bookId,
+                                bookId = 0L,
                                 index = chapters.size,
                                 title = item.title,
                                 byteLength = (meta.byteSize / meta.tocItems.size).coerceAtLeast(1L),
@@ -306,7 +301,7 @@ internal object EpubTocParser {
                 } else if (meta.tocItems.size == 1) {
                     // 命中明确的 TOC 目录项，开启新逻辑章节
                     if (currentDraft != null) {
-                        chapters.add(currentDraft.toChapter(bookId, chapters.size))
+                        chapters.add(currentDraft.toChapter(chapters.size))
                         currentDraft = null
                     }
                     val item = meta.tocItems.first()
@@ -345,7 +340,7 @@ internal object EpubTocParser {
             }
 
             if (currentDraft != null) {
-                chapters.add(currentDraft.toChapter(bookId, chapters.size))
+                chapters.add(currentDraft.toChapter(chapters.size))
             }
         }
 
@@ -354,7 +349,7 @@ internal object EpubTocParser {
             for (item in flatToc) {
                 chapters.add(
                     Chapter(
-                        bookId = bookId,
+                        bookId = 0L,
                         index = chapters.size,
                         title = item.title,
                         resourcePath = item.href
@@ -365,7 +360,8 @@ internal object EpubTocParser {
 
         val normalizedTocTree = normalizeTocTree(tocTree)
         val finalTocTree = if (normalizedTocTree.isNotEmpty()) {
-            buildTocTree(normalizedTocTree, chapters)
+            val lookup = ChapterIndexLookup(chapters)
+            buildTocTree(normalizedTocTree, chapters, lookup = lookup)
         } else {
             chapters.map { ch ->
                 TocNode(
@@ -385,13 +381,10 @@ internal object EpubTocParser {
 
         return EpubChaptersResult(
             chapters = chapters,
-            toc = tocTree,
             wordCount = totalWordCount,
             tocTree = finalTocTree
         )
     }
-
-    private val HEADING_REGEX = Regex("""<h[12]\b[^>]*>([^<]+)</h[12]>""", RegexOption.IGNORE_CASE)
 
     /**
      * 将平级但语义上属于分类标题（无超链接且无直接子项）的节点，归纳为其后紧随子项的父级容器。
@@ -428,6 +421,48 @@ internal object EpubTocParser {
         return normalized
     }
 
+    internal class ChapterIndexLookup(chapters: List<Chapter>) {
+        private val exactMap = HashMap<String, Chapter>()
+        private val baseMap = HashMap<String, Chapter>()
+
+        init {
+            for (ch in chapters) {
+                for (path in ch.resourcePaths) {
+                    val hashIdx = path.indexOf('#')
+                    if (hashIdx != -1) {
+                        val rawBase = path.substring(0, hashIdx)
+                        val rawAnchor = path.substring(hashIdx + 1)
+                        val normBase = ReaderPathMath.normalizePath(ReaderPathMath.safeDecodeUrl(rawBase)).lowercase()
+                        val chAnchor = (if (rawAnchor.contains('%')) ReaderPathMath.safeDecodeUrl(rawAnchor) else rawAnchor).trim()
+                        val exactKey = "$normBase#$chAnchor".lowercase()
+                        exactMap.putIfAbsent(exactKey, ch)
+                        baseMap.putIfAbsent(normBase, ch)
+                    } else {
+                        val normBase = ReaderPathMath.normalizePath(ReaderPathMath.safeDecodeUrl(path)).lowercase()
+                        baseMap.putIfAbsent(normBase, ch)
+                    }
+                }
+            }
+        }
+
+        fun findChapter(href: String): Chapter? {
+            if (href.isEmpty()) return null
+            val rawBeforeHash = href.substringBefore('#').substringBefore('?')
+            val rawAnchor = href.substringAfter('#', "").substringBefore('?')
+            val normBase = ReaderPathMath.normalizePath(ReaderPathMath.safeDecodeUrl(rawBeforeHash)).lowercase()
+            val decodedAnchor = ReaderPathMath.safeDecodeUrl(rawAnchor).trim()
+
+            if (decodedAnchor.isNotEmpty()) {
+                val exactKey = "$normBase#$decodedAnchor".lowercase()
+                exactMap[exactKey]?.let { return it }
+            }
+            if (normBase.isNotEmpty()) {
+                baseMap[normBase]?.let { return it }
+            }
+            return null
+        }
+    }
+
     /**
      * 将解析出的 [EpubTocItem] 树转换为与底层 [Chapter.index] 双向绑定的领域目录模型 [TocNode] 树。
      */
@@ -435,14 +470,15 @@ internal object EpubTocParser {
         tocItems: List<EpubTocItem>,
         chapters: List<Chapter>,
         level: Int = 0,
-        idPrefix: String = "toc"
+        idPrefix: String = "toc",
+        lookup: ChapterIndexLookup = ChapterIndexLookup(chapters)
     ): List<TocNode> {
         if (tocItems.isEmpty()) return emptyList()
         val result = mutableListOf<TocNode>()
         for ((idx, item) in tocItems.withIndex()) {
             val nodeId = "${idPrefix}_${level}_$idx"
             val targetChapter = if (item.href.isNotEmpty()) {
-                ReaderPathMath.findChapterByPathOrAnchor(chapters, item.href)
+                lookup.findChapter(item.href)
             } else {
                 null
             }
@@ -455,7 +491,8 @@ internal object EpubTocParser {
                     tocItems = item.children,
                     chapters = chapters,
                     level = level + 1,
-                    idPrefix = nodeId
+                    idPrefix = nodeId,
+                    lookup = lookup
                 )
             }
 

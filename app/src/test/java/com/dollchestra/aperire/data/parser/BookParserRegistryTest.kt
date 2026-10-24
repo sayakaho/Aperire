@@ -42,7 +42,7 @@ class BookParserRegistryTest {
     fun testCustomParserRegistration() {
         val dummyParser = object : BookParser {
             override fun canParse(extension: String): Boolean = extension == "dummy"
-            override suspend fun parseBook(file: File, bookId: Long, fallbackTitle: String): ParsedBook =
+            override fun parseBook(file: File, fallbackTitle: String): ParsedBook =
                 ParsedBook(title = "Dummy", format = "dummy", charset = "UTF-8", chapters = emptyList())
         }
 
@@ -52,13 +52,13 @@ class BookParserRegistryTest {
     }
 
     @Test
-    fun testTxtParserThroughInterface() = runBlocking {
+    fun testTxtParserThroughInterface() {
         val tempFile = File.createTempFile("test_txt", ".txt")
         tempFile.deleteOnExit()
         tempFile.writeText("第一章 启程\n这是第一行正文。\n第二章 征途\n这是第二行正文。", Charsets.UTF_8)
 
         val parser: BookParser = BookParserRegistry.getParser("txt")
-        val parsed = parser.parseBook(tempFile, bookId = 1L, fallbackTitle = "测试书")
+        val parsed = parser.parseBook(tempFile, fallbackTitle = "测试书")
 
         assertEquals("测试书", parsed.title)
         assertEquals("txt", parsed.format)

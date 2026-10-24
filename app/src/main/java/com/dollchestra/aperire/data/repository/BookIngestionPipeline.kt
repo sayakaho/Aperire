@@ -311,7 +311,7 @@ class BookIngestionPipeline(
             val pfdForParse = context.contentResolver.openFileDescriptor(uri, "r")
                 ?: throw FileDescriptorOpenFailedException(uri.toString())
             EpubArchive.open(pfdForParse).use { archive ->
-                val info = EpubParser.parseEpub(archive, 0L, cleanTitle)
+                val info = EpubParser.parseEpub(archive, cleanTitle)
                 finalBookUuid = resolveUniqueBookUuid(info.bookUuid)
                 if (info.coverPath != null) {
                     val coverFile = createCoverTargetFile(finalBookUuid)
@@ -329,7 +329,6 @@ class BookIngestionPipeline(
                         ?: throw StoragePermissionRevokedException(uri.toString())
                 },
                 fileSize = fileSize,
-                bookId = 0L,
                 fallbackTitle = cleanTitle
             )
             finalBookUuid = resolveUniqueBookUuid(info.bookUuid)
@@ -394,7 +393,7 @@ class BookIngestionPipeline(
             }
 
             val parser = BookParserRegistry.getParser(extension)
-            val parsed = parser.parseBook(targetFile, 0L, cleanTitle)
+            val parsed = parser.parseBook(targetFile, cleanTitle)
             val finalBookUuid = resolveUniqueBookUuid(parsed.bookUuid)
 
             var coverRelativePath: String? = null
@@ -499,11 +498,7 @@ class BookIngestionPipeline(
             bookId = bookId,
             description = parsed.description,
             tocJson = if (parsed.tocTree.isNotEmpty()) Json.encodeToString(parsed.tocTree) else null,
-            illustrationsJson = if (extension.equals("epub", ignoreCase = true)) {
-                Json.encodeToString(parsed.illustrations)
-            } else {
-                null
-            }
+            illustrationsJson = null
         )
         bookDao.upsertManifest(manifestEntity)
 

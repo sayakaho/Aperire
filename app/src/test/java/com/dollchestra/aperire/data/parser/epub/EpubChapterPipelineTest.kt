@@ -45,30 +45,37 @@ class EpubChapterPipelineTest {
     }
 
     @Test
-    fun testTransformHtmlEnsuresDecodingAsyncOnImages() {
+    fun testRebaseEnsuresDecodingAsyncOnImages() {
         val input = """
+            <html><body>
             <p><img src="chapter1.png" alt="插图" /></p>
             <p><img src="chapter2.png" decoding="async" /></p>
+            </body></html>
         """.trimIndent()
 
-        val output = pipeline.transformHtml(input)
-        assertTrue("未声明 decoding 的图片应注入 decoding=\"async\"", output.contains("""<img src="chapter1.png" alt="插图" / decoding="async">""") || output.contains("""decoding="async""""))
-        // 验证每一张图片都具备 decoding="async"
-        val count = Regex("""decoding="async"""").findAll(output).count()
-        assertEquals(2, count)
+        val doc = org.jsoup.Jsoup.parse(input)
+        pipeline.rebaseRelativeUrls(doc, "chapter.xhtml")
+        val imgs = doc.select("img")
+        assertEquals(2, imgs.size)
+        assertTrue(imgs.all { it.attr("decoding") == "async" })
     }
 
     @Test
-    fun testTransformHtmlSvgImageXlinkFallback() {
+    fun testRebaseSvgImageXlinkFallback() {
         val input = """
+            <html><body>
             <svg viewBox="0 0 100 100">
                 <rect width="100" height="100" fill="none" />
                 <image width="100" height="100" xlink:href="graphic.png" />
             </svg>
+            </body></html>
         """.trimIndent()
 
-        val output = pipeline.transformHtml(input)
-        assertTrue("普通 SVG 内部 image 标签应补齐 href 属性", output.contains("""href="graphic.png""""))
+        val doc = org.jsoup.Jsoup.parse(input)
+        pipeline.rebaseRelativeUrls(doc, "graphic.xhtml")
+        val image = doc.selectFirst("image")
+        org.junit.Assert.assertNotNull(image)
+        assertTrue("普通 SVG 内部 image 标签应补齐 href 属性", image!!.hasAttr("href") && image.attr("href").isNotEmpty())
     }
 
     @Test
@@ -580,6 +587,51 @@ class EpubChapterPipelineTest {
                 resolvedChapter = chapter
             )
             assertEquals("两次调用结果应完全一致并命中缓存", result1, result2)
+        }
+    }
+
+    @Test
+    fun testRebaseRelativeUrlsExtractsJpegDimensionsPastLargeExifSegment() {
+        val tempZip = File.createTempFile("test_jpeg_large_exif_", ".epub").apply { deleteOnExit() }
+        val jpegBytes = java.io.ByteArrayOutputStream().apply {
+            // SOI (0xFF 0xD8)
+            write(0xFF)
+            write(0xD8)
+            // APP1 (0xFF 0xE1) 段长度 8192 字节 (超过初始 4096 字节缓冲区)
+            write(0xFF)
+            write(0xE1)
+            val app1Len = 8192
+            write((app1Len ushr 8) and 0xFF)
+            write(app1Len and 0xFF)
+            write(ByteArray(app1Len - 2) { 0x20 })
+            // SOF0 (0xFF 0xC0) 段：宽 1080，高 1520
+            write(0xFF)
+            write(0xC0)
+            write(0x00)
+            write(0x11) // length = 17
+            write(0x08) // precision = 8
+            write((1520 ushr 8) and 0xFF)
+            write(1520 and 0xFF)
+            write((1080 ushr 8) and 0xFF)
+            write(1080 and 0xFF)
+            write(ByteArray(10))
+            // EOI (0xFF 0xD9)
+            write(0xFF)
+            write(0xD9)
+        }.toByteArray()
+
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("OEBPS/Images/spread.jpg"))
+            zip.write(jpegBytes)
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(tempZip).use { archive ->
+            val doc = org.jsoup.Jsoup.parse("""<html><body><img src="../Images/spread.jpg"/></body></html>""")
+            pipeline.rebaseRelativeUrls(doc, "OEBPS/Text/ch1.xhtml", archive, bookId = 77L)
+            val img = doc.selectFirst("img")!!
+            assertEquals("1080", img.attr("width"))
+            assertEquals("1520", img.attr("height"))
         }
     }
 }

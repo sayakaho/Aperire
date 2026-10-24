@@ -21,7 +21,7 @@ class EpubParserTest {
         val sampleFile = File(sampleEpubPath)
         if (!sampleFile.exists()) return
 
-        val bookInfo = EpubParser.parseEpub(sampleFile, bookId = 100L, fallbackTitle = "未命名书籍")
+        val bookInfo = EpubParser.parseEpub(sampleFile, fallbackTitle = "未命名书籍")
 
         // 1. 书名应准确匹配 title-main
         assertEquals("人妻教师与班上女高中生陷入爱恋 2", bookInfo.title)
@@ -159,7 +159,7 @@ class EpubParserTest {
             zip.closeEntry()
         }
 
-        val bookInfo = EpubParser.parseEpub(tempZip, bookId = 1L, fallbackTitle = "测试分片合并")
+        val bookInfo = EpubParser.parseEpub(tempZip, fallbackTitle = "测试分片合并")
         // chn_001 和 chn_002 title 相同且属于连续切片，应合并为 1 章；总章节数应为 2
         assertEquals(2, bookInfo.chapters.size)
 
@@ -229,7 +229,7 @@ class EpubParserTest {
             zip.closeEntry()
         }
 
-        val bookInfo = EpubParser.parseEpub(tempZip, bookId = 1L, fallbackTitle = "神秘复苏")
+        val bookInfo = EpubParser.parseEpub(tempZip, fallbackTitle = "神秘复苏")
         // 尽管两个文件的 <title> 都是书名，但它们拥有不同的 h1 章节标题且非书名，绝不能合并为同一章
         assertEquals(2, bookInfo.chapters.size)
         assertEquals("第一章 敲门声", bookInfo.chapters[0].title)
@@ -241,7 +241,7 @@ class EpubParserTest {
         val file = File("/tmp/meimei.epub")
         if (!file.exists()) return
 
-        val bookInfo = EpubParser.parseEpub(file, bookId = 8L, fallbackTitle = "妹妹人生 上")
+        val bookInfo = EpubParser.parseEpub(file, fallbackTitle = "妹妹人生 上")
         // 验证 0～15 章节合并了其全部 8 个切片文件 (chapter1.xhtml, ch1.xhtml, ch1_0001..ch1_0006)
         val ch0To15 = bookInfo.chapters.find { it.title == "0～15" }
         org.junit.Assert.assertNotNull("必须存在 0～15 章节", ch0To15)
@@ -299,7 +299,7 @@ class EpubParserTest {
             zip.closeEntry()
         }
 
-        val bookInfo = EpubParser.parseEpub(tempZip, bookId = 999L, fallbackTitle = "测试第0卷书籍")
+        val bookInfo = EpubParser.parseEpub(tempZip, fallbackTitle = "测试第0卷书籍")
         assertEquals("测试系列", bookInfo.series)
         assertEquals(0.0f, bookInfo.seriesPosition)
     }
