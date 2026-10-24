@@ -17,10 +17,6 @@ import java.io.InputStream
  * 依据云端凭据配置状态聚合统一用户展示身份。
  *
  * 优先判定 Google 授权账号，其次判定 WebDAV 服务配置；两者均未配置时返回访客身份。
- *
- * @param googleProfile Google 账号个人资料与授权状态
- * @param webDavConfig WebDAV 服务器配置与连接凭据
- * @return 组装后的统一用户身份模型 [UserProfile]
  */
 fun resolveUserProfile(
     googleProfile: GoogleAccountProfile,
@@ -58,9 +54,6 @@ class CloudSyncRepository(
     private val webDavRepository: WebDavRepository,
     private val googleDriveClient: GoogleDriveClient = GoogleDriveClient()
 ) {
-    /**
-     * 响应式监听根据当前生效的凭据配置状态聚合计算得到的统一用户身份流。
-     */
     val userProfileFlow: Flow<UserProfile> = combine(
         googleAccountStore.profileFlow,
         webDavRepository.configFlow
@@ -74,12 +67,6 @@ class CloudSyncRepository(
         const val REMOTE_COVER_PREFIX = "cover_"
     }
 
-    /**
-     * 将快照与关联二进制图书资源上传至指定 Google 账号的 Google Drive 应用专用私有空间。
-     *
-     * @param accessToken 已授权有效的 Google OAuth Access Token
-     * @return 上传结果 [Result]
-     */
     suspend fun uploadSnapshotToGoogle(accessToken: String): Result<Unit> {
         syncCoordinator.uploadLocalBookAssetsIfNeeded(createGoogleGateway(accessToken))
         val payload = syncCoordinator.buildSnapshotPayload()
@@ -87,12 +74,6 @@ class CloudSyncRepository(
             .onSuccess { googleAccountStore.recordUpload() }
     }
 
-    /**
-     * 从 Google Drive 拉取同步快照并增量合入本地存储与数据库。
-     *
-     * @param accessToken 已授权有效的 Google OAuth Access Token
-     * @return 成功返回拉取的快照 JSON 文本（远端尚无快照时为 null）；失败返回包含错误信息的 [Result]
-     */
     suspend fun pullSnapshotFromGoogle(accessToken: String): Result<String?> {
         val result = googleDriveClient.downloadText(accessToken, SYNC_METADATA_FILENAME)
         val content = result.getOrNull()
@@ -106,30 +87,22 @@ class CloudSyncRepository(
         return result
     }
 
-    /**
-     * 将快照上传至当前配置的 WebDAV 服务器。
-     *
-     * @return 上传执行结果 [Result]
-     */
     suspend fun uploadSnapshotToWebDav(): Result<Unit> = webDavRepository.uploadSnapshot()
 
-    /**
-     * 从当前配置的 WebDAV 服务器拉取快照并合入本地。
-     *
-     * @return 拉取与合入结果 [Result]
-     */
     suspend fun pullSnapshotFromWebDav(): Result<String?> = webDavRepository.syncOrPullSnapshot()
 
-    /**
-     * 构建适配 Google Drive 应用数据专用空间的二进制资源传输网关。
-     */
     private fun createGoogleGateway(accessToken: String): RemoteBinaryGateway = object : RemoteBinaryGateway {
         private var cachedAllNames: Set<String>? = null
 
-        // 避免在单次同步会话中对远端文件列表执行多次冗余查询
         private suspend fun ensureNames(): Set<String> {
-            return cachedAllNames ?: googleDriveClient.listFileNames(accessToken).getOrDefault(emptySet()).also {
-                cachedAllNames = it
+            cachedAllNames?.let { return it }
+            val result = googleDriveClient.listFileNames(accessToken)
+            val names = result.getOrNull()
+            return if (names != null) {
+                cachedAllNames = names
+                names
+            } else {
+                emptySet()
             }
         }
 

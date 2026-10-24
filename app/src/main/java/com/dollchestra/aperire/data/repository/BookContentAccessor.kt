@@ -3,6 +3,7 @@ package com.dollchestra.aperire.data.repository
 import android.content.Context
 import android.graphics.Bitmap
 import com.dollchestra.aperire.data.db.AppDatabase
+import com.dollchestra.aperire.data.db.entity.BookEntity
 import com.dollchestra.aperire.data.parser.epub.CoverBitmapDecoder
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.parser.epub.EpubParser
@@ -22,10 +23,7 @@ import java.io.InputStream
  * - 负责读取并解析排版引擎所需的章节结构化富文本块 [ReaderBlock]；
  * - 负责提取用于书签副标题展示的章节首段纯文本摘要；
  * - 负责封面图像物理文件的按需解压、数据库路径回写与硬件加速下采样 [Bitmap] 解码；
- * - 明确不负责图书的初次导入解析（由 BookIngestionPipeline 负责）或阅读进度维护（由 BookRepository 负责）。
- *
- * 生命周期与托管约束：
- * - 进程级单例，由 [RepositoryProvider] 延迟双检锁全局托管，生命周期跟随 Application [Context]。
+ * - 明确不负责图书的初次导入解析（由 [BookIngestionPipeline] 负责）或阅读进度维护（由 [BookRepository] 负责）。
  */
 class BookContentAccessor(
     private val context: Context,
@@ -38,9 +36,6 @@ class BookContentAccessor(
 
     private val bookDao = AppDatabase.getInstance(context).bookDao()
 
-    /**
-     * 打开指定书籍的只读二进制数据流。
-     */
     fun openBookInputStream(book: Book): InputStream =
         BookStorageHelper.openInputStream(context, book.fileUri)
 
@@ -76,28 +71,24 @@ class BookContentAccessor(
                 val success = EpubParser.extractCover(archive, coverFile)
                 if (success && coverFile.exists() && coverFile.length() > 0) {
                     if (book.coverPath != targetRelative) {
-                        bookDao.updateCoverPath(book.id, targetRelative)
-                        bookRepository.getCachedBook(book.id)?.let {
-                            bookRepository.putCachedBook(it.copy(coverPath = targetRelative))
-                        }
+                        updateCoverPath(book, targetRelative)
                     }
                     return@withContext coverFile
-                } else {
-                    if (book.coverPath == null) {
-                        bookDao.updateCoverPath(book.id, "")
-                        bookRepository.getCachedBook(book.id)?.let {
-                            bookRepository.putCachedBook(it.copy(coverPath = ""))
-                        }
-                    }
+                } else if (book.coverPath == null) {
+                    updateCoverPath(book, "")
                 }
             }
         }
         null
     }
 
-    /**
-     * 加载并按目标视口尺寸下采样解码书籍封面 [Bitmap]。
-     */
+    private suspend fun updateCoverPath(book: BookEntity, newPath: String) {
+        bookDao.updateCoverPath(book.id, newPath)
+        val cached = bookRepository.getCachedBook(book.id)
+        val updated = cached?.copy(coverPath = newPath) ?: book.toDomain().copy(coverPath = newPath)
+        bookRepository.putCachedBook(updated)
+    }
+
     suspend fun loadCoverBitmap(bookId: Long, reqWidth: Int, reqHeight: Int): Bitmap? =
         withContext(Dispatchers.IO) {
             val file = getOrExtractCoverFile(bookId) ?: return@withContext null
@@ -110,13 +101,14 @@ class BookContentAccessor(
     suspend fun loadChapterBlocks(bookId: Long, chapterIndex: Int): List<ReaderBlock> =
         withContext(Dispatchers.IO) {
             val book = bookRepository.getCachedBook(bookId)
-                ?: bookDao.getBookById(bookId)?.toDomain()
+                ?: bookDao.getBookById(bookId)?.toDomain()?.also { bookRepository.putCachedBook(it) }
                 ?: error("Book $bookId not found")
-            val chapter = bookDao.getChapter(bookId, chapterIndex)
+            val chapter = bookRepository.getCachedChapters(bookId)?.getOrNull(chapterIndex)
+                ?: bookDao.getChapter(bookId, chapterIndex)?.toDomain()
                 ?: error("Chapter $chapterIndex for book $bookId not found")
 
             if (book.format.equals("txt", ignoreCase = true)) {
-                TxtParser.loadChapterBlocks(context, book, chapter.toDomain())
+                TxtParser.loadChapterBlocks(context, book, chapter)
             } else {
                 emptyList()
             }
@@ -133,9 +125,11 @@ class BookContentAccessor(
         archive: EpubArchive? = null
     ): String = withContext(Dispatchers.IO) {
         val book = bookRepository.getCachedBook(bookId)
-            ?: bookDao.getBookById(bookId)?.toDomain()
+            ?: bookDao.getBookById(bookId)?.toDomain()?.also { bookRepository.putCachedBook(it) }
             ?: return@withContext ""
-        val chapter = bookDao.getChapter(bookId, chapterIndex)?.toDomain() ?: return@withContext ""
+        val chapter = bookRepository.getCachedChapters(bookId)?.getOrNull(chapterIndex)
+            ?: bookDao.getChapter(bookId, chapterIndex)?.toDomain()
+            ?: return@withContext ""
 
         if (book.format.equals("epub", ignoreCase = true)) {
             val paths = chapter.resourcePaths.ifEmpty {
@@ -201,26 +195,17 @@ class BookContentAccessor(
                 inTag = false
             } else if (!inTag && !inScriptOrStyle) {
                 if (c == '&') {
-                    val resolved = when {
-                        prefix.startsWith("&nbsp;", i, ignoreCase = true) -> ' '
-                        prefix.startsWith("&amp;", i, ignoreCase = true) -> '&'
-                        prefix.startsWith("&lt;", i, ignoreCase = true) -> '<'
-                        prefix.startsWith("&gt;", i, ignoreCase = true) -> '>'
-                        prefix.startsWith("&quot;", i, ignoreCase = true) -> '"'
-                        else -> null
+                    when {
+                        prefix.startsWith("&nbsp;", i, ignoreCase = true) -> { sb.append(' '); i += 6; continue }
+                        prefix.startsWith("&quot;", i, ignoreCase = true) -> { sb.append('"'); i += 6; continue }
+                        prefix.startsWith("&apos;", i, ignoreCase = true) -> { sb.append('\''); i += 6; continue }
+                        prefix.startsWith("&#39;", i, ignoreCase = true) -> { sb.append('\''); i += 5; continue }
+                        prefix.startsWith("&amp;", i, ignoreCase = true) -> { sb.append('&'); i += 5; continue }
+                        prefix.startsWith("&lt;", i, ignoreCase = true) -> { sb.append('<'); i += 4; continue }
+                        prefix.startsWith("&gt;", i, ignoreCase = true) -> { sb.append('>'); i += 4; continue }
                     }
-                    if (resolved != null) {
-                        sb.append(resolved)
-                        i += if (prefix.startsWith("&nbsp;", i, ignoreCase = true) ||
-                            prefix.startsWith("&quot;", i, ignoreCase = true)
-                        ) {
-                            6
-                        } else {
-                            4
-                        }
-                        continue
-                    }
-                } else if (!c.isWhitespace() || (sb.isNotEmpty() && !sb.last().isWhitespace())) {
+                }
+                if (!c.isWhitespace() || (sb.isNotEmpty() && !sb.last().isWhitespace())) {
                     sb.append(if (c.isWhitespace()) ' ' else c)
                 }
             }

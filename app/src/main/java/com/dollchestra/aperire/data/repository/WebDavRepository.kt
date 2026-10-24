@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.data.repository
 
-import android.content.Context
 import android.util.Log
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.RemoteBodyException
@@ -22,7 +21,7 @@ import java.io.InputStream
  * - 不负责 WebDAV 协议报文的编解码（由 WebDavClient 负责）或跨设备数据冲突合并（由 SyncCoordinator 负责）。
  *
  * 生命周期与托管约束：
- * - 进程级单例，由 [RepositoryProvider] 延迟双检锁全局托管，生命周期贯穿 Application [Context]。
+ * - 进程级单例，由 [RepositoryProvider] 延迟双检锁全局托管。
  *
  * 并发与线程安全模型：
  * - 无可变内部状态，底层网络与存储调用均具备线程安全保障，支持挂起函数并发调用。
@@ -41,38 +40,18 @@ class WebDavRepository(
         const val GC_ORPHAN_HASH_MIN_LENGTH = 8
     }
 
-    /**
-     * 响应式监听当前保存的 WebDAV 配置。
-     */
     val configFlow: Flow<WebDavConfig> = configStore.configFlow
 
-    /**
-     * 响应式监听最近一次连接验证通过的时间戳。
-     */
     val lastVerifiedTimeFlow: Flow<Long> = configStore.lastVerifiedTimeFlow
 
-    /**
-     * 响应式监听最近一次快照上传成功的时间戳。
-     */
     val lastUploadTimeFlow: Flow<Long> = configStore.lastUploadTimeFlow
 
-    /**
-     * 响应式监听最近一次快照同步完成的时间戳。
-     */
     val lastSyncTimeFlow: Flow<Long> = configStore.lastSyncTimeFlow
 
-    /**
-     * 保存或更新 WebDAV 服务器连接配置。
-     *
-     * @param config 待保存的配置对象
-     */
     suspend fun saveConfig(config: WebDavConfig) {
         configStore.updateConfig(config)
     }
 
-    /**
-     * 清除本地持久化的 WebDAV 配置信息并重置认证状态。
-     */
     suspend fun clearConfig() {
         configStore.clearConfig()
     }
@@ -81,9 +60,6 @@ class WebDavRepository(
      * 测试指定配置的 WebDAV 连通性与目录可写权限。
      *
      * 测试成功后会自动记录验证通过时间戳。
-     *
-     * @param config 待测试的 WebDAV 配置
-     * @return 成功返回 `Result.success(Unit)`；失败返回带具体异常的 `Result.failure`
      */
     suspend fun testConnection(config: WebDavConfig): Result<Unit> {
         val result = client.testConnection(config)
@@ -97,9 +73,6 @@ class WebDavRepository(
      * 上传同步快照及按需勾选的本地图书与封面二进制资源到云端。
      *
      * 上传成功后将自动执行远端孤儿图书文件 GC 回收。
-     *
-     * @param customContent 自定义覆盖的快照 JSON 内容；若为 null 则通过 [SyncCoordinator] 自动组装
-     * @return 上传结果
      */
     suspend fun uploadSnapshot(customContent: String? = null): Result<Unit> {
         val config = configFlow.first()
@@ -107,14 +80,12 @@ class WebDavRepository(
             return Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
         }
 
-        val payload = when {
-            customContent != null -> customContent
-            else -> syncCoordinator.buildSnapshotPayload()
+        if (customContent == null) {
+            val gateway = createGateway(config)
+            syncCoordinator.uploadLocalBookAssetsIfNeeded(gateway)
         }
 
-        if (customContent == null) {
-            syncCoordinator.uploadLocalBookAssetsIfNeeded(createGateway(config))
-        }
+        val payload = customContent ?: syncCoordinator.buildSnapshotPayload()
 
         val uploadResult = client.uploadText(
             config = config,
@@ -129,11 +100,6 @@ class WebDavRepository(
         return uploadResult
     }
 
-    /**
-     * 从云端拉取同步快照，并按用户同步维度偏好合入本地数据库与存储。
-     *
-     * @return 成功返回拉取的快照 JSON 文本（远端不存在时为 null）；失败返回包装异常的结果
-     */
     suspend fun syncOrPullSnapshot(): Result<String?> {
         val config = configFlow.first()
         if (!config.isValid) {
@@ -158,9 +124,6 @@ class WebDavRepository(
         return downloadResult
     }
 
-    /**
-     * 构建适配当前 WebDAV 连接凭据与远端目录结构的二进制资源传输网关。
-     */
     private fun createGateway(config: WebDavConfig): RemoteBinaryGateway = object : RemoteBinaryGateway {
         override suspend fun listBookFiles(): Set<String> =
             client.listFiles(config, REMOTE_BOOKS_DIR).getOrDefault(emptyList()).toSet()
@@ -192,7 +155,6 @@ class WebDavRepository(
      * 删除已被新版本更替或已被删除的孤儿旧版本文件（GC 垃圾回收）。
      */
     private suspend fun pruneOrphanRemoteBooks(config: WebDavConfig) {
-        val booksRepo = bookRepository
         try {
             val remoteFilesResult = client.listFiles(config, REMOTE_BOOKS_DIR)
             val remoteFiles = remoteFilesResult.getOrNull()
@@ -203,7 +165,7 @@ class WebDavRepository(
                 return
             }
 
-            val localBooks = booksRepo.getAllBooks().first()
+            val localBooks = bookRepository.getAllBooks().first()
             val activeHashes = localBooks.mapNotNull { it.fileHash }.toSet()
 
             for (fileName in remoteFiles) {

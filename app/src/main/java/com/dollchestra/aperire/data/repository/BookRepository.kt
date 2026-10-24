@@ -19,23 +19,16 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 核心图书实体、章节索引、双游标阅读进度与历史会话的持久化与一级热缓存仓储。
  *
  * 职责与业务边界：
  * - 负责图书主表元数据、章节列表、双游标阅读进度与阅读历史的持久化 SSOT 与极速查询；
- * - 维护进程级 [ConcurrentHashMap] 一级热缓存，消除高频阅读与翻页时的 SQLite 穿透开销；
- * - 明确不负责书籍文件的导入解包与防重入库（独立归属于 [BookIngestionPipeline]）；
- * - 明确不负责存量文件的物理探针巡检与原位修改自愈（独立归属于 [BookIntegrityHealer]）；
- * - 明确不负责正文文本块排版读取与封面下采样解码（独立归属于 [BookContentLoader]）。
- *
- * 生命周期与托管约束：
- * - 进程级单例，由 [RepositoryProvider] 延迟双检锁全局托管，生命周期贯穿 Application [Context]。
- *
- * 并发与线程安全模型：
- * - 内部热缓存基于 [ConcurrentHashMap] 实现无锁高并发读取；所有数据库写操作均通过 Room `withTransaction` 事务并在 `Dispatchers.IO` 上调度执行，具备强线程安全性。
+ * - 维护一级热缓存，消除高频阅读与翻页时的 SQLite 穿透开销；
+ * - 明确不负责书籍文件的导入解包与防重入库（归属于 [BookIngestionPipeline]）；
+ * - 明确不负责存量文件的物理探针巡检与原位修改自愈（归属于 [BookIntegrityHealer]）；
+ * - 明确不负责正文文本块排版读取与封面下采样解码（归属于 [BookContentAccessor]）。
  */
 class BookRepository(
     private val context: Context,
@@ -80,8 +73,6 @@ class BookRepository(
      * 响应式监听书架上的全量图书列表。
      *
      * 每次发射时会自动同步填充进程级一级热缓存。
-     *
-     * @return 包含当前书架所有书籍的响应式数据流 [Flow]
      */
     fun getAllBooks(): Flow<List<Book>> {
         return bookDao.getAllBooks().map { list ->
@@ -93,9 +84,6 @@ class BookRepository(
 
     /**
      * 同步快速查询首屏有限数量的书籍列表（用于冷启动极速呈现，规避 Flow 建立时延）。
-     *
-     * @param limit 查询限制最大数量，默认为 [DEFAULT_INITIAL_BOOKS_LIMIT]
-     * @return 初始的书籍领域模型列表
      */
     suspend fun getInitialBooks(limit: Int = DEFAULT_INITIAL_BOOKS_LIMIT): List<Book> = withContext(Dispatchers.IO) {
         val domainBooks = bookDao.getInitialBooks(limit).map { it.toDomain() }
@@ -130,8 +118,6 @@ class BookRepository(
      * 2. 若存在已提取的封面文件，物理删除 `covers/` 下的封面文件；
      * 3. 级联删除 Room 数据库中的书籍表、章节表与阅读进度记录；
      * 4. 驱逐该书籍的全部内存热缓存。
-     *
-     * @param bookId 目标书籍主键 ID
      */
     suspend fun deleteBook(bookId: Long) = withContext(Dispatchers.IO) {
         val book = bookDao.getBookById(bookId)
@@ -155,9 +141,6 @@ class BookRepository(
      * 获取指定书籍的结构化章节列表。
      *
      * 优先走内存热缓存；未命中则查库并更新热缓存。
-     *
-     * @param bookId 目标书籍主键 ID
-     * @return 顺序排列的 [Chapter] 列表
      */
     suspend fun getChapters(bookId: Long): List<Chapter> = withContext(Dispatchers.IO) {
         getCachedChapters(bookId) ?: bookDao.getChapters(bookId).map { it.toDomain() }.also {
@@ -165,13 +148,6 @@ class BookRepository(
         }
     }
 
-    // --- 阅读进度与阅读会话历史 ---
-
-    /**
-     * 响应式监听所有书籍的阅读进度映射字典。
-     *
-     * @return 以书籍 ID 为键、[ReadingProgress] 为值的全量映射流
-     */
     fun getAllProgress(): Flow<Map<Long, ReadingProgress>> {
         return bookDao.getAllProgress().map { list ->
             list.associate {
@@ -182,24 +158,12 @@ class BookRepository(
         }
     }
 
-    /**
-     * 响应式监听单本书籍的阅读进度变化。
-     *
-     * @param bookId 目标书籍数据库主键 ID
-     * @return 单书进度的响应式流；无进度时发射 null
-     */
     fun observeProgress(bookId: Long): Flow<ReadingProgress?> {
         return bookDao.observeProgress(bookId).map {
             it?.toDomain()?.also { domain -> putCachedProgress(domain) }
         }
     }
 
-    /**
-     * 单次拉取指定书籍的最新阅读进度。
-     *
-     * @param bookId 目标书籍数据库主键 ID
-     * @return 对应的 [ReadingProgress]；尚无阅读记录时返回 null
-     */
     suspend fun getProgress(bookId: Long): ReadingProgress? = withContext(Dispatchers.IO) {
         getCachedProgress(bookId) ?: bookDao.getProgress(bookId)?.toDomain()?.also { putCachedProgress(it) }
     }
@@ -207,15 +171,12 @@ class BookRepository(
     /**
      * 状态驱动的阅读进度持久化策略。
      *
-     * 架构契约与并发保证：
+     * 契约与并发保证：
      * 1. 内存一级缓存无条件即时更新，确保全应用读取进度零延迟；
      * 2. 状态驱动写入防抖节流：章内微小位移且在 [PROGRESS_THROTTLE_WINDOW_MS] 时间窗口内直接跳过 SQLite 写事务；
      * 3. 跨章切换、显著位移或 [force] 为 true 时立即落盘；
      * 4. 严格解耦：常规翻页时纯粹操作 reading_progress 表，绝对不触碰 books 表的 lastReadAt 字段，
      *    杜绝引发后台回退栈书架列表订阅 Flow (getAllBooks) 全量触发查询与重绘。
-     *
-     * @param progress 最新阅读位置模型
-     * @param force 是否强制跳过节流判定立即落盘（常用于切章或退出阅读）
      */
     suspend fun saveProgress(
         progress: ReadingProgress,
@@ -242,17 +203,10 @@ class BookRepository(
             }
         }
 
-        db.withTransaction {
-            bookDao.upsertProgress(ReadingProgressEntity.fromDomain(progress))
-        }
+        bookDao.upsertProgress(ReadingProgressEntity.fromDomain(progress))
         cache.setLastPersistedProgress(bookId, progress, now)
     }
 
-    /**
-     * 强制将内存中的当前阅读进度立即刷入数据库。
-     *
-     * @param bookId 目标书籍主键 ID
-     */
     suspend fun flushProgress(bookId: Long) = withContext(Dispatchers.IO) {
         val cached = getCachedProgress(bookId) ?: return@withContext
         saveProgress(cached, force = true)
@@ -294,6 +248,9 @@ class BookRepository(
                     wordCount = if (wordCount > 0L) wordCount else cached.wordCount
                 )
             )
+            if (illustrationsJson != null) {
+                markFullyLoaded(bookId)
+            }
         }
     }
 
@@ -301,9 +258,6 @@ class BookRepository(
      * 独立显式更新书籍最近阅读时间戳。
      *
      * 仅供在进入或退出阅读会话时显式更新书籍活跃时间，避免常规翻页持久化时修改 books 表。
-     *
-     * @param bookId 目标书籍数据库主键 ID
-     * @param timestamp 记录该次活跃的绝对毫秒时间戳，默认为当前系统时间
      */
     suspend fun updateLastRead(
         bookId: Long,
@@ -318,8 +272,6 @@ class BookRepository(
 
     /**
      * 仅重置书籍的阅读游标与已读进度至起点，保留其 `lastReadAt` 与阅读历史时长记录。
-     *
-     * @param bookId 目标书籍数据库主键 ID
      */
     suspend fun resetProgress(bookId: Long) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
@@ -335,36 +287,22 @@ class BookRepository(
             readProgressPercent = 0f,
             updatedAt = now
         )
-        db.withTransaction {
-            bookDao.upsertProgress(resetEntity)
-        }
+        bookDao.upsertProgress(resetEntity)
         val domain = resetEntity.toDomain()
         putCachedProgress(domain)
         cache.setLastPersistedProgress(bookId, domain, now)
     }
 
-    /**
-     * 响应式监听按时间倒序排列的阅读历史记录条目流。
-     *
-     * @return 包含阅读会话历史记录的 [Flow]
-     */
     fun observeReadingHistory(): Flow<List<ReadingHistoryEntry>> {
         return readingHistoryDao.observeHistory().map { list -> list.map { it.toDomain() } }
     }
 
-    /**
-     * 获取全量阅读会话历史记录（供云端备份与同步打包使用）。
-     *
-     * @return 全部历史阅读会话记录列表
-     */
     suspend fun getAllReadingSessions(): List<ReadingSession> = withContext(Dispatchers.IO) {
         readingHistoryDao.getAllHistories().map { it.toDomain() }
     }
 
     /**
      * 批量导入阅读会话记录，并以会话中的最晚结束时间更新对应书籍的最近阅读时间。
-     *
-     * @param sessions 待合入的阅读会话列表
      */
     suspend fun insertReadingSessions(sessions: List<ReadingSession>) = withContext(Dispatchers.IO) {
         if (sessions.isEmpty()) return@withContext
@@ -383,11 +321,6 @@ class BookRepository(
         }
     }
 
-    /**
-     * 单次记录一条有效的阅读会话并更新对应书籍的最近阅读时间。
-     *
-     * @param session 达到有效时长的阅读会话实体
-     */
     suspend fun recordReadingSession(session: ReadingSession) = withContext(Dispatchers.IO) {
         db.withTransaction {
             readingHistoryDao.insertHistory(ReadingHistoryEntity.fromDomain(session))

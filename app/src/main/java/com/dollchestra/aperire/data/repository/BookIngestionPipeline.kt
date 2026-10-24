@@ -81,16 +81,6 @@ class BookIngestionPipeline(
      * 3. 二次查重命中已有书籍且文件路径或 URI 发生变更时，自动原位更新底层指针并刷新时间戳，保留现有阅读进度。
      * 4. 新书解析并生成全局唯一标识符，若内嵌 UUID 冲突则追加 [UUID_COLLISION_SUFFIX_LENGTH] 位随机后缀消歧。
      * 5. 在数据库事务内原子写入图书主体、扩展清单、章节列表、初始阅读进度并关联初始分类。
-     *
-     * @param uri 待导入文件的原始 URI（支持 content:// 与 file://）
-     * @param displayName 包含扩展名的文件展示名称，作为未提供元数据时的备选标题
-     * @param categoryName 初始可选归属的书架分类名称，为空时不建立分类关联
-     * @param sourceUri 文件的外部持久化源 URI（通常与 [uri] 一致，云同步时可能为 null）
-     * @param isReference 是否为 SAF 原位零拷贝引用模式；为 false 时将物理拷贝至应用沙盒目录
-     * @return 最终写入或命中复用的书籍数据库主键 ID
-     * @throws IllegalArgumentException 导入文件为空（大小为 0）时抛出
-     * @throws StoragePermissionRevokedException SAF 授权已失效或无法打开文件输入流时抛出
-     * @throws FileDescriptorOpenFailedException 系统未能成功分配原生文件描述符时抛出
      */
     suspend fun importBook(
         uri: Uri,
@@ -104,67 +94,43 @@ class BookIngestionPipeline(
         }
     }
 
-    /**
-     * 批量导入多本图书。
-     *
-     * @param items 待导入的 URI 与对应展示名称键值列表
-     * @param categoryName 初始可选批量归属的书架分类名称
-     * @param isReference 是否采用原位零拷贝引用模式
-     * @return 成功导入或命中复用的所有书籍主键 ID 列表
-     * @throws StoragePermissionRevokedException 任意项权限丢失时中断并向外传播
-     * @throws FileDescriptorOpenFailedException 描述符打开失败时抛出
-     */
     suspend fun importBooks(
         items: List<Pair<Uri, String>>,
         categoryName: String? = null,
         isReference: Boolean = true
     ): List<Long> = withContext(Dispatchers.IO) {
-        val importedIds = ArrayList<Long>(items.size)
-        for ((uri, fileName) in items) {
-            val bookId = importBook(uri, fileName, categoryName, uri.toString(), isReference)
-            importedIds.add(bookId)
+        importMutex.withLock {
+            val importedIds = ArrayList<Long>(items.size)
+            for ((uri, fileName) in items) {
+                val bookId = importBookLocked(uri, fileName, categoryName, uri.toString(), isReference)
+                importedIds.add(bookId)
+            }
+            importedIds
         }
-        importedIds
     }
 
-    /**
-     * 批量导入图书并为所有成功项绑定多个已有分类。
-     *
-     * @param items 待导入的 URI 与对应展示名称键值列表
-     * @param categoryIds 需关联的目标书架分类数据库 ID 列表
-     * @param isReference 是否采用原位零拷贝引用模式
-     * @return 成功导入或命中复用的所有书籍主键 ID 列表
-     * @throws StoragePermissionRevokedException 任意项权限丢失时中断并向外传播
-     * @throws FileDescriptorOpenFailedException 描述符打开失败时抛出
-     */
     suspend fun importBooksWithCategories(
         items: List<Pair<Uri, String>>,
         categoryIds: List<Long>,
         isReference: Boolean = true
     ): List<Long> = withContext(Dispatchers.IO) {
-        val importedIds = ArrayList<Long>(items.size)
-        val crossRefs = mutableListOf<BookCategoryCrossRef>()
-        for ((uri, fileName) in items) {
-            val bookId = importBook(uri, fileName, null, uri.toString(), isReference)
-            importedIds.add(bookId)
-            for (catId in categoryIds) {
-                crossRefs.add(BookCategoryCrossRef(bookId = bookId, categoryId = catId))
+        importMutex.withLock {
+            val importedIds = ArrayList<Long>(items.size)
+            val crossRefs = mutableListOf<BookCategoryCrossRef>()
+            for ((uri, fileName) in items) {
+                val bookId = importBookLocked(uri, fileName, null, uri.toString(), isReference)
+                importedIds.add(bookId)
+                for (catId in categoryIds) {
+                    crossRefs.add(BookCategoryCrossRef(bookId = bookId, categoryId = catId))
+                }
             }
+            if (crossRefs.isNotEmpty()) {
+                categoryDao.insertBookCategoryCrossRefs(crossRefs)
+            }
+            importedIds
         }
-        if (crossRefs.isNotEmpty()) {
-            categoryDao.insertBookCategoryCrossRefs(crossRefs)
-        }
-        importedIds
     }
 
-    /**
-     * 依据图书管理配置扫描指定目录下的候选书籍文件。
-     *
-     * @param settings 扫描路径、包含/排除目录规则与文件过滤规则
-     * @param onProgress 扫描进度变更回调函数，提供当前已发现数量与当前扫描目录
-     * @return 发现且符合大小与格式过滤条件的扫描候选文件列表
-     * @throws SecurityException 目标目录的 SAF 持久授权被系统撤销时抛出
-     */
     suspend fun scanCandidateFiles(
         settings: BookManagementSettings,
         onProgress: ((scannedCount: Int, currentDir: String) -> Unit)? = null
@@ -174,10 +140,7 @@ class BookIngestionPipeline(
 
     /**
      * 从当前书架数据库提取用于极速查重的全量内容指纹快照。
-     *
      * 快照包含活跃的 sourceUri、originalFileName+fileSize、title+fileSize 以及 fileHash 索引。
-     *
-     * @return 内存中的书籍去重指纹比对集合
      */
     suspend fun getExistingBookFingerprints(): ExistingBookFingerprints = withContext(Dispatchers.IO) {
         val existingBooks = bookDao.getAllBooks().first()
@@ -188,13 +151,6 @@ class BookIngestionPipeline(
         )
     }
 
-    /**
-     * 执行全量目录扫描并自动将未入库的书籍原位导入书架。
-     *
-     * @param settings 书籍管理扫描配置
-     * @return 实际新增入库的书籍数量
-     * @throws SecurityException SAF 目录访问权限被撤销时抛出
-     */
     suspend fun scanAndImport(settings: BookManagementSettings): Int = withContext(Dispatchers.IO) {
         val scannedFiles = BookScanner(context).scan(settings)
         if (scannedFiles.isEmpty()) return@withContext 0
@@ -216,63 +172,51 @@ class BookIngestionPipeline(
         importedCount
     }
 
-    /**
-     * 将远端同步清单中的扩展元数据与封面关联写回本地已有书籍。
-     *
-     * @param bookId 待更新的目标书籍数据库主键 ID
-     * @param manifest 远端同步快照中的结构化元数据记录
-     * @param syncedCoverRelativePath 若成功下载了远端封面，传入沙盒内的相对存储路径；否则传 null 保留现有封面
-     */
     suspend fun updateBookFromSyncManifest(
         bookId: Long,
         manifest: SyncBookManifestRecord,
         syncedCoverRelativePath: String? = null
     ) = withContext(Dispatchers.IO) {
-        val existing = bookDao.getBookById(bookId) ?: return@withContext
-        val updated = existing.copy(
-            title = manifest.title.ifBlank { existing.title },
-            author = manifest.author ?: existing.author,
-            series = manifest.series ?: existing.series,
-            seriesPosition = manifest.seriesPosition ?: existing.seriesPosition,
-            originalTitle = manifest.originalTitle ?: existing.originalTitle,
-            subtitle = manifest.subtitle ?: existing.subtitle,
-            illustrator = manifest.illustrator ?: existing.illustrator,
-            translator = manifest.translator ?: existing.translator,
-            publisher = manifest.publisher ?: existing.publisher,
-            publishDate = manifest.publishDate ?: existing.publishDate,
-            extent = manifest.extent ?: existing.extent,
-            publicationType = manifest.publicationType ?: existing.publicationType,
-            sourceUrl = manifest.sourceUrl ?: existing.sourceUrl,
-            isbn = manifest.isbn ?: existing.isbn,
-            language = manifest.language ?: existing.language,
-            subjects = manifest.subjects ?: existing.subjects,
-            rights = manifest.rights ?: existing.rights,
-            coverPath = syncedCoverRelativePath ?: existing.coverPath
-        )
-        bookDao.updateBook(updated)
-        if (!manifest.description.isNullOrBlank()) {
-            val oldManifest = bookDao.getManifest(bookId)
-            bookDao.upsertManifest(
-                BookManifestEntity(
+        db.withTransaction {
+            val existing = bookDao.getBookById(bookId) ?: return@withTransaction
+            val updated = existing.copy(
+                title = manifest.title.ifBlank { existing.title },
+                author = manifest.author ?: existing.author,
+                series = manifest.series ?: existing.series,
+                seriesPosition = manifest.seriesPosition ?: existing.seriesPosition,
+                originalTitle = manifest.originalTitle ?: existing.originalTitle,
+                subtitle = manifest.subtitle ?: existing.subtitle,
+                illustrator = manifest.illustrator ?: existing.illustrator,
+                translator = manifest.translator ?: existing.translator,
+                publisher = manifest.publisher ?: existing.publisher,
+                publishDate = manifest.publishDate ?: existing.publishDate,
+                extent = manifest.extent ?: existing.extent,
+                publicationType = manifest.publicationType ?: existing.publicationType,
+                sourceUrl = manifest.sourceUrl ?: existing.sourceUrl,
+                isbn = manifest.isbn ?: existing.isbn,
+                language = manifest.language ?: existing.language,
+                subjects = manifest.subjects ?: existing.subjects,
+                rights = manifest.rights ?: existing.rights,
+                coverPath = syncedCoverRelativePath ?: existing.coverPath
+            )
+            bookDao.updateBook(updated)
+            val currentManifest = bookDao.getManifest(bookId)
+            val finalManifest = if (!manifest.description.isNullOrBlank()) {
+                val newManifest = BookManifestEntity(
                     bookId = bookId,
                     description = manifest.description,
-                    tocJson = oldManifest?.tocJson,
-                    illustrationsJson = oldManifest?.illustrationsJson
+                    tocJson = currentManifest?.tocJson,
+                    illustrationsJson = currentManifest?.illustrationsJson
                 )
-            )
+                bookDao.upsertManifest(newManifest)
+                newManifest
+            } else {
+                currentManifest
+            }
+            bookRepository.putCachedBook(updated.toDomain(finalManifest))
         }
-        val currentManifest = bookDao.getManifest(bookId)
-        bookRepository.putCachedBook(updated.toDomain(currentManifest))
     }
 
-    /**
-     * 将从云端下载的图书二进制文件落地为沙盒书籍并绑定同步元数据。
-     *
-     * @param downloadedFile 已下载至临时缓存区的二进制书籍物理文件
-     * @param manifest 云端伴随的元数据快照记录
-     * @param syncedCoverRelativePath 同步拉取的封面相对路径
-     * @return 新入库的书籍主键 ID
-     */
     suspend fun importSyncedBookFile(
         downloadedFile: File,
         manifest: SyncBookManifestRecord,
@@ -343,15 +287,16 @@ class BookIngestionPipeline(
         if (existingByFile != null) {
             if (existingByFile.sourceUri != effectiveSourceUri || existingByFile.fileUri != uri.toString()) {
                 val probe = BookStorageHelper.probeFile(context, uri.toString())
-                bookDao.updateBook(
-                    existingByFile.copy(
-                        sourceUri = effectiveSourceUri,
-                        fileUri = uri.toString(),
-                        originalFileName = displayName,
-                        fileSize = fileSize,
-                        fileLastModified = probe?.lastModified ?: existingByFile.fileLastModified
-                    )
+                val updated = existingByFile.copy(
+                    sourceUri = effectiveSourceUri,
+                    fileUri = uri.toString(),
+                    originalFileName = displayName,
+                    fileSize = fileSize,
+                    fileLastModified = probe?.lastModified ?: existingByFile.fileLastModified
                 )
+                bookDao.updateBook(updated)
+                val manifest = bookDao.getManifest(existingByFile.id)
+                bookRepository.putCachedBook(updated.toDomain(manifest))
             }
             bindInitialCategoryIfPresent(existingByFile.id, categoryName)
             return existingByFile.id
@@ -483,17 +428,13 @@ class BookIngestionPipeline(
         }
     }
 
-    /**
-     * 图书 UUID 冲突消歧：若内嵌 UUID 与库中已有记录碰撞，追加随机后缀以维护主键与业务索引唯一性。
-     */
     private suspend fun resolveUniqueBookUuid(candidateUuid: String?): String {
         val rawUuid = candidateUuid?.ifBlank { null } ?: UUID.randomUUID().toString()
-        val existingByUuid = bookDao.getBookByUuid(rawUuid)
-        return if (existingByUuid != null) {
-            "${rawUuid}_${UUID.randomUUID().toString().take(UUID_COLLISION_SUFFIX_LENGTH)}"
-        } else {
-            rawUuid
+        var currentUuid = rawUuid
+        while (bookDao.getBookByUuid(currentUuid) != null) {
+            currentUuid = "${rawUuid}_${UUID.randomUUID().toString().take(UUID_COLLISION_SUFFIX_LENGTH)}"
         }
+        return currentUuid
     }
 
     private fun createCoverTargetFile(bookUuid: String): File {
@@ -508,9 +449,6 @@ class BookIngestionPipeline(
         }
     }
 
-    /**
-     * 在单一 Room 数据库事务内原子持久化图书主体、扩展清单、章节列表、初始阅读进度及分类映射。
-     */
     private suspend fun persistImportedBook(
         parsed: ParsedBook,
         finalBookUuid: String,
@@ -581,18 +519,27 @@ class BookIngestionPipeline(
                 anchorId = ch.anchorId
             )
         }
-        bookDao.insertChapters(chaptersToInsert)
+        val insertedChapterIds = bookDao.insertChapters(chaptersToInsert)
 
-        bookDao.upsertProgress(
-            ReadingProgressEntity(
-                bookId = bookId,
-                resumeChapterIndex = 0,
-                resumeCharOffset = 0,
-                resumeProgressPercent = 0f
-            )
+        val progressEntity = ReadingProgressEntity(
+            bookId = bookId,
+            resumeChapterIndex = 0,
+            resumeCharOffset = 0,
+            resumeProgressPercent = 0f
         )
+        bookDao.upsertProgress(progressEntity)
 
         bindInitialCategoryIfPresent(bookId, categoryName)
+
+        val domainBook = bookEntity.copy(id = bookId).toDomain(manifestEntity)
+        bookRepository.putCachedBook(domainBook)
+        bookRepository.markFullyLoaded(bookId)
+        val domainChapters = chaptersToInsert.mapIndexed { idx, ch ->
+            ch.copy(id = insertedChapterIds.getOrNull(idx) ?: 0L).toDomain()
+        }
+        bookRepository.putCachedChapters(bookId, domainChapters)
+        bookRepository.putCachedProgress(progressEntity.toDomain())
+
         bookId
     }
 }

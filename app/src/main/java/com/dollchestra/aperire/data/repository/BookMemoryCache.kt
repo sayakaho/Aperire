@@ -9,17 +9,20 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * 图书主表、伴生清单、章节列表与阅读进度的一级内存热缓存。
  *
- * 属于实例级托管组件，由 [BookRepository] 持有，随 Repository 容器生命周期流转，
- * 消除静态伴生对象导致的无法隔离与测试间内存残留问题。
+ * 属于实例级托管组件，由 [BookRepository] 持有，随 Repository 容器生命周期流转。
  */
 class BookMemoryCache {
+
+    private data class PersistedProgressSnapshot(
+        val progress: ReadingProgress,
+        val timestamp: Long
+    )
 
     private val bookCache = ConcurrentHashMap<Long, Book>()
     private val fullyLoadedBookIds = Collections.newSetFromMap(ConcurrentHashMap<Long, Boolean>())
     private val chaptersCache = ConcurrentHashMap<Long, List<Chapter>>()
     private val progressCache = ConcurrentHashMap<Long, ReadingProgress>()
-    private val lastPersistedProgress = ConcurrentHashMap<Long, ReadingProgress>()
-    private val lastPersistedTime = ConcurrentHashMap<Long, Long>()
+    private val persistedProgressSnapshots = ConcurrentHashMap<Long, PersistedProgressSnapshot>()
 
     fun getBook(bookId: Long): Book? = bookCache[bookId]
 
@@ -30,9 +33,20 @@ class BookMemoryCache {
     }
 
     fun putBook(book: Book) {
-        bookCache[book.id] = book
-        if (book.description != null || book.tocJson != null || book.illustrationsJson != null) {
+        val hasManifest = book.description != null || book.tocJson != null || book.illustrationsJson != null
+        if (hasManifest) {
             fullyLoadedBookIds.add(book.id)
+        }
+        bookCache.compute(book.id) { _, existing ->
+            if (!hasManifest && existing != null && fullyLoadedBookIds.contains(book.id)) {
+                book.copy(
+                    description = existing.description,
+                    tocJson = existing.tocJson,
+                    illustrationsJson = existing.illustrationsJson
+                )
+            } else {
+                book
+            }
         }
     }
 
@@ -64,20 +78,18 @@ class BookMemoryCache {
         progressCache[progress.bookId] = progress
     }
 
-    fun getLastPersistedProgress(bookId: Long): ReadingProgress? = lastPersistedProgress[bookId]
+    fun getLastPersistedProgress(bookId: Long): ReadingProgress? = persistedProgressSnapshots[bookId]?.progress
 
     fun setLastPersistedProgress(bookId: Long, progress: ReadingProgress, timestamp: Long) {
-        lastPersistedProgress[bookId] = progress
-        lastPersistedTime[bookId] = timestamp
+        persistedProgressSnapshots[bookId] = PersistedProgressSnapshot(progress, timestamp)
     }
 
-    fun getLastPersistedTime(bookId: Long): Long = lastPersistedTime[bookId] ?: 0L
+    fun getLastPersistedTime(bookId: Long): Long = persistedProgressSnapshots[bookId]?.timestamp ?: 0L
 
     fun evictChaptersAndProgress(bookId: Long) {
         chaptersCache.remove(bookId)
         progressCache.remove(bookId)
-        lastPersistedProgress.remove(bookId)
-        lastPersistedTime.remove(bookId)
+        persistedProgressSnapshots.remove(bookId)
     }
 
     fun evictBook(bookId: Long) {
@@ -91,7 +103,6 @@ class BookMemoryCache {
         bookCache.clear()
         chaptersCache.clear()
         progressCache.clear()
-        lastPersistedProgress.clear()
-        lastPersistedTime.clear()
+        persistedProgressSnapshots.clear()
     }
 }

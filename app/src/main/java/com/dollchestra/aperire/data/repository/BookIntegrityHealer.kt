@@ -50,11 +50,7 @@ class BookIntegrityHealer(
 
     /**
      * 获取指定图书，并在其缺少扩展元信息时自动从物理文件中按需补齐并写回数据库。
-     *
      * 仅当图书为 EPUB 格式且清单中的插图或扩展描述未持久化时触发文件重读。
-     *
-     * @param bookId 待补齐元数据的目标书籍数据库主键 ID
-     * @return 补齐并持久化后的最新图书领域模型；若书籍不存在则返回 null
      */
     suspend fun ensureBookMetadata(bookId: Long): Book? = withContext(Dispatchers.IO) {
         if (bookRepository.isFullyLoaded(bookId)) {
@@ -126,10 +122,6 @@ class BookIntegrityHealer(
      * 3. 智能进度重锚定：提取旧阅读进度的章节标题，在新目录中按标题检索重映射，尽可能无缝保留阅读位置。
      * 4. 事务回写：在单一数据库事务内原子替换旧章节、刷新阅读进度、重置封面（若有）并更新书籍主表。
      * 5. 缓存驱逐：同步淘汰进程内过期的章节与进度热缓存，换入自愈后的最新领域实体。
-     *
-     * @param bookId 待核验自愈的目标书籍数据库主键 ID
-     * @param knownProbe 调用方已预先探测到的底层物理文件状态；若为 null 则内部自动发起一次文件探针
-     * @return 自愈更新后的最新书籍实体；若书籍不存在或底层物理文件缺失则返回 null
      */
     suspend fun ensureFreshBook(
         bookId: Long,
@@ -208,7 +200,7 @@ class BookIntegrityHealer(
             oldProgress?.resumeChapterIndex?.coerceIn(0, (parsed.chapters.size - 1).coerceAtLeast(0)) ?: 0
         }
 
-        db.withTransaction {
+        val (finalEntity, finalManifest) = db.withTransaction {
             bookDao.deleteChaptersByBookId(bookId)
 
             val chaptersToInsert = parsed.chapters.mapIndexed { idx, ch ->
@@ -226,13 +218,16 @@ class BookIntegrityHealer(
             bookDao.insertChapters(chaptersToInsert)
 
             if (oldProgress != null) {
+                val isChapterChanged = newChapterIndex != oldProgress.resumeChapterIndex
                 bookDao.upsertProgress(
                     oldProgress.copy(
                         resumeChapterIndex = newChapterIndex,
-                        resumeChapterProgress = if (newChapterIndex == oldProgress.resumeChapterIndex) {
-                            oldProgress.resumeChapterProgress
+                        resumeCharOffset = if (isChapterChanged) 0 else oldProgress.resumeCharOffset,
+                        resumeChapterProgress = if (isChapterChanged) 0f else oldProgress.resumeChapterProgress,
+                        resumeProgressPercent = if (isChapterChanged) {
+                            if (parsed.chapters.isNotEmpty()) newChapterIndex.toFloat() / parsed.chapters.size else 0f
                         } else {
-                            0f
+                            oldProgress.resumeProgressPercent
                         }
                     )
                 )
@@ -247,14 +242,21 @@ class BookIntegrityHealer(
                 coverPath = extractedCoverRelativePath,
                 title = parsed.title.ifEmpty { entity.title },
                 author = parsed.author ?: entity.author,
+                series = parsed.series ?: entity.series,
+                seriesPosition = parsed.seriesPosition ?: entity.seriesPosition,
                 originalTitle = parsed.originalTitle ?: entity.originalTitle,
                 subtitle = parsed.subtitle ?: entity.subtitle,
                 illustrator = parsed.illustrator ?: entity.illustrator,
                 translator = parsed.translator ?: entity.translator,
                 publisher = parsed.publisher ?: entity.publisher,
                 publishDate = parsed.publishDate ?: entity.publishDate,
+                extent = parsed.extent ?: entity.extent,
+                publicationType = parsed.publicationType ?: entity.publicationType,
+                sourceUrl = parsed.sourceUrl ?: entity.sourceUrl,
                 isbn = parsed.isbn ?: entity.isbn,
-                language = parsed.language ?: entity.language
+                language = parsed.language ?: entity.language,
+                subjects = parsed.subjects ?: entity.subjects,
+                rights = parsed.rights ?: entity.rights
             )
             bookDao.updateBook(updatedEntity)
 
@@ -270,11 +272,14 @@ class BookIntegrityHealer(
                 }
             )
             bookDao.upsertManifest(updatedManifest)
+            updatedEntity to updatedManifest
         }
 
         bookRepository.evictChaptersAndProgressCache(bookId)
-        val freshManifest = bookDao.getManifest(bookId)
-        bookDao.getBookById(bookId)?.toDomain(freshManifest)?.also { bookRepository.putCachedBook(it) }
+        val domain = finalEntity.toDomain(finalManifest)
+        bookRepository.putCachedBook(domain)
+        bookRepository.markFullyLoaded(bookId)
+        domain
     }
 
     /**
@@ -284,8 +289,6 @@ class BookIntegrityHealer(
      * - 若文件不存在，记录为 missing（严禁静默删除书籍记录以保护用户阅读数据）；
      * - 若检测到变动，直接将已有探针传入 [ensureFreshBook] 执行原子重构与自愈；
      * - 若未变动且为缺少扩展元信息的 EPUB，按需触发单书回填。
-     *
-     * @return 汇总了检查总数、自愈成功数与物理缺失列表的巡检结果对象
      */
     suspend fun inspectAndHealAllBooks(): BookshelfInspectionResult = withContext(Dispatchers.IO) {
         val books = bookRepository.getAllBooks().first()
