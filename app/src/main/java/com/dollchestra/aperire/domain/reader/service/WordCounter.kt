@@ -1,13 +1,10 @@
 package com.dollchestra.aperire.domain.reader.service
 
 /**
- * 高性能中英文词素字数统计器。
- *
- * 统计规则：
- * - 中日韩表意字（CJK）与假名：每个字符计为 1 字；
- * - 连续拉丁字母 / 数字（含内部缩写与小数如 2.0, don't, e-mail）：计为 1 个词素（Word）；
- * - 纯空白符、控制符与独立标点分隔符不计入字数；
- * - 单循环、零临时对象分配，纯 CPU 密集型极速统计。
+ * 中英文词素字数统计：
+ * - 中日韩表意字（CJK）与假名：单字计 1；
+ * - 连续拉丁字母/数字（含 2.0, don't, e-mail 等内部连接）：计 1 个词素；
+ * - 纯空白符、控制符与独立标点分隔符不计入。
  */
 object WordCounter {
 
@@ -24,13 +21,14 @@ object WordCounter {
         for (i in 0 until len) {
             val c = text[i]
             when {
-                // CJK 统一表意文字及日韩假名
-                c in '一'..'龥' || c in '㐀'..'䶿' || c in '぀'..'ヿ' -> {
+                // CJK 统一表意文字、汉字数字零及日韩字符
+                c in '一'..'龥' || c in '㐀'..'䶿' || c in '぀'..'ヿ' ||
+                    c == '〇' || c in '가'..'힯' || c in '豈'..'﫿' -> {
                     count++
                     inWord = false
                 }
                 // 字母或数字构成词素
-                Character.isLetterOrDigit(c) -> {
+                c.isWordLetterOrDigit() -> {
                     if (!inWord) {
                         count++
                         inWord = true
@@ -38,7 +36,7 @@ object WordCounter {
                 }
                 // 词素内部连接符（如 2.0, don't, e-mail），保持当前词素连续性
                 inWord && (c == '.' || c == '\'' || c == '-' || c == '’') &&
-                    i + 1 < len && Character.isLetterOrDigit(text[i + 1]) -> {
+                    i + 1 < len && text[i + 1].isWordLetterOrDigit() -> {
                     // 保持 inWord = true
                 }
                 else -> {
@@ -48,4 +46,7 @@ object WordCounter {
         }
         return count
     }
+
+    private fun Char.isWordLetterOrDigit(): Boolean =
+        (this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9') || this.isLetterOrDigit()
 }

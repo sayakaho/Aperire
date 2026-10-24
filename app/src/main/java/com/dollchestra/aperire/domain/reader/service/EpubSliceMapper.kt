@@ -8,17 +8,21 @@ import com.dollchestra.aperire.domain.reader.protocol.ReaderPageTurnAnimation
 import com.dollchestra.aperire.domain.reader.protocol.ReaderTextAlign
 import com.dollchestra.aperire.domain.reader.protocol.TapConfig
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
+import com.dollchestra.aperire.domain.reader.DEFAULT_CUSTOM_TAP_GRID_ACTIONS
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation as SettingsTurnAnimation
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
 
+private val DEFAULT_TAP_GRID_ACTIONS_STR: List<String> = listOf(
+    "prev", "prev", "next",
+    "prev", "toggle", "next",
+    "prev", "next", "next"
+)
+
 /**
- * EPUB 配置切片映射器 (SSOT)。
- *
- * 统一将 [ReadingSettings] 领域配置无损映射为 Web Reader 所需的各类配置切片契约。
- * 保持 100% 纯 Kotlin，零 Android 平台依赖。
+ * EPUB 配置切片映射：统一将 [ReadingSettings] 领域配置映射为 Web Reader 所需的协议契约。
  */
 object EpubSliceMapper {
 
@@ -128,7 +132,21 @@ object EpubSliceMapper {
      * 计算影响章节物理分页度量的统一排版布局签名。
      */
     fun computeLayoutSignature(settings: ReadingSettings): Int {
-        var result = createTypographyCommand(settings).hashCode()
+        var result = settings.fontSizeSp.hashCode()
+        result = 31 * result + settings.lineHeightMultiplier.hashCode()
+        result = 31 * result + settings.paragraphSpacingDp.hashCode()
+        result = 31 * result + settings.fontPreset.hashCode()
+        result = 31 * result + settings.fontWeight.hashCode()
+        result = 31 * result + settings.letterSpacingSp.hashCode()
+        result = 31 * result + settings.wordSpacingSp.hashCode()
+        result = 31 * result + settings.indentChars.hashCode()
+        result = 31 * result + settings.textAlign.hashCode()
+        result = 31 * result + settings.isHyphenationEnabled.hashCode()
+        result = 31 * result + settings.overrideBookFont.hashCode()
+        result = 31 * result + settings.overrideBookLayout.hashCode()
+        result = 31 * result + settings.disabledCssFilters.hashCode()
+        result = 31 * result + settings.chineseVariant.hashCode()
+        result = 31 * result + settings.isMergeEmptyLinesEnabled.hashCode()
         result = 31 * result + settings.pageMode.hashCode()
         result = 31 * result + settings.scrollOverlapDp.hashCode()
         result = 31 * result + settings.pagePaddingTopDp.hashCode()
@@ -196,11 +214,15 @@ fun ReadingSettings.toTapConfig(): TapConfig {
         TapZoneLayout.EdgeOnly -> "edge_only"
         TapZoneLayout.Custom -> "custom"
     }
-    val actionsStr = customTapGridActions.map { action ->
-        when (action) {
-            ReaderTapAction.PrevPage -> "prev"
-            ReaderTapAction.NextPage -> "next"
-            ReaderTapAction.ToggleControls -> "toggle"
+    val actionsStr = if (customTapGridActions == DEFAULT_CUSTOM_TAP_GRID_ACTIONS) {
+        DEFAULT_TAP_GRID_ACTIONS_STR
+    } else {
+        customTapGridActions.map { action ->
+            when (action) {
+                ReaderTapAction.PrevPage -> "prev"
+                ReaderTapAction.NextPage -> "next"
+                ReaderTapAction.ToggleControls -> "toggle"
+            }
         }
     }
     return TapConfig(
@@ -213,6 +235,6 @@ fun ReadingSettings.toTapConfig(): TapConfig {
         customTapGridY1 = customTapGridY1,
         customTapGridY2 = customTapGridY2,
         customTapGridActions = actionsStr,
-        pullThresholdDp = this.dampedPullSensitivity.thresholdDp
+        pullThresholdDp = dampedPullSensitivity.thresholdDp
     )
 }

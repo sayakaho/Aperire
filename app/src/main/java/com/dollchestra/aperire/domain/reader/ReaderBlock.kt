@@ -54,14 +54,24 @@ enum class BlockTextAlign {
  * 依据字符偏移量从富文本块列表中提取指定长度的预览摘要纯文本 (Snippet)。
  */
 fun List<ReaderBlock>.extractSnippet(charOffset: Int, maxLength: Int = 50): String? {
+    if (charOffset < 0 || maxLength <= 0) return null
     var accumulatedOffset = 0
     for (block in this) {
         if (block is ReaderBlock.Text) {
-            val blockLength = block.content.length
+            val content = block.content
+            val blockLength = content.length
             if (charOffset in accumulatedOffset until (accumulatedOffset + blockLength)) {
-                val relativeOffset = (charOffset - accumulatedOffset).coerceIn(0, blockLength)
-                val sub = block.content.substring(relativeOffset).trim()
-                return if (sub.isNotBlank()) sub.take(maxLength) else block.content.take(maxLength)
+                val relativeOffset = charOffset - accumulatedOffset
+                var start = relativeOffset
+                while (start < blockLength && content[start].isWhitespace()) {
+                    start++
+                }
+                return if (start < blockLength) {
+                    val end = minOf(blockLength, start + maxLength)
+                    content.substring(start, end).trimEnd()
+                } else {
+                    content.trim().take(maxLength)
+                }
             }
             accumulatedOffset += blockLength
         }

@@ -16,6 +16,8 @@ class WordCounterTest {
     fun countWords_pureChinese() {
         assertEquals(4L, WordCounter.countWords("你好，世界！"))
         assertEquals(12L, WordCounter.countWords("给岁月以文明，给时光以生命。"))
+        assertEquals(5L, WordCounter.countWords("第二〇一章"))
+        assertEquals(2L, WordCounter.countWords("한국"))
     }
 
     @Test
