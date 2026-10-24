@@ -157,10 +157,9 @@ class ReaderCanvasTapTest {
     }
 
     @Test
-    fun resolveTapActionByFraction_pureMathResolution() {
-        val settings = ReadingSettings(tapZoneLayout = TapZoneLayout.LeftRight)
-        assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapActionByFraction(0.1f, 0.5f, settings))
-        assertEquals(ReaderTapAction.ToggleControls, ReaderTapZoneMath.resolveTapActionByFraction(0.5f, 0.5f, settings))
-        assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapActionByFraction(0.9f, 0.5f, settings))
+    fun resolveTapAction_pureMathResolution() {
+        assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapAction(0.1f, 0.5f, TapZoneLayout.LeftRight))
+        assertEquals(ReaderTapAction.ToggleControls, ReaderTapZoneMath.resolveTapAction(0.5f, 0.5f, TapZoneLayout.LeftRight))
+        assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.9f, 0.5f, TapZoneLayout.LeftRight))
     }
 }

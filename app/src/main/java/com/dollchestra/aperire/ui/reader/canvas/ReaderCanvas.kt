@@ -15,14 +15,13 @@ import com.dollchestra.aperire.ui.reader.canvas.epub.EpubReaderCanvas
 import com.dollchestra.aperire.ui.reader.canvas.txt.TxtReaderCanvas
 
 /**
- * 根据点击相对坐标、视口像素尺寸与用户阅读器偏好，解析用户点击手势意图。
- *
- * 委托领域层 [ReaderTapZoneMath] 纯函数进行百分比网格与手势行为映射。
+ * 根据点击坐标与视口尺寸解析点击手势动作。
  */
 fun resolveTapAction(
     offset: Offset,
     size: IntSize,
-    settings: ReadingSettings
+    settings: ReadingSettings,
+    isRtl: Boolean = false
 ): ReaderTapAction {
     if (!settings.tapSidesToTurn || size.width <= 0 || size.height <= 0) {
         return ReaderTapAction.ToggleControls
@@ -31,7 +30,20 @@ fun resolveTapAction(
     val fractionX = offset.x / size.width
     val fractionY = offset.y / size.height
 
-    return ReaderTapZoneMath.resolveTapActionByFraction(fractionX, fractionY, settings)
+    return ReaderTapZoneMath.resolveTapAction(
+        fractionX = fractionX,
+        fractionY = fractionY,
+        layout = settings.tapZoneLayout,
+        tapSidesToTurn = settings.tapSidesToTurn,
+        swapTapZones = settings.swapTapZones,
+        oneHandedMode = settings.oneHandedMode,
+        isRtl = isRtl,
+        customGridX1 = settings.customTapGridX1,
+        customGridX2 = settings.customTapGridX2,
+        customGridY1 = settings.customTapGridY1,
+        customGridY2 = settings.customTapGridY2,
+        customGridActions = settings.customTapGridActions
+    )
 }
 
 /**
