@@ -2,8 +2,10 @@ package com.dollchestra.aperire.data.parser.epub
 
 import android.graphics.BitmapFactory
 import androidx.collection.LruCache
+import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.math.ReaderPathMath
+import com.dollchestra.aperire.domain.reader.service.WordCounter
 import org.jsoup.Jsoup
 import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Document
@@ -15,7 +17,7 @@ import java.io.InputStream
 data class ChapterHarvest(
     val chapterIndex: Int,
     val wordCount: Long,
-    val illustrations: List<com.dollchestra.aperire.domain.book.BookIllustration>
+    val illustrations: List<BookIllustration>
 )
 
 /**
@@ -324,7 +326,7 @@ class EpubChapterPipeline(
                     if (harvest && bodyDepth >= 0) {
                         val text = node.getWholeText()
                         if (text.isNotBlank()) {
-                            totalWords += com.dollchestra.aperire.domain.reader.service.WordCounter.countWords(text)
+                            totalWords += WordCounter.countWords(text)
                         }
                     }
                     return

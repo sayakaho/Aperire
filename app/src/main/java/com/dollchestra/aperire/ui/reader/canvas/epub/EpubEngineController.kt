@@ -479,9 +479,9 @@ class EpubEngineController(
                     onDampedPullRelease(event.triggered, dirStr)
                 }
                 if (event.triggered) {
-                    if (event.direction == PullDirection.RIGHT || event.direction == PullDirection.DOWN) {
+                    if (event.direction.isPrev) {
                         if (bridge != null) bridge.state.onPrevChapter() else onPrevChapter()
-                    } else if (event.direction == PullDirection.LEFT || event.direction == PullDirection.UP) {
+                    } else if (event.direction.isNext) {
                         if (bridge != null) bridge.state.onNextChapter() else onNextChapter()
                     }
                 }

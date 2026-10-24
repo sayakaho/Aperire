@@ -368,8 +368,8 @@ object FuzzyAnchoringEngine {
 
         private var rightNext = safeCenter
         private var leftNext = safeCenter
-        private var pendingRight: Int? = null
-        private var pendingLeft: Int? = null
+        private var pendingRight: Int = -1
+        private var pendingLeft: Int = -1
 
         init {
             if (targetLen in 1..source.length) {
@@ -386,9 +386,9 @@ object FuzzyAnchoringEngine {
                     idx
                 } else {
                     rightNext = maxStart + 1
-                    null
+                    -1
                 }
-            } else null
+            } else -1
         }
 
         private fun advanceLeft() {
@@ -399,18 +399,18 @@ object FuzzyAnchoringEngine {
                     idx
                 } else {
                     leftNext = -1
-                    null
+                    -1
                 }
-            } else null
+            } else -1
         }
 
-        fun hasNext(): Boolean = pendingRight != null || pendingLeft != null
+        fun hasNext(): Boolean = pendingRight != -1 || pendingLeft != -1
 
         fun next(): Int {
             val r = pendingRight
             val l = pendingLeft
             return when {
-                r != null && l != null -> {
+                r != -1 && l != -1 -> {
                     if (r == l) {
                         advanceLeft()
                         advanceRight()
@@ -423,11 +423,11 @@ object FuzzyAnchoringEngine {
                         l
                     }
                 }
-                r != null -> {
+                r != -1 -> {
                     advanceRight()
                     r
                 }
-                l != null -> {
+                l != -1 -> {
                     advanceLeft()
                     l
                 }

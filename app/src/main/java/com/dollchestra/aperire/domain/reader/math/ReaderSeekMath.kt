@@ -78,20 +78,19 @@ data class PhysicalPageTable(
  */
 object ReaderSeekMath {
 
-    const val STATIC_DIVIDER_THRESHOLD_SMALL: Int = 20
-    const val STATIC_DIVIDER_THRESHOLD_MAX: Int = 100
-    const val MIN_DIVIDER_SPACING_PERCENT: Float = 0.04f
-    const val DIVIDER_EDGE_PADDING_PERCENT: Float = 0.02f
-    const val DEFAULT_PROXIMITY_RADIUS: Float = 0.045f
-    const val DEFAULT_INTERVAL_FRACTION: Float = 1f / 3f
-    const val MIN_PROXIMITY_RADIUS: Float = 0.018f
-    const val DEFAULT_CHARS_PER_STANDARD_PAGE: Int = 300
-    const val EPSILON: Float = 1e-5f
+    internal const val STATIC_DIVIDER_THRESHOLD_SMALL: Int = 20
+    internal const val STATIC_DIVIDER_THRESHOLD_MAX: Int = 100
+    internal const val MIN_DIVIDER_SPACING_PERCENT: Float = 0.04f
+    internal const val DIVIDER_EDGE_PADDING_PERCENT: Float = 0.02f
+    internal const val DEFAULT_PROXIMITY_RADIUS: Float = 0.045f
+    internal const val DEFAULT_INTERVAL_FRACTION: Float = 1f / 3f
+    internal const val MIN_PROXIMITY_RADIUS: Float = 0.018f
+    internal const val EPSILON: Float = 1e-5f
 
-    const val MIN_DENSITY_SAMPLE_CHARS: Long = 150L
-    const val BASE_DENSITY_CHARS_PER_PAGE: Double = 400.0
-    const val BASE_DENSITY_FONT_SIZE_SP: Double = 19.0
-    const val BASE_DENSITY_LINE_HEIGHT: Double = 1.65
+    internal const val MIN_DENSITY_SAMPLE_CHARS: Long = 150L
+    internal const val BASE_DENSITY_CHARS_PER_PAGE: Double = 400.0
+    internal const val BASE_DENSITY_FONT_SIZE_SP: Double = 19.0
+    internal const val BASE_DENSITY_LINE_HEIGHT: Double = 1.65
 
     private const val MIN_FONT_SIZE_SP: Float = 10f
     private const val MAX_FONT_SIZE_SP: Float = 60f
@@ -438,24 +437,30 @@ object ReaderSeekMath {
     }
 
     /**
+     * 基于章节偏移量前缀和数组计算所有章节在全书中的单调非减归一化断点表 [0f, 1f]（长度为 offsets.size）。
+     */
+    fun calculateBreakpoints(chapterByteOffsets: LongArray, totalBytes: Long): FloatArray {
+        if (chapterByteOffsets.size <= 1 || totalBytes <= 0L) return FloatArray(0)
+        val result = FloatArray(chapterByteOffsets.size)
+        val totalD = totalBytes.toDouble()
+        var last = 0f
+        for (i in 0 until chapterByteOffsets.size - 1) {
+            val bp = (chapterByteOffsets[i].toDouble() / totalD).toFloat().sanitizeIn(0f, 1.0f)
+            val monotonicBp = bp.coerceAtLeast(last)
+            result[i] = monotonicBp
+            last = monotonicBp
+        }
+        result[chapterByteOffsets.size - 1] = 1.0f
+        return result
+    }
+
+    /**
      * 计算所有章节在全书中的单调非减归一化断点表 [0f, 1f]（长度为 chapters.size + 1）。
      */
     fun calculateBreakpoints(chapters: List<Chapter>, totalBytes: Long): FloatArray {
         if (chapters.isEmpty() || totalBytes <= 0L) return FloatArray(0)
-        val result = FloatArray(chapters.size + 1)
-        val hasValidCharCounts = chapters.any { it.charCount > 0L }
-        var accumulated = 0L
-        var last = 0f
-        for (i in chapters.indices) {
-            val bp = (accumulated.toDouble() / totalBytes.toDouble()).toFloat().sanitizeIn(0f, 1.0f)
-            val monotonicBp = bp.coerceAtLeast(last)
-            result[i] = monotonicBp
-            last = monotonicBp
-            val weight = extractRawChapterWeight(chapters[i], hasValidCharCounts)
-            accumulated = if (Long.MAX_VALUE - accumulated < weight) Long.MAX_VALUE else accumulated + weight
-        }
-        result[chapters.size] = 1.0f
-        return result
+        val (offsets, _) = calculateOffsets(chapters)
+        return calculateBreakpoints(offsets, totalBytes)
     }
 
     /**
@@ -789,23 +794,27 @@ object ReaderSeekMath {
         val safeFraction = intervalFraction.sanitizeIn(0f, 1f, DEFAULT_INTERVAL_FRACTION)
 
         val intervalLength = if (safeThumb <= safeDivider) {
-            var leftBp = 0f
-            for (i in breakpoints.indices.reversed()) {
-                val bp = breakpoints[i]
-                if (bp < safeDivider - EPSILON) {
-                    leftBp = bp
-                    break
-                }
+            val target = safeDivider - EPSILON
+            val bIndex = breakpoints.binarySearch(target)
+            val leftBp = if (bIndex >= 0) {
+                var idx = bIndex
+                while (idx < breakpoints.size - 1 && breakpoints[idx + 1] <= target) idx++
+                breakpoints[idx]
+            } else {
+                val insertion = -bIndex - 1
+                if (insertion > 0) breakpoints[insertion - 1] else 0f
             }
             (safeDivider - leftBp).coerceAtLeast(0f)
         } else {
-            var rightBp = 1f
-            for (i in breakpoints.indices) {
-                val bp = breakpoints[i]
-                if (bp > safeDivider + EPSILON) {
-                    rightBp = bp
-                    break
-                }
+            val target = safeDivider + EPSILON
+            val bIndex = breakpoints.binarySearch(target)
+            val rightBp = if (bIndex >= 0) {
+                var idx = bIndex
+                while (idx < breakpoints.size && breakpoints[idx] <= target) idx++
+                if (idx < breakpoints.size) breakpoints[idx] else 1f
+            } else {
+                val insertion = -bIndex - 1
+                if (insertion < breakpoints.size) breakpoints[insertion] else 1f
             }
             (rightBp - safeDivider).coerceAtLeast(0f)
         }

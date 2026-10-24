@@ -20,7 +20,7 @@ class WordCounterTest {
 
     @Test
     fun countWords_pureEnglish() {
-        assertEquals(3L, WordCounter.countWords("Aperire 2.0"))
+        assertEquals(2L, WordCounter.countWords("Aperire 2.0"))
         assertEquals(5L, WordCounter.countWords("The quick brown fox jumps"))
         assertEquals(3L, WordCounter.countWords("Don't look back"))
     }

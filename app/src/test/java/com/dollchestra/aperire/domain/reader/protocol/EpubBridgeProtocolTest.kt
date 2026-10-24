@@ -148,4 +148,17 @@ class EpubBridgeProtocolTest {
         val tapCenterEvent = EpubBridgeHandler.parseEvent("TAP_CENTER", "")
         assertSame(ReaderOutboundEvent.TapCenter, tapCenterEvent)
     }
+
+    @Test
+    fun testPullDirectionHelpers() {
+        assertTrue(PullDirection.RIGHT.isPrev)
+        assertTrue(PullDirection.DOWN.isPrev)
+        org.junit.Assert.assertFalse(PullDirection.LEFT.isPrev)
+        org.junit.Assert.assertFalse(PullDirection.UP.isPrev)
+
+        assertTrue(PullDirection.LEFT.isNext)
+        assertTrue(PullDirection.UP.isNext)
+        org.junit.Assert.assertFalse(PullDirection.RIGHT.isNext)
+        org.junit.Assert.assertFalse(PullDirection.DOWN.isNext)
+    }
 }

@@ -357,7 +357,7 @@ class ReaderViewModel(
             // 阶段二：后台异步预热控制坞分卷标尺与全量目录树，完全不阻塞首屏排版与动画
             viewModelScope.launch(Dispatchers.Default) {
                 val effectiveTotalBytes = totalBytes.coerceAtLeast(1L)
-                val breakpoints = ReaderSeekMath.calculateBreakpoints(chapters, effectiveTotalBytes)
+                val breakpoints = ReaderSeekMath.calculateBreakpoints(offsets, effectiveTotalBytes)
                 val dividers = ReaderSeekMath.filterVisibleDividers(breakpoints, chapters.size)
 
                 val fullTocTree = buildFullTocTree(book.tocTree, chapters)

@@ -61,7 +61,13 @@ enum class PullDirection {
     @SerialName("up")
     UP,
     @SerialName("down")
-    DOWN
+    DOWN;
+
+    val isPrev: Boolean
+        get() = this == RIGHT || this == DOWN
+
+    val isNext: Boolean
+        get() = this == LEFT || this == UP
 }
 
 /**

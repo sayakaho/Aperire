@@ -158,11 +158,14 @@ class ReaderSeekMathTest {
             )
         )
         val breakpoints = ReaderSeekMath.calculateBreakpoints(chapters, 6000L)
+        val (offsets, _) = ReaderSeekMath.calculateOffsets(chapters)
+        val breakpointsFromOffsets = ReaderSeekMath.calculateBreakpoints(offsets, 6000L)
         assertEquals(4, breakpoints.size)
         assertEquals(0.0f, breakpoints[0], 0.0001f)
         assertEquals(1000f / 6000f, breakpoints[1], 0.0001f)
         assertEquals(3000f / 6000f, breakpoints[2], 0.0001f)
         assertEquals(1.0f, breakpoints[3], 0.0001f)
+        org.junit.Assert.assertArrayEquals(breakpoints, breakpointsFromOffsets, 0.0001f)
 
         // 验证单章节场景末尾包含 1.0f
         val singleChapter = listOf(

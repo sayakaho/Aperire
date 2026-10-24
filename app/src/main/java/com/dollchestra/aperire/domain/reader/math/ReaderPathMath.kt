@@ -83,7 +83,7 @@ object ReaderPathMath {
         if (rawTrimmed.isEmpty()) return null
 
         val rawBeforeHash = rawTrimmed.substringBefore('#').substringBefore('?')
-        val rawAnchor = rawTrimmed.substringAfter('#', "")
+        val rawAnchor = rawTrimmed.substringAfter('#', "").substringBefore('?')
 
         val normalizedFilePath = normalizePath(safeDecodeUrl(rawBeforeHash))
         val decodedAnchor = safeDecodeUrl(rawAnchor).trim()
@@ -108,6 +108,9 @@ object ReaderPathMath {
         return chapters.find { ch ->
             val primary = ch.primaryResourcePath
             if (primary != null) {
+                if (primary.equals(normalizedFilePath, ignoreCase = true)) {
+                    return@find true
+                }
                 val primaryBase = normalizePath(safeDecodeUrl(primary.substringBefore('#')))
                 if (primaryBase.equals(normalizedFilePath, ignoreCase = true)) {
                     return@find true
@@ -115,8 +118,12 @@ object ReaderPathMath {
             }
             if (ch.resourcePath?.contains('|') == true) {
                 ch.resourcePaths.any { path ->
-                    val chBase = normalizePath(safeDecodeUrl(path.substringBefore('#')))
-                    chBase.equals(normalizedFilePath, ignoreCase = true)
+                    if (path.equals(normalizedFilePath, ignoreCase = true)) {
+                        true
+                    } else {
+                        val chBase = normalizePath(safeDecodeUrl(path.substringBefore('#')))
+                        chBase.equals(normalizedFilePath, ignoreCase = true)
+                    }
                 }
             } else {
                 false
@@ -126,6 +133,7 @@ object ReaderPathMath {
 
     private fun matchesExactResourceWithAnchor(resourcePath: String, targetExact: String): Boolean {
         if (!resourcePath.contains('#')) return false
+        if (resourcePath.equals(targetExact, ignoreCase = true)) return true
         val chBase = normalizePath(safeDecodeUrl(resourcePath.substringBefore('#')))
         val chAnchor = safeDecodeUrl(resourcePath.substringAfter('#', "")).trim()
         return "$chBase#$chAnchor".equals(targetExact, ignoreCase = true)

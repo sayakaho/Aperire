@@ -13,7 +13,6 @@ import com.dollchestra.aperire.domain.reader.PageTurnAnimation as SettingsTurnAn
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
-import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
 
 /**
  * EPUB 配置切片映射器 (SSOT)。
@@ -23,8 +22,8 @@ import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
  */
 object EpubSliceMapper {
 
-    const val DARK_MODE_IMAGE_BRIGHTNESS: Float = 0.82f
-    const val LIGHT_MODE_IMAGE_BRIGHTNESS: Float = 1.0f
+    private const val DARK_MODE_IMAGE_BRIGHTNESS: Float = 0.82f
+    private const val LIGHT_MODE_IMAGE_BRIGHTNESS: Float = 1.0f
 
     fun mapFontFamily(fontPreset: String): String = when (fontPreset) {
         "system", "" -> "system-ui, -apple-system, sans-serif"
