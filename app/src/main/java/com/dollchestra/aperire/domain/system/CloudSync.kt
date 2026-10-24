@@ -24,10 +24,6 @@ data class UserProfile(
 
 /**
  * Google 登录用户身份档案及远端连接状态实体。
- *
- * @property profilePictureUri 头像远端图片 URL 字符串，可空
- * @property idToken 经过解密的原始 JWT 访问令牌
- * @property isConnected 用户当前是否显式处于 Google 连接绑定状态
  */
 @Serializable
 data class GoogleAccountProfile(
@@ -37,15 +33,16 @@ data class GoogleAccountProfile(
     val idToken: String = "",
     val isConnected: Boolean = false
 ) {
-    /** 账号是否处于有效配置状态（已连接且邮箱非空） */
     val isConfigured: Boolean
         get() = isConnected && email.isNotBlank()
+
+    companion object {
+        val DEFAULT = GoogleAccountProfile()
+    }
 }
 
 /**
  * WebDAV 客户端网络连接配置模型。
- *
- * @property rootDirectory 远端备份根目录（默认 "/Aperire"）
  */
 data class WebDavConfig(
     val serverUrl: String = "",
@@ -53,23 +50,16 @@ data class WebDavConfig(
     val password: String = "",
     val rootDirectory: String = "/Aperire"
 ) {
-    /** 校验连接参数是否已完整填入且有效 */
     val isValid: Boolean
         get() = serverUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank()
 
-    /** 规范化后的服务器基准 URL（保证以 "/" 结尾且去除首尾空白） */
-    val normalizedBaseUrl: String
-        get() {
-            val trimmed = serverUrl.trim()
-            return if (trimmed.endsWith("/")) trimmed else "$trimmed/"
-        }
+    val normalizedBaseUrl: String = serverUrl.trim().let { if (it.endsWith("/")) it else "$it/" }
 
-    /** 规范化后的根目录路径（以 "/" 开头，不以 "/" 结尾） */
-    val normalizedRootDir: String
-        get() {
-            val trimmed = rootDirectory.trim().trim('/')
-            return if (trimmed.isEmpty()) "" else "/$trimmed"
-        }
+    val normalizedRootDir: String = rootDirectory.trim().trim('/').let { if (it.isEmpty()) "" else "/$it" }
+
+    companion object {
+        val DEFAULT = WebDavConfig()
+    }
 }
 
 /**
@@ -84,4 +74,8 @@ data class SyncSettings(
     val syncSettings: Boolean = false,
     val syncBookFiles: Boolean = false,
     val syncBookFilesWifiOnly: Boolean = true
-)
+) {
+    companion object {
+        val DEFAULT = SyncSettings()
+    }
+}

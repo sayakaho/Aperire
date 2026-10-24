@@ -21,7 +21,7 @@ enum class DarkModePreference {
 }
 
 /**
- * Material 3 调色盘风格（专有技术术语，保持英文原文）
+ * Material 3 调色盘风格
  */
 @Serializable
 enum class PaletteStylePreference {
@@ -37,7 +37,7 @@ enum class PaletteStylePreference {
 }
 
 /**
- * Color Spec 规范版本代际（专有技术术语，保持 Spec2021 / Spec2025 原文）
+ * Color Spec 规范版本代际
  */
 @Serializable
 enum class ColorSpecVersion {
@@ -55,4 +55,8 @@ data class AppearanceSettings(
     val seedColorHex: String = SYSTEM_DYNAMIC_COLOR_HEX,
     val paletteStyle: PaletteStylePreference = PaletteStylePreference.TonalSpot,
     val specVersion: ColorSpecVersion = ColorSpecVersion.Spec2025
-)
+) {
+    companion object {
+        val DEFAULT = AppearanceSettings()
+    }
+}

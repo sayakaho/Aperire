@@ -35,7 +35,7 @@ sealed interface BookshelfCategory {
     data object Series : BuiltIn(key = "series")
 
     data class Custom(val name: String) : BookshelfCategory {
-        override val key: String get() = "$PREFIX$name"
+        override val key: String = "$PREFIX$name"
 
         companion object {
             const val PREFIX = "custom:"
@@ -106,7 +106,11 @@ data class BookshelfSettings(
     val customCategories: List<String> = emptyList(),
     val refreshAutoScan: Boolean = false,
     val refreshCloudSync: Boolean = false
-)
+) {
+    companion object {
+        val DEFAULT = BookshelfSettings()
+    }
+}
 
 /**
  * 存量书籍物理探针巡检与原位自愈结果。

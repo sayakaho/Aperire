@@ -4,7 +4,7 @@ import com.dollchestra.aperire.domain.book.BookFormat
 import kotlinx.serialization.Serializable
 
 /**
- * 最小文件大小过滤预设选项
+ * 最小文件大小过滤预设选项。
  */
 data class FileSizeOption(
     val sizeKb: Int
@@ -22,7 +22,7 @@ data class FileSizeOption(
 }
 
 /**
- * 书籍管理全局配置模型
+ * 书籍管理全局配置模型。
  */
 @Serializable
 data class BookManagementSettings(
@@ -33,4 +33,8 @@ data class BookManagementSettings(
     val autoScanOnLaunch: Boolean = true,
     val singleFileDirectImport: Boolean = true,
     val lastScanTimestamp: Long = 0L
-)
+) {
+    companion object {
+        val DEFAULT = BookManagementSettings()
+    }
+}

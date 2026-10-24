@@ -66,7 +66,7 @@ data class Chapter(
     val charCount: Long = 0L,
     val anchorId: String? = null
 ) {
-    val resourcePaths: List<String> by lazy(LazyThreadSafetyMode.NONE) {
+    val resourcePaths: List<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         parseResourcePaths(resourcePath)
     }
 
@@ -76,7 +76,7 @@ data class Chapter(
             if (pipe == -1) it.trim().ifEmpty { null } else it.substring(0, pipe).trim().ifEmpty { null }
         }
 
-    val isCover: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+    val isCover: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) {
         index == 0 && (hasCoverMarker(title) || resourcePaths.any { hasCoverMarker(it) })
     }
 }
