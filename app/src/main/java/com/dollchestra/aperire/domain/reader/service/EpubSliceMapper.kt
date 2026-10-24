@@ -7,6 +7,7 @@ import com.dollchestra.aperire.domain.reader.protocol.ReaderPageMode
 import com.dollchestra.aperire.domain.reader.protocol.ReaderPageTurnAnimation
 import com.dollchestra.aperire.domain.reader.protocol.ReaderTextAlign
 import com.dollchestra.aperire.domain.reader.protocol.TapConfig
+import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation as SettingsTurnAnimation
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
@@ -56,14 +57,7 @@ object EpubSliceMapper {
         if (overrideLayout) add("override-layout")
         if (isMergeEmptyLinesEnabled) add("merge-empty-lines")
         for (filter in disabledCssFilters) {
-            when (filter) {
-                "Colors" -> add("filter-colors")
-                "Fonts" -> add("filter-fonts")
-                "Sizes" -> add("filter-sizes")
-                "Margins" -> add("filter-margins")
-                "Alignment" -> add("filter-align")
-                "Decorations" -> add("filter-decorations")
-            }
+            BookCssStyleFilter.fromNameOrNull(filter)?.let { add(it.cssClassName) }
         }
         when (chineseVariant) {
             1 -> add("chinese-simplified")

@@ -1,5 +1,8 @@
 package com.dollchestra.aperire.domain.reader
 
+import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.settings.descRes
+import com.dollchestra.aperire.ui.settings.titleRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -119,6 +122,85 @@ class ReadingSettingsTest {
             ),
             ProgressVariant.entries
         )
+    }
+
+    @Test
+    fun bookCssStyleFilter_hasExpectedEntriesAndResourceMapping() {
+        val entries = BookCssStyleFilter.entries
+        assertEquals(6, entries.size)
+
+        assertEquals(R.string.reader_settings_disable_css_opt_color, BookCssStyleFilter.Colors.titleRes)
+        assertEquals(R.string.reader_settings_disable_css_opt_color_desc, BookCssStyleFilter.Colors.descRes)
+
+        assertEquals(R.string.reader_settings_disable_css_opt_font, BookCssStyleFilter.Fonts.titleRes)
+        assertEquals(R.string.reader_settings_disable_css_opt_font_desc, BookCssStyleFilter.Fonts.descRes)
+
+        assertEquals(R.string.reader_settings_disable_css_opt_size_height, BookCssStyleFilter.Sizes.titleRes)
+        assertEquals(R.string.reader_settings_disable_css_opt_size_height_desc, BookCssStyleFilter.Sizes.descRes)
+
+        assertEquals(R.string.reader_settings_disable_css_opt_margins, BookCssStyleFilter.Margins.titleRes)
+        assertEquals(R.string.reader_settings_disable_css_opt_margins_desc, BookCssStyleFilter.Margins.descRes)
+
+        assertEquals(R.string.reader_settings_disable_css_opt_align, BookCssStyleFilter.Alignment.titleRes)
+        assertEquals(R.string.reader_settings_disable_css_opt_align_desc, BookCssStyleFilter.Alignment.descRes)
+
+        assertEquals(R.string.reader_settings_disable_css_opt_decorations, BookCssStyleFilter.Decorations.titleRes)
+        assertEquals(R.string.reader_settings_disable_css_opt_decorations_desc, BookCssStyleFilter.Decorations.descRes)
+    }
+
+    @Test
+    fun pageModeUpdateAndMutualExclusivity() {
+        val initial = ReadingSettings()
+        assertEquals(PageMode.Horizontal, initial.pageMode)
+
+        val vertical = initial.copy(
+            pageMode = PageMode.Vertical,
+            scrollOverlapDp = 60f,
+            hideScrollBar = true
+        )
+        assertEquals(PageMode.Vertical, vertical.pageMode)
+        assertEquals(60f, vertical.scrollOverlapDp)
+        assertTrue(vertical.hideScrollBar)
+
+        val horizontal = vertical.copy(
+            pageMode = PageMode.Horizontal,
+            pageTurnAnimation = PageTurnAnimation.Cover
+        )
+        assertEquals(PageMode.Horizontal, horizontal.pageMode)
+        assertEquals(PageTurnAnimation.Cover, horizontal.pageTurnAnimation)
+    }
+
+    @Test
+    fun controlsFeedbackAndGesturesUpdate() {
+        val initial = ReadingSettings()
+
+        val updated = initial.copy(
+            tapSidesToTurn = true,
+            swapTapZones = true,
+            oneHandedMode = true,
+            tapZoneLayout = TapZoneLayout.UpDown,
+            autoTurnEnabled = true,
+            autoTurnIntervalSeconds = 10,
+            doubleTapAction = DoubleTapAction.ToggleBookmark,
+            volumeKeyTurn = true,
+            reverseVolumeKeys = true,
+            hapticFeedback = true,
+            boundaryHapticFeedback = false,
+            keepScreenOn = false
+        )
+
+        assertTrue(updated.tapSidesToTurn)
+        assertTrue(updated.swapTapZones)
+        assertTrue(updated.oneHandedMode)
+        assertEquals(TapZoneLayout.UpDown, updated.tapZoneLayout)
+        assertTrue(updated.autoTurnEnabled)
+        assertEquals(10, updated.autoTurnIntervalSeconds)
+        assertEquals(DoubleTapAction.ToggleBookmark, updated.doubleTapAction)
+        assertTrue(updated.volumeKeyTurn)
+        assertTrue(updated.reverseVolumeKeys)
+        assertTrue(updated.hapticFeedback)
+        assertFalse(updated.boundaryHapticFeedback)
+        assertFalse(updated.keepScreenOn)
     }
 
     @Test

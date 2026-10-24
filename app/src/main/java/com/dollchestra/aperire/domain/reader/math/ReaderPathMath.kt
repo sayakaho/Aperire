@@ -91,8 +91,13 @@ object ReaderPathMath {
         if (decodedAnchor.isNotEmpty()) {
             val targetExact = "$normalizedFilePath#$decodedAnchor"
             val exactMatch = chapters.find { ch ->
-                ch.resourcePaths.any { path ->
-                    matchesExactResourceWithAnchor(path, targetExact)
+                val primary = ch.primaryResourcePath
+                if (primary != null && matchesExactResourceWithAnchor(primary, targetExact)) {
+                    true
+                } else if (ch.resourcePath?.contains('|') == true) {
+                    ch.resourcePaths.any { path -> matchesExactResourceWithAnchor(path, targetExact) }
+                } else {
+                    false
                 }
             }
             if (exactMatch != null) return exactMatch
@@ -101,9 +106,20 @@ object ReaderPathMath {
         if (normalizedFilePath.isEmpty()) return null
 
         return chapters.find { ch ->
-            ch.resourcePaths.any { path ->
-                val chBase = normalizePath(safeDecodeUrl(path.substringBefore('#')))
-                chBase.equals(normalizedFilePath, ignoreCase = true)
+            val primary = ch.primaryResourcePath
+            if (primary != null) {
+                val primaryBase = normalizePath(safeDecodeUrl(primary.substringBefore('#')))
+                if (primaryBase.equals(normalizedFilePath, ignoreCase = true)) {
+                    return@find true
+                }
+            }
+            if (ch.resourcePath?.contains('|') == true) {
+                ch.resourcePaths.any { path ->
+                    val chBase = normalizePath(safeDecodeUrl(path.substringBefore('#')))
+                    chBase.equals(normalizedFilePath, ignoreCase = true)
+                }
+            } else {
+                false
             }
         }
     }

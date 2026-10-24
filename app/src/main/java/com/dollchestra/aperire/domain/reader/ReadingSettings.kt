@@ -73,6 +73,23 @@ enum class DoubleTapAction {
 }
 
 /**
+ * 电子书内部 CSS 样式禁用选项 (6 大精细维度)。
+ */
+enum class BookCssStyleFilter(val cssClassName: String) {
+    Colors("filter-colors"),
+    Fonts("filter-fonts"),
+    Sizes("filter-sizes"),
+    Margins("filter-margins"),
+    Alignment("filter-align"),
+    Decorations("filter-decorations");
+
+    companion object {
+        fun fromNameOrNull(name: String): BookCssStyleFilter? =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+    }
+}
+
+/**
  * 阅读预设主题风格枚举。
  */
 @Serializable
@@ -230,6 +247,6 @@ data class ReadingSettings(
     }
 
     companion object {
-        val DEFAULT: ReadingSettings = ReadingSettings()
+        val DEFAULT = ReadingSettings()
     }
 }
