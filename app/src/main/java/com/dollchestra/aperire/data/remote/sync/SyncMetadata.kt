@@ -6,18 +6,18 @@ import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import kotlinx.serialization.Serializable
 
+const val CURRENT_SYNC_VERSION = 2
+const val DEFAULT_HIGHLIGHT_COLOR_HEX = "#FFEB3B"
+const val DEFAULT_SYNC_CHARSET = "UTF-8"
+
 /**
  * 云端同步全局元数据快照结构（映射 sync_metadata.json）。
- *
- * 职责与业务边界：
- * - 以文件内容哈希 [fileHash] 为核心统一锚点，彻底解耦物理存储路径与本地 SQLite 自增 ID；
- * - 集中承载阅读进度、书签高亮批注、书架分类结构、阅读历史会话、通用偏好设置与原始书籍资源清单。
- *
- * @property updatedAt 快照生成的物理毫秒时间戳
+ * 以图书内容 SHA-256 [fileHash] 为全局统一锚点解耦本地 SQLite 自增 ID；
+ * 时间戳字段均遵循物理毫秒时间戳契约。
  */
 @Serializable
 data class SyncMetadata(
-    val version: Int = 2,
+    val version: Int = CURRENT_SYNC_VERSION,
     val deviceId: String = "",
     val deviceName: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
@@ -31,9 +31,6 @@ data class SyncMetadata(
 
 /**
  * 单本图书阅读双游标进度同步传输模型。
- *
- * @property fileHash 目标图书内容 SHA-256 唯一指纹
- * @property lastReadTime 最后一次阅读更新的物理毫秒时间戳
  */
 @Serializable
 data class SyncProgressRecord(
@@ -60,9 +57,6 @@ data class SyncAnnotationsRecord(
 
 /**
  * 单条书签同步条目。
- *
- * @property fileHash 目标图书内容 SHA-256
- * @property createdAt 创建物理毫秒时间戳
  */
 @Serializable
 data class SyncBookmarkItem(
@@ -76,11 +70,6 @@ data class SyncBookmarkItem(
 
 /**
  * 单条划线高亮与笔记批注同步条目。
- *
- * @property fileHash 目标图书内容 SHA-256
- * @property startCharOffset 章节内起始闭区间偏移
- * @property endCharOffset 章节内结束开区间偏移
- * @property createdAt 创建物理毫秒时间戳
  */
 @Serializable
 data class SyncHighlightItem(
@@ -90,7 +79,7 @@ data class SyncHighlightItem(
     val endCharOffset: Int,
     val selectedText: String,
     val note: String? = null,
-    val colorHex: String = "#FFEB3B",
+    val colorHex: String = DEFAULT_HIGHLIGHT_COLOR_HEX,
     val createdAt: Long = 0L
 )
 
@@ -105,8 +94,6 @@ data class SyncCategoriesRecord(
 
 /**
  * 单条图书与自定义分类归属绑定同步记录。
- *
- * @property fileHash 关联图书内容 SHA-256
  */
 @Serializable
 data class SyncCategoryBinding(
@@ -116,10 +103,6 @@ data class SyncCategoryBinding(
 
 /**
  * 单次阅读历史会话同步传输记录。
- *
- * @property fileHash 关联图书内容 SHA-256
- * @property startedAt 会话开始物理毫秒时间戳
- * @property endedAt 会话结束物理毫秒时间戳
  */
 @Serializable
 data class SyncHistoryRecord(
@@ -131,9 +114,7 @@ data class SyncHistoryRecord(
 )
 
 /**
- * 应用偏好设置同步传输快照（仅同步便携通用配置，严格剔除账号密码与本地 SAF 目录）。
- *
- * @property updatedAt 快照生成的物理毫秒时间戳
+ * 应用偏好设置同步传输快照（仅包含便携通用配置，严格剔除账号密码与本地路径）。
  */
 @Serializable
 data class SyncAppSettingsRecord(
@@ -146,11 +127,6 @@ data class SyncAppSettingsRecord(
 
 /**
  * 远端存储的书籍本体与封面图片资产同步清单记录。
- *
- * @property fileHash 图书内容 SHA-256 唯一指纹
- * @property bookUuid 跨端业务 UUID
- * @property remoteFileName 远端云存储中对应的实际文件名称
- * @property remoteCoverName 远端云存储中对应的封面图像名称，可空
  */
 @Serializable
 data class SyncBookManifestRecord(
@@ -160,7 +136,7 @@ data class SyncBookManifestRecord(
     val originalFileName: String = "",
     val format: String,
     val fileSize: Long = 0L,
-    val charset: String = "UTF-8",
+    val charset: String = DEFAULT_SYNC_CHARSET,
     val author: String? = null,
     val description: String? = null,
     val series: String? = null,

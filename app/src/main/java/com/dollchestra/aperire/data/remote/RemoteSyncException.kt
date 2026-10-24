@@ -12,7 +12,16 @@ import java.io.IOException
 sealed class RemoteSyncException(
     message: String,
     cause: Throwable? = null
-) : IOException(message, cause)
+) : IOException(message, cause) {
+    companion object {
+        fun fromHttpCode(code: Int, message: String): RemoteSyncException = when (code) {
+            401 -> RemoteAuthException(message)
+            403 -> RemoteForbiddenException(message)
+            404 -> RemoteNotFoundException(message)
+            else -> RemoteHttpException(code, message)
+        }
+    }
+}
 
 /** 远端认证失败或 Token 已过期（HTTP 401）。 */
 class RemoteAuthException(message: String, cause: Throwable? = null) : RemoteSyncException(message, cause)
@@ -23,12 +32,7 @@ class RemoteForbiddenException(message: String, cause: Throwable? = null) : Remo
 /** 目标远端路径或文件不存在（HTTP 404）。 */
 class RemoteNotFoundException(message: String, cause: Throwable? = null) : RemoteSyncException(message, cause)
 
-/**
- * 远端返回非成功 HTTP 状态码响应。
- *
- * @property statusCode HTTP 状态码
- * @property statusMessage HTTP 状态描述文本
- */
+/** 远端返回非成功 HTTP 状态码响应。 */
 class RemoteHttpException(
     val statusCode: Int,
     val statusMessage: String,

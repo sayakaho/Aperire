@@ -1,14 +1,12 @@
 package com.dollchestra.aperire.data.remote.google
 
-import com.dollchestra.aperire.data.remote.RemoteBodyException
-import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import android.content.Context
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
-import androidx.credentials.exceptions.GetCredentialCancellationException
-import androidx.credentials.exceptions.GetCredentialException
+import com.dollchestra.aperire.data.remote.RemoteBodyException
+import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.CancellationException
@@ -41,10 +39,6 @@ class GoogleAuthManager(context: Context) {
 
     /**
      * 拉起系统 Credential Manager 凭据选择面板进行 Google 账号一键免密登录。
-     *
-     * @param activityContext 用于挂载展示系统底部 Sheet 的 Activity 上下文
-     * @param serverClientId Web/Server Client ID，默认使用内置 [DEFAULT_SERVER_CLIENT_ID]
-     * @return 登录成功返回 [GoogleAccountProfile] 结果，用户取消或认证失败返回包含异常的 Result
      */
     suspend fun signIn(
         activityContext: Context,
@@ -85,10 +79,6 @@ class GoogleAuthManager(context: Context) {
             } else {
                 Result.failure(RemoteBodyException("Unsupported credential type returned"))
             }
-        } catch (e: GetCredentialCancellationException) {
-            Result.failure(e)
-        } catch (e: GetCredentialException) {
-            Result.failure(e)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Result.failure(e)
@@ -97,8 +87,6 @@ class GoogleAuthManager(context: Context) {
 
     /**
      * 清除系统的 Google 登录凭据状态。
-     *
-     * @return 成功返回 Result.success(Unit)，发生异常返回包含具体错误的 Result
      */
     suspend fun signOut(): Result<Unit> = withContext(Dispatchers.IO) {
         try {
