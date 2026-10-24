@@ -1,16 +1,13 @@
 package com.dollchestra.aperire.domain.system
 
 import com.dollchestra.aperire.data.repository.resolveUserProfile
-import com.dollchestra.aperire.domain.system.CloudServiceType
-import com.dollchestra.aperire.domain.system.GoogleAccountProfile
-import com.dollchestra.aperire.domain.system.WebDavConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class UserProfileTest {
+class CloudSyncTest {
 
     @Test
     fun resolveUserProfile_whenGoogleConnected_prioritizesGoogleIdentity() {
@@ -59,5 +56,44 @@ class UserProfileTest {
         assertNull(profile.avatarUri)
         assertNull(profile.serviceType)
         assertFalse(profile.isConfigured)
+    }
+
+    @Test
+    fun webDavConfig_normalizationHandlesTrailingSlashesAndRootLeadingSlashes() {
+        val config = WebDavConfig(
+            serverUrl = "  https://dav.example.com/remote.php/webdav  ",
+            username = "user",
+            password = "pwd",
+            rootDirectory = "/Aperire/Books/"
+        )
+
+        assertEquals("https://dav.example.com/remote.php/webdav/", config.normalizedBaseUrl)
+        assertEquals("/Aperire/Books", config.normalizedRootDir)
+        assertTrue(config.isValid)
+    }
+
+    @Test
+    fun webDavConfig_emptyRootDirectoryNormalizesToEmptyString() {
+        val config = WebDavConfig(
+            serverUrl = "https://dav.example.com/",
+            username = "user",
+            password = "pwd",
+            rootDirectory = " / "
+        )
+
+        assertEquals("https://dav.example.com/", config.normalizedBaseUrl)
+        assertEquals("", config.normalizedRootDir)
+    }
+
+    @Test
+    fun googleAccountProfile_configuredOnlyWhenConnectedAndEmailNotBlank() {
+        val disconnected = GoogleAccountProfile(email = "user@example.com", isConnected = false)
+        assertFalse(disconnected.isConfigured)
+
+        val connectedNoEmail = GoogleAccountProfile(email = "", isConnected = true)
+        assertFalse(connectedNoEmail.isConfigured)
+
+        val valid = GoogleAccountProfile(email = "user@example.com", isConnected = true)
+        assertTrue(valid.isConfigured)
     }
 }
