@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dollchestra.aperire.domain.system.AppearanceSettings
@@ -13,7 +14,9 @@ import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
 private val Context.appearanceDataStore by preferencesDataStore(name = "appearance_settings")
 
@@ -32,34 +35,33 @@ private val Context.appearanceDataStore by preferencesDataStore(name = "appearan
  * - 底层读写由 Jetpack DataStore 的原子事务与不可变快照流保障；
  * - SharedPreferences 同步镜像由私有锁与串行提交保障，属于线程安全实现。
  */
-class AppearanceSettingsStore(private val context: Context) {
+class AppearanceSettingsStore(context: Context) {
+    private val context: Context = context.applicationContext
 
     private object Keys {
-        val DARK_MODE = stringPreferencesKey("dark_mode")
-        val AMOLED_DARK = booleanPreferencesKey("amoled_dark")
-        val SEED_COLOR_HEX = stringPreferencesKey("seed_color_hex")
-        val PALETTE_STYLE = stringPreferencesKey("palette_style")
-        val SPEC_VERSION = stringPreferencesKey("spec_version")
+        val DARK_MODE = stringPreferencesKey(KEY_DARK_MODE)
+        val AMOLED_DARK = booleanPreferencesKey(KEY_AMOLED_DARK)
+        val SEED_COLOR_HEX = stringPreferencesKey(KEY_SEED_COLOR_HEX)
+        val PALETTE_STYLE = stringPreferencesKey(KEY_PALETTE_STYLE)
+        val SPEC_VERSION = stringPreferencesKey(KEY_SPEC_VERSION)
     }
 
     /** 响应式监听外观设置的流式快照 */
-    val settingsFlow: Flow<AppearanceSettings> = context.appearanceDataStore.data.map { preferences ->
-        preferences.toAppearanceSettings()
-    }
+    val settingsFlow: Flow<AppearanceSettings> = context.appearanceDataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { preferences ->
+            preferences.toAppearanceSettings()
+        }
 
     private fun Preferences.toAppearanceSettings(): AppearanceSettings {
-        val darkModeName = this[Keys.DARK_MODE] ?: DarkModePreference.System.name
-        val amoledDark = this[Keys.AMOLED_DARK] ?: false
-        val seedColorHex = this[Keys.SEED_COLOR_HEX] ?: SYSTEM_DYNAMIC_COLOR_HEX
-        val paletteStyleName = this[Keys.PALETTE_STYLE] ?: PaletteStylePreference.TonalSpot.name
-        val specVersionName = this[Keys.SPEC_VERSION] ?: ColorSpecVersion.Spec2025.name
-
-        return AppearanceSettings(
-            darkMode = runCatching { DarkModePreference.valueOf(darkModeName) }.getOrDefault(DarkModePreference.System),
-            amoledDark = amoledDark,
-            seedColorHex = seedColorHex,
-            paletteStyle = runCatching { PaletteStylePreference.valueOf(paletteStyleName) }.getOrDefault(PaletteStylePreference.TonalSpot),
-            specVersion = runCatching { ColorSpecVersion.valueOf(specVersionName) }.getOrDefault(ColorSpecVersion.Spec2025)
+        return parseAppearanceSettings(
+            darkModeName = this[Keys.DARK_MODE],
+            amoledDark = this[Keys.AMOLED_DARK] ?: false,
+            seedColorHex = this[Keys.SEED_COLOR_HEX],
+            paletteStyleName = this[Keys.PALETTE_STYLE],
+            specVersionName = this[Keys.SPEC_VERSION]
         )
     }
 
@@ -162,19 +164,39 @@ class AppearanceSettingsStore(private val context: Context) {
          */
         fun getInitialSettingsSync(context: Context): AppearanceSettings {
             val prefs = context.getSharedPreferences(SYNC_PREFS_NAME, Context.MODE_PRIVATE)
-            val darkModeName = prefs.getString(KEY_DARK_MODE, DarkModePreference.System.name)
-            val amoledDark = prefs.getBoolean(KEY_AMOLED_DARK, false)
-            val seedColorHex = prefs.getString(KEY_SEED_COLOR_HEX, SYSTEM_DYNAMIC_COLOR_HEX) ?: SYSTEM_DYNAMIC_COLOR_HEX
-            val paletteStyleName = prefs.getString(KEY_PALETTE_STYLE, PaletteStylePreference.TonalSpot.name)
-            val specVersionName = prefs.getString(KEY_SPEC_VERSION, ColorSpecVersion.Spec2025.name)
-
-            return AppearanceSettings(
-                darkMode = runCatching { DarkModePreference.valueOf(darkModeName ?: "") }.getOrDefault(DarkModePreference.System),
-                amoledDark = amoledDark,
-                seedColorHex = seedColorHex,
-                paletteStyle = runCatching { PaletteStylePreference.valueOf(paletteStyleName ?: "") }.getOrDefault(PaletteStylePreference.TonalSpot),
-                specVersion = runCatching { ColorSpecVersion.valueOf(specVersionName ?: "") }.getOrDefault(ColorSpecVersion.Spec2025)
+            return parseAppearanceSettings(
+                darkModeName = prefs.getString(KEY_DARK_MODE, null),
+                amoledDark = prefs.getBoolean(KEY_AMOLED_DARK, false),
+                seedColorHex = prefs.getString(KEY_SEED_COLOR_HEX, null),
+                paletteStyleName = prefs.getString(KEY_PALETTE_STYLE, null),
+                specVersionName = prefs.getString(KEY_SPEC_VERSION, null)
             )
+        }
+
+        private fun parseAppearanceSettings(
+            darkModeName: String?,
+            amoledDark: Boolean,
+            seedColorHex: String?,
+            paletteStyleName: String?,
+            specVersionName: String?
+        ): AppearanceSettings {
+            val default = AppearanceSettings()
+            return AppearanceSettings(
+                darkMode = darkModeName.toEnumOrDefault(default.darkMode),
+                amoledDark = amoledDark,
+                seedColorHex = seedColorHex ?: default.seedColorHex,
+                paletteStyle = paletteStyleName.toEnumOrDefault(default.paletteStyle),
+                specVersion = specVersionName.toEnumOrDefault(default.specVersion)
+            )
+        }
+
+        private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T {
+            if (this == null) return default
+            return try {
+                enumValueOf<T>(this)
+            } catch (_: IllegalArgumentException) {
+                default
+            }
         }
 
         /**

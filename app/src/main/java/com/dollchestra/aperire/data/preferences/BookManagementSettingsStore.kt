@@ -3,6 +3,7 @@ package com.dollchestra.aperire.data.preferences
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -11,7 +12,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
 private val Context.bookManagementDataStore by preferencesDataStore(name = "book_management_settings")
 
@@ -29,7 +32,8 @@ private val Context.bookManagementDataStore by preferencesDataStore(name = "book
  * 并发与线程安全模型：
  * - 依托 DataStore 事务保障读写线程安全，内部列表序列化采用原子换行符分隔。
  */
-class BookManagementSettingsStore(private val context: Context) {
+class BookManagementSettingsStore(context: Context) {
+    private val context: Context = context.applicationContext
 
     private object Keys {
         val SCAN_DIRECTORIES = stringPreferencesKey("scan_directories")
@@ -41,38 +45,38 @@ class BookManagementSettingsStore(private val context: Context) {
         val LAST_SCAN_TIMESTAMP = longPreferencesKey("last_scan_timestamp")
     }
 
-    /** 响应式监听书籍管理偏好的流式快照 */
-    val settingsFlow: Flow<BookManagementSettings> = context.bookManagementDataStore.data.map { preferences ->
-        val scanDirsStr = preferences[Keys.SCAN_DIRECTORIES]
-        val scanDirectories = if (scanDirsStr.isNullOrEmpty()) {
-            emptyList()
-        } else {
-            scanDirsStr.split("\n").filter { it.isNotBlank() }
-        }
-
-        val excludedDirsStr = preferences[Keys.EXCLUDED_DIRECTORIES]
-        val excludedDirectories = if (excludedDirsStr.isNullOrEmpty()) {
-            emptyList()
-        } else {
-            excludedDirsStr.split("\n").filter { it.isNotBlank() }
-        }
-
-        val supportedExts = preferences[Keys.SUPPORTED_EXTENSIONS] ?: BookFormat.DEFAULT_EXTENSIONS
-        val minFileSizeKb = preferences[Keys.MIN_FILE_SIZE_KB] ?: 0
-        val autoScanOnLaunch = preferences[Keys.AUTO_SCAN_ON_LAUNCH] ?: true
-        val singleFileDirectImport = preferences[Keys.SINGLE_FILE_DIRECT_IMPORT] ?: true
-        val lastScanTimestamp = preferences[Keys.LAST_SCAN_TIMESTAMP] ?: 0L
-
-        BookManagementSettings(
-            scanDirectories = scanDirectories,
-            excludedDirectories = excludedDirectories,
-            supportedExtensions = supportedExts,
-            minFileSizeKb = minFileSizeKb,
-            autoScanOnLaunch = autoScanOnLaunch,
-            singleFileDirectImport = singleFileDirectImport,
-            lastScanTimestamp = lastScanTimestamp
-        )
+    private fun parsePaths(raw: String?): List<String> {
+        if (raw.isNullOrEmpty()) return emptyList()
+        return raw.split("\n").filter { it.isNotBlank() }
     }
+
+    private fun serializePaths(paths: List<String>): String = paths.joinToString("\n")
+
+    /** 响应式监听书籍管理偏好的流式快照 */
+    val settingsFlow: Flow<BookManagementSettings> = context.bookManagementDataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { preferences ->
+            val default = BookManagementSettings()
+            val scanDirectories = parsePaths(preferences[Keys.SCAN_DIRECTORIES])
+            val excludedDirectories = parsePaths(preferences[Keys.EXCLUDED_DIRECTORIES])
+            val supportedExts = preferences[Keys.SUPPORTED_EXTENSIONS] ?: default.supportedExtensions
+            val minFileSizeKb = preferences[Keys.MIN_FILE_SIZE_KB] ?: default.minFileSizeKb
+            val autoScanOnLaunch = preferences[Keys.AUTO_SCAN_ON_LAUNCH] ?: default.autoScanOnLaunch
+            val singleFileDirectImport = preferences[Keys.SINGLE_FILE_DIRECT_IMPORT] ?: default.singleFileDirectImport
+            val lastScanTimestamp = preferences[Keys.LAST_SCAN_TIMESTAMP] ?: default.lastScanTimestamp
+
+            BookManagementSettings(
+                scanDirectories = scanDirectories,
+                excludedDirectories = excludedDirectories,
+                supportedExtensions = supportedExts,
+                minFileSizeKb = minFileSizeKb,
+                autoScanOnLaunch = autoScanOnLaunch,
+                singleFileDirectImport = singleFileDirectImport,
+                lastScanTimestamp = lastScanTimestamp
+            )
+        }
 
     /**
      * 向扫描白名单中新增 SAF 目录路径。
@@ -81,9 +85,9 @@ class BookManagementSettingsStore(private val context: Context) {
      */
     suspend fun addScanDirectory(path: String) {
         context.bookManagementDataStore.edit { preferences ->
-            val current = preferences[Keys.SCAN_DIRECTORIES]?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
+            val current = parsePaths(preferences[Keys.SCAN_DIRECTORIES])
             if (!current.contains(path)) {
-                preferences[Keys.SCAN_DIRECTORIES] = (current + path).joinToString("\n")
+                preferences[Keys.SCAN_DIRECTORIES] = serializePaths(current + path)
             }
         }
     }
@@ -95,8 +99,8 @@ class BookManagementSettingsStore(private val context: Context) {
      */
     suspend fun removeScanDirectory(path: String) {
         context.bookManagementDataStore.edit { preferences ->
-            val current = preferences[Keys.SCAN_DIRECTORIES]?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
-            preferences[Keys.SCAN_DIRECTORIES] = current.filter { it != path }.joinToString("\n")
+            val current = parsePaths(preferences[Keys.SCAN_DIRECTORIES])
+            preferences[Keys.SCAN_DIRECTORIES] = serializePaths(current.filter { it != path })
         }
     }
 
@@ -107,9 +111,9 @@ class BookManagementSettingsStore(private val context: Context) {
      */
     suspend fun addExcludedDirectory(path: String) {
         context.bookManagementDataStore.edit { preferences ->
-            val current = preferences[Keys.EXCLUDED_DIRECTORIES]?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
+            val current = parsePaths(preferences[Keys.EXCLUDED_DIRECTORIES])
             if (!current.contains(path)) {
-                preferences[Keys.EXCLUDED_DIRECTORIES] = (current + path).joinToString("\n")
+                preferences[Keys.EXCLUDED_DIRECTORIES] = serializePaths(current + path)
             }
         }
     }
@@ -121,8 +125,8 @@ class BookManagementSettingsStore(private val context: Context) {
      */
     suspend fun removeExcludedDirectory(path: String) {
         context.bookManagementDataStore.edit { preferences ->
-            val current = preferences[Keys.EXCLUDED_DIRECTORIES]?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
-            preferences[Keys.EXCLUDED_DIRECTORIES] = current.filter { it != path }.joinToString("\n")
+            val current = parsePaths(preferences[Keys.EXCLUDED_DIRECTORIES])
+            preferences[Keys.EXCLUDED_DIRECTORIES] = serializePaths(current.filter { it != path })
         }
     }
 

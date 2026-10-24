@@ -27,7 +27,8 @@ private val Context.syncSettingsDataStore by preferencesDataStore(name = "sync_s
  * 并发与线程安全模型：
  * - 依托 DataStore 内部原子快照与写互斥锁保障并发一致性，支持线程安全调用。
  */
-class SyncSettingsStore(private val context: Context) {
+class SyncSettingsStore(context: Context) {
+    private val context: Context = context.applicationContext
 
     private object Keys {
         val SYNC_READING_PROGRESS = booleanPreferencesKey("sync_reading_progress")
@@ -45,16 +46,34 @@ class SyncSettingsStore(private val context: Context) {
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
         .map { prefs ->
+            val default = SyncSettings()
             SyncSettings(
-                syncReadingProgress = prefs[Keys.SYNC_READING_PROGRESS] ?: true,
-                syncAnnotations = prefs[Keys.SYNC_ANNOTATIONS] ?: true,
-                syncCategories = prefs[Keys.SYNC_CATEGORIES] ?: true,
-                syncHistory = prefs[Keys.SYNC_HISTORY] ?: true,
-                syncSettings = prefs[Keys.SYNC_SETTINGS] ?: false,
-                syncBookFiles = prefs[Keys.SYNC_BOOK_FILES] ?: false,
-                syncBookFilesWifiOnly = prefs[Keys.SYNC_BOOK_FILES_WIFI_ONLY] ?: true
+                syncReadingProgress = prefs[Keys.SYNC_READING_PROGRESS] ?: default.syncReadingProgress,
+                syncAnnotations = prefs[Keys.SYNC_ANNOTATIONS] ?: default.syncAnnotations,
+                syncCategories = prefs[Keys.SYNC_CATEGORIES] ?: default.syncCategories,
+                syncHistory = prefs[Keys.SYNC_HISTORY] ?: default.syncHistory,
+                syncSettings = prefs[Keys.SYNC_SETTINGS] ?: default.syncSettings,
+                syncBookFiles = prefs[Keys.SYNC_BOOK_FILES] ?: default.syncBookFiles,
+                syncBookFilesWifiOnly = prefs[Keys.SYNC_BOOK_FILES_WIFI_ONLY] ?: default.syncBookFilesWifiOnly
             )
         }
+
+    /**
+     * 全量更新同步范围与传输策略设置。
+     *
+     * @param settings 待提交的同步配置实体
+     */
+    suspend fun updateSettings(settings: SyncSettings) {
+        context.syncSettingsDataStore.edit { prefs ->
+            prefs[Keys.SYNC_READING_PROGRESS] = settings.syncReadingProgress
+            prefs[Keys.SYNC_ANNOTATIONS] = settings.syncAnnotations
+            prefs[Keys.SYNC_CATEGORIES] = settings.syncCategories
+            prefs[Keys.SYNC_HISTORY] = settings.syncHistory
+            prefs[Keys.SYNC_SETTINGS] = settings.syncSettings
+            prefs[Keys.SYNC_BOOK_FILES] = settings.syncBookFiles
+            prefs[Keys.SYNC_BOOK_FILES_WIFI_ONLY] = settings.syncBookFilesWifiOnly
+        }
+    }
 
     /**
      * 更新阅读进度同步开关。

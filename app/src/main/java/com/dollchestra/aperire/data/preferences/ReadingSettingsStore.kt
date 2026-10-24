@@ -29,7 +29,7 @@ import com.dollchestra.aperire.domain.reader.ChapterTitleVariant
 import com.dollchestra.aperire.domain.reader.ProgressVariant
 import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 
-private val Context.dataStore by preferencesDataStore(name = "reading_settings")
+private val Context.readingDataStore by preferencesDataStore(name = "reading_settings")
 
 /**
  * 阅读器排版要素、翻页动效、触控交互与状态栏槽位偏好持久化数据源。
@@ -46,7 +46,8 @@ private val Context.dataStore by preferencesDataStore(name = "reading_settings")
  * 并发与线程安全模型：
  * - 依托 DataStore 内部不可变快照流与写互斥锁保障并发一致性，支持多协程高频提交更新。
  */
-class ReadingSettingsStore(private val context: Context) {
+class ReadingSettingsStore(context: Context) {
+    private val context: Context = context.applicationContext
 
     private object Keys {
         val FONT_SIZE = floatPreferencesKey("font_size_sp")
@@ -132,6 +133,15 @@ class ReadingSettingsStore(private val context: Context) {
         return runCatching { StatusBarComponent.valueOf(raw) }.getOrNull()
     }
 
+    private fun parseCustomTapGridActions(raw: String?, defaultActions: List<ReaderTapAction>): List<ReaderTapAction> {
+        if (raw.isNullOrBlank()) return defaultActions
+        val names = raw.split(",")
+        if (names.size != 9) return defaultActions
+        return names.map { name ->
+            runCatching { ReaderTapAction.valueOf(name.trim()) }.getOrDefault(ReaderTapAction.ToggleControls)
+        }
+    }
+
     private fun parseCustomThemes(raw: String?): List<ReaderThemeItem> {
         if (raw.isNullOrBlank()) return emptyList()
         return raw.split("\n").mapNotNull { line ->
@@ -157,7 +167,7 @@ class ReadingSettingsStore(private val context: Context) {
     }
 
     /** 响应式监听全局阅读偏好设置项快照流 */
-    val settingsFlow: Flow<ReadingSettings> = context.dataStore.data
+    val settingsFlow: Flow<ReadingSettings> = context.readingDataStore.data
         .catch { exception ->
             if (exception is IOException) {
                 emit(emptyPreferences())
@@ -166,124 +176,75 @@ class ReadingSettingsStore(private val context: Context) {
             }
         }
         .map { preferences ->
-        val default = ReadingSettings.DEFAULT
-        val themePresetName = preferences[Keys.THEME_PRESET] ?: default.themePreset.name
-        val pageModeName = preferences[Keys.PAGE_MODE] ?: default.pageMode.name
-        val pageTurnAnimationName = preferences[Keys.PAGE_TURN_ANIMATION] ?: default.pageTurnAnimation.name
-        val tapZoneLayoutName = preferences[Keys.TAP_ZONE_LAYOUT] ?: default.tapZoneLayout.name
-        val doubleTapActionName = preferences[Keys.DOUBLE_TAP_ACTION] ?: default.doubleTapAction.name
-        val customTapGridActionsRaw = preferences[Keys.CUSTOM_TAP_GRID_ACTIONS]
-        val customTapGridActions = if (!customTapGridActionsRaw.isNullOrBlank()) {
-            val names = customTapGridActionsRaw.split(",")
-            if (names.size == 9) {
-                names.map { name ->
-                    runCatching { ReaderTapAction.valueOf(name.trim()) }.getOrDefault(ReaderTapAction.ToggleControls)
-                }
-            } else {
+            val default = ReadingSettings()
+            val customTapGridActions = parseCustomTapGridActions(
+                preferences[Keys.CUSTOM_TAP_GRID_ACTIONS],
                 default.customTapGridActions
-            }
-        } else {
-            default.customTapGridActions
+            )
+            val customThemes = parseCustomThemes(preferences[Keys.CUSTOM_THEMES_SERIALIZED])
+
+            ReadingSettings(
+                fontSizeSp = preferences[Keys.FONT_SIZE] ?: default.fontSizeSp,
+                lineHeightMultiplier = preferences[Keys.LINE_HEIGHT_MULTIPLIER] ?: default.lineHeightMultiplier,
+                paragraphSpacingDp = preferences[Keys.PARAGRAPH_SPACING] ?: default.paragraphSpacingDp,
+                pagePaddingTopDp = preferences[Keys.PADDING_TOP] ?: default.pagePaddingTopDp,
+                pagePaddingBottomDp = preferences[Keys.PADDING_BOTTOM] ?: default.pagePaddingBottomDp,
+                pagePaddingLeftDp = preferences[Keys.PADDING_LEFT] ?: default.pagePaddingLeftDp,
+                pagePaddingRightDp = preferences[Keys.PADDING_RIGHT] ?: default.pagePaddingRightDp,
+                themePreset = preferences[Keys.THEME_PRESET].toEnumOrDefault(default.themePreset),
+                selectedThemeId = preferences[Keys.SELECTED_THEME_ID] ?: default.selectedThemeId,
+                customThemes = customThemes,
+                themeFollowSystem = preferences[Keys.THEME_FOLLOW_SYSTEM] ?: default.themeFollowSystem,
+                themeManualDarkMode = preferences[Keys.THEME_MANUAL_DARK_MODE] ?: default.themeManualDarkMode,
+                pageMode = preferences[Keys.PAGE_MODE].toEnumOrDefault(default.pageMode),
+                dampedPullSensitivity = preferences[Keys.DAMPED_PULL_SENSITIVITY].toEnumOrDefault(default.dampedPullSensitivity),
+                pageTurnAnimation = preferences[Keys.PAGE_TURN_ANIMATION].toEnumOrDefault(default.pageTurnAnimation),
+                scrollOverlapDp = preferences[Keys.SCROLL_OVERLAP_DP] ?: default.scrollOverlapDp,
+                edgeFadeMask = preferences[Keys.EDGE_FADE_MASK] ?: default.edgeFadeMask,
+                hideScrollBar = preferences[Keys.HIDE_SCROLL_BAR] ?: default.hideScrollBar,
+                tapSidesToTurn = preferences[Keys.TAP_SIDES_TO_TURN] ?: default.tapSidesToTurn,
+                swapTapZones = preferences[Keys.SWAP_TAP_ZONES] ?: default.swapTapZones,
+                oneHandedMode = preferences[Keys.ONE_HANDED_MODE] ?: default.oneHandedMode,
+                tapZoneLayout = preferences[Keys.TAP_ZONE_LAYOUT].toEnumOrDefault(default.tapZoneLayout),
+                customTapGridX1 = preferences[Keys.CUSTOM_TAP_GRID_X1] ?: default.customTapGridX1,
+                customTapGridX2 = preferences[Keys.CUSTOM_TAP_GRID_X2] ?: default.customTapGridX2,
+                customTapGridY1 = preferences[Keys.CUSTOM_TAP_GRID_Y1] ?: default.customTapGridY1,
+                customTapGridY2 = preferences[Keys.CUSTOM_TAP_GRID_Y2] ?: default.customTapGridY2,
+                customTapGridActions = customTapGridActions,
+                autoTurnEnabled = preferences[Keys.AUTO_TURN_ENABLED] ?: default.autoTurnEnabled,
+                autoTurnIntervalSeconds = preferences[Keys.AUTO_TURN_INTERVAL_SECONDS] ?: default.autoTurnIntervalSeconds,
+                doubleTapAction = preferences[Keys.DOUBLE_TAP_ACTION].toEnumOrDefault(default.doubleTapAction),
+                volumeKeyTurn = preferences[Keys.VOLUME_KEY_TURN] ?: default.volumeKeyTurn,
+                reverseVolumeKeys = preferences[Keys.REVERSE_VOLUME_KEYS] ?: default.reverseVolumeKeys,
+                hapticFeedback = preferences[Keys.HAPTIC_FEEDBACK] ?: default.hapticFeedback,
+                boundaryHapticFeedback = preferences[Keys.BOUNDARY_HAPTIC_FEEDBACK] ?: default.boundaryHapticFeedback,
+                keepScreenOn = preferences[Keys.KEEP_SCREEN_ON] ?: default.keepScreenOn,
+                overrideBookFont = preferences[Keys.OVERRIDE_BOOK_FONT] ?: default.overrideBookFont,
+                fontPreset = preferences[Keys.FONT_PRESET] ?: default.fontPreset,
+                fontWeight = preferences[Keys.FONT_WEIGHT] ?: default.fontWeight,
+                overrideBookLayout = preferences[Keys.OVERRIDE_BOOK_LAYOUT] ?: default.overrideBookLayout,
+                letterSpacingSp = preferences[Keys.LETTER_SPACING] ?: default.letterSpacingSp,
+                wordSpacingSp = preferences[Keys.WORD_SPACING] ?: default.wordSpacingSp,
+                indentChars = preferences[Keys.INDENT_CHARS] ?: default.indentChars,
+                textAlign = preferences[Keys.TEXT_ALIGN] ?: default.textAlign,
+                isHyphenationEnabled = preferences[Keys.IS_HYPHENATION_ENABLED] ?: default.isHyphenationEnabled,
+                disabledCssFilters = preferences[Keys.DISABLED_CSS_FILTERS] ?: default.disabledCssFilters,
+                chineseVariant = preferences[Keys.CHINESE_VARIANT] ?: default.chineseVariant,
+                isMergeEmptyLinesEnabled = preferences[Keys.IS_MERGE_EMPTY_LINES_ENABLED] ?: default.isMergeEmptyLinesEnabled,
+                headerLeftComponent = parseStatusBarComponent(preferences[Keys.HEADER_LEFT_COMPONENT], default.headerLeftComponent),
+                headerCenterComponent = parseStatusBarComponent(preferences[Keys.HEADER_CENTER_COMPONENT], default.headerCenterComponent),
+                headerRightComponent = parseStatusBarComponent(preferences[Keys.HEADER_RIGHT_COMPONENT], default.headerRightComponent),
+                footerLeftComponent = parseStatusBarComponent(preferences[Keys.FOOTER_LEFT_COMPONENT], default.footerLeftComponent),
+                footerCenterComponent = parseStatusBarComponent(preferences[Keys.FOOTER_CENTER_COMPONENT], default.footerCenterComponent),
+                footerRightComponent = parseStatusBarComponent(preferences[Keys.FOOTER_RIGHT_COMPONENT], default.footerRightComponent),
+                statusBarFontSizeSp = preferences[Keys.STATUS_BAR_FONT_SIZE] ?: default.statusBarFontSizeSp,
+                statusBarDimmed = preferences[Keys.STATUS_BAR_DIMMED] ?: default.statusBarDimmed,
+                timeBatteryVariant = preferences[Keys.TIME_BATTERY_VARIANT].toEnumOrDefault(default.timeBatteryVariant),
+                chapterTitleVariant = preferences[Keys.CHAPTER_TITLE_VARIANT].toEnumOrDefault(default.chapterTitleVariant),
+                progressVariant = preferences[Keys.PROGRESS_VARIANT].toEnumOrDefault(default.progressVariant),
+                standardPageCharCount = preferences[Keys.STANDARD_PAGE_CHAR_COUNT] ?: default.standardPageCharCount
+            )
         }
-
-        val headerLeft = parseStatusBarComponent(preferences[Keys.HEADER_LEFT_COMPONENT], default.headerLeftComponent)
-        val headerCenter = parseStatusBarComponent(preferences[Keys.HEADER_CENTER_COMPONENT], default.headerCenterComponent)
-        val headerRight = parseStatusBarComponent(preferences[Keys.HEADER_RIGHT_COMPONENT], default.headerRightComponent)
-        val footerLeft = parseStatusBarComponent(preferences[Keys.FOOTER_LEFT_COMPONENT], default.footerLeftComponent)
-        val footerCenter = parseStatusBarComponent(preferences[Keys.FOOTER_CENTER_COMPONENT], default.footerCenterComponent)
-        val footerRight = parseStatusBarComponent(preferences[Keys.FOOTER_RIGHT_COMPONENT], default.footerRightComponent)
-
-        val timeBatteryVariant = runCatching {
-            TimeBatteryVariant.valueOf(preferences[Keys.TIME_BATTERY_VARIANT] ?: "")
-        }.getOrDefault(default.timeBatteryVariant)
-
-        val chapterTitleVariant = runCatching {
-            ChapterTitleVariant.valueOf(preferences[Keys.CHAPTER_TITLE_VARIANT] ?: "")
-        }.getOrDefault(default.chapterTitleVariant)
-
-        val progressVariant = preferences[Keys.PROGRESS_VARIANT]?.let { raw ->
-            runCatching { ProgressVariant.valueOf(raw) }.getOrNull()
-        } ?: default.progressVariant
-
-        val statusBarFontSizeSp = preferences[Keys.STATUS_BAR_FONT_SIZE] ?: default.statusBarFontSizeSp
-        val statusBarDimmed = preferences[Keys.STATUS_BAR_DIMMED] ?: default.statusBarDimmed
-        val standardPageCharCount = preferences[Keys.STANDARD_PAGE_CHAR_COUNT] ?: default.standardPageCharCount
-
-        val paddingTop = preferences[Keys.PADDING_TOP] ?: default.pagePaddingTopDp
-        val paddingBottom = preferences[Keys.PADDING_BOTTOM] ?: default.pagePaddingBottomDp
-        val paddingLeft = preferences[Keys.PADDING_LEFT] ?: default.pagePaddingLeftDp
-        val paddingRight = preferences[Keys.PADDING_RIGHT] ?: default.pagePaddingRightDp
-        val selectedThemeId = preferences[Keys.SELECTED_THEME_ID] ?: default.selectedThemeId
-        val customThemes = parseCustomThemes(preferences[Keys.CUSTOM_THEMES_SERIALIZED])
-        val themeFollowSystem = preferences[Keys.THEME_FOLLOW_SYSTEM] ?: default.themeFollowSystem
-        val themeManualDarkMode = preferences[Keys.THEME_MANUAL_DARK_MODE] ?: default.themeManualDarkMode
-
-        ReadingSettings(
-            fontSizeSp = preferences[Keys.FONT_SIZE] ?: default.fontSizeSp,
-            lineHeightMultiplier = preferences[Keys.LINE_HEIGHT_MULTIPLIER] ?: default.lineHeightMultiplier,
-            paragraphSpacingDp = preferences[Keys.PARAGRAPH_SPACING] ?: default.paragraphSpacingDp,
-            pagePaddingTopDp = paddingTop,
-            pagePaddingBottomDp = paddingBottom,
-            pagePaddingLeftDp = paddingLeft,
-            pagePaddingRightDp = paddingRight,
-            themePreset = preferences[Keys.THEME_PRESET]?.let { name ->
-                runCatching { ReadingThemePreset.valueOf(name) }.getOrNull()
-            } ?: default.themePreset,
-            selectedThemeId = selectedThemeId,
-            customThemes = customThemes,
-            themeFollowSystem = themeFollowSystem,
-            themeManualDarkMode = themeManualDarkMode,
-            pageMode = runCatching { PageMode.valueOf(pageModeName) }.getOrDefault(default.pageMode),
-            dampedPullSensitivity = runCatching {
-                DampedPullSensitivity.valueOf(preferences[Keys.DAMPED_PULL_SENSITIVITY] ?: "")
-            }.getOrDefault(default.dampedPullSensitivity),
-            pageTurnAnimation = runCatching { PageTurnAnimation.valueOf(pageTurnAnimationName) }.getOrDefault(default.pageTurnAnimation),
-            scrollOverlapDp = preferences[Keys.SCROLL_OVERLAP_DP] ?: default.scrollOverlapDp,
-            edgeFadeMask = preferences[Keys.EDGE_FADE_MASK] ?: default.edgeFadeMask,
-            hideScrollBar = preferences[Keys.HIDE_SCROLL_BAR] ?: default.hideScrollBar,
-            tapSidesToTurn = preferences[Keys.TAP_SIDES_TO_TURN] ?: default.tapSidesToTurn,
-            swapTapZones = preferences[Keys.SWAP_TAP_ZONES] ?: default.swapTapZones,
-            oneHandedMode = preferences[Keys.ONE_HANDED_MODE] ?: default.oneHandedMode,
-            tapZoneLayout = runCatching { TapZoneLayout.valueOf(tapZoneLayoutName) }.getOrDefault(default.tapZoneLayout),
-            customTapGridX1 = preferences[Keys.CUSTOM_TAP_GRID_X1] ?: default.customTapGridX1,
-            customTapGridX2 = preferences[Keys.CUSTOM_TAP_GRID_X2] ?: default.customTapGridX2,
-            customTapGridY1 = preferences[Keys.CUSTOM_TAP_GRID_Y1] ?: default.customTapGridY1,
-            customTapGridY2 = preferences[Keys.CUSTOM_TAP_GRID_Y2] ?: default.customTapGridY2,
-            customTapGridActions = customTapGridActions,
-            autoTurnEnabled = preferences[Keys.AUTO_TURN_ENABLED] ?: default.autoTurnEnabled,
-            autoTurnIntervalSeconds = preferences[Keys.AUTO_TURN_INTERVAL_SECONDS] ?: default.autoTurnIntervalSeconds,
-            doubleTapAction = runCatching { DoubleTapAction.valueOf(doubleTapActionName) }.getOrDefault(default.doubleTapAction),
-            volumeKeyTurn = preferences[Keys.VOLUME_KEY_TURN] ?: default.volumeKeyTurn,
-            reverseVolumeKeys = preferences[Keys.REVERSE_VOLUME_KEYS] ?: default.reverseVolumeKeys,
-            hapticFeedback = preferences[Keys.HAPTIC_FEEDBACK] ?: default.hapticFeedback,
-            boundaryHapticFeedback = preferences[Keys.BOUNDARY_HAPTIC_FEEDBACK] ?: default.boundaryHapticFeedback,
-            keepScreenOn = preferences[Keys.KEEP_SCREEN_ON] ?: default.keepScreenOn,
-            overrideBookFont = preferences[Keys.OVERRIDE_BOOK_FONT] ?: default.overrideBookFont,
-            fontPreset = preferences[Keys.FONT_PRESET] ?: default.fontPreset,
-            fontWeight = preferences[Keys.FONT_WEIGHT] ?: default.fontWeight,
-            overrideBookLayout = preferences[Keys.OVERRIDE_BOOK_LAYOUT] ?: default.overrideBookLayout,
-            letterSpacingSp = preferences[Keys.LETTER_SPACING] ?: default.letterSpacingSp,
-            wordSpacingSp = preferences[Keys.WORD_SPACING] ?: default.wordSpacingSp,
-            indentChars = preferences[Keys.INDENT_CHARS] ?: default.indentChars,
-            textAlign = preferences[Keys.TEXT_ALIGN] ?: default.textAlign,
-            isHyphenationEnabled = preferences[Keys.IS_HYPHENATION_ENABLED] ?: default.isHyphenationEnabled,
-            disabledCssFilters = preferences[Keys.DISABLED_CSS_FILTERS] ?: default.disabledCssFilters,
-            chineseVariant = preferences[Keys.CHINESE_VARIANT] ?: default.chineseVariant,
-            isMergeEmptyLinesEnabled = preferences[Keys.IS_MERGE_EMPTY_LINES_ENABLED] ?: default.isMergeEmptyLinesEnabled,
-            headerLeftComponent = headerLeft,
-            headerCenterComponent = headerCenter,
-            headerRightComponent = headerRight,
-            footerLeftComponent = footerLeft,
-            footerCenterComponent = footerCenter,
-            footerRightComponent = footerRight,
-            statusBarFontSizeSp = statusBarFontSizeSp,
-            statusBarDimmed = statusBarDimmed,
-            timeBatteryVariant = timeBatteryVariant,
-            chapterTitleVariant = chapterTitleVariant,
-            progressVariant = progressVariant,
-            standardPageCharCount = standardPageCharCount
-        )
-    }
 
     /**
      * 全量更新阅读设置。
@@ -291,7 +252,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param settings 待写入的完整阅读设置实体
      */
     suspend fun updateSettings(settings: ReadingSettings) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.FONT_SIZE] = settings.fontSizeSp
             preferences[Keys.LINE_HEIGHT_MULTIPLIER] = settings.lineHeightMultiplier
             preferences[Keys.PARAGRAPH_SPACING] = settings.paragraphSpacingDp
@@ -360,7 +321,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param pageMode 目标翻页模式
      */
     suspend fun updatePageMode(pageMode: PageMode) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.PAGE_MODE] = pageMode.name
         }
     }
@@ -371,7 +332,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param sensitivity 阻尼拉动手势灵敏度
      */
     suspend fun updateDampedPullSensitivity(sensitivity: DampedPullSensitivity) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.DAMPED_PULL_SENSITIVITY] = sensitivity.name
         }
     }
@@ -382,7 +343,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param animation 翻页动效枚举
      */
     suspend fun updatePageTurnAnimation(animation: PageTurnAnimation) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.PAGE_TURN_ANIMATION] = animation.name
         }
     }
@@ -393,7 +354,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param overlapDp 重叠高度（单位 dp）
      */
     suspend fun updateScrollOverlapDp(overlapDp: Float) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.SCROLL_OVERLAP_DP] = overlapDp
         }
     }
@@ -404,7 +365,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param enabled 是否开启上下边缘渐变遮罩
      */
     suspend fun updateEdgeFadeMask(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.EDGE_FADE_MASK] = enabled
         }
     }
@@ -415,7 +376,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param hide 是否隐藏滚动条
      */
     suspend fun updateHideScrollBar(hide: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.HIDE_SCROLL_BAR] = hide
         }
     }
@@ -426,7 +387,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param enabled 是否允许屏幕两侧点击翻页
      */
     suspend fun updateTapSidesToTurn(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.TAP_SIDES_TO_TURN] = enabled
         }
     }
@@ -437,7 +398,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param enabled 是否互换左右点击热区
      */
     suspend fun updateSwapTapZones(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.SWAP_TAP_ZONES] = enabled
         }
     }
@@ -448,7 +409,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param enabled 是否启用单手模式
      */
     suspend fun updateOneHandedMode(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.ONE_HANDED_MODE] = enabled
         }
     }
@@ -459,7 +420,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param layout 热区布局方案
      */
     suspend fun updateTapZoneLayout(layout: TapZoneLayout) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.TAP_ZONE_LAYOUT] = layout.name
         }
     }
@@ -473,7 +434,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param y2 第二条水平分割线归一化 Y 坐标 [0.0, 1.0]
      */
     suspend fun updateCustomTapGridLines(x1: Float, x2: Float, y1: Float, y2: Float) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.CUSTOM_TAP_GRID_X1] = x1
             preferences[Keys.CUSTOM_TAP_GRID_X2] = x2
             preferences[Keys.CUSTOM_TAP_GRID_Y1] = y1
@@ -487,7 +448,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param actions 长度为 9 的触控行为枚举列表
      */
     suspend fun updateCustomTapGridActions(actions: List<ReaderTapAction>) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] = actions.joinToString(",") { it.name }
         }
     }
@@ -499,20 +460,11 @@ class ReadingSettingsStore(private val context: Context) {
      * @param action 目标绑定的触控行为枚举
      */
     suspend fun updateCustomTapGridCellAction(index: Int, action: ReaderTapAction) {
-        context.dataStore.edit { preferences ->
-            val currentRaw = preferences[Keys.CUSTOM_TAP_GRID_ACTIONS]
-            val currentList = if (!currentRaw.isNullOrBlank()) {
-                val names = currentRaw.split(",")
-                if (names.size == 9) {
-                    names.map { name ->
-                        runCatching { ReaderTapAction.valueOf(name.trim()) }.getOrDefault(ReaderTapAction.ToggleControls)
-                    }.toMutableList()
-                } else {
-                    DEFAULT_CUSTOM_TAP_GRID_ACTIONS.toMutableList()
-                }
-            } else {
-                DEFAULT_CUSTOM_TAP_GRID_ACTIONS.toMutableList()
-            }
+        context.readingDataStore.edit { preferences ->
+            val currentList = parseCustomTapGridActions(
+                raw = preferences[Keys.CUSTOM_TAP_GRID_ACTIONS],
+                defaultActions = DEFAULT_CUSTOM_TAP_GRID_ACTIONS
+            ).toMutableList()
             if (index in currentList.indices) {
                 currentList[index] = action
                 preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] = currentList.joinToString(",") { it.name }
@@ -524,7 +476,7 @@ class ReadingSettingsStore(private val context: Context) {
      * 重置自定义九宫格分割线与动作为标准等分默认值。
      */
     suspend fun resetCustomTapGrid() {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.CUSTOM_TAP_GRID_X1] = 0.33f
             preferences[Keys.CUSTOM_TAP_GRID_X2] = 0.67f
             preferences[Keys.CUSTOM_TAP_GRID_Y1] = 0.33f
@@ -539,7 +491,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param enabled 是否开启自动翻页
      */
     suspend fun updateAutoTurnEnabled(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.AUTO_TURN_ENABLED] = enabled
         }
     }
@@ -550,7 +502,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param seconds 翻页间隔秒数
      */
     suspend fun updateAutoTurnIntervalSeconds(seconds: Int) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.AUTO_TURN_INTERVAL_SECONDS] = seconds
         }
     }
@@ -561,7 +513,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param action 双击动作枚举
      */
     suspend fun updateDoubleTapAction(action: DoubleTapAction) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.DOUBLE_TAP_ACTION] = action.name
         }
     }
@@ -572,7 +524,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param enabled 是否允许音量键翻页
      */
     suspend fun updateVolumeKeyTurn(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.VOLUME_KEY_TURN] = enabled
         }
     }
@@ -583,7 +535,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param enabled 是否反转音量加减按键的翻页映射
      */
     suspend fun updateReverseVolumeKeys(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.REVERSE_VOLUME_KEYS] = enabled
         }
     }
@@ -594,7 +546,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param enabled 是否在翻页时触发触感反馈
      */
     suspend fun updateHapticFeedback(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.HAPTIC_FEEDBACK] = enabled
         }
     }
@@ -605,7 +557,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param enabled 是否在书籍边界拉拽时触发振动
      */
     suspend fun updateBoundaryHapticFeedback(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.BOUNDARY_HAPTIC_FEEDBACK] = enabled
         }
     }
@@ -616,7 +568,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param enabled 是否阻止屏幕自动休眠
      */
     suspend fun updateKeepScreenOn(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.KEEP_SCREEN_ON] = enabled
         }
     }
@@ -627,7 +579,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param enabled 是否强制使用用户自定义字体
      */
     suspend fun updateOverrideBookFont(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.OVERRIDE_BOOK_FONT] = enabled
         }
     }
@@ -638,7 +590,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param preset 字体预设标识
      */
     suspend fun updateFontPreset(preset: String) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.FONT_PRESET] = preset
         }
     }
@@ -649,7 +601,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param sizeSp 字号（单位 sp）
      */
     suspend fun updateFontSizeSp(sizeSp: Float) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.FONT_SIZE] = sizeSp
         }
     }
@@ -660,7 +612,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param weight 字重数值（如 400 正常、700 粗体）
      */
     suspend fun updateFontWeight(weight: Int) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.FONT_WEIGHT] = weight
         }
     }
@@ -671,7 +623,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param enabled 是否启用全局排版覆盖
      */
     suspend fun updateOverrideBookLayout(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.OVERRIDE_BOOK_LAYOUT] = enabled
         }
     }
@@ -682,7 +634,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param multiplier 行高倍率（如 1.5f）
      */
     suspend fun updateLineHeightMultiplier(multiplier: Float) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.LINE_HEIGHT_MULTIPLIER] = multiplier
         }
     }
@@ -693,7 +645,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param spacingDp 段落垂直间距（单位 dp）
      */
     suspend fun updateParagraphSpacingDp(spacingDp: Float) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.PARAGRAPH_SPACING] = spacingDp
         }
     }
@@ -704,7 +656,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param spacingSp 字母/文字横向间距（单位 sp）
      */
     suspend fun updateLetterSpacingSp(spacingSp: Float) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.LETTER_SPACING] = spacingSp
         }
     }
@@ -715,7 +667,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param spacingSp 单词横向间距（单位 sp）
      */
     suspend fun updateWordSpacingSp(spacingSp: Float) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.WORD_SPACING] = spacingSp
         }
     }
@@ -726,7 +678,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param chars 缩进字符数（如 2.0f）
      */
     suspend fun updateIndentChars(chars: Float) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.INDENT_CHARS] = chars
         }
     }
@@ -737,7 +689,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param align 对齐方式（如 "justify" 两端对齐、"left" 居左对齐）
      */
     suspend fun updateTextAlign(align: String) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.TEXT_ALIGN] = align
         }
     }
@@ -748,7 +700,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param enabled 是否启用排版连字符
      */
     suspend fun updateHyphenationEnabled(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.IS_HYPHENATION_ENABLED] = enabled
         }
     }
@@ -759,7 +711,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param filters 禁用的样式规则关键字集合
      */
     suspend fun updateDisabledCssFilters(filters: Set<String>) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.DISABLED_CSS_FILTERS] = filters
         }
     }
@@ -770,7 +722,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param variant 繁简转换方案（0 不转换、1 简体、2 繁体等）
      */
     suspend fun updateChineseVariant(variant: Int) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.CHINESE_VARIANT] = variant
         }
     }
@@ -781,7 +733,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param enabled 是否合并文本中的连续空行
      */
     suspend fun updateMergeEmptyLinesEnabled(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.IS_MERGE_EMPTY_LINES_ENABLED] = enabled
         }
     }
@@ -793,7 +745,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param component 待展示的组件类型，为 null 表示清空该槽位
      */
     suspend fun updateStatusBarSlot(slot: StatusBarSlot, component: StatusBarComponent?) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             val key = when (slot) {
                 StatusBarSlot.HeaderLeft -> Keys.HEADER_LEFT_COMPONENT
                 StatusBarSlot.HeaderCenter -> Keys.HEADER_CENTER_COMPONENT
@@ -812,7 +764,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param variant 时间与电量显示形态枚举
      */
     suspend fun updateTimeBatteryVariant(variant: TimeBatteryVariant) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.TIME_BATTERY_VARIANT] = variant.name
         }
     }
@@ -823,7 +775,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param variant 章节标题显示形态枚举
      */
     suspend fun updateChapterTitleVariant(variant: ChapterTitleVariant) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.CHAPTER_TITLE_VARIANT] = variant.name
         }
     }
@@ -834,7 +786,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param variant 阅读进度显示形态枚举
      */
     suspend fun updateProgressVariant(variant: ProgressVariant) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.PROGRESS_VARIANT] = variant.name
         }
     }
@@ -845,7 +797,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param count 单页基准字符数（如 800 字/页）
      */
     suspend fun updateStandardPageCharCount(count: Int) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.STANDARD_PAGE_CHAR_COUNT] = count
         }
     }
@@ -856,7 +808,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param fontSizeSp 状态栏字号（单位 sp）
      */
     suspend fun updateStatusBarFontSize(fontSizeSp: Float) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.STATUS_BAR_FONT_SIZE] = fontSizeSp
         }
     }
@@ -867,7 +819,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param dimmed 是否启用状态栏低对比度淡显
      */
     suspend fun updateStatusBarDimmed(dimmed: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.STATUS_BAR_DIMMED] = dimmed
         }
     }
@@ -876,19 +828,20 @@ class ReadingSettingsStore(private val context: Context) {
      * 将状态栏各个槽位配置与样式重置为系统默认布局。
      */
     suspend fun resetStatusBarSettings() {
-        context.dataStore.edit { preferences ->
-            preferences[Keys.HEADER_LEFT_COMPONENT] = StatusBarComponent.ChapterTitle.name
-            preferences[Keys.HEADER_CENTER_COMPONENT] = "NONE"
-            preferences[Keys.HEADER_RIGHT_COMPONENT] = "NONE"
-            preferences[Keys.FOOTER_LEFT_COMPONENT] = StatusBarComponent.ReadingProgress.name
-            preferences[Keys.FOOTER_CENTER_COMPONENT] = "NONE"
-            preferences[Keys.FOOTER_RIGHT_COMPONENT] = StatusBarComponent.TimeAndBattery.name
-            preferences[Keys.STATUS_BAR_FONT_SIZE] = 11f
-            preferences[Keys.STATUS_BAR_DIMMED] = true
-            preferences[Keys.TIME_BATTERY_VARIANT] = TimeBatteryVariant.TimeAndIcon.name
-            preferences[Keys.CHAPTER_TITLE_VARIANT] = ChapterTitleVariant.TitleOnly.name
-            preferences[Keys.PROGRESS_VARIANT] = ProgressVariant.TotalPercentage.name
-            preferences[Keys.STANDARD_PAGE_CHAR_COUNT] = 800
+        context.readingDataStore.edit { preferences ->
+            val default = ReadingSettings()
+            preferences[Keys.HEADER_LEFT_COMPONENT] = default.headerLeftComponent?.name ?: "NONE"
+            preferences[Keys.HEADER_CENTER_COMPONENT] = default.headerCenterComponent?.name ?: "NONE"
+            preferences[Keys.HEADER_RIGHT_COMPONENT] = default.headerRightComponent?.name ?: "NONE"
+            preferences[Keys.FOOTER_LEFT_COMPONENT] = default.footerLeftComponent?.name ?: "NONE"
+            preferences[Keys.FOOTER_CENTER_COMPONENT] = default.footerCenterComponent?.name ?: "NONE"
+            preferences[Keys.FOOTER_RIGHT_COMPONENT] = default.footerRightComponent?.name ?: "NONE"
+            preferences[Keys.STATUS_BAR_FONT_SIZE] = default.statusBarFontSizeSp
+            preferences[Keys.STATUS_BAR_DIMMED] = default.statusBarDimmed
+            preferences[Keys.TIME_BATTERY_VARIANT] = default.timeBatteryVariant.name
+            preferences[Keys.CHAPTER_TITLE_VARIANT] = default.chapterTitleVariant.name
+            preferences[Keys.PROGRESS_VARIANT] = default.progressVariant.name
+            preferences[Keys.STANDARD_PAGE_CHAR_COUNT] = default.standardPageCharCount
         }
     }
 
@@ -898,16 +851,9 @@ class ReadingSettingsStore(private val context: Context) {
      * @param themeId 预设或自定义主题 ID
      */
     suspend fun updateSelectedThemeId(themeId: String) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.SELECTED_THEME_ID] = themeId
-            val matchedPreset = when (themeId) {
-                "paper" -> ReadingThemePreset.Paper
-                "wheat" -> ReadingThemePreset.Wheat
-                "grass" -> ReadingThemePreset.Grass
-                "deep_sea" -> ReadingThemePreset.DeepSea
-                "sunset" -> ReadingThemePreset.Sunset
-                else -> null
-            }
+            val matchedPreset = ReadingThemePreset.entries.firstOrNull { it.id == themeId }
             if (matchedPreset != null) {
                 preferences[Keys.THEME_PRESET] = matchedPreset.name
             }
@@ -920,7 +866,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param themes 自定义主题条目列表
      */
     suspend fun updateCustomThemes(themes: List<ReaderThemeItem>) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.CUSTOM_THEMES_SERIALIZED] = serializeCustomThemes(themes)
         }
     }
@@ -941,7 +887,7 @@ class ReadingSettingsStore(private val context: Context) {
         darkBg: String,
         darkText: String
     ) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             val existing = parseCustomThemes(preferences[Keys.CUSTOM_THEMES_SERIALIZED])
             val updated = existing.map {
                 if (it.id == themeId) {
@@ -963,7 +909,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param follow 是否跟随系统深浅色模式
      */
     suspend fun updateThemeFollowSystem(follow: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.THEME_FOLLOW_SYSTEM] = follow
         }
     }
@@ -974,7 +920,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param isDark 是否在非跟随系统时启用深色配色
      */
     suspend fun updateThemeManualDarkMode(isDark: Boolean) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.THEME_MANUAL_DARK_MODE] = isDark
         }
     }
@@ -988,7 +934,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param right 右侧边距（单位 dp）
      */
     suspend fun updatePageMargins(top: Float, bottom: Float, left: Float, right: Float) {
-        context.dataStore.edit { preferences ->
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.PADDING_TOP] = top
             preferences[Keys.PADDING_BOTTOM] = bottom
             preferences[Keys.PADDING_LEFT] = left
@@ -1002,10 +948,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param margin 顶部边距数值（单位 dp）
      */
     suspend fun updateMarginTopDp(margin: Float) {
-        context.dataStore.edit { preferences ->
-            if (preferences[Keys.PADDING_BOTTOM] == null) {
-                preferences[Keys.PADDING_BOTTOM] = ReadingSettings.DEFAULT.pagePaddingBottomDp
-            }
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.PADDING_TOP] = margin
         }
     }
@@ -1016,10 +959,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param margin 底部边距数值（单位 dp）
      */
     suspend fun updateMarginBottomDp(margin: Float) {
-        context.dataStore.edit { preferences ->
-            if (preferences[Keys.PADDING_TOP] == null) {
-                preferences[Keys.PADDING_TOP] = ReadingSettings.DEFAULT.pagePaddingTopDp
-            }
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.PADDING_BOTTOM] = margin
         }
     }
@@ -1030,10 +970,7 @@ class ReadingSettingsStore(private val context: Context) {
      * @param margin 左侧边距数值（单位 dp）
      */
     suspend fun updateMarginLeftDp(margin: Float) {
-        context.dataStore.edit { preferences ->
-            if (preferences[Keys.PADDING_RIGHT] == null) {
-                preferences[Keys.PADDING_RIGHT] = ReadingSettings.DEFAULT.pagePaddingRightDp
-            }
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.PADDING_LEFT] = margin
         }
     }
@@ -1044,11 +981,17 @@ class ReadingSettingsStore(private val context: Context) {
      * @param margin 右侧边距数值（单位 dp）
      */
     suspend fun updateMarginRightDp(margin: Float) {
-        context.dataStore.edit { preferences ->
-            if (preferences[Keys.PADDING_LEFT] == null) {
-                preferences[Keys.PADDING_LEFT] = ReadingSettings.DEFAULT.pagePaddingLeftDp
-            }
+        context.readingDataStore.edit { preferences ->
             preferences[Keys.PADDING_RIGHT] = margin
+        }
+    }
+
+    private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T {
+        if (this == null) return default
+        return try {
+            enumValueOf<T>(this)
+        } catch (_: IllegalArgumentException) {
+            default
         }
     }
 }

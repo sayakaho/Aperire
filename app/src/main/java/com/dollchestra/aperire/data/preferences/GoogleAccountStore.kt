@@ -11,6 +11,7 @@ import com.dollchestra.aperire.data.storage.CryptoEngine
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
@@ -30,7 +31,8 @@ private val Context.googleAccountDataStore by preferencesDataStore(name = "googl
  * 并发与线程安全模型：
  * - ID Token 经 [CryptoEngine] 执行硬件安全 AES-GCM 加密后写入 DataStore 事务，具备跨线程并发安全性。
  */
-class GoogleAccountStore(private val context: Context) {
+class GoogleAccountStore(context: Context) {
+    private val context: Context = context.applicationContext
 
     private object Keys {
         val EMAIL = stringPreferencesKey("google_email")
@@ -68,11 +70,13 @@ class GoogleAccountStore(private val context: Context) {
     val lastUploadTimeFlow: Flow<Long> = context.googleAccountDataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { prefs -> prefs[Keys.LAST_UPLOAD_TIME] ?: 0L }
+        .distinctUntilChanged()
 
     /** 响应式监听最近一次与 Google Drive 完成双向合并同步的毫秒时间戳 */
     val lastSyncTimeFlow: Flow<Long> = context.googleAccountDataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { prefs -> prefs[Keys.LAST_SYNC_TIME] ?: 0L }
+        .distinctUntilChanged()
 
     /**
      * 保存 Google 账号资料并对 ID Token 执行硬件加密。

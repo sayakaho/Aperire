@@ -10,6 +10,7 @@ import com.dollchestra.aperire.data.storage.CryptoEngine
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
@@ -29,7 +30,8 @@ private val Context.webDavDataStore by preferencesDataStore(name = "webdav_confi
  * 并发与线程安全模型：
  * - 密码经 [CryptoEngine] 加解密，由 DataStore 内部事务锁保障读写线程安全。
  */
-class WebDavConfigStore(private val context: Context) {
+class WebDavConfigStore(context: Context) {
+    private val context: Context = context.applicationContext
 
     private object Keys {
         val SERVER_URL = stringPreferencesKey("webdav_server_url")
@@ -48,14 +50,15 @@ class WebDavConfigStore(private val context: Context) {
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
         .map { prefs ->
+            val default = WebDavConfig()
             val encodedPass = prefs[Keys.PASSWORD_ENCODED] ?: ""
             val decodedPass = decodePassword(encodedPass)
 
             WebDavConfig(
-                serverUrl = prefs[Keys.SERVER_URL] ?: "",
-                username = prefs[Keys.USERNAME] ?: "",
+                serverUrl = prefs[Keys.SERVER_URL] ?: default.serverUrl,
+                username = prefs[Keys.USERNAME] ?: default.username,
                 password = decodedPass,
-                rootDirectory = prefs[Keys.ROOT_DIRECTORY] ?: "/Aperire"
+                rootDirectory = prefs[Keys.ROOT_DIRECTORY] ?: default.rootDirectory
             )
         }
 
@@ -63,16 +66,19 @@ class WebDavConfigStore(private val context: Context) {
     val lastUploadTimeFlow: Flow<Long> = context.webDavDataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { prefs -> prefs[Keys.LAST_UPLOAD_TIME] ?: 0L }
+        .distinctUntilChanged()
 
     /** 响应式监听最近一次与 WebDAV 完成双向合并同步的物理毫秒时间戳 */
     val lastSyncTimeFlow: Flow<Long> = context.webDavDataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { prefs -> prefs[Keys.LAST_SYNC_TIME] ?: 0L }
+        .distinctUntilChanged()
 
     /** 响应式监听最近一次 WebDAV 服务端连通性测试成功的物理毫秒时间戳 */
     val lastVerifiedTimeFlow: Flow<Long> = context.webDavDataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { prefs -> prefs[Keys.LAST_VERIFIED_TIME] ?: 0L }
+        .distinctUntilChanged()
 
     /**
      * 写入并更新 WebDAV 连接参数，密码自动调用 [CryptoEngine] 进行硬件级加密。
@@ -126,11 +132,7 @@ class WebDavConfigStore(private val context: Context) {
      */
     suspend fun clearConfig() {
         context.webDavDataStore.edit { prefs ->
-            prefs.remove(Keys.SERVER_URL)
-            prefs.remove(Keys.USERNAME)
-            prefs.remove(Keys.PASSWORD_ENCODED)
-            prefs.remove(Keys.ROOT_DIRECTORY)
-            prefs.remove(Keys.LAST_VERIFIED_TIME)
+            prefs.clear()
         }
     }
 
