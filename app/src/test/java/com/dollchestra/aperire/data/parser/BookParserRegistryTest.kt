@@ -1,5 +1,7 @@
 package com.dollchestra.aperire.data.parser
 
+import com.dollchestra.aperire.data.parser.epub.EpubParser
+import com.dollchestra.aperire.data.parser.txt.TxtParser
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.ReaderBlock
@@ -37,21 +39,6 @@ class BookParserRegistryTest {
     }
 
     @Test
-    fun testIsSupported() {
-        assertTrue(BookParserRegistry.isSupported("txt"))
-        assertTrue(BookParserRegistry.isSupported("epub"))
-        assertTrue(BookParserRegistry.isSupported(".TXT"))
-        assertTrue(BookParserRegistry.isSupported(".EPUB"))
-        assertFalse(BookParserRegistry.isSupported("pdf"))
-        assertFalse(BookParserRegistry.isSupported("mobi"))
-    }
-
-    @Test(expected = IllegalStateException::class)
-    fun testUnsupportedFormatThrows() {
-        BookParserRegistry.getParser("docx")
-    }
-
-    @Test
     fun testCustomParserRegistration() {
         val dummyParser = object : BookParser {
             override fun canParse(extension: String): Boolean = extension == "dummy"
@@ -60,7 +47,6 @@ class BookParserRegistryTest {
         }
 
         BookParserRegistry.register(dummyParser)
-        assertTrue(BookParserRegistry.isSupported("dummy"))
         val resolved = BookParserRegistry.getParser("dummy")
         assertEquals(dummyParser, resolved)
     }

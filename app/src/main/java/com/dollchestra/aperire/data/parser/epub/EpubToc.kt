@@ -13,7 +13,7 @@ import org.jsoup.parser.Parser
  * @property href 相对归档的超链接目标（可能携带锚点，如 "ch1.xhtml#sec1"）
  * @property children 嵌套子目录列表
  */
-data class EpubTocItem(
+internal data class EpubTocItem(
     val title: String,
     val href: String,
     val children: List<EpubTocItem> = emptyList()
@@ -22,7 +22,7 @@ data class EpubTocItem(
 /**
  * EPUB 章节切片构建与结构化大纲目录映射结果。
  */
-data class EpubChaptersResult(
+internal data class EpubChaptersResult(
     val chapters: List<Chapter>,
     val toc: List<EpubTocItem>,
     val wordCount: Long,
@@ -33,7 +33,7 @@ data class EpubChaptersResult(
  * EPUB 目录树解析与逻辑章节构建器。
  * 结合 Spine 阅读序与 TOC 权威条目，将物理 XHTML 文件流划分为逻辑章节（合并多切片分卷、拆分单文件多锚点）。
  */
-object EpubTocParser {
+internal object EpubTocParser {
 
     /**
      * 从 EPUB 归档中解析出完整的原始目录大纲树。
@@ -42,7 +42,7 @@ object EpubTocParser {
      * @param packageInfo OPF 包文件元数据
      * @return 包含层级关系的 [EpubTocItem] 列表
      */
-    fun parseToc(archive: EpubArchive, packageInfo: EpubPackageInfo): List<EpubTocItem> {
+    internal fun parseToc(archive: EpubArchive, packageInfo: EpubPackageInfo): List<EpubTocItem> {
         // 1. 优先尝试 EPUB 3 Nav
         val navItem = packageInfo.manifest.values.firstOrNull { it.properties.contains("nav", ignoreCase = true) }
         if (navItem != null && archive.hasEntry(navItem.fullPath)) {
@@ -89,7 +89,7 @@ object EpubTocParser {
                     val fullHref = if (rawHref.startsWith("#")) {
                         navItem.fullPath + rawHref
                     } else {
-                        ReaderPathMath.resolveRelative(navBaseDir, decodeUrl(rawHref))
+                        ReaderPathMath.resolveRelative(navBaseDir, EpubMetadataParser.decodeUrl(rawHref))
                     }
                     val (filePath, anchor) = archive.splitHref(fullHref)
                     val resolvedHref = if (!anchor.isNullOrEmpty()) "$filePath#$anchor" else filePath
@@ -117,7 +117,7 @@ object EpubTocParser {
                 val fullHref = if (rawSrc.startsWith("#")) {
                     ncxItem.fullPath + rawSrc
                 } else {
-                    ReaderPathMath.resolveRelative(ncxBaseDir, decodeUrl(rawSrc))
+                    ReaderPathMath.resolveRelative(ncxBaseDir, EpubMetadataParser.decodeUrl(rawSrc))
                 }
                 val (filePath, anchor) = archive.splitHref(fullHref)
                 if (!anchor.isNullOrEmpty()) "$filePath#$anchor" else filePath
@@ -180,7 +180,7 @@ object EpubTocParser {
      * 结合 Spine 阅读序与 TOC 条目映射构建逻辑章节。
      * 导入阶段仅基于清单与目录索引快速划分章节边界，正文 XHTML 解包与精准排版由阅读流水线延迟按需处理。
      */
-    fun buildChapters(
+    internal fun buildChapters(
         bookId: Long,
         packageInfo: EpubPackageInfo,
         archive: EpubArchive
@@ -471,13 +471,5 @@ object EpubTocParser {
             )
         }
         return result
-    }
-
-    private fun decodeUrl(url: String): String {
-        return try {
-            java.net.URLDecoder.decode(url, "UTF-8")
-        } catch (_: Exception) {
-            url
-        }
     }
 }

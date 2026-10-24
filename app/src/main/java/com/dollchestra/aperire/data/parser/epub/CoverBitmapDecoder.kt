@@ -2,7 +2,6 @@ package com.dollchestra.aperire.data.parser.epub
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.os.Build
 import java.io.File
 
 /**
@@ -47,11 +46,7 @@ object CoverBitmapDecoder {
 
         val decodeOptions = BitmapFactory.Options().apply {
             this.inSampleSize = inSampleSize.coerceAtLeast(1)
-            inPreferredConfig = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Bitmap.Config.HARDWARE
-            } else {
-                Bitmap.Config.RGB_565
-            }
+            inPreferredConfig = Bitmap.Config.HARDWARE
         }
 
         return BitmapFactory.decodeFile(file.absolutePath, decodeOptions)

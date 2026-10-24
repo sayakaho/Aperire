@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.data.parser
 
+import com.dollchestra.aperire.data.parser.txt.TxtParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

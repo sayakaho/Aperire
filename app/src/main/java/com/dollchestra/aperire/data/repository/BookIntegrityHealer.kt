@@ -6,10 +6,10 @@ import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.entity.BookManifestEntity
 import com.dollchestra.aperire.data.db.entity.ChapterEntity
-import com.dollchestra.aperire.data.parser.EpubParser
 import com.dollchestra.aperire.data.parser.ParsedBook
-import com.dollchestra.aperire.data.parser.TxtParser
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
+import com.dollchestra.aperire.data.parser.epub.EpubParser
+import com.dollchestra.aperire.data.parser.txt.TxtParser
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.data.storage.FileProbe
 import com.dollchestra.aperire.domain.book.Book

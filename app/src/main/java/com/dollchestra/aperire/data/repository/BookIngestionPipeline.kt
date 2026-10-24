@@ -10,10 +10,10 @@ import com.dollchestra.aperire.data.db.entity.BookManifestEntity
 import com.dollchestra.aperire.data.db.entity.ChapterEntity
 import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
 import com.dollchestra.aperire.data.parser.BookParserRegistry
-import com.dollchestra.aperire.data.parser.EpubParser
 import com.dollchestra.aperire.data.parser.ParsedBook
-import com.dollchestra.aperire.data.parser.TxtParser
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
+import com.dollchestra.aperire.data.parser.epub.EpubParser
+import com.dollchestra.aperire.data.parser.txt.TxtParser
 import com.dollchestra.aperire.data.remote.sync.SyncBookManifestRecord
 import com.dollchestra.aperire.data.storage.BookScanner
 import com.dollchestra.aperire.data.storage.BookStorageHelper

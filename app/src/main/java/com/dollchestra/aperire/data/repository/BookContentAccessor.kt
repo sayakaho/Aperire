@@ -3,10 +3,10 @@ package com.dollchestra.aperire.data.repository
 import android.content.Context
 import android.graphics.Bitmap
 import com.dollchestra.aperire.data.db.AppDatabase
-import com.dollchestra.aperire.data.parser.EpubParser
-import com.dollchestra.aperire.data.parser.TxtParser
 import com.dollchestra.aperire.data.parser.epub.CoverBitmapDecoder
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
+import com.dollchestra.aperire.data.parser.epub.EpubParser
+import com.dollchestra.aperire.data.parser.txt.TxtParser
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.reader.ReaderBlock

@@ -1,8 +1,7 @@
-package com.dollchestra.aperire.data.parser
+package com.dollchestra.aperire.data.parser.epub
 
-import com.dollchestra.aperire.data.parser.epub.EpubArchive
-import com.dollchestra.aperire.data.parser.epub.EpubMetadataParser
-import com.dollchestra.aperire.data.parser.epub.EpubTocParser
+import com.dollchestra.aperire.data.parser.BookParser
+import com.dollchestra.aperire.data.parser.ParsedBook
 import com.dollchestra.aperire.domain.book.BookFormat
 import java.io.File
 import java.io.FileOutputStream
@@ -87,15 +86,6 @@ object EpubParser : BookParser {
         if (coverPath == null) return false
         return EpubArchive.open(epubFile).use { archive ->
             extractCover(archive, coverPath, outputFile)
-        }
-    }
-
-    /**
-     * 自动从 EPUB 文件中嗅探封面并导出至目标文件。
-     */
-    fun extractCover(epubFile: File, outputFile: File): Boolean {
-        return EpubArchive.open(epubFile).use { archive ->
-            extractCover(archive, outputFile)
         }
     }
 

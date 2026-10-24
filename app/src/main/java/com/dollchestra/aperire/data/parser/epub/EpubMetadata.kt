@@ -9,7 +9,7 @@ import org.jsoup.parser.Parser
  *
  * @property fullPath 解析后在归档内的规范相对路径
  */
-data class EpubManifestItem(
+internal data class EpubManifestItem(
     val id: String,
     val href: String,
     val fullPath: String,
@@ -24,7 +24,7 @@ data class EpubManifestItem(
  * @property manifest 映射表，key 为 item id，value 为清单项条目
  * @property spine 阅读物理顺序对应的文件规范路径列表
  */
-data class EpubPackageInfo(
+internal data class EpubPackageInfo(
     val title: String,
     val author: String?,
     val description: String?,
@@ -65,7 +65,7 @@ data class EpubPackageInfo(
  * 并发与线程安全模型：
  * - 无可变共享状态，所有解析操作仅依赖传入的 [EpubArchive] 参数，具备线程安全性。
  */
-object EpubMetadataParser {
+internal object EpubMetadataParser {
 
     /**
      * 定位 EPUB 归档内部的 OPF 包文件规范相对路径。
@@ -423,7 +423,7 @@ object EpubMetadataParser {
         return manifest.values.firstOrNull { it.mediaType.startsWith("image/", ignoreCase = true) }?.fullPath
     }
 
-    private fun decodeUrl(url: String): String {
+    internal fun decodeUrl(url: String): String {
         return try {
             java.net.URLDecoder.decode(url, "UTF-8")
         } catch (_: Exception) {

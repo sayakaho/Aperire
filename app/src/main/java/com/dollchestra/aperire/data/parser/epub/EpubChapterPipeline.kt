@@ -56,18 +56,6 @@ class EpubChapterPipeline(
         imageDimensionsCache.evictAll()
     }
 
-    /**
-     * 判断指定章节是否已完成清洗与 Stage 包装并缓存在内存中。
-     */
-    fun isCached(bookId: Long, normalizedTarget: String, chapterIndex: Int): Boolean {
-        val htmlCacheKey = "$bookId:$normalizedTarget:$chapterIndex"
-        return processedChapterCache.get(htmlCacheKey) != null
-    }
-
-    private fun extractEntryPath(archive: EpubArchive, rawPath: String): String {
-        return archive.extractEntryPath(rawPath)
-    }
-
     private fun findMatchingChapter(
         targetPath: String,
         normalizedTarget: String,
@@ -113,7 +101,7 @@ class EpubChapterPipeline(
         chapters: List<Chapter> = emptyList(),
         resolvedChapter: Chapter? = null
     ): Pair<String, ChapterHarvest> {
-        val normalizedTarget = extractEntryPath(archive, targetPath)
+        val normalizedTarget = archive.extractEntryPath(targetPath)
         val targetChapter = resolvedChapter ?: findMatchingChapter(targetPath, normalizedTarget, chapters)
         val chapterIndex = targetChapter?.index ?: 0
         val htmlCacheKey = "$bookId:$normalizedTarget:$chapterIndex"
@@ -121,7 +109,7 @@ class EpubChapterPipeline(
         processedChapterCache.get(htmlCacheKey)?.let { return it.html to it.harvest }
 
         val splitPaths = targetChapter?.resourcePaths
-            ?.map { extractEntryPath(archive, it) }
+            ?.map { archive.extractEntryPath(it) }
             ?.filter { archive.hasEntry(it) }
             ?: emptyList()
 
@@ -712,7 +700,7 @@ class EpubChapterPipeline(
  * - 仅读取图片流前部数千字节 Header 即可算出几何尺寸，避免将全图像素解码载入堆内存；
  * - 耗时小于 0.1ms，脱机单元测试友好。
  */
-internal object ImageHeaderParser {
+private object ImageHeaderParser {
     /**
      * 从归档流中提取指定图片路径的像素尺寸。
      */

@@ -1,5 +1,7 @@
 package com.dollchestra.aperire.data.parser
 
+import com.dollchestra.aperire.data.parser.epub.EpubParser
+import com.dollchestra.aperire.data.parser.txt.TxtParser
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
@@ -115,16 +117,5 @@ object BookParserRegistry {
         val cleanExt = extension.lowercase().removePrefix(".")
         return parsers.firstOrNull { it.canParse(cleanExt) }
             ?: error("Unsupported file format: .$cleanExt")
-    }
-
-    /**
-     * 检查给定的文件扩展名是否受系统支持。
-     *
-     * @param extension 文件扩展名（可带或不带点号）
-     * @return 若存在支持的解析器返回 true，否则返回 false
-     */
-    fun isSupported(extension: String): Boolean {
-        val cleanExt = extension.lowercase().removePrefix(".")
-        return parsers.any { it.canParse(cleanExt) }
     }
 }

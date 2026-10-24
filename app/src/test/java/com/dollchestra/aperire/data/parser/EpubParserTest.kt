@@ -2,6 +2,7 @@ package com.dollchestra.aperire.data.parser
 
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.parser.epub.EpubChapterPipeline
+import com.dollchestra.aperire.data.parser.epub.EpubParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -42,7 +43,9 @@ class EpubParserTest {
         // 5. 验证封面提取
         assertNotNull("解析出的 coverPath 不应为空", bookInfo.coverPath)
         val tempCoverFile = File.createTempFile("cover_test_", ".jpg").apply { deleteOnExit() }
-        val extracted = EpubParser.extractCover(sampleFile, tempCoverFile)
+        val extracted = EpubArchive.open(sampleFile).use { archive ->
+            EpubParser.extractCover(archive, tempCoverFile)
+        }
         assertTrue("封面提取必须成功", extracted)
         assertTrue("封面文件大小应大于 0", tempCoverFile.length() > 0)
 

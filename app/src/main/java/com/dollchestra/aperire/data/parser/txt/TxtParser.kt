@@ -1,15 +1,18 @@
-package com.dollchestra.aperire.data.parser
+package com.dollchestra.aperire.data.parser.txt
 
-import com.dollchestra.aperire.domain.book.Chapter
+import android.content.Context
+import com.dollchestra.aperire.data.parser.BookParser
+import com.dollchestra.aperire.data.parser.ParsedBook
+import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
-import com.dollchestra.aperire.domain.reader.service.WordCounter
-import java.io.FileInputStream
-
 import com.dollchestra.aperire.domain.reader.ReaderBlock
 import com.dollchestra.aperire.domain.reader.TextType
+import com.dollchestra.aperire.domain.reader.service.WordCounter
 import java.io.File
+import java.io.FileInputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
@@ -99,13 +102,13 @@ object TxtParser : BookParser {
         )
     }
 
-    suspend fun loadChapterBlocks(context: android.content.Context, book: Book, chapter: Chapter): List<ReaderBlock> {
-        val sandboxFile = com.dollchestra.aperire.data.storage.BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
+    suspend fun loadChapterBlocks(context: Context, book: Book, chapter: Chapter): List<ReaderBlock> {
+        val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
         return if (sandboxFile != null) {
             loadChapterBlocks(sandboxFile, book, chapter)
         } else {
             loadChapterBlocks(
-                inputStreamProvider = { com.dollchestra.aperire.data.storage.BookStorageHelper.openInputStream(context, book.fileUri) },
+                inputStreamProvider = { BookStorageHelper.openInputStream(context, book.fileUri) },
                 charsetName = book.charset,
                 chapter = chapter
             )
@@ -127,6 +130,7 @@ object TxtParser : BookParser {
     ): List<ReaderBlock> {
         val charset = Charset.forName(charsetName)
         val bytes = ByteArray(chapter.byteLength.toInt())
+        var totalRead = 0
         inputStreamProvider().use { stream ->
             var remainingToSkip = chapter.startByteOffset
             while (remainingToSkip > 0) {
@@ -139,14 +143,13 @@ object TxtParser : BookParser {
                 }
             }
             require(remainingToSkip == 0L) { "Failed to seek to chapter start offset: remaining $remainingToSkip bytes" }
-            var totalRead = 0
             while (totalRead < bytes.size) {
                 val read = stream.read(bytes, totalRead, bytes.size - totalRead)
                 if (read == -1) break
                 totalRead += read
             }
         }
-        val rawText = String(bytes, charset)
+        val rawText = String(bytes, 0, totalRead, charset)
         return parseContentToBlocks(rawText)
     }
 
