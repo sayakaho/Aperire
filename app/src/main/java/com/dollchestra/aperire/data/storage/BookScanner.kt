@@ -6,14 +6,11 @@ import android.provider.DocumentsContract
 import android.util.Log
 import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
 import com.dollchestra.aperire.domain.library.BookManagementSettings
+import java.io.ByteArrayOutputStream
 import java.util.ArrayDeque
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
-/**
- * SAF 目录扫描发现的文件条目。
- *
- * @property uri 树状结构下指向具体文档的 content URI
- * @property directoryName 相对扫描根目录的子目录路径层级，根目录下文件为空字符串
- */
 data class ScannedFile(
     val uri: Uri,
     val name: String,
@@ -21,48 +18,11 @@ data class ScannedFile(
     val directoryName: String = ""
 )
 
-/**
- * 本地书籍文件 SAF 树状目录遍历扫描器。
- *
- * 职责与业务边界：
- * - 专注于解析 SAF 授权树、递归广度优先遍历目录树并根据大小和扩展名规则过滤候选书籍文件；
- * - 不负责将外部文件复制至应用内部沙盒（由 BookStorageHelper 负责）；
- * - 不负责数据库持久化或章节解析事务（由 BookIngestionPipeline 负责）。
- *
- * 生命周期与托管约束：
- * - 轻量级瞬态工具类，按需构建，生命周期仅绑定单次扫描调用。
- *
- * 并发与线程安全模型：
- * - 无可变内部共享状态，依赖传入的 [Context] 进行内容提供者（ContentResolver）查询；
- * - 扫描过程执行同步阻塞式 I/O，调用方应调度在 `Dispatchers.IO` 上执行。
- */
 class BookScanner(private val context: Context) {
 
     companion object {
         private const val TAG = "BookScanner"
 
-        /**
-         * 检查指定 URI 是否持有有效的持久化读取权限。
-         *
-         * @param context Android 上下文环境
-         * @param uriString 待检测的 URI 字符串
-         * @return 若持有生效的持久化读权限返回 true，否则返回 false
-         */
-        fun hasPersistedReadPermission(context: Context, uriString: String): Boolean {
-            val persisted = runCatching {
-                context.contentResolver.persistedUriPermissions
-            }.getOrNull() ?: return false
-            return persisted.any { it.uri.toString() == uriString && it.isReadPermission }
-        }
-
-        /**
-         * 从 SAF URI 中提取规范化的 documentId。
-         *
-         * 支持树状文档 URI、树状根 URI、普通文档 URI 以及纯文本路径的容错解析。
-         *
-         * @param uriString 待解析的 URI 或路径字符串
-         * @return 解码后的 documentId 标识符
-         */
         fun extractDocumentId(uriString: String): String {
             val trimmed = uriString.trim()
             if (!trimmed.startsWith("content://", ignoreCase = true)) {
@@ -84,31 +44,24 @@ class BookScanner(private val context: Context) {
             return decodePercent(rawDocId).trimEnd('/')
         }
 
-        /**
-         * 判断当前 documentId 是否属于黑名单排除集合或为其子孙路径。
-         *
-         * @param docId 待检测的文档 ID
-         * @param excludedDocIds 排除的黑名单文档 ID 集合
-         * @return 若命中排除条件返回 true，否则返回 false
-         */
         fun isExcluded(docId: String, excludedDocIds: Set<String>): Boolean {
             if (excludedDocIds.isEmpty()) return false
             val cleanDocId = decodePercent(docId).trimEnd('/')
             return excludedDocIds.any { excluded ->
-                cleanDocId.equals(excluded, ignoreCase = true) ||
-                    cleanDocId.startsWith("$excluded/", ignoreCase = true)
+                val cleanExcluded = decodePercent(excluded).trimEnd('/')
+                cleanExcluded.isNotEmpty() && (
+                    cleanDocId.equals(cleanExcluded, ignoreCase = true) ||
+                        cleanDocId.startsWith("$cleanExcluded/", ignoreCase = true)
+                )
             }
         }
 
         /**
-         * 针对百分号编码的安全解码实现（保留 '+' 号，避免破坏带有加号字符的文件名）。
-         *
-         * @param input 含有百分号编码的原始字符串
-         * @return 解码后的 UTF-8 字符串
+         * 解码百分号编码并保留 '+' 原字符，避免被替换为空格。
          */
         fun decodePercent(input: String): String {
             if (!input.contains('%')) return input
-            val bytes = java.io.ByteArrayOutputStream(input.length)
+            val bytes = ByteArrayOutputStream(input.length)
             var i = 0
             while (i < input.length) {
                 val c = input[i]
@@ -121,22 +74,22 @@ class BookScanner(private val context: Context) {
                         continue
                     }
                 }
-                bytes.write(c.code)
-                i++
+                if (c.code < 0x80) {
+                    bytes.write(c.code)
+                    i++
+                } else {
+                    val codePoint = input.codePointAt(i)
+                    val charCount = Character.charCount(codePoint)
+                    val charBytes = input.substring(i, i + charCount).toByteArray(Charsets.UTF_8)
+                    bytes.write(charBytes, 0, charBytes.size)
+                    i += charCount
+                }
             }
             return bytes.toString(Charsets.UTF_8.name())
         }
     }
 
-    /**
-     * 按照书籍管理配置遍历扫描所有设定的 SAF 树形目录。
-     *
-     * @param settings 包含扫描目录、排除目录、支持后缀与最小文件尺寸的书籍管理配置
-     * @param onProgress 扫描进度回调闭包，回传已发现合格文件数量与当前遍历目录名
-     * @return 过滤后符合入库条件的文件条目列表
-     * @throws DirectoryPermissionRevokedException 当访问特定 SAF 目录抛出 [SecurityException] 权限被吊销时
-     */
-    fun scan(
+    suspend fun scan(
         settings: BookManagementSettings,
         onProgress: ((scannedCount: Int, currentDir: String) -> Unit)? = null
     ): List<ScannedFile> {
@@ -162,8 +115,8 @@ class BookScanner(private val context: Context) {
             queue.add(rootDocId to "")
 
             while (queue.isNotEmpty()) {
+                currentCoroutineContext().ensureActive()
                 val (currentDocId, currentDirName) = queue.poll() ?: break
-                if (isExcluded(currentDocId, excludedDocIds)) continue
                 val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, currentDocId)
 
                 try {

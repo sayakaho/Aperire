@@ -83,4 +83,21 @@ class BookScannerTest {
     fun testIsExcludedEmptySet() {
         assertFalse(BookScanner.isExcluded("primary:Books/Any", emptySet()))
     }
+
+    @Test
+    fun testDecodePercentMixedCjkAndPercent() {
+        val input = "primary:轻小说/My%20Books/C++%2B1"
+        assertEquals("primary:轻小说/My Books/C+++1", BookScanner.decodePercent(input))
+
+        val japanese = "primary:ライトノベル/%E6%9D%B1%E4%BA%AC/Vol.%201"
+        assertEquals("primary:ライトノベル/東京/Vol. 1", BookScanner.decodePercent(japanese))
+    }
+
+    @Test
+    fun testIsExcludedWithCjkAndPercentEncoding() {
+        val excludedSet = setOf("primary:轻小说/文库")
+        assertTrue(BookScanner.isExcluded("primary:轻小说/文库/book.epub", excludedSet))
+        assertTrue(BookScanner.isExcluded("primary:%E8%BD%BB%E5%B0%8F%E8%AF%B4/%E6%96%87%E5%BA%93/book.epub", excludedSet))
+        assertFalse(BookScanner.isExcluded("primary:轻小说/文库其他/book.epub", excludedSet))
+    }
 }
