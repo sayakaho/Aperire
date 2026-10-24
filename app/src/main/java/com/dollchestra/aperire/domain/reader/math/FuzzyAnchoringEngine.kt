@@ -28,10 +28,8 @@ data class FuzzyAnchorResult(
 }
 
 /**
- * 基于 W3C Web Annotation 规范的前后文模糊重锚定算法引擎 (SSOT)。
- *
- * 解决 TXT 正则重新断章、连载内容局部修订、排版空白折叠导致的划线与书签错位问题。
- * 全程采用以原始偏移为中心的双向辐射搜索与零分配原位 `regionMatches` 上下文核验，100% 纯 Kotlin 实现。
+ * 文本前后文模糊重锚定计算：基于原始偏移双向辐射搜索与上下文核验，
+ * 解决断章重新切片、局部修订或排版空白折叠导致的划线与书签错位。
  */
 object FuzzyAnchoringEngine {
 

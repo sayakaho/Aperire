@@ -3,10 +3,7 @@ package com.dollchestra.aperire.domain.reader.math
 import com.dollchestra.aperire.domain.book.Chapter
 
 /**
- * 路径与章节资源寻址纯领域数学工具 (SSOT)。
- *
- * 统一收拢 EPUB 规范化路径计算、相对路径寻址以及 HTML 内部锚点与章节实体的关联匹配算法。
- * 保持 100% 纯 Kotlin，零 Android Framework 与零 Compose 依赖。
+ * 路径与章节资源寻址计算：规范化文件路径、相对路径解析及章节与锚点匹配。
  */
 object ReaderPathMath {
 
@@ -89,13 +86,12 @@ object ReaderPathMath {
         val decodedAnchor = safeDecodeUrl(rawAnchor).trim()
 
         if (decodedAnchor.isNotEmpty()) {
-            val targetExact = "$normalizedFilePath#$decodedAnchor"
             val exactMatch = chapters.find { ch ->
                 val primary = ch.primaryResourcePath
-                if (primary != null && matchesExactResourceWithAnchor(primary, targetExact)) {
+                if (primary != null && matchesResourceWithAnchor(primary, normalizedFilePath, decodedAnchor)) {
                     true
                 } else if (ch.resourcePath?.contains('|') == true) {
-                    ch.resourcePaths.any { path -> matchesExactResourceWithAnchor(path, targetExact) }
+                    ch.resourcePaths.any { path -> matchesResourceWithAnchor(path, normalizedFilePath, decodedAnchor) }
                 } else {
                     false
                 }
@@ -107,41 +103,36 @@ object ReaderPathMath {
 
         return chapters.find { ch ->
             val primary = ch.primaryResourcePath
-            if (primary != null) {
-                if (primary.equals(normalizedFilePath, ignoreCase = true)) {
-                    return@find true
-                }
-                val primaryBase = normalizePath(safeDecodeUrl(primary.substringBefore('#')))
-                if (primaryBase.equals(normalizedFilePath, ignoreCase = true)) {
-                    return@find true
-                }
-            }
-            if (ch.resourcePath?.contains('|') == true) {
-                ch.resourcePaths.any { path ->
-                    if (path.equals(normalizedFilePath, ignoreCase = true)) {
-                        true
-                    } else {
-                        val chBase = normalizePath(safeDecodeUrl(path.substringBefore('#')))
-                        chBase.equals(normalizedFilePath, ignoreCase = true)
-                    }
-                }
+            if (primary != null && matchesResourceBase(primary, normalizedFilePath)) {
+                true
+            } else if (ch.resourcePath?.contains('|') == true) {
+                ch.resourcePaths.any { path -> matchesResourceBase(path, normalizedFilePath) }
             } else {
                 false
             }
         }
     }
 
-    private fun matchesExactResourceWithAnchor(resourcePath: String, targetExact: String): Boolean {
+    private fun matchesResourceWithAnchor(
+        resourcePath: String,
+        normalizedFile: String,
+        decodedAnchor: String
+    ): Boolean {
         if (!resourcePath.contains('#')) return false
-        if (resourcePath.equals(targetExact, ignoreCase = true)) return true
+        val chAnchor = safeDecodeUrl(resourcePath.substringAfter('#')).trim()
+        if (!chAnchor.equals(decodedAnchor, ignoreCase = true)) return false
         val chBase = normalizePath(safeDecodeUrl(resourcePath.substringBefore('#')))
-        val chAnchor = safeDecodeUrl(resourcePath.substringAfter('#', "")).trim()
-        return "$chBase#$chAnchor".equals(targetExact, ignoreCase = true)
+        return chBase.equals(normalizedFile, ignoreCase = true)
+    }
+
+    private fun matchesResourceBase(resourcePath: String, normalizedFile: String): Boolean {
+        if (resourcePath.equals(normalizedFile, ignoreCase = true)) return true
+        val chBase = normalizePath(safeDecodeUrl(resourcePath.substringBefore('#')))
+        return chBase.equals(normalizedFile, ignoreCase = true)
     }
 
     /**
-     * 纯 Kotlin 容错 UTF-8 百分号解码器：仅对合法 `%XX` 十六进制字节序列按 UTF-8 解码，
-     * 保留孤立 `%` 与 `+` 原义，彻底消除非法转义字符引发的异常中断。
+     * 容错 UTF-8 百分号解码：仅对合法 `%XX` 字节序列按 UTF-8 解码，保留孤立 `%` 与 `+` 原义。
      */
     private fun safeDecodeUrl(path: String): String {
         if (!path.contains('%')) return path

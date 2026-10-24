@@ -3,11 +3,8 @@ package com.dollchestra.aperire.domain.reader.math
 import kotlin.math.tanh
 
 /**
- * 边界过冲阻尼与拉满进度物理算法 (L1 Stateless Math)。
- *
- * 采用无状态闭式双曲渐近阻尼映射（Closed-form Hyperbolic Damping），
- * 彻底消除离散欧拉积分带来的手速击穿、帧率敏感与非对称微颤棘轮漂移。
- * 纯 Kotlin 无状态算法，零平台框架依赖。
+ * 边界过冲阻尼与拉满进度物理计算：采用闭式双曲渐近阻尼映射（tanh），
+ * 彻底消除离散欧拉积分带来的手速击穿、帧率敏感与微颤漂移。
  */
 object DampedOverscrollMath {
 
