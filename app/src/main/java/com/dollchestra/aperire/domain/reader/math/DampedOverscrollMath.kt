@@ -1,7 +1,7 @@
 package com.dollchestra.aperire.domain.reader.math
 
 /**
- * 72dp 边界过冲阻尼与拉满进度物理算法 (L1 Stateless Math)。
+ * 边界过冲阻尼与拉满进度物理算法 (L1 Stateless Math)。
  *
  * 统一收敛 Web Reader 与 Native 封面的过冲阻尼计算，杜绝参数漂移与重复实现。
  * 纯 Kotlin 无状态算法，零平台框架依赖。
@@ -12,7 +12,6 @@ object DampedOverscrollMath {
     const val MAX_PULL_FACTOR: Float = 1.20f
     const val MAX_PROGRESS: Float = 1.20f
     const val MIN_FRICTION: Float = 0.15f
-    const val DECAY_RANGE_FACTOR: Float = 1.50f
 
     /**
      * 根据设备屏幕密度与 DP 阈值计算实际物理像素阈值，对非正数与非有限浮点数安全归零。
@@ -21,51 +20,64 @@ object DampedOverscrollMath {
         if (!density.isFinite() || !thresholdDp.isFinite() || density <= 0f || thresholdDp <= 0f) {
             return 0f
         }
-        return thresholdDp * density
+        val result = thresholdDp * density
+        return if (result.isFinite()) result else 0f
     }
 
     /**
-     * 根据像素阈值计算允许拉动的最大粘滞物理距离上限。
+     * 根据像素阈值计算允许拉动的最大粘滞物理距离上限（视觉位移上限）。
      */
     fun maxPullPx(thresholdPx: Float): Float {
         if (!thresholdPx.isFinite() || thresholdPx <= 0f) return 0f
-        return thresholdPx * MAX_PULL_FACTOR
+        val result = thresholdPx * MAX_PULL_FACTOR
+        return if (result.isFinite()) result else 0f
     }
 
     /**
-     * 根据当前累积物理位移计算归一化拉动进度，夹紧在 `[0.0f, MAX_PROGRESS]` 区间内（达到 1.0f 触发换章）。
+     * 根据当前视觉阻尼位移计算随拉伸增加而线性衰减的瞬时动态摩擦力系数 `[MIN_FRICTION, 1.0f]`。
+     *
+     * 消除死区：在视觉上限 `[0, maxPullPx]` 区间内平滑线性映射到 `[1.0f, MIN_FRICTION]`。
+     *
+     * @param dampedOffsetPx 当前累积视觉阻尼位移（已施加过摩擦力的距离）
+     * @param thresholdPx 触发换章的物理像素阈值
      */
-    fun progress(accumulatedPx: Float, thresholdPx: Float): Float {
-        if (!accumulatedPx.isFinite() || !thresholdPx.isFinite() || thresholdPx <= 0f) return 0f
-        return (accumulatedPx / thresholdPx).coerceIn(0f, MAX_PROGRESS)
+    fun calculateFriction(dampedOffsetPx: Float, thresholdPx: Float): Float {
+        if (!dampedOffsetPx.isFinite() || !thresholdPx.isFinite() || thresholdPx <= 0f) return 1.0f
+        val maxPull = maxPullPx(thresholdPx)
+        if (maxPull <= 0f) return 1.0f
+
+        val ratio = (dampedOffsetPx.coerceAtLeast(0f) / maxPull).coerceIn(0f, 1f)
+        return 1.0f - ratio * (1.0f - MIN_FRICTION)
     }
 
     /**
-     * 计算随累积位移增加而线性衰减的动态摩擦力系数 `[MIN_FRICTION, 1.0f]`。
+     * 单步非对称阻尼步进计算：
+     * - 正向拉伸（[rawDeltaPx] > 0）：应用动态摩擦力系数衰减；
+     * - 反向推回（[rawDeltaPx] < 0）：1:1 即刻原速响应，杜绝回退滞后感；
+     * - 自动在 `[0f, maxPullPx]` 区间安全夹紧。
+     *
+     * 作为跨端（Compose Canvas / Chromium WebView）统一执行的 SSOT 步进函数。
      */
-    fun calculateFriction(accumulatedPx: Float, thresholdPx: Float): Float {
-        if (!accumulatedPx.isFinite() || !thresholdPx.isFinite() || thresholdPx <= 0f) return 1.0f
-        val ratio = (accumulatedPx.coerceAtLeast(0f) / (thresholdPx * DECAY_RANGE_FACTOR)).coerceIn(0f, 1f)
-        return (1f - ratio).coerceAtLeast(MIN_FRICTION)
+    fun stepDampedOffset(currentDampedPx: Float, rawDeltaPx: Float, thresholdPx: Float): Float {
+        if (!currentDampedPx.isFinite() || !rawDeltaPx.isFinite() || !thresholdPx.isFinite() || thresholdPx <= 0f) {
+            return 0f
+        }
+        val effectiveDelta = if (rawDeltaPx > 0f) {
+            rawDeltaPx * calculateFriction(currentDampedPx, thresholdPx)
+        } else {
+            rawDeltaPx
+        }
+        val limit = maxPullPx(thresholdPx)
+        return (currentDampedPx + effectiveDelta).coerceIn(0f, limit)
     }
 
     /**
-     * 判断阻尼滑动方向是否对应上一章翻页意图（兼容 JS Bridge 与 Native 方向标识）。
+     * 根据当前视觉阻尼位移计算归一化拉动进度，夹紧在 `[0.0f, MAX_PROGRESS]` 区间内（达到 1.0f 触发换章）。
+     *
+     * @param dampedOffsetPx 当前累积视觉阻尼位移
      */
-    fun isPrevDirection(direction: String): Boolean {
-        val clean = direction.trim()
-        return clean.equals("prev", ignoreCase = true) ||
-            clean.equals("right", ignoreCase = true) ||
-            clean.equals("down", ignoreCase = true)
-    }
-
-    /**
-     * 判断阻尼滑动方向是否对应下一章翻页意图。
-     */
-    fun isNextDirection(direction: String): Boolean {
-        val clean = direction.trim()
-        return clean.equals("next", ignoreCase = true) ||
-            clean.equals("left", ignoreCase = true) ||
-            clean.equals("up", ignoreCase = true)
+    fun progress(dampedOffsetPx: Float, thresholdPx: Float): Float {
+        if (!dampedOffsetPx.isFinite() || !thresholdPx.isFinite() || thresholdPx <= 0f) return 0f
+        return (dampedOffsetPx / thresholdPx).coerceIn(0f, MAX_PROGRESS)
     }
 }

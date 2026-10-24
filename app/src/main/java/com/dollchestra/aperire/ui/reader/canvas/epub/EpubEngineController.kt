@@ -11,7 +11,6 @@ import com.dollchestra.aperire.domain.reader.protocol.PullDirection
 import com.dollchestra.aperire.domain.reader.protocol.ReaderInboundCommand
 import com.dollchestra.aperire.domain.reader.protocol.ReaderOutboundEvent
 import com.dollchestra.aperire.domain.reader.math.ReaderSeekMath
-import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
 import com.dollchestra.aperire.ui.reader.host.EpubBridgeCommander
 import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler

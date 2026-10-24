@@ -234,9 +234,9 @@ function handlePagedMove(
     if (state.gestureMode === 'damped') {
         const pullThreshold = getPullThreshold();
         const rawPull = state.dampedDirection === 'right' ? deltaX : -deltaX;
-        const decayRange = pullThreshold * DampedOverscrollTokens.DecayRangeFactor;
-        const ratio = Math.max(0, Math.min(1, state.dampedAccumulated / decayRange));
-        const friction = rawPull > 0 ? Math.max(DampedOverscrollTokens.MinFriction, 1 - ratio) : 1.0;
+        const maxPull = pullThreshold * DampedOverscrollTokens.MaxPullFactor;
+        const ratio = maxPull > 0 ? Math.max(0, Math.min(1, state.dampedAccumulated / maxPull)) : 1;
+        const friction = rawPull > 0 ? 1.0 - ratio * (1.0 - DampedOverscrollTokens.MinFriction) : 1.0;
         const framePull = rawPull * friction;
         const newAccumulated = state.dampedAccumulated + framePull;
 
@@ -250,7 +250,6 @@ function handlePagedMove(
             return;
         }
 
-        const maxPull = pullThreshold * DampedOverscrollTokens.MaxPullFactor;
         state.dampedAccumulated = Math.min(newAccumulated, maxPull);
         state.dampedProgress = Math.min(DampedOverscrollTokens.MaxProgress, state.dampedAccumulated / pullThreshold);
         Bridge.onDampedPullProgress(state.dampedProgress, state.dampedDirection);

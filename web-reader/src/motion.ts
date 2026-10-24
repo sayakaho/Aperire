@@ -38,7 +38,6 @@ export const DampedOverscrollTokens = {
     MaxPullFactor: 1.20,
     MaxProgress: 1.20,
     MinFriction: 0.15,
-    DecayRangeFactor: 1.50,
 };
 
 export function ensureAnimationLayers(): { scrim: HTMLElement; shadow: HTMLElement } {

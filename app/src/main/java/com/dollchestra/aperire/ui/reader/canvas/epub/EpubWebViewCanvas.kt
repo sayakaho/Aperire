@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.dollchestra.aperire.VolumeKeyDispatcher
 import com.dollchestra.aperire.domain.reader.PageMode
-import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
 import com.dollchestra.aperire.ui.reader.shell.DampedPullDirection
 import com.dollchestra.aperire.ui.reader.shell.DampedPullIndicator
@@ -287,9 +286,9 @@ fun EpubWebViewCanvas(
                                 isDampedPulling = false
                                 dampedPullProgress = 0f
                                 if (triggered) {
-                                    if (DampedOverscrollMath.isPrevDirection(direction)) {
+                                    if (direction == "down") {
                                         state.onPrevChapter()
-                                    } else if (DampedOverscrollMath.isNextDirection(direction)) {
+                                    } else if (direction == "up") {
                                         state.onNextChapter()
                                     }
                                 }

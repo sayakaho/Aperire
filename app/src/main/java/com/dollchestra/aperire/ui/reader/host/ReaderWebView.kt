@@ -164,18 +164,13 @@ class ReaderWebView(context: Context) : WebView(context) {
                         else -> 0f
                     }
 
-                    val frameIncrement = if (framePull > 0f) {
-                        // 正向拉动：根据当前累积位移施加渐进物理摩擦力
-                        val friction = DampedOverscrollMath.calculateFriction(accumulatedOverscroll, threshold)
-                        framePull * friction
-                    } else {
-                        // 反向推回：1:1 原速即刻扣减，无需滑回物理起点
-                        framePull
-                    }
+                    val newAccumulated = DampedOverscrollMath.stepDampedOffset(
+                        currentDampedPx = accumulatedOverscroll,
+                        rawDeltaPx = framePull,
+                        thresholdPx = threshold
+                    )
 
-                    val newAccumulated = accumulatedOverscroll + frameIncrement
-
-                    if (newAccumulated <= 0f) {
+                    if (newAccumulated <= 0f && framePull < 0f) {
                         // 用户反向滑动彻底抵消了拉出位移：平滑退出阻尼状态，恢复 Chromium 正文滚动
                         isDampedActive = false
                         overscrollDirection = null
@@ -188,7 +183,7 @@ class ReaderWebView(context: Context) : WebView(context) {
                         return super.onTouchEvent(event)
                     }
 
-                    accumulatedOverscroll = newAccumulated.coerceAtMost(maxPull)
+                    accumulatedOverscroll = newAccumulated
                     val progress = DampedOverscrollMath.progress(accumulatedOverscroll, threshold)
                     onOverscrollProgress?.invoke(progress, dir ?: "")
 
