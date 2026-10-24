@@ -45,19 +45,13 @@ sealed interface BookshelfCategory {
     companion object {
         val BUILT_IN: List<BookshelfCategory> = listOf(All, Author, Series)
 
-        fun fromKey(rawKey: String): BookshelfCategory {
-            return when (rawKey) {
-                All.key, "ALL" -> All
-                Author.key, "作者", "Author" -> Author
-                Series.key, "系列", "Series" -> Series
-                else -> {
-                    val name = if (rawKey.startsWith(Custom.PREFIX)) {
-                        rawKey.removePrefix(Custom.PREFIX)
-                    } else {
-                        rawKey
-                    }
-                    Custom(name)
-                }
+        fun fromKey(rawKey: String): BookshelfCategory = when (rawKey) {
+            All.key -> All
+            Author.key -> Author
+            Series.key -> Series
+            else -> {
+                val name = rawKey.removePrefix(Custom.PREFIX)
+                Custom(name)
             }
         }
     }
@@ -112,11 +106,7 @@ data class BookshelfSettings(
     val customCategories: List<String> = emptyList(),
     val refreshAutoScan: Boolean = false,
     val refreshCloudSync: Boolean = false
-) {
-    companion object {
-        val DEFAULT = BookshelfSettings()
-    }
-}
+)
 
 /**
  * 存量书籍物理探针巡检与原位自愈结果。

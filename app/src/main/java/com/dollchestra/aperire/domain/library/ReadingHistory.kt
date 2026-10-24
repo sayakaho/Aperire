@@ -68,10 +68,13 @@ fun buildReadingHistorySections(
     now: Long,
     zone: ZoneId
 ): List<ReadingHistorySection> {
+    if (entries.isEmpty()) return emptyList()
+
+    val sortedEntries = if (isDescending(entries)) entries else entries.sortedByDescending { it.lastReadAt }
     val relativeGroups = LinkedHashMap<ReadingHistoryBucket, MutableList<ReadingHistoryEntry>>()
     val monthGroups = LinkedHashMap<Long, MutableList<ReadingHistoryEntry>>()
 
-    for (entry in entries.sortedByDescending { it.lastReadAt }) {
+    for (entry in sortedEntries) {
         val elapsed = now - entry.lastReadAt
         when {
             elapsed < HOUR_MS -> relativeGroups.getOrPut(ReadingHistoryBucket.WithinHour) { mutableListOf() }.add(entry)
@@ -86,12 +89,17 @@ fun buildReadingHistorySections(
         ReadingHistoryBucket.entries.forEach { bucket ->
             relativeGroups[bucket]?.let { add(ReadingHistorySection.Relative(bucket, it)) }
         }
-        monthGroups.entries
-            .sortedByDescending { it.key }
-            .forEach { (monthStart, monthEntries) ->
-                add(ReadingHistorySection.Month(monthStart, monthEntries))
-            }
+        for ((monthStart, monthEntries) in monthGroups) {
+            add(ReadingHistorySection.Month(monthStart, monthEntries))
+        }
     }
+}
+
+private fun isDescending(entries: List<ReadingHistoryEntry>): Boolean {
+    for (i in 0 until entries.size - 1) {
+        if (entries[i].lastReadAt < entries[i + 1].lastReadAt) return false
+    }
+    return true
 }
 
 private fun monthStartOf(timestamp: Long, zone: ZoneId): Long =

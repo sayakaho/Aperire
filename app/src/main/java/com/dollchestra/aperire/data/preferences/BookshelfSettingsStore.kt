@@ -54,7 +54,7 @@ class BookshelfSettingsStore(private val context: Context) {
 
     /** 响应式监听书架整体展示与交互设置项 */
     val settingsFlow: Flow<BookshelfSettings> = context.bookshelfDataStore.data.map { preferences ->
-        val default = BookshelfSettings.DEFAULT
+        val default = BookshelfSettings()
         val viewModeStr = preferences[Keys.VIEW_MODE]
         val viewMode = viewModeStr?.let { runCatching { BookshelfViewMode.valueOf(it) }.getOrNull() }
             ?: default.viewMode
