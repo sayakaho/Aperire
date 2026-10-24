@@ -130,7 +130,7 @@ class ReadingSettingsStore(context: Context) {
     private fun parseStatusBarComponent(raw: String?, default: StatusBarComponent?): StatusBarComponent? {
         if (raw == null) return default
         if (raw == "NONE" || raw.isBlank()) return null
-        return runCatching { StatusBarComponent.valueOf(raw) }.getOrNull()
+        return raw.toEnumOrNull<StatusBarComponent>()
     }
 
     private fun parseCustomTapGridActions(raw: String?, defaultActions: List<ReaderTapAction>): List<ReaderTapAction> {
@@ -138,7 +138,7 @@ class ReadingSettingsStore(context: Context) {
         val names = raw.split(",")
         if (names.size != 9) return defaultActions
         return names.map { name ->
-            runCatching { ReaderTapAction.valueOf(name.trim()) }.getOrDefault(ReaderTapAction.ToggleControls)
+            name.trim().toEnumOrDefault(ReaderTapAction.ToggleControls)
         }
     }
 
@@ -460,12 +460,13 @@ class ReadingSettingsStore(context: Context) {
      * @param action 目标绑定的触控行为枚举
      */
     suspend fun updateCustomTapGridCellAction(index: Int, action: ReaderTapAction) {
+        if (index !in 0..8) return
         context.readingDataStore.edit { preferences ->
             val currentList = parseCustomTapGridActions(
                 raw = preferences[Keys.CUSTOM_TAP_GRID_ACTIONS],
                 defaultActions = DEFAULT_CUSTOM_TAP_GRID_ACTIONS
             ).toMutableList()
-            if (index in currentList.indices) {
+            if (index in currentList.indices && currentList[index] != action) {
                 currentList[index] = action
                 preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] = currentList.joinToString(",") { it.name }
             }
@@ -889,6 +890,11 @@ class ReadingSettingsStore(context: Context) {
     ) {
         context.readingDataStore.edit { preferences ->
             val existing = parseCustomThemes(preferences[Keys.CUSTOM_THEMES_SERIALIZED])
+            val target = existing.firstOrNull { it.id == themeId } ?: return@edit
+            if (target.lightBgHex == lightBg && target.lightTextHex == lightText &&
+                target.darkBgHex == darkBg && target.darkTextHex == darkText
+            ) return@edit
+
             val updated = existing.map {
                 if (it.id == themeId) {
                     it.copy(
@@ -983,6 +989,15 @@ class ReadingSettingsStore(context: Context) {
     suspend fun updateMarginRightDp(margin: Float) {
         context.readingDataStore.edit { preferences ->
             preferences[Keys.PADDING_RIGHT] = margin
+        }
+    }
+
+    private inline fun <reified T : Enum<T>> String?.toEnumOrNull(): T? {
+        if (this == null) return null
+        return try {
+            enumValueOf<T>(this)
+        } catch (_: IllegalArgumentException) {
+            null
         }
     }
 

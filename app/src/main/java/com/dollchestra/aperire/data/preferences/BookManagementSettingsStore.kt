@@ -84,10 +84,12 @@ class BookManagementSettingsStore(context: Context) {
      * @param path 待新增的目录 URI 字符串
      */
     suspend fun addScanDirectory(path: String) {
+        val trimmed = path.trim()
+        if (trimmed.isEmpty()) return
         context.bookManagementDataStore.edit { preferences ->
             val current = parsePaths(preferences[Keys.SCAN_DIRECTORIES])
-            if (!current.contains(path)) {
-                preferences[Keys.SCAN_DIRECTORIES] = serializePaths(current + path)
+            if (!current.contains(trimmed)) {
+                preferences[Keys.SCAN_DIRECTORIES] = serializePaths(current + trimmed)
             }
         }
     }
@@ -98,9 +100,13 @@ class BookManagementSettingsStore(context: Context) {
      * @param path 待移除的目录 URI 字符串
      */
     suspend fun removeScanDirectory(path: String) {
+        val trimmed = path.trim()
+        if (trimmed.isEmpty()) return
         context.bookManagementDataStore.edit { preferences ->
             val current = parsePaths(preferences[Keys.SCAN_DIRECTORIES])
-            preferences[Keys.SCAN_DIRECTORIES] = serializePaths(current.filter { it != path })
+            if (current.contains(trimmed)) {
+                preferences[Keys.SCAN_DIRECTORIES] = serializePaths(current.filter { it != trimmed })
+            }
         }
     }
 
@@ -110,10 +116,12 @@ class BookManagementSettingsStore(context: Context) {
      * @param path 待排除的子目录 URI 或相对路径
      */
     suspend fun addExcludedDirectory(path: String) {
+        val trimmed = path.trim()
+        if (trimmed.isEmpty()) return
         context.bookManagementDataStore.edit { preferences ->
             val current = parsePaths(preferences[Keys.EXCLUDED_DIRECTORIES])
-            if (!current.contains(path)) {
-                preferences[Keys.EXCLUDED_DIRECTORIES] = serializePaths(current + path)
+            if (!current.contains(trimmed)) {
+                preferences[Keys.EXCLUDED_DIRECTORIES] = serializePaths(current + trimmed)
             }
         }
     }
@@ -124,9 +132,13 @@ class BookManagementSettingsStore(context: Context) {
      * @param path 待取消排除的子目录路径
      */
     suspend fun removeExcludedDirectory(path: String) {
+        val trimmed = path.trim()
+        if (trimmed.isEmpty()) return
         context.bookManagementDataStore.edit { preferences ->
             val current = parsePaths(preferences[Keys.EXCLUDED_DIRECTORIES])
-            preferences[Keys.EXCLUDED_DIRECTORIES] = serializePaths(current.filter { it != path })
+            if (current.contains(trimmed)) {
+                preferences[Keys.EXCLUDED_DIRECTORIES] = serializePaths(current.filter { it != trimmed })
+            }
         }
     }
 

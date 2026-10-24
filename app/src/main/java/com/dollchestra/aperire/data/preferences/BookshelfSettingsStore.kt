@@ -61,8 +61,12 @@ class BookshelfSettingsStore(context: Context) {
         return raw.split("\n").filter { it.isNotBlank() }
     }
 
+    private fun sanitizeCategoryName(name: String): String {
+        return name.replace("\n", "").replace("\r", "").trim()
+    }
+
     private fun cleanAndSerializeCategories(categories: List<String>): String {
-        return categories.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
+        return categories.map { sanitizeCategoryName(it) }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
     }
 
     /** 响应式监听书架整体展示与交互设置项 */
@@ -321,14 +325,14 @@ class BookshelfSettingsStore(context: Context) {
      * @param categoryName 新分类名称，为空白时静默忽略
      */
     suspend fun addCategory(categoryName: String) {
-        val trimmed = categoryName.trim()
-        if (trimmed.isEmpty()) return
+        val sanitized = sanitizeCategoryName(categoryName)
+        if (sanitized.isEmpty()) return
         context.bookshelfDataStore.edit { preferences ->
             val currentList = parseCategories(preferences[Keys.CATEGORIES_ORDER])
-            if (!currentList.contains(trimmed)) {
-                preferences[Keys.CATEGORIES_ORDER] = cleanAndSerializeCategories(currentList + trimmed)
+            if (!currentList.contains(sanitized)) {
+                preferences[Keys.CATEGORIES_ORDER] = cleanAndSerializeCategories(currentList + sanitized)
             }
-            preferences[Keys.SELECTED_CATEGORY] = BookshelfCategory.Custom(trimmed).key
+            preferences[Keys.SELECTED_CATEGORY] = BookshelfCategory.Custom(sanitized).key
         }
     }
 
@@ -339,16 +343,20 @@ class BookshelfSettingsStore(context: Context) {
      * @param newName 新分类名称
      */
     suspend fun renameCategory(oldName: String, newName: String) {
-        val trimmedNew = newName.trim()
-        if (trimmedNew.isEmpty() || oldName == trimmedNew) return
+        val sanitizedNew = sanitizeCategoryName(newName)
+        if (sanitizedNew.isEmpty() || oldName == sanitizedNew) return
         context.bookshelfDataStore.edit { preferences ->
             val currentList = parseCategories(preferences[Keys.CATEGORIES_ORDER])
-            val updatedList = currentList.map { if (it == oldName) trimmedNew else it }
-            preferences[Keys.CATEGORIES_ORDER] = cleanAndSerializeCategories(updatedList)
-
             val oldKey = BookshelfCategory.Custom(oldName).key
-            if (preferences[Keys.SELECTED_CATEGORY] == oldKey) {
-                preferences[Keys.SELECTED_CATEGORY] = BookshelfCategory.Custom(trimmedNew).key
+            val isSelected = preferences[Keys.SELECTED_CATEGORY] == oldKey
+            if (!currentList.contains(oldName) && !isSelected) return@edit
+
+            if (currentList.contains(oldName)) {
+                val updatedList = currentList.map { if (it == oldName) sanitizedNew else it }
+                preferences[Keys.CATEGORIES_ORDER] = cleanAndSerializeCategories(updatedList)
+            }
+            if (isSelected) {
+                preferences[Keys.SELECTED_CATEGORY] = BookshelfCategory.Custom(sanitizedNew).key
             }
         }
     }
@@ -361,11 +369,15 @@ class BookshelfSettingsStore(context: Context) {
     suspend fun deleteCategory(categoryName: String) {
         context.bookshelfDataStore.edit { preferences ->
             val currentList = parseCategories(preferences[Keys.CATEGORIES_ORDER])
-            val updatedList = currentList.filter { it != categoryName }
-            preferences[Keys.CATEGORIES_ORDER] = cleanAndSerializeCategories(updatedList)
-
             val customKey = BookshelfCategory.Custom(categoryName).key
-            if (preferences[Keys.SELECTED_CATEGORY] == customKey) {
+            val isSelected = preferences[Keys.SELECTED_CATEGORY] == customKey
+            if (!currentList.contains(categoryName) && !isSelected) return@edit
+
+            if (currentList.contains(categoryName)) {
+                val updatedList = currentList.filter { it != categoryName }
+                preferences[Keys.CATEGORIES_ORDER] = cleanAndSerializeCategories(updatedList)
+            }
+            if (isSelected) {
                 preferences[Keys.SELECTED_CATEGORY] = BookshelfCategory.All.key
             }
         }
@@ -378,9 +390,10 @@ class BookshelfSettingsStore(context: Context) {
      * @param toIndex 目标索引位置
      */
     suspend fun moveCategory(fromIndex: Int, toIndex: Int) {
+        if (fromIndex == toIndex || fromIndex < 0 || toIndex < 0) return
         context.bookshelfDataStore.edit { preferences ->
             val currentList = parseCategories(preferences[Keys.CATEGORIES_ORDER])
-            if (fromIndex in currentList.indices && toIndex in currentList.indices && fromIndex != toIndex) {
+            if (fromIndex in currentList.indices && toIndex in currentList.indices) {
                 val mutable = currentList.toMutableList()
                 val item = mutable.removeAt(fromIndex)
                 mutable.add(toIndex, item)

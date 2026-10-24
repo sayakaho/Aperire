@@ -65,6 +65,7 @@ class GoogleAccountStore(context: Context) {
                 isConnected = prefs[Keys.IS_CONNECTED] ?: false
             )
         }
+        .distinctUntilChanged()
 
     /** 响应式监听最近一次向 Google Drive 成功上传备份的毫秒时间戳 */
     val lastUploadTimeFlow: Flow<Long> = context.googleAccountDataStore.data

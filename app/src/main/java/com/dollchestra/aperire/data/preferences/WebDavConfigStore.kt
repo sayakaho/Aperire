@@ -61,6 +61,7 @@ class WebDavConfigStore(context: Context) {
                 rootDirectory = prefs[Keys.ROOT_DIRECTORY] ?: default.rootDirectory
             )
         }
+        .distinctUntilChanged()
 
     /** 响应式监听最近一次向 WebDAV 上传备份成功的物理毫秒时间戳 */
     val lastUploadTimeFlow: Flow<Long> = context.webDavDataStore.data

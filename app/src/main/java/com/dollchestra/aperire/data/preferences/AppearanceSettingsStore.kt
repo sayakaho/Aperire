@@ -12,7 +12,6 @@ import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
-import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -58,7 +57,7 @@ class AppearanceSettingsStore(context: Context) {
     private fun Preferences.toAppearanceSettings(): AppearanceSettings {
         return parseAppearanceSettings(
             darkModeName = this[Keys.DARK_MODE],
-            amoledDark = this[Keys.AMOLED_DARK] ?: false,
+            amoledDark = this[Keys.AMOLED_DARK],
             seedColorHex = this[Keys.SEED_COLOR_HEX],
             paletteStyleName = this[Keys.PALETTE_STYLE],
             specVersionName = this[Keys.SPEC_VERSION]
@@ -166,7 +165,7 @@ class AppearanceSettingsStore(context: Context) {
             val prefs = context.getSharedPreferences(SYNC_PREFS_NAME, Context.MODE_PRIVATE)
             return parseAppearanceSettings(
                 darkModeName = prefs.getString(KEY_DARK_MODE, null),
-                amoledDark = prefs.getBoolean(KEY_AMOLED_DARK, false),
+                amoledDark = if (prefs.contains(KEY_AMOLED_DARK)) prefs.getBoolean(KEY_AMOLED_DARK, false) else null,
                 seedColorHex = prefs.getString(KEY_SEED_COLOR_HEX, null),
                 paletteStyleName = prefs.getString(KEY_PALETTE_STYLE, null),
                 specVersionName = prefs.getString(KEY_SPEC_VERSION, null)
@@ -175,7 +174,7 @@ class AppearanceSettingsStore(context: Context) {
 
         private fun parseAppearanceSettings(
             darkModeName: String?,
-            amoledDark: Boolean,
+            amoledDark: Boolean?,
             seedColorHex: String?,
             paletteStyleName: String?,
             specVersionName: String?
@@ -183,7 +182,7 @@ class AppearanceSettingsStore(context: Context) {
             val default = AppearanceSettings()
             return AppearanceSettings(
                 darkMode = darkModeName.toEnumOrDefault(default.darkMode),
-                amoledDark = amoledDark,
+                amoledDark = amoledDark ?: default.amoledDark,
                 seedColorHex = seedColorHex ?: default.seedColorHex,
                 paletteStyle = paletteStyleName.toEnumOrDefault(default.paletteStyle),
                 specVersion = specVersionName.toEnumOrDefault(default.specVersion)
