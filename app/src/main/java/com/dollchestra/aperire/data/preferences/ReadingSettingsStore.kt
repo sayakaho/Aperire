@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.data.preferences
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -12,13 +13,13 @@ import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation
 import com.dollchestra.aperire.domain.reader.DampedPullSensitivity
 import com.dollchestra.aperire.domain.reader.ReadingSettings
-import com.dollchestra.aperire.domain.reader.DEFAULT_CUSTOM_TAP_GRID_ACTIONS
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingThemePreset
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
@@ -29,22 +30,15 @@ import com.dollchestra.aperire.domain.reader.ChapterTitleVariant
 import com.dollchestra.aperire.domain.reader.ProgressVariant
 import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 
-private val Context.readingDataStore by preferencesDataStore(name = "reading_settings")
+private const val DATA_STORE_NAME = "reading_settings"
+private const val STATUS_BAR_NONE = "NONE"
+private const val TAP_GRID_CELL_COUNT = 9
+private const val CUSTOM_THEME_FIELD_COUNT = 7
+private val DEFAULT_TAP_GRID_ACTIONS_SERIALIZED = ReadingSettings.DEFAULT.customTapGridActions.joinToString(",") { it.name }
+private val Context.readingDataStore by preferencesDataStore(name = DATA_STORE_NAME)
 
 /**
  * 阅读器排版要素、翻页动效、触控交互与状态栏槽位偏好持久化数据源。
- *
- * 职责与业务边界：
- * - 负责全量排版参数（字号、行高、段距、内边距、字间距、对齐方式、繁简转换等）的持久化；
- * - 负责翻页模式（平移、仿真、覆盖、垂直连续滚动）、触控热区分割、音量键翻页与双击动作的持久化；
- * - 负责阅读状态栏顶部与底部六个槽位组件挂载配置及自定义主题序列化存储；
- * - 不负责具体的排版分片（由 TextPaginator 负责）或 Web Reader DOM 渲染（由 Web Reader 桥接层负责）。
- *
- * 生命周期与托管约束：
- * - 由全局单例提供者或 ReaderViewModel 依赖持有，生命周期跟随 Application [Context]。
- *
- * 并发与线程安全模型：
- * - 依托 DataStore 内部不可变快照流与写互斥锁保障并发一致性，支持多协程高频提交更新。
  */
 class ReadingSettingsStore(context: Context) {
     private val context: Context = context.applicationContext
@@ -129,14 +123,14 @@ class ReadingSettingsStore(context: Context) {
 
     private fun parseStatusBarComponent(raw: String?, default: StatusBarComponent?): StatusBarComponent? {
         if (raw == null) return default
-        if (raw == "NONE" || raw.isBlank()) return null
+        if (raw == STATUS_BAR_NONE || raw.isBlank()) return null
         return raw.toEnumOrNull<StatusBarComponent>()
     }
 
     private fun parseCustomTapGridActions(raw: String?, defaultActions: List<ReaderTapAction>): List<ReaderTapAction> {
-        if (raw.isNullOrBlank()) return defaultActions
+        if (raw.isNullOrBlank() || raw == DEFAULT_TAP_GRID_ACTIONS_SERIALIZED) return defaultActions
         val names = raw.split(",")
-        if (names.size != 9) return defaultActions
+        if (names.size != TAP_GRID_CELL_COUNT) return defaultActions
         return names.map { name ->
             name.trim().toEnumOrDefault(ReaderTapAction.ToggleControls)
         }
@@ -146,7 +140,7 @@ class ReadingSettingsStore(context: Context) {
         if (raw.isNullOrBlank()) return emptyList()
         return raw.split("\n").mapNotNull { line ->
             val parts = line.split("|")
-            if (parts.size >= 7) {
+            if (parts.size >= CUSTOM_THEME_FIELD_COUNT && parts[0].isNotBlank() && parts[1].isNotBlank()) {
                 ReaderThemeItem(
                     id = parts[0],
                     name = parts[1],
@@ -161,12 +155,18 @@ class ReadingSettingsStore(context: Context) {
     }
 
     private fun serializeCustomThemes(themes: List<ReaderThemeItem>): String {
-        return themes.joinToString("\n") {
-            "${it.id}|${it.name}|${if (it.isBuiltIn) 1 else 0}|${it.lightBgHex}|${it.lightTextHex}|${it.darkBgHex}|${it.darkTextHex}"
-        }
+        return themes.mapNotNull { theme ->
+            val id = theme.id.replace("|", "").replace("\n", "").replace("\r", "").trim()
+            val name = theme.name.replace("|", "").replace("\n", "").replace("\r", "").trim()
+            if (id.isEmpty() || name.isEmpty()) return@mapNotNull null
+            val lightBg = theme.lightBgHex.replace("|", "").replace("\n", "").replace("\r", "").trim()
+            val lightText = theme.lightTextHex.replace("|", "").replace("\n", "").replace("\r", "").trim()
+            val darkBg = theme.darkBgHex.replace("|", "").replace("\n", "").replace("\r", "").trim()
+            val darkText = theme.darkTextHex.replace("|", "").replace("\n", "").replace("\r", "").trim()
+            "$id|$name|${if (theme.isBuiltIn) 1 else 0}|$lightBg|$lightText|$darkBg|$darkText"
+        }.joinToString("\n")
     }
 
-    /** 响应式监听全局阅读偏好设置项快照流 */
     val settingsFlow: Flow<ReadingSettings> = context.readingDataStore.data
         .catch { exception ->
             if (exception is IOException) {
@@ -176,7 +176,7 @@ class ReadingSettingsStore(context: Context) {
             }
         }
         .map { preferences ->
-            val default = ReadingSettings()
+            val default = ReadingSettings.DEFAULT
             val customTapGridActions = parseCustomTapGridActions(
                 preferences[Keys.CUSTOM_TAP_GRID_ACTIONS],
                 default.customTapGridActions
@@ -245,12 +245,15 @@ class ReadingSettingsStore(context: Context) {
                 standardPageCharCount = preferences[Keys.STANDARD_PAGE_CHAR_COUNT] ?: default.standardPageCharCount
             )
         }
+        .distinctUntilChanged()
 
-    /**
-     * 全量更新阅读设置。
-     *
-     * @param settings 待写入的完整阅读设置实体
-     */
+    private suspend fun <T> updateKey(key: Preferences.Key<T>, value: T) {
+        context.readingDataStore.edit { preferences ->
+            if (preferences[key] == value) return@edit
+            preferences[key] = value
+        }
+    }
+
     suspend fun updateSettings(settings: ReadingSettings) {
         context.readingDataStore.edit { preferences ->
             preferences[Keys.FONT_SIZE] = settings.fontSizeSp
@@ -300,12 +303,12 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.DISABLED_CSS_FILTERS] = settings.disabledCssFilters
             preferences[Keys.CHINESE_VARIANT] = settings.chineseVariant
             preferences[Keys.IS_MERGE_EMPTY_LINES_ENABLED] = settings.isMergeEmptyLinesEnabled
-            preferences[Keys.HEADER_LEFT_COMPONENT] = settings.headerLeftComponent?.name ?: "NONE"
-            preferences[Keys.HEADER_CENTER_COMPONENT] = settings.headerCenterComponent?.name ?: "NONE"
-            preferences[Keys.HEADER_RIGHT_COMPONENT] = settings.headerRightComponent?.name ?: "NONE"
-            preferences[Keys.FOOTER_LEFT_COMPONENT] = settings.footerLeftComponent?.name ?: "NONE"
-            preferences[Keys.FOOTER_CENTER_COMPONENT] = settings.footerCenterComponent?.name ?: "NONE"
-            preferences[Keys.FOOTER_RIGHT_COMPONENT] = settings.footerRightComponent?.name ?: "NONE"
+            preferences[Keys.HEADER_LEFT_COMPONENT] = settings.headerLeftComponent?.name ?: STATUS_BAR_NONE
+            preferences[Keys.HEADER_CENTER_COMPONENT] = settings.headerCenterComponent?.name ?: STATUS_BAR_NONE
+            preferences[Keys.HEADER_RIGHT_COMPONENT] = settings.headerRightComponent?.name ?: STATUS_BAR_NONE
+            preferences[Keys.FOOTER_LEFT_COMPONENT] = settings.footerLeftComponent?.name ?: STATUS_BAR_NONE
+            preferences[Keys.FOOTER_CENTER_COMPONENT] = settings.footerCenterComponent?.name ?: STATUS_BAR_NONE
+            preferences[Keys.FOOTER_RIGHT_COMPONENT] = settings.footerRightComponent?.name ?: STATUS_BAR_NONE
             preferences[Keys.STATUS_BAR_FONT_SIZE] = settings.statusBarFontSizeSp
             preferences[Keys.STATUS_BAR_DIMMED] = settings.statusBarDimmed
             preferences[Keys.TIME_BATTERY_VARIANT] = settings.timeBatteryVariant.name
@@ -315,126 +318,35 @@ class ReadingSettingsStore(context: Context) {
         }
     }
 
-    /**
-     * 更新页面翻页/排版模式（如水平翻页、仿真翻页、垂直连续滚动）。
-     *
-     * @param pageMode 目标翻页模式
-     */
-    suspend fun updatePageMode(pageMode: PageMode) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.PAGE_MODE] = pageMode.name
-        }
-    }
+    suspend fun updatePageMode(pageMode: PageMode) = updateKey(Keys.PAGE_MODE, pageMode.name)
 
-    /**
-     * 更新跨章阻尼回弹拉动灵敏度。
-     *
-     * @param sensitivity 阻尼拉动手势灵敏度
-     */
-    suspend fun updateDampedPullSensitivity(sensitivity: DampedPullSensitivity) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.DAMPED_PULL_SENSITIVITY] = sensitivity.name
-        }
-    }
+    suspend fun updateDampedPullSensitivity(sensitivity: DampedPullSensitivity) =
+        updateKey(Keys.DAMPED_PULL_SENSITIVITY, sensitivity.name)
 
-    /**
-     * 更新水平翻页过渡动效类型。
-     *
-     * @param animation 翻页动效枚举
-     */
-    suspend fun updatePageTurnAnimation(animation: PageTurnAnimation) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.PAGE_TURN_ANIMATION] = animation.name
-        }
-    }
+    suspend fun updatePageTurnAnimation(animation: PageTurnAnimation) =
+        updateKey(Keys.PAGE_TURN_ANIMATION, animation.name)
 
-    /**
-     * 更新垂直滚动模式下点按翻页时的内容重叠重合高度。
-     *
-     * @param overlapDp 重叠高度（单位 dp）
-     */
-    suspend fun updateScrollOverlapDp(overlapDp: Float) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.SCROLL_OVERLAP_DP] = overlapDp
-        }
-    }
+    suspend fun updateScrollOverlapDp(overlapDp: Float) = updateKey(Keys.SCROLL_OVERLAP_DP, overlapDp)
 
-    /**
-     * 更新垂直滚动阅读时视口边缘渐变虚化遮罩开关。
-     *
-     * @param enabled 是否开启上下边缘渐变遮罩
-     */
-    suspend fun updateEdgeFadeMask(enabled: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.EDGE_FADE_MASK] = enabled
-        }
-    }
+    suspend fun updateEdgeFadeMask(enabled: Boolean) = updateKey(Keys.EDGE_FADE_MASK, enabled)
 
-    /**
-     * 更新垂直滚动模式下是否隐藏系统原生滚动条。
-     *
-     * @param hide 是否隐藏滚动条
-     */
-    suspend fun updateHideScrollBar(hide: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.HIDE_SCROLL_BAR] = hide
-        }
-    }
+    suspend fun updateHideScrollBar(hide: Boolean) = updateKey(Keys.HIDE_SCROLL_BAR, hide)
 
-    /**
-     * 更新是否允许点击屏幕两侧执行上一页/下一页翻页。
-     *
-     * @param enabled 是否允许屏幕两侧点击翻页
-     */
-    suspend fun updateTapSidesToTurn(enabled: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.TAP_SIDES_TO_TURN] = enabled
-        }
-    }
+    suspend fun updateTapSidesToTurn(enabled: Boolean) = updateKey(Keys.TAP_SIDES_TO_TURN, enabled)
 
-    /**
-     * 更新是否对调左右翻页热区（方便左手或单手习惯）。
-     *
-     * @param enabled 是否互换左右点击热区
-     */
-    suspend fun updateSwapTapZones(enabled: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.SWAP_TAP_ZONES] = enabled
-        }
-    }
+    suspend fun updateSwapTapZones(enabled: Boolean) = updateKey(Keys.SWAP_TAP_ZONES, enabled)
 
-    /**
-     * 更新单手操作热区优化模式。
-     *
-     * @param enabled 是否启用单手模式
-     */
-    suspend fun updateOneHandedMode(enabled: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.ONE_HANDED_MODE] = enabled
-        }
-    }
+    suspend fun updateOneHandedMode(enabled: Boolean) = updateKey(Keys.ONE_HANDED_MODE, enabled)
 
-    /**
-     * 更新点击热区宏观布局划分预设。
-     *
-     * @param layout 热区布局方案
-     */
-    suspend fun updateTapZoneLayout(layout: TapZoneLayout) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.TAP_ZONE_LAYOUT] = layout.name
-        }
-    }
+    suspend fun updateTapZoneLayout(layout: TapZoneLayout) = updateKey(Keys.TAP_ZONE_LAYOUT, layout.name)
 
-    /**
-     * 更新自定义九宫格热区的双分割线百分比坐标。
-     *
-     * @param x1 第一条垂直分割线归一化 X 坐标 [0.0, 1.0]
-     * @param x2 第二条垂直分割线归一化 X 坐标 [0.0, 1.0]
-     * @param y1 第一条水平分割线归一化 Y 坐标 [0.0, 1.0]
-     * @param y2 第二条水平分割线归一化 Y 坐标 [0.0, 1.0]
-     */
     suspend fun updateCustomTapGridLines(x1: Float, x2: Float, y1: Float, y2: Float) {
         context.readingDataStore.edit { preferences ->
+            if (preferences[Keys.CUSTOM_TAP_GRID_X1] == x1 &&
+                preferences[Keys.CUSTOM_TAP_GRID_X2] == x2 &&
+                preferences[Keys.CUSTOM_TAP_GRID_Y1] == y1 &&
+                preferences[Keys.CUSTOM_TAP_GRID_Y2] == y2
+            ) return@edit
             preferences[Keys.CUSTOM_TAP_GRID_X1] = x1
             preferences[Keys.CUSTOM_TAP_GRID_X2] = x2
             preferences[Keys.CUSTOM_TAP_GRID_Y1] = y1
@@ -442,29 +354,12 @@ class ReadingSettingsStore(context: Context) {
         }
     }
 
-    /**
-     * 批量更新自定义九宫格各个单元格绑定的触控动作。
-     *
-     * @param actions 长度为 9 的触控行为枚举列表
-     */
-    suspend fun updateCustomTapGridActions(actions: List<ReaderTapAction>) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] = actions.joinToString(",") { it.name }
-        }
-    }
-
-    /**
-     * 更新自定义九宫格指定单元格的触控动作。
-     *
-     * @param index 九宫格单元格索引 (0..8)
-     * @param action 目标绑定的触控行为枚举
-     */
     suspend fun updateCustomTapGridCellAction(index: Int, action: ReaderTapAction) {
-        if (index !in 0..8) return
+        if (index !in 0 until TAP_GRID_CELL_COUNT) return
         context.readingDataStore.edit { preferences ->
             val currentList = parseCustomTapGridActions(
                 raw = preferences[Keys.CUSTOM_TAP_GRID_ACTIONS],
-                defaultActions = DEFAULT_CUSTOM_TAP_GRID_ACTIONS
+                defaultActions = ReadingSettings.DEFAULT.customTapGridActions
             ).toMutableList()
             if (index in currentList.indices && currentList[index] != action) {
                 currentList[index] = action
@@ -473,370 +368,137 @@ class ReadingSettingsStore(context: Context) {
         }
     }
 
-    /**
-     * 重置自定义九宫格分割线与动作为标准等分默认值。
-     */
     suspend fun resetCustomTapGrid() {
         context.readingDataStore.edit { preferences ->
-            preferences[Keys.CUSTOM_TAP_GRID_X1] = 0.33f
-            preferences[Keys.CUSTOM_TAP_GRID_X2] = 0.67f
-            preferences[Keys.CUSTOM_TAP_GRID_Y1] = 0.33f
-            preferences[Keys.CUSTOM_TAP_GRID_Y2] = 0.67f
-            preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] = DEFAULT_CUSTOM_TAP_GRID_ACTIONS.joinToString(",") { it.name }
+            val default = ReadingSettings.DEFAULT
+            if (preferences[Keys.CUSTOM_TAP_GRID_X1] == default.customTapGridX1 &&
+                preferences[Keys.CUSTOM_TAP_GRID_X2] == default.customTapGridX2 &&
+                preferences[Keys.CUSTOM_TAP_GRID_Y1] == default.customTapGridY1 &&
+                preferences[Keys.CUSTOM_TAP_GRID_Y2] == default.customTapGridY2 &&
+                (preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] == null || preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] == DEFAULT_TAP_GRID_ACTIONS_SERIALIZED)
+            ) return@edit
+            preferences[Keys.CUSTOM_TAP_GRID_X1] = default.customTapGridX1
+            preferences[Keys.CUSTOM_TAP_GRID_X2] = default.customTapGridX2
+            preferences[Keys.CUSTOM_TAP_GRID_Y1] = default.customTapGridY1
+            preferences[Keys.CUSTOM_TAP_GRID_Y2] = default.customTapGridY2
+            preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] = DEFAULT_TAP_GRID_ACTIONS_SERIALIZED
         }
     }
 
-    /**
-     * 更新自动翻页功能开关。
-     *
-     * @param enabled 是否开启自动翻页
-     */
-    suspend fun updateAutoTurnEnabled(enabled: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.AUTO_TURN_ENABLED] = enabled
-        }
-    }
+    suspend fun updateAutoTurnEnabled(enabled: Boolean) = updateKey(Keys.AUTO_TURN_ENABLED, enabled)
 
-    /**
-     * 更新自动翻页时间间隔。
-     *
-     * @param seconds 翻页间隔秒数
-     */
-    suspend fun updateAutoTurnIntervalSeconds(seconds: Int) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.AUTO_TURN_INTERVAL_SECONDS] = seconds
-        }
-    }
+    suspend fun updateAutoTurnIntervalSeconds(seconds: Int) =
+        updateKey(Keys.AUTO_TURN_INTERVAL_SECONDS, seconds)
 
-    /**
-     * 更新屏幕双击手势绑定的动作行为。
-     *
-     * @param action 双击动作枚举
-     */
-    suspend fun updateDoubleTapAction(action: DoubleTapAction) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.DOUBLE_TAP_ACTION] = action.name
-        }
-    }
+    suspend fun updateDoubleTapAction(action: DoubleTapAction) =
+        updateKey(Keys.DOUBLE_TAP_ACTION, action.name)
 
-    /**
-     * 更新物理音量键翻页开关。
-     *
-     * @param enabled 是否允许音量键翻页
-     */
-    suspend fun updateVolumeKeyTurn(enabled: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.VOLUME_KEY_TURN] = enabled
-        }
-    }
+    suspend fun updateVolumeKeyTurn(enabled: Boolean) = updateKey(Keys.VOLUME_KEY_TURN, enabled)
 
-    /**
-     * 更新是否反转物理音量键翻页方向。
-     *
-     * @param enabled 是否反转音量加减按键的翻页映射
-     */
-    suspend fun updateReverseVolumeKeys(enabled: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.REVERSE_VOLUME_KEYS] = enabled
-        }
-    }
+    suspend fun updateReverseVolumeKeys(enabled: Boolean) = updateKey(Keys.REVERSE_VOLUME_KEYS, enabled)
 
-    /**
-     * 更新点击翻页触感振动反馈开关。
-     *
-     * @param enabled 是否在翻页时触发触感反馈
-     */
-    suspend fun updateHapticFeedback(enabled: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.HAPTIC_FEEDBACK] = enabled
-        }
-    }
+    suspend fun updateHapticFeedback(enabled: Boolean) = updateKey(Keys.HAPTIC_FEEDBACK, enabled)
 
-    /**
-     * 更新触及首尾边界时的强阻尼振动反馈开关。
-     *
-     * @param enabled 是否在书籍边界拉拽时触发振动
-     */
-    suspend fun updateBoundaryHapticFeedback(enabled: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.BOUNDARY_HAPTIC_FEEDBACK] = enabled
-        }
-    }
+    suspend fun updateBoundaryHapticFeedback(enabled: Boolean) =
+        updateKey(Keys.BOUNDARY_HAPTIC_FEEDBACK, enabled)
 
-    /**
-     * 更新阅读时保持屏幕常亮开关。
-     *
-     * @param enabled 是否阻止屏幕自动休眠
-     */
-    suspend fun updateKeepScreenOn(enabled: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.KEEP_SCREEN_ON] = enabled
-        }
-    }
+    suspend fun updateKeepScreenOn(enabled: Boolean) = updateKey(Keys.KEEP_SCREEN_ON, enabled)
 
-    /**
-     * 更新是否强制覆盖书籍内嵌字体。
-     *
-     * @param enabled 是否强制使用用户自定义字体
-     */
-    suspend fun updateOverrideBookFont(enabled: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.OVERRIDE_BOOK_FONT] = enabled
-        }
-    }
+    suspend fun updateOverrideBookFont(enabled: Boolean) = updateKey(Keys.OVERRIDE_BOOK_FONT, enabled)
 
-    /**
-     * 更新字体族预设名称。
-     *
-     * @param preset 字体预设标识
-     */
-    suspend fun updateFontPreset(preset: String) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.FONT_PRESET] = preset
-        }
-    }
+    suspend fun updateFontPreset(preset: String) = updateKey(Keys.FONT_PRESET, preset)
 
-    /**
-     * 更新正文字体大小。
-     *
-     * @param sizeSp 字号（单位 sp）
-     */
-    suspend fun updateFontSizeSp(sizeSp: Float) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.FONT_SIZE] = sizeSp
-        }
-    }
+    suspend fun updateFontSizeSp(sizeSp: Float) = updateKey(Keys.FONT_SIZE, sizeSp)
 
-    /**
-     * 更新正文字体字重。
-     *
-     * @param weight 字重数值（如 400 正常、700 粗体）
-     */
-    suspend fun updateFontWeight(weight: Int) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.FONT_WEIGHT] = weight
-        }
-    }
+    suspend fun updateFontWeight(weight: Int) = updateKey(Keys.FONT_WEIGHT, weight)
 
-    /**
-     * 更新是否强制覆盖书籍自带的 CSS 排版格式。
-     *
-     * @param enabled 是否启用全局排版覆盖
-     */
-    suspend fun updateOverrideBookLayout(enabled: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.OVERRIDE_BOOK_LAYOUT] = enabled
-        }
-    }
+    suspend fun updateOverrideBookLayout(enabled: Boolean) =
+        updateKey(Keys.OVERRIDE_BOOK_LAYOUT, enabled)
 
-    /**
-     * 更新正文行高倍率。
-     *
-     * @param multiplier 行高倍率（如 1.5f）
-     */
-    suspend fun updateLineHeightMultiplier(multiplier: Float) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.LINE_HEIGHT_MULTIPLIER] = multiplier
-        }
-    }
+    suspend fun updateLineHeightMultiplier(multiplier: Float) =
+        updateKey(Keys.LINE_HEIGHT_MULTIPLIER, multiplier)
 
-    /**
-     * 更新段落间距。
-     *
-     * @param spacingDp 段落垂直间距（单位 dp）
-     */
-    suspend fun updateParagraphSpacingDp(spacingDp: Float) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.PARAGRAPH_SPACING] = spacingDp
-        }
-    }
+    suspend fun updateParagraphSpacingDp(spacingDp: Float) =
+        updateKey(Keys.PARAGRAPH_SPACING, spacingDp)
 
-    /**
-     * 更新字间距。
-     *
-     * @param spacingSp 字母/文字横向间距（单位 sp）
-     */
-    suspend fun updateLetterSpacingSp(spacingSp: Float) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.LETTER_SPACING] = spacingSp
-        }
-    }
+    suspend fun updateLetterSpacingSp(spacingSp: Float) =
+        updateKey(Keys.LETTER_SPACING, spacingSp)
 
-    /**
-     * 更新词间距（主要针对拉丁语系分词）。
-     *
-     * @param spacingSp 单词横向间距（单位 sp）
-     */
-    suspend fun updateWordSpacingSp(spacingSp: Float) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.WORD_SPACING] = spacingSp
-        }
-    }
+    suspend fun updateWordSpacingSp(spacingSp: Float) = updateKey(Keys.WORD_SPACING, spacingSp)
 
-    /**
-     * 更新段落首行缩进字符数。
-     *
-     * @param chars 缩进字符数（如 2.0f）
-     */
-    suspend fun updateIndentChars(chars: Float) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.INDENT_CHARS] = chars
-        }
-    }
+    suspend fun updateIndentChars(chars: Float) = updateKey(Keys.INDENT_CHARS, chars)
 
-    /**
-     * 更新文本对齐方式。
-     *
-     * @param align 对齐方式（如 "justify" 两端对齐、"left" 居左对齐）
-     */
-    suspend fun updateTextAlign(align: String) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.TEXT_ALIGN] = align
-        }
-    }
+    suspend fun updateTextAlign(align: String) = updateKey(Keys.TEXT_ALIGN, align)
 
-    /**
-     * 更新连字符断字开关。
-     *
-     * @param enabled 是否启用排版连字符
-     */
-    suspend fun updateHyphenationEnabled(enabled: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.IS_HYPHENATION_ENABLED] = enabled
-        }
-    }
+    suspend fun updateHyphenationEnabled(enabled: Boolean) =
+        updateKey(Keys.IS_HYPHENATION_ENABLED, enabled)
 
-    /**
-     * 更新需禁用的书籍内置 CSS 样式过滤器集合。
-     *
-     * @param filters 禁用的样式规则关键字集合
-     */
-    suspend fun updateDisabledCssFilters(filters: Set<String>) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.DISABLED_CSS_FILTERS] = filters
-        }
-    }
+    suspend fun updateDisabledCssFilters(filters: Set<String>) =
+        updateKey(Keys.DISABLED_CSS_FILTERS, filters)
 
-    /**
-     * 更新汉字繁简转换模式。
-     *
-     * @param variant 繁简转换方案（0 不转换、1 简体、2 繁体等）
-     */
-    suspend fun updateChineseVariant(variant: Int) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.CHINESE_VARIANT] = variant
-        }
-    }
+    suspend fun updateChineseVariant(variant: Int) = updateKey(Keys.CHINESE_VARIANT, variant)
 
-    /**
-     * 更新连续空行合并开关。
-     *
-     * @param enabled 是否合并文本中的连续空行
-     */
-    suspend fun updateMergeEmptyLinesEnabled(enabled: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.IS_MERGE_EMPTY_LINES_ENABLED] = enabled
-        }
-    }
+    suspend fun updateMergeEmptyLinesEnabled(enabled: Boolean) =
+        updateKey(Keys.IS_MERGE_EMPTY_LINES_ENABLED, enabled)
 
-    /**
-     * 更新状态栏特定槽位挂载的展示组件。
-     *
-     * @param slot 目标槽位（如顶部左侧、底部右侧）
-     * @param component 待展示的组件类型，为 null 表示清空该槽位
-     */
     suspend fun updateStatusBarSlot(slot: StatusBarSlot, component: StatusBarComponent?) {
-        context.readingDataStore.edit { preferences ->
-            val key = when (slot) {
-                StatusBarSlot.HeaderLeft -> Keys.HEADER_LEFT_COMPONENT
-                StatusBarSlot.HeaderCenter -> Keys.HEADER_CENTER_COMPONENT
-                StatusBarSlot.HeaderRight -> Keys.HEADER_RIGHT_COMPONENT
-                StatusBarSlot.FooterLeft -> Keys.FOOTER_LEFT_COMPONENT
-                StatusBarSlot.FooterCenter -> Keys.FOOTER_CENTER_COMPONENT
-                StatusBarSlot.FooterRight -> Keys.FOOTER_RIGHT_COMPONENT
-            }
-            preferences[key] = component?.name ?: "NONE"
+        val key = when (slot) {
+            StatusBarSlot.HeaderLeft -> Keys.HEADER_LEFT_COMPONENT
+            StatusBarSlot.HeaderCenter -> Keys.HEADER_CENTER_COMPONENT
+            StatusBarSlot.HeaderRight -> Keys.HEADER_RIGHT_COMPONENT
+            StatusBarSlot.FooterLeft -> Keys.FOOTER_LEFT_COMPONENT
+            StatusBarSlot.FooterCenter -> Keys.FOOTER_CENTER_COMPONENT
+            StatusBarSlot.FooterRight -> Keys.FOOTER_RIGHT_COMPONENT
         }
+        updateKey(key, component?.name ?: STATUS_BAR_NONE)
     }
 
-    /**
-     * 更新时间与电量组件的呈现子形态。
-     *
-     * @param variant 时间与电量显示形态枚举
-     */
-    suspend fun updateTimeBatteryVariant(variant: TimeBatteryVariant) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.TIME_BATTERY_VARIANT] = variant.name
-        }
-    }
+    suspend fun updateTimeBatteryVariant(variant: TimeBatteryVariant) =
+        updateKey(Keys.TIME_BATTERY_VARIANT, variant.name)
 
-    /**
-     * 更新章节标题组件的呈现子形态。
-     *
-     * @param variant 章节标题显示形态枚举
-     */
-    suspend fun updateChapterTitleVariant(variant: ChapterTitleVariant) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.CHAPTER_TITLE_VARIANT] = variant.name
-        }
-    }
+    suspend fun updateChapterTitleVariant(variant: ChapterTitleVariant) =
+        updateKey(Keys.CHAPTER_TITLE_VARIANT, variant.name)
 
-    /**
-     * 更新阅读进度组件的呈现子形态。
-     *
-     * @param variant 阅读进度显示形态枚举
-     */
-    suspend fun updateProgressVariant(variant: ProgressVariant) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.PROGRESS_VARIANT] = variant.name
-        }
-    }
+    suspend fun updateProgressVariant(variant: ProgressVariant) =
+        updateKey(Keys.PROGRESS_VARIANT, variant.name)
 
-    /**
-     * 更新标准页估算的单页基准字符数。
-     *
-     * @param count 单页基准字符数（如 800 字/页）
-     */
-    suspend fun updateStandardPageCharCount(count: Int) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.STANDARD_PAGE_CHAR_COUNT] = count
-        }
-    }
+    suspend fun updateStandardPageCharCount(count: Int) =
+        updateKey(Keys.STANDARD_PAGE_CHAR_COUNT, count)
 
-    /**
-     * 更新阅读状态栏字体大小。
-     *
-     * @param fontSizeSp 状态栏字号（单位 sp）
-     */
-    suspend fun updateStatusBarFontSize(fontSizeSp: Float) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.STATUS_BAR_FONT_SIZE] = fontSizeSp
-        }
-    }
+    suspend fun updateStatusBarFontSize(fontSizeSp: Float) =
+        updateKey(Keys.STATUS_BAR_FONT_SIZE, fontSizeSp)
 
-    /**
-     * 更新状态栏弱化淡显模式开关。
-     *
-     * @param dimmed 是否启用状态栏低对比度淡显
-     */
-    suspend fun updateStatusBarDimmed(dimmed: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.STATUS_BAR_DIMMED] = dimmed
-        }
-    }
+    suspend fun updateStatusBarDimmed(dimmed: Boolean) =
+        updateKey(Keys.STATUS_BAR_DIMMED, dimmed)
 
-    /**
-     * 将状态栏各个槽位配置与样式重置为系统默认布局。
-     */
     suspend fun resetStatusBarSettings() {
         context.readingDataStore.edit { preferences ->
-            val default = ReadingSettings()
-            preferences[Keys.HEADER_LEFT_COMPONENT] = default.headerLeftComponent?.name ?: "NONE"
-            preferences[Keys.HEADER_CENTER_COMPONENT] = default.headerCenterComponent?.name ?: "NONE"
-            preferences[Keys.HEADER_RIGHT_COMPONENT] = default.headerRightComponent?.name ?: "NONE"
-            preferences[Keys.FOOTER_LEFT_COMPONENT] = default.footerLeftComponent?.name ?: "NONE"
-            preferences[Keys.FOOTER_CENTER_COMPONENT] = default.footerCenterComponent?.name ?: "NONE"
-            preferences[Keys.FOOTER_RIGHT_COMPONENT] = default.footerRightComponent?.name ?: "NONE"
+            val default = ReadingSettings.DEFAULT
+            val headerLeft = default.headerLeftComponent?.name ?: STATUS_BAR_NONE
+            val headerCenter = default.headerCenterComponent?.name ?: STATUS_BAR_NONE
+            val headerRight = default.headerRightComponent?.name ?: STATUS_BAR_NONE
+            val footerLeft = default.footerLeftComponent?.name ?: STATUS_BAR_NONE
+            val footerCenter = default.footerCenterComponent?.name ?: STATUS_BAR_NONE
+            val footerRight = default.footerRightComponent?.name ?: STATUS_BAR_NONE
+            if (preferences[Keys.HEADER_LEFT_COMPONENT] == headerLeft &&
+                preferences[Keys.HEADER_CENTER_COMPONENT] == headerCenter &&
+                preferences[Keys.HEADER_RIGHT_COMPONENT] == headerRight &&
+                preferences[Keys.FOOTER_LEFT_COMPONENT] == footerLeft &&
+                preferences[Keys.FOOTER_CENTER_COMPONENT] == footerCenter &&
+                preferences[Keys.FOOTER_RIGHT_COMPONENT] == footerRight &&
+                preferences[Keys.STATUS_BAR_FONT_SIZE] == default.statusBarFontSizeSp &&
+                preferences[Keys.STATUS_BAR_DIMMED] == default.statusBarDimmed &&
+                preferences[Keys.TIME_BATTERY_VARIANT] == default.timeBatteryVariant.name &&
+                preferences[Keys.CHAPTER_TITLE_VARIANT] == default.chapterTitleVariant.name &&
+                preferences[Keys.PROGRESS_VARIANT] == default.progressVariant.name &&
+                preferences[Keys.STANDARD_PAGE_CHAR_COUNT] == default.standardPageCharCount
+            ) return@edit
+            preferences[Keys.HEADER_LEFT_COMPONENT] = headerLeft
+            preferences[Keys.HEADER_CENTER_COMPONENT] = headerCenter
+            preferences[Keys.HEADER_RIGHT_COMPONENT] = headerRight
+            preferences[Keys.FOOTER_LEFT_COMPONENT] = footerLeft
+            preferences[Keys.FOOTER_CENTER_COMPONENT] = footerCenter
+            preferences[Keys.FOOTER_RIGHT_COMPONENT] = footerRight
             preferences[Keys.STATUS_BAR_FONT_SIZE] = default.statusBarFontSizeSp
             preferences[Keys.STATUS_BAR_DIMMED] = default.statusBarDimmed
             preferences[Keys.TIME_BATTERY_VARIANT] = default.timeBatteryVariant.name
@@ -846,41 +508,29 @@ class ReadingSettingsStore(context: Context) {
         }
     }
 
-    /**
-     * 切换当前激活的阅读主题 ID。
-     *
-     * @param themeId 预设或自定义主题 ID
-     */
     suspend fun updateSelectedThemeId(themeId: String) {
+        val trimmed = themeId.trim()
+        if (trimmed.isEmpty()) return
         context.readingDataStore.edit { preferences ->
-            preferences[Keys.SELECTED_THEME_ID] = themeId
-            val matchedPreset = ReadingThemePreset.entries.firstOrNull { it.id == themeId }
-            if (matchedPreset != null) {
-                preferences[Keys.THEME_PRESET] = matchedPreset.name
+            val presetName = ReadingThemePreset.entries.firstOrNull { it.id == trimmed }?.name
+            if (preferences[Keys.SELECTED_THEME_ID] == trimmed &&
+                (presetName == null || preferences[Keys.THEME_PRESET] == presetName)
+            ) return@edit
+            preferences[Keys.SELECTED_THEME_ID] = trimmed
+            if (presetName != null) {
+                preferences[Keys.THEME_PRESET] = presetName
             }
         }
     }
 
-    /**
-     * 覆盖保存自定义主题配置列表。
-     *
-     * @param themes 自定义主题条目列表
-     */
     suspend fun updateCustomThemes(themes: List<ReaderThemeItem>) {
+        val serialized = serializeCustomThemes(themes)
         context.readingDataStore.edit { preferences ->
-            preferences[Keys.CUSTOM_THEMES_SERIALIZED] = serializeCustomThemes(themes)
+            if (preferences[Keys.CUSTOM_THEMES_SERIALIZED] == serialized) return@edit
+            preferences[Keys.CUSTOM_THEMES_SERIALIZED] = serialized
         }
     }
 
-    /**
-     * 更新指定自定义主题的背景与文字颜色十六进制值。
-     *
-     * @param themeId 待更新的主题 ID
-     * @param lightBg 浅色模式背景十六进制颜色代码
-     * @param lightText 浅色模式文字十六进制颜色代码
-     * @param darkBg 深色模式背景十六进制颜色代码
-     * @param darkText 深色模式文字十六进制颜色代码
-     */
     suspend fun updateThemeColors(
         themeId: String,
         lightBg: String,
@@ -909,38 +559,18 @@ class ReadingSettingsStore(context: Context) {
         }
     }
 
-    /**
-     * 更新阅读背景色是否跟随系统深浅色切换。
-     *
-     * @param follow 是否跟随系统深浅色模式
-     */
-    suspend fun updateThemeFollowSystem(follow: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.THEME_FOLLOW_SYSTEM] = follow
-        }
-    }
+    suspend fun updateThemeFollowSystem(follow: Boolean) = updateKey(Keys.THEME_FOLLOW_SYSTEM, follow)
 
-    /**
-     * 更新阅读背景色手动深色模式开关。
-     *
-     * @param isDark 是否在非跟随系统时启用深色配色
-     */
-    suspend fun updateThemeManualDarkMode(isDark: Boolean) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.THEME_MANUAL_DARK_MODE] = isDark
-        }
-    }
+    suspend fun updateThemeManualDarkMode(isDark: Boolean) =
+        updateKey(Keys.THEME_MANUAL_DARK_MODE, isDark)
 
-    /**
-     * 批量更新页面上下左右内边距。
-     *
-     * @param top 顶部边距（单位 dp）
-     * @param bottom 底部边距（单位 dp）
-     * @param left 左侧边距（单位 dp）
-     * @param right 右侧边距（单位 dp）
-     */
     suspend fun updatePageMargins(top: Float, bottom: Float, left: Float, right: Float) {
         context.readingDataStore.edit { preferences ->
+            if (preferences[Keys.PADDING_TOP] == top &&
+                preferences[Keys.PADDING_BOTTOM] == bottom &&
+                preferences[Keys.PADDING_LEFT] == left &&
+                preferences[Keys.PADDING_RIGHT] == right
+            ) return@edit
             preferences[Keys.PADDING_TOP] = top
             preferences[Keys.PADDING_BOTTOM] = bottom
             preferences[Keys.PADDING_LEFT] = left
@@ -948,65 +578,11 @@ class ReadingSettingsStore(context: Context) {
         }
     }
 
-    /**
-     * 更新页面顶部边距。
-     *
-     * @param margin 顶部边距数值（单位 dp）
-     */
-    suspend fun updateMarginTopDp(margin: Float) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.PADDING_TOP] = margin
-        }
-    }
+    suspend fun updateMarginTopDp(margin: Float) = updateKey(Keys.PADDING_TOP, margin)
 
-    /**
-     * 更新页面底部边距。
-     *
-     * @param margin 底部边距数值（单位 dp）
-     */
-    suspend fun updateMarginBottomDp(margin: Float) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.PADDING_BOTTOM] = margin
-        }
-    }
+    suspend fun updateMarginBottomDp(margin: Float) = updateKey(Keys.PADDING_BOTTOM, margin)
 
-    /**
-     * 更新页面左侧边距。
-     *
-     * @param margin 左侧边距数值（单位 dp）
-     */
-    suspend fun updateMarginLeftDp(margin: Float) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.PADDING_LEFT] = margin
-        }
-    }
+    suspend fun updateMarginLeftDp(margin: Float) = updateKey(Keys.PADDING_LEFT, margin)
 
-    /**
-     * 更新页面右侧边距。
-     *
-     * @param margin 右侧边距数值（单位 dp）
-     */
-    suspend fun updateMarginRightDp(margin: Float) {
-        context.readingDataStore.edit { preferences ->
-            preferences[Keys.PADDING_RIGHT] = margin
-        }
-    }
-
-    private inline fun <reified T : Enum<T>> String?.toEnumOrNull(): T? {
-        if (this == null) return null
-        return try {
-            enumValueOf<T>(this)
-        } catch (_: IllegalArgumentException) {
-            null
-        }
-    }
-
-    private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T {
-        if (this == null) return default
-        return try {
-            enumValueOf<T>(this)
-        } catch (_: IllegalArgumentException) {
-            default
-        }
-    }
+    suspend fun updateMarginRightDp(margin: Float) = updateKey(Keys.PADDING_RIGHT, margin)
 }

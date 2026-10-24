@@ -15,21 +15,19 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
-private val Context.googleAccountDataStore by preferencesDataStore(name = "google_account_prefs")
+private const val DATA_STORE_NAME = "google_account_prefs"
+private val Context.googleAccountDataStore by preferencesDataStore(name = DATA_STORE_NAME)
+
+private data class RawAccountProfile(
+    val email: String,
+    val displayName: String,
+    val profilePictureUri: String?,
+    val rawToken: String,
+    val isConnected: Boolean
+)
 
 /**
- * Google 账号认证状态与云端备份元数据持久化数据源。
- *
- * 职责与业务边界：
- * - 负责用户个人资料（邮箱、展示名、头像 URI）、登录连接状态以及硬件加密的 ID Token 的安全持久化；
- * - 负责记录最近一次向 Google Drive 上传与全量同步的物理时间戳；
- * - 不负责 Google 登录意图与 Activity 凭据交互（由 GoogleAuthManager 负责），不负责网络调用（由 GoogleDriveClient 负责）。
- *
- * 生命周期与托管约束：
- * - 进程单例或由 ViewModel 级数据流依赖注入持有，依托 Application [Context]。
- *
- * 并发与线程安全模型：
- * - ID Token 经 [CryptoEngine] 执行硬件安全 AES-GCM 加密后写入 DataStore 事务，具备跨线程并发安全性。
+ * Google 账号认证状态与云端备份元数据持久化数据源，采用硬件安全 AES-GCM 加密保护访问凭据。
  */
 class GoogleAccountStore(context: Context) {
     private val context: Context = context.applicationContext
@@ -45,51 +43,59 @@ class GoogleAccountStore(context: Context) {
         val LAST_SYNC_TIME = longPreferencesKey("google_last_sync_time")
     }
 
-    /** 响应式监听当前 Google 账号的资料快照（内部自动解密 Token） */
     val profileFlow: Flow<GoogleAccountProfile> = context.googleAccountDataStore.data
         .catch { exception ->
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
         .map { prefs ->
-            val rawToken = prefs[Keys.ID_TOKEN]
-            val resolvedToken = if (rawToken != null && CryptoEngine.isEncrypted(rawToken)) {
-                CryptoEngine.decryptOrNull(rawToken) ?: ""
-            } else {
-                ""
-            }
-            GoogleAccountProfile(
-                email = prefs[Keys.EMAIL] ?: "",
-                displayName = prefs[Keys.DISPLAY_NAME] ?: "",
+            RawAccountProfile(
+                email = prefs[Keys.EMAIL].orEmpty(),
+                displayName = prefs[Keys.DISPLAY_NAME].orEmpty(),
                 profilePictureUri = prefs[Keys.PROFILE_PICTURE_URI],
-                idToken = resolvedToken,
+                rawToken = prefs[Keys.ID_TOKEN].orEmpty(),
                 isConnected = prefs[Keys.IS_CONNECTED] ?: false
             )
         }
         .distinctUntilChanged()
+        .map { raw ->
+            GoogleAccountProfile(
+                email = raw.email,
+                displayName = raw.displayName,
+                profilePictureUri = raw.profilePictureUri,
+                idToken = CryptoEngine.decryptOrNull(raw.rawToken).orEmpty(),
+                isConnected = raw.isConnected
+            )
+        }
+        .distinctUntilChanged()
 
-    /** 响应式监听最近一次向 Google Drive 成功上传备份的毫秒时间戳 */
     val lastUploadTimeFlow: Flow<Long> = context.googleAccountDataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { prefs -> prefs[Keys.LAST_UPLOAD_TIME] ?: 0L }
         .distinctUntilChanged()
 
-    /** 响应式监听最近一次与 Google Drive 完成双向合并同步的毫秒时间戳 */
     val lastSyncTimeFlow: Flow<Long> = context.googleAccountDataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { prefs -> prefs[Keys.LAST_SYNC_TIME] ?: 0L }
         .distinctUntilChanged()
 
-    /**
-     * 保存 Google 账号资料并对 ID Token 执行硬件加密。
-     *
-     * @param profile 待持久化的 Google 账号资料实体
-     */
     suspend fun saveProfile(profile: GoogleAccountProfile) {
+        val cleanEmail = profile.email.trim()
+        val cleanDisplayName = profile.displayName.trim()
+        val cleanPictureUri = profile.profilePictureUri?.trim()?.takeIf { it.isNotEmpty() }
         context.googleAccountDataStore.edit { prefs ->
-            prefs[Keys.EMAIL] = profile.email
-            prefs[Keys.DISPLAY_NAME] = profile.displayName
-            if (profile.profilePictureUri != null) {
-                prefs[Keys.PROFILE_PICTURE_URI] = profile.profilePictureUri
+            val sameFields = prefs[Keys.EMAIL] == cleanEmail &&
+                prefs[Keys.DISPLAY_NAME] == cleanDisplayName &&
+                prefs[Keys.PROFILE_PICTURE_URI] == cleanPictureUri &&
+                (prefs[Keys.IS_CONNECTED] ?: false) == profile.isConnected
+
+            if (sameFields && CryptoEngine.decryptOrNull(prefs[Keys.ID_TOKEN].orEmpty()).orEmpty() == profile.idToken) {
+                return@edit
+            }
+
+            prefs[Keys.EMAIL] = cleanEmail
+            prefs[Keys.DISPLAY_NAME] = cleanDisplayName
+            if (cleanPictureUri != null) {
+                prefs[Keys.PROFILE_PICTURE_URI] = cleanPictureUri
             } else {
                 prefs.remove(Keys.PROFILE_PICTURE_URI)
             }
@@ -98,29 +104,23 @@ class GoogleAccountStore(context: Context) {
         }
     }
 
-    /**
-     * 记录当前时刻为最新一次上传备份时间。
-     */
-    suspend fun recordUpload() {
+    suspend fun recordUpload(time: Long = System.currentTimeMillis()) {
         context.googleAccountDataStore.edit { prefs ->
-            prefs[Keys.LAST_UPLOAD_TIME] = System.currentTimeMillis()
+            if (prefs[Keys.LAST_UPLOAD_TIME] == time) return@edit
+            prefs[Keys.LAST_UPLOAD_TIME] = time
         }
     }
 
-    /**
-     * 记录当前时刻为最新一次双向同步时间。
-     */
-    suspend fun recordSync() {
+    suspend fun recordSync(time: Long = System.currentTimeMillis()) {
         context.googleAccountDataStore.edit { prefs ->
-            prefs[Keys.LAST_SYNC_TIME] = System.currentTimeMillis()
+            if (prefs[Keys.LAST_SYNC_TIME] == time) return@edit
+            prefs[Keys.LAST_SYNC_TIME] = time
         }
     }
 
-    /**
-     * 清空存储的所有 Google 账号偏好与加密凭证。
-     */
     suspend fun clearProfile() {
         context.googleAccountDataStore.edit { prefs ->
+            if (prefs.asMap().isEmpty()) return@edit
             prefs.clear()
         }
     }

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
+import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation
@@ -22,17 +23,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/**
- * 阅读器偏好与排版控制设置页面的 ViewModel。
- */
 class ReaderSettingsViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val settingsStore = ReadingSettingsStore(application)
+    private val settingsStore = RepositoryProvider.readingSettingsStore(application)
 
     val settings: StateFlow<ReadingSettings> = settingsStore.settingsFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = ReadingSettings()
+        initialValue = ReadingSettings.DEFAULT
     )
 
     fun setPageMode(mode: PageMode) {

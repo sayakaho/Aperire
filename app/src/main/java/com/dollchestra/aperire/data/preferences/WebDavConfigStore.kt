@@ -14,21 +14,18 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
-private val Context.webDavDataStore by preferencesDataStore(name = "webdav_config")
+private const val DATA_STORE_NAME = "webdav_config"
+private val Context.webDavDataStore by preferencesDataStore(name = DATA_STORE_NAME)
+
+private data class RawWebDavConfig(
+    val serverUrl: String,
+    val username: String,
+    val encodedPass: String,
+    val rootDirectory: String
+)
 
 /**
- * WebDAV 远程服务器连接凭据与同步元数据持久化数据源。
- *
- * 职责与业务边界：
- * - 负责服务器地址、用户名、根目录路径及硬件 AES-GCM 加密密码的安全持久化；
- * - 负责记录连通性验证、数据上传及双向合并同步的物理毫秒时间戳；
- * - 不负责 WebDAV 网络协议交互与 HTTP 请求（由 WebDavClient 负责）。
- *
- * 生命周期与托管约束：
- * - 进程单例或由 ViewModel 级数据流依赖注入持有，依托 Application [Context]。
- *
- * 并发与线程安全模型：
- * - 密码经 [CryptoEngine] 加解密，由 DataStore 内部事务锁保障读写线程安全。
+ * WebDAV 远程服务器连接凭据与同步元数据持久化数据源，采用硬件安全 AES-GCM 加密保护认证密码。
  */
 class WebDavConfigStore(context: Context) {
     private val context: Context = context.applicationContext
@@ -44,103 +41,89 @@ class WebDavConfigStore(context: Context) {
         val LAST_SYNC_TIME = longPreferencesKey("webdav_last_sync_time")
     }
 
-    /** 响应式监听当前 WebDAV 配置的流式快照（密码已解密） */
     val configFlow: Flow<WebDavConfig> = context.webDavDataStore.data
         .catch { exception ->
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
         .map { prefs ->
-            val default = WebDavConfig()
-            val encodedPass = prefs[Keys.PASSWORD_ENCODED] ?: ""
-            val decodedPass = decodePassword(encodedPass)
-
+            RawWebDavConfig(
+                serverUrl = prefs[Keys.SERVER_URL] ?: WebDavConfig.DEFAULT.serverUrl,
+                username = prefs[Keys.USERNAME] ?: WebDavConfig.DEFAULT.username,
+                encodedPass = prefs[Keys.PASSWORD_ENCODED].orEmpty(),
+                rootDirectory = prefs[Keys.ROOT_DIRECTORY] ?: WebDavConfig.DEFAULT.rootDirectory
+            )
+        }
+        .distinctUntilChanged()
+        .map { raw ->
             WebDavConfig(
-                serverUrl = prefs[Keys.SERVER_URL] ?: default.serverUrl,
-                username = prefs[Keys.USERNAME] ?: default.username,
-                password = decodedPass,
-                rootDirectory = prefs[Keys.ROOT_DIRECTORY] ?: default.rootDirectory
+                serverUrl = raw.serverUrl,
+                username = raw.username,
+                password = CryptoEngine.decryptOrNull(raw.encodedPass).orEmpty(),
+                rootDirectory = raw.rootDirectory
             )
         }
         .distinctUntilChanged()
 
-    /** 响应式监听最近一次向 WebDAV 上传备份成功的物理毫秒时间戳 */
     val lastUploadTimeFlow: Flow<Long> = context.webDavDataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { prefs -> prefs[Keys.LAST_UPLOAD_TIME] ?: 0L }
         .distinctUntilChanged()
 
-    /** 响应式监听最近一次与 WebDAV 完成双向合并同步的物理毫秒时间戳 */
     val lastSyncTimeFlow: Flow<Long> = context.webDavDataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { prefs -> prefs[Keys.LAST_SYNC_TIME] ?: 0L }
         .distinctUntilChanged()
 
-    /** 响应式监听最近一次 WebDAV 服务端连通性测试成功的物理毫秒时间戳 */
     val lastVerifiedTimeFlow: Flow<Long> = context.webDavDataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { prefs -> prefs[Keys.LAST_VERIFIED_TIME] ?: 0L }
         .distinctUntilChanged()
 
-    /**
-     * 写入并更新 WebDAV 连接参数，密码自动调用 [CryptoEngine] 进行硬件级加密。
-     *
-     * @param config 待持久化的 WebDAV 配置实体
-     */
     suspend fun updateConfig(config: WebDavConfig) {
+        val cleanServerUrl = config.serverUrl.trim()
+        val cleanUsername = config.username.trim()
+        val cleanRoot = config.rootDirectory.trim().ifEmpty { WebDavConfig.DEFAULT.rootDirectory }
         context.webDavDataStore.edit { prefs ->
-            prefs[Keys.SERVER_URL] = config.serverUrl.trim()
-            prefs[Keys.USERNAME] = config.username.trim()
-            prefs[Keys.PASSWORD_ENCODED] = encodePassword(config.password)
-            prefs[Keys.ROOT_DIRECTORY] = config.rootDirectory.trim()
+            val sameFields = prefs[Keys.SERVER_URL] == cleanServerUrl &&
+                prefs[Keys.USERNAME] == cleanUsername &&
+                prefs[Keys.ROOT_DIRECTORY] == cleanRoot
+
+            if (sameFields && CryptoEngine.decryptOrNull(prefs[Keys.PASSWORD_ENCODED].orEmpty()).orEmpty() == config.password) {
+                return@edit
+            }
+
+            prefs[Keys.SERVER_URL] = cleanServerUrl
+            prefs[Keys.USERNAME] = cleanUsername
+            prefs[Keys.PASSWORD_ENCODED] = CryptoEngine.encrypt(config.password)
+            prefs[Keys.ROOT_DIRECTORY] = cleanRoot
         }
     }
 
-    /**
-     * 记录连通性验证成功时间戳。
-     *
-     * @param time 物理毫秒时间戳，默认为当前系统物理时刻
-     */
     suspend fun recordVerified(time: Long = System.currentTimeMillis()) {
         context.webDavDataStore.edit { prefs ->
+            if (prefs[Keys.LAST_VERIFIED_TIME] == time) return@edit
             prefs[Keys.LAST_VERIFIED_TIME] = time
         }
     }
 
-    /**
-     * 记录上传备份成功时间戳。
-     *
-     * @param time 物理毫秒时间戳，默认为当前系统物理时刻
-     */
     suspend fun recordUpload(time: Long = System.currentTimeMillis()) {
         context.webDavDataStore.edit { prefs ->
+            if (prefs[Keys.LAST_UPLOAD_TIME] == time) return@edit
             prefs[Keys.LAST_UPLOAD_TIME] = time
         }
     }
 
-    /**
-     * 记录双向同步成功时间戳。
-     *
-     * @param time 物理毫秒时间戳，默认为当前系统物理时刻
-     */
     suspend fun recordSync(time: Long = System.currentTimeMillis()) {
         context.webDavDataStore.edit { prefs ->
+            if (prefs[Keys.LAST_SYNC_TIME] == time) return@edit
             prefs[Keys.LAST_SYNC_TIME] = time
         }
     }
 
-    /**
-     * 清空存储的 WebDAV 服务器配置与凭证。
-     */
     suspend fun clearConfig() {
         context.webDavDataStore.edit { prefs ->
+            if (prefs.asMap().isEmpty()) return@edit
             prefs.clear()
         }
-    }
-
-    private fun encodePassword(raw: String): String = CryptoEngine.encrypt(raw)
-
-    private fun decodePassword(encoded: String): String {
-        if (encoded.isEmpty()) return ""
-        return CryptoEngine.decryptOrNull(encoded) ?: ""
     }
 }

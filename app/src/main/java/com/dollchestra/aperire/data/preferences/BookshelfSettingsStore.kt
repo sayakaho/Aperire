@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.data.preferences
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -18,21 +19,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
-private val Context.bookshelfDataStore by preferencesDataStore(name = "bookshelf_settings")
+private const val DATA_STORE_NAME = "bookshelf_settings"
+private val Context.bookshelfDataStore by preferencesDataStore(name = DATA_STORE_NAME)
 
 /**
- * 书架视图呈现、排序与自定义分类偏好持久化数据源。
- *
- * 职责与业务边界：
- * - 负责书架浏览模式（列表、网格）、封面渲染特效（纯封面、拟物书脊、卡片阴影）、排序字段与方向的持久化；
- * - 负责自定义分类顺序列表、当前激活选中的书架分类以及刷新触发项配置的持久化；
- * - 不负责图书实体与书架分类的多对多关系持久化（由 BookDao 与 CategoryDao 负责）。
- *
- * 生命周期与托管约束：
- * - 依托 Application [Context] 构建，由仓储层或 ViewModel 依赖注入持有。
- *
- * 并发与线程安全模型：
- * - 依托 DataStore 事务保障读写线程安全，分类重命名与位置重排基于原子快照内存操作后批量写盘。
+ * 书架视图呈现、排序与自定义分类偏好持久化数据源，管理浏览模式、分类列表与排序字段。
  */
 class BookshelfSettingsStore(context: Context) {
     private val context: Context = context.applicationContext
@@ -69,29 +60,34 @@ class BookshelfSettingsStore(context: Context) {
         return categories.map { sanitizeCategoryName(it) }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
     }
 
-    /** 响应式监听书架整体展示与交互设置项 */
+    private suspend fun <T> updateKey(key: Preferences.Key<T>, value: T) {
+        context.bookshelfDataStore.edit { preferences ->
+            if (preferences[key] == value) return@edit
+            preferences[key] = value
+        }
+    }
+
     val settingsFlow: Flow<BookshelfSettings> = context.bookshelfDataStore.data
         .catch { exception ->
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
         .map { preferences ->
-            val default = BookshelfSettings()
-            val viewMode = preferences[Keys.VIEW_MODE].toEnumOrDefault(default.viewMode)
-            val coverOnly = preferences[Keys.COVER_ONLY] ?: default.coverOnly
-            val directReading = preferences[Keys.DIRECT_READING] ?: default.directReading
-            val skeuomorphicCover = preferences[Keys.SKEUOMORPHIC_COVER] ?: default.skeuomorphicCover
-            val showProgressIndicator = preferences[Keys.SHOW_PROGRESS_INDICATOR] ?: default.showProgressIndicator
-            val showCardShadow = preferences[Keys.SHOW_CARD_SHADOW] ?: default.showCardShadow
-            val gridColumns = preferences[Keys.GRID_COLUMNS] ?: default.gridColumns
-            val twoLineTitle = preferences[Keys.TWO_LINE_TITLE] ?: default.twoLineTitle
-            val sortBy = preferences[Keys.SORT_BY].toEnumOrDefault(default.sortBy)
-            val sortOrder = preferences[Keys.SORT_ORDER].toEnumOrDefault(default.sortOrder)
-            val showCount = preferences[Keys.SHOW_CATEGORY_COUNT] ?: default.showCategoryCount
-            val refreshAutoScan = preferences[Keys.REFRESH_AUTO_SCAN] ?: default.refreshAutoScan
-            val refreshCloudSync = preferences[Keys.REFRESH_CLOUD_SYNC] ?: default.refreshCloudSync
+            val viewMode = preferences[Keys.VIEW_MODE].toEnumOrDefault(BookshelfSettings.DEFAULT.viewMode)
+            val coverOnly = preferences[Keys.COVER_ONLY] ?: BookshelfSettings.DEFAULT.coverOnly
+            val directReading = preferences[Keys.DIRECT_READING] ?: BookshelfSettings.DEFAULT.directReading
+            val skeuomorphicCover = preferences[Keys.SKEUOMORPHIC_COVER] ?: BookshelfSettings.DEFAULT.skeuomorphicCover
+            val showProgressIndicator = preferences[Keys.SHOW_PROGRESS_INDICATOR] ?: BookshelfSettings.DEFAULT.showProgressIndicator
+            val showCardShadow = preferences[Keys.SHOW_CARD_SHADOW] ?: BookshelfSettings.DEFAULT.showCardShadow
+            val gridColumns = preferences[Keys.GRID_COLUMNS] ?: BookshelfSettings.DEFAULT.gridColumns
+            val twoLineTitle = preferences[Keys.TWO_LINE_TITLE] ?: BookshelfSettings.DEFAULT.twoLineTitle
+            val sortBy = preferences[Keys.SORT_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.sortBy)
+            val sortOrder = preferences[Keys.SORT_ORDER].toEnumOrDefault(BookshelfSettings.DEFAULT.sortOrder)
+            val showCount = preferences[Keys.SHOW_CATEGORY_COUNT] ?: BookshelfSettings.DEFAULT.showCategoryCount
+            val refreshAutoScan = preferences[Keys.REFRESH_AUTO_SCAN] ?: BookshelfSettings.DEFAULT.refreshAutoScan
+            val refreshCloudSync = preferences[Keys.REFRESH_CLOUD_SYNC] ?: BookshelfSettings.DEFAULT.refreshCloudSync
             val customCategories = preferences[Keys.CATEGORIES_ORDER]?.let { orderStr ->
                 parseCategories(orderStr)
-            } ?: default.customCategories
+            } ?: BookshelfSettings.DEFAULT.customCategories
 
             BookshelfSettings(
                 viewMode = viewMode,
@@ -110,13 +106,17 @@ class BookshelfSettingsStore(context: Context) {
                 refreshCloudSync = refreshCloudSync
             )
         }
+        .distinctUntilChanged()
 
-    /** 响应式监听自定义分类列表流 */
-    val customCategoriesFlow: Flow<List<BookshelfCategory.Custom>> = settingsFlow.map { settings ->
-        settings.customCategories.map { BookshelfCategory.Custom(it) }
-    }.distinctUntilChanged()
+    val customCategoriesFlow: Flow<List<BookshelfCategory.Custom>> = context.bookshelfDataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { preferences ->
+            parseCategories(preferences[Keys.CATEGORIES_ORDER]).map { BookshelfCategory.Custom(it) }
+        }
+        .distinctUntilChanged()
 
-    /** 响应式监听当前选中的书架分类条目 */
     val selectedCategoryFlow: Flow<BookshelfCategory> = context.bookshelfDataStore.data
         .catch { exception ->
             if (exception is IOException) emit(emptyPreferences()) else throw exception
@@ -127,25 +127,29 @@ class BookshelfSettingsStore(context: Context) {
         }
         .distinctUntilChanged()
 
-    /**
-     * 更新书架展示视图模式（网格/列表）。
-     *
-     * @param mode 书架展示视图模式
-     */
-    suspend fun updateViewMode(mode: BookshelfViewMode) {
-        context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.VIEW_MODE] = mode.name
-        }
-    }
+    suspend fun updateViewMode(mode: BookshelfViewMode) = updateKey(Keys.VIEW_MODE, mode.name)
 
-    /**
-     * 批量更新书架设置项。
-     *
-     * @param settings 待提交的书架配置对象
-     * @param overwriteCustomCategories 是否同步覆盖自定义分类顺序列表
-     */
     suspend fun updateSettings(settings: BookshelfSettings, overwriteCustomCategories: Boolean = false) {
+        val targetCategoriesOrder = if (overwriteCustomCategories) cleanAndSerializeCategories(settings.customCategories) else null
         context.bookshelfDataStore.edit { preferences ->
+            val sameCategories = !overwriteCustomCategories || preferences[Keys.CATEGORIES_ORDER] == targetCategoriesOrder
+            if (preferences[Keys.VIEW_MODE] == settings.viewMode.name &&
+                preferences[Keys.COVER_ONLY] == settings.coverOnly &&
+                preferences[Keys.DIRECT_READING] == settings.directReading &&
+                preferences[Keys.SKEUOMORPHIC_COVER] == settings.skeuomorphicCover &&
+                preferences[Keys.SHOW_PROGRESS_INDICATOR] == settings.showProgressIndicator &&
+                preferences[Keys.SHOW_CARD_SHADOW] == settings.showCardShadow &&
+                preferences[Keys.GRID_COLUMNS] == settings.gridColumns &&
+                preferences[Keys.TWO_LINE_TITLE] == settings.twoLineTitle &&
+                preferences[Keys.SORT_BY] == settings.sortBy.name &&
+                preferences[Keys.SORT_ORDER] == settings.sortOrder.name &&
+                preferences[Keys.SHOW_CATEGORY_COUNT] == settings.showCategoryCount &&
+                preferences[Keys.REFRESH_AUTO_SCAN] == settings.refreshAutoScan &&
+                preferences[Keys.REFRESH_CLOUD_SYNC] == settings.refreshCloudSync &&
+                sameCategories
+            ) {
+                return@edit
+            }
             preferences[Keys.VIEW_MODE] = settings.viewMode.name
             preferences[Keys.COVER_ONLY] = settings.coverOnly
             preferences[Keys.DIRECT_READING] = settings.directReading
@@ -159,188 +163,60 @@ class BookshelfSettingsStore(context: Context) {
             preferences[Keys.SHOW_CATEGORY_COUNT] = settings.showCategoryCount
             preferences[Keys.REFRESH_AUTO_SCAN] = settings.refreshAutoScan
             preferences[Keys.REFRESH_CLOUD_SYNC] = settings.refreshCloudSync
-            if (overwriteCustomCategories) {
-                preferences[Keys.CATEGORIES_ORDER] = cleanAndSerializeCategories(settings.customCategories)
+            if (overwriteCustomCategories && targetCategoriesOrder != null) {
+                preferences[Keys.CATEGORIES_ORDER] = targetCategoriesOrder
             }
         }
     }
 
-    /**
-     * 设置自定义分类的显示顺序列表。
-     *
-     * @param categories 自定义分类名称有序列表
-     */
-    suspend fun setCustomCategories(categories: List<String>) {
-        context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.CATEGORIES_ORDER] = cleanAndSerializeCategories(categories)
-        }
-    }
+    suspend fun setCustomCategories(categories: List<String>) = updateKey(Keys.CATEGORIES_ORDER, cleanAndSerializeCategories(categories))
+
+    suspend fun updateCoverOnly(coverOnly: Boolean) = updateKey(Keys.COVER_ONLY, coverOnly)
+
+    suspend fun updateDirectReading(enabled: Boolean) = updateKey(Keys.DIRECT_READING, enabled)
+
+    suspend fun updateSkeuomorphicCover(enabled: Boolean) = updateKey(Keys.SKEUOMORPHIC_COVER, enabled)
+
+    suspend fun updateShowProgressIndicator(enabled: Boolean) = updateKey(Keys.SHOW_PROGRESS_INDICATOR, enabled)
+
+    suspend fun updateShowCardShadow(enabled: Boolean) = updateKey(Keys.SHOW_CARD_SHADOW, enabled)
+
+    suspend fun updateGridColumns(columns: Int) = updateKey(Keys.GRID_COLUMNS, columns.coerceAtLeast(0))
+
+    suspend fun updateTwoLineTitle(enabled: Boolean) = updateKey(Keys.TWO_LINE_TITLE, enabled)
+
+    suspend fun updateSortBy(sortBy: BookshelfSortBy) = updateKey(Keys.SORT_BY, sortBy.name)
+
+    suspend fun updateSortOrder(order: BookshelfSortOrder) = updateKey(Keys.SORT_ORDER, order.name)
+
+    suspend fun updateShowCategoryCount(showCount: Boolean) = updateKey(Keys.SHOW_CATEGORY_COUNT, showCount)
+
+    suspend fun updateRefreshAutoScan(enabled: Boolean) = updateKey(Keys.REFRESH_AUTO_SCAN, enabled)
+
+    suspend fun updateRefreshCloudSync(enabled: Boolean) = updateKey(Keys.REFRESH_CLOUD_SYNC, enabled)
+
+    suspend fun selectCategory(category: BookshelfCategory) = updateKey(Keys.SELECTED_CATEGORY, category.key)
 
     /**
-     * 更新纯封面展示模式开关。
-     *
-     * @param coverOnly 是否仅展示封面、隐藏标题与进度文本
-     */
-    suspend fun updateCoverOnly(coverOnly: Boolean) {
-        context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.COVER_ONLY] = coverOnly
-        }
-    }
-
-    /**
-     * 更新点击图书卡片是否直接进入阅读器而非打开详情页。
-     *
-     * @param enabled 是否开启直接阅读
-     */
-    suspend fun updateDirectReading(enabled: Boolean) {
-        context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.DIRECT_READING] = enabled
-        }
-    }
-
-    /**
-     * 更新网格封面拟物书脊效果开关。
-     *
-     * @param enabled 是否渲染拟物书脊凹凸质感
-     */
-    suspend fun updateSkeuomorphicCover(enabled: Boolean) {
-        context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.SKEUOMORPHIC_COVER] = enabled
-        }
-    }
-
-    /**
-     * 更新是否在卡片底部显示已读百分比进度指示条。
-     *
-     * @param enabled 是否展示阅读进度条
-     */
-    suspend fun updateShowProgressIndicator(enabled: Boolean) {
-        context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.SHOW_PROGRESS_INDICATOR] = enabled
-        }
-    }
-
-    /**
-     * 更新卡片外边缘物理阴影开关。
-     *
-     * @param enabled 是否渲染卡片外边缘阴影
-     */
-    suspend fun updateShowCardShadow(enabled: Boolean) {
-        context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.SHOW_CARD_SHADOW] = enabled
-        }
-    }
-
-    /**
-     * 更新网格视图下的列数配置。
-     *
-     * @param columns 每行展示的列数
-     */
-    suspend fun updateGridColumns(columns: Int) {
-        context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.GRID_COLUMNS] = columns
-        }
-    }
-
-    /**
-     * 更新网格卡片标题是否允许折行展示为两行。
-     *
-     * @param enabled 是否允许两行标题
-     */
-    suspend fun updateTwoLineTitle(enabled: Boolean) {
-        context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.TWO_LINE_TITLE] = enabled
-        }
-    }
-
-    /**
-     * 更新书架图书排序依据。
-     *
-     * @param sortBy 排序字段（如按阅读时间、添加时间、标题等）
-     */
-    suspend fun updateSortBy(sortBy: BookshelfSortBy) {
-        context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.SORT_BY] = sortBy.name
-        }
-    }
-
-    /**
-     * 更新书架图书排序方向（升序/降序）。
-     *
-     * @param order 排序方向
-     */
-    suspend fun updateSortOrder(order: BookshelfSortOrder) {
-        context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.SORT_ORDER] = order.name
-        }
-    }
-
-    /**
-     * 更新分类标签栏是否显示图书数量徽标。
-     *
-     * @param showCount 是否显示分类数量
-     */
-    suspend fun updateShowCategoryCount(showCount: Boolean) {
-        context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.SHOW_CATEGORY_COUNT] = showCount
-        }
-    }
-
-    /**
-     * 更新下拉刷新时是否同时触发本地目录自动扫描。
-     *
-     * @param enabled 是否在下拉刷新时自扫
-     */
-    suspend fun updateRefreshAutoScan(enabled: Boolean) {
-        context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.REFRESH_AUTO_SCAN] = enabled
-        }
-    }
-
-    /**
-     * 更新下拉刷新时是否同时触发云端同步。
-     *
-     * @param enabled 是否在下拉刷新时同步
-     */
-    suspend fun updateRefreshCloudSync(enabled: Boolean) {
-        context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.REFRESH_CLOUD_SYNC] = enabled
-        }
-    }
-
-    /**
-     * 切换当前激活的书架分类标签。
-     *
-     * @param category 目标书架分类实体
-     */
-    suspend fun selectCategory(category: BookshelfCategory) {
-        context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.SELECTED_CATEGORY] = category.key
-        }
-    }
-
-    /**
-     * 新增自定义分类并自动将其置为当前选中分类。
-     *
-     * @param categoryName 新分类名称，为空白时静默忽略
+     * 新增自定义分类并自动将其置为当前选中分类，空白时静默忽略。
      */
     suspend fun addCategory(categoryName: String) {
         val sanitized = sanitizeCategoryName(categoryName)
         if (sanitized.isEmpty()) return
+        val targetKey = BookshelfCategory.Custom(sanitized).key
         context.bookshelfDataStore.edit { preferences ->
             val currentList = parseCategories(preferences[Keys.CATEGORIES_ORDER])
-            if (!currentList.contains(sanitized)) {
-                preferences[Keys.CATEGORIES_ORDER] = cleanAndSerializeCategories(currentList + sanitized)
+            val contains = currentList.contains(sanitized)
+            if (contains && preferences[Keys.SELECTED_CATEGORY] == targetKey) return@edit
+            if (!contains) {
+                preferences[Keys.CATEGORIES_ORDER] = (currentList + sanitized).joinToString("\n")
             }
-            preferences[Keys.SELECTED_CATEGORY] = BookshelfCategory.Custom(sanitized).key
+            preferences[Keys.SELECTED_CATEGORY] = targetKey
         }
     }
 
     /**
      * 重命名指定的自定义分类，若当前正选中该分类则同步更新选中状态。
-     *
-     * @param oldName 原分类名称
-     * @param newName 新分类名称
      */
     suspend fun renameCategory(oldName: String, newName: String) {
         val sanitizedNew = sanitizeCategoryName(newName)
@@ -349,9 +225,10 @@ class BookshelfSettingsStore(context: Context) {
             val currentList = parseCategories(preferences[Keys.CATEGORIES_ORDER])
             val oldKey = BookshelfCategory.Custom(oldName).key
             val isSelected = preferences[Keys.SELECTED_CATEGORY] == oldKey
-            if (!currentList.contains(oldName) && !isSelected) return@edit
+            val hasOld = currentList.contains(oldName)
+            if (!hasOld && !isSelected) return@edit
 
-            if (currentList.contains(oldName)) {
+            if (hasOld) {
                 val updatedList = currentList.map { if (it == oldName) sanitizedNew else it }
                 preferences[Keys.CATEGORIES_ORDER] = cleanAndSerializeCategories(updatedList)
             }
@@ -363,17 +240,16 @@ class BookshelfSettingsStore(context: Context) {
 
     /**
      * 删除指定的自定义分类，若当前正选中该分类则自动回退至全部分类。
-     *
-     * @param categoryName 待删除的分类名称
      */
     suspend fun deleteCategory(categoryName: String) {
         context.bookshelfDataStore.edit { preferences ->
             val currentList = parseCategories(preferences[Keys.CATEGORIES_ORDER])
             val customKey = BookshelfCategory.Custom(categoryName).key
             val isSelected = preferences[Keys.SELECTED_CATEGORY] == customKey
-            if (!currentList.contains(categoryName) && !isSelected) return@edit
+            val hasCategory = currentList.contains(categoryName)
+            if (!hasCategory && !isSelected) return@edit
 
-            if (currentList.contains(categoryName)) {
+            if (hasCategory) {
                 val updatedList = currentList.filter { it != categoryName }
                 preferences[Keys.CATEGORIES_ORDER] = cleanAndSerializeCategories(updatedList)
             }
@@ -383,31 +259,15 @@ class BookshelfSettingsStore(context: Context) {
         }
     }
 
-    /**
-     * 调整自定义分类列表在 UI 中的排列顺序。
-     *
-     * @param fromIndex 原始索引位置
-     * @param toIndex 目标索引位置
-     */
     suspend fun moveCategory(fromIndex: Int, toIndex: Int) {
         if (fromIndex == toIndex || fromIndex < 0 || toIndex < 0) return
         context.bookshelfDataStore.edit { preferences ->
             val currentList = parseCategories(preferences[Keys.CATEGORIES_ORDER])
-            if (fromIndex in currentList.indices && toIndex in currentList.indices) {
-                val mutable = currentList.toMutableList()
-                val item = mutable.removeAt(fromIndex)
-                mutable.add(toIndex, item)
-                preferences[Keys.CATEGORIES_ORDER] = cleanAndSerializeCategories(mutable)
-            }
-        }
-    }
-
-    private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T {
-        if (this == null) return default
-        return try {
-            enumValueOf<T>(this)
-        } catch (_: IllegalArgumentException) {
-            default
+            if (fromIndex !in currentList.indices || toIndex !in currentList.indices) return@edit
+            val mutable = currentList.toMutableList()
+            val item = mutable.removeAt(fromIndex)
+            mutable.add(toIndex, item)
+            preferences[Keys.CATEGORIES_ORDER] = cleanAndSerializeCategories(mutable)
         }
     }
 }

@@ -645,8 +645,7 @@ class ReaderViewModel(
      */
     fun toggleAutoTurn() {
         viewModelScope.launch {
-            val current = settings.value
-            settingsStore.updateSettings(current.copy(autoTurnEnabled = !current.autoTurnEnabled))
+            settingsStore.updateAutoTurnEnabled(!settings.value.autoTurnEnabled)
         }
     }
 
@@ -655,11 +654,10 @@ class ReaderViewModel(
      */
     fun cycleTheme() {
         viewModelScope.launch {
-            val current = settings.value
             val presets = ReadingThemePreset.entries
-            val currentIndex = presets.indexOf(current.themePreset)
+            val currentIndex = presets.indexOf(settings.value.themePreset)
             val nextPreset = presets[(currentIndex + 1) % presets.size]
-            settingsStore.updateSettings(current.copy(themePreset = nextPreset))
+            settingsStore.updateSelectedThemeId(nextPreset.id)
         }
     }
 

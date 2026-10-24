@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
+import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.DarkModePreference
@@ -13,17 +14,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/**
- * 外观与主题设置页面的 ViewModel。
- */
 class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val appearanceStore = AppearanceSettingsStore(application)
+    private val appearanceStore = RepositoryProvider.appearanceSettingsStore(application)
 
     val settings: StateFlow<AppearanceSettings> = appearanceStore.settingsFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = AppearanceSettings()
+        initialValue = AppearanceSettingsStore.getInitialSettingsSync(application)
     )
 
     fun setDarkMode(mode: DarkModePreference) {
