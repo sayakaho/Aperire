@@ -36,8 +36,6 @@ export const SpringPhysicsTokens = {
 export const DampedOverscrollTokens = {
     ThresholdDp: 72,
     MaxPullFactor: 1.20,
-    MaxProgress: 1.20,
-    MinFriction: 0.15,
 };
 
 export function ensureAnimationLayers(): { scrim: HTMLElement; shadow: HTMLElement } {

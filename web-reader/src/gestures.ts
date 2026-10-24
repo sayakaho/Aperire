@@ -167,7 +167,7 @@ export interface TouchState {
     startScrollX: number;
     startScrollY: number;
     gestureMode: GestureMode;
-    dampedAccumulated: number;
+    rawAccumulated: number;
     dampedDirection: 'left' | 'right';
     dampedProgress: number;
     hapticTriggered: boolean;
@@ -185,7 +185,7 @@ function createTouchState(touch: Touch): TouchState {
         startScrollX: getScrollX(),
         startScrollY: getScrollY(),
         gestureMode: 'undecided',
-        dampedAccumulated: 0,
+        rawAccumulated: 0,
         dampedDirection: 'left',
         dampedProgress: 0,
         hapticTriggered: false,
@@ -233,15 +233,11 @@ function handlePagedMove(
 
     if (state.gestureMode === 'damped') {
         const pullThreshold = getPullThreshold();
-        const rawPull = state.dampedDirection === 'right' ? deltaX : -deltaX;
-        const maxPull = pullThreshold * DampedOverscrollTokens.MaxPullFactor;
-        const ratio = maxPull > 0 ? Math.max(0, Math.min(1, state.dampedAccumulated / maxPull)) : 1;
-        const friction = rawPull > 0 ? 1.0 - ratio * (1.0 - DampedOverscrollTokens.MinFriction) : 1.0;
-        const framePull = rawPull * friction;
-        const newAccumulated = state.dampedAccumulated + framePull;
+        const rawDelta = state.dampedDirection === 'right' ? deltaX : -deltaX;
+        const newRawPull = state.rawAccumulated + rawDelta;
 
-        if (newAccumulated <= 0) {
-            state.dampedAccumulated = 0;
+        if (newRawPull <= 0) {
+            state.rawAccumulated = 0;
             state.dampedProgress = 0;
             Bridge.onDampedPullProgress(0, state.dampedDirection);
             state.hapticTriggered = false;
@@ -250,8 +246,11 @@ function handlePagedMove(
             return;
         }
 
-        state.dampedAccumulated = Math.min(newAccumulated, maxPull);
-        state.dampedProgress = Math.min(DampedOverscrollTokens.MaxProgress, state.dampedAccumulated / pullThreshold);
+        state.rawAccumulated = newRawPull;
+        const maxPull = pullThreshold * DampedOverscrollTokens.MaxPullFactor;
+        const ratio = maxPull > 0 ? state.rawAccumulated / maxPull : 0;
+        const dampedOffset = maxPull * Math.tanh(ratio);
+        state.dampedProgress = pullThreshold > 0 ? Math.min(DampedOverscrollTokens.MaxPullFactor, dampedOffset / pullThreshold) : 0;
         Bridge.onDampedPullProgress(state.dampedProgress, state.dampedDirection);
 
         if (state.dampedProgress >= 1.0 && !state.hapticTriggered) {

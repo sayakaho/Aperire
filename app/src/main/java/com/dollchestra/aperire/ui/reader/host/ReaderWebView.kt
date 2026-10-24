@@ -38,7 +38,8 @@ class ReaderWebView(context: Context) : WebView(context) {
     private var isDampedActive = false
     private var overscrollDirection: String? = null
     private var lastTouchY = 0f
-    private var accumulatedOverscroll = 0f
+    private var accumulatedRawPull = 0f
+    private var previousDampedOffset = 0f
     private var hapticTriggered = false
     private var currentTouchY = 0f
     private var isFingerDown = false
@@ -104,14 +105,16 @@ class ReaderWebView(context: Context) : WebView(context) {
                 isDampedActive = true
                 overscrollDirection = "down"
                 lastTouchY = currentTouchY
-                accumulatedOverscroll = 0f
+                accumulatedRawPull = 0f
+                previousDampedOffset = 0f
                 hapticTriggered = false
                 onOverscrollProgress?.invoke(0f, "down")
             } else if (isAtBottom && deltaY > 0 && canPullNext) {
                 isDampedActive = true
                 overscrollDirection = "up"
                 lastTouchY = currentTouchY
-                accumulatedOverscroll = 0f
+                accumulatedRawPull = 0f
+                previousDampedOffset = 0f
                 hapticTriggered = false
                 onOverscrollProgress?.invoke(0f, "up")
             }
@@ -134,7 +137,8 @@ class ReaderWebView(context: Context) : WebView(context) {
                 if (isDampedActive) {
                     isDampedActive = false
                     overscrollDirection = null
-                    accumulatedOverscroll = 0f
+                    accumulatedRawPull = 0f
+                    previousDampedOffset = 0f
                     hapticTriggered = false
                     topEdgeEffect.finish()
                     bottomEdgeEffect.finish()
@@ -151,9 +155,7 @@ class ReaderWebView(context: Context) : WebView(context) {
                 if (isDampedActive) {
                     val density = resources.displayMetrics.density
                     val threshold = DampedOverscrollMath.thresholdPx(density, pullThresholdDp)
-                    val maxPull = DampedOverscrollMath.maxPullPx(threshold)
                     val dir = overscrollDirection
-                    val previousAccumulated = accumulatedOverscroll
                     val displacement = if (width > 0) (event.x / width.toFloat()).coerceIn(0f, 1f) else 0.5f
                     val viewHeight = if (height > 0) height.toFloat() else 1000f
 
@@ -164,17 +166,14 @@ class ReaderWebView(context: Context) : WebView(context) {
                         else -> 0f
                     }
 
-                    val newAccumulated = DampedOverscrollMath.stepDampedOffset(
-                        currentDampedPx = accumulatedOverscroll,
-                        rawDeltaPx = framePull,
-                        thresholdPx = threshold
-                    )
+                    val newRawPull = accumulatedRawPull + framePull
 
-                    if (newAccumulated <= 0f && framePull < 0f) {
+                    if (newRawPull <= 0f && framePull < 0f) {
                         // 用户反向滑动彻底抵消了拉出位移：平滑退出阻尼状态，恢复 Chromium 正文滚动
                         isDampedActive = false
                         overscrollDirection = null
-                        accumulatedOverscroll = 0f
+                        accumulatedRawPull = 0f
+                        previousDampedOffset = 0f
                         hapticTriggered = false
                         onOverscrollProgress?.invoke(0f, "")
                         topEdgeEffect.finish()
@@ -183,12 +182,14 @@ class ReaderWebView(context: Context) : WebView(context) {
                         return super.onTouchEvent(event)
                     }
 
-                    accumulatedOverscroll = newAccumulated
-                    val progress = DampedOverscrollMath.progress(accumulatedOverscroll, threshold)
+                    accumulatedRawPull = newRawPull.coerceAtLeast(0f)
+                    val currentDampedOffset = DampedOverscrollMath.dampedOffset(accumulatedRawPull, threshold)
+                    val progress = DampedOverscrollMath.progress(accumulatedRawPull, threshold)
                     onOverscrollProgress?.invoke(progress, dir ?: "")
 
                     // 基于真实增量驱动原生 Stretch EdgeEffect
-                    val deltaPull = accumulatedOverscroll - previousAccumulated
+                    val deltaPull = currentDampedOffset - previousDampedOffset
+                    previousDampedOffset = currentDampedOffset
                     val deltaDistance = (deltaPull / viewHeight) * 1.8f
                     if (dir == "up") {
                         bottomEdgeEffect.onPullDistance(deltaDistance, displacement)
@@ -212,7 +213,7 @@ class ReaderWebView(context: Context) : WebView(context) {
                 if (isDampedActive) {
                     val density = resources.displayMetrics.density
                     val threshold = DampedOverscrollMath.thresholdPx(density, pullThresholdDp)
-                    val progress = DampedOverscrollMath.progress(accumulatedOverscroll, threshold)
+                    val progress = DampedOverscrollMath.progress(accumulatedRawPull, threshold)
                     val triggered = progress >= 1.0f
                     val dir = overscrollDirection
                     if (dir != null) {
@@ -220,7 +221,8 @@ class ReaderWebView(context: Context) : WebView(context) {
                     }
                     isDampedActive = false
                     overscrollDirection = null
-                    accumulatedOverscroll = 0f
+                    accumulatedRawPull = 0f
+                    previousDampedOffset = 0f
                     hapticTriggered = false
                     onOverscrollProgress?.invoke(0f, "")
 
@@ -237,7 +239,8 @@ class ReaderWebView(context: Context) : WebView(context) {
                 if (isDampedActive) {
                     isDampedActive = false
                     overscrollDirection = null
-                    accumulatedOverscroll = 0f
+                    accumulatedRawPull = 0f
+                    previousDampedOffset = 0f
                     hapticTriggered = false
                     onOverscrollProgress?.invoke(0f, "")
                     topEdgeEffect.onRelease()
@@ -260,7 +263,8 @@ class ReaderWebView(context: Context) : WebView(context) {
         isDampedActive = false
         overscrollDirection = null
         lastTouchY = 0f
-        accumulatedOverscroll = 0f
+        accumulatedRawPull = 0f
+        previousDampedOffset = 0f
         hapticTriggered = false
         currentTouchY = 0f
         isFingerDown = false
