@@ -6,6 +6,7 @@ import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.ReaderBlock
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.book.TocNode
+import com.dollchestra.aperire.domain.reader.math.PhysicalPageTable
 import com.dollchestra.aperire.domain.reader.math.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.ReaderStatusBarMetrics
 
@@ -98,6 +99,35 @@ data class ReaderUiState(
         result = 31 * result + visibleDividers.hashCode()
         return result
     }
+}
+
+/**
+ * 从阅读器当前 UI 状态与全局排版偏好中推导并构建状态栏渲染度量快照。
+ */
+fun ReaderStatusBarMetrics.Companion.from(uiState: ReaderUiState, pageTable: PhysicalPageTable): ReaderStatusBarMetrics {
+    val totalChapters = uiState.chapters.size.coerceAtLeast(1)
+    val currentChapterTitle = uiState.chapters.getOrNull(uiState.currentChapterIndex)?.title ?: ""
+    val currentProgressPercent = uiState.currentProgressPercent
+    val currentChapterProgress = uiState.currentChapterProgress
+    val chapterNumber = (uiState.currentChapterIndex + 1).coerceIn(1, totalChapters)
+    val (currentPhysicalPage, totalPhysicalPages) = ReaderSeekMath.calculatePhysicalPagesFast(
+        table = pageTable,
+        currentChapterIndex = uiState.currentChapterIndex,
+        currentPageInChapter = uiState.currentPage,
+        totalPagesInChapter = uiState.totalPages,
+        chapterProgress = currentChapterProgress
+    )
+    return ReaderStatusBarMetrics(
+        chapterTitle = currentChapterTitle,
+        chapterNumber = chapterNumber,
+        totalChapters = totalChapters,
+        currentPage = uiState.currentPage,
+        totalPages = uiState.totalPages,
+        progressPercent = currentProgressPercent,
+        chapterProgress = currentChapterProgress,
+        currentStandardPage = currentPhysicalPage,
+        totalStandardPages = totalPhysicalPages
+    )
 }
 
 /**

@@ -88,6 +88,43 @@ class ReaderStatusBarTest {
     }
 
     @Test
+    fun testMetricsFromFastPageTable() {
+        val chapters = listOf(
+            Chapter(id = 1L, bookId = 10L, index = 0, title = "Chapter 1", byteLength = 1000L),
+            Chapter(id = 2L, bookId = 10L, index = 1, title = "Chapter 2", byteLength = 2000L),
+            Chapter(id = 3L, bookId = 10L, index = 2, title = "Chapter 3", byteLength = 3000L)
+        )
+        val uiState = ReaderUiState(
+            chapters = chapters,
+            currentChapterIndex = 1,
+            currentPage = 5,
+            totalPages = 10,
+            currentProgressPercent = 0.40f,
+            totalBytes = 6000L
+        )
+        val settings = ReadingSettings()
+        val effectiveSamples = if (uiState.totalPages > 0 && uiState.currentChapterIndex in uiState.chapters.indices) {
+            uiState.chapterPageCounts + (uiState.currentChapterIndex to uiState.totalPages)
+        } else {
+            uiState.chapterPageCounts
+        }
+        val table = com.dollchestra.aperire.domain.reader.math.ReaderSeekMath.buildPhysicalPageTable(
+            chapters = chapters,
+            chapterPageSamples = effectiveSamples,
+            fontSizeSp = settings.fontSizeSp,
+            lineHeightMultiplier = settings.lineHeightMultiplier,
+            wordCount = 0L,
+            totalBytes = 6000L
+        )
+        val fastMetrics = ReaderStatusBarMetrics.from(uiState, table)
+        val regularMetrics = ReaderStatusBarMetrics.from(uiState, settings)
+
+        assertEquals(regularMetrics.chapterTitle, fastMetrics.chapterTitle)
+        assertEquals(regularMetrics.totalStandardPages, fastMetrics.totalStandardPages)
+        assertEquals(regularMetrics.currentStandardPage, fastMetrics.currentStandardPage)
+    }
+
+    @Test
     fun testParseBatteryStateNullIntent() {
         val state = parseBatteryState(null)
         assertEquals(100, state.level)

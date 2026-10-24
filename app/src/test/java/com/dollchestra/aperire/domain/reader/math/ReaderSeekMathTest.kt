@@ -543,6 +543,26 @@ class ReaderSeekMathTest {
         )
         assertEquals(1, emptyP)
         assertEquals(1, emptyTot)
+
+        // 5. 验证基于 PhysicalPageTable 的 O(1) 瞬时查询一致性
+        val table = ReaderSeekMath.buildPhysicalPageTable(
+            chapters = chapters,
+            chapterPageSamples = samples + (1 to 8),
+            fontSizeSp = 19f,
+            lineHeightMultiplier = 1.65f
+        )
+        val (fastPage, fastTotal) = ReaderSeekMath.calculatePhysicalPagesFast(
+            table = table,
+            currentChapterIndex = 1,
+            currentPageInChapter = 3,
+            totalPagesInChapter = 8,
+            chapterProgress = 0.25f
+        )
+        assertEquals(totalCh1, fastTotal)
+        assertEquals(pageCh1, fastPage)
+        assertEquals(26, table.totalPhysicalPages)
+        assertEquals(1, table.pagesBeforeChapter(1))
+        assertEquals(8, table.chapterEstimatedPages(1))
     }
 
     @Test

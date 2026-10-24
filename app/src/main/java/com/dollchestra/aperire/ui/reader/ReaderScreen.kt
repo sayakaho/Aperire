@@ -64,6 +64,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.book.matchesOffset
 import com.dollchestra.aperire.domain.reader.ReaderStatusBarMetrics
+import com.dollchestra.aperire.domain.reader.math.ReaderSeekMath
 import com.dollchestra.aperire.ui.theme.bookCoverShape
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvas
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
@@ -393,8 +394,26 @@ fun ReaderScreen(
             label = "reader_bg"
         )
 
-        val statusBarMetrics = remember(uiState, settings) {
-            ReaderStatusBarMetrics.from(uiState, settings)
+        val pageTable = remember(
+            uiState.chapters,
+            uiState.chapterPageCounts,
+            settings.fontSizeSp,
+            settings.lineHeightMultiplier,
+            uiState.book?.wordCount,
+            uiState.totalBytes
+        ) {
+            ReaderSeekMath.buildPhysicalPageTable(
+                chapters = uiState.chapters,
+                chapterPageSamples = uiState.chapterPageCounts,
+                fontSizeSp = settings.fontSizeSp,
+                lineHeightMultiplier = settings.lineHeightMultiplier,
+                wordCount = uiState.book?.wordCount ?: 0L,
+                totalBytes = uiState.totalBytes
+            )
+        }
+
+        val statusBarMetrics = remember(uiState, pageTable) {
+            ReaderStatusBarMetrics.from(uiState, pageTable)
         }
 
         val transition = animatedVisibilityScope?.transition
