@@ -67,6 +67,20 @@ class TxtParserTest {
     }
 
     @Test
+    fun testParseContentToBlocksWithLeadingBlankLines() {
+        val raw = "\r\n\r\n  第一章 风起云涌  \r\n江畔春草青青。\r\n"
+        val blocks = TxtParser.parseContentToBlocks(raw)
+        assertEquals(2, blocks.size)
+        val titleBlock = blocks[0] as com.dollchestra.aperire.domain.reader.ReaderBlock.Text
+        assertEquals("第一章 风起云涌", titleBlock.content)
+        assertEquals(com.dollchestra.aperire.domain.reader.TextType.Title, titleBlock.type)
+
+        val paragraphBlock = blocks[1] as com.dollchestra.aperire.domain.reader.ReaderBlock.Text
+        assertEquals("　　江畔春草青青。", paragraphBlock.content)
+        assertEquals(com.dollchestra.aperire.domain.reader.TextType.Paragraph, paragraphBlock.type)
+    }
+
+    @Test
     fun testExtractChaptersWithWindowsCrlf() {
         // Windows \r\n 换行符测试
         val text = "序言内容\r\n第一章 真实开篇\r\n正文内容第一行\r\n第二章 风暴来临\r\n正文第二行\r\n"

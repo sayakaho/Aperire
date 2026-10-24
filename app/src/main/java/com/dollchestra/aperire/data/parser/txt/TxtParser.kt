@@ -307,11 +307,12 @@ object TxtParser : BookParser {
         private var bufferPos = 0
         private var bufferLimit = 0
         private var isEof = false
+        private val lineBytesStream = java.io.ByteArrayOutputStream(256)
 
         fun readLine(charset: Charset): Pair<String, Long>? {
             if (isEof && bufferPos >= bufferLimit) return null
 
-            val lineBytesStream = java.io.ByteArrayOutputStream()
+            lineBytesStream.reset()
             var totalBytesCount = 0L
 
             while (true) {
@@ -325,12 +326,29 @@ object TxtParser : BookParser {
                     }
                 }
 
-                val b = buffer[bufferPos++]
-                totalBytesCount++
-                if (b == '\n'.code.toByte()) {
+                var newlineIdx = -1
+                for (i in bufferPos until bufferLimit) {
+                    if (buffer[i] == '\n'.code.toByte()) {
+                        newlineIdx = i
+                        break
+                    }
+                }
+
+                if (newlineIdx != -1) {
+                    val len = newlineIdx - bufferPos
+                    if (len > 0) {
+                        lineBytesStream.write(buffer, bufferPos, len)
+                    }
+                    totalBytesCount += (len + 1)
+                    bufferPos = newlineIdx + 1
                     break
                 } else {
-                    lineBytesStream.write(b.toInt())
+                    val len = bufferLimit - bufferPos
+                    if (len > 0) {
+                        lineBytesStream.write(buffer, bufferPos, len)
+                        totalBytesCount += len
+                    }
+                    bufferPos = bufferLimit
                 }
             }
 
@@ -359,14 +377,15 @@ object TxtParser : BookParser {
     internal fun parseContentToBlocks(rawContent: String): List<ReaderBlock> {
         val lines = rawContent.lines()
         val blocks = mutableListOf<ReaderBlock>()
+        var isFirstNonBlank = true
 
-        for ((index, rawLine) in lines.withIndex()) {
+        for (rawLine in lines) {
             val line = rawLine.trim()
             if (line.isEmpty()) continue
 
-            // 首行如果与章节标题特征相符，渲染为 Title
+            // 首个非空行如果与章节标题特征相符，渲染为 Title
             val titleMatch = matchChapterTitle(line)
-            if (index == 0 && titleMatch != null) {
+            if (isFirstNonBlank && titleMatch != null) {
                 blocks.add(
                     ReaderBlock.Text(
                         content = titleMatch,
@@ -383,6 +402,7 @@ object TxtParser : BookParser {
                     )
                 )
             }
+            isFirstNonBlank = false
         }
 
         return blocks

@@ -6,6 +6,7 @@ import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * 书籍元数据、章节索引树与插图资源解析结果快照。
@@ -90,9 +91,11 @@ interface BookParser {
  * - 启动时静态预注册内建解析器，查询操作只读，具备跨协程并发安全性。
  */
 object BookParserRegistry {
-    private val parsers = mutableListOf<BookParser>(
-        TxtParser,
-        EpubParser
+    private val parsers = CopyOnWriteArrayList<BookParser>(
+        listOf(
+            TxtParser,
+            EpubParser
+        )
     )
 
     /**

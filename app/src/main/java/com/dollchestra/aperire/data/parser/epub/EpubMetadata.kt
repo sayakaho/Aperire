@@ -67,6 +67,10 @@ internal data class EpubPackageInfo(
  */
 internal object EpubMetadataParser {
 
+    private val UUID_REGEX = Regex("""[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}""")
+    private val IDENTIFIER_PREFIXES = listOf("urn:uuid:", "urn:isbn:", "uuid:", "isbn:")
+    private val SANITIZE_IDENTIFIER_REGEX = Regex("""[^a-zA-Z0-9_\-\.]""")
+
     /**
      * 定位 EPUB 归档内部的 OPF 包文件规范相对路径。
      *
@@ -140,24 +144,7 @@ internal object EpubMetadataParser {
         val rights = doc.selectFirst("metadata > dc|rights, metadata > rights")?.text()?.trim()?.ifEmpty { null }
 
         // 7. 提取 Manifest
-        val manifest = mutableMapOf<String, EpubManifestItem>()
-        for (item in doc.select("manifest > item")) {
-            val id = item.attr("id")
-            val href = item.attr("href")
-            val mediaType = item.attr("media-type")
-            val properties = item.attr("properties")
-            if (id.isNotBlank() && href.isNotBlank()) {
-                val decodedHref = decodeUrl(href)
-                val resolvedPath = ReaderPathMath.resolveRelative(opfDir, decodedHref)
-                manifest[id] = EpubManifestItem(
-                    id = id,
-                    href = href,
-                    fullPath = resolvedPath,
-                    mediaType = mediaType,
-                    properties = properties
-                )
-            }
-        }
+        val manifest = parseManifest(doc, opfDir)
 
         // 8. 提取 Spine 阅读顺序
         val spine = mutableListOf<String>()
@@ -173,7 +160,7 @@ internal object EpubMetadataParser {
         val bookUuid = extractBookUuid(doc)
 
         // 10. 定位封面图片路径
-        val coverPath = findCoverImagePath(doc, manifest, opfDir)
+        val coverPath = findCoverImagePath(doc, manifest)
 
         return EpubPackageInfo(
             title = title,
@@ -221,8 +208,7 @@ internal object EpubMetadataParser {
 
         if (candidate.isNullOrEmpty()) {
             val allIds = doc.select("metadata > dc|identifier, metadata > identifier").map { it.text().trim() }.filter { it.isNotEmpty() }
-            val uuidRegex = Regex("""[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}""")
-            candidate = allIds.firstOrNull { uuidRegex.containsMatchIn(it) }
+            candidate = allIds.firstOrNull { UUID_REGEX.containsMatchIn(it) }
                 ?: allIds.firstOrNull { it.contains("isbn", ignoreCase = true) }
                 ?: allIds.firstOrNull()
         }
@@ -233,13 +219,12 @@ internal object EpubMetadataParser {
     private fun sanitizeIdentifier(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
         var clean = raw.trim()
-        val prefixes = listOf("urn:uuid:", "urn:isbn:", "uuid:", "isbn:")
-        for (p in prefixes) {
+        for (p in IDENTIFIER_PREFIXES) {
             if (clean.startsWith(p, ignoreCase = true)) {
                 clean = clean.substring(p.length).trim()
             }
         }
-        val sanitized = clean.replace(Regex("""[^a-zA-Z0-9_\-\.]"""), "")
+        val sanitized = clean.replace(SANITIZE_IDENTIFIER_REGEX, "")
         return sanitized.ifEmpty { null }
     }
 
@@ -368,14 +353,7 @@ internal object EpubMetadataParser {
         return doc.wholeText().trim()
     }
 
-    /**
-     * 极速嗅探 EPUB 归档内部的封面图片相对路径，避免解析全书元数据。
-     */
-    fun findCoverPath(archive: EpubArchive): String? {
-        val opfPath = locateOpfPath(archive)
-        val opfDir = if (opfPath.contains('/')) opfPath.substringBeforeLast('/') + "/" else ""
-        val opfContent = archive.readText(opfPath)
-        val doc = Jsoup.parse(opfContent, "", Parser.xmlParser())
+    private fun parseManifest(doc: org.jsoup.nodes.Document, opfDir: String): Map<String, EpubManifestItem> {
         val manifest = mutableMapOf<String, EpubManifestItem>()
         for (item in doc.select("manifest > item")) {
             val id = item.attr("id")
@@ -393,13 +371,24 @@ internal object EpubMetadataParser {
                 )
             }
         }
-        return findCoverImagePath(doc, manifest, opfDir)
+        return manifest
+    }
+
+    /**
+     * 极速嗅探 EPUB 归档内部的封面图片相对路径，避免解析全书元数据。
+     */
+    fun findCoverPath(archive: EpubArchive): String? {
+        val opfPath = locateOpfPath(archive)
+        val opfDir = if (opfPath.contains('/')) opfPath.substringBeforeLast('/') + "/" else ""
+        val opfContent = archive.readText(opfPath)
+        val doc = Jsoup.parse(opfContent, "", Parser.xmlParser())
+        val manifest = parseManifest(doc, opfDir)
+        return findCoverImagePath(doc, manifest)
     }
 
     private fun findCoverImagePath(
         doc: org.jsoup.nodes.Document,
-        manifest: Map<String, EpubManifestItem>,
-        opfDir: String
+        manifest: Map<String, EpubManifestItem>
     ): String? {
         // 1. EPUB 3 标准：manifest item 带有 properties="cover-image"
         val epub3Item = manifest.values.firstOrNull { it.properties.contains("cover-image", ignoreCase = true) }

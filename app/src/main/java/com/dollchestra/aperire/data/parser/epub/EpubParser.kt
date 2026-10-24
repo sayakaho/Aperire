@@ -5,6 +5,9 @@ import com.dollchestra.aperire.data.parser.ParsedBook
 import com.dollchestra.aperire.domain.book.BookFormat
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * EPUB 电子书格式解析策略实现。
@@ -109,10 +112,24 @@ object EpubParser : BookParser {
                 }
                 true
             } ?: false
-            if (!written || tempFile.length() == 0L || !tempFile.renameTo(outputFile)) {
+            if (!written || tempFile.length() == 0L) {
                 tempFile.delete()
-                false
-            } else {
+                return false
+            }
+            try {
+                Files.move(
+                    tempFile.toPath(),
+                    outputFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE
+                )
+                true
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(
+                    tempFile.toPath(),
+                    outputFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING
+                )
                 true
             }
         } catch (e: java.io.IOException) {
