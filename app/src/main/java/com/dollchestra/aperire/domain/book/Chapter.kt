@@ -56,7 +56,6 @@ private fun hasCoverMarker(text: String): Boolean {
  * [resourcePath] 在多卷合并时以 `|` 分隔；[isCover] 仅当索引为第 0 章且命中独立封面语义时成立。
  */
 data class Chapter(
-    val id: Long = 0,
     val bookId: Long,
     val index: Int,
     val title: String,

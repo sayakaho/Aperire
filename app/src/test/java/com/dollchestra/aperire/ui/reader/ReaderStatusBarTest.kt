@@ -30,9 +30,9 @@ class ReaderStatusBarTest {
     @Test
     fun testMetricsFromPopulatedUiState() {
         val chapters = listOf(
-            Chapter(id = 1L, bookId = 10L, index = 0, title = "Chapter 1", byteLength = 1000L),
-            Chapter(id = 2L, bookId = 10L, index = 1, title = "Chapter 2", byteLength = 2000L),
-            Chapter(id = 3L, bookId = 10L, index = 2, title = "Chapter 3", byteLength = 3000L)
+            Chapter(bookId = 10L, index = 0, title = "Chapter 1", byteLength = 1000L),
+            Chapter(bookId = 10L, index = 1, title = "Chapter 2", byteLength = 2000L),
+            Chapter(bookId = 10L, index = 2, title = "Chapter 3", byteLength = 3000L)
         )
         val book = Book(
             id = 10L,
@@ -71,8 +71,8 @@ class ReaderStatusBarTest {
     @Test
     fun testMetricsChapterIndexBoundary() {
         val chapters = listOf(
-            Chapter(id = 1L, bookId = 10L, index = 0, title = "Chapter 1", byteLength = 1000L),
-            Chapter(id = 2L, bookId = 10L, index = 1, title = "Chapter 2", byteLength = 2000L)
+            Chapter(bookId = 10L, index = 0, title = "Chapter 1", byteLength = 1000L),
+            Chapter(bookId = 10L, index = 1, title = "Chapter 2", byteLength = 2000L)
         )
         val uiStateNegative = ReaderUiState(chapters = chapters, currentChapterIndex = -1)
         val metricsNegative = ReaderStatusBarMetrics.from(uiStateNegative, ReadingSettings())
@@ -90,9 +90,9 @@ class ReaderStatusBarTest {
     @Test
     fun testMetricsFromFastPageTable() {
         val chapters = listOf(
-            Chapter(id = 1L, bookId = 10L, index = 0, title = "Chapter 1", byteLength = 1000L),
-            Chapter(id = 2L, bookId = 10L, index = 1, title = "Chapter 2", byteLength = 2000L),
-            Chapter(id = 3L, bookId = 10L, index = 2, title = "Chapter 3", byteLength = 3000L)
+            Chapter(bookId = 10L, index = 0, title = "Chapter 1", byteLength = 1000L),
+            Chapter(bookId = 10L, index = 1, title = "Chapter 2", byteLength = 2000L),
+            Chapter(bookId = 10L, index = 2, title = "Chapter 3", byteLength = 3000L)
         )
         val uiState = ReaderUiState(
             chapters = chapters,

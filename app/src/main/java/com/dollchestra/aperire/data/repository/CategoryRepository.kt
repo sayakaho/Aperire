@@ -62,12 +62,7 @@ class CategoryRepository(context: Context) {
             val targetEntity = categoryDao.getCategoryByName(trimmedNew)
             if (targetEntity != null) {
                 if (targetEntity.id != oldEntity.id) {
-                    val refsToMigrate = categoryDao.getAllBookCategoryCrossRefsSnapshot()
-                        .filter { it.categoryId == oldEntity.id }
-                        .map { BookCategoryCrossRef(bookId = it.bookId, categoryId = targetEntity.id) }
-                    if (refsToMigrate.isNotEmpty()) {
-                        categoryDao.insertBookCategoryCrossRefs(refsToMigrate)
-                    }
+                    categoryDao.migrateCategoryCrossRefs(oldEntity.id, targetEntity.id)
                     categoryDao.deleteCategory(oldEntity.id)
                 }
             } else {

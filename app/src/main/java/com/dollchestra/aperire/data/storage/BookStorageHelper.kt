@@ -20,9 +20,20 @@ import java.security.MessageDigest
  */
 object BookStorageHelper {
 
+    const val SANDBOX_BOOKS_DIR = "books"
+    const val COVERS_DIR = "covers"
+    const val COVER_IMAGE_EXTENSION = "jpg"
+
     private const val FINGERPRINT_SAMPLE_BYTES = 64 * 1024
     private const val CONTENT_URI_SCHEME_PREFIX = "content://"
     private const val FILE_SIZE_BUFFER_BYTES = 8
+
+    fun resolveCoverRelativePath(bookUuid: String): String = "$COVERS_DIR/$bookUuid.$COVER_IMAGE_EXTENSION"
+
+    fun resolveCoverFile(context: Context, bookUuid: String): File {
+        val dir = File(context.filesDir, COVERS_DIR).apply { if (!exists()) mkdirs() }
+        return File(dir, "$bookUuid.$COVER_IMAGE_EXTENSION")
+    }
 
     fun isSandboxBook(fileUri: String): Boolean = !fileUri.startsWith(CONTENT_URI_SCHEME_PREFIX)
 

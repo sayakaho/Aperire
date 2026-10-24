@@ -183,8 +183,8 @@ class ReaderViewModelTest {
     @Test
     fun testUpdateProgressOutOfBoundsSafelyIgnored() {
         val chapters = listOf(
-            Chapter(id = 1, bookId = 1, index = 0, title = "Ch 0"),
-            Chapter(id = 2, bookId = 1, index = 1, title = "Ch 1")
+            Chapter(bookId = 1, index = 0, title = "Ch 0"),
+            Chapter(bookId = 1, index = 1, title = "Ch 1")
         )
         var uiState = ReaderUiState(chapters = chapters, currentChapterIndex = 0)
 
@@ -261,8 +261,8 @@ class ReaderViewModelTest {
     @Test
     fun testCoverChapterProgressProtectionContract() {
         val chapters = listOf(
-            Chapter(id = 1, bookId = 1, index = 0, title = "封面"),
-            Chapter(id = 2, bookId = 1, index = 1, title = "第一章")
+            Chapter(bookId = 1, index = 0, title = "封面"),
+            Chapter(bookId = 1, index = 1, title = "第一章")
         )
 
         fun shouldDropProgressUpdate(
@@ -291,8 +291,8 @@ class ReaderViewModelTest {
     @Test
     fun testSwitchChapterToLastPageOnCoverTargetResetsToZero() {
         val chapters = listOf(
-            Chapter(id = 1, bookId = 1, index = 0, title = "封面"),
-            Chapter(id = 2, bookId = 1, index = 1, title = "第一章")
+            Chapter(bookId = 1, index = 0, title = "封面"),
+            Chapter(bookId = 1, index = 1, title = "第一章")
         )
 
         data class TargetParams(val targetCharOffset: Int, val targetChapterProgress: Float)
@@ -471,8 +471,8 @@ class ReaderViewModelTest {
     @Test
     fun testAtomicProgressAndPageUpdateContract() {
         val chapters = listOf(
-            Chapter(id = 1, bookId = 1, index = 0, title = "封面"),
-            Chapter(id = 2, bookId = 1, index = 1, title = "第1章")
+            Chapter(bookId = 1, index = 0, title = "封面"),
+            Chapter(bookId = 1, index = 1, title = "第1章")
         )
         var uiState = ReaderUiState(chapters = chapters, currentChapterIndex = 1)
 

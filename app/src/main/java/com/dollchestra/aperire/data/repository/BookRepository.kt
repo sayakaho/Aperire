@@ -310,9 +310,8 @@ class BookRepository(
             readingHistoryDao.insertHistories(sessions.map { ReadingHistoryEntity.fromDomain(it) })
             sessions.groupBy { it.bookId }.forEach { (bookId, list) ->
                 val maxEnd = list.maxOf { it.endedAt }
-                val currentBook = bookDao.getBookById(bookId)
-                if (currentBook != null && maxEnd > currentBook.lastReadAt) {
-                    bookDao.updateLastRead(bookId, maxEnd)
+                val updated = bookDao.updateLastReadIfNewer(bookId, maxEnd)
+                if (updated > 0) {
                     cache.getBook(bookId)?.let { cached ->
                         cache.putBook(cached.copy(lastReadAt = maxEnd))
                     }

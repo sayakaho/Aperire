@@ -36,9 +36,9 @@ class ReaderSeekMathTest {
 
         // 3 个章节测试
         val chapters = listOf(
-            Chapter(id = 1L, bookId = 1L, index = 0, title = "Ch 1", byteLength = 1000L),
-            Chapter(id = 2L, bookId = 1L, index = 1, title = "Ch 2", byteLength = 2000L),
-            Chapter(id = 3L, bookId = 1L, index = 2, title = "Ch 3", byteLength = 3000L)
+            Chapter(bookId = 1L, index = 0, title = "Ch 1", byteLength = 1000L),
+            Chapter(bookId = 1L, index = 1, title = "Ch 2", byteLength = 2000L),
+            Chapter(bookId = 1L, index = 2, title = "Ch 3", byteLength = 3000L)
         )
         val (offsets, total) = ReaderSeekMath.calculateOffsets(chapters)
         assertEquals(4, offsets.size)
@@ -148,13 +148,13 @@ class ReaderSeekMathTest {
     fun testCalculateBreakpoints() {
         val chapters = listOf(
             com.dollchestra.aperire.domain.book.Chapter(
-                id = 1L, bookId = 1L, index = 0, title = "Ch 1", byteLength = 1000L
+                bookId = 1L, index = 0, title = "Ch 1", byteLength = 1000L
             ),
             com.dollchestra.aperire.domain.book.Chapter(
-                id = 2L, bookId = 1L, index = 1, title = "Ch 2", byteLength = 2000L
+                bookId = 1L, index = 1, title = "Ch 2", byteLength = 2000L
             ),
             com.dollchestra.aperire.domain.book.Chapter(
-                id = 3L, bookId = 1L, index = 2, title = "Ch 3", byteLength = 3000L
+                bookId = 1L, index = 2, title = "Ch 3", byteLength = 3000L
             )
         )
         val breakpoints = ReaderSeekMath.calculateBreakpoints(chapters, 6000L)
@@ -170,7 +170,7 @@ class ReaderSeekMathTest {
         // 验证单章节场景末尾包含 1.0f
         val singleChapter = listOf(
             com.dollchestra.aperire.domain.book.Chapter(
-                id = 1L, bookId = 1L, index = 0, title = "Ch 1", byteLength = 500L
+                bookId = 1L, index = 0, title = "Ch 1", byteLength = 500L
             )
         )
         val singleBreakpoints = ReaderSeekMath.calculateBreakpoints(singleChapter, 500L)
@@ -298,9 +298,9 @@ class ReaderSeekMathTest {
     @Test
     fun testCalculateOffsetsWithNegativeLengths() {
         val chapters = listOf(
-            Chapter(id = 1L, bookId = 1L, index = 0, title = "Ch 1", byteLength = 1000L),
-            Chapter(id = 2L, bookId = 1L, index = 1, title = "Ch 2", byteLength = -500L),
-            Chapter(id = 3L, bookId = 1L, index = 2, title = "Ch 3", byteLength = 2000L)
+            Chapter(bookId = 1L, index = 0, title = "Ch 1", byteLength = 1000L),
+            Chapter(bookId = 1L, index = 1, title = "Ch 2", byteLength = -500L),
+            Chapter(bookId = 1L, index = 2, title = "Ch 3", byteLength = 2000L)
         )
         val (offsets, total) = ReaderSeekMath.calculateOffsets(chapters)
         assertEquals(4, offsets.size)
@@ -482,10 +482,10 @@ class ReaderSeekMathTest {
     @Test
     fun testCalculateEstimatedPhysicalPages() {
         val chapters = listOf(
-            Chapter(id = 1L, bookId = 1L, index = 0, title = "封面", byteLength = 500L, charCount = 0L),
-            Chapter(id = 2L, bookId = 1L, index = 1, title = "第一章", byteLength = 4000L, charCount = 4000L),
-            Chapter(id = 3L, bookId = 1L, index = 2, title = "第二章", byteLength = 8000L, charCount = 8000L),
-            Chapter(id = 4L, bookId = 1L, index = 3, title = "尾声", byteLength = 100L, charCount = 80L)
+            Chapter(bookId = 1L, index = 0, title = "封面", byteLength = 500L, charCount = 0L),
+            Chapter(bookId = 1L, index = 1, title = "第一章", byteLength = 4000L, charCount = 4000L),
+            Chapter(bookId = 1L, index = 2, title = "第二章", byteLength = 8000L, charCount = 8000L),
+            Chapter(bookId = 1L, index = 3, title = "尾声", byteLength = 100L, charCount = 80L)
         )
 
         // 1. 冷启动（尚无任何章节排版样本）: 依靠 19sp / 1.65 先验密度 (约 400 字/页)

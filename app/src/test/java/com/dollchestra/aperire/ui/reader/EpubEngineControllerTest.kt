@@ -217,8 +217,8 @@ class EpubEngineControllerTest {
         )
 
         val chapters = listOf(
-            Chapter(id = 1, bookId = 1, index = 0, title = "Cover", resourcePath = "cover.xhtml"),
-            Chapter(id = 2, bookId = 1, index = 1, title = "Chapter 1", resourcePath = "ch1.xhtml")
+            Chapter(bookId = 1, index = 0, title = "Cover", resourcePath = "cover.xhtml"),
+            Chapter(bookId = 1, index = 1, title = "Chapter 1", resourcePath = "ch1.xhtml")
         )
 
         // 尝试跳转到低于最小正文章节索引的章节（例如 cover 页面有原生 cover 承接）
@@ -240,7 +240,7 @@ class EpubEngineControllerTest {
     fun testWebViewNotAttachedQueuesPendingDispatch() {
         val controller = EpubEngineController()
         val chapters = listOf(
-            Chapter(id = 1, bookId = 1, index = 0, title = "Chapter 1", resourcePath = "ch1.xhtml")
+            Chapter(bookId = 1, index = 0, title = "Chapter 1", resourcePath = "ch1.xhtml")
         )
 
         // webView 初始为 null

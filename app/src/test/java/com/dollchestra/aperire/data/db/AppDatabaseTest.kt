@@ -60,6 +60,50 @@ class AppDatabaseTest {
     }
 
     @Test
+    fun testChapterEntityMapping() {
+        val domain = com.dollchestra.aperire.domain.book.Chapter(
+            bookId = 100L,
+            index = 5,
+            title = "第五章",
+            startByteOffset = 1024L,
+            byteLength = 2048L,
+            resourcePath = "Text/ch05.xhtml",
+            charCount = 1500L
+        )
+        val entity = com.dollchestra.aperire.data.db.entity.ChapterEntity.fromDomain(domain)
+        assertEquals(100L, entity.bookId)
+        assertEquals(5, entity.index)
+        assertEquals("第五章", entity.title)
+        assertEquals(1024L, entity.startByteOffset)
+        assertEquals(2048L, entity.byteLength)
+        assertEquals("Text/ch05.xhtml", entity.resourcePath)
+        assertEquals(1500L, entity.charCount)
+
+        val convertedBack = entity.toDomain()
+        assertEquals(domain, convertedBack)
+    }
+
+    @Test
+    fun testReadingHistoryEntityMapping() {
+        val domain = com.dollchestra.aperire.domain.library.ReadingSession(
+            bookId = 1L,
+            startedAt = 1000L,
+            endedAt = 2000L,
+            startChapterIndex = 0,
+            endChapterIndex = 2
+        )
+        val entity = com.dollchestra.aperire.data.db.entity.ReadingHistoryEntity.fromDomain(domain)
+        assertEquals(1L, entity.bookId)
+        assertEquals(1000L, entity.startedAt)
+        assertEquals(2000L, entity.endedAt)
+        assertEquals(0, entity.startChapterIndex)
+        assertEquals(2, entity.endChapterIndex)
+
+        val convertedBack = entity.toDomain()
+        assertEquals(domain, convertedBack)
+    }
+
+    @Test
     fun testHighlightEntityMapping() {
         val domain = Highlight(
             id = 7L,

@@ -773,9 +773,9 @@ private fun FloatingReaderDockPreview() {
             currentChapterTitle = "第一章 初始之地",
             currentProgressPercent = 0.42f,
             chapters = listOf(
-                Chapter(id = 1, bookId = 1, index = 0, title = "序章"),
-                Chapter(id = 2, bookId = 1, index = 1, title = "第一章 初始之地"),
-                Chapter(id = 3, bookId = 1, index = 2, title = "第二章 异界之风")
+                Chapter(bookId = 1, index = 0, title = "序章"),
+                Chapter(bookId = 1, index = 1, title = "第一章 初始之地"),
+                Chapter(bookId = 1, index = 2, title = "第二章 异界之风")
             ),
             chapterBreakpoints = floatArrayOf(0f, 0.3f, 0.7f),
             visibleDividers = listOf(0.3f, 0.7f),

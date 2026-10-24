@@ -143,11 +143,11 @@ class BookIngestionPipeline(
      * 快照包含活跃的 sourceUri、originalFileName+fileSize、title+fileSize 以及 fileHash 索引。
      */
     suspend fun getExistingBookFingerprints(): ExistingBookFingerprints = withContext(Dispatchers.IO) {
-        val existingBooks = bookDao.getAllBooks().first()
+        val projections = bookDao.getBookFingerprints()
         ExistingBookFingerprints(
-            sourceUris = existingBooks.mapNotNull { it.sourceUri }.toSet(),
-            fileNamesAndSizes = existingBooks.map { it.originalFileName to it.fileSize }.toSet(),
-            titlesAndSizes = existingBooks.map { it.title.lowercase().trim() to it.fileSize }.toSet()
+            sourceUris = projections.mapNotNull { it.sourceUri }.toSet(),
+            fileNamesAndSizes = projections.map { it.originalFileName to it.fileSize }.toSet(),
+            titlesAndSizes = projections.map { it.title.lowercase().trim() to it.fileSize }.toSet()
         )
     }
 
@@ -514,7 +514,7 @@ class BookIngestionPipeline(
                 anchorId = ch.anchorId
             )
         }
-        val insertedChapterIds = bookDao.insertChapters(chaptersToInsert)
+        bookDao.insertChapters(chaptersToInsert)
 
         val progressEntity = ReadingProgressEntity(
             bookId = bookId,
@@ -529,9 +529,7 @@ class BookIngestionPipeline(
         val domainBook = bookEntity.copy(id = bookId).toDomain(manifestEntity)
         bookRepository.putCachedBook(domainBook)
         bookRepository.markFullyLoaded(bookId)
-        val domainChapters = chaptersToInsert.mapIndexed { idx, ch ->
-            ch.copy(id = insertedChapterIds.getOrNull(idx) ?: 0L).toDomain()
-        }
+        val domainChapters = chaptersToInsert.map { it.toDomain() }
         bookRepository.putCachedChapters(bookId, domainChapters)
         bookRepository.putCachedProgress(progressEntity.toDomain())
 

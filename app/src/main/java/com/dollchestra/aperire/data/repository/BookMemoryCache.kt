@@ -8,8 +8,6 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 图书主表、伴生清单、章节列表与阅读进度的一级内存热缓存。
- *
- * 属于实例级托管组件，由 [BookRepository] 持有，随 Repository 容器生命周期流转。
  */
 class BookMemoryCache {
 
@@ -32,26 +30,11 @@ class BookMemoryCache {
         fullyLoadedBookIds.add(bookId)
     }
 
-    fun putBook(book: Book) {
-        val hasManifest = book.description != null || book.tocJson != null || book.illustrationsJson != null
-        if (hasManifest) {
+    fun putBook(book: Book, includesManifest: Boolean = true) {
+        if (includesManifest) {
             fullyLoadedBookIds.add(book.id)
-        }
-        bookCache.compute(book.id) { _, existing ->
-            if (!hasManifest && existing != null && fullyLoadedBookIds.contains(book.id)) {
-                book.copy(
-                    description = existing.description,
-                    tocJson = existing.tocJson,
-                    illustrationsJson = existing.illustrationsJson
-                )
-            } else {
-                book
-            }
-        }
-    }
-
-    fun putBooks(books: List<Book>) {
-        for (book in books) {
+            bookCache[book.id] = book
+        } else {
             bookCache.compute(book.id) { _, existing ->
                 if (existing != null && fullyLoadedBookIds.contains(book.id)) {
                     book.copy(
@@ -63,6 +46,12 @@ class BookMemoryCache {
                     book
                 }
             }
+        }
+    }
+
+    fun putBooks(books: List<Book>) {
+        for (book in books) {
+            putBook(book, includesManifest = false)
         }
     }
 
@@ -96,6 +85,12 @@ class BookMemoryCache {
         fullyLoadedBookIds.remove(bookId)
         bookCache.remove(bookId)
         evictChaptersAndProgress(bookId)
+    }
+
+    fun evictBooks(bookIds: Collection<Long>) {
+        for (id in bookIds) {
+            evictBook(id)
+        }
     }
 
     fun clear() {
