@@ -10,7 +10,7 @@ object DampedOverscrollMath {
 
     const val THRESHOLD_DP: Float = 72f
     const val MAX_PULL_FACTOR: Float = 1.20f
-    const val MAX_PROGRESS: Float = 1.20f
+    const val MAX_PROGRESS: Float = MAX_PULL_FACTOR
     const val MIN_FRICTION: Float = 0.15f
 
     /**
@@ -20,8 +20,7 @@ object DampedOverscrollMath {
         if (!density.isFinite() || !thresholdDp.isFinite() || density <= 0f || thresholdDp <= 0f) {
             return 0f
         }
-        val result = thresholdDp * density
-        return if (result.isFinite()) result else 0f
+        return thresholdDp * density
     }
 
     /**
@@ -29,8 +28,7 @@ object DampedOverscrollMath {
      */
     fun maxPullPx(thresholdPx: Float): Float {
         if (!thresholdPx.isFinite() || thresholdPx <= 0f) return 0f
-        val result = thresholdPx * MAX_PULL_FACTOR
-        return if (result.isFinite()) result else 0f
+        return thresholdPx * MAX_PULL_FACTOR
     }
 
     /**
@@ -42,10 +40,12 @@ object DampedOverscrollMath {
      * @param thresholdPx 触发换章的物理像素阈值
      */
     fun calculateFriction(dampedOffsetPx: Float, thresholdPx: Float): Float {
-        if (!dampedOffsetPx.isFinite() || !thresholdPx.isFinite() || thresholdPx <= 0f) return 1.0f
         val maxPull = maxPullPx(thresholdPx)
-        if (maxPull <= 0f) return 1.0f
+        return calculateFrictionInternal(dampedOffsetPx, maxPull)
+    }
 
+    internal fun calculateFrictionInternal(dampedOffsetPx: Float, maxPull: Float): Float {
+        if (!dampedOffsetPx.isFinite() || maxPull <= 0f) return 1.0f
         val ratio = (dampedOffsetPx.coerceAtLeast(0f) / maxPull).coerceIn(0f, 1f)
         return 1.0f - ratio * (1.0f - MIN_FRICTION)
     }
@@ -59,15 +59,14 @@ object DampedOverscrollMath {
      * 作为跨端（Compose Canvas / Chromium WebView）统一执行的 SSOT 步进函数。
      */
     fun stepDampedOffset(currentDampedPx: Float, rawDeltaPx: Float, thresholdPx: Float): Float {
-        if (!currentDampedPx.isFinite() || !rawDeltaPx.isFinite() || !thresholdPx.isFinite() || thresholdPx <= 0f) {
-            return 0f
-        }
+        val limit = maxPullPx(thresholdPx)
+        if (limit <= 0f || !currentDampedPx.isFinite() || !rawDeltaPx.isFinite()) return 0f
+
         val effectiveDelta = if (rawDeltaPx > 0f) {
-            rawDeltaPx * calculateFriction(currentDampedPx, thresholdPx)
+            rawDeltaPx * calculateFrictionInternal(currentDampedPx, limit)
         } else {
             rawDeltaPx
         }
-        val limit = maxPullPx(thresholdPx)
         return (currentDampedPx + effectiveDelta).coerceIn(0f, limit)
     }
 

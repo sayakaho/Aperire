@@ -14,11 +14,14 @@ class DampedOverscrollMathTest {
         val maxPull = DampedOverscrollMath.maxPullPx(threshold)
         assertEquals(threshold * 1.20f, maxPull, 0.001f)
 
-        // 浮点数溢出与非有限输入防御
-        assertEquals(0f, DampedOverscrollMath.thresholdPx(Float.MAX_VALUE, Float.MAX_VALUE), 0.001f)
+        // 非正数与非有限输入防御
         assertEquals(0f, DampedOverscrollMath.thresholdPx(Float.NaN), 0.001f)
         assertEquals(0f, DampedOverscrollMath.thresholdPx(Float.POSITIVE_INFINITY), 0.001f)
-        assertEquals(0f, DampedOverscrollMath.maxPullPx(Float.MAX_VALUE), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.thresholdPx(-2.5f), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.thresholdPx(2.5f, -72f), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.maxPullPx(-100f), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.maxPullPx(Float.NaN), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.maxPullPx(Float.POSITIVE_INFINITY), 0.001f)
     }
 
     @Test
