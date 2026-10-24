@@ -43,8 +43,7 @@ data class PhysicalPageTable(
     val pageOffsets: IntArray,
     val effectiveDensity: Double
 ) {
-    val totalPhysicalPages: Int
-        get() = pageOffsets.lastOrNull()?.coerceAtLeast(1) ?: 1
+    val totalPhysicalPages: Int = pageOffsets.lastOrNull()?.coerceAtLeast(1) ?: 1
 
     fun pagesBeforeChapter(chapterIndex: Int): Int {
         if (pageOffsets.isEmpty()) return 0
@@ -412,7 +411,11 @@ object ReaderSeekMath {
         totalBytes: Long = 1L
     ): Pair<Int, Int> {
         val effectiveSamples = if (totalPagesInChapter > 0 && currentChapterIndex in chapters.indices) {
-            chapterPageSamples + (currentChapterIndex to totalPagesInChapter)
+            if (chapterPageSamples[currentChapterIndex] == totalPagesInChapter) {
+                chapterPageSamples
+            } else {
+                chapterPageSamples + (currentChapterIndex to totalPagesInChapter)
+            }
         } else {
             chapterPageSamples
         }
@@ -790,29 +793,27 @@ object ReaderSeekMath {
         val safeThumb = thumbPercent.sanitizeIn(0f, 1f)
         val safeFraction = intervalFraction.sanitizeIn(0f, 1f, DEFAULT_INTERVAL_FRACTION)
 
+        val bIndex = breakpoints.binarySearch(safeDivider)
         val intervalLength = if (safeThumb <= safeDivider) {
-            val target = safeDivider - EPSILON
-            val bIndex = breakpoints.binarySearch(target)
-            val leftBp = if (bIndex >= 0) {
+            val leftIndex = if (bIndex >= 0) {
                 var idx = bIndex
-                while (idx < breakpoints.size - 1 && breakpoints[idx + 1] <= target) idx++
-                breakpoints[idx]
+                while (idx > 0 && breakpoints[idx] >= safeDivider - EPSILON) idx--
+                idx
             } else {
                 val insertion = -bIndex - 1
-                if (insertion > 0) breakpoints[insertion - 1] else 0f
+                (insertion - 1).coerceAtLeast(0)
             }
+            val leftBp = if (leftIndex in breakpoints.indices) breakpoints[leftIndex] else 0f
             (safeDivider - leftBp).coerceAtLeast(0f)
         } else {
-            val target = safeDivider + EPSILON
-            val bIndex = breakpoints.binarySearch(target)
-            val rightBp = if (bIndex >= 0) {
+            val rightIndex = if (bIndex >= 0) {
                 var idx = bIndex
-                while (idx < breakpoints.size && breakpoints[idx] <= target) idx++
-                if (idx < breakpoints.size) breakpoints[idx] else 1f
+                while (idx < breakpoints.size && breakpoints[idx] <= safeDivider + EPSILON) idx++
+                idx
             } else {
-                val insertion = -bIndex - 1
-                if (insertion < breakpoints.size) breakpoints[insertion] else 1f
+                -bIndex - 1
             }
+            val rightBp = if (rightIndex in breakpoints.indices) breakpoints[rightIndex] else 1f
             (rightBp - safeDivider).coerceAtLeast(0f)
         }
 

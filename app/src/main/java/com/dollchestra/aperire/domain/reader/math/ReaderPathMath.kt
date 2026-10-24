@@ -59,11 +59,11 @@ object ReaderPathMath {
      * 解析相对于基准目录 [baseDir] 的相对路径 [relativePath] 并返回规范化路径。
      */
     fun resolveRelative(baseDir: String, relativePath: String): String {
-        val cleanBase = baseDir.replace('\\', '/').trim().trim('/')
-        val cleanRel = relativePath.replace('\\', '/').trim().removePrefix("/")
-        if (cleanRel.isEmpty()) return normalizePath(cleanBase)
-        val combined = if (cleanBase.isEmpty()) cleanRel else "$cleanBase/$cleanRel"
-        return normalizePath(combined)
+        val trimmedRel = relativePath.trim()
+        if (trimmedRel.isEmpty()) return normalizePath(baseDir)
+        val trimmedBase = baseDir.trim()
+        if (trimmedBase.isEmpty()) return normalizePath(trimmedRel)
+        return normalizePath("$trimmedBase/$trimmedRel")
     }
 
     /**
@@ -118,16 +118,23 @@ object ReaderPathMath {
         normalizedFile: String,
         decodedAnchor: String
     ): Boolean {
-        if (!resourcePath.contains('#')) return false
-        val chAnchor = safeDecodeUrl(resourcePath.substringAfter('#')).trim()
+        val hashIdx = resourcePath.indexOf('#')
+        if (hashIdx == -1) return false
+        val rawAnchor = resourcePath.substring(hashIdx + 1)
+        val chAnchor = if (rawAnchor.contains('%')) safeDecodeUrl(rawAnchor).trim() else rawAnchor.trim()
         if (!chAnchor.equals(decodedAnchor, ignoreCase = true)) return false
-        val chBase = normalizePath(safeDecodeUrl(resourcePath.substringBefore('#')))
+        val rawBase = resourcePath.substring(0, hashIdx)
+        if (rawBase.equals(normalizedFile, ignoreCase = true)) return true
+        val chBase = normalizePath(safeDecodeUrl(rawBase))
         return chBase.equals(normalizedFile, ignoreCase = true)
     }
 
     private fun matchesResourceBase(resourcePath: String, normalizedFile: String): Boolean {
         if (resourcePath.equals(normalizedFile, ignoreCase = true)) return true
-        val chBase = normalizePath(safeDecodeUrl(resourcePath.substringBefore('#')))
+        val hashIdx = resourcePath.indexOf('#')
+        val rawBase = if (hashIdx != -1) resourcePath.substring(0, hashIdx) else resourcePath
+        if (rawBase.equals(normalizedFile, ignoreCase = true)) return true
+        val chBase = normalizePath(safeDecodeUrl(rawBase))
         return chBase.equals(normalizedFile, ignoreCase = true)
     }
 
@@ -138,7 +145,7 @@ object ReaderPathMath {
         if (!path.contains('%')) return path
         val len = path.length
         val sb = StringBuilder(len)
-        var byteBuffer: ByteArray? = null
+        var buf = ByteArray(minOf(len, 64))
         var i = 0
         while (i < len) {
             val c = path[i]
@@ -146,12 +153,14 @@ object ReaderPathMath {
                 val h1 = hexDigitToInt(path[i + 1])
                 val h2 = hexDigitToInt(path[i + 2])
                 if (h1 >= 0 && h2 >= 0) {
-                    val buf = byteBuffer ?: ByteArray(len).also { byteBuffer = it }
                     var byteCount = 0
                     while (i + 2 < len && path[i] == '%') {
                         val d1 = hexDigitToInt(path[i + 1])
                         val d2 = hexDigitToInt(path[i + 2])
                         if (d1 < 0 || d2 < 0) break
+                        if (byteCount >= buf.size) {
+                            buf = buf.copyOf(buf.size * 2)
+                        }
                         buf[byteCount++] = ((d1 shl 4) or d2).toByte()
                         i += 3
                     }

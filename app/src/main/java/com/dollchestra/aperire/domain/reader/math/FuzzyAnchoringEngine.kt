@@ -45,6 +45,7 @@ object FuzzyAnchoringEngine {
     private const val CODE_WORD_JOINER: Int = 0x2060
     private const val CODE_IDEOGRAPHIC_SPACE: Int = 0x3000
     private const val CODE_BOM: Int = 0xFEFF
+    private const val MAX_RADIATING_CANDIDATES: Int = 128
 
     /**
      * 在目标章节完整文本中寻找选中文本的最优模糊锚点区间。
@@ -274,6 +275,7 @@ object FuzzyAnchoringEngine {
         var fullMatchPos = -1
         var partMatchPos = -1
         var nearestPos = -1
+        var evaluatedCount = 0
 
         while (radiator.hasNext()) {
             val matchPos = radiator.next()
@@ -307,6 +309,10 @@ object FuzzyAnchoringEngine {
                 if (!hasPrefixPattern || !hasSuffixPattern) {
                     break
                 }
+            }
+
+            if (++evaluatedCount >= MAX_RADIATING_CANDIDATES) {
+                break
             }
         }
 
@@ -440,23 +446,27 @@ object FuzzyAnchoringEngine {
     private class MappedText(
         val text: String,
         private val origStarts: IntArray,
-        private val origEnds: IntArray
+        private val origEnds: IntArray,
+        private val count: Int
     ) {
         fun origToMapped(origOffset: Int): Int {
-            if (origStarts.isEmpty()) return 0
-            val binaryIndex = origStarts.binarySearch(origOffset)
+            if (count <= 0) return 0
+            val binaryIndex = origStarts.binarySearch(origOffset, 0, count)
             return if (binaryIndex >= 0) {
                 binaryIndex
             } else {
                 val ip = -binaryIndex - 1
-                (ip - 1).coerceIn(0, origStarts.size - 1)
+                (ip - 1).coerceIn(0, count - 1)
             }
         }
 
         fun mappedToOrig(mappedStart: Int, mappedEnd: Int): Pair<Int, Int> {
-            if (origStarts.isEmpty()) return Pair(0, 0)
-            val safeStart = mappedStart.coerceIn(0, origStarts.size - 1)
-            val safeEndIdx = (mappedEnd - 1).coerceIn(safeStart, origEnds.size - 1)
+            if (count <= 0) return Pair(0, 0)
+            val safeStart = mappedStart.coerceIn(0, count - 1)
+            if (mappedEnd <= mappedStart) {
+                return Pair(origStarts[safeStart], origStarts[safeStart])
+            }
+            val safeEndIdx = (mappedEnd - 1).coerceIn(safeStart, count - 1)
             return Pair(origStarts[safeStart], origEnds[safeEndIdx])
         }
     }
@@ -491,8 +501,9 @@ object FuzzyAnchoringEngine {
         }
         return MappedText(
             text = sb.toString(),
-            origStarts = starts.copyOf(count),
-            origEnds = ends.copyOf(count)
+            origStarts = starts,
+            origEnds = ends,
+            count = count
         )
     }
 
@@ -517,8 +528,9 @@ object FuzzyAnchoringEngine {
         }
         return MappedText(
             text = sb.toString(),
-            origStarts = starts.copyOf(count),
-            origEnds = ends.copyOf(count)
+            origStarts = starts,
+            origEnds = ends,
+            count = count
         )
     }
 
@@ -541,8 +553,11 @@ object FuzzyAnchoringEngine {
             code == CODE_MEDIUM_MATH_SPACE
     }
 
-    private fun Char.isIgnorableOrWhitespace(): Boolean =
-        isZeroWidth() || isFoldableWhitespace()
+    private fun Char.isIgnorableOrWhitespace(): Boolean {
+        val code = this.code
+        if (code in 0x21..0x7E) return false
+        return isZeroWidth() || isFoldableWhitespace()
+    }
 
     private fun String.trimIgnorable(): String {
         var start = 0
