@@ -61,7 +61,7 @@ class BookContentAccessor(
         val targetRelative = if (!book.coverPath.isNullOrEmpty()) {
             book.coverPath
         } else {
-            "${BookIngestionPipeline.COVERS_DIR}/${book.bookUuid}.${BookIngestionPipeline.COVER_IMAGE_EXTENSION}"
+            BookStorageHelper.resolveCoverRelativePath(book.bookUuid)
         }
         val coverFile = File(context.filesDir, targetRelative)
         if (coverFile.exists() && coverFile.length() > 0) return@withContext coverFile
@@ -85,9 +85,19 @@ class BookContentAccessor(
 
     private suspend fun updateCoverPath(book: BookEntity, newPath: String) {
         bookDao.updateCoverPath(book.id, newPath)
-        val cached = bookRepository.getCachedBook(book.id)
+        val cached = bookRepository.cache.getBook(book.id)
         val updated = cached?.copy(coverPath = newPath) ?: book.toDomain().copy(coverPath = newPath)
-        bookRepository.putCachedBook(updated)
+        bookRepository.cache.putBook(updated, includesManifest = bookRepository.cache.isFullyLoaded(book.id))
+    }
+
+    private suspend fun resolveBookAndChapter(bookId: Long, chapterIndex: Int): Pair<Book, com.dollchestra.aperire.domain.book.Chapter>? {
+        val book = bookRepository.cache.getBook(bookId)
+            ?: bookDao.getBookById(bookId)?.toDomain()?.also { bookRepository.cache.putBook(it, includesManifest = false) }
+            ?: return null
+        val chapter = bookRepository.cache.getChapters(bookId)?.getOrNull(chapterIndex)
+            ?: bookDao.getChapter(bookId, chapterIndex)?.toDomain()
+            ?: return null
+        return book to chapter
     }
 
     suspend fun loadCoverBitmap(bookId: Long, reqWidth: Int, reqHeight: Int): Bitmap? =
@@ -101,12 +111,8 @@ class BookContentAccessor(
      */
     suspend fun loadChapterBlocks(bookId: Long, chapterIndex: Int): List<ReaderBlock> =
         withContext(Dispatchers.IO) {
-            val book = bookRepository.getCachedBook(bookId)
-                ?: bookDao.getBookById(bookId)?.toDomain()?.also { bookRepository.putCachedBook(it) }
-                ?: error("Book $bookId not found")
-            val chapter = bookRepository.getCachedChapters(bookId)?.getOrNull(chapterIndex)
-                ?: bookDao.getChapter(bookId, chapterIndex)?.toDomain()
-                ?: error("Chapter $chapterIndex for book $bookId not found")
+            val (book, chapter) = resolveBookAndChapter(bookId, chapterIndex)
+                ?: error("Book $bookId or chapter $chapterIndex not found")
 
             if (book.format.equals("txt", ignoreCase = true)) {
                 val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
@@ -134,12 +140,7 @@ class BookContentAccessor(
         maxLength: Int = DEFAULT_SNIPPET_MAX_LENGTH,
         archive: EpubArchive? = null
     ): String = withContext(Dispatchers.IO) {
-        val book = bookRepository.getCachedBook(bookId)
-            ?: bookDao.getBookById(bookId)?.toDomain()?.also { bookRepository.putCachedBook(it) }
-            ?: return@withContext ""
-        val chapter = bookRepository.getCachedChapters(bookId)?.getOrNull(chapterIndex)
-            ?: bookDao.getChapter(bookId, chapterIndex)?.toDomain()
-            ?: return@withContext ""
+        val (book, chapter) = resolveBookAndChapter(bookId, chapterIndex) ?: return@withContext ""
 
         if (book.format.equals("epub", ignoreCase = true)) {
             val paths = chapter.resourcePaths.ifEmpty {

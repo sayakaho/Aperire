@@ -40,6 +40,7 @@ interface RemoteBinaryGateway {
     suspend fun uploadCoverFile(fileName: String, contentLength: Long, streamProvider: () -> InputStream): Result<Unit>
     suspend fun downloadBookFile(fileName: String, targetFile: File): Result<Boolean>
     suspend fun downloadCoverFile(fileName: String, targetFile: File): Result<Boolean>
+    suspend fun deleteBookFile(fileName: String): Result<Unit>
 }
 
 /**
@@ -336,6 +337,36 @@ class SyncCoordinator(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * 自动比对云端书籍文件与本地活跃 fileHash 列表，
+     * 删除已被新版本更替或已被删除的孤儿旧版本文件（GC 垃圾回收）。
+     */
+    suspend fun pruneOrphanRemoteBooks(gateway: RemoteBinaryGateway) {
+        try {
+            val remoteFiles = gateway.listBookFiles()
+            if (remoteFiles.isEmpty()) return
+
+            val localBooks = bookRepository.getAllBooks().first()
+            val activeHashes = localBooks.mapNotNull { it.fileHash }.toSet()
+
+            for (fileName in remoteFiles) {
+                val dotIndex = fileName.lastIndexOf('.')
+                val nameWithoutExt = if (dotIndex != -1) fileName.substring(0, dotIndex) else fileName
+                val hashSnippet = nameWithoutExt.substringAfterLast('-', "")
+                if (hashSnippet.isNotEmpty() && hashSnippet.length >= BOOK_HASH_PREFIX_LENGTH) {
+                    val isActive = activeHashes.any { it.startsWith(hashSnippet, ignoreCase = true) }
+                    if (!isActive) {
+                        gateway.deleteBookFile(fileName)
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Remote orphan pruning failed", e)
         }
     }
 

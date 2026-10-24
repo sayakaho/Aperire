@@ -68,10 +68,14 @@ class CloudSyncRepository(
     }
 
     suspend fun uploadSnapshotToGoogle(accessToken: String): Result<Unit> {
-        syncCoordinator.uploadLocalBookAssetsIfNeeded(createGoogleGateway(accessToken))
+        val gateway = createGoogleGateway(accessToken)
+        syncCoordinator.uploadLocalBookAssetsIfNeeded(gateway)
         val payload = syncCoordinator.buildSnapshotPayload()
         return googleDriveClient.uploadText(accessToken, SYNC_METADATA_FILENAME, payload)
-            .onSuccess { googleAccountStore.recordUpload() }
+            .onSuccess {
+                googleAccountStore.recordUpload()
+                syncCoordinator.pruneOrphanRemoteBooks(gateway)
+            }
     }
 
     suspend fun pullSnapshotFromGoogle(accessToken: String): Result<String?> {
@@ -129,5 +133,8 @@ class CloudSyncRepository(
 
         override suspend fun downloadCoverFile(fileName: String, targetFile: File): Result<Boolean> =
             googleDriveClient.downloadBinary(accessToken, "$REMOTE_COVER_PREFIX$fileName", targetFile)
+
+        override suspend fun deleteBookFile(fileName: String): Result<Unit> =
+            googleDriveClient.deleteFile(accessToken, "$REMOTE_BOOK_PREFIX$fileName")
     }
 }

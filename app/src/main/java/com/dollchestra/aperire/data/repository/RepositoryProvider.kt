@@ -30,49 +30,59 @@ object RepositoryProvider {
     private var instance: Holder? = null
 
     private class Holder(context: Context) {
-        val bookRepository = BookRepository(context)
-        val categoryRepository = CategoryRepository(context)
-        val annotationRepository = AnnotationRepository(context)
-        val bookContentAccessor = BookContentAccessor(context, bookRepository)
-        val bookIntegrityHealer = BookIntegrityHealer(
-            context = context,
-            bookRepository = bookRepository
-        )
-        val bookIngestionPipeline = BookIngestionPipeline(
-            context = context,
-            categoryRepository = categoryRepository,
-            bookRepository = bookRepository
-        )
-        val readingSettingsStore = ReadingSettingsStore(context)
-        val bookshelfSettingsStore = BookshelfSettingsStore(context)
-        val appearanceSettingsStore = AppearanceSettingsStore(context)
-        val bookManagementSettingsStore = BookManagementSettingsStore(context)
-        val webDavConfigStore = WebDavConfigStore(context)
-        val googleAccountStore = GoogleAccountStore(context)
-        val syncSettingsStore = SyncSettingsStore(context)
-        val syncCoordinator = SyncCoordinator(
-            context = context,
-            bookRepository = bookRepository,
-            categoryRepository = categoryRepository,
-            annotationRepository = annotationRepository,
-            bookContentAccessor = bookContentAccessor,
-            bookIngestionPipeline = bookIngestionPipeline,
-            syncSettingsStore = syncSettingsStore,
-            appearanceSettingsStore = appearanceSettingsStore,
-            readingSettingsStore = readingSettingsStore,
-            bookshelfSettingsStore = bookshelfSettingsStore,
-            bookManagementSettingsStore = bookManagementSettingsStore
-        )
-        val webDavRepository = WebDavRepository(
-            configStore = webDavConfigStore,
-            bookRepository = bookRepository,
-            syncCoordinator = syncCoordinator
-        )
-        val cloudSyncRepository = CloudSyncRepository(
-            googleAccountStore = googleAccountStore,
-            syncCoordinator = syncCoordinator,
-            webDavRepository = webDavRepository
-        )
+        val bookRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { BookRepository(context) }
+        val categoryRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { CategoryRepository(context) }
+        val annotationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AnnotationRepository(context) }
+        val bookContentAccessor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { BookContentAccessor(context, bookRepository) }
+        val bookIntegrityHealer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            BookIntegrityHealer(
+                context = context,
+                bookRepository = bookRepository
+            )
+        }
+        val bookIngestionPipeline by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            BookIngestionPipeline(
+                context = context,
+                categoryRepository = categoryRepository,
+                bookRepository = bookRepository
+            )
+        }
+        val readingSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { ReadingSettingsStore(context) }
+        val bookshelfSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { BookshelfSettingsStore(context) }
+        val appearanceSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AppearanceSettingsStore(context) }
+        val bookManagementSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { BookManagementSettingsStore(context) }
+        val webDavConfigStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { WebDavConfigStore(context) }
+        val googleAccountStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { GoogleAccountStore(context) }
+        val syncSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { SyncSettingsStore(context) }
+        val syncCoordinator by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            SyncCoordinator(
+                context = context,
+                bookRepository = bookRepository,
+                categoryRepository = categoryRepository,
+                annotationRepository = annotationRepository,
+                bookContentAccessor = bookContentAccessor,
+                bookIngestionPipeline = bookIngestionPipeline,
+                syncSettingsStore = syncSettingsStore,
+                appearanceSettingsStore = appearanceSettingsStore,
+                readingSettingsStore = readingSettingsStore,
+                bookshelfSettingsStore = bookshelfSettingsStore,
+                bookManagementSettingsStore = bookManagementSettingsStore
+            )
+        }
+        val webDavRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            WebDavRepository(
+                configStore = webDavConfigStore,
+                bookRepository = bookRepository,
+                syncCoordinator = syncCoordinator
+            )
+        }
+        val cloudSyncRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            CloudSyncRepository(
+                googleAccountStore = googleAccountStore,
+                syncCoordinator = syncCoordinator,
+                webDavRepository = webDavRepository
+            )
+        }
     }
 
     private fun holder(context: Context): Holder {

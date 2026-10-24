@@ -313,4 +313,30 @@ class GoogleDriveClient(
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
+
+    /**
+     * 删除 AppData 空间中的指定文件。
+     */
+    suspend fun deleteFile(accessToken: String, fileName: String): Result<Unit> = withContext(Dispatchers.IO) {
+        if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
+        val fileId = findFileId(accessToken, fileName).getOrNull() ?: return@withContext Result.success(Unit)
+        val url = "$API_BASE_URL/$fileId".toHttpUrl()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .delete()
+            .build()
+        try {
+            okHttpClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful || response.code == 404) {
+                    Result.success(Unit)
+                } else {
+                    Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+                }
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
+        }
+    }
 }

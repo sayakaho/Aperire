@@ -37,7 +37,6 @@ class WebDavRepository(
         const val SYNC_METADATA_FILENAME = "sync_metadata.json"
         const val REMOTE_BOOKS_DIR = "books"
         const val REMOTE_COVERS_DIR = "covers"
-        const val GC_ORPHAN_HASH_MIN_LENGTH = 8
     }
 
     val configFlow: Flow<WebDavConfig> = configStore.configFlow
@@ -95,7 +94,7 @@ class WebDavRepository(
 
         if (uploadResult.isSuccess) {
             configStore.recordUpload()
-            pruneOrphanRemoteBooks(config)
+            syncCoordinator.pruneOrphanRemoteBooks(createGateway(config))
         }
         return uploadResult
     }
@@ -112,9 +111,9 @@ class WebDavRepository(
         )
 
         if (downloadResult.isSuccess) {
-            configStore.recordSync()
             val content = downloadResult.getOrNull()
             if (!content.isNullOrBlank()) {
+                configStore.recordSync()
                 syncCoordinator.mergeRemoteSnapshotToLocal(
                     content = content,
                     gateway = createGateway(config)
@@ -148,39 +147,8 @@ class WebDavRepository(
 
         override suspend fun downloadCoverFile(fileName: String, targetFile: File): Result<Boolean> =
             client.downloadBinary(config, "$REMOTE_COVERS_DIR/$fileName", targetFile)
-    }
 
-    /**
-     * 自动比对云端 /books/ 目录下的文件与本地活跃 fileHash 列表，
-     * 删除已被新版本更替或已被删除的孤儿旧版本文件（GC 垃圾回收）。
-     */
-    private suspend fun pruneOrphanRemoteBooks(config: WebDavConfig) {
-        try {
-            val remoteFilesResult = client.listFiles(config, REMOTE_BOOKS_DIR)
-            val remoteFiles = remoteFilesResult.getOrNull()
-            if (remoteFiles.isNullOrEmpty()) {
-                remoteFilesResult.exceptionOrNull()?.let {
-                    Log.w(TAG, "Remote orphan scan skipped: failed to list /$REMOTE_BOOKS_DIR", it)
-                }
-                return
-            }
-
-            val localBooks = bookRepository.getAllBooks().first()
-            val activeHashes = localBooks.mapNotNull { it.fileHash }.toSet()
-
-            for (fileName in remoteFiles) {
-                val dotIndex = fileName.lastIndexOf('.')
-                val nameWithoutExt = if (dotIndex != -1) fileName.substring(0, dotIndex) else fileName
-                val hashSnippet = nameWithoutExt.substringAfterLast('-', "")
-                if (hashSnippet.isNotEmpty() && hashSnippet.length >= GC_ORPHAN_HASH_MIN_LENGTH) {
-                    val isActive = activeHashes.any { it.startsWith(hashSnippet, ignoreCase = true) }
-                    if (!isActive) {
-                        client.deleteFile(config, "$REMOTE_BOOKS_DIR/$fileName")
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Remote orphan pruning failed", e)
-        }
+        override suspend fun deleteBookFile(fileName: String): Result<Unit> =
+            client.deleteFile(config, "$REMOTE_BOOKS_DIR/$fileName")
     }
 }

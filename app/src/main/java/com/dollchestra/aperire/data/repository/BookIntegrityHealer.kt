@@ -53,8 +53,8 @@ class BookIntegrityHealer(
      * 仅当图书为 EPUB 格式且清单中的插图或扩展描述未持久化时触发文件重读。
      */
     suspend fun ensureBookMetadata(bookId: Long): Book? = withContext(Dispatchers.IO) {
-        if (bookRepository.isFullyLoaded(bookId)) {
-            val cached = bookRepository.getCachedBook(bookId)
+        if (bookRepository.cache.isFullyLoaded(bookId)) {
+            val cached = bookRepository.cache.getBook(bookId)
             if (cached != null) {
                 return@withContext cached
             }
@@ -65,10 +65,7 @@ class BookIntegrityHealer(
 
         if (!entity.format.equals("epub", ignoreCase = true) || manifest != null) {
             val domain = entity.toDomain(manifest)
-            bookRepository.putCachedBook(domain)
-            if (manifest != null) {
-                bookRepository.markFullyLoaded(bookId)
-            }
+            bookRepository.cache.putBook(domain, includesManifest = manifest != null)
             return@withContext domain
         }
 
@@ -90,7 +87,6 @@ class BookIntegrityHealer(
                     subjects = epubInfo.subjects ?: entity.subjects,
                     rights = epubInfo.rights ?: entity.rights
                 )
-                bookDao.updateBook(updated)
 
                 val updatedManifest = BookManifestEntity(
                     bookId = bookId,
@@ -98,17 +94,20 @@ class BookIntegrityHealer(
                     tocJson = if (epubInfo.tocTree.isNotEmpty()) Json.encodeToString(epubInfo.tocTree) else null,
                     illustrationsJson = manifest?.illustrationsJson
                 )
-                bookDao.upsertManifest(updatedManifest)
+
+                db.withTransaction {
+                    bookDao.updateBook(updated)
+                    bookDao.upsertManifest(updatedManifest)
+                }
 
                 val domain = updated.toDomain(updatedManifest)
-                bookRepository.putCachedBook(domain)
-                bookRepository.markFullyLoaded(bookId)
+                bookRepository.cache.putBook(domain, includesManifest = true)
                 return@withContext domain
             }
         } catch (e: Exception) {
             Log.w(TAG, "EPUB metadata backfill failed for book $bookId (${entity.fileUri}); will retry on next open", e)
             val domain = entity.toDomain(manifest)
-            bookRepository.putCachedBook(domain)
+            bookRepository.cache.putBook(domain, includesManifest = false)
             domain
         }
     }
@@ -157,11 +156,10 @@ class BookIntegrityHealer(
                     val epubParsed = EpubParser.parseEpub(archive, cleanTitle).copy(bookUuid = entity.bookUuid)
                     if (epubParsed.coverPath != null) {
                         runCatching {
-                            val coversDir = File(context.filesDir, BookIngestionPipeline.COVERS_DIR).apply { if (!exists()) mkdirs() }
-                            val coverFile = File(coversDir, "${entity.bookUuid}.${BookIngestionPipeline.COVER_IMAGE_EXTENSION}")
+                            val coverFile = BookStorageHelper.resolveCoverFile(context, entity.bookUuid)
                             val extracted = EpubParser.extractCover(archive, epubParsed.coverPath, coverFile)
                             if (extracted && coverFile.exists() && coverFile.length() > 0) {
-                                extractedCoverRelativePath = "${BookIngestionPipeline.COVERS_DIR}/${entity.bookUuid}.${BookIngestionPipeline.COVER_IMAGE_EXTENSION}"
+                                extractedCoverRelativePath = BookStorageHelper.resolveCoverRelativePath(entity.bookUuid)
                             }
                         }
                     }
@@ -270,10 +268,9 @@ class BookIntegrityHealer(
             updatedEntity to updatedManifest
         }
 
-        bookRepository.evictChaptersAndProgressCache(bookId)
+        bookRepository.cache.evictChaptersAndProgress(bookId)
         val domain = finalEntity.toDomain(finalManifest)
-        bookRepository.putCachedBook(domain)
-        bookRepository.markFullyLoaded(bookId)
+        bookRepository.cache.putBook(domain, includesManifest = true)
         domain
     }
 
@@ -287,6 +284,7 @@ class BookIntegrityHealer(
      */
     suspend fun inspectAndHealAllBooks(): BookshelfInspectionResult = withContext(Dispatchers.IO) {
         val books = bookRepository.getAllBooks().first()
+        val existingManifestBookIds = bookDao.getManifestBookIds().toSet()
         var healedCount = 0
         val missingBookIds = mutableListOf<Long>()
 
@@ -309,18 +307,7 @@ class BookIntegrityHealer(
                 }
             } else {
                 val isEpub = book.format.equals("epub", ignoreCase = true)
-                val needsMetadataBackfill = isEpub && (
-                    book.publisher == null &&
-                        book.originalTitle == null &&
-                        book.illustrator == null &&
-                        book.translator == null &&
-                        book.isbn == null &&
-                        book.sourceUrl == null &&
-                        book.extent == null &&
-                        book.subjects == null
-                )
-
-                if (needsMetadataBackfill) {
+                if (isEpub && book.id !in existingManifestBookIds) {
                     ensureBookMetadata(book.id)
                 }
             }

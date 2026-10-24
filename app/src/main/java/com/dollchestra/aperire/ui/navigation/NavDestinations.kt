@@ -89,9 +89,9 @@ internal fun RenderRegularDestination(
                             @Suppress("UNCHECKED_CAST")
                             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                                 val bookRepo = RepositoryProvider.bookRepository(application)
-                                val initialBook = bookRepo.getCachedBook(route.bookId)
+                                val initialBook = bookRepo.cache.getBook(route.bookId)
                                     ?: bookshelfViewModel.books.value.find { it.id == route.bookId }
-                                val initialProgress = bookRepo.getCachedProgress(route.bookId)
+                                val initialProgress = bookRepo.cache.getProgress(route.bookId)
                                     ?: bookshelfViewModel.readingProgressMap.value[route.bookId]
                                 return BookDetailViewModel(
                                     application = application,

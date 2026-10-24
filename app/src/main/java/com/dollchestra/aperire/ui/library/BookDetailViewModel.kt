@@ -99,9 +99,9 @@ class BookDetailViewModel(
 
     private val _uiState = MutableStateFlow(
         run {
-            val book = initialBook ?: bookRepository.getCachedBook(bookId)
-            val cachedChapters = bookRepository.getCachedChapters(bookId).orEmpty()
-            val progress = initialProgress ?: bookRepository.getCachedProgress(bookId)
+            val book = initialBook ?: bookRepository.cache.getBook(bookId)
+            val cachedChapters = bookRepository.cache.getChapters(bookId).orEmpty()
+            val progress = initialProgress ?: bookRepository.cache.getProgress(bookId)
             val initialTree = if (book != null && (cachedChapters.isNotEmpty() || book.tocTree.isNotEmpty())) {
                 buildFullTocTree(book.tocTree, cachedChapters)
             } else {

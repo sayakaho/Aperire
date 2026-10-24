@@ -32,7 +32,7 @@ import java.io.File
  */
 class BookRepository(
     private val context: Context,
-    private val cache: BookMemoryCache = BookMemoryCache()
+    val cache: BookMemoryCache = BookMemoryCache()
 ) {
 
     companion object {
@@ -42,28 +42,6 @@ class BookRepository(
         private const val PROGRESS_MIN_CHAR_OFFSET_DELTA = 64
         private const val PROGRESS_MIN_CHAPTER_PROGRESS_DELTA = 0.05f
     }
-
-    fun getCachedBook(bookId: Long): Book? = cache.getBook(bookId)
-
-    fun putCachedBook(book: Book) = cache.putBook(book)
-
-    fun putCachedBooks(books: List<Book>) = cache.putBooks(books)
-
-    fun getCachedChapters(bookId: Long): List<Chapter>? = cache.getChapters(bookId)
-
-    fun putCachedChapters(bookId: Long, chapters: List<Chapter>) = cache.putChapters(bookId, chapters)
-
-    fun getCachedProgress(bookId: Long): ReadingProgress? = cache.getProgress(bookId)
-
-    fun putCachedProgress(progress: ReadingProgress) = cache.putProgress(progress)
-
-    fun evictChaptersAndProgressCache(bookId: Long) = cache.evictChaptersAndProgress(bookId)
-
-    fun evictCachedBook(bookId: Long) = cache.evictBook(bookId)
-
-    fun isFullyLoaded(bookId: Long): Boolean = cache.isFullyLoaded(bookId)
-
-    fun markFullyLoaded(bookId: Long) = cache.markFullyLoaded(bookId)
 
     private val db = AppDatabase.getInstance(context)
     private val bookDao = db.bookDao()
@@ -77,7 +55,7 @@ class BookRepository(
     fun getAllBooks(): Flow<List<Book>> {
         return bookDao.getAllBooks().map { list ->
             val domainBooks = list.map { it.toDomain() }
-            putCachedBooks(domainBooks)
+            cache.putBooks(domainBooks)
             domainBooks
         }
     }
@@ -87,7 +65,7 @@ class BookRepository(
      */
     suspend fun getInitialBooks(limit: Int = DEFAULT_INITIAL_BOOKS_LIMIT): List<Book> = withContext(Dispatchers.IO) {
         val domainBooks = bookDao.getInitialBooks(limit).map { it.toDomain() }
-        putCachedBooks(domainBooks)
+        cache.putBooks(domainBooks)
         domainBooks
     }
 
@@ -97,7 +75,7 @@ class BookRepository(
      */
     suspend fun getBook(bookId: Long): Book? = withContext(Dispatchers.IO) {
         if (cache.isFullyLoaded(bookId)) {
-            val cached = getCachedBook(bookId)
+            val cached = cache.getBook(bookId)
             if (cached != null) {
                 return@withContext cached
             }
@@ -105,8 +83,7 @@ class BookRepository(
         val entity = bookDao.getBookById(bookId) ?: return@withContext null
         val manifest = bookDao.getManifest(bookId)
         val domain = entity.toDomain(manifest)
-        putCachedBook(domain)
-        cache.markFullyLoaded(bookId)
+        cache.putBook(domain, includesManifest = true)
         domain
     }
 
@@ -119,9 +96,12 @@ class BookRepository(
      * 3. 级联删除 Room 数据库中的书籍表、章节表与阅读进度记录；
      * 4. 驱逐该书籍的全部内存热缓存。
      */
-    suspend fun deleteBook(bookId: Long) = withContext(Dispatchers.IO) {
-        val book = bookDao.getBookById(bookId)
-        if (book != null) {
+    suspend fun deleteBook(bookId: Long) = deleteBooks(listOf(bookId))
+
+    suspend fun deleteBooks(bookIds: Collection<Long>) = withContext(Dispatchers.IO) {
+        if (bookIds.isEmpty()) return@withContext
+        val books = bookIds.mapNotNull { bookDao.getBookById(it) }
+        for (book in books) {
             val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
             if (sandboxFile != null && sandboxFile.exists()) {
                 sandboxFile.delete()
@@ -132,9 +112,11 @@ class BookRepository(
                     coverFile.delete()
                 }
             }
-            bookDao.deleteBook(bookId)
-            evictCachedBook(bookId)
         }
+        db.withTransaction {
+            bookDao.deleteBooks(bookIds)
+        }
+        cache.evictBooks(bookIds)
     }
 
     /**
@@ -143,8 +125,8 @@ class BookRepository(
      * 优先走内存热缓存；未命中则查库并更新热缓存。
      */
     suspend fun getChapters(bookId: Long): List<Chapter> = withContext(Dispatchers.IO) {
-        getCachedChapters(bookId) ?: bookDao.getChapters(bookId).map { it.toDomain() }.also {
-            putCachedChapters(bookId, it)
+        cache.getChapters(bookId) ?: bookDao.getChapters(bookId).map { it.toDomain() }.also {
+            cache.putChapters(bookId, it)
         }
     }
 
@@ -152,7 +134,7 @@ class BookRepository(
         return bookDao.getAllProgress().map { list ->
             list.associate {
                 val domain = it.toDomain()
-                putCachedProgress(domain)
+                cache.putProgress(domain)
                 it.bookId to domain
             }
         }
@@ -160,12 +142,12 @@ class BookRepository(
 
     fun observeProgress(bookId: Long): Flow<ReadingProgress?> {
         return bookDao.observeProgress(bookId).map {
-            it?.toDomain()?.also { domain -> putCachedProgress(domain) }
+            it?.toDomain()?.also { domain -> cache.putProgress(domain) }
         }
     }
 
     suspend fun getProgress(bookId: Long): ReadingProgress? = withContext(Dispatchers.IO) {
-        getCachedProgress(bookId) ?: bookDao.getProgress(bookId)?.toDomain()?.also { putCachedProgress(it) }
+        cache.getProgress(bookId) ?: bookDao.getProgress(bookId)?.toDomain()?.also { cache.putProgress(it) }
     }
 
     /**
@@ -182,7 +164,7 @@ class BookRepository(
         progress: ReadingProgress,
         force: Boolean = false
     ) = withContext(Dispatchers.IO) {
-        putCachedProgress(progress)
+        cache.putProgress(progress)
 
         val bookId = progress.bookId
         val now = System.currentTimeMillis()
@@ -207,8 +189,8 @@ class BookRepository(
         cache.setLastPersistedProgress(bookId, progress, now)
     }
 
-    suspend fun flushProgress(bookId: Long) = withContext(Dispatchers.IO) {
-        val cached = getCachedProgress(bookId) ?: return@withContext
+    suspend fun flushProgress(bookId: Long) {
+        val cached = cache.getProgress(bookId) ?: return
         saveProgress(cached, force = true)
     }
 
@@ -225,7 +207,7 @@ class BookRepository(
             if (illustrationsJson != null) {
                 val updatedRows = bookDao.updateIllustrations(bookId, illustrationsJson)
                 if (updatedRows == 0) {
-                    val cached = getCachedBook(bookId)
+                    val cached = cache.getBook(bookId)
                     bookDao.upsertManifest(
                         BookManifestEntity(
                             bookId = bookId,
@@ -240,17 +222,15 @@ class BookRepository(
                 bookDao.updateWordCount(bookId, wordCount)
             }
         }
-        val cached = getCachedBook(bookId)
+        val cached = cache.getBook(bookId)
         if (cached != null) {
-            putCachedBook(
+            cache.putBook(
                 cached.copy(
                     illustrationsJson = illustrationsJson ?: cached.illustrationsJson,
                     wordCount = if (wordCount > 0L) wordCount else cached.wordCount
-                )
+                ),
+                includesManifest = true
             )
-            if (illustrationsJson != null) {
-                markFullyLoaded(bookId)
-            }
         }
     }
 
@@ -289,7 +269,7 @@ class BookRepository(
         )
         bookDao.upsertProgress(resetEntity)
         val domain = resetEntity.toDomain()
-        putCachedProgress(domain)
+        cache.putProgress(domain)
         cache.setLastPersistedProgress(bookId, domain, now)
     }
 
@@ -323,9 +303,11 @@ class BookRepository(
     suspend fun recordReadingSession(session: ReadingSession) = withContext(Dispatchers.IO) {
         db.withTransaction {
             readingHistoryDao.insertHistory(ReadingHistoryEntity.fromDomain(session))
-            bookDao.updateLastRead(session.bookId, session.endedAt)
-            cache.getBook(session.bookId)?.let { cached ->
-                cache.putBook(cached.copy(lastReadAt = session.endedAt))
+            val updated = bookDao.updateLastReadIfNewer(session.bookId, session.endedAt)
+            if (updated > 0) {
+                cache.getBook(session.bookId)?.let { cached ->
+                    cache.putBook(cached.copy(lastReadAt = session.endedAt))
+                }
             }
         }
     }

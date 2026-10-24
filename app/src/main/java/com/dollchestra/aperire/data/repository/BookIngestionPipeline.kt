@@ -116,16 +116,16 @@ class BookIngestionPipeline(
     ): List<Long> = withContext(Dispatchers.IO) {
         importMutex.withLock {
             val importedIds = ArrayList<Long>(items.size)
-            val crossRefs = mutableListOf<BookCategoryCrossRef>()
             for ((uri, fileName) in items) {
-                val bookId = importBookLocked(uri, fileName, null, uri.toString(), isReference)
+                val bookId = importBookLocked(
+                    uri = uri,
+                    displayName = fileName,
+                    categoryName = null,
+                    sourceUri = uri.toString(),
+                    isReference = isReference,
+                    initialCategoryIds = categoryIds
+                )
                 importedIds.add(bookId)
-                for (catId in categoryIds) {
-                    crossRefs.add(BookCategoryCrossRef(bookId = bookId, categoryId = catId))
-                }
-            }
-            if (crossRefs.isNotEmpty()) {
-                categoryDao.insertBookCategoryCrossRefs(crossRefs)
             }
             importedIds
         }
@@ -147,7 +147,8 @@ class BookIngestionPipeline(
         ExistingBookFingerprints(
             sourceUris = projections.mapNotNull { it.sourceUri }.toSet(),
             fileNamesAndSizes = projections.map { it.originalFileName to it.fileSize }.toSet(),
-            titlesAndSizes = projections.map { it.title.lowercase().trim() to it.fileSize }.toSet()
+            titlesAndSizes = projections.map { ExistingBookFingerprints.normalizeTitle(it.title) to it.fileSize }.toSet(),
+            fileHashes = projections.mapNotNull { it.fileHash }.toSet()
         )
     }
 
@@ -213,7 +214,7 @@ class BookIngestionPipeline(
             } else {
                 currentManifest
             }
-            bookRepository.putCachedBook(updated.toDomain(finalManifest))
+            bookRepository.cache.putBook(updated.toDomain(finalManifest), includesManifest = true)
         }
     }
 
@@ -242,13 +243,14 @@ class BookIngestionPipeline(
         displayName: String,
         categoryName: String?,
         sourceUri: String?,
-        isReference: Boolean
+        isReference: Boolean,
+        initialCategoryIds: List<Long>? = null
     ): Long {
         val effectiveSourceUri = sourceUri ?: uri.toString()
 
         val existingBySource = bookDao.getBookBySourceUri(effectiveSourceUri)
         if (existingBySource != null) {
-            bindInitialCategoryIfPresent(existingBySource.id, categoryName)
+            bindCategoriesIfPresent(existingBySource.id, categoryName, initialCategoryIds)
             return existingBySource.id
         }
 
@@ -256,9 +258,9 @@ class BookIngestionPipeline(
         val cleanTitle = displayName.substringBeforeLast('.')
 
         return if (isReference) {
-            importReferenceBook(uri, displayName, cleanTitle, extension, effectiveSourceUri, categoryName)
+            importReferenceBook(uri, displayName, cleanTitle, extension, effectiveSourceUri, categoryName, initialCategoryIds)
         } else {
-            importSandboxCopyBook(uri, displayName, cleanTitle, extension, effectiveSourceUri, categoryName)
+            importSandboxCopyBook(uri, displayName, cleanTitle, extension, effectiveSourceUri, categoryName, initialCategoryIds)
         }
     }
 
@@ -273,7 +275,8 @@ class BookIngestionPipeline(
         cleanTitle: String,
         extension: String,
         effectiveSourceUri: String,
-        categoryName: String?
+        categoryName: String?,
+        initialCategoryIds: List<Long>? = null
     ): Long {
         val pfd = context.contentResolver.openFileDescriptor(uri, "r")
             ?: throw FileDescriptorOpenFailedException(uri.toString())
@@ -296,9 +299,9 @@ class BookIngestionPipeline(
                 )
                 bookDao.updateBook(updated)
                 val manifest = bookDao.getManifest(existingByFile.id)
-                bookRepository.putCachedBook(updated.toDomain(manifest))
+                bookRepository.cache.putBook(updated.toDomain(manifest), includesManifest = true)
             }
-            bindInitialCategoryIfPresent(existingByFile.id, categoryName)
+            bindCategoriesIfPresent(existingByFile.id, categoryName, initialCategoryIds)
             return existingByFile.id
         }
 
@@ -314,10 +317,10 @@ class BookIngestionPipeline(
                 val info = EpubParser.parseEpub(archive, cleanTitle)
                 finalBookUuid = resolveUniqueBookUuid(info.bookUuid)
                 if (info.coverPath != null) {
-                    val coverFile = createCoverTargetFile(finalBookUuid)
+                    val coverFile = BookStorageHelper.resolveCoverFile(context, finalBookUuid)
                     val extracted = EpubParser.extractCover(archive, info.coverPath, coverFile)
                     if (extracted && coverFile.exists() && coverFile.length() > 0) {
-                        coverRelativePath = "$COVERS_DIR/$finalBookUuid.$COVER_IMAGE_EXTENSION"
+                        coverRelativePath = BookStorageHelper.resolveCoverRelativePath(finalBookUuid)
                     }
                 }
                 parsed = info.copy(bookUuid = finalBookUuid)
@@ -347,7 +350,8 @@ class BookIngestionPipeline(
             fileLastModified = lastModified,
             coverRelativePath = coverRelativePath,
             extension = extension,
-            categoryName = categoryName
+            categoryName = categoryName,
+            initialCategoryIds = initialCategoryIds
         )
     }
 
@@ -362,7 +366,8 @@ class BookIngestionPipeline(
         cleanTitle: String,
         extension: String,
         effectiveSourceUri: String,
-        categoryName: String?
+        categoryName: String?,
+        initialCategoryIds: List<Long>? = null
     ): Long {
         val booksDir = File(context.filesDir, SANDBOX_BOOKS_DIR).apply { if (!exists()) mkdirs() }
         val targetFile = File(booksDir, "${UUID.randomUUID()}.$extension")
@@ -388,7 +393,7 @@ class BookIngestionPipeline(
                 ?: bookDao.getBookByHash(hash)
             if (existingByFile != null) {
                 targetFile.delete()
-                bindInitialCategoryIfPresent(existingByFile.id, categoryName)
+                bindCategoriesIfPresent(existingByFile.id, categoryName, initialCategoryIds)
                 return existingByFile.id
             }
 
@@ -398,10 +403,10 @@ class BookIngestionPipeline(
 
             var coverRelativePath: String? = null
             if (extension.equals("epub", ignoreCase = true) && parsed.coverPath != null) {
-                val coverFile = createCoverTargetFile(finalBookUuid)
+                val coverFile = BookStorageHelper.resolveCoverFile(context, finalBookUuid)
                 val extracted = EpubParser.extractCover(targetFile, parsed.coverPath, coverFile)
                 if (extracted && coverFile.exists() && coverFile.length() > 0) {
-                    coverRelativePath = "$COVERS_DIR/$finalBookUuid.$COVER_IMAGE_EXTENSION"
+                    coverRelativePath = BookStorageHelper.resolveCoverRelativePath(finalBookUuid)
                 }
             }
 
@@ -416,7 +421,8 @@ class BookIngestionPipeline(
                 fileLastModified = targetFile.lastModified(),
                 coverRelativePath = coverRelativePath,
                 extension = extension,
-                categoryName = categoryName
+                categoryName = categoryName,
+                initialCategoryIds = initialCategoryIds
             )
         } catch (e: Throwable) {
             // 发生异常时立刻清理新复制的物理文件，防止产生无主脏文件泄漏
@@ -436,16 +442,21 @@ class BookIngestionPipeline(
         return currentUuid
     }
 
-    private fun createCoverTargetFile(bookUuid: String): File {
-        val coversDir = File(context.filesDir, COVERS_DIR).apply { if (!exists()) mkdirs() }
-        return File(coversDir, "$bookUuid.$COVER_IMAGE_EXTENSION")
-    }
-
-    private suspend fun bindInitialCategoryIfPresent(bookId: Long, categoryName: String?) {
-        if (!categoryName.isNullOrBlank()) {
+    private suspend fun bindCategoriesIfPresent(
+        bookId: Long,
+        categoryName: String?,
+        categoryIds: List<Long>?
+    ) {
+        if (!categoryIds.isNullOrEmpty()) {
+            categoryDao.insertBookCategoryCrossRefs(categoryIds.map { BookCategoryCrossRef(bookId, it) })
+        } else if (!categoryName.isNullOrBlank()) {
             val category = categoryRepository.getOrCreateCategory(categoryName)
             categoryRepository.addBookToCategory(bookId = bookId, categoryId = category.id)
         }
+    }
+
+    private suspend fun bindInitialCategoryIfPresent(bookId: Long, categoryName: String?) {
+        bindCategoriesIfPresent(bookId, categoryName, null)
     }
 
     private suspend fun persistImportedBook(
@@ -459,7 +470,8 @@ class BookIngestionPipeline(
         fileLastModified: Long,
         coverRelativePath: String?,
         extension: String,
-        categoryName: String?
+        categoryName: String?,
+        initialCategoryIds: List<Long>? = null
     ): Long = db.withTransaction {
         val bookEntity = BookEntity(
             bookUuid = finalBookUuid,
@@ -524,14 +536,17 @@ class BookIngestionPipeline(
         )
         bookDao.upsertProgress(progressEntity)
 
-        bindInitialCategoryIfPresent(bookId, categoryName)
+        if (!initialCategoryIds.isNullOrEmpty()) {
+            categoryDao.insertBookCategoryCrossRefs(initialCategoryIds.map { BookCategoryCrossRef(bookId, it) })
+        } else {
+            bindInitialCategoryIfPresent(bookId, categoryName)
+        }
 
         val domainBook = bookEntity.copy(id = bookId).toDomain(manifestEntity)
-        bookRepository.putCachedBook(domainBook)
-        bookRepository.markFullyLoaded(bookId)
+        bookRepository.cache.putBook(domainBook, includesManifest = true)
         val domainChapters = chaptersToInsert.map { it.toDomain() }
-        bookRepository.putCachedChapters(bookId, domainChapters)
-        bookRepository.putCachedProgress(progressEntity.toDomain())
+        bookRepository.cache.putChapters(bookId, domainChapters)
+        bookRepository.cache.putProgress(progressEntity.toDomain())
 
         bookId
     }

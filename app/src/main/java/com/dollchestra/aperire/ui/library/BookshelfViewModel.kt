@@ -771,9 +771,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     fun deleteBooks(bookIds: Set<Long>) {
         if (bookIds.isEmpty()) return
         viewModelScope.launch {
-            bookIds.forEach { id ->
-                bookRepository.deleteBook(id)
-            }
+            bookRepository.deleteBooks(bookIds)
         }
     }
 
@@ -783,9 +781,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     fun setBooksCategories(bookIds: Set<Long>, categoryIds: List<Long>) {
         if (bookIds.isEmpty()) return
         viewModelScope.launch {
-            bookIds.forEach { id ->
-                categoryRepository.setBookCategories(id, categoryIds)
-            }
+            categoryRepository.setBooksCategories(bookIds, categoryIds)
         }
     }
 
