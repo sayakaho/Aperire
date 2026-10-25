@@ -9,7 +9,6 @@ import com.dollchestra.aperire.data.db.BookEntity
 import com.dollchestra.aperire.data.db.BookManifestEntity
 import com.dollchestra.aperire.data.db.ChapterEntity
 import com.dollchestra.aperire.data.db.ReadingProgressEntity
-import com.dollchestra.aperire.data.parser.BookParserRegistry
 import com.dollchestra.aperire.data.parser.ParsedBook
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.parser.epub.EpubParser
@@ -399,22 +398,32 @@ class BookIngestionPipeline(
                 return existingByFile.id
             }
 
-            val parser = BookParserRegistry.getParser(extension)
-            val parsed = parser.parseBook(targetFile, cleanTitle)
-            val finalBookUuid = resolveUniqueBookUuid(parsed.bookUuid)
-
+            val parsed: ParsedBook
             var coverRelativePath: String? = null
-            if (extension.equals("epub", ignoreCase = true) && parsed.coverPath != null) {
-                val coverFile = BookStorageHelper.resolveCoverFile(context, finalBookUuid)
-                val extracted = EpubParser.extractCover(targetFile, parsed.coverPath, coverFile)
-                if (extracted && coverFile.exists() && coverFile.length() > 0) {
-                    coverRelativePath = BookStorageHelper.resolveCoverRelativePath(finalBookUuid)
+
+            if (extension.equals("epub", ignoreCase = true)) {
+                EpubArchive.open(targetFile).use { archive ->
+                    val epubParsed = EpubParser.parseEpub(archive, cleanTitle)
+                    val finalBookUuid = resolveUniqueBookUuid(epubParsed.bookUuid)
+                    if (epubParsed.coverPath != null) {
+                        val coverFile = BookStorageHelper.resolveCoverFile(context, finalBookUuid)
+                        val extracted = EpubParser.extractCover(archive, epubParsed.coverPath, coverFile)
+                        if (extracted && coverFile.exists() && coverFile.length() > 0) {
+                            coverRelativePath = BookStorageHelper.resolveCoverRelativePath(finalBookUuid)
+                        }
+                    }
+                    parsed = epubParsed.copy(bookUuid = finalBookUuid)
                 }
+            } else if (extension.equals("txt", ignoreCase = true)) {
+                val txtParsed = TxtParser.parseBook(targetFile, cleanTitle)
+                parsed = txtParsed.copy(bookUuid = resolveUniqueBookUuid(txtParsed.bookUuid))
+            } else {
+                error("Unsupported file format: .$extension")
             }
 
             return persistImportedBook(
                 parsed = parsed,
-                finalBookUuid = finalBookUuid,
+                finalBookUuid = parsed.bookUuid ?: error("Parsed book UUID is missing"),
                 displayName = displayName,
                 effectiveSourceUri = effectiveSourceUri,
                 storedFileUri = targetFile.absolutePath,

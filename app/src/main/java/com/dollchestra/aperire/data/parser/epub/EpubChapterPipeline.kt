@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.data.parser.epub
 
-import android.graphics.BitmapFactory
 import androidx.collection.LruCache
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
@@ -9,7 +8,6 @@ import com.dollchestra.aperire.domain.reader.service.WordCounter
 import org.jsoup.Jsoup
 import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Document
-import java.io.InputStream
 
 /**
  * 单个章节在清洗处理过程中伴随收获的字数与真实有序插画快照。
@@ -565,7 +563,7 @@ class EpubChapterPipeline(
         val cacheKey = if (bookId != 0L) "$bookId:$normalized" else normalized
         imageDimensionsCache.get(cacheKey)?.let { return it }
 
-        val dims = ImageHeaderParser.resolveArchiveImageDimensions(archive, normalized)
+        val dims = EpubImageHeaderParser.resolveArchiveImageDimensions(archive, normalized)
 
         if (dims != null && dims.first > 0 && dims.second > 0) {
             imageDimensionsCache.put(cacheKey, dims)
@@ -592,41 +590,17 @@ class EpubChapterPipeline(
             return true
         }
 
-        val SVG_VIEWBOX_REGEX = Regex(
-            """viewBox\s*=\s*["'][^"']*?\b0\s+0\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)["']""",
-            RegexOption.IGNORE_CASE
-        )
-
-        val SVG_WIDTH_REGEX = Regex(
-            """\bwidth\s*=\s*["'](\d+(?:\.\d+)?)(?:px)?["']""",
-            RegexOption.IGNORE_CASE
-        )
-
-        val SVG_HEIGHT_REGEX = Regex(
-            """\bheight\s*=\s*["'](\d+(?:\.\d+)?)(?:px)?["']""",
-            RegexOption.IGNORE_CASE
-        )
-
-        val SVG_IMAGE_WRAPPER_REGEX = Regex(
+        private val SVG_IMAGE_WRAPPER_REGEX = Regex(
             """<svg\b[^>]*>\s*<image\b[^>]*?(?:xlink:href|href)=(["'][^"']+?["'])[^>]*?\/?>\s*(?:<\/image>\s*)?<\/svg>""",
             RegexOption.IGNORE_CASE
         )
 
-        val SVG_IMAGE_XLINK_REGEX = Regex(
-            """<image\b([^>]*?)(\bxlink:href=(["'][^"']+["']))([^>]*?)>"""
-        )
-
-        val IMG_TAG_REGEX = Regex(
-            """<img\b([^>]*?)>""",
-            RegexOption.IGNORE_CASE
-        )
-
-        val CSS_URL_REGEX = Regex(
+        private val CSS_URL_REGEX = Regex(
             """url\(\s*(['"]?)(.*?)\1\s*\)""",
             RegexOption.IGNORE_CASE
         )
 
-        val DECORATIVE_TOKEN_REGEX = Regex(
+        private val DECORATIVE_TOKEN_REGEX = Regex(
             """\b(gaiji|emoji|ornament|divider|icon|line|logo|badge|bullet)\b""",
             RegexOption.IGNORE_CASE
         )
@@ -665,242 +639,5 @@ class EpubChapterPipeline(
             }
             return result
         }
-    }
-}
-
-/**
- * 纯 Kotlin 轻量图片文件头尺寸提取器 (PNG / JPEG / GIF / WebP / SVG)。
- *
- * 职责与业务边界：
- * - 仅读取图片流前部 Header 或流式跳过 JPEG 元数据段即可算出几何尺寸，避免将全图像素解码载入堆内存；
- * - 耗时小于 0.1ms，脱机单元测试友好。
- */
-private object ImageHeaderParser {
-    private const val INITIAL_HEADER_BYTES = 4096
-    private const val MAX_JPEG_SCAN_BYTES = 256 * 1024
-
-    /**
-     * 从归档流中提取指定图片路径的像素尺寸。
-     */
-    fun resolveArchiveImageDimensions(archive: EpubArchive, normalizedPath: String): Pair<Int, Int>? {
-        val ext = normalizedPath.substringAfterLast('.', "").lowercase()
-        return if (ext == "svg") {
-            resolveSvgDimensions(archive, normalizedPath)
-        } else {
-            archive.useEntryStream(normalizedPath) { stream ->
-                parseDimensions(stream)
-            } ?: archive.useEntryStream(normalizedPath) { stream ->
-                runCatching {
-                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeStream(stream, null, opts)
-                    if (opts.outWidth > 0 && opts.outHeight > 0) {
-                        Pair(opts.outWidth, opts.outHeight)
-                    } else null
-                }.getOrNull()
-            }
-        }
-    }
-
-    private fun resolveSvgDimensions(archive: EpubArchive, imagePath: String): Pair<Int, Int>? {
-        return archive.useEntryStream(imagePath) { stream ->
-            val reader = stream.bufferedReader()
-            val buffer = CharArray(2048)
-            val readCount = reader.read(buffer)
-            if (readCount > 0) {
-                val header = String(buffer, 0, readCount)
-                val viewBoxMatch = EpubChapterPipeline.SVG_VIEWBOX_REGEX.find(header)
-                if (viewBoxMatch != null) {
-                    val w = viewBoxMatch.groupValues[1].toFloatOrNull()?.toInt()
-                    val h = viewBoxMatch.groupValues[2].toFloatOrNull()?.toInt()
-                    if (w != null && h != null && w > 0 && h > 0) {
-                        return@useEntryStream Pair(w, h)
-                    }
-                }
-                val widthMatch = EpubChapterPipeline.SVG_WIDTH_REGEX.find(header)
-                val heightMatch = EpubChapterPipeline.SVG_HEIGHT_REGEX.find(header)
-                if (widthMatch != null && heightMatch != null) {
-                    val w = widthMatch.groupValues[1].toFloatOrNull()?.toInt()
-                    val h = heightMatch.groupValues[2].toFloatOrNull()?.toInt()
-                    if (w != null && h != null && w > 0 && h > 0) {
-                        return@useEntryStream Pair(w, h)
-                    }
-                }
-            }
-            null
-        }
-    }
-
-    fun parseDimensions(stream: InputStream): Pair<Int, Int>? {
-        val data = ByteArray(INITIAL_HEADER_BYTES)
-        var totalRead = 0
-        while (totalRead < data.size) {
-            val r = stream.read(data, totalRead, data.size - totalRead)
-            if (r == -1) break
-            totalRead += r
-        }
-        if (totalRead < 10) return null
-
-        // 1. PNG (魔数 89 50 4E 47 0D 0A 1A 0A, IHDR 在偏移 16 字节开始)
-        if (totalRead >= 24 &&
-            data[0] == 0x89.toByte() && data[1] == 0x50.toByte() &&
-            data[2] == 0x4E.toByte() && data[3] == 0x47.toByte()
-        ) {
-            val w = readIntBigEndian(data, 16)
-            val h = readIntBigEndian(data, 20)
-            if (w > 0 && h > 0) return Pair(w, h)
-        }
-
-        // 2. GIF ("GIF87a" 或 "GIF89a", 尺寸在偏移 6 字节开始)
-        if (totalRead >= 10 &&
-            data[0] == 'G'.code.toByte() && data[1] == 'I'.code.toByte() && data[2] == 'F'.code.toByte()
-        ) {
-            val w = readShortLittleEndian(data, 6)
-            val h = readShortLittleEndian(data, 8)
-            if (w > 0 && h > 0) return Pair(w, h)
-        }
-
-        // 3. JPEG (SOI 0xFFD8, 支持穿透 >4KB 的 EXIF / ICC Profile 段流式寻找 SOF)
-        if (totalRead >= 4 && data[0] == 0xFF.toByte() && data[1] == 0xD8.toByte()) {
-            return parseJpegDimensions(data, totalRead, stream)
-        }
-
-        // 4. WebP ("RIFF" ... "WEBP")
-        if (totalRead >= 30 &&
-            data[0] == 'R'.code.toByte() && data[1] == 'I'.code.toByte() &&
-            data[2] == 'F'.code.toByte() && data[3] == 'F'.code.toByte() &&
-            data[8] == 'W'.code.toByte() && data[9] == 'E'.code.toByte() &&
-            data[10] == 'B'.code.toByte() && data[11] == 'P'.code.toByte()
-        ) {
-            // VP8 (lossy)
-            if (data[12] == 'V'.code.toByte() && data[13] == 'P'.code.toByte() &&
-                data[14] == '8'.code.toByte() && data[15] == ' '.code.toByte() && totalRead >= 30
-            ) {
-                if ((data[23].toInt() and 0xFF) == 0x9D &&
-                    (data[24].toInt() and 0xFF) == 0x01 &&
-                    (data[25].toInt() and 0xFF) == 0x2A
-                ) {
-                    val w = readShortLittleEndian(data, 26) and 0x3FFF
-                    val h = readShortLittleEndian(data, 28) and 0x3FFF
-                    if (w > 0 && h > 0) return Pair(w, h)
-                }
-            }
-            // VP8L (lossless)
-            if (data[12] == 'V'.code.toByte() && data[13] == 'P'.code.toByte() &&
-                data[14] == '8'.code.toByte() && data[15] == 'L'.code.toByte() && totalRead >= 25
-            ) {
-                if (data[20] == 0x2F.toByte()) {
-                    val b1 = data[21].toInt() and 0xFF
-                    val b2 = data[22].toInt() and 0xFF
-                    val b3 = data[23].toInt() and 0xFF
-                    val b4 = data[24].toInt() and 0xFF
-                    val w = 1 + (((b2 and 0x3F) shl 8) or b1)
-                    val h = 1 + (((b4 and 0x0F) shl 10) or (b3 shl 2) or (b2 ushr 6))
-                    if (w > 0 && h > 0) return Pair(w, h)
-                }
-            }
-            // VP8X (extended)
-            if (data[12] == 'V'.code.toByte() && data[13] == 'P'.code.toByte() &&
-                data[14] == '8'.code.toByte() && data[15] == 'X'.code.toByte() && totalRead >= 30
-            ) {
-                val w = 1 + (data[24].toInt() and 0xFF) + ((data[25].toInt() and 0xFF) shl 8) + ((data[26].toInt() and 0xFF) shl 16)
-                val h = 1 + (data[27].toInt() and 0xFF) + ((data[28].toInt() and 0xFF) shl 8) + ((data[29].toInt() and 0xFF) shl 16)
-                if (w > 0 && h > 0) return Pair(w, h)
-            }
-        }
-
-        return null
-    }
-
-    private fun parseJpegDimensions(
-        initialBuf: ByteArray,
-        initialLen: Int,
-        stream: InputStream
-    ): Pair<Int, Int>? {
-        var pos = 2
-        var totalConsumed = initialLen
-
-        fun readByte(): Int {
-            if (pos < initialLen) {
-                return initialBuf[pos++].toInt() and 0xFF
-            }
-            if (totalConsumed >= MAX_JPEG_SCAN_BYTES) return -1
-            val b = stream.read()
-            if (b != -1) totalConsumed++
-            return b
-        }
-
-        fun skipBytes(count: Int): Boolean {
-            var remaining = count
-            val fromBuf = minOf(remaining, (initialLen - pos).coerceAtLeast(0))
-            pos += fromBuf
-            remaining -= fromBuf
-            while (remaining > 0) {
-                if (totalConsumed >= MAX_JPEG_SCAN_BYTES) return false
-                val skipped = stream.skip(remaining.toLong()).toInt()
-                if (skipped > 0) {
-                    remaining -= skipped
-                    totalConsumed += skipped
-                } else {
-                    if (stream.read() == -1) return false
-                    remaining--
-                    totalConsumed++
-                }
-            }
-            return true
-        }
-
-        while (totalConsumed <= MAX_JPEG_SCAN_BYTES) {
-            var b = readByte()
-            while (b != -1 && b != 0xFF) {
-                b = readByte()
-            }
-            if (b == -1) return null
-
-            var marker = readByte()
-            while (marker == 0xFF) {
-                marker = readByte()
-            }
-            if (marker == -1 || marker == 0xDA || marker == 0xD9) return null
-            if (marker == 0x00 || marker == 0x01 || marker in 0xD0..0xD7) continue
-
-            val lenHi = readByte()
-            val lenLo = readByte()
-            if (lenHi == -1 || lenLo == -1) return null
-            val segLen = (lenHi shl 8) or lenLo
-            if (segLen < 2) return null
-
-            val isSof = (marker in 0xC0..0xC3) || (marker in 0xC5..0xC7) ||
-                (marker in 0xC9..0xCB) || (marker in 0xCD..0xCF)
-            if (isSof) {
-                if (segLen < 7) return null
-                val precision = readByte()
-                val hHi = readByte()
-                val hLo = readByte()
-                val wHi = readByte()
-                val wLo = readByte()
-                if (precision == -1 || hHi == -1 || hLo == -1 || wHi == -1 || wLo == -1) return null
-                val h = (hHi shl 8) or hLo
-                val w = (wHi shl 8) or wLo
-                return if (w > 0 && h > 0) Pair(w, h) else null
-            }
-
-            if (!skipBytes(segLen - 2)) return null
-        }
-        return null
-    }
-
-    private fun readIntBigEndian(data: ByteArray, offset: Int): Int {
-        return ((data[offset].toInt() and 0xFF) shl 24) or
-            ((data[offset + 1].toInt() and 0xFF) shl 16) or
-            ((data[offset + 2].toInt() and 0xFF) shl 8) or
-            (data[offset + 3].toInt() and 0xFF)
-    }
-
-    private fun readShortBigEndian(data: ByteArray, offset: Int): Int {
-        return ((data[offset].toInt() and 0xFF) shl 8) or (data[offset + 1].toInt() and 0xFF)
-    }
-
-    private fun readShortLittleEndian(data: ByteArray, offset: Int): Int {
-        return (data[offset].toInt() and 0xFF) or ((data[offset + 1].toInt() and 0xFF) shl 8)
     }
 }

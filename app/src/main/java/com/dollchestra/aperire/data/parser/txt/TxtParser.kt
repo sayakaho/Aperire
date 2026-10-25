@@ -1,7 +1,7 @@
 package com.dollchestra.aperire.data.parser.txt
 
-import com.dollchestra.aperire.data.parser.BookParser
 import com.dollchestra.aperire.data.parser.ParsedBook
+import com.dollchestra.aperire.data.parser.trimIncompleteUtf8TrailingBytes
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.Chapter
@@ -21,17 +21,14 @@ import java.util.regex.Pattern
 /**
  * TXT 纯文本小说分章、字符编码探测与正文块切片解析器。
  */
-object TxtParser : BookParser {
+object TxtParser {
 
     private const val CHARSET_SAMPLE_SIZE = 8192
     private const val LINE_READER_BUFFER_SIZE = 16384
     private const val INITIAL_LINE_BYTES_CAPACITY = 256
     private const val MAX_TITLE_LENGTH = 50
 
-    override fun canParse(extension: String): Boolean =
-        extension.equals("txt", ignoreCase = true)
-
-    override fun parseBook(file: File, fallbackTitle: String): ParsedBook {
+    fun parseBook(file: File, fallbackTitle: String): ParsedBook {
         return parseBook(
             inputStreamProvider = { FileInputStream(file) },
             fileSize = file.length(),
@@ -194,29 +191,6 @@ object TxtParser : BookParser {
         } catch (_: Exception) {
             Charset.forName("GB18030")
         }
-    }
-
-    private fun trimIncompleteUtf8TrailingBytes(bytes: ByteArray): Int {
-        val size = bytes.size
-        var i = size - 1
-        var continuationCount = 0
-        while (i >= 0 && continuationCount < 3 && (bytes[i].toInt() and 0xC0) == 0x80) {
-            continuationCount++
-            i--
-        }
-        if (i >= 0) {
-            val lead = bytes[i].toInt() and 0xFF
-            val neededContinuations = when {
-                (lead and 0xE0) == 0xC0 -> 1
-                (lead and 0xF0) == 0xE0 -> 2
-                (lead and 0xF8) == 0xF0 -> 3
-                else -> 0
-            }
-            if (neededContinuations > 0 && continuationCount < neededContinuations) {
-                return i
-            }
-        }
-        return size
     }
 
     /**

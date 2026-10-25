@@ -1,8 +1,5 @@
-package com.dollchestra.aperire.data.parser
+package com.dollchestra.aperire.data.parser.epub
 
-import com.dollchestra.aperire.data.parser.epub.EpubArchive
-import com.dollchestra.aperire.data.parser.epub.EpubChapterPipeline
-import com.dollchestra.aperire.data.parser.epub.EpubParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue

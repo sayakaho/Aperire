@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.data.parser.epub
 
-import com.dollchestra.aperire.data.parser.BookParser
 import com.dollchestra.aperire.data.parser.ParsedBook
 import com.dollchestra.aperire.domain.book.BookFormat
 import java.io.File
@@ -23,15 +22,9 @@ import java.nio.file.StandardCopyOption
  * 并发与线程安全模型：
  * - 每次调用独立创建或复用 [EpubArchive]，内部无共享可变状态，属于线程安全实现。
  */
-object EpubParser : BookParser {
+object EpubParser {
 
     private const val TEMP_FILE_SUFFIX = ".tmp"
-
-    override fun canParse(extension: String): Boolean =
-        extension.equals("epub", ignoreCase = true)
-
-    override fun parseBook(file: File, fallbackTitle: String): ParsedBook =
-        parseEpub(file, fallbackTitle)
 
     /**
      * 基于物理文件解析 EPUB 归档容器元数据及章节列表。
