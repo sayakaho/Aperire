@@ -34,20 +34,11 @@ class EpubBridgeHandler(
     private var pendingProgressPayload: String? = null
     private val isProgressScheduled = AtomicBoolean(false)
 
-    private val pullLock = Any()
-    @Volatile
-    private var pendingPullPayload: String? = null
-    private val isPullScheduled = AtomicBoolean(false)
-
     fun deactivate() {
         isActive = false
         synchronized(progressLock) {
             pendingProgressPayload = null
             isProgressScheduled.set(false)
-        }
-        synchronized(pullLock) {
-            pendingPullPayload = null
-            isPullScheduled.set(false)
         }
     }
 
@@ -80,28 +71,7 @@ class EpubBridgeHandler(
             return
         }
 
-        // 2. 高频阻尼拖拽单帧合流：快速手势滑动时合并过度密集的 touchmove 帧
-        if (rawType == EVENT_DAMPED_PULL) {
-            synchronized(pullLock) {
-                pendingPullPayload = payloadJson
-                if (isPullScheduled.compareAndSet(false, true)) {
-                    dispatchToMain {
-                        val latestPayload = synchronized(pullLock) {
-                            isPullScheduled.set(false)
-                            val p = pendingPullPayload
-                            pendingPullPayload = null
-                            p
-                        }
-                        if (isActive && latestPayload != null) {
-                            parseAndDispatch(EVENT_DAMPED_PULL, latestPayload)
-                        }
-                    }
-                }
-            }
-            return
-        }
-
-        // 3. 离散语义事件与终态 ACK：立即解析并投递主线程，保证零丢失与绝对保序
+        // 2. 离散语义事件与终态 ACK：立即解析并投递主线程，保证零丢失与绝对保序
         dispatchToMain {
             if (isActive) {
                 parseAndDispatch(rawType, payloadJson)
@@ -133,8 +103,6 @@ class EpubBridgeHandler(
         const val EVENT_NAV_ACK = "NAV_ACK"
         const val EVENT_PROGRESS_CHANGED = "PROGRESS_CHANGED"
         const val EVENT_INIT_READY = "INIT_READY"
-        const val EVENT_DAMPED_PULL = "DAMPED_PULL"
-        const val EVENT_DAMPED_RELEASE = "DAMPED_RELEASE"
         const val EVENT_TAP_CENTER = "TAP_CENTER"
         const val EVENT_IMAGE_LONG_PRESS = "IMAGE_LONG_PRESS"
         const val EVENT_PREV_CHAPTER = "PREV_CHAPTER"
@@ -146,8 +114,6 @@ class EpubBridgeHandler(
             EVENT_NAV_ACK,
             EVENT_PROGRESS_CHANGED,
             EVENT_INIT_READY,
-            EVENT_DAMPED_PULL,
-            EVENT_DAMPED_RELEASE,
             EVENT_TAP_CENTER,
             EVENT_IMAGE_LONG_PRESS,
             EVENT_PREV_CHAPTER,
@@ -176,8 +142,6 @@ class EpubBridgeHandler(
                         progress
                     }
                     EVENT_INIT_READY -> ReaderOutboundEvent.InitReady
-                    EVENT_DAMPED_PULL -> ReaderJson.decodeFromString<ReaderOutboundEvent.DampedPull>(safeJsonStr)
-                    EVENT_DAMPED_RELEASE -> ReaderJson.decodeFromString<ReaderOutboundEvent.DampedRelease>(safeJsonStr)
                     EVENT_TAP_CENTER -> ReaderOutboundEvent.TapCenter
                     EVENT_IMAGE_LONG_PRESS -> {
                         val img = ReaderJson.decodeFromString<ReaderOutboundEvent.ImageLongPress>(safeJsonStr)

@@ -3,6 +3,32 @@ package com.dollchestra.aperire.domain.reader
 import kotlin.math.tanh
 
 /**
+ * 阻尼拉动切章方向枚举。
+ */
+enum class DampedPullDirection {
+    /** 触底向上拉动（进下一章，居中靠底）。 */
+    Up,
+
+    /** 触顶向下拉动（退上一章，居中靠顶）。 */
+    Down,
+
+    /** 触右边缘向左拉动（进下一章，垂直居中靠右）。 */
+    Left,
+
+    /** 触左边缘向右拉动（退上一章，垂直居中靠左）。 */
+    Right;
+
+    val isVertical: Boolean
+        get() = this == Up || this == Down
+
+    val isPositiveEdge: Boolean
+        get() = this == Up || this == Left
+
+    val isNextChapter: Boolean
+        get() = this == Up || this == Left
+}
+
+/**
  * 边界过冲阻尼与拉满进度物理计算：采用闭式双曲渐近阻尼映射（tanh），
  * 消除离散欧拉积分带来的手速击穿、帧率敏感与微颤漂移。
  */
@@ -10,6 +36,8 @@ object DampedOverscrollMath {
 
     const val THRESHOLD_DP: Float = 72f
     const val MAX_PULL_FACTOR: Float = 1.20f
+    const val HAPTIC_RESET_PROGRESS: Float = 0.85f
+    const val TURN_COOLDOWN_MS: Long = 500L
 
     fun thresholdPx(density: Float, thresholdDp: Float = THRESHOLD_DP): Float {
         if (!density.isFinite() || !thresholdDp.isFinite() || density <= 0f || thresholdDp <= 0f) {
@@ -18,7 +46,7 @@ object DampedOverscrollMath {
         return (thresholdDp * density).takeIf { it.isFinite() } ?: 0f
     }
 
-    fun maxPullPx(thresholdPx: Float): Float {
+    internal fun maxPullPx(thresholdPx: Float): Float {
         if (!thresholdPx.isFinite() || thresholdPx <= 0f) return 0f
         return (thresholdPx * MAX_PULL_FACTOR).takeIf { it.isFinite() } ?: 0f
     }
@@ -39,6 +67,129 @@ object DampedOverscrollMath {
         if (!rawPullPx.isFinite() || !thresholdPx.isFinite() || thresholdPx <= 0f || rawPullPx <= 0f) return 0f
         return dampedOffset(rawPullPx, thresholdPx) / thresholdPx
     }
+}
+
+/**
+ * 阻尼拉动单步演进结果。
+ */
+data class DampedPullStep(
+    val isActive: Boolean,
+    val direction: DampedPullDirection,
+    val rawPullPx: Float,
+    val dampedOffsetPx: Float,
+    val deltaDampedOffsetPx: Float,
+    val progress: Float,
+    val shouldTriggerBoundaryHaptic: Boolean
+)
+
+/**
+ * 边界阻尼拉动切章单真实源状态机。
+ *
+ * 统一封装全阅读器（TXT 滚动、EPUB 垂直/水平、原生封面）的原始拉伸累积、闭式双曲阻尼映射、
+ * 0.85f 施密特触发器迟滞震动锁以及 500ms 切章防连跳冷却。
+ */
+class DampedPullTracker {
+    var isActive: Boolean = false
+        private set
+    var direction: DampedPullDirection = DampedPullDirection.Up
+        private set
+    var rawPullPx: Float = 0f
+        private set
+    var dampedOffsetPx: Float = 0f
+        private set
+    var progress: Float = 0f
+        private set
+    var hapticTriggered: Boolean = false
+        private set
+    private var lastTurnTimeMs: Long = 0L
+
+    /**
+     * 喂入沿拉动方向的手指原始物理像素增量（拉出为正，回推为负）。
+     */
+    fun onPullDelta(
+        rawDeltaPx: Float,
+        pullDirection: DampedPullDirection,
+        thresholdPx: Float
+    ): DampedPullStep {
+        if (!rawDeltaPx.isFinite() || !thresholdPx.isFinite() || thresholdPx <= 0f) {
+            return currentStep(deltaDamped = 0f, triggerHaptic = false)
+        }
+
+        if (!isActive || direction != pullDirection) {
+            direction = pullDirection
+            rawPullPx = 0f
+            dampedOffsetPx = 0f
+            progress = 0f
+            hapticTriggered = false
+        }
+
+        val nextRaw = rawPullPx + rawDeltaPx
+        if (nextRaw <= 0f) {
+            val prevDamped = dampedOffsetPx
+            reset()
+            return DampedPullStep(
+                isActive = false,
+                direction = pullDirection,
+                rawPullPx = 0f,
+                dampedOffsetPx = 0f,
+                deltaDampedOffsetPx = -prevDamped,
+                progress = 0f,
+                shouldTriggerBoundaryHaptic = false
+            )
+        }
+
+        isActive = true
+        rawPullPx = nextRaw
+        val prevDamped = dampedOffsetPx
+        val newDamped = DampedOverscrollMath.dampedOffset(rawPullPx, thresholdPx)
+        val newProgress = newDamped / thresholdPx
+        dampedOffsetPx = newDamped
+        progress = newProgress
+
+        var triggerHaptic = false
+        if (newProgress >= 1.0f && !hapticTriggered) {
+            hapticTriggered = true
+            triggerHaptic = true
+        } else if (newProgress < DampedOverscrollMath.HAPTIC_RESET_PROGRESS && hapticTriggered) {
+            hapticTriggered = false
+        }
+
+        return currentStep(deltaDamped = newDamped - prevDamped, triggerHaptic = triggerHaptic)
+    }
+
+    /**
+     * 手指抬起释放：裁决是否达到切章阈值并执行防抖冷却校验，随后自动复位阻尼状态。
+     *
+     * @return 若确认触发切章则返回对应的切章方向 [DampedPullDirection]，否则返回 null。
+     */
+    fun onRelease(nowMs: Long = System.currentTimeMillis()): DampedPullDirection? {
+        val triggeredDirection = if (isActive && progress >= 1.0f) direction else null
+        reset()
+        if (triggeredDirection != null && nowMs - lastTurnTimeMs > DampedOverscrollMath.TURN_COOLDOWN_MS) {
+            lastTurnTimeMs = nowMs
+            return triggeredDirection
+        }
+        return null
+    }
+
+    fun reset() {
+        isActive = false
+        rawPullPx = 0f
+        dampedOffsetPx = 0f
+        progress = 0f
+        hapticTriggered = false
+    }
+
+    private fun currentStep(deltaDamped: Float, triggerHaptic: Boolean): DampedPullStep =
+        DampedPullStep(
+            isActive = isActive,
+            direction = direction,
+            rawPullPx = rawPullPx,
+            dampedOffsetPx = dampedOffsetPx,
+            deltaDampedOffsetPx = deltaDamped,
+            progress = progress,
+            shouldTriggerBoundaryHaptic = triggerHaptic
+        )
 }
 
 /**

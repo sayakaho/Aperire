@@ -3,7 +3,11 @@ package com.dollchestra.aperire.ui.reader.canvas
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
@@ -13,6 +17,8 @@ import com.dollchestra.aperire.domain.reader.ReaderTapZoneMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.reader.canvas.epub.EpubReaderCanvas
 import com.dollchestra.aperire.ui.reader.canvas.txt.TxtReaderCanvas
+import com.dollchestra.aperire.ui.reader.shell.DampedPullController
+import com.dollchestra.aperire.ui.reader.shell.DampedPullOverlay
 
 /**
  * 根据点击坐标与视口尺寸解析点击手势动作。
@@ -65,23 +71,34 @@ fun ReaderCanvas(
 ) {
     val book = state.uiState.book ?: return
     val volumeDispatcher = LocalVolumeKeyDispatcher.current
+    val dampedPullController = remember(book.id) { DampedPullController() }
 
-    if (book.format.equals("epub", ignoreCase = true)) {
-        EpubReaderCanvas(
-            state = state,
-            volumeDispatcher = volumeDispatcher,
-            sharedTransitionScope = sharedTransitionScope,
-            animatedVisibilityScope = animatedVisibilityScope,
-            modifier = modifier,
-            pageWrapper = pageWrapper
-        )
-    } else {
-        pageWrapper {
-            TxtReaderCanvas(
+    LaunchedEffect(state.uiState.currentChapterIndex, state.settings.pageMode) {
+        dampedPullController.reset()
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        if (book.format.equals("epub", ignoreCase = true)) {
+            EpubReaderCanvas(
                 state = state,
+                dampedPullController = dampedPullController,
                 volumeDispatcher = volumeDispatcher,
-                modifier = modifier
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                modifier = Modifier.fillMaxSize(),
+                pageWrapper = pageWrapper
             )
+        } else {
+            pageWrapper {
+                TxtReaderCanvas(
+                    state = state,
+                    dampedPullController = dampedPullController,
+                    volumeDispatcher = volumeDispatcher,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
+
+        DampedPullOverlay(controller = dampedPullController)
     }
 }

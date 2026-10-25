@@ -10,8 +10,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -20,29 +23,113 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.domain.reader.DampedPullDirection
+import com.dollchestra.aperire.domain.reader.DampedPullStep
+import com.dollchestra.aperire.domain.reader.DampedPullTracker
 import com.dollchestra.aperire.ui.theme.AperireTheme
 
 /**
- * 阻尼拉动切章方向枚举。
+ * 阅读器跨画布共享的阻尼拉动切章响应式状态控制器。
+ *
+ * 委托领域层 [DampedPullTracker] 统一维护原始拉动距离、闭式双曲阻尼映射、
+ * 0.85f 施密特触发迟滞回差与 500ms 切章防抖冷却，对外暴露 Compose 响应式状态供顶层 [DampedPullOverlay] 唯一消费。
  */
-enum class DampedPullDirection {
-    /** 触底向上拉动（进下一章，居中靠底）。 */
-    Up,
+@Stable
+class DampedPullController(
+    private val tracker: DampedPullTracker = DampedPullTracker()
+) {
+    var isVisible by mutableStateOf(false)
+        private set
 
-    /** 触顶向下拉动（退上一章，居中靠顶）。 */
-    Down,
+    var progress by mutableFloatStateOf(0f)
+        private set
 
-    /** 触右边缘向左拉动（进下一章，垂直居中靠右）。 */
-    Left,
+    var direction by mutableStateOf(DampedPullDirection.Up)
+        private set
 
-    /** 触左边缘向右拉动（退上一章，垂直居中靠左）。 */
-    Right
+    fun onPullDelta(
+        rawDeltaPx: Float,
+        pullDirection: DampedPullDirection,
+        thresholdPx: Float,
+        onBoundaryHaptic: () -> Unit
+    ): DampedPullStep {
+        val step = tracker.onPullDelta(rawDeltaPx, pullDirection, thresholdPx)
+        isVisible = step.isActive
+        progress = step.progress
+        direction = step.direction
+        if (step.shouldTriggerBoundaryHaptic) {
+            onBoundaryHaptic()
+        }
+        return step
+    }
+
+    fun onRelease(
+        onTurnHaptic: () -> Unit,
+        onPrevChapter: () -> Unit,
+        onNextChapter: () -> Unit
+    ): Boolean {
+        val triggeredDirection = tracker.onRelease()
+        isVisible = false
+        progress = 0f
+        if (triggeredDirection != null) {
+            onTurnHaptic()
+            if (triggeredDirection.isNextChapter) {
+                onNextChapter()
+            } else {
+                onPrevChapter()
+            }
+            return true
+        }
+        return false
+    }
+
+    fun reset() {
+        tracker.reset()
+        isVisible = false
+        progress = 0f
+    }
+}
+
+/**
+ * 顶层统一阻尼拉动切章指示器覆盖层，根据 [DampedPullController.direction] 自动映射四向对齐与系统栏安全边距。
+ */
+@Composable
+fun BoxScope.DampedPullOverlay(
+    controller: DampedPullController,
+    modifier: Modifier = Modifier
+) {
+    val dir = controller.direction
+    val alignment = when (dir) {
+        DampedPullDirection.Down -> Alignment.TopCenter
+        DampedPullDirection.Up -> Alignment.BottomCenter
+        DampedPullDirection.Right -> Alignment.CenterStart
+        DampedPullDirection.Left -> Alignment.CenterEnd
+    }
+    val edgePaddingModifier = when (dir) {
+        DampedPullDirection.Down -> Modifier.statusBarsPadding().padding(top = 32.dp)
+        DampedPullDirection.Up -> Modifier.navigationBarsPadding().padding(bottom = 32.dp)
+        DampedPullDirection.Right -> Modifier.padding(start = 32.dp)
+        DampedPullDirection.Left -> Modifier.padding(end = 32.dp)
+    }
+
+    DampedPullIndicator(
+        progress = controller.progress,
+        visible = controller.isVisible,
+        direction = dir,
+        modifier = modifier
+            .align(alignment)
+            .then(edgePaddingModifier)
+    )
 }
 
 /**
@@ -60,8 +147,8 @@ fun DampedPullIndicator(
     modifier: Modifier = Modifier
 ) {
     val isThresholdReached = progress >= 1f
-    val isVertical = direction == DampedPullDirection.Up || direction == DampedPullDirection.Down
-    val isPositiveEdge = direction == DampedPullDirection.Up || direction == DampedPullDirection.Left
+    val isVertical = direction.isVertical
+    val isPositiveEdge = direction.isPositiveEdge
 
     // 临界点弹跳与缩放 (SnappyToggle / BouncyInteractive)
     val scaleFactor by animateFloatAsState(

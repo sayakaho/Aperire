@@ -1,6 +1,8 @@
 package com.dollchestra.aperire.domain.reader
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -78,6 +80,44 @@ class ReaderGestureMathTest {
         val progLarge = DampedOverscrollMath.progress(800f, thresholdPx)
         assertTrue(progLarge <= 1.20f)
         assertEquals(1.20f, progLarge, 0.01f)
+    }
+
+    @Test
+    fun testDampedPullTrackerStateMachineAndHysteresis() {
+        val tracker = DampedPullTracker()
+        val thresholdPx = 100f
+
+        // 1. 拉动至超过 100% 阈值（rawPull = 150px > 144px），首次触发边界震动
+        val step1 = tracker.onPullDelta(150f, DampedPullDirection.Up, thresholdPx)
+        assertTrue(step1.isActive)
+        assertTrue(step1.progress >= 1.0f)
+        assertTrue(step1.shouldTriggerBoundaryHaptic)
+
+        // 2. 继续拉动，震动锁保持锁定，不重复触发
+        val step2 = tracker.onPullDelta(10f, DampedPullDirection.Up, thresholdPx)
+        assertFalse(step2.shouldTriggerBoundaryHaptic)
+
+        // 3. 轻微回退至 0.90 进度（仍在 0.85 迟滞阈值之上），再拉回 1.0 以上不应重复震动
+        tracker.onPullDelta(-35f, DampedPullDirection.Up, thresholdPx)
+        assertTrue(tracker.progress in 0.86f..0.99f)
+        val stepRePull = tracker.onPullDelta(35f, DampedPullDirection.Up, thresholdPx)
+        assertFalse(stepRePull.shouldTriggerBoundaryHaptic)
+
+        // 4. 大幅回退至 0.85 以下重置震动锁，再次拉过 1.0 重新触发震动
+        tracker.onPullDelta(-80f, DampedPullDirection.Up, thresholdPx)
+        assertTrue(tracker.progress < 0.85f)
+        val stepTriggerAgain = tracker.onPullDelta(80f, DampedPullDirection.Up, thresholdPx)
+        assertTrue(stepTriggerAgain.shouldTriggerBoundaryHaptic)
+
+        // 5. 松手释放触发切章，且 500ms 冷却期内二次释放被防抖拦截
+        assertEquals(DampedPullDirection.Up, tracker.onRelease(nowMs = 1000L))
+        assertFalse(tracker.isActive)
+
+        tracker.onPullDelta(150f, DampedPullDirection.Up, thresholdPx)
+        assertNull(tracker.onRelease(nowMs = 1200L))
+
+        tracker.onPullDelta(150f, DampedPullDirection.Left, thresholdPx)
+        assertEquals(DampedPullDirection.Left, tracker.onRelease(nowMs = 1600L))
     }
 
     @Test

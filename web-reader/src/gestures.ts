@@ -1,9 +1,8 @@
 import type { TapAction, TapConfig } from './types';
 import { Bridge } from './bridge';
 import { readerStore, getMetadata, isPaged } from './store';
-import { getScrollWidth, getScrollX, getScrollY } from './utils';
+import { getScrollX, getScrollY } from './utils';
 import { stageManager } from './stage';
-import { DampedOverscrollTokens } from './motion';
 
 function isInteractiveElement(target: EventTarget | null): boolean {
     if (!target || !(target instanceof Element)) return false;
@@ -151,11 +150,7 @@ function handleTap(fractionX: number, fractionY: number): void {
     }
 }
 
-function getPullThreshold(): number {
-    return readerStore.getState().gestures.pullThresholdDp ?? DampedOverscrollTokens.ThresholdDp;
-}
-
-export type GestureMode = 'undecided' | 'damped' | 'drag';
+export type GestureMode = 'undecided' | 'boundary' | 'drag';
 
 export interface TouchState {
     identifier: number;
@@ -167,10 +162,6 @@ export interface TouchState {
     startScrollX: number;
     startScrollY: number;
     gestureMode: GestureMode;
-    rawAccumulated: number;
-    dampedDirection: 'left' | 'right';
-    dampedProgress: number;
-    hapticTriggered: boolean;
     consumed: boolean;
 }
 
@@ -185,10 +176,6 @@ function createTouchState(touch: Touch): TouchState {
         startScrollX: getScrollX(),
         startScrollY: getScrollY(),
         gestureMode: 'undecided',
-        rawAccumulated: 0,
-        dampedDirection: 'left',
-        dampedProgress: 0,
-        hapticTriggered: false,
         consumed: false,
     };
 }
@@ -199,9 +186,7 @@ function handlePagedMove(
     absDx: number,
     absDy: number
 ): void {
-    const currentX = state.startX + dx;
-    const deltaX = currentX - state.lastX;
-    state.lastX = currentX;
+    state.lastX = state.startX + dx;
 
     if (state.gestureMode === 'undecided') {
         if (absDx < 10 || absDx <= absDy) return;
@@ -210,58 +195,20 @@ function handlePagedMove(
         const metrics = stageManager.pagedLayout.getMetrics();
         const maxScroll = metrics.maxScroll;
         const currentChapterIdx = stageManager.getCurrentChapterIndex();
-        const { totalChapters } = getMetadata();
+        const { totalChapters, minChapterIndex } = getMetadata();
 
         const isAtLeftBoundary = state.startScrollX <= 5;
         const isAtRightBoundary = state.startScrollX >= maxScroll - 5;
 
-        const minChapterIdx = getMetadata().minChapterIndex;
+        const isBoundaryPullRight = isAtLeftBoundary && dx > 0 && currentChapterIdx > minChapterIndex;
+        const isBoundaryPullLeft = isAtRightBoundary && dx < 0 && (totalChapters === 0 || currentChapterIdx < totalChapters - 1);
 
-        const canPullRight = isAtLeftBoundary && dx > 0 && currentChapterIdx > minChapterIdx;
-        const canPullLeft = isAtRightBoundary && dx < 0 && (totalChapters === 0 || currentChapterIdx < totalChapters - 1);
-
-        if (canPullRight) {
-            state.gestureMode = 'damped';
-            state.dampedDirection = 'right';
-        } else if (canPullLeft) {
-            state.gestureMode = 'damped';
-            state.dampedDirection = 'left';
-        } else {
-            state.gestureMode = 'drag';
-        }
-    }
-
-    if (state.gestureMode === 'damped') {
-        const pullThreshold = getPullThreshold();
-        const rawDelta = state.dampedDirection === 'right' ? deltaX : -deltaX;
-        const newRawPull = state.rawAccumulated + rawDelta;
-
-        if (newRawPull <= 0) {
-            state.rawAccumulated = 0;
-            state.dampedProgress = 0;
-            Bridge.onDampedPullProgress(0, state.dampedDirection);
-            state.hapticTriggered = false;
-            state.gestureMode = 'drag';
-            state.startX = currentX;
+        if (isBoundaryPullRight || isBoundaryPullLeft) {
+            state.gestureMode = 'boundary';
+            stageManager.cancelDrag();
             return;
         }
-
-        state.rawAccumulated = newRawPull;
-        const maxPull = pullThreshold * DampedOverscrollTokens.MaxPullFactor;
-        const ratio = maxPull > 0 ? state.rawAccumulated / maxPull : 0;
-        const dampedOffset = maxPull * Math.tanh(ratio);
-        state.dampedProgress = pullThreshold > 0 ? Math.min(DampedOverscrollTokens.MaxPullFactor, dampedOffset / pullThreshold) : 0;
-        Bridge.onDampedPullProgress(state.dampedProgress, state.dampedDirection);
-
-        if (state.dampedProgress >= 1.0 && !state.hapticTriggered) {
-            state.hapticTriggered = true;
-            Bridge.onHaptic('boundary');
-        } else if (state.dampedProgress < 0.85 && state.hapticTriggered) {
-            state.hapticTriggered = false;
-        }
-
-        stageManager.cancelDrag();
-        return;
+        state.gestureMode = 'drag';
     }
 
     if (state.gestureMode === 'drag') {
@@ -305,11 +252,7 @@ function handlePagedEnd(
         return;
     }
 
-    if (state.gestureMode === 'damped') {
-        const triggered = state.dampedProgress >= 1.0;
-        Bridge.onDampedPullRelease(triggered, state.dampedDirection);
-        state.dampedProgress = 0;
-        state.hapticTriggered = false;
+    if (state.gestureMode === 'boundary') {
         return;
     }
 
@@ -358,10 +301,7 @@ export function initGestures(): void {
             imageLongPressTimer = null;
         }
         if (touchState) {
-            if (touchState.gestureMode === 'damped') {
-                Bridge.onDampedPullProgress(0, touchState.dampedDirection);
-                Bridge.onDampedPullRelease(false, touchState.dampedDirection);
-            } else if (touchState.gestureMode === 'drag') {
+            if (touchState.gestureMode === 'drag') {
                 stageManager.cancelDrag();
             }
             touchState = null;
@@ -485,7 +425,7 @@ export function initGestures(): void {
         const absDy = Math.abs(targetTouch.clientY - touchState.startY);
 
         handlePagedMove(touchState, dx, absDx, absDy);
-        if ((touchState.gestureMode === 'damped' || touchState.gestureMode === 'drag') && e.cancelable) {
+        if (touchState.gestureMode === 'drag' && e.cancelable) {
             e.preventDefault();
         }
     };
@@ -525,10 +465,7 @@ export function initGestures(): void {
         }
         if (!touchState) return;
         try {
-            if (touchState.gestureMode === 'damped') {
-                Bridge.onDampedPullProgress(0, touchState.dampedDirection);
-                Bridge.onDampedPullRelease(false, touchState.dampedDirection);
-            } else if (touchState.gestureMode === 'drag') {
+            if (touchState.gestureMode === 'drag') {
                 stageManager.cancelDrag();
             }
         } finally {
@@ -578,10 +515,7 @@ export function initGestures(): void {
                     handleVerticalEnd(touchState, clientX, clientY, dx, dy, duration);
                 }
             } else if (e.touches.length === 0) {
-                if (touchState.gestureMode === 'damped') {
-                    Bridge.onDampedPullProgress(0, touchState.dampedDirection);
-                    Bridge.onDampedPullRelease(false, touchState.dampedDirection);
-                } else if (touchState.gestureMode === 'drag') {
+                if (touchState.gestureMode === 'drag') {
                     stageManager.cancelDrag();
                 }
             }

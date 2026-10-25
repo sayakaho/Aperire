@@ -21,8 +21,6 @@ export interface ReaderOutboundEventMap {
         currentPage?: number;
         totalPages?: number;
     };
-    DAMPED_PULL: { progress: number; direction: string };
-    DAMPED_RELEASE: { triggered: boolean; direction: string };
     TAP_CENTER: Record<string, never>;
     IMAGE_LONG_PRESS: {
         url: string;
@@ -264,22 +262,6 @@ export const Bridge = {
 
     onHaptic(type: 'boundary' | 'turn' = 'boundary'): void {
         this.sendEvent('HAPTIC', { type });
-    },
-
-    onDampedPullProgress(progress: number, direction: string): void {
-        if (!Number.isFinite(progress) || !direction) {
-            console.warn(`Bridge.onDampedPullProgress: Invalid progress or direction (${progress}, ${direction})`);
-            return;
-        }
-        this.sendEvent('DAMPED_PULL', { progress, direction });
-    },
-
-    onDampedPullRelease(triggered: boolean, direction: string): void {
-        if (typeof triggered !== 'boolean' || !direction) {
-            console.warn(`Bridge.onDampedPullRelease: Invalid arguments (${triggered}, ${direction})`);
-            return;
-        }
-        this.sendEvent('DAMPED_RELEASE', { triggered, direction });
     }
 };
 

@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.ui.reader
 
-import com.dollchestra.aperire.domain.reader.PullDirection
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler
 import org.junit.Assert.assertEquals
@@ -67,33 +66,6 @@ class EpubBridgeHandlerTest {
             payloadJson = """{"epoch":10,"chapterIndex":2,"progress":0.75,"blockIndex":12}"""
         )
         org.junit.Assert.assertNull(receivedEvent)
-    }
-
-    @Test
-    fun testDampedPullAndReleaseEvents() {
-        val events = mutableListOf<ReaderOutboundEvent>()
-        val handler = EpubBridgeHandler(
-            onEvent = { events.add(it) },
-            dispatchToMain = { it() }
-        )
-
-        handler.onNativeEvent(
-            type = "DAMPED_PULL",
-            payloadJson = """{"progress":0.4,"direction":"left"}"""
-        )
-        handler.onNativeEvent(
-            type = "DAMPED_RELEASE",
-            payloadJson = """{"triggered":true,"direction":"left"}"""
-        )
-
-        assertEquals(2, events.size)
-        val pull = events[0] as ReaderOutboundEvent.DampedPull
-        assertEquals(0.4f, pull.progress, 0.001f)
-        assertEquals(PullDirection.LEFT, pull.direction)
-
-        val release = events[1] as ReaderOutboundEvent.DampedRelease
-        assertTrue(release.triggered)
-        assertEquals(PullDirection.LEFT, release.direction)
     }
 
     @Test
@@ -245,23 +217,5 @@ class EpubBridgeHandlerTest {
         val progress = dispatchedEvents[0] as ReaderOutboundEvent.ProgressChanged
         assertEquals(0.3f, progress.progress, 0.001f)
         assertEquals(3, progress.blockIndex)
-
-        // 同样模拟连续上报 2 帧 DAMPED_PULL
-        dispatchedEvents.clear()
-        handler.onNativeEvent(
-            type = "DAMPED_PULL",
-            payloadJson = """{"progress":0.2,"direction":"left"}"""
-        )
-        handler.onNativeEvent(
-            type = "DAMPED_PULL",
-            payloadJson = """{"progress":0.5,"direction":"left"}"""
-        )
-
-        assertEquals(1, mainTasks.size)
-        mainTasks.removeAt(0).invoke()
-
-        assertEquals(1, dispatchedEvents.size)
-        val pull = dispatchedEvents[0] as ReaderOutboundEvent.DampedPull
-        assertEquals(0.5f, pull.progress, 0.001f)
     }
 }

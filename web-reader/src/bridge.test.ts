@@ -89,22 +89,6 @@ describe('WebReader Bridge & Inbound Validation', () => {
         });
     });
 
-    describe('Damped Pull Resilience', () => {
-        it('should not throw on invalid damped pull arguments', () => {
-            expect(() => {
-                Bridge.onDampedPullProgress(NaN, 'left');
-            }).not.toThrow();
-
-            expect(() => {
-                Bridge.onDampedPullProgress(Infinity, 'left');
-            }).not.toThrow();
-
-            expect(() => {
-                Bridge.onDampedPullRelease('not-a-bool' as any, 'left');
-            }).not.toThrow();
-        });
-    });
-
     describe('Navigation & Progress Outbound Safeguards', () => {
         it('hasPendingNavigation should exclude same-chapter NAVIGATE', () => {
             handleReaderCommand(JSON.stringify({

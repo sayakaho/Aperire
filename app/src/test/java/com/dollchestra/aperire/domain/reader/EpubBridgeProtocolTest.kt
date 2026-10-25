@@ -132,33 +132,8 @@ class EpubBridgeProtocolTest {
         assertEquals(2, merged.currentPage)
         assertEquals(8, merged.totalPages)
 
-        val pullEvent = EpubBridgeHandler.parseEvent("DAMPED_PULL", """{"progress":0.75,"direction":"left"}""")
-        assertNotNull(pullEvent)
-        assertTrue(pullEvent is ReaderOutboundEvent.DampedPull)
-        assertEquals(0.75f, (pullEvent as ReaderOutboundEvent.DampedPull).progress, 0.001f)
-        assertEquals(PullDirection.LEFT, pullEvent.direction)
-
-        val releaseEvent = EpubBridgeHandler.parseEvent("DAMPED_RELEASE", """{"triggered":true,"direction":"right"}""")
-        assertNotNull(releaseEvent)
-        assertTrue(releaseEvent is ReaderOutboundEvent.DampedRelease)
-        assertTrue((releaseEvent as ReaderOutboundEvent.DampedRelease).triggered)
-        assertEquals(PullDirection.RIGHT, releaseEvent.direction)
-
         val tapCenterEvent = EpubBridgeHandler.parseEvent("TAP_CENTER", "")
         assertSame(ReaderOutboundEvent.TapCenter, tapCenterEvent)
-    }
-
-    @Test
-    fun testPullDirectionHelpers() {
-        assertTrue(PullDirection.RIGHT.isPrev)
-        assertTrue(PullDirection.DOWN.isPrev)
-        assertFalse(PullDirection.LEFT.isPrev)
-        assertFalse(PullDirection.UP.isPrev)
-
-        assertTrue(PullDirection.LEFT.isNext)
-        assertTrue(PullDirection.UP.isNext)
-        assertFalse(PullDirection.RIGHT.isNext)
-        assertFalse(PullDirection.DOWN.isNext)
     }
 
     @Test

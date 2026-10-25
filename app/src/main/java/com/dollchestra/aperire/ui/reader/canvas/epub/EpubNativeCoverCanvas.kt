@@ -27,17 +27,13 @@ import android.graphics.Bitmap
 import androidx.compose.material3.CircularProgressIndicator
 import com.dollchestra.aperire.ui.components.CoverBlurBackdrop
 import com.dollchestra.aperire.ui.components.CoverBlurScrim
-import com.dollchestra.aperire.ui.reader.shell.DampedPullDirection
-import com.dollchestra.aperire.ui.reader.shell.DampedPullIndicator
 import com.dollchestra.aperire.ui.reader.canvas.resolveTapAction
+import com.dollchestra.aperire.ui.reader.shell.DampedPullController
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,6 +50,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.reader.DampedOverscrollMath
+import com.dollchestra.aperire.domain.reader.DampedPullDirection
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
@@ -66,7 +63,7 @@ import com.dollchestra.aperire.ui.theme.bookCoverShape
  * 承担职责：
  * 解耦 Chromium WebView，由 Compose 原生高速承接第 0 章封面渲染。
  * 内存直通复用已解码的硬件位图，支持书架到阅读器的无缝共享元素（Shared Bounds）连续飞行过渡，
- * 并支持双侧系统返回手势穿透与进章阻尼拉动手势（[DampedPullIndicator]）。
+ * 并支持双侧系统返回手势穿透与进章阻尼拉动手势。
  * 边界声明：仅负责封面展示，正文进入第一章后切换至 WebView 渲染。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -74,6 +71,7 @@ import com.dollchestra.aperire.ui.theme.bookCoverShape
 fun EpubNativeCoverCanvas(
     book: Book,
     settings: ReadingSettings,
+    dampedPullController: DampedPullController,
     isSkeuomorphicCover: Boolean = true,
     onResolveCoverBitmap: (suspend (reqWidth: Int, reqHeight: Int) -> Bitmap?)? = null,
     onToggleControls: () -> Unit,
@@ -88,7 +86,6 @@ fun EpubNativeCoverCanvas(
     val transitionCoverShape = bookCoverShape(isSkeuomorphicCover)
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val coroutineScope = rememberCoroutineScope()
 
     val targetRelative = remember(book.id, book.coverPath, book.bookUuid) {
         if (!book.coverPath.isNullOrEmpty()) book.coverPath
@@ -121,12 +118,8 @@ fun EpubNativeCoverCanvas(
 
     val isVertical = settings.pageMode == PageMode.Vertical
     val pullThresholdPx = DampedOverscrollMath.thresholdPx(density.density, settings.dampedPullSensitivity.thresholdDp)
-    val maxPullPx = DampedOverscrollMath.maxPullPx(pullThresholdPx)
-
-    var isDampedPulling by remember { mutableStateOf(false) }
-    var dampedPullProgress by remember { mutableFloatStateOf(0f) }
-    var accumulatedPullDistance by remember { mutableFloatStateOf(0f) }
-    var hapticTriggered by remember { mutableStateOf(false) }
+    val edgeSlopPx = with(density) { 36.dp.toPx() }
+    val forwardPullDirection = if (isVertical) DampedPullDirection.Up else DampedPullDirection.Left
 
     fun performHaptic(type: HapticFeedbackType) {
         if (settings.hapticFeedback) {
@@ -135,52 +128,31 @@ fun EpubNativeCoverCanvas(
     }
 
     fun handleDragStart() {
-        isDampedPulling = false
-        dampedPullProgress = 0f
-        accumulatedPullDistance = 0f
-        hapticTriggered = false
+        dampedPullController.reset()
     }
 
     fun handleDragDelta(delta: Float) {
-        accumulatedPullDistance = (accumulatedPullDistance - delta).coerceIn(0f, maxPullPx)
-        if (accumulatedPullDistance > 0f) {
-            isDampedPulling = true
-            val progress = DampedOverscrollMath.progress(accumulatedPullDistance, pullThresholdPx)
-            dampedPullProgress = progress
-            if (progress >= 1f && !hapticTriggered) {
-                hapticTriggered = true
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            } else if (progress < 1f && hapticTriggered) {
-                hapticTriggered = false
+        dampedPullController.onPullDelta(
+            rawDeltaPx = -delta,
+            pullDirection = forwardPullDirection,
+            thresholdPx = pullThresholdPx,
+            onBoundaryHaptic = {
+                if (settings.boundaryHapticFeedback) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
             }
-        } else {
-            isDampedPulling = false
-            dampedPullProgress = 0f
-            hapticTriggered = false
-        }
+        )
     }
-
-    var lastTurnTime by remember { mutableStateOf(0L) }
-    val edgeSlopPx = with(density) { 36.dp.toPx() }
-    val forwardPullDirection = if (isVertical) DampedPullDirection.Up else DampedPullDirection.Left
 
     fun handleDragFinish() {
-        val triggered = dampedPullProgress >= 1f
-        isDampedPulling = false
-        dampedPullProgress = 0f
-        accumulatedPullDistance = 0f
-        hapticTriggered = false
-        if (triggered) {
-            val now = System.currentTimeMillis()
-            if (now - lastTurnTime > 500L) {
-                lastTurnTime = now
-                performHaptic(HapticFeedbackType.TextHandleMove)
-                onNextChapter()
-            }
-        }
+        dampedPullController.onRelease(
+            onTurnHaptic = { performHaptic(HapticFeedbackType.TextHandleMove) },
+            onPrevChapter = onPrevChapter,
+            onNextChapter = onNextChapter
+        )
     }
 
-    val gestureModifier = Modifier.pointerInput(isVertical, edgeSlopPx) {
+    val gestureModifier = Modifier.pointerInput(isVertical, edgeSlopPx, pullThresholdPx) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val screenWidth = size.width
@@ -326,17 +298,5 @@ fun EpubNativeCoverCanvas(
                 )
             }
         }
-
-        DampedPullIndicator(
-            progress = dampedPullProgress,
-            visible = isDampedPulling,
-            direction = forwardPullDirection,
-            modifier = Modifier
-                .align(if (isVertical) Alignment.BottomCenter else Alignment.CenterEnd)
-                .then(
-                    if (isVertical) Modifier.navigationBarsPadding().padding(bottom = 32.dp)
-                    else Modifier.padding(end = 32.dp)
-                )
-        )
     }
 }

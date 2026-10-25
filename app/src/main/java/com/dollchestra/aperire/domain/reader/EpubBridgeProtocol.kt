@@ -46,24 +46,6 @@ enum class NavigationDirection {
 }
 
 @Serializable
-enum class PullDirection {
-    @SerialName("left")
-    LEFT,
-    @SerialName("right")
-    RIGHT,
-    @SerialName("up")
-    UP,
-    @SerialName("down")
-    DOWN;
-
-    val isPrev: Boolean
-        get() = this == RIGHT || this == DOWN
-
-    val isNext: Boolean
-        get() = this == LEFT || this == UP
-}
-
-@Serializable
 enum class HapticFeedbackType {
     @SerialName("boundary")
     BOUNDARY,
@@ -109,8 +91,7 @@ data class TapConfig(
     val customTapGridX2: Float = 0.67f,
     val customTapGridY1: Float = 0.33f,
     val customTapGridY2: Float = 0.67f,
-    val customTapGridActions: List<String> = emptyList(),
-    val pullThresholdDp: Float = DampedOverscrollMath.THRESHOLD_DP
+    val customTapGridActions: List<String> = emptyList()
 )
 
 /**
@@ -238,20 +219,6 @@ sealed class ReaderOutboundEvent {
         val blockIndex: Int = 0,
         val currentPage: Int = 1,
         val totalPages: Int = 0
-    ) : ReaderOutboundEvent()
-
-    @Serializable
-    @SerialName("DAMPED_PULL")
-    data class DampedPull(
-        val progress: Float,
-        val direction: PullDirection
-    ) : ReaderOutboundEvent()
-
-    @Serializable
-    @SerialName("DAMPED_RELEASE")
-    data class DampedRelease(
-        val triggered: Boolean,
-        val direction: PullDirection
     ) : ReaderOutboundEvent()
 
     @Serializable
@@ -480,7 +447,6 @@ fun ReadingSettings.toTapConfig(): TapConfig {
         customTapGridX2 = customTapGridX2,
         customTapGridY1 = customTapGridY1,
         customTapGridY2 = customTapGridY2,
-        customTapGridActions = actionsStr,
-        pullThresholdDp = dampedPullSensitivity.thresholdDp
+        customTapGridActions = actionsStr
     )
 }

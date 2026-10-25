@@ -6,7 +6,6 @@ import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.EpubSliceMapper
 import com.dollchestra.aperire.domain.reader.HapticFeedbackType
 import com.dollchestra.aperire.domain.reader.NavigationDirection
-import com.dollchestra.aperire.domain.reader.PullDirection
 import com.dollchestra.aperire.domain.reader.ReaderInboundCommand
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
@@ -26,8 +25,6 @@ interface EpubHostBridge {
     val bgHex: String
     val fgHex: String
     val isDark: Boolean
-    fun onDampedPullProgress(progress: Float, direction: String)
-    fun onDampedPullRelease(triggered: Boolean, direction: String)
     fun onHaptic(type: String)
 }
 
@@ -49,8 +46,6 @@ class EpubEngineController(
     private val onNextChapter: () -> Unit = {},
     private val onToggleControls: () -> Unit = {},
     private val onImageLongPress: (url: String, alt: String?, width: Int, height: Int) -> Unit = { _, _, _, _ -> },
-    private val onDampedPullProgress: (progress: Float, direction: String) -> Unit = { _, _ -> },
-    private val onDampedPullRelease: (triggered: Boolean, direction: String) -> Unit = { _, _ -> },
     private val onHaptic: (type: String) -> Unit = {}
 ) {
     constructor(
@@ -60,8 +55,6 @@ class EpubEngineController(
         onNextChapter: () -> Unit = {},
         onToggleControls: () -> Unit = {},
         onImageLongPress: (url: String, alt: String?, width: Int, height: Int) -> Unit = { _, _, _, _ -> },
-        onDampedPullProgress: (progress: Float, direction: String) -> Unit = { _, _ -> },
-        onDampedPullRelease: (triggered: Boolean, direction: String) -> Unit = { _, _ -> },
         onHaptic: (type: String) -> Unit = {}
     ) : this(
         onNavigationAck = { reqId, chIdx, _, _ -> onNavigationAck(reqId, chIdx) },
@@ -70,8 +63,6 @@ class EpubEngineController(
         onNextChapter = onNextChapter,
         onToggleControls = onToggleControls,
         onImageLongPress = onImageLongPress,
-        onDampedPullProgress = onDampedPullProgress,
-        onDampedPullRelease = onDampedPullRelease,
         onHaptic = onHaptic
     )
 
@@ -450,39 +441,6 @@ class EpubEngineController(
                     )
                 } else {
                     onProgressUpdate(event.chapterIndex, event.blockIndex, event.progress, event.currentPage, event.totalPages, event.epoch)
-                }
-            }
-            is ReaderOutboundEvent.DampedPull -> {
-                val dirStr = when (event.direction) {
-                    PullDirection.LEFT -> "left"
-                    PullDirection.RIGHT -> "right"
-                    PullDirection.UP -> "up"
-                    PullDirection.DOWN -> "down"
-                }
-                if (bridge != null) {
-                    bridge.onDampedPullProgress(event.progress, dirStr)
-                } else {
-                    onDampedPullProgress(event.progress, dirStr)
-                }
-            }
-            is ReaderOutboundEvent.DampedRelease -> {
-                val dirStr = when (event.direction) {
-                    PullDirection.LEFT -> "left"
-                    PullDirection.RIGHT -> "right"
-                    PullDirection.UP -> "up"
-                    PullDirection.DOWN -> "down"
-                }
-                if (bridge != null) {
-                    bridge.onDampedPullRelease(event.triggered, dirStr)
-                } else {
-                    onDampedPullRelease(event.triggered, dirStr)
-                }
-                if (event.triggered) {
-                    if (event.direction.isPrev) {
-                        if (bridge != null) bridge.state.onPrevChapter() else onPrevChapter()
-                    } else if (event.direction.isNext) {
-                        if (bridge != null) bridge.state.onNextChapter() else onNextChapter()
-                    }
                 }
             }
             is ReaderOutboundEvent.TapCenter -> {

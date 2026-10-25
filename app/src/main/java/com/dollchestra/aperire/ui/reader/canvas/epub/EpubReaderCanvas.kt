@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import com.dollchestra.aperire.VolumeKeyDispatcher
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
+import com.dollchestra.aperire.ui.reader.shell.DampedPullController
 
 /**
  * EPUB 格式专属阅读画布协调器。
@@ -37,6 +38,7 @@ import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
 @Composable
 fun EpubReaderCanvas(
     state: ReaderCanvasState,
+    dampedPullController: DampedPullController,
     volumeDispatcher: VolumeKeyDispatcher?,
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
@@ -88,6 +90,7 @@ fun EpubReaderCanvas(
             if (isWebWarmupReady) {
                 EpubWebViewCanvas(
                     state = effectiveWebState,
+                    dampedPullController = dampedPullController,
                     volumeDispatcher = if (isInitialCover) null else volumeDispatcher,
                     modifier = Modifier
                         .fillMaxSize()
@@ -106,6 +109,7 @@ fun EpubReaderCanvas(
             EpubNativeCoverCanvas(
                 book = book,
                 settings = state.settings,
+                dampedPullController = dampedPullController,
                 isSkeuomorphicCover = state.uiState.isSkeuomorphicCover,
                 onResolveCoverBitmap = state.onResolveCoverBitmap,
                 onToggleControls = state.onToggleControls,

@@ -11,38 +11,31 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.dollchestra.aperire.VolumeKeyDispatcher
 import com.dollchestra.aperire.domain.reader.PageMode
+import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
-import com.dollchestra.aperire.ui.reader.shell.DampedPullDirection
-import com.dollchestra.aperire.ui.reader.shell.DampedPullIndicator
-import com.dollchestra.aperire.ui.reader.shell.ReaderAutoTurnEffect
-import com.dollchestra.aperire.ui.reader.shell.ReaderVolumeKeyEffect
 import com.dollchestra.aperire.ui.reader.host.EpubAssetProvider
 import com.dollchestra.aperire.ui.reader.host.EpubRenderParams
 import com.dollchestra.aperire.ui.reader.host.EpubWebViewClient
 import com.dollchestra.aperire.ui.reader.host.ReaderWebView
+import com.dollchestra.aperire.ui.reader.shell.DampedPullController
+import com.dollchestra.aperire.ui.reader.shell.ReaderAutoTurnEffect
+import com.dollchestra.aperire.ui.reader.shell.ReaderVolumeKeyEffect
 import com.dollchestra.aperire.ui.theme.LocalReadingColors
 
 /**
@@ -50,7 +43,7 @@ import com.dollchestra.aperire.ui.theme.LocalReadingColors
  *
  * 承担职责：
  * 1. 宿主装配：实例化专用的 [ReaderWebView] 并装配 [EpubWebViewClient] 与 [EpubEngineController]；
- * 2. 状态机绑定：通过 [EpubHostBridge] 动态同步宿主状态，消灭多层级 rememberUpdatedState 开销；
+ * 2. 状态机绑定：通过 [EpubHostBridge] 动态同步宿主状态，消除多层级 rememberUpdatedState 开销；
  * 3. 命令式精准寻址：由唯一的 [seekRequestId] 驱动跨章/章内定位，杜绝声明式回流死锁；
  * 4. 崩溃自愈：监听 Chromium 进程崩溃并通过 [webViewRecreateEpoch] 无感知精准复原当前阅读锚点；
  * 5. 退出彻底析构：在 [AndroidView.onRelease] 中彻底清理手势与桥接并销毁原生视图。
@@ -59,6 +52,7 @@ import com.dollchestra.aperire.ui.theme.LocalReadingColors
 @Composable
 fun EpubWebViewCanvas(
     state: ReaderCanvasState,
+    dampedPullController: DampedPullController,
     volumeDispatcher: VolumeKeyDispatcher? = null,
     modifier: Modifier = Modifier
 ) {
@@ -82,11 +76,6 @@ fun EpubWebViewCanvas(
         String.format("#%06X", 0xFFFFFF and readingColors.onBackground.toArgb())
     }
 
-    var dampedPullProgress by remember { mutableFloatStateOf(0f) }
-    var dampedPullDirection by remember {
-        mutableStateOf(if (settings.pageMode == PageMode.Horizontal) "left" else "up")
-    }
-    var isDampedPulling by remember { mutableStateOf(false) }
     var webViewRecreateEpoch by remember { mutableIntStateOf(0) }
 
     val controller = remember(book.id) {
@@ -106,21 +95,6 @@ fun EpubWebViewCanvas(
             override val bgHex: String get() = bgHex
             override val fgHex: String get() = fgHex
             override val isDark: Boolean get() = readingColors.isDark
-
-            override fun onDampedPullProgress(progress: Float, direction: String) {
-                if (state.settings.pageMode == PageMode.Horizontal) {
-                    dampedPullProgress = progress
-                    dampedPullDirection = direction
-                    isDampedPulling = progress > 0f
-                }
-            }
-
-            override fun onDampedPullRelease(triggered: Boolean, direction: String) {
-                if (state.settings.pageMode == PageMode.Horizontal) {
-                    isDampedPulling = false
-                    dampedPullProgress = 0f
-                }
-            }
 
             override fun onHaptic(type: String) {
                 if (type == "turn") {
@@ -170,6 +144,7 @@ fun EpubWebViewCanvas(
     }
 
     val isPaged = settings.pageMode == PageMode.Horizontal
+    val minChapterIdx = remember(chapters) { ReaderSeekMath.resolveMinChapterIndex(chapters) }
 
     // 1. Settings 切片差量分发
     LaunchedEffect(
@@ -272,32 +247,35 @@ fun EpubWebViewCanvas(
 
                         controller.attachWebView(this)
 
-                        onOverscrollProgress = { progress, direction ->
-                            if (this.isVerticalMode) {
-                                dampedPullProgress = progress
-                                if (direction.isNotEmpty()) {
-                                    dampedPullDirection = direction
-                                }
-                                isDampedPulling = progress > 0f
-                            }
-                        }
-                        onOverscrollRelease = { triggered, direction ->
-                            if (this.isVerticalMode) {
-                                isDampedPulling = false
-                                dampedPullProgress = 0f
-                                if (triggered) {
-                                    if (direction == "down") {
-                                        state.onPrevChapter()
-                                    } else if (direction == "up") {
-                                        state.onNextChapter()
+                        onOverscrollPullDelta = { rawDeltaPx, dir, thresholdPx ->
+                            val step = dampedPullController.onPullDelta(
+                                rawDeltaPx = rawDeltaPx,
+                                pullDirection = dir,
+                                thresholdPx = thresholdPx,
+                                onBoundaryHaptic = {
+                                    if (state.settings.boundaryHapticFeedback) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     }
                                 }
+                            )
+                            if (!step.isActive) {
+                                this.notifyOverscrollExited()
                             }
+                            step.deltaDampedOffsetPx
                         }
-                        onHapticTriggered = {
-                            if (state.settings.boundaryHapticFeedback) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            }
+                        onOverscrollRelease = {
+                            dampedPullController.onRelease(
+                                onTurnHaptic = {
+                                    if (state.settings.hapticFeedback) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                },
+                                onPrevChapter = state.onPrevChapter,
+                                onNextChapter = state.onNextChapter
+                            )
+                        }
+                        onOverscrollReset = {
+                            dampedPullController.reset()
                         }
 
                         webChromeClient = object : WebChromeClient() {
@@ -330,8 +308,10 @@ fun EpubWebViewCanvas(
                     controller.attachWebView(webView)
                     webView.isVerticalMode = !isPaged
                     webView.pullThresholdDp = settings.dampedPullSensitivity.thresholdDp
-                    webView.canPullPrev = chapter.index > 0
+                    webView.canPullPrev = if (isPaged) chapter.index > minChapterIdx else chapter.index > 0
                     webView.canPullNext = chapters.isEmpty() || chapter.index < chapters.size - 1
+                    webView.isAtFirstPageInChapter = state.uiState.currentPage <= 1
+                    webView.isAtLastPageInChapter = state.uiState.totalPages <= 1 || state.uiState.currentPage >= state.uiState.totalPages
                 },
                 onRelease = { webView ->
                     controller.bridgeHandler.deactivate()
@@ -346,56 +326,5 @@ fun EpubWebViewCanvas(
                 modifier = Modifier.fillMaxSize()
             )
         }
-
-        val isHorizontal = settings.pageMode == PageMode.Horizontal
-        val indicatorLayout = resolvePullIndicatorLayout(dampedPullDirection, isHorizontal)
-
-        DampedPullIndicator(
-            progress = dampedPullProgress,
-            visible = isDampedPulling,
-            direction = indicatorLayout.direction,
-            modifier = Modifier
-                .align(indicatorLayout.alignment)
-                .then(indicatorLayout.paddingModifier)
-        )
-    }
-}
-
-private data class IndicatorLayout(
-    val alignment: Alignment,
-    val paddingModifier: Modifier,
-    val direction: DampedPullDirection
-)
-
-private fun resolvePullIndicatorLayout(
-    rawDirection: String,
-    isHorizontal: Boolean
-): IndicatorLayout {
-    val resolvedDirection = when (rawDirection) {
-        "prev" -> if (isHorizontal) "right" else "down"
-        "next" -> if (isHorizontal) "left" else "up"
-        else -> rawDirection
-    }
-    return when (resolvedDirection) {
-        "down" -> IndicatorLayout(
-            alignment = Alignment.TopCenter,
-            paddingModifier = Modifier.statusBarsPadding().padding(top = 32.dp),
-            direction = DampedPullDirection.Down
-        )
-        "right" -> IndicatorLayout(
-            alignment = Alignment.CenterStart,
-            paddingModifier = Modifier.padding(start = 32.dp),
-            direction = DampedPullDirection.Right
-        )
-        "left" -> IndicatorLayout(
-            alignment = Alignment.CenterEnd,
-            paddingModifier = Modifier.padding(end = 32.dp),
-            direction = DampedPullDirection.Left
-        )
-        else -> IndicatorLayout(
-            alignment = Alignment.BottomCenter,
-            paddingModifier = Modifier.navigationBarsPadding().padding(bottom = 32.dp),
-            direction = DampedPullDirection.Up
-        )
     }
 }

@@ -29,15 +29,6 @@ export const SpringPhysicsTokens = {
     RestDistanceThreshold: 1.0,
 };
 
-/**
- * 72dp 边界阻尼物理常数。
- * 与 Native [DampedOverscrollMath] 保持 100% 物理一致。
- */
-export const DampedOverscrollTokens = {
-    ThresholdDp: 72,
-    MaxPullFactor: 1.20,
-};
-
 export function ensureAnimationLayers(): { scrim: HTMLElement; shadow: HTMLElement } {
     let scrim = document.getElementById('mr-page-scrim');
     if (!scrim) {

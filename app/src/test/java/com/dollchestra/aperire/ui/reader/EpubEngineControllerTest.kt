@@ -3,7 +3,6 @@ package com.dollchestra.aperire.ui.reader
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.EpubSliceMapper
 import com.dollchestra.aperire.domain.reader.HapticFeedbackType
-import com.dollchestra.aperire.domain.reader.PullDirection
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.reader.canvas.epub.EpubEngineController
@@ -101,40 +100,6 @@ class EpubEngineControllerTest {
         assertEquals(0.65f, progressVal, 0.0001f)
         assertEquals(4, curPage)
         assertEquals(15, totPage)
-    }
-
-    @Test
-    fun testDampedPullAndTriggeredReleaseRouting() {
-        var pullProgress = 0f
-        var pullDirection = ""
-        var releaseTriggered = false
-        var releaseDirection = ""
-        var prevCalled = false
-        var nextCalled = false
-
-        val controller = EpubEngineController(
-            onDampedPullProgress = { prog, dir ->
-                pullProgress = prog
-                pullDirection = dir
-            },
-            onDampedPullRelease = { trig, dir ->
-                releaseTriggered = trig
-                releaseDirection = dir
-            },
-            onPrevChapter = { prevCalled = true },
-            onNextChapter = { nextCalled = true }
-        )
-
-        controller.handleOutboundEvent(ReaderOutboundEvent.DampedPull(progress = 0.8f, direction = PullDirection.LEFT))
-        assertEquals(0.8f, pullProgress, 0.0001f)
-        assertEquals("left", pullDirection)
-
-        // left 方向为 next，触发切章时应调起 onNextChapter
-        controller.handleOutboundEvent(ReaderOutboundEvent.DampedRelease(triggered = true, direction = PullDirection.LEFT))
-        assertTrue(releaseTriggered)
-        assertEquals("left", releaseDirection)
-        assertTrue(nextCalled)
-        assertFalse(prevCalled)
     }
 
     @Test

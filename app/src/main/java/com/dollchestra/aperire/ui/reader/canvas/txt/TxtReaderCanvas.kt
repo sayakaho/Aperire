@@ -70,12 +70,12 @@ import com.dollchestra.aperire.domain.reader.ReaderBlock
 import com.dollchestra.aperire.domain.reader.ReaderPage
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.DampedOverscrollMath
+import com.dollchestra.aperire.domain.reader.DampedPullDirection
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TextType
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
-import com.dollchestra.aperire.ui.reader.shell.DampedPullDirection
-import com.dollchestra.aperire.ui.reader.shell.DampedPullIndicator
+import com.dollchestra.aperire.ui.reader.shell.DampedPullController
 import com.dollchestra.aperire.ui.reader.shell.ReaderAutoTurnEffect
 import com.dollchestra.aperire.ui.reader.shell.ReaderVolumeKeyEffect
 import com.dollchestra.aperire.ui.reader.canvas.resolveTapAction
@@ -91,13 +91,14 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * 承担职责：
  * 1. 水平分页模式（[PageMode.Horizontal]）：利用 [TextPaginator] 离线切片度量生成物理页面，配合 HorizontalPager 驱动覆盖、淡入与仿真卷曲等翻页过渡动效；
- * 2. 垂直滚动模式（[PageMode.Vertical]）：利用 LazyColumn 流式渲染段落内容块，集成阻尼拉动切章（[DampedPullIndicator]）与快速滚动条；
+ * 2. 垂直滚动模式（[PageMode.Vertical]）：利用 LazyColumn 流式渲染段落内容块，集成阻尼拉动切章与快速滚动条；
  * 3. 专属手势交互：支持音量键物理翻页、定时自动翻页、双击快捷动作（书签/自动翻页/主题循环）以及分屏热区点击翻页。
  * 边界声明：不处理 EPUB 压缩包或 WebView 渲染。
  */
 @Composable
 fun TxtReaderCanvas(
     state: ReaderCanvasState,
+    dampedPullController: DampedPullController,
     volumeDispatcher: VolumeKeyDispatcher?,
     modifier: Modifier = Modifier
 ) {
@@ -492,16 +493,8 @@ fun TxtReaderCanvas(
                 }
 
                 val pullThresholdPx = DampedOverscrollMath.thresholdPx(density.density, settings.dampedPullSensitivity.thresholdDp)
-                val maxPullPx = DampedOverscrollMath.maxPullPx(pullThresholdPx)
 
-                var isDampedPulling by remember { mutableStateOf(false) }
-                var dampedPullProgress by remember { mutableFloatStateOf(0f) }
-                var dampedPullDirection by remember { mutableStateOf(DampedPullDirection.Up) }
-                var accumulatedPullDistance by remember { mutableFloatStateOf(0f) }
-                var hapticTriggered by remember { mutableStateOf(false) }
-                var lastTurnTime by remember { mutableLongStateOf(0L) }
-
-                val nestedScrollConnection = remember(uiState.currentChapterIndex, uiState.chapters.size, pullThresholdPx, maxPullPx) {
+                val nestedScrollConnection = remember(uiState.currentChapterIndex, uiState.chapters.size, pullThresholdPx, dampedPullController) {
                     object : NestedScrollConnection {
                         override fun onPostScroll(
                             consumed: Offset,
@@ -510,30 +503,20 @@ fun TxtReaderCanvas(
                         ): Offset {
                             if (source == NestedScrollSource.UserInput) {
                                 if (available.y < 0f && uiState.currentChapterIndex < uiState.chapters.size - 1) {
-                                    dampedPullDirection = DampedPullDirection.Up
-                                    accumulatedPullDistance = (accumulatedPullDistance - available.y).coerceIn(0f, maxPullPx)
-                                    isDampedPulling = accumulatedPullDistance > 0f
-                                    val prog = DampedOverscrollMath.progress(accumulatedPullDistance, pullThresholdPx)
-                                    dampedPullProgress = prog
-                                    if (prog >= 1f && !hapticTriggered) {
-                                        hapticTriggered = true
-                                        performBoundaryHaptic()
-                                    } else if (prog < 1f && hapticTriggered) {
-                                        hapticTriggered = false
-                                    }
+                                    dampedPullController.onPullDelta(
+                                        rawDeltaPx = -available.y,
+                                        pullDirection = DampedPullDirection.Up,
+                                        thresholdPx = pullThresholdPx,
+                                        onBoundaryHaptic = ::performBoundaryHaptic
+                                    )
                                     return Offset(0f, available.y)
                                 } else if (available.y > 0f && uiState.currentChapterIndex > 0) {
-                                    dampedPullDirection = DampedPullDirection.Down
-                                    accumulatedPullDistance = (accumulatedPullDistance + available.y).coerceIn(0f, maxPullPx)
-                                    isDampedPulling = accumulatedPullDistance > 0f
-                                    val prog = DampedOverscrollMath.progress(accumulatedPullDistance, pullThresholdPx)
-                                    dampedPullProgress = prog
-                                    if (prog >= 1f && !hapticTriggered) {
-                                        hapticTriggered = true
-                                        performBoundaryHaptic()
-                                    } else if (prog < 1f && hapticTriggered) {
-                                        hapticTriggered = false
-                                    }
+                                    dampedPullController.onPullDelta(
+                                        rawDeltaPx = available.y,
+                                        pullDirection = DampedPullDirection.Down,
+                                        thresholdPx = pullThresholdPx,
+                                        onBoundaryHaptic = ::performBoundaryHaptic
+                                    )
                                     return Offset(0f, available.y)
                                 }
                             }
@@ -541,25 +524,11 @@ fun TxtReaderCanvas(
                         }
 
                         override suspend fun onPreFling(available: Velocity): Velocity {
-                            val triggered = dampedPullProgress >= 1f
-                            val direction = dampedPullDirection
-                            isDampedPulling = false
-                            dampedPullProgress = 0f
-                            accumulatedPullDistance = 0f
-                            hapticTriggered = false
-
-                            if (triggered) {
-                                val now = System.currentTimeMillis()
-                                if (now - lastTurnTime > 500L) {
-                                    lastTurnTime = now
-                                    performTurnHaptic()
-                                    if (direction == DampedPullDirection.Up) {
-                                        onNextChapter()
-                                    } else {
-                                        onPrevChapter()
-                                    }
-                                }
-                            }
+                            dampedPullController.onRelease(
+                                onTurnHaptic = ::performTurnHaptic,
+                                onPrevChapter = onPrevChapter,
+                                onNextChapter = onNextChapter
+                            )
                             return Velocity.Zero
                         }
                     }
@@ -657,21 +626,6 @@ fun TxtReaderCanvas(
                             }
                         }
                     }
-
-                    DampedPullIndicator(
-                        progress = dampedPullProgress,
-                        visible = isDampedPulling,
-                        direction = dampedPullDirection,
-                        modifier = Modifier
-                            .align(if (dampedPullDirection == DampedPullDirection.Up) Alignment.BottomCenter else Alignment.TopCenter)
-                            .then(
-                                if (dampedPullDirection == DampedPullDirection.Up) {
-                                    Modifier.navigationBarsPadding().padding(bottom = 32.dp)
-                                } else {
-                                    Modifier.statusBarsPadding().padding(top = 32.dp)
-                                }
-                            )
-                    )
 
                     if (!settings.hideScrollBar && uiState.currentBlocks.isNotEmpty()) {
                         val totalItems = uiState.currentBlocks.size.coerceAtLeast(1)

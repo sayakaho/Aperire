@@ -16,7 +16,6 @@ export interface TapConfig {
     customTapGridY1?: number;
     customTapGridY2?: number;
     customTapGridActions?: TapAction[];
-    pullThresholdDp?: number;
 }
 
 /** 主题样式管理的 body 类名集合，章节切换与 DOM 清洗时强制受白名单保护 */

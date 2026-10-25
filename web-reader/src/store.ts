@@ -13,8 +13,7 @@ const DEFAULT_TAP_CONFIG: Readonly<TapConfig> = Object.freeze({
         'prev', 'prev', 'next',
         'prev', 'toggle', 'next',
         'prev', 'next', 'next'
-    ] as TapAction[],
-    pullThresholdDp: 72
+    ] as TapAction[]
 });
 
 export const DEFAULT_READER_STATE: Readonly<ReaderState> = Object.freeze({
