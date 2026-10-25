@@ -209,26 +209,6 @@ class ReaderSeekMathTest {
     }
 
     @Test
-    fun testSnapProgress() {
-        val breakpoints = floatArrayOf(0.0f, 0.25f, 0.5f, 0.75f, 1.0f)
-
-        // 刚好落在 0.502f，在 0.5f 附近 0.008 阈值内 -> 吸附到 0.5f
-        val snappedClose = ReaderSeekMath.snapProgress(0.502f, breakpoints, snapThreshold = 0.008f)
-        assertEquals(0.5f, snappedClose.snappedProgress, 0.0001f)
-        assertEquals(2, snappedClose.snapIndex)
-
-        // 落在 0.52f，距离 0.5f 和 0.75f 都超过 0.008 -> 不吸附，返回原值与 null
-        val snappedFar = ReaderSeekMath.snapProgress(0.52f, breakpoints, snapThreshold = 0.008f)
-        assertEquals(0.52f, snappedFar.snappedProgress, 0.0001f)
-        assertNull(snappedFar.snapIndex)
-
-        // 空列表保护
-        val emptySnap = ReaderSeekMath.snapProgress(0.5f, FloatArray(0))
-        assertEquals(0.5f, emptySnap.snappedProgress, 0.0001f)
-        assertNull(emptySnap.snapIndex)
-    }
-
-    @Test
     fun testFindChapterIndex() {
         val breakpoints = floatArrayOf(0.0f, 0.2f, 0.5f, 0.8f)
         // 0.1f 处于第 0 章 [0.0, 0.2)
@@ -283,16 +263,6 @@ class ReaderSeekMathTest {
         // calculateSnapThreshold(200) 应为 0.35 / 200 = 0.00175f
         val threshold = ReaderSeekMath.calculateSnapThreshold(chapterCount)
         assertEquals(0.00175f, threshold, 0.00001f)
-
-        // 在第 50 章 (0.25f) 附近 0.001f (在 0.00175f 阈值内) -> 成功吸附到 0.25f
-        val nearResult = ReaderSeekMath.snapProgress(0.251f, breakpoints)
-        assertEquals(0.25f, nearResult.snappedProgress, 0.0001f)
-        assertEquals(50, nearResult.snapIndex)
-
-        // 在第 50 章内部 0.253f (距离章首 0.003f，超过 0.00175f 阈值) -> 不吸附，允许章内自由微调
-        val midResult = ReaderSeekMath.snapProgress(0.253f, breakpoints)
-        assertEquals(0.253f, midResult.snappedProgress, 0.0001f)
-        assertNull(midResult.snapIndex)
     }
 
     @Test
@@ -309,16 +279,6 @@ class ReaderSeekMathTest {
         assertEquals(1000L, offsets[2])
         assertEquals(3000L, offsets[3])
         assertEquals(3000L, total)
-    }
-
-    @Test
-    fun testSnapProgressSingleChapterBook() {
-        // 单章节书籍，breakpoints 包含 [0.0f, 1.0f]，size = 2
-        val singleChapterBreakpoints = floatArrayOf(0.0f, 1.0f)
-        // 传入 0.005f，对于单章节书籍 (breakpoints.size = 2 -> chapterCount = 1)，默认阈值应为 0f，不应吸附
-        val result = ReaderSeekMath.snapProgress(0.005f, singleChapterBreakpoints)
-        assertEquals(0.005f, result.snappedProgress, 0.0001f)
-        assertNull(result.snapIndex)
     }
 
     @Test
@@ -440,6 +400,17 @@ class ReaderSeekMathTest {
         assertEquals(2.80f, peakMetrics.heightMultiplier, 0.001f)
         assertEquals(2.00f, peakMetrics.widthMultiplier, 0.001f)
         org.junit.Assert.assertTrue(peakMetrics.isFocused)
+
+        // 4.4 验证预计算 SeekDivider 的 O(1) 计算结果完全一致
+        val precomputed = ReaderSeekMath.buildSeekDividers(listOf(nodeAt30), breakpoints).single()
+        assertEquals(
+            enteringMetrics,
+            ReaderSeekMath.calculateDividerMetrics(precomputed, thumbPercent = 0.25f)
+        )
+        assertEquals(
+            peakMetrics,
+            ReaderSeekMath.calculateDividerMetrics(precomputed, thumbPercent = 0.30f)
+        )
     }
 
     @Test
@@ -480,7 +451,7 @@ class ReaderSeekMathTest {
     }
 
     @Test
-    fun testCalculateEstimatedPhysicalPages() {
+    fun testBuildPhysicalPageTableAndFastLookup() {
         val chapters = listOf(
             Chapter(bookId = 1L, index = 0, title = "封面", byteLength = 500L, charCount = 0L),
             Chapter(bookId = 1L, index = 1, title = "第一章", byteLength = 4000L, charCount = 4000L),
@@ -490,15 +461,18 @@ class ReaderSeekMathTest {
 
         // 1. 冷启动（尚无任何章节排版样本）: 依靠 19sp / 1.65 先验密度 (约 400 字/页)
         // 封面 1 页, 第一章 4000/400 = 10 页, 第二章 8000/400 = 20 页, 尾声 (<150字) 1 页 -> 总计 1 + 10 + 20 + 1 = 32 页
-        val (pageCold, totalCold) = ReaderSeekMath.calculateEstimatedPhysicalPages(
+        val coldTable = ReaderSeekMath.buildPhysicalPageTable(
             chapters = chapters,
-            currentChapterIndex = 0,
-            currentPageInChapter = 1,
-            totalPagesInChapter = 0,
-            chapterProgress = 0f,
             chapterPageSamples = emptyMap(),
             fontSizeSp = 19f,
             lineHeightMultiplier = 1.65f
+        )
+        val (pageCold, totalCold) = ReaderSeekMath.calculatePhysicalPagesFast(
+            table = coldTable,
+            currentChapterIndex = 0,
+            currentPageInChapter = 1,
+            totalPagesInChapter = 0,
+            chapterProgress = 0f
         )
         assertEquals(32, totalCold)
         assertEquals(1, pageCold)
@@ -506,66 +480,107 @@ class ReaderSeekMathTest {
         // 2. 第一章排版完成：实际排版为 8 页 (有效样本: 4000 字 / 8 页 = 500 字/页)
         // 封面 1 页 (真实/固定), 第一章 8 页 (真实), 第二章 8000/500 = 16 页 (预估), 尾声 1 页 -> 总计 1 + 8 + 16 + 1 = 26 页
         val samples = mapOf(1 to 8)
-        val (pageCh1, totalCh1) = ReaderSeekMath.calculateEstimatedPhysicalPages(
+        val tableCh1 = ReaderSeekMath.buildPhysicalPageTable(
             chapters = chapters,
-            currentChapterIndex = 1,
-            currentPageInChapter = 3,
-            totalPagesInChapter = 8,
-            chapterProgress = 0.25f,
             chapterPageSamples = samples,
             fontSizeSp = 19f,
             lineHeightMultiplier = 1.65f
         )
-        assertEquals(26, totalCh1)
-        // 当前在第一章第 3 页: 前序封面 1 页 + 本章第 3 页 = 4
-        assertEquals(4, pageCh1)
-
-        // 3. 字号调大到 28sp (字号放大，密度自适应降低，总页数增加)
-        val (_, totalLargeFont) = ReaderSeekMath.calculateEstimatedPhysicalPages(
-            chapters = chapters,
-            currentChapterIndex = 0,
-            currentPageInChapter = 1,
-            totalPagesInChapter = 0,
-            chapterProgress = 0f,
-            chapterPageSamples = emptyMap(),
-            fontSizeSp = 28f,
-            lineHeightMultiplier = 1.65f
-        )
-        org.junit.Assert.assertTrue("Large font should yield more total pages", totalLargeFont > totalCold)
-
-        // 4. 空章节与单调性保护
-        val (emptyP, emptyTot) = ReaderSeekMath.calculateEstimatedPhysicalPages(
-            chapters = emptyList(),
-            currentChapterIndex = 0,
-            currentPageInChapter = 1,
-            totalPagesInChapter = 0,
-            chapterProgress = 0f,
-            chapterPageSamples = emptyMap(),
-            fontSizeSp = 19f,
-            lineHeightMultiplier = 1.65f
-        )
-        assertEquals(1, emptyP)
-        assertEquals(1, emptyTot)
-
-        // 5. 验证基于 PhysicalPageTable 的 O(1) 瞬时查询一致性
-        val table = ReaderSeekMath.buildPhysicalPageTable(
-            chapters = chapters,
-            chapterPageSamples = samples + (1 to 8),
-            fontSizeSp = 19f,
-            lineHeightMultiplier = 1.65f
-        )
-        val (fastPage, fastTotal) = ReaderSeekMath.calculatePhysicalPagesFast(
-            table = table,
+        val (pageCh1, totalCh1) = ReaderSeekMath.calculatePhysicalPagesFast(
+            table = tableCh1,
             currentChapterIndex = 1,
             currentPageInChapter = 3,
             totalPagesInChapter = 8,
             chapterProgress = 0.25f
         )
-        assertEquals(totalCh1, fastTotal)
-        assertEquals(pageCh1, fastPage)
-        assertEquals(26, table.totalPhysicalPages)
-        assertEquals(1, table.pagesBeforeChapter(1))
-        assertEquals(8, table.chapterEstimatedPages(1))
+        assertEquals(26, totalCh1)
+        assertEquals(4, pageCh1)
+        assertEquals(26, tableCh1.totalPhysicalPages)
+        assertEquals(1, tableCh1.pagesBeforeChapter(1))
+        assertEquals(8, tableCh1.chapterEstimatedPages(1))
+
+        // 3. 字号调大到 28sp (字号放大，密度自适应降低，总页数增加)
+        val largeFontTable = ReaderSeekMath.buildPhysicalPageTable(
+            chapters = chapters,
+            chapterPageSamples = emptyMap(),
+            fontSizeSp = 28f,
+            lineHeightMultiplier = 1.65f
+        )
+        org.junit.Assert.assertTrue("Large font should yield more total pages", largeFontTable.totalPhysicalPages > totalCold)
+
+        // 4. 空章节保护
+        val emptyTable = ReaderSeekMath.buildPhysicalPageTable(
+            chapters = emptyList(),
+            chapterPageSamples = emptyMap(),
+            fontSizeSp = 19f,
+            lineHeightMultiplier = 1.65f
+        )
+        val (emptyP, emptyTot) = ReaderSeekMath.calculatePhysicalPagesFast(
+            table = emptyTable,
+            currentChapterIndex = 0,
+            currentPageInChapter = 1,
+            totalPagesInChapter = 0,
+            chapterProgress = 0f
+        )
+        assertEquals(1, emptyP)
+        assertEquals(1, emptyTot)
+    }
+
+    @Test
+    fun testCalculateVerticalScrollProgressReachesFullCompletion() {
+        // 1. 处于章首 (!canScrollBackward) -> 进度严格为 0.0f
+        val (startProg, startItem) = ReaderSeekMath.calculateVerticalScrollProgress(
+            firstVisibleIndex = 0,
+            firstVisibleScrollOffsetPx = 0,
+            firstVisibleItemSizePx = 200,
+            lastVisibleContentIndex = 5,
+            totalContentItems = 20,
+            canScrollBackward = false,
+            canScrollForward = true
+        )
+        assertEquals(0f, startProg, 0.0001f)
+        assertEquals(1, startItem)
+
+        // 2. 触达章底 (!canScrollForward)，哪怕 firstVisibleIndex 停留在 14 (一屏显示 6 段) -> 进度严格收敛为 1.0f
+        val (endProg, endItem) = ReaderSeekMath.calculateVerticalScrollProgress(
+            firstVisibleIndex = 14,
+            firstVisibleScrollOffsetPx = 80,
+            firstVisibleItemSizePx = 200,
+            lastVisibleContentIndex = 19,
+            totalContentItems = 20,
+            canScrollBackward = true,
+            canScrollForward = false
+        )
+        assertEquals(1.0f, endProg, 0.0001f)
+        assertEquals(20, endItem)
+
+        // 3. 中间态线性插值：total = 20, visibleSpan = 5 -> maxScrollableFirstIndex = 14
+        // 当 firstVisibleIndex = 7, offset = 0 -> 7 / 14 = 0.5f
+        val (midProg, _) = ReaderSeekMath.calculateVerticalScrollProgress(
+            firstVisibleIndex = 7,
+            firstVisibleScrollOffsetPx = 0,
+            firstVisibleItemSizePx = 200,
+            lastVisibleContentIndex = 12,
+            totalContentItems = 20,
+            canScrollBackward = true,
+            canScrollForward = true
+        )
+        assertEquals(0.5f, midProg, 0.001f)
+    }
+
+    @Test
+    fun testCalculateOffsetsMixedCharAndByteWeightsNeverCollapse() {
+        // 混合态：第 0 章已统计 charCount = 1000 (byteLength = 2000)，第 1 章尚未统计 charCount = 0 但 byteLength = 4000
+        val chapters = listOf(
+            Chapter(bookId = 1L, index = 0, title = "Ch 1", byteLength = 2000L, charCount = 1000L),
+            Chapter(bookId = 1L, index = 1, title = "Ch 2", byteLength = 4000L, charCount = 0L)
+        )
+        val (offsets, total) = ReaderSeekMath.calculateOffsets(chapters)
+        // Ch 2 按样本比例 (1000/2000 = 0.5) 折算为 2000 权重，绝不坍缩为 0
+        assertEquals(0L, offsets[0])
+        assertEquals(1000L, offsets[1])
+        assertEquals(3000L, offsets[2])
+        assertEquals(3000L, total)
     }
 
     @Test

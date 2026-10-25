@@ -12,11 +12,6 @@ data class SeekTarget(
     val chapterProgress: Float
 )
 
-data class SnapResult(
-    val snappedProgress: Float,
-    val snapIndex: Int?
-)
-
 data class MagneticDetentResult(
     val magneticProgress: Float,
     val nearestBreakpoint: Float?,
@@ -32,6 +27,42 @@ data class DividerMetrics(
     val alphaMultiplier: Float,
     val isFocused: Boolean
 )
+
+/**
+ * 滑块轨道上的章节断点刻度项，预计算左右两侧章节区间的动态影响半径，使绘制期形变计算达到 O(1) 零搜索开销。
+ */
+data class SeekDivider(
+    val percent: Float,
+    val leftRadius: Float,
+    val rightRadius: Float
+)
+
+/**
+ * 全书章节权重前缀和、归一化断点标尺与可见刻度的不可变聚合模型。
+ */
+data class BookSeekRuler(
+    val chapterOffsets: LongArray,
+    val totalWeight: Long,
+    val breakpoints: FloatArray,
+    val staticDividers: List<Float>
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is BookSeekRuler) return false
+        return totalWeight == other.totalWeight &&
+            chapterOffsets.contentEquals(other.chapterOffsets) &&
+            breakpoints.contentEquals(other.breakpoints) &&
+            staticDividers == other.staticDividers
+    }
+
+    override fun hashCode(): Int {
+        var result = chapterOffsets.contentHashCode()
+        result = 31 * result + totalWeight.hashCode()
+        result = 31 * result + breakpoints.contentHashCode()
+        result = 31 * result + staticDividers.hashCode()
+        return result
+    }
+}
 
 /**
  * 全书物理页码与预估密度的前缀和快照模型。
@@ -101,7 +132,8 @@ object ReaderSeekMath {
     private const val MAX_SNAP_THRESHOLD: Float = 0.008f
 
     private const val MAX_DETENT_SPAN_FRACTION: Float = 0.40f
-    private const val MAX_MAGNETIC_PULL_STRENGTH: Float = 0.60f
+    private const val CORE_SNAP_LOCK_FRACTION: Float = 0.45f
+    private const val MAX_MAGNETIC_PULL_STRENGTH: Float = 0.65f
     private const val MIN_CHAPTER_SPAN: Float = 1e-5f
     private const val MIN_EFFECTIVE_THRESHOLD: Float = 1e-6f
 
@@ -140,15 +172,97 @@ object ReaderSeekMath {
     }
 
     /**
-     * 构建章节权重前缀和数组（长度为 chapters.size + 1）与全书总有效权重。
+     * 计算垂直连续滚动列表（如 TXT 段落流）的章内归一化进度 [0f, 1f] 与等效当前项序号（1 起始）。
+     *
+     * 解决多段落同屏显示时 `firstVisibleItemIndex` 无法到达末尾项导致触底进度卡在 80%~95% 的问题：
+     * - 不可向后滚动（处于章首）时严格为 0.0f；
+     * - 不可向前滚动（已触达章底）时严格收敛为 1.0f；
+     * - 中间态结合首项像素微偏移与可滚动跨度线性插值。
+     */
+    fun calculateVerticalScrollProgress(
+        firstVisibleIndex: Int,
+        firstVisibleScrollOffsetPx: Int,
+        firstVisibleItemSizePx: Int,
+        lastVisibleContentIndex: Int,
+        totalContentItems: Int,
+        canScrollBackward: Boolean,
+        canScrollForward: Boolean
+    ): Pair<Float, Int> {
+        if (totalContentItems <= 0) return 0f to 1
+        if (!canScrollBackward && firstVisibleIndex == 0 && firstVisibleScrollOffsetPx <= 0) {
+            return 0f to 1
+        }
+        if (!canScrollForward) {
+            return 1f to totalContentItems
+        }
+        if (totalContentItems == 1) {
+            val itemFraction = if (firstVisibleItemSizePx > 0) {
+                (firstVisibleScrollOffsetPx.toFloat() / firstVisibleItemSizePx.toFloat()).sanitizeIn(0f, 1f)
+            } else {
+                0f
+            }
+            return itemFraction to 1
+        }
+
+        val safeFirst = firstVisibleIndex.coerceIn(0, totalContentItems - 1)
+        val safeLast = lastVisibleContentIndex.coerceIn(safeFirst, totalContentItems - 1)
+        val visibleSpan = (safeLast - safeFirst).coerceAtLeast(0)
+        val maxScrollableFirstIndex = (totalContentItems - 1 - visibleSpan).coerceAtLeast(1)
+
+        val itemFraction = if (firstVisibleItemSizePx > 0) {
+            (firstVisibleScrollOffsetPx.toFloat() / firstVisibleItemSizePx.toFloat()).sanitizeIn(0f, 1f)
+        } else {
+            0f
+        }
+        val effectivePos = (safeFirst.toFloat() + itemFraction).coerceAtMost(maxScrollableFirstIndex.toFloat())
+        val progress = (effectivePos / maxScrollableFirstIndex.toFloat()).sanitizeIn(0f, 1f)
+        val displayItemNumber = ((progress * (totalContentItems - 1)).roundToInt() + 1).coerceIn(1, totalContentItems)
+        return progress to displayItemNumber
+    }
+
+    /**
+     * 构建全书统一章节权重前缀和数组（长度为 chapters.size + 1）与全书总有效权重。
+     *
+     * 当全书全部章节均已具备有效 `charCount` 时采用字符权重；当部分章节尚未统计出 `charCount`（混合态）时，
+     * 自动按已统计样本的平均字节字符比或 UTF-8 经验密度将 `byteLength` 折算为等效字符权重，杜绝未预热章节坍缩为 0 宽度。
      */
     fun calculateOffsets(chapters: List<Chapter>): Pair<LongArray, Long> {
         if (chapters.isEmpty()) return Pair(LongArray(0), 1L)
         val offsets = LongArray(chapters.size + 1)
-        val hasValidCharCounts = chapters.any { it.charCount > 0L }
+
+        var totalSampleChars = 0L
+        var totalSampleBytes = 0L
+        var allHaveCharCount = true
+        var anyHasCharCount = false
+
+        for (ch in chapters) {
+            if (ch.charCount > 0L) {
+                anyHasCharCount = true
+                if (ch.byteLength > 0L) {
+                    totalSampleChars += ch.charCount
+                    totalSampleBytes += ch.byteLength
+                }
+            } else if (ch.byteLength > 0L && !ch.isCover) {
+                allHaveCharCount = false
+            }
+        }
+
+        val charsPerByteRatio = if (totalSampleBytes > 0L && totalSampleChars > 0L) {
+            (totalSampleChars.toDouble() / totalSampleBytes.toDouble()).coerceIn(0.05, 1.0)
+        } else {
+            0.5
+        }
+
         var accumulated = 0L
         for (i in chapters.indices) {
-            val weight = extractRawChapterWeight(chapters[i], hasValidCharCounts)
+            val ch = chapters[i]
+            val weight = when {
+                allHaveCharCount && anyHasCharCount -> ch.charCount.coerceAtLeast(0L)
+                !anyHasCharCount -> ch.byteLength.coerceAtLeast(0L)
+                ch.charCount > 0L -> ch.charCount
+                ch.byteLength > 0L && !ch.isCover -> (ch.byteLength.toDouble() * charsPerByteRatio).roundToLong().coerceAtLeast(1L)
+                else -> 0L
+            }
             accumulated = if (Long.MAX_VALUE - accumulated < weight) Long.MAX_VALUE else accumulated + weight
             offsets[i + 1] = accumulated
         }
@@ -156,12 +270,20 @@ object ReaderSeekMath {
         return Pair(offsets, totalBytes)
     }
 
-    private fun extractRawChapterWeight(chapter: Chapter, useCharCount: Boolean): Long =
-        if (useCharCount) {
-            chapter.charCount.coerceAtLeast(0L)
-        } else {
-            chapter.byteLength.coerceAtLeast(0L)
-        }
+    /**
+     * 一步构建全书寻址标尺 [BookSeekRuler]。
+     */
+    fun buildSeekRuler(chapters: List<Chapter>): BookSeekRuler {
+        val (offsets, totalWeight) = calculateOffsets(chapters)
+        val breakpoints = calculateBreakpoints(offsets, totalWeight)
+        val dividers = filterVisibleDividers(breakpoints, chapters.size)
+        return BookSeekRuler(
+            chapterOffsets = offsets,
+            totalWeight = totalWeight,
+            breakpoints = breakpoints,
+            staticDividers = dividers
+        )
+    }
 
     /**
      * 基于章节偏移量前缀和与章内相对进度，在双精度域计算全书全局归一化进度 [0f, 1f]。
@@ -396,47 +518,6 @@ object ReaderSeekMath {
     }
 
     /**
-     * 基于已排版章节样本池动态拟合当前字号与行高下的字符密度，推导全书预估物理页码与总页数。
-     */
-    fun calculateEstimatedPhysicalPages(
-        chapters: List<Chapter>,
-        currentChapterIndex: Int,
-        currentPageInChapter: Int,
-        totalPagesInChapter: Int,
-        chapterProgress: Float,
-        chapterPageSamples: Map<Int, Int>,
-        fontSizeSp: Float,
-        lineHeightMultiplier: Float,
-        wordCount: Long = 0L,
-        totalBytes: Long = 1L
-    ): Pair<Int, Int> {
-        val effectiveSamples = if (totalPagesInChapter > 0 && currentChapterIndex in chapters.indices) {
-            if (chapterPageSamples[currentChapterIndex] == totalPagesInChapter) {
-                chapterPageSamples
-            } else {
-                chapterPageSamples + (currentChapterIndex to totalPagesInChapter)
-            }
-        } else {
-            chapterPageSamples
-        }
-        val table = buildPhysicalPageTable(
-            chapters = chapters,
-            chapterPageSamples = effectiveSamples,
-            fontSizeSp = fontSizeSp,
-            lineHeightMultiplier = lineHeightMultiplier,
-            wordCount = wordCount,
-            totalBytes = totalBytes
-        )
-        return calculatePhysicalPagesFast(
-            table = table,
-            currentChapterIndex = currentChapterIndex,
-            currentPageInChapter = currentPageInChapter,
-            totalPagesInChapter = totalPagesInChapter,
-            chapterProgress = chapterProgress
-        )
-    }
-
-    /**
      * 基于章节偏移量前缀和数组计算所有章节在全书中的单调非减归一化断点表 [0f, 1f]（长度为 offsets.size）。
      */
     fun calculateBreakpoints(chapterByteOffsets: LongArray, totalBytes: Long): FloatArray {
@@ -508,54 +589,6 @@ object ReaderSeekMath {
     }
 
     /**
-     * 滑块拖动时的章节端点二分吸附判定。
-     */
-    fun snapProgress(
-        progress: Float,
-        breakpoints: FloatArray,
-        snapThreshold: Float = calculateSnapThreshold((breakpoints.size - 1).coerceAtLeast(1))
-    ): SnapResult {
-        val safeProgress = progress.sanitizeIn(0f, 1f)
-        val safeThreshold = snapThreshold.sanitizeIn(0f, 1f)
-        if (breakpoints.isEmpty()) return SnapResult(safeProgress, null)
-
-        val binaryIndex = breakpoints.binarySearch(safeProgress)
-        val candidateIndex = if (binaryIndex >= 0) {
-            var i = binaryIndex
-            while (i > 0 && breakpoints[i - 1] == breakpoints[i]) i--
-            i
-        } else {
-            val insertionPoint = -binaryIndex - 1
-            val prev = insertionPoint - 1
-            val next = insertionPoint
-            when {
-                prev >= 0 && next < breakpoints.size -> {
-                    if (abs(safeProgress - breakpoints[prev]) <= abs(safeProgress - breakpoints[next])) prev else next
-                }
-                prev >= 0 -> prev
-                next < breakpoints.size -> next
-                else -> null
-            }
-        }
-
-        return if (candidateIndex != null && abs(safeProgress - breakpoints[candidateIndex]) <= safeThreshold) {
-            var resolvedIndex = candidateIndex
-            while (resolvedIndex > 0 && breakpoints[resolvedIndex - 1] == breakpoints[resolvedIndex]) {
-                resolvedIndex--
-            }
-            SnapResult(
-                snappedProgress = breakpoints[resolvedIndex],
-                snapIndex = resolvedIndex
-            )
-        } else {
-            SnapResult(
-                snappedProgress = safeProgress,
-                snapIndex = null
-            )
-        }
-    }
-
-    /**
      * 根据归一化进度二分精确定位对应章节序号 [0, chapterCount)，自动跳过 0 权重空章节。
      */
     fun findChapterIndex(
@@ -571,7 +604,7 @@ object ReaderSeekMath {
         var index = 0
         while (low <= high) {
             val mid = (low + high) ushr 1
-            if (breakpoints[mid] <= clampedProgress) {
+            if (breakpoints[mid] <= clampedProgress + EPSILON) {
                 index = mid
                 low = mid + 1
             } else {
@@ -652,7 +685,10 @@ object ReaderSeekMath {
     }
 
     /**
-     * 计算平滑柔性磁吸势能映射。
+     * 计算双区磁吸势能映射：
+     * - 核心锁定区（距离 <= effectiveThreshold * CORE_SNAP_LOCK_FRACTION）：进入锁定态 `isDetented = true`，
+     *   提供平滑单调向心引力，同时返回确定的 `nearestChapterIndex`，使顶部章节指示器在触发震动的同一刻立即切换标题；
+     * - 外围引导区（距离 <= effectiveThreshold）：提供柔和向心牵引，不触发锁定震动。
      */
     fun calculateMagneticDetent(
         rawProgress: Float,
@@ -700,7 +736,7 @@ object ReaderSeekMath {
                 idx + 1 < breakpoints.size && breakpoints[idx + 1] <= breakpoints[idx]
             }
         } else {
-            rawNearestIdx
+            (chapterCount - 1).coerceAtLeast(0)
         }
 
         val normalizedDistance = (minDist / effectiveThreshold).sanitizeIn(0f, 1f)
@@ -757,6 +793,18 @@ object ReaderSeekMath {
     }
 
     /**
+     * 基于预计算好左右影响半径的 [SeekDivider] 以 O(1) 常数时间计算刻度形变。
+     */
+    fun calculateDividerMetrics(
+        divider: SeekDivider,
+        thumbPercent: Float
+    ): DividerMetrics {
+        val safeThumb = thumbPercent.sanitizeIn(0f, 1f)
+        val radius = if (safeThumb <= divider.percent) divider.leftRadius else divider.rightRadius
+        return calculateDividerMetrics(divider.percent, safeThumb, radius)
+    }
+
+    /**
      * 基于手柄所在章节区间长度比例模型计算刻度线动态物理放大系数。
      */
     fun calculateDividerMetrics(
@@ -786,48 +834,73 @@ object ReaderSeekMath {
         intervalFraction: Float = DEFAULT_INTERVAL_FRACTION,
         minProximityRadius: Float = MIN_PROXIMITY_RADIUS
     ): Float {
-        val safeMinRadius = minProximityRadius.sanitizeIn(0f, 1f, MIN_PROXIMITY_RADIUS)
-        if (breakpoints.isEmpty()) return DEFAULT_PROXIMITY_RADIUS.coerceAtLeast(safeMinRadius)
-
-        val safeDivider = dividerPercent.sanitizeIn(0f, 1f)
+        val (leftRadius, rightRadius) = resolveDividerRadii(
+            dividerPercent = dividerPercent,
+            breakpoints = breakpoints,
+            intervalFraction = intervalFraction,
+            minProximityRadius = minProximityRadius
+        )
         val safeThumb = thumbPercent.sanitizeIn(0f, 1f)
-        val safeFraction = intervalFraction.sanitizeIn(0f, 1f, DEFAULT_INTERVAL_FRACTION)
-
-        val bIndex = breakpoints.binarySearch(safeDivider)
-        val intervalLength = if (safeThumb <= safeDivider) {
-            val leftIndex = if (bIndex >= 0) {
-                var idx = bIndex
-                while (idx > 0 && breakpoints[idx] >= safeDivider - EPSILON) idx--
-                idx
-            } else {
-                val insertion = -bIndex - 1
-                (insertion - 1).coerceAtLeast(0)
-            }
-            val leftBp = if (leftIndex in breakpoints.indices) breakpoints[leftIndex] else 0f
-            (safeDivider - leftBp).coerceAtLeast(0f)
-        } else {
-            val rightIndex = if (bIndex >= 0) {
-                var idx = bIndex
-                while (idx < breakpoints.size && breakpoints[idx] <= safeDivider + EPSILON) idx++
-                idx
-            } else {
-                -bIndex - 1
-            }
-            val rightBp = if (rightIndex in breakpoints.indices) breakpoints[rightIndex] else 1f
-            (rightBp - safeDivider).coerceAtLeast(0f)
-        }
-
-        val dynamicRadius = if (intervalLength > MIN_CHAPTER_SPAN * 10f) {
-            intervalLength * safeFraction
-        } else {
-            DEFAULT_PROXIMITY_RADIUS
-        }
-
-        return dynamicRadius.coerceAtLeast(safeMinRadius)
+        val safeDivider = dividerPercent.sanitizeIn(0f, 1f)
+        return if (safeThumb <= safeDivider) leftRadius else rightRadius
     }
 
     /**
-     * 解析当前视口应绘制的可见刻度线集合。
+     * 解析单个刻度线左右两侧邻接章节的动态影响半径。
+     */
+    fun resolveDividerRadii(
+        dividerPercent: Float,
+        breakpoints: FloatArray,
+        intervalFraction: Float = DEFAULT_INTERVAL_FRACTION,
+        minProximityRadius: Float = MIN_PROXIMITY_RADIUS
+    ): Pair<Float, Float> {
+        val safeMinRadius = minProximityRadius.sanitizeIn(0f, 1f, MIN_PROXIMITY_RADIUS)
+        val defaultRadius = DEFAULT_PROXIMITY_RADIUS.coerceAtLeast(safeMinRadius)
+        if (breakpoints.isEmpty()) return defaultRadius to defaultRadius
+
+        val safeDivider = dividerPercent.sanitizeIn(0f, 1f)
+        val safeFraction = intervalFraction.sanitizeIn(0f, 1f, DEFAULT_INTERVAL_FRACTION)
+
+        val bIndex = breakpoints.binarySearch(safeDivider)
+        val anchorIndex = if (bIndex >= 0) bIndex else (-bIndex - 1)
+
+        var leftIdx = (anchorIndex - 1).coerceAtLeast(0)
+        while (leftIdx > 0 && breakpoints[leftIdx] >= safeDivider - EPSILON) {
+            leftIdx--
+        }
+        val leftBp = if (leftIdx in breakpoints.indices && breakpoints[leftIdx] < safeDivider - EPSILON) {
+            breakpoints[leftIdx]
+        } else {
+            0f
+        }
+        val leftSpan = (safeDivider - leftBp).coerceAtLeast(0f)
+        val leftRadius = if (leftSpan > MIN_CHAPTER_SPAN * 10f) {
+            (leftSpan * safeFraction).coerceAtLeast(safeMinRadius)
+        } else {
+            defaultRadius
+        }
+
+        var rightIdx = anchorIndex.coerceAtMost(breakpoints.size - 1)
+        while (rightIdx < breakpoints.size - 1 && breakpoints[rightIdx] <= safeDivider + EPSILON) {
+            rightIdx++
+        }
+        val rightBp = if (rightIdx in breakpoints.indices && breakpoints[rightIdx] > safeDivider + EPSILON) {
+            breakpoints[rightIdx]
+        } else {
+            1f
+        }
+        val rightSpan = (rightBp - safeDivider).coerceAtLeast(0f)
+        val rightRadius = if (rightSpan > MIN_CHAPTER_SPAN * 10f) {
+            (rightSpan * safeFraction).coerceAtLeast(safeMinRadius)
+        } else {
+            defaultRadius
+        }
+
+        return leftRadius to rightRadius
+    }
+
+    /**
+     * 解析当前视口应绘制的可见刻度线集合（兼容返回归一化位置列表）。
      */
     fun resolveActiveDividers(
         currentProgress: Float,
@@ -860,5 +933,23 @@ object ReaderSeekMath {
             }
         }
         return activeList
+    }
+
+    /**
+     * 将可见刻度位置列表预计算转换为携带左右半径的 [SeekDivider] 列表，供绘制阶段 O(1) 消费。
+     */
+    fun buildSeekDividers(
+        dividerPercents: List<Float>,
+        breakpoints: FloatArray
+    ): List<SeekDivider> {
+        if (dividerPercents.isEmpty()) return emptyList()
+        return dividerPercents.map { percent ->
+            val (leftRadius, rightRadius) = resolveDividerRadii(percent, breakpoints)
+            SeekDivider(
+                percent = percent,
+                leftRadius = leftRadius,
+                rightRadius = rightRadius
+            )
+        }
     }
 }

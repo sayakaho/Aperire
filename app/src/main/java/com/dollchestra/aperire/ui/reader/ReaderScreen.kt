@@ -395,15 +395,26 @@ fun ReaderScreen(
 
         val pageTable = remember(
             uiState.chapters,
+            uiState.currentChapterIndex,
+            uiState.totalPages,
             uiState.chapterPageCounts,
             settings.fontSizeSp,
             settings.lineHeightMultiplier,
             uiState.book?.wordCount,
             uiState.totalBytes
         ) {
+            val effectiveSamples = if (uiState.totalPages > 0 && uiState.currentChapterIndex in uiState.chapters.indices) {
+                if (uiState.chapterPageCounts[uiState.currentChapterIndex] == uiState.totalPages) {
+                    uiState.chapterPageCounts
+                } else {
+                    uiState.chapterPageCounts + (uiState.currentChapterIndex to uiState.totalPages)
+                }
+            } else {
+                uiState.chapterPageCounts
+            }
             ReaderSeekMath.buildPhysicalPageTable(
                 chapters = uiState.chapters,
-                chapterPageSamples = uiState.chapterPageCounts,
+                chapterPageSamples = effectiveSamples,
                 fontSizeSp = settings.fontSizeSp,
                 lineHeightMultiplier = settings.lineHeightMultiplier,
                 wordCount = uiState.book?.wordCount ?: 0L,

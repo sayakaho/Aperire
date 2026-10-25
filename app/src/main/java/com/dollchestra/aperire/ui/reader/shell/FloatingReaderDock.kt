@@ -69,7 +69,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.reader.MagneticDetentResult
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
+import kotlin.math.roundToInt
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.ui.tooling.preview.Preview
@@ -304,6 +306,7 @@ fun FloatingReaderDock(
 
         var isDragging by remember { mutableStateOf(false) }
         var dragProgress by remember { mutableFloatStateOf(0f) }
+        var activeDetent by remember { mutableStateOf<MagneticDetentResult?>(null) }
         var pendingProgress by remember { mutableStateOf<Float?>(null) }
         var lastSnappedIndex by remember { mutableStateOf<Int?>(null) }
 
@@ -313,8 +316,15 @@ fun FloatingReaderDock(
 
         val displayProgress = if (isDragging) dragProgress else (pendingProgress ?: currentProgressPercent)
 
-        val activeChapterIndex = remember(displayProgress, chapters, chapterBreakpoints) {
-            if (chapters.isNotEmpty() && chapterBreakpoints.isNotEmpty()) {
+        val activeChapterIndex = remember(displayProgress, isDragging, activeDetent, chapters, chapterBreakpoints) {
+            val snappedIdx = if (isDragging && activeDetent?.isDetented == true) {
+                activeDetent?.nearestChapterIndex
+            } else {
+                null
+            }
+            if (snappedIdx != null && snappedIdx in chapters.indices) {
+                snappedIdx
+            } else if (chapters.isNotEmpty() && chapterBreakpoints.isNotEmpty()) {
                 ReaderSeekMath.findChapterIndex(displayProgress, chapterBreakpoints, chapters.size)
             } else {
                 0
@@ -336,6 +346,10 @@ fun FloatingReaderDock(
                 chapterCount = chapters.size,
                 isDragging = isDragging
             )
+        }
+
+        val activeSeekDividers = remember(activeDividers, chapterBreakpoints) {
+            ReaderSeekMath.buildSeekDividers(activeDividers, chapterBreakpoints)
         }
 
         val infoIslandBgColor by animateColorAsState(
@@ -505,7 +519,7 @@ fun FloatingReaderDock(
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "${(displayProgress * 100).toInt()}%",
+                                    text = "${(displayProgress * 100f).roundToInt().coerceIn(0, 100)}%",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = infoIslandPercentColor
@@ -606,12 +620,12 @@ fun FloatingReaderDock(
                                 val clampedNewVal = newVal.coerceIn(0f, 1f)
                                 isDragging = true
 
-                                // 委托给领域层纯数学计算柔性磁吸势能映射 (三次平滑衰减无死锁)
                                 val detentResult = ReaderSeekMath.calculateMagneticDetent(
                                     rawProgress = clampedNewVal,
                                     breakpoints = chapterBreakpoints,
                                     chapterCount = chapters.size
                                 )
+                                activeDetent = detentResult
                                 dragProgress = detentResult.magneticProgress
 
                                 // 跨入断点磁吸捕获区触发清脆触觉震动
@@ -624,18 +638,14 @@ fun FloatingReaderDock(
                             },
                             onValueChangeFinished = {
                                 isDragging = false
-                                // 松手时终态吸附：委托给领域层判断是否在磁吸捕获半径内，若是则吸附至断点章首
-                                val detentResult = ReaderSeekMath.calculateMagneticDetent(
-                                    rawProgress = dragProgress,
-                                    breakpoints = chapterBreakpoints,
-                                    chapterCount = chapters.size
-                                )
-                                val finalProgress = if (detentResult.isDetented && detentResult.nearestBreakpoint != null) {
-                                    detentResult.nearestBreakpoint
+                                val detent = activeDetent
+                                val finalProgress = if (detent != null && detent.isDetented && detent.nearestBreakpoint != null) {
+                                    detent.nearestBreakpoint
                                 } else {
                                     dragProgress
                                 }
 
+                                activeDetent = null
                                 dragProgress = finalProgress
                                 pendingProgress = finalProgress
                                 lastSnappedIndex = null
@@ -649,23 +659,22 @@ fun FloatingReaderDock(
                                     sliderState = sliderState,
                                     modifier = Modifier.drawWithContent {
                                         drawContent()
-                                        if (activeDividers.isNotEmpty()) {
+                                        if (activeSeekDividers.isNotEmpty()) {
                                             val trackWidth = size.width
                                             val trackHeight = size.height
                                             val baseDividerWidthPx = 1.5.dp.toPx()
                                             val baseCornerRadiusPx = 1.5.dp.toPx()
                                             val baseDividerHeightPx = (trackHeight * 1.4f).coerceAtLeast(8.dp.toPx())
 
-                                            for (percent in activeDividers) {
+                                            for (divider in activeSeekDividers) {
                                                 val metrics = ReaderSeekMath.calculateDividerMetrics(
-                                                    dividerPercent = percent,
-                                                    thumbPercent = displayProgress,
-                                                    breakpoints = chapterBreakpoints
+                                                    divider = divider,
+                                                    thumbPercent = displayProgress
                                                 )
 
                                                 val dividerWidth = baseDividerWidthPx * metrics.widthMultiplier
                                                 val dividerHeight = baseDividerHeightPx * metrics.heightMultiplier
-                                                val x = trackWidth * percent
+                                                val x = trackWidth * divider.percent
                                                 val topY = (trackHeight - dividerHeight) / 2f
 
                                                 val color = lerp(baseDividerColor, focusedDividerColor, if (metrics.isFocused) 1f else 0f)

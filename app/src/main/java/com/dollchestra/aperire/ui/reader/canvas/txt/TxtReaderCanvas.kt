@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -393,15 +394,29 @@ fun TxtReaderCanvas(
                     }
                 }
 
-                LaunchedEffect(lazyListState.firstVisibleItemIndex, uiState.currentChapterIndex, uiState.currentBlocks) {
-                    if (uiState.currentBlocks.isNotEmpty() && lazyListState.firstVisibleItemIndex in uiState.currentBlocks.indices) {
-                        val offset = blockCharOffsets.getOrElse(lazyListState.firstVisibleItemIndex) { 0 }
-                        val totalBlocks = uiState.currentBlocks.size.coerceAtLeast(1)
-                        val chapterProg = ReaderSeekMath.calculateChapterProgress(
-                            currentPage = lazyListState.firstVisibleItemIndex + 1,
-                            totalPages = totalBlocks
+                LaunchedEffect(lazyListState, uiState.currentChapterIndex, uiState.currentBlocks) {
+                    if (uiState.currentBlocks.isEmpty()) return@LaunchedEffect
+                    val totalBlocks = uiState.currentBlocks.size
+                    snapshotFlow {
+                        val layoutInfo = lazyListState.layoutInfo
+                        val firstIndex = lazyListState.firstVisibleItemIndex
+                        val firstOffset = lazyListState.firstVisibleItemScrollOffset
+                        val firstSize = layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 0
+                        val lastContentIndex = layoutInfo.visibleItemsInfo
+                            .lastOrNull { it.index < totalBlocks }?.index ?: firstIndex
+                        val (prog, displayItem) = ReaderSeekMath.calculateVerticalScrollProgress(
+                            firstVisibleIndex = firstIndex,
+                            firstVisibleScrollOffsetPx = firstOffset,
+                            firstVisibleItemSizePx = firstSize,
+                            lastVisibleContentIndex = lastContentIndex,
+                            totalContentItems = totalBlocks,
+                            canScrollBackward = lazyListState.canScrollBackward,
+                            canScrollForward = lazyListState.canScrollForward
                         )
-                        onProgressUpdate(uiState.currentChapterIndex, offset, chapterProg, lazyListState.firstVisibleItemIndex + 1, totalBlocks, 0L)
+                        Triple(firstIndex.coerceIn(0, totalBlocks - 1), prog, displayItem)
+                    }.collect { (safeFirstIndex, chapterProg, displayItem) ->
+                        val offset = blockCharOffsets.getOrElse(safeFirstIndex) { 0 }
+                        onProgressUpdate(uiState.currentChapterIndex, offset, chapterProg, displayItem, totalBlocks, 0L)
                     }
                 }
 
@@ -628,8 +643,7 @@ fun TxtReaderCanvas(
                     }
 
                     if (!settings.hideScrollBar && uiState.currentBlocks.isNotEmpty()) {
-                        val totalItems = uiState.currentBlocks.size.coerceAtLeast(1)
-                        val progressFraction = (lazyListState.firstVisibleItemIndex.toFloat() / totalItems).coerceIn(0f, 1f)
+                        val progressFraction = uiState.currentChapterProgress.coerceIn(0f, 1f)
                         Box(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
