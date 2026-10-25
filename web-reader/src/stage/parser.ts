@@ -123,17 +123,33 @@ export function extractChapterData(htmlText: string, chapterIndex: number): Extr
  * 3. firstElementChild 优先获取：以 O(1) 替代慢速 querySelector 属性检索
  */
 export function mountChapterDirect(
-    activeStage: HTMLElement,
     htmlText: string,
     chapterIndex: number
 ): { section: HTMLElement; bodyClasses: string[] } {
     const data = extractChapterData(htmlText, chapterIndex);
     applyChapterStyles(data.cssText);
-    activeStage.innerHTML = data.cleanHtml;
-    const section = (activeStage.firstElementChild ||
-        activeStage.querySelector<HTMLElement>(`[data-chapter-index="${chapterIndex}"]`)) as HTMLElement;
+
+    const legacyStage = document.getElementById('mr-active-stage');
+    if (legacyStage) {
+        legacyStage.remove();
+    }
+
+    const temp = document.createElement('div');
+    temp.innerHTML = data.cleanHtml;
+    const newSection = temp.firstElementChild as HTMLElement;
+
+    const existingSections = document.body.querySelectorAll<HTMLElement>('section.mr-chapter');
+    if (existingSections.length > 0) {
+        existingSections[0].replaceWith(newSection);
+        for (let i = 1; i < existingSections.length; i++) {
+            existingSections[i].remove();
+        }
+    } else {
+        document.body.appendChild(newSection);
+    }
+
     return {
-        section,
+        section: newSection,
         bodyClasses: data.bodyClasses
     };
 }

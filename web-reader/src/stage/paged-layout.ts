@@ -14,7 +14,6 @@ import {
     syncBodyClasses,
     findFirstVisibleBlock,
     findImageElementByPath,
-    ensureActiveStage,
     BLOCK_SELECTOR,
     type VisibleBlock
 } from '../utils';
@@ -62,6 +61,10 @@ export class PagedLayout implements LayoutEngine {
     private currentSection: HTMLElement | null = null;
     private cachedBlocks: HTMLElement[] = [];
     private lastVisibleBlockIndex = 0;
+
+    private getStageElement(): HTMLElement {
+        return this.currentSection || document.querySelector<HTMLElement>('section.mr-chapter') || document.body;
+    }
 
     // 纯内存度量缓存与脏标记
     private isDirty = true;
@@ -221,7 +224,7 @@ export class PagedLayout implements LayoutEngine {
         targetImagePath?: string
     ): void {
         const { step, maxScroll, totalPages } = this.metrics;
-        const currentSection = this.currentSection || document.querySelector<HTMLElement>('#mr-active-stage > section.mr-chapter');
+        const currentSection = this.currentSection || document.querySelector<HTMLElement>('section.mr-chapter');
 
         // 跳转末尾哨兵 (Int.MAX_VALUE)
         if (blockIndex === JUMP_TO_END_SENTINEL) {
@@ -288,7 +291,7 @@ export class PagedLayout implements LayoutEngine {
         chapterIndex?: number,
         immediate?: boolean
     ): void {
-        const targetSection = section || this.currentSection || document.querySelector<HTMLElement>('#mr-active-stage > section.mr-chapter');
+        const targetSection = section || this.currentSection || document.querySelector<HTMLElement>('section.mr-chapter');
 
         let resolvedChapterIndex: number | undefined = (typeof chapterIndex === 'number' && Number.isInteger(chapterIndex) && chapterIndex >= 0)
             ? chapterIndex
@@ -334,9 +337,9 @@ export class PagedLayout implements LayoutEngine {
     }
 
     turnNextPage(context: TurnPageContext): void {
+        const stage = this.getStageElement();
         if (this.isAnimating) {
-            const activeStage = ensureActiveStage();
-            resetAnimationLayers(activeStage);
+            resetAnimationLayers(stage);
             this.isAnimating = false;
         }
         const currentChapterIndex = context.currentChapterIndex;
@@ -347,8 +350,7 @@ export class PagedLayout implements LayoutEngine {
 
         if (currentX >= maxScroll - 5) {
             if (totalChapters === 0 || currentChapterIndex < totalChapters - 1) {
-                const activeStage = ensureActiveStage();
-                resetAnimationLayers(activeStage);
+                resetAnimationLayers(stage);
                 this.callbacks?.onBoundary('next');
             } else if (fromX !== 0) {
                 this.springBack(fromX);
@@ -359,10 +361,9 @@ export class PagedLayout implements LayoutEngine {
         this.callbacks?.onHaptic?.('turn');
         const nextX = Math.min(maxScroll, currentX + step);
         const animType = getPageTurnAnimation();
-        const activeStage = ensureActiveStage();
 
         executePageTurnTransition({
-            stage: activeStage,
+            stage,
             fromX,
             currentX,
             toTargetX: nextX,
@@ -383,9 +384,9 @@ export class PagedLayout implements LayoutEngine {
     }
 
     turnPrevPage(context: TurnPageContext): void {
+        const stage = this.getStageElement();
         if (this.isAnimating) {
-            const activeStage = ensureActiveStage();
-            resetAnimationLayers(activeStage);
+            resetAnimationLayers(stage);
             this.isAnimating = false;
         }
         const currentChapterIndex = context.currentChapterIndex;
@@ -396,8 +397,7 @@ export class PagedLayout implements LayoutEngine {
 
         if (currentX <= 5) {
             if (currentChapterIndex > minChapterIndex) {
-                const activeStage = ensureActiveStage();
-                resetAnimationLayers(activeStage);
+                resetAnimationLayers(stage);
                 this.callbacks?.onBoundary('prev');
             } else if (fromX !== 0) {
                 this.springBack(fromX);
@@ -408,10 +408,9 @@ export class PagedLayout implements LayoutEngine {
         this.callbacks?.onHaptic?.('turn');
         const prevX = Math.max(0, currentX - step);
         const animType = getPageTurnAnimation();
-        const activeStage = ensureActiveStage();
 
         executePageTurnTransition({
-            stage: activeStage,
+            stage,
             fromX,
             currentX,
             toTargetX: prevX,
@@ -433,20 +432,17 @@ export class PagedLayout implements LayoutEngine {
 
     dragFollow(dx: number): void {
         const animType = getPageTurnAnimation();
-        const activeStage = ensureActiveStage();
-        applyDragFollow(activeStage, dx, animType);
+        applyDragFollow(this.getStageElement(), dx, animType);
     }
 
     cancelDrag(): void {
-        const activeStage = ensureActiveStage();
-        resetAnimationLayers(activeStage);
+        resetAnimationLayers(this.getStageElement());
     }
 
     springBack(fromX: number): void {
         const animType = getPageTurnAnimation();
-        const activeStage = ensureActiveStage();
         executeSpringBackTransition(
-            activeStage,
+            this.getStageElement(),
             fromX,
             animType,
             () => { this.isAnimating = true; },

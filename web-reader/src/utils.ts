@@ -28,20 +28,6 @@ export function syncBodyClasses(newClasses: string[], preserved: ReadonlySet<str
 }
 
 /**
- * 确保主舞台 DOM 节点存在并返回
- */
-export function ensureActiveStage(): HTMLElement {
-    let activeStage = document.getElementById('mr-active-stage');
-    if (!activeStage) {
-        activeStage = document.createElement('div');
-        activeStage.id = 'mr-active-stage';
-        activeStage.style.transition = 'opacity 0.12s ease-out';
-        document.body.appendChild(activeStage);
-    }
-    return activeStage;
-}
-
-/**
  * 幂等且同步清除初始主题内联样式标签，彻底根除 #mr-initial-theme 残留导致的 !important 样式阻断
  */
 export function purgeInitialTheme(): void {

@@ -539,18 +539,17 @@ body.filter-decorations :is(p, div, span, h1, h2, h3, h4, h5, h6, a) {
 /* ==========================================================================
    7. 虚拟单章舞台系统 (Isolated Stage System)
    ========================================================================== */
-/* 主舞台：处于正常主文档流，高度完全等于当前章节，彻底消灭所有额外空白 */
-#mr-active-stage {
+section.mr-chapter {
+    box-sizing: border-box;
     width: auto;
     max-width: 100%;
     min-height: 100%;
     margin: 0;
     padding: 0;
-    box-sizing: border-box;
-    display: flow-root;
+    display: flow-root; /* 建立独立 BFC，彻底杜绝首尾子元素外边距塌陷 (Margin Collapse) */
 }
 
-.paged-mode #mr-active-stage {
+.paged-mode section.mr-chapter {
     will-change: transform, opacity;
 }
 
@@ -576,34 +575,6 @@ body.filter-decorations :is(p, div, span, h1, h2, h3, h4, h5, h6, a) {
     opacity: 0;
     pointer-events: none;
     z-index: 9998;
-}
-
-/* 零高度离线沙箱池：严格高度归零并裁切所有溢出，彻底杜绝 scrollHeight 被撑大 */
-#mr-offline-pool {
-    position: fixed;
-    top: 0;
-    left: -999999px;
-    width: 100%;
-    height: 0;
-    max-height: 0;
-    overflow: hidden;
-    visibility: hidden;
-    pointer-events: none;
-}
-
-section.mr-chapter {
-    box-sizing: border-box;
-    width: auto;
-    max-width: 100%;
-    display: flow-root; /* 建立独立 BFC，彻底杜绝首尾子元素外边距塌陷 (Margin Collapse) */
-}
-
-/* 离线沙箱池内的章节保持真实排版宽度，真实折行与预解码 */
-#mr-offline-pool section.mr-chapter {
-    box-sizing: border-box;
-    width: auto;
-    max-width: 100%;
-    display: flow-root;
 }
 
 

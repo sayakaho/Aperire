@@ -5,7 +5,7 @@ import { ScrollLayout } from './scroll-layout';
 import { ChapterCache } from './cache';
 import { Bridge } from '../bridge';
 import { readerStore, getMetadata, isPaged, getScrollOverlapPx } from '../store';
-import { ensureImagesLoaded, ensureActiveStage, revealStageOnce, purgeInitialTheme } from '../utils';
+import { ensureImagesLoaded, revealStageOnce, purgeInitialTheme } from '../utils';
 import { animateChapterTransition } from '../motion';
 
 export { ChapterCache } from './cache';
@@ -188,8 +188,7 @@ export class StageManager implements StageEngine {
             return this.currentChapterIndex;
         }
 
-        const activeStage = ensureActiveStage();
-        const first = activeStage.querySelector<HTMLElement>('section.mr-chapter');
+        const first = document.querySelector<HTMLElement>('section.mr-chapter');
         if (first) {
             const parsed = parseInt(first.getAttribute('data-chapter-index') || '', 10);
             if (!isNaN(parsed) && parsed >= minIdx) {
@@ -234,21 +233,23 @@ export class StageManager implements StageEngine {
         }
 
         this.currentChapterIndex = chapterIndex;
-        const activeStage = ensureActiveStage();
 
-        let currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${chapterIndex}"]`)
+        let currentSection = document.querySelector<HTMLElement>(`section.mr-chapter[data-chapter-index="${chapterIndex}"]`)
             || document.getElementById(`chapter-${chapterIndex}`)
-            || activeStage.querySelector<HTMLElement>('section.mr-chapter');
-
-        if (!currentSection) {
-            currentSection = document.querySelector<HTMLElement>('section.mr-chapter');
-            if (currentSection && !activeStage.contains(currentSection)) {
-                activeStage.appendChild(currentSection);
-            }
-        }
+            || document.querySelector<HTMLElement>('section.mr-chapter');
 
         if (!currentSection) {
             throw new Error(`[StageManager] Missing terminal stage section for chapter ${chapterIndex}`);
+        }
+
+        const allSections = document.body.querySelectorAll<HTMLElement>('section.mr-chapter');
+        allSections.forEach((sec) => {
+            if (sec !== currentSection) sec.remove();
+        });
+
+        const legacyStage = document.getElementById('mr-active-stage');
+        if (legacyStage) {
+            legacyStage.remove();
         }
 
         let chapterCss = '';
@@ -363,8 +364,7 @@ export class StageManager implements StageEngine {
                 return;
             }
 
-            const activeStage = ensureActiveStage();
-            const { section, bodyClasses } = mountChapterDirect(activeStage, htmlText, resolvedChapter);
+            const { section, bodyClasses } = mountChapterDirect(htmlText, resolvedChapter);
 
             const engine = this.getActiveLayoutEngine();
             const entry: StageEntry = {
@@ -454,9 +454,8 @@ export class StageManager implements StageEngine {
         const currentReqId = this.activeRequestId;
 
         const engine = this.getActiveLayoutEngine();
-        const activeStage = ensureActiveStage();
-        const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${this.currentChapterIndex}"]`)
-            || activeStage.querySelector<HTMLElement>('section.mr-chapter');
+        const currentSection = document.querySelector<HTMLElement>(`section.mr-chapter[data-chapter-index="${this.currentChapterIndex}"]`)
+            || document.querySelector<HTMLElement>('section.mr-chapter');
         const imagesPromise = currentSection ? ensureImagesLoaded(currentSection) : Promise.resolve();
 
         return imagesPromise.then(() => {
@@ -588,17 +587,15 @@ export class StageManager implements StageEngine {
 
     onPageModeChanged(wasPaged?: boolean): void {
         const currentIdx = this.getCurrentChapterIndex();
-        const activeStage = ensureActiveStage();
-
-        const currentSection = activeStage.querySelector<HTMLElement>(`[data-chapter-index="${currentIdx}"]`)
-            || activeStage.querySelector<HTMLElement>('section.mr-chapter');
+        const currentSection = document.querySelector<HTMLElement>(`section.mr-chapter[data-chapter-index="${currentIdx}"]`)
+            || document.querySelector<HTMLElement>('section.mr-chapter');
         let currentBlockIndex = 0;
         if (currentSection) {
             const isPrevPaged = wasPaged ?? !isPaged();
             currentBlockIndex = (isPrevPaged ? this.pagedLayout : this.scrollLayout).getVisibleBlockIndex(currentSection);
+            currentSection.style.transform = '';
         }
 
-        activeStage.style.transform = '';
         window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
 
         if (currentSection) {

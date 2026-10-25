@@ -234,15 +234,13 @@ export class ScrollLayout implements LayoutEngine {
             const chIdx = parseInt(section.getAttribute('data-chapter-index') || '-1', 10);
             this.restoreProgress(initialProgress, initialBlockIndex, chIdx, targetImagePath);
         } else if (initialProgress > 0) {
-            const targetY = section.offsetTop + Math.floor(maxScroll * initialProgress);
+            const targetY = Math.floor(maxScroll * initialProgress);
             const clampedY = Math.min(maxScroll, Math.max(0, targetY));
             window.scrollTo({ top: clampedY, behavior: 'instant' });
             this.reportProgress(clampedY, maxScroll, 0, section);
         } else {
-            const targetY = section.offsetTop;
-            const clampedY = Math.min(maxScroll, Math.max(0, targetY));
-            window.scrollTo({ top: clampedY, behavior: 'instant' });
-            this.reportProgress(clampedY, maxScroll, 0, section);
+            window.scrollTo({ top: 0, behavior: 'instant' });
+            this.reportProgress(0, maxScroll, 0, section);
         }
     }
 
@@ -289,8 +287,7 @@ export class ScrollLayout implements LayoutEngine {
         }
 
         const clamped = Math.min(1.0, Math.max(0.0, Number.isFinite(progress) ? progress : 0.0));
-        const chapterTop = currentSection ? currentSection.offsetTop : 0;
-        const targetY = chapterTop + Math.floor(maxScrollY * clamped);
+        const targetY = Math.floor(maxScrollY * clamped);
         const clampedY = Math.min(maxScrollY, targetY);
         window.scrollTo({ top: clampedY, behavior: 'instant' });
         this.reportProgress(clampedY, maxScrollY, blockIndex, currentSection, targetIdx >= 0 ? targetIdx : undefined);
@@ -323,7 +320,7 @@ export class ScrollLayout implements LayoutEngine {
         section?: HTMLElement | null,
         chapterIndex?: number
     ): void {
-        const targetSection = section || this.currentSection || document.querySelector<HTMLElement>('#mr-active-stage > section.mr-chapter');
+        const targetSection = section || this.currentSection || document.querySelector<HTMLElement>('section.mr-chapter');
 
         let resolvedChapterIndex: number | undefined = (typeof chapterIndex === 'number' && Number.isInteger(chapterIndex) && chapterIndex >= 0)
             ? chapterIndex
