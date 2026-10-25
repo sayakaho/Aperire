@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.data.storage
+package com.dollchestra.aperire.data.preferences
 
 import android.security.keystore.KeyGenParameterSpec
 import org.junit.Assert.assertEquals

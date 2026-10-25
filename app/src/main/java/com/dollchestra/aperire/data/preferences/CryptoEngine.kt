@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.data.storage
+package com.dollchestra.aperire.data.preferences
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -11,10 +11,10 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * 基于 AndroidKeyStore (AES-256-GCM) 的凭证加解密引擎。
+ * 基于 AndroidKeyStore (AES-256-GCM) 的偏好存储凭证加解密引擎。
  * 密文格式统一为 `enc:v1:Base64(IV || 密文 || GCM Tag)`。
  */
-object CryptoEngine {
+internal object CryptoEngine {
 
     private const val TAG = "CryptoEngine"
     private const val KEY_ALIAS = "aperire_credentials_key"

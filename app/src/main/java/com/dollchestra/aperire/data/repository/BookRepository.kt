@@ -13,7 +13,6 @@ import com.dollchestra.aperire.data.parser.epub.EpubParser
 import com.dollchestra.aperire.data.parser.txt.TxtParser
 import com.dollchestra.aperire.data.remote.sync.SyncBookManifestRecord
 import com.dollchestra.aperire.data.storage.BookStorageHelper
-import com.dollchestra.aperire.data.storage.CoverBitmapDecoder
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
@@ -357,7 +356,7 @@ class BookRepository(
 
     suspend fun loadCoverBitmap(bookId: Long, reqWidth: Int, reqHeight: Int): Bitmap? = withContext(Dispatchers.IO) {
         val file = getOrExtractCoverFile(bookId) ?: return@withContext null
-        CoverBitmapDecoder.decodeSampled(file, reqWidth, reqHeight)
+        BookStorageHelper.decodeSampledBitmap(file, reqWidth, reqHeight)
     }
 
     suspend fun loadChapterBlocks(bookId: Long, chapterIndex: Int): List<ReaderBlock> = withContext(Dispatchers.IO) {
