@@ -7,12 +7,12 @@ import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.parser.epub.EpubChapterPipeline
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Chapter
-import com.dollchestra.aperire.domain.reader.math.ReaderPathMath
+import com.dollchestra.aperire.domain.reader.EpubSliceMapper
+import com.dollchestra.aperire.domain.reader.InitialReaderConfig
+import com.dollchestra.aperire.domain.reader.ReaderJson
+import com.dollchestra.aperire.domain.reader.ReaderPathMath
+import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
-import com.dollchestra.aperire.domain.reader.service.EpubSliceMapper
-import com.dollchestra.aperire.domain.reader.protocol.InitialReaderConfig
-import com.dollchestra.aperire.domain.reader.protocol.ReaderJson
-import com.dollchestra.aperire.domain.reader.math.ReaderSeekMath
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

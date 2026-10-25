@@ -1,9 +1,9 @@
-package com.dollchestra.aperire.domain.reader.service
+package com.dollchestra.aperire.domain.book
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class WordCounterTest {
+class ChapterTest {
 
     @Test
     fun countWords_emptyAndNull() {
@@ -29,7 +29,6 @@ class WordCounterTest {
 
     @Test
     fun countWords_mixedChineseAndEnglish() {
-        // "三体" (2) + "The" (1) + "Three-Body" (1) + "Problem" (1) + "刘慈欣" (3) = 8
         val text = "三体 (The Three-Body Problem) - 刘慈欣"
         assertEquals(8L, WordCounter.countWords(text))
     }

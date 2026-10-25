@@ -53,10 +53,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.reader.DampedOverscrollMath
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
-import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
 import com.dollchestra.aperire.ui.components.coverMemoryCache
 import com.dollchestra.aperire.ui.theme.bookCoverShape
 

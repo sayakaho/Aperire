@@ -6,9 +6,9 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
+import com.dollchestra.aperire.domain.book.WordCounter
 import com.dollchestra.aperire.domain.reader.ReaderBlock
 import com.dollchestra.aperire.domain.reader.TextType
-import com.dollchestra.aperire.domain.reader.service.WordCounter
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream

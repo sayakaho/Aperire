@@ -6,7 +6,7 @@ import android.graphics.Canvas
 import android.view.MotionEvent
 import android.webkit.WebView
 import android.widget.EdgeEffect
-import com.dollchestra.aperire.domain.reader.math.DampedOverscrollMath
+import com.dollchestra.aperire.domain.reader.DampedOverscrollMath
 
 /**
  * 专为富文本与垂直连续排版定制的阅读器 WebView 宿主视图。

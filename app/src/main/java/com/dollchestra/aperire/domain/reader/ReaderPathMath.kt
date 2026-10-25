@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.domain.reader.math
+package com.dollchestra.aperire.domain.reader
 
 import com.dollchestra.aperire.domain.book.Chapter
 
@@ -55,9 +55,6 @@ object ReaderPathMath {
         return true
     }
 
-    /**
-     * 解析相对于基准目录 [baseDir] 的相对路径 [relativePath] 并返回规范化路径。
-     */
     fun resolveRelative(baseDir: String, relativePath: String): String {
         val trimmedRel = relativePath.trim()
         if (trimmedRel.isEmpty()) return normalizePath(baseDir)
@@ -68,7 +65,6 @@ object ReaderPathMath {
 
     /**
      * 根据目标相对路径或带 `#` 锚点的 URL 在章节列表中定位目标章节。
-     *
      * 包含锚点时优先精确匹配 `filePath#anchor`，未命中特定锚点时回退匹配基准文件路径。
      */
     fun findChapterByPathOrAnchor(
@@ -141,7 +137,7 @@ object ReaderPathMath {
     /**
      * 容错 UTF-8 百分号解码：仅对合法 `%XX` 字节序列按 UTF-8 解码，保留孤立 `%` 与 `+` 原义。
      */
-    private fun safeDecodeUrl(path: String): String {
+    fun safeDecodeUrl(path: String): String {
         if (!path.contains('%')) return path
         val len = path.length
         val sb = StringBuilder(len)

@@ -5,7 +5,7 @@ import android.os.ParcelFileDescriptor
 import androidx.collection.LruCache
 import com.dollchestra.aperire.data.parser.trimIncompleteUtf8TrailingBytes
 import com.dollchestra.aperire.data.storage.BookStorageHelper
-import com.dollchestra.aperire.domain.reader.math.ReaderPathMath.normalizePath
+import com.dollchestra.aperire.domain.reader.ReaderPathMath.normalizePath
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipFile as CommonsZipFile
 import java.io.File

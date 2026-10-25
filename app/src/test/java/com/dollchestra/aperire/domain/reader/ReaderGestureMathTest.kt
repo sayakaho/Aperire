@@ -1,11 +1,84 @@
-package com.dollchestra.aperire.domain.reader.math
+package com.dollchestra.aperire.domain.reader
 
-import com.dollchestra.aperire.domain.reader.ReaderTapAction
-import com.dollchestra.aperire.domain.reader.TapZoneLayout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ReaderTapZoneMathTest {
+class ReaderGestureMathTest {
+
+    @Test
+    fun testThresholdCalculation() {
+        val density = 2.5f
+        val threshold = DampedOverscrollMath.thresholdPx(density)
+        assertEquals(72f * 2.5f, threshold, 0.001f)
+
+        val maxPull = DampedOverscrollMath.maxPullPx(threshold)
+        assertEquals(threshold * 1.20f, maxPull, 0.001f)
+
+        assertEquals(0f, DampedOverscrollMath.thresholdPx(Float.MAX_VALUE, 72f), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.thresholdPx(Float.NaN), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.thresholdPx(Float.POSITIVE_INFINITY), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.thresholdPx(-2.5f), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.thresholdPx(2.5f, -72f), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.maxPullPx(-100f), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.maxPullPx(Float.MAX_VALUE), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.maxPullPx(Float.NaN), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.maxPullPx(Float.POSITIVE_INFINITY), 0.001f)
+    }
+
+    @Test
+    fun testClosedFormDampedOffset() {
+        val thresholdPx = 100f
+        val maxPull = 120f
+
+        assertEquals(0f, DampedOverscrollMath.dampedOffset(0f, thresholdPx), 0.001f)
+        val tinyPull = DampedOverscrollMath.dampedOffset(1f, thresholdPx)
+        assertEquals(1f, tinyPull, 0.01f)
+
+        val triggerOffset = DampedOverscrollMath.dampedOffset(144f, thresholdPx)
+        assertEquals(100f, triggerOffset, 0.5f)
+
+        val offset200 = DampedOverscrollMath.dampedOffset(200f, thresholdPx)
+        val offset400 = DampedOverscrollMath.dampedOffset(400f, thresholdPx)
+        val offset800 = DampedOverscrollMath.dampedOffset(800f, thresholdPx)
+        assertTrue(offset200 > triggerOffset)
+        assertTrue(offset400 > offset200)
+        assertTrue(offset800 > offset400)
+        assertTrue(offset800 <= maxPull)
+        assertEquals(maxPull, offset800, 1.0f)
+
+        assertEquals(0f, DampedOverscrollMath.dampedOffset(-10f, thresholdPx), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.dampedOffset(100f, 0f), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.dampedOffset(Float.NaN, thresholdPx), 0.001f)
+    }
+
+    @Test
+    fun testZeroJitterRatcheting() {
+        val thresholdPx = 100f
+        val centerRaw = 144f
+        val centerOffset = DampedOverscrollMath.dampedOffset(centerRaw, thresholdPx)
+
+        val plusJitter = DampedOverscrollMath.dampedOffset(centerRaw + 2f, thresholdPx)
+        val minusJitter = DampedOverscrollMath.dampedOffset(centerRaw - 2f, thresholdPx)
+
+        val deltaPlus = plusJitter - centerOffset
+        val deltaMinus = centerOffset - minusJitter
+        assertEquals(deltaPlus, deltaMinus, 0.05f)
+        assertEquals(centerOffset, DampedOverscrollMath.dampedOffset(centerRaw, thresholdPx), 0.0001f)
+    }
+
+    @Test
+    fun testProgressScaling() {
+        val thresholdPx = 100f
+        assertEquals(0f, DampedOverscrollMath.progress(0f, thresholdPx), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.progress(-20f, thresholdPx), 0.001f)
+        assertEquals(0f, DampedOverscrollMath.progress(50f, 0f), 0.001f)
+        assertEquals(1.0f, DampedOverscrollMath.progress(144f, thresholdPx), 0.005f)
+
+        val progLarge = DampedOverscrollMath.progress(800f, thresholdPx)
+        assertTrue(progLarge <= 1.20f)
+        assertEquals(1.20f, progLarge, 0.01f)
+    }
 
     @Test
     fun testLeftRightLayout() {
@@ -30,10 +103,8 @@ class ReaderTapZoneMathTest {
 
     @Test
     fun testOneHandedModeForcesNextPage() {
-        // 翻页热区均变为 NextPage
         assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.1f, 0.5f, TapZoneLayout.LeftRight, oneHandedMode = true))
         assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.9f, 0.5f, TapZoneLayout.LeftRight, oneHandedMode = true))
-        // 中间依然唤起控制栏
         assertEquals(ReaderTapAction.ToggleControls, ReaderTapZoneMath.resolveTapAction(0.5f, 0.5f, TapZoneLayout.LeftRight, oneHandedMode = true))
     }
 
@@ -56,28 +127,19 @@ class ReaderTapZoneMathTest {
             ReaderTapAction.PrevPage, ReaderTapAction.ToggleControls, ReaderTapAction.NextPage,
             ReaderTapAction.PrevPage, ReaderTapAction.NextPage, ReaderTapAction.NextPage
         )
-        // Top-left
         assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapAction(0.1f, 0.1f, TapZoneLayout.Custom, customGridActions = actions))
-        // Center
         assertEquals(ReaderTapAction.ToggleControls, ReaderTapZoneMath.resolveTapAction(0.5f, 0.5f, TapZoneLayout.Custom, customGridActions = actions))
-        // Bottom-right
         assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.8f, 0.8f, TapZoneLayout.Custom, customGridActions = actions))
-        // 坐标越界安全夹紧
         assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapAction(-0.5f, -0.5f, TapZoneLayout.Custom, customGridActions = actions))
         assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(1.5f, 1.5f, TapZoneLayout.Custom, customGridActions = actions))
     }
 
     @Test
     fun testRtlDirectionFlipping() {
-        // LTR (默认): 左侧 Prev, 右侧 Next
         assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapAction(0.1f, 0.5f, TapZoneLayout.LeftRight, isRtl = false))
         assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.9f, 0.5f, TapZoneLayout.LeftRight, isRtl = false))
-
-        // RTL (竖排/日漫): 左侧 Next, 右侧 Prev
         assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.1f, 0.5f, TapZoneLayout.LeftRight, isRtl = true))
         assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapAction(0.9f, 0.5f, TapZoneLayout.LeftRight, isRtl = true))
-
-        // EdgeOnly + RTL
         assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.05f, 0.5f, TapZoneLayout.EdgeOnly, isRtl = true))
         assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapAction(0.95f, 0.5f, TapZoneLayout.EdgeOnly, isRtl = true))
     }

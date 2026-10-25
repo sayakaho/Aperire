@@ -63,8 +63,7 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.book.matchesOffset
-import com.dollchestra.aperire.domain.reader.ReaderStatusBarMetrics
-import com.dollchestra.aperire.domain.reader.math.ReaderSeekMath
+import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.ui.theme.bookCoverShape
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvas
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState

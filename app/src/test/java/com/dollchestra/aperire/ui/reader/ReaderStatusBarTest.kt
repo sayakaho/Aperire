@@ -2,8 +2,8 @@ package com.dollchestra.aperire.ui.reader
 
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
-import com.dollchestra.aperire.domain.reader.ReaderStatusBarMetrics
 import com.dollchestra.aperire.ui.reader.shell.parseBatteryState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,7 +108,7 @@ class ReaderStatusBarTest {
         } else {
             uiState.chapterPageCounts
         }
-        val table = com.dollchestra.aperire.domain.reader.math.ReaderSeekMath.buildPhysicalPageTable(
+        val table = ReaderSeekMath.buildPhysicalPageTable(
             chapters = chapters,
             chapterPageSamples = effectiveSamples,
             fontSizeSp = settings.fontSizeSp,

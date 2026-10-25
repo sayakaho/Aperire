@@ -2,7 +2,7 @@ package com.dollchestra.aperire.data.parser.epub
 
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
-import com.dollchestra.aperire.domain.reader.math.ReaderPathMath
+import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser

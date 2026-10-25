@@ -246,6 +246,34 @@ data class ReadingSettings(
         StatusBarSlot.FooterRight -> footerRightComponent
     }
 
+    /**
+     * 计算影响章节物理分页度量的统一排版布局签名。
+     */
+    fun computeLayoutSignature(): Int {
+        var result = fontSizeSp.hashCode()
+        result = 31 * result + lineHeightMultiplier.hashCode()
+        result = 31 * result + paragraphSpacingDp.hashCode()
+        result = 31 * result + fontPreset.hashCode()
+        result = 31 * result + fontWeight.hashCode()
+        result = 31 * result + letterSpacingSp.hashCode()
+        result = 31 * result + wordSpacingSp.hashCode()
+        result = 31 * result + indentChars.hashCode()
+        result = 31 * result + textAlign.hashCode()
+        result = 31 * result + isHyphenationEnabled.hashCode()
+        result = 31 * result + overrideBookFont.hashCode()
+        result = 31 * result + overrideBookLayout.hashCode()
+        result = 31 * result + disabledCssFilters.hashCode()
+        result = 31 * result + chineseVariant.hashCode()
+        result = 31 * result + isMergeEmptyLinesEnabled.hashCode()
+        result = 31 * result + pageMode.hashCode()
+        result = 31 * result + scrollOverlapDp.hashCode()
+        result = 31 * result + pagePaddingTopDp.hashCode()
+        result = 31 * result + pagePaddingBottomDp.hashCode()
+        result = 31 * result + pagePaddingLeftDp.hashCode()
+        result = 31 * result + pagePaddingRightDp.hashCode()
+        return result
+    }
+
     companion object {
         val DEFAULT = ReadingSettings()
     }

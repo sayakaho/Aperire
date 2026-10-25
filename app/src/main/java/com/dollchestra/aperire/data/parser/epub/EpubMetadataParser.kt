@@ -1,6 +1,6 @@
 package com.dollchestra.aperire.data.parser.epub
 
-import com.dollchestra.aperire.domain.reader.math.ReaderPathMath
+import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 

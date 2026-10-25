@@ -6,9 +6,8 @@ import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.ReaderBlock
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.book.TocNode
-import com.dollchestra.aperire.domain.reader.math.PhysicalPageTable
-import com.dollchestra.aperire.domain.reader.math.ReaderSeekMath
-import com.dollchestra.aperire.domain.reader.ReaderStatusBarMetrics
+import com.dollchestra.aperire.domain.reader.PhysicalPageTable
+import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 
 /**
  * 阅读器主界面不可变 UI 状态载体。
@@ -102,65 +101,76 @@ data class ReaderUiState(
 }
 
 /**
- * 从阅读器当前 UI 状态与全局排版偏好中推导并构建状态栏渲染度量快照。
+ * 阅读界面顶部与底部状态栏的业务度量数据快照。
  */
-fun ReaderStatusBarMetrics.Companion.from(uiState: ReaderUiState, pageTable: PhysicalPageTable): ReaderStatusBarMetrics {
-    val totalChapters = uiState.chapters.size.coerceAtLeast(1)
-    val currentChapterTitle = uiState.chapters.getOrNull(uiState.currentChapterIndex)?.title ?: ""
-    val currentProgressPercent = uiState.currentProgressPercent
-    val currentChapterProgress = uiState.currentChapterProgress
-    val chapterNumber = (uiState.currentChapterIndex + 1).coerceIn(1, totalChapters)
-    val (currentPhysicalPage, totalPhysicalPages) = ReaderSeekMath.calculatePhysicalPagesFast(
-        table = pageTable,
-        currentChapterIndex = uiState.currentChapterIndex,
-        currentPageInChapter = uiState.currentPage,
-        totalPagesInChapter = uiState.totalPages,
-        chapterProgress = currentChapterProgress
-    )
-    return ReaderStatusBarMetrics(
-        chapterTitle = currentChapterTitle,
-        chapterNumber = chapterNumber,
-        totalChapters = totalChapters,
-        currentPage = uiState.currentPage,
-        totalPages = uiState.totalPages,
-        progressPercent = currentProgressPercent,
-        chapterProgress = currentChapterProgress,
-        currentStandardPage = currentPhysicalPage,
-        totalStandardPages = totalPhysicalPages
-    )
-}
+data class ReaderStatusBarMetrics(
+    val chapterTitle: String,
+    val chapterNumber: Int,
+    val totalChapters: Int,
+    val currentPage: Int,
+    val totalPages: Int,
+    val progressPercent: Float,
+    val chapterProgress: Float = 0f,
+    val currentStandardPage: Int,
+    val totalStandardPages: Int
+) {
+    companion object {
+        fun from(uiState: ReaderUiState, pageTable: PhysicalPageTable): ReaderStatusBarMetrics {
+            val totalChapters = uiState.chapters.size.coerceAtLeast(1)
+            val currentChapterTitle = uiState.chapters.getOrNull(uiState.currentChapterIndex)?.title ?: ""
+            val currentProgressPercent = uiState.currentProgressPercent
+            val currentChapterProgress = uiState.currentChapterProgress
+            val chapterNumber = (uiState.currentChapterIndex + 1).coerceIn(1, totalChapters)
+            val (currentPhysicalPage, totalPhysicalPages) = ReaderSeekMath.calculatePhysicalPagesFast(
+                table = pageTable,
+                currentChapterIndex = uiState.currentChapterIndex,
+                currentPageInChapter = uiState.currentPage,
+                totalPagesInChapter = uiState.totalPages,
+                chapterProgress = currentChapterProgress
+            )
+            return ReaderStatusBarMetrics(
+                chapterTitle = currentChapterTitle,
+                chapterNumber = chapterNumber,
+                totalChapters = totalChapters,
+                currentPage = uiState.currentPage,
+                totalPages = uiState.totalPages,
+                progressPercent = currentProgressPercent,
+                chapterProgress = currentChapterProgress,
+                currentStandardPage = currentPhysicalPage,
+                totalStandardPages = totalPhysicalPages
+            )
+        }
 
-/**
- * 从阅读器当前 UI 状态与全局排版偏好中推导并构建状态栏渲染度量快照。
- */
-fun ReaderStatusBarMetrics.Companion.from(uiState: ReaderUiState, settings: ReadingSettings): ReaderStatusBarMetrics {
-    val totalChapters = uiState.chapters.size.coerceAtLeast(1)
-    val currentChapterTitle = uiState.chapters.getOrNull(uiState.currentChapterIndex)?.title ?: ""
-    val currentProgressPercent = uiState.currentProgressPercent
-    val currentChapterProgress = uiState.currentChapterProgress
-    val chapterNumber = (uiState.currentChapterIndex + 1).coerceIn(1, totalChapters)
-    val (currentPhysicalPage, totalPhysicalPages) = ReaderSeekMath.calculateEstimatedPhysicalPages(
-        chapters = uiState.chapters,
-        currentChapterIndex = uiState.currentChapterIndex,
-        currentPageInChapter = uiState.currentPage,
-        totalPagesInChapter = uiState.totalPages,
-        chapterProgress = currentChapterProgress,
-        chapterPageSamples = uiState.chapterPageCounts,
-        fontSizeSp = settings.fontSizeSp,
-        lineHeightMultiplier = settings.lineHeightMultiplier,
-        wordCount = uiState.book?.wordCount ?: 0L,
-        totalBytes = uiState.totalBytes
-    )
-    return ReaderStatusBarMetrics(
-        chapterTitle = currentChapterTitle,
-        chapterNumber = chapterNumber,
-        totalChapters = totalChapters,
-        currentPage = uiState.currentPage,
-        totalPages = uiState.totalPages,
-        progressPercent = currentProgressPercent,
-        chapterProgress = currentChapterProgress,
-        currentStandardPage = currentPhysicalPage,
-        totalStandardPages = totalPhysicalPages
-    )
+        fun from(uiState: ReaderUiState, settings: ReadingSettings): ReaderStatusBarMetrics {
+            val totalChapters = uiState.chapters.size.coerceAtLeast(1)
+            val currentChapterTitle = uiState.chapters.getOrNull(uiState.currentChapterIndex)?.title ?: ""
+            val currentProgressPercent = uiState.currentProgressPercent
+            val currentChapterProgress = uiState.currentChapterProgress
+            val chapterNumber = (uiState.currentChapterIndex + 1).coerceIn(1, totalChapters)
+            val (currentPhysicalPage, totalPhysicalPages) = ReaderSeekMath.calculateEstimatedPhysicalPages(
+                chapters = uiState.chapters,
+                currentChapterIndex = uiState.currentChapterIndex,
+                currentPageInChapter = uiState.currentPage,
+                totalPagesInChapter = uiState.totalPages,
+                chapterProgress = currentChapterProgress,
+                chapterPageSamples = uiState.chapterPageCounts,
+                fontSizeSp = settings.fontSizeSp,
+                lineHeightMultiplier = settings.lineHeightMultiplier,
+                wordCount = uiState.book?.wordCount ?: 0L,
+                totalBytes = uiState.totalBytes
+            )
+            return ReaderStatusBarMetrics(
+                chapterTitle = currentChapterTitle,
+                chapterNumber = chapterNumber,
+                totalChapters = totalChapters,
+                currentPage = uiState.currentPage,
+                totalPages = uiState.totalPages,
+                progressPercent = currentProgressPercent,
+                chapterProgress = currentChapterProgress,
+                currentStandardPage = currentPhysicalPage,
+                totalStandardPages = totalPhysicalPages
+            )
+        }
+    }
 }
 

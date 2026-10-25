@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.reader
 
-import com.dollchestra.aperire.domain.reader.protocol.ReaderOutboundEvent
+import com.dollchestra.aperire.domain.reader.PullDirection
+import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,11 +89,11 @@ class EpubBridgeHandlerTest {
         assertEquals(2, events.size)
         val pull = events[0] as ReaderOutboundEvent.DampedPull
         assertEquals(0.4f, pull.progress, 0.001f)
-        assertEquals(com.dollchestra.aperire.domain.reader.protocol.PullDirection.LEFT, pull.direction)
+        assertEquals(PullDirection.LEFT, pull.direction)
 
         val release = events[1] as ReaderOutboundEvent.DampedRelease
         assertTrue(release.triggered)
-        assertEquals(com.dollchestra.aperire.domain.reader.protocol.PullDirection.LEFT, release.direction)
+        assertEquals(PullDirection.LEFT, release.direction)
     }
 
     @Test

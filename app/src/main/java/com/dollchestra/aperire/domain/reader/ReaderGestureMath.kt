@@ -1,7 +1,45 @@
-package com.dollchestra.aperire.domain.reader.math
+package com.dollchestra.aperire.domain.reader
 
-import com.dollchestra.aperire.domain.reader.ReaderTapAction
-import com.dollchestra.aperire.domain.reader.TapZoneLayout
+import kotlin.math.tanh
+
+/**
+ * 边界过冲阻尼与拉满进度物理计算：采用闭式双曲渐近阻尼映射（tanh），
+ * 消除离散欧拉积分带来的手速击穿、帧率敏感与微颤漂移。
+ */
+object DampedOverscrollMath {
+
+    const val THRESHOLD_DP: Float = 72f
+    const val MAX_PULL_FACTOR: Float = 1.20f
+
+    fun thresholdPx(density: Float, thresholdDp: Float = THRESHOLD_DP): Float {
+        if (!density.isFinite() || !thresholdDp.isFinite() || density <= 0f || thresholdDp <= 0f) {
+            return 0f
+        }
+        return (thresholdDp * density).takeIf { it.isFinite() } ?: 0f
+    }
+
+    fun maxPullPx(thresholdPx: Float): Float {
+        if (!thresholdPx.isFinite() || thresholdPx <= 0f) return 0f
+        return (thresholdPx * MAX_PULL_FACTOR).takeIf { it.isFinite() } ?: 0f
+    }
+
+    /**
+     * 闭式双曲渐近阻尼映射：f(x) = maxPull * tanh(x / maxPull)。
+     * 原点 1:1 跟手（f'(0) = 1.0），在 rawPullPx ≈ 1.44 * thresholdPx 处达到 100% 换章阈值。
+     */
+    fun dampedOffset(rawPullPx: Float, thresholdPx: Float): Float {
+        val limit = maxPullPx(thresholdPx)
+        if (limit <= 0f || !rawPullPx.isFinite() || rawPullPx <= 0f) return 0f
+        val ratio = (rawPullPx / limit).toDouble()
+        val damped = limit.toDouble() * tanh(ratio)
+        return damped.toFloat().coerceIn(0f, limit)
+    }
+
+    fun progress(rawPullPx: Float, thresholdPx: Float): Float {
+        if (!rawPullPx.isFinite() || !thresholdPx.isFinite() || thresholdPx <= 0f || rawPullPx <= 0f) return 0f
+        return dampedOffset(rawPullPx, thresholdPx) / thresholdPx
+    }
+}
 
 /**
  * 依据视口归一化坐标 `[0f, 1f]` 与手势布局配置裁决点击动作。

@@ -3,7 +3,7 @@ package com.dollchestra.aperire.ui.reader
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.matchesOffset
-import com.dollchestra.aperire.domain.reader.math.ReaderSeekMath
+import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -3,8 +3,8 @@ package com.dollchestra.aperire.data.parser.epub
 import androidx.collection.LruCache
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
-import com.dollchestra.aperire.domain.reader.math.ReaderPathMath
-import com.dollchestra.aperire.domain.reader.service.WordCounter
+import com.dollchestra.aperire.domain.book.WordCounter
+import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import org.jsoup.Jsoup
 import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Document

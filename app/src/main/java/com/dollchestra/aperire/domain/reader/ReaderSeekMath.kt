@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.domain.reader.math
+package com.dollchestra.aperire.domain.reader
 
 import com.dollchestra.aperire.domain.book.Chapter
 import kotlin.math.abs

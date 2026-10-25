@@ -4,8 +4,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.webkit.WebView
-import com.dollchestra.aperire.domain.reader.protocol.ReaderInboundCommand
-import com.dollchestra.aperire.domain.reader.protocol.ReaderJson
+import com.dollchestra.aperire.domain.reader.ReaderInboundCommand
+import com.dollchestra.aperire.domain.reader.ReaderJson
 
 /**
  * 原生向 Web Reader 下发控制指令的执行器（Inbound Bridge Commander）。

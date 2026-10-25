@@ -23,8 +23,8 @@ import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.library.ReadingSession
 import com.dollchestra.aperire.domain.reader.ReadingThemePreset
-import com.dollchestra.aperire.domain.reader.service.EpubSliceMapper
-import com.dollchestra.aperire.domain.reader.math.ReaderSeekMath
+import com.dollchestra.aperire.domain.reader.ReaderPathMath
+import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -199,7 +199,7 @@ class ReaderViewModel(
      */
     fun resolveImageBytes(urlOrPath: String): ByteArray? {
         val archive = getOrCreateEpubArchive() ?: return null
-        val targetPath = com.dollchestra.aperire.domain.reader.math.ReaderPathMath.normalizePath(
+        val targetPath = ReaderPathMath.normalizePath(
             if (urlOrPath.contains(".epub.local/")) {
                 urlOrPath.substringAfter(".epub.local/").substringBefore('?').substringBefore('#')
             } else {
@@ -275,7 +275,7 @@ class ReaderViewModel(
         viewModelScope.launch {
             var lastLayoutSignature: Int? = null
             settingsStore.settingsFlow.collect { readingSettings ->
-                val currentSig = EpubSliceMapper.computeLayoutSignature(readingSettings)
+                val currentSig = readingSettings.computeLayoutSignature()
                 if (lastLayoutSignature != null && lastLayoutSignature != currentSig) {
                     _uiState.update { it.copy(chapterPageCounts = emptyMap()) }
                 }

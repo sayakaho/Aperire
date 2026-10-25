@@ -7,7 +7,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.dollchestra.aperire.domain.book.Chapter
-import com.dollchestra.aperire.domain.reader.math.ReaderPathMath
+import com.dollchestra.aperire.domain.reader.ReaderPathMath
 
 /**
  * EPUB 阅读器专用 WebViewClient 资源拦截与链接路由适配器。
