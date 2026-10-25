@@ -1,0 +1,362 @@
+package com.dollchestra.aperire.data.db
+
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Update
+import androidx.room.Upsert
+import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.book.ReadingProgress
+import kotlinx.coroutines.flow.Flow
+
+@Entity(
+    tableName = "books",
+    indices = [
+        Index(value = ["originalFileName", "fileSize"]),
+        Index(value = ["sourceUri"], unique = true),
+        Index(value = ["fileHash"]),
+        Index(value = ["lastReadAt"]),
+        Index(value = ["bookUuid"], unique = true)
+    ]
+)
+data class BookEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    val bookUuid: String = "",
+    val title: String,
+    val originalFileName: String = "",
+    val sourceUri: String? = null,
+    val fileHash: String? = null,
+    val fileUri: String,
+    val fileSize: Long,
+    val format: String,
+    val charset: String,
+    val totalChapters: Int,
+    val author: String? = null,
+    val series: String? = null,
+    val seriesPosition: Float? = null,
+    val coverPath: String? = null,
+    val wordCount: Long = 0L,
+    val originalTitle: String? = null,
+    val subtitle: String? = null,
+    val illustrator: String? = null,
+    val translator: String? = null,
+    val publisher: String? = null,
+    val publishDate: String? = null,
+    val extent: String? = null,
+    val publicationType: String? = null,
+    val sourceUrl: String? = null,
+    val isbn: String? = null,
+    val language: String? = null,
+    val subjects: String? = null,
+    val rights: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val lastReadAt: Long = 0L,
+    val fileLastModified: Long = 0L
+) {
+    fun toDomain(manifest: BookManifestEntity? = null): Book = Book(
+        id = id,
+        bookUuid = bookUuid,
+        title = title,
+        originalFileName = originalFileName,
+        sourceUri = sourceUri,
+        fileHash = fileHash,
+        fileUri = fileUri,
+        fileSize = fileSize,
+        format = format,
+        charset = charset,
+        totalChapters = totalChapters,
+        author = author,
+        description = manifest?.description,
+        series = series,
+        seriesPosition = seriesPosition,
+        coverPath = coverPath,
+        wordCount = wordCount,
+        originalTitle = originalTitle,
+        subtitle = subtitle,
+        illustrator = illustrator,
+        translator = translator,
+        publisher = publisher,
+        publishDate = publishDate,
+        extent = extent,
+        publicationType = publicationType,
+        sourceUrl = sourceUrl,
+        isbn = isbn,
+        language = language,
+        subjects = subjects,
+        rights = rights,
+        createdAt = createdAt,
+        lastReadAt = lastReadAt,
+        fileLastModified = fileLastModified,
+        tocJson = manifest?.tocJson,
+        illustrationsJson = manifest?.illustrationsJson
+    )
+
+    companion object {
+        fun fromDomain(book: Book): BookEntity = BookEntity(
+            id = book.id,
+            bookUuid = book.bookUuid,
+            title = book.title,
+            originalFileName = book.originalFileName,
+            sourceUri = book.sourceUri,
+            fileHash = book.fileHash,
+            fileUri = book.fileUri,
+            fileSize = book.fileSize,
+            format = book.format,
+            charset = book.charset,
+            totalChapters = book.totalChapters,
+            author = book.author,
+            series = book.series,
+            seriesPosition = book.seriesPosition,
+            coverPath = book.coverPath,
+            wordCount = book.wordCount,
+            originalTitle = book.originalTitle,
+            subtitle = book.subtitle,
+            illustrator = book.illustrator,
+            translator = book.translator,
+            publisher = book.publisher,
+            publishDate = book.publishDate,
+            extent = book.extent,
+            publicationType = book.publicationType,
+            sourceUrl = book.sourceUrl,
+            isbn = book.isbn,
+            language = book.language,
+            subjects = book.subjects,
+            rights = book.rights,
+            createdAt = book.createdAt,
+            lastReadAt = book.lastReadAt,
+            fileLastModified = book.fileLastModified
+        )
+
+        fun extractManifest(book: Book): BookManifestEntity = BookManifestEntity(
+            bookId = book.id,
+            description = book.description,
+            tocJson = book.tocJson,
+            illustrationsJson = book.illustrationsJson
+        )
+    }
+}
+
+/**
+ * 图书伴生清单实体，独立隔离大文本字段以避免 SQLite CursorWindow 溢出。
+ */
+@Entity(
+    tableName = "book_manifests",
+    foreignKeys = [
+        ForeignKey(
+            entity = BookEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["bookId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
+)
+data class BookManifestEntity(
+    @PrimaryKey
+    val bookId: Long,
+    val description: String? = null,
+    val tocJson: String? = null,
+    val illustrationsJson: String? = null
+)
+
+@Entity(
+    tableName = "chapters",
+    primaryKeys = ["bookId", "index"],
+    foreignKeys = [
+        ForeignKey(
+            entity = BookEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["bookId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
+)
+data class ChapterEntity(
+    val bookId: Long,
+    val index: Int,
+    val title: String,
+    val startByteOffset: Long = 0L,
+    val byteLength: Long,
+    val resourcePath: String? = null,
+    val charCount: Long = 0L,
+    val anchorId: String? = null
+) {
+    fun toDomain(): Chapter = Chapter(
+        bookId = bookId,
+        index = index,
+        title = title,
+        startByteOffset = startByteOffset,
+        byteLength = byteLength,
+        resourcePath = resourcePath,
+        charCount = charCount,
+        anchorId = anchorId
+    )
+
+    companion object {
+        fun fromDomain(chapter: Chapter): ChapterEntity = ChapterEntity(
+            bookId = chapter.bookId,
+            index = chapter.index,
+            title = chapter.title,
+            startByteOffset = chapter.startByteOffset,
+            byteLength = chapter.byteLength,
+            resourcePath = chapter.resourcePath,
+            charCount = chapter.charCount,
+            anchorId = chapter.anchorId
+        )
+    }
+}
+
+@Entity(
+    tableName = "reading_progress",
+    foreignKeys = [
+        ForeignKey(
+            entity = BookEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["bookId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
+)
+data class ReadingProgressEntity(
+    @PrimaryKey
+    val bookId: Long,
+    val resumeChapterIndex: Int,
+    val resumeCharOffset: Int,
+    val resumeChapterProgress: Float = 0f,
+    val resumeProgressPercent: Float,
+    val readChapterIndex: Int = 0,
+    val readCharOffset: Int = 0,
+    val readChapterProgress: Float = 0f,
+    val readProgressPercent: Float = 0f,
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    fun toDomain(): ReadingProgress = ReadingProgress(
+        bookId = bookId,
+        resumeChapterIndex = resumeChapterIndex,
+        resumeCharOffset = resumeCharOffset,
+        resumeChapterProgress = resumeChapterProgress,
+        resumeProgressPercent = resumeProgressPercent,
+        readChapterIndex = readChapterIndex,
+        readCharOffset = readCharOffset,
+        readChapterProgress = readChapterProgress,
+        readProgressPercent = readProgressPercent,
+        updatedAt = updatedAt
+    )
+
+    companion object {
+        fun fromDomain(progress: ReadingProgress): ReadingProgressEntity = ReadingProgressEntity(
+            bookId = progress.bookId,
+            resumeChapterIndex = progress.resumeChapterIndex,
+            resumeCharOffset = progress.resumeCharOffset,
+            resumeChapterProgress = progress.resumeChapterProgress,
+            resumeProgressPercent = progress.resumeProgressPercent,
+            readChapterIndex = progress.readChapterIndex,
+            readCharOffset = progress.readCharOffset,
+            readChapterProgress = progress.readChapterProgress,
+            readProgressPercent = progress.readProgressPercent,
+            updatedAt = progress.updatedAt
+        )
+    }
+}
+
+data class BookFingerprintProjection(
+    val sourceUri: String?,
+    val originalFileName: String,
+    val title: String,
+    val fileSize: Long,
+    val fileHash: String?
+)
+
+@Dao
+interface BookDao {
+
+    @Insert
+    suspend fun insertBook(book: BookEntity): Long
+
+    @Update
+    suspend fun updateBook(book: BookEntity): Int
+
+    @Query("SELECT * FROM books ORDER BY lastReadAt DESC")
+    fun getAllBooks(): Flow<List<BookEntity>>
+
+    @Query("SELECT sourceUri, originalFileName, title, fileSize, fileHash FROM books")
+    suspend fun getBookFingerprints(): List<BookFingerprintProjection>
+
+    @Query("SELECT * FROM books ORDER BY lastReadAt DESC LIMIT :limit")
+    suspend fun getInitialBooks(limit: Int = 20): List<BookEntity>
+
+    @Query("SELECT * FROM books WHERE id = :id LIMIT 1")
+    suspend fun getBookById(id: Long): BookEntity?
+
+    @Query("SELECT * FROM books WHERE sourceUri = :sourceUri LIMIT 1")
+    suspend fun getBookBySourceUri(sourceUri: String): BookEntity?
+
+    @Query("SELECT * FROM books WHERE originalFileName = :fileName AND fileSize = :fileSize LIMIT 1")
+    suspend fun getBookByOriginalFile(fileName: String, fileSize: Long): BookEntity?
+
+    @Query("SELECT * FROM books WHERE fileHash = :hash LIMIT 1")
+    suspend fun getBookByHash(hash: String): BookEntity?
+
+    @Query("SELECT * FROM books WHERE bookUuid = :uuid LIMIT 1")
+    suspend fun getBookByUuid(uuid: String): BookEntity?
+
+    @Query("DELETE FROM books WHERE id = :id")
+    suspend fun deleteBook(id: Long): Int
+
+    @Query("DELETE FROM books WHERE id IN (:ids)")
+    suspend fun deleteBooks(ids: Collection<Long>): Int
+
+    @Query("UPDATE books SET lastReadAt = :timestamp WHERE id = :id")
+    suspend fun updateLastRead(id: Long, timestamp: Long): Int
+
+    @Query("UPDATE books SET lastReadAt = :timestamp WHERE id = :id AND lastReadAt < :timestamp")
+    suspend fun updateLastReadIfNewer(id: Long, timestamp: Long): Int
+
+    @Query("UPDATE books SET coverPath = :coverPath WHERE id = :id")
+    suspend fun updateCoverPath(id: Long, coverPath: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertChapters(chapters: List<ChapterEntity>): List<Long>
+
+    @Query("SELECT * FROM chapters WHERE bookId = :bookId ORDER BY `index` ASC")
+    suspend fun getChapters(bookId: Long): List<ChapterEntity>
+
+    @Query("DELETE FROM chapters WHERE bookId = :bookId")
+    suspend fun deleteChaptersByBookId(bookId: Long): Int
+
+    @Query("UPDATE books SET wordCount = :wordCount WHERE id = :id")
+    suspend fun updateWordCount(id: Long, wordCount: Long): Int
+
+    @Query("SELECT * FROM chapters WHERE bookId = :bookId AND `index` = :index LIMIT 1")
+    suspend fun getChapter(bookId: Long, index: Int): ChapterEntity?
+
+    @Upsert
+    suspend fun upsertProgress(progress: ReadingProgressEntity): Long
+
+    @Query("SELECT * FROM reading_progress WHERE bookId = :bookId LIMIT 1")
+    suspend fun getProgress(bookId: Long): ReadingProgressEntity?
+
+    @Query("SELECT * FROM reading_progress WHERE bookId = :bookId LIMIT 1")
+    fun observeProgress(bookId: Long): Flow<ReadingProgressEntity?>
+
+    @Query("SELECT * FROM reading_progress")
+    fun getAllProgress(): Flow<List<ReadingProgressEntity>>
+
+    @Upsert
+    suspend fun upsertManifest(manifest: BookManifestEntity): Long
+
+    @Query("SELECT * FROM book_manifests WHERE bookId = :bookId LIMIT 1")
+    suspend fun getManifest(bookId: Long): BookManifestEntity?
+
+    @Query("SELECT bookId FROM book_manifests")
+    suspend fun getManifestBookIds(): List<Long>
+
+    @Query("UPDATE book_manifests SET illustrationsJson = :illustrationsJson WHERE bookId = :bookId")
+    suspend fun updateIllustrations(bookId: Long, illustrationsJson: String?): Int
+}

@@ -3,9 +3,9 @@ package com.dollchestra.aperire.data.repository
 import android.content.Context
 import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
-import com.dollchestra.aperire.data.db.dao.CategoryDao
-import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
-import com.dollchestra.aperire.data.db.entity.CategoryEntity
+import com.dollchestra.aperire.data.db.BookCategoryCrossRef
+import com.dollchestra.aperire.data.db.CategoryDao
+import com.dollchestra.aperire.data.db.CategoryEntity
 import com.dollchestra.aperire.domain.library.BookCategoryBinding
 import com.dollchestra.aperire.domain.library.Category
 import kotlinx.coroutines.flow.Flow

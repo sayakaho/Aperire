@@ -1,13 +1,70 @@
-package com.dollchestra.aperire.data.db.dao
+package com.dollchestra.aperire.data.db
 
 import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Update
-import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
-import com.dollchestra.aperire.data.db.entity.CategoryEntity
+import com.dollchestra.aperire.domain.library.Category
 import kotlinx.coroutines.flow.Flow
+
+@Entity(
+    tableName = "categories",
+    indices = [Index(value = ["name"], unique = true)]
+)
+data class CategoryEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    val name: String,
+    val displayOrder: Int = 0,
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    fun toDomain(): Category = Category(
+        id = id,
+        name = name,
+        displayOrder = displayOrder,
+        createdAt = createdAt
+    )
+
+    companion object {
+        fun fromDomain(category: Category): CategoryEntity = CategoryEntity(
+            id = category.id,
+            name = category.name,
+            displayOrder = category.displayOrder,
+            createdAt = category.createdAt
+        )
+    }
+}
+
+@Entity(
+    tableName = "book_category_cross_ref",
+    primaryKeys = ["bookId", "categoryId"],
+    foreignKeys = [
+        ForeignKey(
+            entity = BookEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["bookId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = CategoryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["categoryId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["categoryId"])
+    ]
+)
+data class BookCategoryCrossRef(
+    val bookId: Long,
+    val categoryId: Long
+)
 
 @Dao
 interface CategoryDao {

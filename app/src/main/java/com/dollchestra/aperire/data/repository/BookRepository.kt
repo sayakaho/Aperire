@@ -3,9 +3,10 @@ package com.dollchestra.aperire.data.repository
 import android.content.Context
 import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
-import com.dollchestra.aperire.data.db.entity.BookManifestEntity
-import com.dollchestra.aperire.data.db.entity.ReadingHistoryEntity
-import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
+import com.dollchestra.aperire.data.db.BookManifestEntity
+import com.dollchestra.aperire.data.db.ReadingHistoryEntity
+import com.dollchestra.aperire.data.db.ReadingProgressEntity
+import com.dollchestra.aperire.data.repository.internal.BookMemoryCache
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Chapter

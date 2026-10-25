@@ -2,10 +2,10 @@ package com.dollchestra.aperire.data.repository
 
 import android.content.Context
 import com.dollchestra.aperire.data.db.AppDatabase
-import com.dollchestra.aperire.data.db.dao.BookmarkDao
-import com.dollchestra.aperire.data.db.dao.HighlightDao
-import com.dollchestra.aperire.data.db.entity.BookmarkEntity
-import com.dollchestra.aperire.data.db.entity.HighlightEntity
+import com.dollchestra.aperire.data.db.BookmarkDao
+import com.dollchestra.aperire.data.db.BookmarkEntity
+import com.dollchestra.aperire.data.db.HighlightDao
+import com.dollchestra.aperire.data.db.HighlightEntity
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.book.Highlight
 import kotlinx.coroutines.flow.Flow

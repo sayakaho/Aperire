@@ -3,7 +3,7 @@ package com.dollchestra.aperire.data.repository
 import android.content.Context
 import android.graphics.Bitmap
 import com.dollchestra.aperire.data.db.AppDatabase
-import com.dollchestra.aperire.data.db.entity.BookEntity
+import com.dollchestra.aperire.data.db.BookEntity
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.parser.epub.EpubParser
 import com.dollchestra.aperire.data.parser.txt.TxtParser

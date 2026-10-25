@@ -1,15 +1,10 @@
 package com.dollchestra.aperire.data.db
 
-import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
-import com.dollchestra.aperire.data.db.entity.BookmarkEntity
-import com.dollchestra.aperire.data.db.entity.CategoryEntity
-import com.dollchestra.aperire.data.db.entity.HighlightEntity
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.book.Highlight
-import com.dollchestra.aperire.data.db.entity.BookEntity
 import com.dollchestra.aperire.domain.book.Book
-import com.dollchestra.aperire.data.repository.ExistingBookFingerprints
+import com.dollchestra.aperire.data.repository.pipeline.ExistingBookFingerprints
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -70,7 +65,7 @@ class AppDatabaseTest {
             resourcePath = "Text/ch05.xhtml",
             charCount = 1500L
         )
-        val entity = com.dollchestra.aperire.data.db.entity.ChapterEntity.fromDomain(domain)
+        val entity = ChapterEntity.fromDomain(domain)
         assertEquals(100L, entity.bookId)
         assertEquals(5, entity.index)
         assertEquals("第五章", entity.title)
@@ -92,7 +87,7 @@ class AppDatabaseTest {
             startChapterIndex = 0,
             endChapterIndex = 2
         )
-        val entity = com.dollchestra.aperire.data.db.entity.ReadingHistoryEntity.fromDomain(domain)
+        val entity = ReadingHistoryEntity.fromDomain(domain)
         assertEquals(1L, entity.bookId)
         assertEquals(1000L, entity.startedAt)
         assertEquals(2000L, entity.endedAt)

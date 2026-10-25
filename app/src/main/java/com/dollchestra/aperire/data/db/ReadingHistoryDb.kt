@@ -1,11 +1,16 @@
-package com.dollchestra.aperire.data.db.entity
+package com.dollchestra.aperire.data.db
 
+import androidx.room.Dao
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
 import com.dollchestra.aperire.domain.library.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.library.ReadingSession
+import kotlinx.coroutines.flow.Flow
 
 @Entity(
     tableName = "reading_history",
@@ -56,4 +61,29 @@ data class ReadingHistoryRow(
         book = book.toDomain(),
         lastReadAt = lastSessionEndAt
     )
+}
+
+@Dao
+interface ReadingHistoryDao {
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertHistory(history: ReadingHistoryEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertHistories(histories: List<ReadingHistoryEntity>): List<Long>
+
+    @Query("SELECT * FROM reading_history ORDER BY startedAt ASC")
+    suspend fun getAllHistories(): List<ReadingHistoryEntity>
+
+    @Query("""
+        SELECT b.*, h.lastSessionEndAt
+        FROM books b
+        INNER JOIN (
+            SELECT bookId, MAX(endedAt) AS lastSessionEndAt
+            FROM reading_history
+            GROUP BY bookId
+        ) h ON h.bookId = b.id
+        ORDER BY h.lastSessionEndAt DESC, b.id DESC
+    """)
+    fun observeHistory(): Flow<List<ReadingHistoryRow>>
 }
