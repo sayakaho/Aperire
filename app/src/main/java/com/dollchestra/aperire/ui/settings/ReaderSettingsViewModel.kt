@@ -3,8 +3,8 @@ package com.dollchestra.aperire.ui.settings
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
-import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation
@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 
 class ReaderSettingsViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val settingsStore = RepositoryProvider.readingSettingsStore(application)
+    private val settingsStore = AppDataRegistry.readingSettingsStore(application)
 
     val settings: StateFlow<ReadingSettings> = settingsStore.settingsFlow.stateIn(
         scope = viewModelScope,

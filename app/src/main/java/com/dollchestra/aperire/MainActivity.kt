@@ -8,8 +8,8 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
-import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.ui.navigation.AperireNavGraph
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.theme.AperireTheme
@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity(), VolumeKeyDispatcher {
         enableEdgeToEdge()
 
         val initialAppearanceSettings = AppearanceSettingsStore.getInitialSettingsSync(applicationContext)
-        val appearanceStore = RepositoryProvider.appearanceSettingsStore(applicationContext)
+        val appearanceStore = AppDataRegistry.appearanceSettingsStore(applicationContext)
 
         setContent {
             val appearanceSettings by appearanceStore.settingsFlow.collectAsState(initial = initialAppearanceSettings)

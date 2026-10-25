@@ -18,7 +18,7 @@ import java.io.FileInputStream
 import java.io.InputStream
 
 /**
- * 图书多媒体正文与封面资源内容访问器。
+ * 图书多媒体正文与封面资源内容加载器。
  *
  * 职责与业务边界：
  * - 负责读取并解析排版引擎所需的章节结构化富文本块 [ReaderBlock]；
@@ -26,7 +26,7 @@ import java.io.InputStream
  * - 负责封面图像物理文件的按需解压、数据库路径回写与硬件加速下采样 [Bitmap] 解码；
  * - 明确不负责图书的初次导入解析（由 [BookIngestionPipeline] 负责）或阅读进度维护（由 [BookRepository] 负责）。
  */
-class BookContentAccessor(
+class BookContentLoader(
     private val context: Context,
     private val bookRepository: BookRepository
 ) {

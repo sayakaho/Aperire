@@ -14,7 +14,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.dollchestra.aperire.data.repository.RepositoryProvider
+import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.ui.MainScreen
 import com.dollchestra.aperire.ui.library.BookDetailScreen
@@ -88,10 +88,10 @@ internal fun RenderRegularDestination(
                         object : ViewModelProvider.Factory {
                             @Suppress("UNCHECKED_CAST")
                             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                                val bookRepo = RepositoryProvider.bookRepository(application)
-                                val initialBook = bookRepo.cache.getBook(route.bookId)
+                                val bookRepo = AppDataRegistry.bookRepository(application)
+                                val initialBook = bookRepo.peekBook(route.bookId)
                                     ?: bookshelfViewModel.books.value.find { it.id == route.bookId }
-                                val initialProgress = bookRepo.cache.getProgress(route.bookId)
+                                val initialProgress = bookRepo.peekProgress(route.bookId)
                                     ?: bookshelfViewModel.readingProgressMap.value[route.bookId]
                                 return BookDetailViewModel(
                                     application = application,

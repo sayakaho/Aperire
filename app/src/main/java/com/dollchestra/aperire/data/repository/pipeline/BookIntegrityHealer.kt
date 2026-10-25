@@ -1,15 +1,16 @@
-package com.dollchestra.aperire.data.repository
+package com.dollchestra.aperire.data.repository.pipeline
 
 import android.content.Context
 import android.util.Log
 import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
-import com.dollchestra.aperire.data.db.entity.BookManifestEntity
-import com.dollchestra.aperire.data.db.entity.ChapterEntity
+import com.dollchestra.aperire.data.db.BookManifestEntity
+import com.dollchestra.aperire.data.db.ChapterEntity
 import com.dollchestra.aperire.data.parser.ParsedBook
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.parser.epub.EpubParser
 import com.dollchestra.aperire.data.parser.txt.TxtParser
+import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.data.storage.FileProbe
 import com.dollchestra.aperire.domain.book.Book
@@ -32,7 +33,7 @@ import java.io.File
  * - 明确不负责阅读器的日常阅读进度持久化（独立归属于 [BookRepository]）。
  *
  * 生命周期与托管约束：
- * - 进程级单例，由 [RepositoryProvider] 延迟双检锁全局托管，生命周期贯穿 Application [Context]。
+ * - 进程级单例，由 [AppDataRegistry] 延迟双检锁全局托管，生命周期贯穿 Application [Context]。
  *
  * 并发与线程安全模型：
  * - 内部自愈重写全链路使用 Room `db.withTransaction` 保证跨表原子一致性，全量流程调度在 `Dispatchers.IO` 上执行，具备强线程安全性。

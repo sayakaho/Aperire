@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.data.repository
+package com.dollchestra.aperire.data.remote.sync
 
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile

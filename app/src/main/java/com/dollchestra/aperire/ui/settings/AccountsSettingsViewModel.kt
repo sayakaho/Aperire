@@ -6,12 +6,12 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.remote.RemoteHttpException
 import com.dollchestra.aperire.data.remote.RemoteSyncException
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
-import com.dollchestra.aperire.data.repository.RepositoryProvider
-import com.dollchestra.aperire.data.repository.WebDavRepository
-import com.dollchestra.aperire.data.repository.resolveUserProfile
+import com.dollchestra.aperire.data.remote.sync.WebDavRepository
+import com.dollchestra.aperire.data.remote.sync.resolveUserProfile
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.SyncSettings
@@ -72,12 +72,12 @@ class AccountsSettingsViewModel(
 
     constructor(application: Application) : this(
         application = application,
-        repository = RepositoryProvider.webDavRepository(application)
+        repository = AppDataRegistry.webDavRepository(application)
     )
 
-    private val googleAccountStore = RepositoryProvider.googleAccountStore(application)
-    private val syncSettingsStore = RepositoryProvider.syncSettingsStore(application)
-    private val cloudSyncRepository = RepositoryProvider.cloudSyncRepository(application)
+    private val googleAccountStore = AppDataRegistry.googleAccountStore(application)
+    private val syncSettingsStore = AppDataRegistry.syncSettingsStore(application)
+    private val cloudSyncRepository = AppDataRegistry.cloudSyncRepository(application)
     private val googleAuthManager = GoogleAuthManager(application)
 
     private val _selectedService = MutableStateFlow(CloudServiceType.WebDAV)

@@ -1,10 +1,7 @@
-package com.dollchestra.aperire.data.repository
+package com.dollchestra.aperire.data.remote.sync
 
-import android.util.Log
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.RemoteBodyException
-import com.dollchestra.aperire.data.remote.sync.RemoteBinaryGateway
-import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
 import com.dollchestra.aperire.data.remote.webdav.WebDavClient
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import kotlinx.coroutines.flow.Flow
@@ -21,14 +18,13 @@ import java.io.InputStream
  * - 不负责 WebDAV 协议报文的编解码（由 WebDavClient 负责）或跨设备数据冲突合并（由 SyncCoordinator 负责）。
  *
  * 生命周期与托管约束：
- * - 进程级单例，由 [RepositoryProvider] 延迟双检锁全局托管。
+ * - 进程级单例，由 [AppDataRegistry] 延迟双检锁全局托管。
  *
  * 并发与线程安全模型：
  * - 无可变内部状态，底层网络与存储调用均具备线程安全保障，支持挂起函数并发调用。
  */
 class WebDavRepository(
     private val configStore: WebDavConfigStore,
-    private val bookRepository: BookRepository,
     private val syncCoordinator: SyncCoordinator,
     private val client: WebDavClient = WebDavClient()
 ) {

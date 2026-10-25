@@ -3,8 +3,8 @@ package com.dollchestra.aperire.ui.settings
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
-import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.DarkModePreference
@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 
 class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val appearanceStore = RepositoryProvider.appearanceSettingsStore(application)
+    private val appearanceStore = AppDataRegistry.appearanceSettingsStore(application)
 
     val settings: StateFlow<AppearanceSettings> = appearanceStore.settingsFlow.stateIn(
         scope = viewModelScope,

@@ -9,11 +9,11 @@ import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.repository.AnnotationRepository
-import com.dollchestra.aperire.data.repository.BookContentAccessor
-import com.dollchestra.aperire.data.repository.BookIntegrityHealer
+import com.dollchestra.aperire.data.repository.BookContentLoader
+import com.dollchestra.aperire.data.repository.pipeline.BookIntegrityHealer
 import com.dollchestra.aperire.data.repository.BookRepository
 import android.graphics.Bitmap
-import com.dollchestra.aperire.data.repository.RepositoryProvider
+import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.book.TocNode
@@ -64,7 +64,7 @@ class ReaderViewModel(
     val initialChapterIndex: Int? = null,
     private val repository: BookRepository,
     private val annotationRepository: AnnotationRepository,
-    private val contentAccessor: BookContentAccessor,
+    private val contentLoader: BookContentLoader,
     private val integrityHealer: BookIntegrityHealer,
     private val settingsStore: ReadingSettingsStore,
     private val bookshelfSettingsStore: BookshelfSettingsStore,
@@ -78,12 +78,12 @@ class ReaderViewModel(
     ) : this(
         bookId = bookId,
         initialChapterIndex = initialChapterIndex,
-        repository = RepositoryProvider.bookRepository(application),
-        annotationRepository = RepositoryProvider.annotationRepository(application),
-        contentAccessor = RepositoryProvider.bookContentAccessor(application),
-        integrityHealer = RepositoryProvider.bookIntegrityHealer(application),
-        settingsStore = RepositoryProvider.readingSettingsStore(application),
-        bookshelfSettingsStore = RepositoryProvider.bookshelfSettingsStore(application)
+        repository = AppDataRegistry.bookRepository(application),
+        annotationRepository = AppDataRegistry.annotationRepository(application),
+        contentLoader = AppDataRegistry.bookContentLoader(application),
+        integrityHealer = AppDataRegistry.bookIntegrityHealer(application),
+        settingsStore = AppDataRegistry.readingSettingsStore(application),
+        bookshelfSettingsStore = AppDataRegistry.bookshelfSettingsStore(application)
     )
 
     companion object {
@@ -193,7 +193,7 @@ class ReaderViewModel(
     private fun getOrCreateEpubArchive(): EpubArchive? {
         val uri = _uiState.value.book?.fileUri ?: return null
         return epubArchive ?: synchronized(archiveLock) {
-            epubArchive ?: runCatching { contentAccessor.openEpubArchive(uri) }.getOrNull().also { epubArchive = it }
+            epubArchive ?: runCatching { contentLoader.openEpubArchive(uri) }.getOrNull().also { epubArchive = it }
         }
     }
 
@@ -293,7 +293,7 @@ class ReaderViewModel(
             _uiState.update { it.copy(isLoading = true) }
             var book = integrityHealer.ensureFreshBook(bookId) ?: error("Book $bookId not found")
             if (book.format.equals("epub", ignoreCase = true) && book.coverPath == null) {
-                val coverFile = contentAccessor.getOrExtractCoverFile(bookId)
+                val coverFile = contentLoader.getOrExtractCoverFile(bookId)
                 if (coverFile != null) {
                     book = repository.getBook(bookId) ?: book
                 }
@@ -318,7 +318,7 @@ class ReaderViewModel(
 
             val isEpub = book.format.equals("epub", ignoreCase = true)
             val blocks = if (!isEpub && chapters.isNotEmpty()) {
-                runCatching { contentAccessor.loadChapterBlocks(bookId, chapterIndex) }.getOrDefault(emptyList())
+                runCatching { contentLoader.loadChapterBlocks(bookId, chapterIndex) }.getOrDefault(emptyList())
             } else {
                 emptyList()
             }
@@ -526,7 +526,7 @@ class ReaderViewModel(
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val blocksResult = runCatching { contentAccessor.loadChapterBlocks(bookId, chapterIndex) }
+            val blocksResult = runCatching { contentLoader.loadChapterBlocks(bookId, chapterIndex) }
             val blocks = blocksResult.getOrDefault(emptyList())
             // 代际拦截：若在此期间发起了更新的切章操作，丢弃过期的历史块加载
             if (epoch < currentEpoch.get()) return@launch
@@ -616,7 +616,7 @@ class ReaderViewModel(
             val chapterTitle = _uiState.value.chapters.getOrNull(chapterIndex)?.title ?: "Chapter ${chapterIndex + 1}"
             val foundSnippet = _uiState.value.currentBlocks.extractSnippet(charOffset, 50)
             val snippet = foundSnippet?.ifBlank { null }
-                ?: contentAccessor.getChapterSnippet(bookId, chapterIndex, 50, archive = getOrCreateEpubArchive()).ifBlank { chapterTitle }
+                ?: contentLoader.getChapterSnippet(bookId, chapterIndex, 50, archive = getOrCreateEpubArchive()).ifBlank { chapterTitle }
             annotationRepository.addBookmark(
                 Bookmark(
                     bookId = bookId,
@@ -798,7 +798,7 @@ class ReaderViewModel(
      * 异步解码并加载当前图书的封面位图。
      */
     suspend fun loadCoverBitmap(reqWidth: Int, reqHeight: Int): Bitmap? {
-        return contentAccessor.loadCoverBitmap(bookId, reqWidth, reqHeight)
+        return contentLoader.loadCoverBitmap(bookId, reqWidth, reqHeight)
     }
 
     /**

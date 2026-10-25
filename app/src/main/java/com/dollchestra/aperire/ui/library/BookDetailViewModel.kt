@@ -4,8 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.repository.BookRepository
-import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.ReadingProgress
@@ -93,15 +93,15 @@ class BookDetailViewModel(
     initialProgress: ReadingProgress? = null
 ) : AndroidViewModel(application) {
 
-    private val bookRepository = RepositoryProvider.bookRepository(application)
-    private val annotationRepository = RepositoryProvider.annotationRepository(application)
-    private val integrityHealer = RepositoryProvider.bookIntegrityHealer(application)
+    private val bookRepository = AppDataRegistry.bookRepository(application)
+    private val annotationRepository = AppDataRegistry.annotationRepository(application)
+    private val integrityHealer = AppDataRegistry.bookIntegrityHealer(application)
 
     private val _uiState = MutableStateFlow(
         run {
-            val book = initialBook ?: bookRepository.cache.getBook(bookId)
-            val cachedChapters = bookRepository.cache.getChapters(bookId).orEmpty()
-            val progress = initialProgress ?: bookRepository.cache.getProgress(bookId)
+            val book = initialBook ?: bookRepository.peekBook(bookId)
+            val cachedChapters = bookRepository.peekChapters(bookId).orEmpty()
+            val progress = initialProgress ?: bookRepository.peekProgress(bookId)
             val initialTree = if (book != null && (cachedChapters.isNotEmpty() || book.tocTree.isNotEmpty())) {
                 buildFullTocTree(book.tocTree, cachedChapters)
             } else {

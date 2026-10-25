@@ -6,7 +6,6 @@ import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.BookManifestEntity
 import com.dollchestra.aperire.data.db.ReadingHistoryEntity
 import com.dollchestra.aperire.data.db.ReadingProgressEntity
-import com.dollchestra.aperire.data.repository.internal.BookMemoryCache
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Chapter
@@ -29,11 +28,11 @@ import java.io.File
  * - 维护一级热缓存，消除高频阅读与翻页时的 SQLite 穿透开销；
  * - 明确不负责书籍文件的导入解包与防重入库（归属于 [BookIngestionPipeline]）；
  * - 明确不负责存量文件的物理探针巡检与原位修改自愈（归属于 [BookIntegrityHealer]）；
- * - 明确不负责正文文本块排版读取与封面下采样解码（归属于 [BookContentAccessor]）。
+ * - 明确不负责正文文本块排版读取与封面下采样解码（归属于 [BookContentLoader]）。
  */
 class BookRepository(
     private val context: Context,
-    val cache: BookMemoryCache = BookMemoryCache()
+    internal val cache: BookMemoryCache = BookMemoryCache()
 ) {
 
     companion object {
@@ -47,6 +46,21 @@ class BookRepository(
     private val db = AppDatabase.getInstance(context)
     private val bookDao = db.bookDao()
     private val readingHistoryDao = db.readingHistoryDao()
+
+    /**
+     * 同步探查当前进程级热缓存中的图书快照，不触发挂起 I/O 或数据库回退。
+     */
+    fun peekBook(bookId: Long): Book? = cache.getBook(bookId)
+
+    /**
+     * 同步探查当前进程级热缓存中的章节列表快照。
+     */
+    fun peekChapters(bookId: Long): List<Chapter>? = cache.getChapters(bookId)
+
+    /**
+     * 同步探查当前进程级热缓存中的阅读进度快照。
+     */
+    fun peekProgress(bookId: Long): ReadingProgress? = cache.getProgress(bookId)
 
     /**
      * 响应式监听书架上的全量图书列表。

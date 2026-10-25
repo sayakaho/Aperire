@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.data.repository
+package com.dollchestra.aperire.data.repository.pipeline
 
 /**
  * 现有书库的多维防重特征索引集合，供扫描与导入管道进行极速去重。

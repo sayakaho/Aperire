@@ -3,8 +3,8 @@ package com.dollchestra.aperire.ui.settings
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
-import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import kotlinx.coroutines.flow.SharingStarted
@@ -17,8 +17,8 @@ import kotlinx.coroutines.launch
  */
 class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val categoryRepository = RepositoryProvider.categoryRepository(application)
-    private val settingsStore = RepositoryProvider.bookshelfSettingsStore(application)
+    private val categoryRepository = AppDataRegistry.categoryRepository(application)
+    private val settingsStore = AppDataRegistry.bookshelfSettingsStore(application)
 
     val settings: StateFlow<BookshelfSettings> = settingsStore.settingsFlow.stateIn(
         scope = viewModelScope,

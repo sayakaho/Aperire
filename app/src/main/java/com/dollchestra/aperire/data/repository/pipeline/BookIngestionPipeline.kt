@@ -1,20 +1,22 @@
-package com.dollchestra.aperire.data.repository
+package com.dollchestra.aperire.data.repository.pipeline
 
 import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
-import com.dollchestra.aperire.data.db.entity.BookCategoryCrossRef
-import com.dollchestra.aperire.data.db.entity.BookEntity
-import com.dollchestra.aperire.data.db.entity.BookManifestEntity
-import com.dollchestra.aperire.data.db.entity.ChapterEntity
-import com.dollchestra.aperire.data.db.entity.ReadingProgressEntity
+import com.dollchestra.aperire.data.db.BookCategoryCrossRef
+import com.dollchestra.aperire.data.db.BookEntity
+import com.dollchestra.aperire.data.db.BookManifestEntity
+import com.dollchestra.aperire.data.db.ChapterEntity
+import com.dollchestra.aperire.data.db.ReadingProgressEntity
 import com.dollchestra.aperire.data.parser.BookParserRegistry
 import com.dollchestra.aperire.data.parser.ParsedBook
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.parser.epub.EpubParser
 import com.dollchestra.aperire.data.parser.txt.TxtParser
 import com.dollchestra.aperire.data.remote.sync.SyncBookManifestRecord
+import com.dollchestra.aperire.data.repository.BookRepository
+import com.dollchestra.aperire.data.repository.CategoryRepository
 import com.dollchestra.aperire.data.storage.BookScanner
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.data.storage.ScannedFile
@@ -45,7 +47,7 @@ import java.util.UUID
  * - 明确不负责图书日常元数据与阅读进度的读写更新（独立归属于 [BookRepository]）。
  *
  * 生命周期与托管约束：
- * - 进程级单例，由 [RepositoryProvider] 延迟双检锁全局托管，生命周期贯穿 Application [Context]。
+ * - 进程级单例，由 [AppDataRegistry] 延迟双检锁全局托管，生命周期贯穿 Application [Context]。
  *
  * 并发与线程安全模型：
  * - 内部维护 [importMutex] 协程互斥锁，对「查重 → 解析 → 事务落库」全链路执行排他串行化保护，彻底消除自动扫描与手动并发导入导致的重复写入竞争；

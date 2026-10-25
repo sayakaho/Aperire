@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.data.repository
+package com.dollchestra.aperire.data
 
 import android.content.Context
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
@@ -8,23 +8,22 @@ import com.dollchestra.aperire.data.preferences.GoogleAccountStore
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
+import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
+import com.dollchestra.aperire.data.remote.sync.WebDavRepository
+import com.dollchestra.aperire.data.repository.AnnotationRepository
+import com.dollchestra.aperire.data.repository.BookContentLoader
+import com.dollchestra.aperire.data.repository.BookRepository
+import com.dollchestra.aperire.data.repository.CategoryRepository
+import com.dollchestra.aperire.data.repository.pipeline.BookIngestionPipeline
+import com.dollchestra.aperire.data.repository.pipeline.BookIntegrityHealer
 
 /**
- * 应用级仓储、存储与协调器单例的统一服务定位器。
+ * 应用级数据层统一注册表与按需惰性服务定位器。
  *
- * 职责与业务边界：
- * - 集中管理应用全局各领域仓储、DataStore 偏好存储与同步协调器的延迟双检锁初始化；
- * - 确保进程生命周期内所有调用方共享同一套单例实例，杜绝因重复实例化引发的一级热缓存分裂与状态脱节；
- * - 不承载具体图书领域业务逻辑（由各领域仓储实现）。
- *
- * 生命周期与托管约束：
- * - 进程级全局单例对象（`object`），首次访问时以 [Context.getApplicationContext] 线程安全惰性构建。
- *
- * 并发与线程安全模型：
- * - 双检锁（Double-Checked Locking）模式配合 `@Volatile` 变量，多线程并发访问安全。
+ * 集中管理应用全局各领域仓储、DataStore 偏好存储与同步协调器的惰性单例构建与全局访问。
  */
-object RepositoryProvider {
+object AppDataRegistry {
 
     @Volatile
     private var instance: Holder? = null
@@ -33,7 +32,7 @@ object RepositoryProvider {
         val bookRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { BookRepository(context) }
         val categoryRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { CategoryRepository(context) }
         val annotationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AnnotationRepository(context) }
-        val bookContentAccessor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { BookContentAccessor(context, bookRepository) }
+        val bookContentLoader by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { BookContentLoader(context, bookRepository) }
         val bookIntegrityHealer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             BookIntegrityHealer(
                 context = context,
@@ -60,7 +59,7 @@ object RepositoryProvider {
                 bookRepository = bookRepository,
                 categoryRepository = categoryRepository,
                 annotationRepository = annotationRepository,
-                bookContentAccessor = bookContentAccessor,
+                bookContentLoader = bookContentLoader,
                 bookIngestionPipeline = bookIngestionPipeline,
                 syncSettingsStore = syncSettingsStore,
                 appearanceSettingsStore = appearanceSettingsStore,
@@ -72,7 +71,6 @@ object RepositoryProvider {
         val webDavRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             WebDavRepository(
                 configStore = webDavConfigStore,
-                bookRepository = bookRepository,
                 syncCoordinator = syncCoordinator
             )
         }
@@ -97,7 +95,7 @@ object RepositoryProvider {
 
     fun annotationRepository(context: Context): AnnotationRepository = holder(context).annotationRepository
 
-    fun bookContentAccessor(context: Context): BookContentAccessor = holder(context).bookContentAccessor
+    fun bookContentLoader(context: Context): BookContentLoader = holder(context).bookContentLoader
 
     fun bookIntegrityHealer(context: Context): BookIntegrityHealer = holder(context).bookIntegrityHealer
 

@@ -1,6 +1,6 @@
 package com.dollchestra.aperire.domain.system
 
-import com.dollchestra.aperire.data.repository.resolveUserProfile
+import com.dollchestra.aperire.data.remote.sync.resolveUserProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

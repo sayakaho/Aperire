@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
+import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.data.preferences.BookManagementSettingsStore
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
@@ -11,11 +12,10 @@ import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.remote.RemoteBodyException
 import com.dollchestra.aperire.data.repository.AnnotationRepository
-import com.dollchestra.aperire.data.repository.BookContentAccessor
-import com.dollchestra.aperire.data.repository.BookIngestionPipeline
+import com.dollchestra.aperire.data.repository.BookContentLoader
+import com.dollchestra.aperire.data.repository.pipeline.BookIngestionPipeline
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
-import com.dollchestra.aperire.data.repository.RepositoryProvider
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.book.Highlight
 import com.dollchestra.aperire.domain.book.ReadingProgress
@@ -49,16 +49,16 @@ interface RemoteBinaryGateway {
  */
 class SyncCoordinator(
     private val context: Context,
-    private val bookRepository: BookRepository = RepositoryProvider.bookRepository(context),
-    private val categoryRepository: CategoryRepository = RepositoryProvider.categoryRepository(context),
-    private val annotationRepository: AnnotationRepository = RepositoryProvider.annotationRepository(context),
-    private val bookContentAccessor: BookContentAccessor = RepositoryProvider.bookContentAccessor(context),
-    private val bookIngestionPipeline: BookIngestionPipeline = RepositoryProvider.bookIngestionPipeline(context),
-    private val syncSettingsStore: SyncSettingsStore = RepositoryProvider.syncSettingsStore(context),
-    private val appearanceSettingsStore: AppearanceSettingsStore = RepositoryProvider.appearanceSettingsStore(context),
-    private val readingSettingsStore: ReadingSettingsStore = RepositoryProvider.readingSettingsStore(context),
-    private val bookshelfSettingsStore: BookshelfSettingsStore = RepositoryProvider.bookshelfSettingsStore(context),
-    private val bookManagementSettingsStore: BookManagementSettingsStore = RepositoryProvider.bookManagementSettingsStore(context)
+    private val bookRepository: BookRepository = AppDataRegistry.bookRepository(context),
+    private val categoryRepository: CategoryRepository = AppDataRegistry.categoryRepository(context),
+    private val annotationRepository: AnnotationRepository = AppDataRegistry.annotationRepository(context),
+    private val bookContentLoader: BookContentLoader = AppDataRegistry.bookContentLoader(context),
+    private val bookIngestionPipeline: BookIngestionPipeline = AppDataRegistry.bookIngestionPipeline(context),
+    private val syncSettingsStore: SyncSettingsStore = AppDataRegistry.syncSettingsStore(context),
+    private val appearanceSettingsStore: AppearanceSettingsStore = AppDataRegistry.appearanceSettingsStore(context),
+    private val readingSettingsStore: ReadingSettingsStore = AppDataRegistry.readingSettingsStore(context),
+    private val bookshelfSettingsStore: BookshelfSettingsStore = AppDataRegistry.bookshelfSettingsStore(context),
+    private val bookManagementSettingsStore: BookManagementSettingsStore = AppDataRegistry.bookManagementSettingsStore(context)
 ) {
     private companion object {
         const val TAG = "SyncCoordinator"
@@ -305,7 +305,7 @@ class SyncCoordinator(
                     gateway.uploadBookFile(
                         fileName = remoteFileName,
                         contentLength = book.fileSize,
-                        streamProvider = { bookContentAccessor.openBookInputStream(book) }
+                        streamProvider = { bookContentLoader.openBookInputStream(book) }
                     ).onFailure { error ->
                         Log.w(TAG, "Book file upload failed: $remoteFileName", error)
                     }

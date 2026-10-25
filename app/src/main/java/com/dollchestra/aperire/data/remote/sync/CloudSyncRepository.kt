@@ -1,9 +1,7 @@
-package com.dollchestra.aperire.data.repository
+package com.dollchestra.aperire.data.remote.sync
 
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
-import com.dollchestra.aperire.data.remote.sync.RemoteBinaryGateway
-import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.UserProfile
@@ -43,7 +41,7 @@ fun resolveUserProfile(
  * - 不负责底层 HTTP 网络报文处理（由各 Client 负责）或数据冲突合并（由 SyncCoordinator 负责）。
  *
  * 生命周期与托管约束：
- * - 进程级单例，由 [RepositoryProvider] 延迟双检锁全局托管。
+ * - 进程级单例，由 [AppDataRegistry] 延迟双检锁全局托管。
  *
  * 并发与线程安全模型：
  * - 无可变内部状态，方法调度在协程中安全执行，具备线程安全性。

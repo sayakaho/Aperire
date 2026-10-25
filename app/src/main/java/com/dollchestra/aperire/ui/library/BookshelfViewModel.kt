@@ -5,7 +5,7 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.dollchestra.aperire.data.repository.RepositoryProvider
+import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
@@ -15,7 +15,7 @@ import com.dollchestra.aperire.domain.library.BookshelfRefreshSummary
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
-import com.dollchestra.aperire.data.repository.ExistingBookFingerprints
+import com.dollchestra.aperire.data.repository.pipeline.ExistingBookFingerprints
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
 import com.dollchestra.aperire.domain.library.ReadingHistoryEntry
@@ -63,16 +63,16 @@ data class BookshelfUiState(
  */
 class BookshelfViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val bookRepository = RepositoryProvider.bookRepository(application)
-    private val categoryRepository = RepositoryProvider.categoryRepository(application)
-    private val ingestionPipeline = RepositoryProvider.bookIngestionPipeline(application)
-    private val integrityHealer = RepositoryProvider.bookIntegrityHealer(application)
-    private val settingsStore = RepositoryProvider.bookshelfSettingsStore(application)
-    private val bookManagementStore = RepositoryProvider.bookManagementSettingsStore(application)
-    private val webDavConfigStore = RepositoryProvider.webDavConfigStore(application)
-    private val googleAccountStore = RepositoryProvider.googleAccountStore(application)
-    private val webDavRepository = RepositoryProvider.webDavRepository(application)
-    private val cloudSyncRepository = RepositoryProvider.cloudSyncRepository(application)
+    private val bookRepository = AppDataRegistry.bookRepository(application)
+    private val categoryRepository = AppDataRegistry.categoryRepository(application)
+    private val ingestionPipeline = AppDataRegistry.bookIngestionPipeline(application)
+    private val integrityHealer = AppDataRegistry.bookIntegrityHealer(application)
+    private val settingsStore = AppDataRegistry.bookshelfSettingsStore(application)
+    private val bookManagementStore = AppDataRegistry.bookManagementSettingsStore(application)
+    private val webDavConfigStore = AppDataRegistry.webDavConfigStore(application)
+    private val googleAccountStore = AppDataRegistry.googleAccountStore(application)
+    private val webDavRepository = AppDataRegistry.webDavRepository(application)
+    private val cloudSyncRepository = AppDataRegistry.cloudSyncRepository(application)
 
     val webDavConfig: StateFlow<WebDavConfig> = webDavConfigStore.configFlow.stateIn(
         scope = viewModelScope,
