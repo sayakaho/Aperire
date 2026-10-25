@@ -39,6 +39,7 @@ data class BookEntity(
     val charset: String,
     val totalChapters: Int,
     val author: String? = null,
+    val description: String? = null,
     val series: String? = null,
     val seriesPosition: Float? = null,
     val coverPath: String? = null,
@@ -73,7 +74,7 @@ data class BookEntity(
         charset = charset,
         totalChapters = totalChapters,
         author = author,
-        description = manifest?.description,
+        description = description,
         series = series,
         seriesPosition = seriesPosition,
         coverPath = coverPath,
@@ -112,6 +113,7 @@ data class BookEntity(
             charset = book.charset,
             totalChapters = book.totalChapters,
             author = book.author,
+            description = book.description,
             series = book.series,
             seriesPosition = book.seriesPosition,
             coverPath = book.coverPath,
@@ -136,7 +138,6 @@ data class BookEntity(
 
         fun extractManifest(book: Book): BookManifestEntity = BookManifestEntity(
             bookId = book.id,
-            description = book.description,
             tocJson = book.tocJson,
             illustrationsJson = book.illustrationsJson
         )
@@ -144,7 +145,7 @@ data class BookEntity(
 }
 
 /**
- * 图书伴生清单实体，独立隔离大文本字段以避免 SQLite CursorWindow 溢出。
+ * 图书伴生清单实体，独立隔离全书目录树与插图大文本字段以避免 SQLite CursorWindow 溢出。
  */
 @Entity(
     tableName = "book_manifests",
@@ -160,7 +161,6 @@ data class BookEntity(
 data class BookManifestEntity(
     @PrimaryKey
     val bookId: Long,
-    val description: String? = null,
     val tocJson: String? = null,
     val illustrationsJson: String? = null
 )

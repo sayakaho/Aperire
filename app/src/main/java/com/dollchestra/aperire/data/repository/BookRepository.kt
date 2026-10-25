@@ -188,7 +188,6 @@ class BookRepository(
                     bookDao.upsertManifest(
                         BookManifestEntity(
                             bookId = bookId,
-                            description = cached?.description,
                             tocJson = cached?.tocJson,
                             illustrationsJson = illustrationsJson
                         )
@@ -220,6 +219,7 @@ class BookRepository(
             val updated = existing.copy(
                 title = manifest.title.ifBlank { existing.title },
                 author = manifest.author ?: existing.author,
+                description = manifest.description ?: existing.description,
                 series = manifest.series ?: existing.series,
                 seriesPosition = manifest.seriesPosition ?: existing.seriesPosition,
                 originalTitle = manifest.originalTitle ?: existing.originalTitle,
@@ -239,19 +239,7 @@ class BookRepository(
             )
             bookDao.updateBook(updated)
             val currentManifest = bookDao.getManifest(bookId)
-            val finalManifest = if (!manifest.description.isNullOrBlank()) {
-                val newManifest = BookManifestEntity(
-                    bookId = bookId,
-                    description = manifest.description,
-                    tocJson = currentManifest?.tocJson,
-                    illustrationsJson = currentManifest?.illustrationsJson
-                )
-                bookDao.upsertManifest(newManifest)
-                newManifest
-            } else {
-                currentManifest
-            }
-            cache.putBook(updated.toDomain(finalManifest), includesManifest = true)
+            cache.putBook(updated.toDomain(currentManifest), includesManifest = true)
         }
     }
 
@@ -451,7 +439,6 @@ internal class BookMemoryCache {
             bookCache.compute(book.id) { _, existing ->
                 if (existing != null && fullyLoadedBookIds.contains(book.id)) {
                     book.copy(
-                        description = existing.description,
                         tocJson = existing.tocJson,
                         illustrationsJson = existing.illustrationsJson
                     )

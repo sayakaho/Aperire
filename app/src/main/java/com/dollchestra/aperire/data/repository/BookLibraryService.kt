@@ -183,7 +183,6 @@ class BookLibraryService(
                 val updated = entity.mergeParsedMetadata(epubInfo)
                 val updatedManifest = BookManifestEntity(
                     bookId = bookId,
-                    description = epubInfo.description,
                     tocJson = if (epubInfo.tocTree.isNotEmpty()) Json.encodeToString(epubInfo.tocTree) else null,
                     illustrationsJson = null
                 )
@@ -297,7 +296,6 @@ class BookLibraryService(
             val existingManifest = bookDao.getManifest(bookId)
             val updatedManifest = BookManifestEntity(
                 bookId = bookId,
-                description = parsed.description ?: existingManifest?.description,
                 tocJson = if (parsed.tocTree.isNotEmpty()) Json.encodeToString(parsed.tocTree) else existingManifest?.tocJson,
                 illustrationsJson = existingManifest?.illustrationsJson
             )
@@ -594,6 +592,7 @@ class BookLibraryService(
             charset = parsed.charset,
             totalChapters = parsed.chapters.size,
             author = parsed.author,
+            description = parsed.description,
             series = parsed.series,
             seriesPosition = parsed.seriesPosition,
             coverPath = payload.coverRelativePath,
@@ -617,7 +616,6 @@ class BookLibraryService(
 
         val manifestEntity = BookManifestEntity(
             bookId = bookId,
-            description = parsed.description,
             tocJson = if (parsed.tocTree.isNotEmpty()) Json.encodeToString(parsed.tocTree) else null,
             illustrationsJson = null
         )
@@ -646,6 +644,7 @@ class BookLibraryService(
 
     private fun BookEntity.mergeParsedMetadata(parsed: ParsedBook): BookEntity = copy(
         author = parsed.author ?: author,
+        description = parsed.description ?: description,
         series = parsed.series ?: series,
         seriesPosition = parsed.seriesPosition ?: seriesPosition,
         originalTitle = parsed.originalTitle ?: originalTitle,

@@ -690,23 +690,16 @@ fun ListBookCard(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    // 第 3 层：简介内容 (EPUB) / 阅读状态提示 (TXT)
-                    val subtitleText = if (!book.description.isNullOrBlank()) {
-                        book.description
-                    } else {
-                        if (progressPercent > 0.001f) {
-                            stringResource(R.string.book_progress_percent_format, (progressPercent * 100).toInt())
-                        } else {
-                            stringResource(R.string.book_status_unread)
-                        }
+                    // 第 3 层：简介内容
+                    if (!book.description.isNullOrBlank()) {
+                        Text(
+                            text = book.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            overflow = TextOverflow.Ellipsis,
+                            lineHeight = 15.sp
+                        )
                     }
-                    Text(
-                        text = subtitleText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        overflow = TextOverflow.Ellipsis,
-                        lineHeight = 15.sp
-                    )
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))

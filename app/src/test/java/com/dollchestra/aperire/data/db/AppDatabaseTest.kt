@@ -159,11 +159,16 @@ class AppDatabaseTest {
         val entity = BookEntity.fromDomain(domain)
         assertEquals(domain.id, entity.id)
         assertEquals(domain.title, entity.title)
+        assertEquals(domain.author, entity.author)
+        assertEquals(domain.description, entity.description)
         assertEquals(domain.originalFileName, entity.originalFileName)
         assertEquals(domain.sourceUri, entity.sourceUri)
         assertEquals(domain.fileHash, entity.fileHash)
         assertEquals(domain.fileUri, entity.fileUri)
         assertEquals(domain.fileSize, entity.fileSize)
+
+        val convertedDirectly = entity.toDomain()
+        assertEquals(domain.description, convertedDirectly.description)
 
         val manifest = BookEntity.extractManifest(domain)
         val convertedBack = entity.toDomain(manifest)
