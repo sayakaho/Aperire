@@ -12,11 +12,9 @@ import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
 import com.dollchestra.aperire.data.remote.sync.RemoteAssetSynchronizer
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
 import com.dollchestra.aperire.data.repository.AnnotationRepository
-import com.dollchestra.aperire.data.repository.BookContentLoader
+import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
-import com.dollchestra.aperire.data.repository.pipeline.BookIngestionPipeline
-import com.dollchestra.aperire.data.repository.pipeline.BookIntegrityHealer
 
 /**
  * 应用级数据层统一注册表与按需惰性服务定位器。
@@ -32,15 +30,8 @@ object AppDataRegistry {
         val bookRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { BookRepository(context) }
         val categoryRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { CategoryRepository(context) }
         val annotationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AnnotationRepository(context) }
-        val bookContentLoader by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { BookContentLoader(context, bookRepository) }
-        val bookIntegrityHealer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-            BookIntegrityHealer(
-                context = context,
-                bookRepository = bookRepository
-            )
-        }
-        val bookIngestionPipeline by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-            BookIngestionPipeline(
+        val bookLibraryService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            BookLibraryService(
                 context = context,
                 categoryRepository = categoryRepository,
                 bookRepository = bookRepository
@@ -57,8 +48,7 @@ object AppDataRegistry {
             RemoteAssetSynchronizer(
                 context = context,
                 bookRepository = bookRepository,
-                bookContentLoader = bookContentLoader,
-                bookIngestionPipeline = bookIngestionPipeline,
+                bookLibraryService = bookLibraryService,
                 syncSettingsStore = syncSettingsStore
             )
         }
@@ -98,11 +88,7 @@ object AppDataRegistry {
 
     fun annotationRepository(context: Context): AnnotationRepository = holder(context).annotationRepository
 
-    fun bookContentLoader(context: Context): BookContentLoader = holder(context).bookContentLoader
-
-    fun bookIntegrityHealer(context: Context): BookIntegrityHealer = holder(context).bookIntegrityHealer
-
-    fun bookIngestionPipeline(context: Context): BookIngestionPipeline = holder(context).bookIngestionPipeline
+    fun bookLibraryService(context: Context): BookLibraryService = holder(context).bookLibraryService
 
     fun readingSettingsStore(context: Context): ReadingSettingsStore = holder(context).readingSettingsStore
 

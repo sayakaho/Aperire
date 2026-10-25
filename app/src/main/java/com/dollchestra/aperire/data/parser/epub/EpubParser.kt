@@ -137,4 +137,72 @@ object EpubParser {
         val coverPath = EpubMetadataParser.findCoverPath(archive)
         return extractCover(archive, coverPath, outputFile)
     }
+
+    /**
+     * 极速提取章节资源路径列表中的首段可见纯文本摘要。
+     * 采用流式标签跳过扫描，提取满足目标长度即刻短路返回，消除 DOM 树构建开销。
+     */
+    fun extractChapterSnippet(
+        archive: EpubArchive,
+        resourcePaths: List<String>,
+        maxLength: Int
+    ): String {
+        for (path in resourcePaths) {
+            val entryName = archive.extractEntryPath(path)
+            if (!archive.hasEntry(entryName)) continue
+            val text = extractFirstVisibleText(archive.readTextPrefix(entryName), maxLength)
+            if (text.isNotEmpty()) return text
+        }
+        return ""
+    }
+
+    private fun extractFirstVisibleText(prefix: String, maxLength: Int): String {
+        val len = prefix.length
+        val bodyStartIdx = prefix.indexOf("<body", ignoreCase = true).let {
+            if (it != -1) prefix.indexOf('>', it).let { gt -> if (gt != -1) gt + 1 else 0 } else 0
+        }
+        val sb = StringBuilder(maxLength)
+        var i = bodyStartIdx
+        var inTag = false
+        var inScriptOrStyle = false
+
+        while (i < len && sb.length < maxLength) {
+            val c = prefix[i]
+            if (c == '<') {
+                inTag = true
+                if (prefix.startsWith("<script", i, ignoreCase = true) ||
+                    prefix.startsWith("<style", i, ignoreCase = true)
+                ) {
+                    inScriptOrStyle = true
+                } else if (prefix.startsWith("</script>", i, ignoreCase = true)) {
+                    inScriptOrStyle = false
+                    i += 8
+                    inTag = false
+                } else if (prefix.startsWith("</style>", i, ignoreCase = true)) {
+                    inScriptOrStyle = false
+                    i += 7
+                    inTag = false
+                }
+            } else if (c == '>') {
+                inTag = false
+            } else if (!inTag && !inScriptOrStyle) {
+                if (c == '&') {
+                    when {
+                        prefix.startsWith("&nbsp;", i, ignoreCase = true) -> { sb.append(' '); i += 6; continue }
+                        prefix.startsWith("&quot;", i, ignoreCase = true) -> { sb.append('"'); i += 6; continue }
+                        prefix.startsWith("&apos;", i, ignoreCase = true) -> { sb.append('\''); i += 6; continue }
+                        prefix.startsWith("&#39;", i, ignoreCase = true) -> { sb.append('\''); i += 5; continue }
+                        prefix.startsWith("&amp;", i, ignoreCase = true) -> { sb.append('&'); i += 5; continue }
+                        prefix.startsWith("&lt;", i, ignoreCase = true) -> { sb.append('<'); i += 4; continue }
+                        prefix.startsWith("&gt;", i, ignoreCase = true) -> { sb.append('>'); i += 4; continue }
+                    }
+                }
+                if (!c.isWhitespace() || (sb.isNotEmpty() && !sb.last().isWhitespace())) {
+                    sb.append(if (c.isWhitespace()) ' ' else c)
+                }
+            }
+            i++
+        }
+        return sb.toString().trim()
+    }
 }

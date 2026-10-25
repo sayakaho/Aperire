@@ -1,72 +1,67 @@
 package com.dollchestra.aperire.data.repository
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
+import com.dollchestra.aperire.data.db.BookEntity
 import com.dollchestra.aperire.data.db.BookManifestEntity
 import com.dollchestra.aperire.data.db.ReadingHistoryEntity
 import com.dollchestra.aperire.data.db.ReadingProgressEntity
+import com.dollchestra.aperire.data.parser.epub.EpubArchive
+import com.dollchestra.aperire.data.parser.epub.EpubParser
+import com.dollchestra.aperire.data.parser.txt.TxtParser
+import com.dollchestra.aperire.data.remote.sync.SyncBookManifestRecord
 import com.dollchestra.aperire.data.storage.BookStorageHelper
+import com.dollchestra.aperire.data.storage.CoverBitmapDecoder
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
-import com.dollchestra.aperire.domain.library.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.library.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.library.ReadingSession
+import com.dollchestra.aperire.domain.reader.ReaderBlock
+import java.io.File
+import java.io.FileInputStream
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.io.File
 
 /**
- * 核心图书实体、章节索引、双游标阅读进度与历史会话的持久化与一级热缓存仓储。
- *
- * 职责与业务边界：
- * - 负责图书主表元数据、章节列表、双游标阅读进度与阅读历史的持久化 SSOT 与极速查询；
- * - 维护一级热缓存，消除高频阅读与翻页时的 SQLite 穿透开销；
- * - 明确不负责书籍文件的导入解包与防重入库（归属于 [BookIngestionPipeline]）；
- * - 明确不负责存量文件的物理探针巡检与原位修改自愈（归属于 [BookIntegrityHealer]）；
- * - 明确不负责正文文本块排版读取与封面下采样解码（归属于 [BookContentLoader]）。
+ * 核心图书实体、伴生清单、章节索引、双游标阅读进度、历史会话与正文/封面资源的统一持久化与一级热缓存仓储。
  */
 class BookRepository(
-    private val context: Context,
-    internal val cache: BookMemoryCache = BookMemoryCache()
+    private val context: Context
 ) {
 
     companion object {
         const val DEFAULT_INITIAL_BOOKS_LIMIT = 20
+        const val DEFAULT_SNIPPET_MAX_LENGTH = 50
 
         private const val PROGRESS_THROTTLE_WINDOW_MS = 5000L
         private const val PROGRESS_MIN_CHAR_OFFSET_DELTA = 64
         private const val PROGRESS_MIN_CHAPTER_PROGRESS_DELTA = 0.05f
     }
 
+    internal val cache = BookMemoryCache()
     private val db = AppDatabase.getInstance(context)
     private val bookDao = db.bookDao()
     private val readingHistoryDao = db.readingHistoryDao()
 
-    /**
-     * 同步探查当前进程级热缓存中的图书快照，不触发挂起 I/O 或数据库回退。
-     */
     fun peekBook(bookId: Long): Book? = cache.getBook(bookId)
 
-    /**
-     * 同步探查当前进程级热缓存中的章节列表快照。
-     */
     fun peekChapters(bookId: Long): List<Chapter>? = cache.getChapters(bookId)
 
-    /**
-     * 同步探查当前进程级热缓存中的阅读进度快照。
-     */
     fun peekProgress(bookId: Long): ReadingProgress? = cache.getProgress(bookId)
 
-    /**
-     * 响应式监听书架上的全量图书列表。
-     *
-     * 每次发射时会自动同步填充进程级一级热缓存。
-     */
+    fun openEpubArchive(fileUri: String): EpubArchive = EpubArchive.open(context, fileUri)
+
     fun getAllBooks(): Flow<List<Book>> {
         return bookDao.getAllBooks().map { list ->
             val domainBooks = list.map { it.toDomain() }
@@ -75,25 +70,15 @@ class BookRepository(
         }
     }
 
-    /**
-     * 同步快速查询首屏有限数量的书籍列表（用于冷启动极速呈现，规避 Flow 建立时延）。
-     */
     suspend fun getInitialBooks(limit: Int = DEFAULT_INITIAL_BOOKS_LIMIT): List<Book> = withContext(Dispatchers.IO) {
         val domainBooks = bookDao.getInitialBooks(limit).map { it.toDomain() }
         cache.putBooks(domainBooks)
         domainBooks
     }
 
-    /**
-     * 获取指定单本书籍详情及伴生清单（目录树、描述与插图清单）。
-     * 优先直接返回完整加载的内存热缓存；未命中时穿透查询数据库并回填热缓存。
-     */
     suspend fun getBook(bookId: Long): Book? = withContext(Dispatchers.IO) {
         if (cache.isFullyLoaded(bookId)) {
-            val cached = cache.getBook(bookId)
-            if (cached != null) {
-                return@withContext cached
-            }
+            cache.getBook(bookId)?.let { return@withContext it }
         }
         val entity = bookDao.getBookById(bookId) ?: return@withContext null
         val manifest = bookDao.getManifest(bookId)
@@ -102,15 +87,6 @@ class BookRepository(
         domain
     }
 
-    /**
-     * 彻底删除指定书籍及其关联资源。
-     *
-     * 副作用：
-     * 1. 若为沙盒副本书籍，物理删除沙盒中的源文件；
-     * 2. 若存在已提取的封面文件，物理删除 `covers/` 下的封面文件；
-     * 3. 级联删除 Room 数据库中的书籍表、章节表与阅读进度记录；
-     * 4. 驱逐该书籍的全部内存热缓存。
-     */
     suspend fun deleteBook(bookId: Long) = deleteBooks(listOf(bookId))
 
     suspend fun deleteBooks(bookIds: Collection<Long>) = withContext(Dispatchers.IO) {
@@ -121,7 +97,7 @@ class BookRepository(
             if (sandboxFile != null && sandboxFile.exists()) {
                 sandboxFile.delete()
             }
-            if (book.coverPath != null) {
+            if (!book.coverPath.isNullOrEmpty()) {
                 val coverFile = File(context.filesDir, book.coverPath)
                 if (coverFile.exists()) {
                     coverFile.delete()
@@ -134,11 +110,6 @@ class BookRepository(
         cache.evictBooks(bookIds)
     }
 
-    /**
-     * 获取指定书籍的结构化章节列表。
-     *
-     * 优先走内存热缓存；未命中则查库并更新热缓存。
-     */
     suspend fun getChapters(bookId: Long): List<Chapter> = withContext(Dispatchers.IO) {
         cache.getChapters(bookId) ?: bookDao.getChapters(bookId).map { it.toDomain() }.also {
             cache.putChapters(bookId, it)
@@ -166,14 +137,9 @@ class BookRepository(
     }
 
     /**
-     * 状态驱动的阅读进度持久化策略。
-     *
-     * 契约与并发保证：
-     * 1. 内存一级缓存无条件即时更新，确保全应用读取进度零延迟；
-     * 2. 状态驱动写入防抖节流：章内微小位移且在 [PROGRESS_THROTTLE_WINDOW_MS] 时间窗口内直接跳过 SQLite 写事务；
-     * 3. 跨章切换、显著位移或 [force] 为 true 时立即落盘；
-     * 4. 严格解耦：常规翻页时纯粹操作 reading_progress 表，绝对不触碰 books 表的 lastReadAt 字段，
-     *    杜绝引发后台回退栈书架列表订阅 Flow (getAllBooks) 全量触发查询与重绘。
+     * 状态驱动的阅读进度持久化策略：
+     * 内存一级缓存即时更新；章内微小位移在 [PROGRESS_THROTTLE_WINDOW_MS] 窗口内跳过 SQLite 写事务；
+     * 常规翻页仅写 reading_progress 表，不触碰 books.lastReadAt 以免触发全局书架列表重绘。
      */
     suspend fun saveProgress(
         progress: ReadingProgress,
@@ -191,8 +157,8 @@ class BookRepository(
             if (lastSaved != null && (now - lastTime < PROGRESS_THROTTLE_WINDOW_MS)) {
                 val sameChapter = lastSaved.resumeChapterIndex == progress.resumeChapterIndex &&
                     lastSaved.readChapterIndex == progress.readChapterIndex
-                val offsetDiff = kotlin.math.abs(lastSaved.resumeCharOffset - progress.resumeCharOffset)
-                val progressDiff = kotlin.math.abs(lastSaved.resumeChapterProgress - progress.resumeChapterProgress)
+                val offsetDiff = abs(lastSaved.resumeCharOffset - progress.resumeCharOffset)
+                val progressDiff = abs(lastSaved.resumeChapterProgress - progress.resumeChapterProgress)
 
                 if (sameChapter && offsetDiff < PROGRESS_MIN_CHAR_OFFSET_DELTA && progressDiff < PROGRESS_MIN_CHAPTER_PROGRESS_DELTA) {
                     return@withContext
@@ -209,12 +175,9 @@ class BookRepository(
         saveProgress(cached, force = true)
     }
 
-    /**
-     * 将开书预热阶段异步收集到的完整有序画廊与精确字数回写至伴生清单与书籍主表。
-     */
     suspend fun saveHarvestedMetadata(
         bookId: Long,
-        illustrations: List<com.dollchestra.aperire.domain.book.BookIllustration>,
+        illustrations: List<BookIllustration>,
         wordCount: Long
     ) = withContext(Dispatchers.IO) {
         val illustrationsJson = if (illustrations.isNotEmpty()) Json.encodeToString(illustrations) else null
@@ -237,8 +200,7 @@ class BookRepository(
                 bookDao.updateWordCount(bookId, wordCount)
             }
         }
-        val cached = cache.getBook(bookId)
-        if (cached != null) {
+        cache.getBook(bookId)?.let { cached ->
             cache.putBook(
                 cached.copy(
                     illustrationsJson = illustrationsJson ?: cached.illustrationsJson,
@@ -249,25 +211,61 @@ class BookRepository(
         }
     }
 
-    /**
-     * 独立显式更新书籍最近阅读时间戳。
-     *
-     * 仅供在进入或退出阅读会话时显式更新书籍活跃时间，避免常规翻页持久化时修改 books 表。
-     */
+    suspend fun updateBookFromSyncManifest(
+        bookId: Long,
+        manifest: SyncBookManifestRecord,
+        syncedCoverRelativePath: String? = null
+    ) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val existing = bookDao.getBookById(bookId) ?: return@withTransaction
+            val updated = existing.copy(
+                title = manifest.title.ifBlank { existing.title },
+                author = manifest.author ?: existing.author,
+                series = manifest.series ?: existing.series,
+                seriesPosition = manifest.seriesPosition ?: existing.seriesPosition,
+                originalTitle = manifest.originalTitle ?: existing.originalTitle,
+                subtitle = manifest.subtitle ?: existing.subtitle,
+                illustrator = manifest.illustrator ?: existing.illustrator,
+                translator = manifest.translator ?: existing.translator,
+                publisher = manifest.publisher ?: existing.publisher,
+                publishDate = manifest.publishDate ?: existing.publishDate,
+                extent = manifest.extent ?: existing.extent,
+                publicationType = manifest.publicationType ?: existing.publicationType,
+                sourceUrl = manifest.sourceUrl ?: existing.sourceUrl,
+                isbn = manifest.isbn ?: existing.isbn,
+                language = manifest.language ?: existing.language,
+                subjects = manifest.subjects ?: existing.subjects,
+                rights = manifest.rights ?: existing.rights,
+                coverPath = syncedCoverRelativePath ?: existing.coverPath
+            )
+            bookDao.updateBook(updated)
+            val currentManifest = bookDao.getManifest(bookId)
+            val finalManifest = if (!manifest.description.isNullOrBlank()) {
+                val newManifest = BookManifestEntity(
+                    bookId = bookId,
+                    description = manifest.description,
+                    tocJson = currentManifest?.tocJson,
+                    illustrationsJson = currentManifest?.illustrationsJson
+                )
+                bookDao.upsertManifest(newManifest)
+                newManifest
+            } else {
+                currentManifest
+            }
+            cache.putBook(updated.toDomain(finalManifest), includesManifest = true)
+        }
+    }
+
     suspend fun updateLastRead(
         bookId: Long,
         timestamp: Long = System.currentTimeMillis()
     ) = withContext(Dispatchers.IO) {
         bookDao.updateLastRead(bookId, timestamp)
-        val cached = cache.getBook(bookId)
-        if (cached != null) {
-            cache.putBook(cached.copy(lastReadAt = timestamp))
+        cache.getBook(bookId)?.let { cached ->
+            cache.putBook(cached.copy(lastReadAt = timestamp), includesManifest = cache.isFullyLoaded(bookId))
         }
     }
 
-    /**
-     * 仅重置书籍的阅读游标与已读进度至起点，保留其 `lastReadAt` 与阅读历史时长记录。
-     */
     suspend fun resetProgress(bookId: Long) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val resetEntity = ReadingProgressEntity(
@@ -296,9 +294,6 @@ class BookRepository(
         readingHistoryDao.getAllHistories().map { it.toDomain() }
     }
 
-    /**
-     * 批量导入阅读会话记录，并以会话中的最晚结束时间更新对应书籍的最近阅读时间。
-     */
     suspend fun insertReadingSessions(sessions: List<ReadingSession>) = withContext(Dispatchers.IO) {
         if (sessions.isEmpty()) return@withContext
         db.withTransaction {
@@ -308,7 +303,7 @@ class BookRepository(
                 val updated = bookDao.updateLastReadIfNewer(bookId, maxEnd)
                 if (updated > 0) {
                     cache.getBook(bookId)?.let { cached ->
-                        cache.putBook(cached.copy(lastReadAt = maxEnd))
+                        cache.putBook(cached.copy(lastReadAt = maxEnd), includesManifest = cache.isFullyLoaded(bookId))
                     }
                 }
             }
@@ -321,9 +316,202 @@ class BookRepository(
             val updated = bookDao.updateLastReadIfNewer(session.bookId, session.endedAt)
             if (updated > 0) {
                 cache.getBook(session.bookId)?.let { cached ->
-                    cache.putBook(cached.copy(lastReadAt = session.endedAt))
+                    cache.putBook(cached.copy(lastReadAt = session.endedAt), includesManifest = cache.isFullyLoaded(session.bookId))
                 }
             }
         }
+    }
+
+    /**
+     * 获取或按需从 EPUB 归档中提取封面图像物理文件，并同步回写数据库与一级缓存。
+     * 空字符串 `""` 标记该书籍已确认无有效封面，短路后续重复解压。
+     */
+    suspend fun getOrExtractCoverFile(bookId: Long): File? = withContext(Dispatchers.IO) {
+        val book = bookDao.getBookById(bookId) ?: return@withContext null
+        if (book.coverPath == "") return@withContext null
+
+        val targetRelative = if (!book.coverPath.isNullOrEmpty()) {
+            book.coverPath
+        } else {
+            BookStorageHelper.resolveCoverRelativePath(book.bookUuid)
+        }
+        val coverFile = File(context.filesDir, targetRelative)
+        if (coverFile.exists() && coverFile.length() > 0) return@withContext coverFile
+
+        if (book.format.equals("epub", ignoreCase = true)) {
+            coverFile.parentFile?.mkdirs()
+            EpubArchive.open(context, book.fileUri).use { archive ->
+                val success = EpubParser.extractCover(archive, coverFile)
+                if (success && coverFile.exists() && coverFile.length() > 0) {
+                    if (book.coverPath != targetRelative) {
+                        updateCoverPath(book, targetRelative)
+                    }
+                    return@withContext coverFile
+                } else if (book.coverPath == null) {
+                    updateCoverPath(book, "")
+                }
+            }
+        }
+        null
+    }
+
+    suspend fun loadCoverBitmap(bookId: Long, reqWidth: Int, reqHeight: Int): Bitmap? = withContext(Dispatchers.IO) {
+        val file = getOrExtractCoverFile(bookId) ?: return@withContext null
+        CoverBitmapDecoder.decodeSampled(file, reqWidth, reqHeight)
+    }
+
+    suspend fun loadChapterBlocks(bookId: Long, chapterIndex: Int): List<ReaderBlock> = withContext(Dispatchers.IO) {
+        val (book, chapter) = resolveBookAndChapter(bookId, chapterIndex)
+            ?: error("Book $bookId or chapter $chapterIndex not found")
+
+        if (book.format.equals("txt", ignoreCase = true)) {
+            val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
+            if (sandboxFile != null) {
+                TxtParser.loadChapterBlocks(sandboxFile, book, chapter)
+            } else {
+                BookStorageHelper.openFileDescriptor(context, book.fileUri).use { pfd ->
+                    FileInputStream(pfd.fileDescriptor).channel.use { channel ->
+                        TxtParser.loadChapterBlocks(channel, book.charset, chapter)
+                    }
+                }
+            }
+        } else {
+            emptyList()
+        }
+    }
+
+    suspend fun getChapterSnippet(
+        bookId: Long,
+        chapterIndex: Int,
+        maxLength: Int = DEFAULT_SNIPPET_MAX_LENGTH,
+        archive: EpubArchive? = null
+    ): String = withContext(Dispatchers.IO) {
+        val (book, chapter) = resolveBookAndChapter(bookId, chapterIndex) ?: return@withContext ""
+
+        if (book.format.equals("epub", ignoreCase = true)) {
+            val paths = chapter.resourcePaths.ifEmpty {
+                listOfNotNull(chapter.primaryResourcePath ?: chapter.resourcePath)
+            }
+            if (paths.isEmpty()) return@withContext ""
+            if (archive != null) {
+                EpubParser.extractChapterSnippet(archive, paths, maxLength)
+            } else {
+                EpubArchive.open(context, book.fileUri).use { openedArchive ->
+                    EpubParser.extractChapterSnippet(openedArchive, paths, maxLength)
+                }
+            }
+        } else {
+            val blocks = loadChapterBlocks(bookId, chapterIndex)
+            blocks.filterIsInstance<ReaderBlock.Text>().firstOrNull()?.content?.take(maxLength)?.toString() ?: ""
+        }
+    }
+
+    private suspend fun updateCoverPath(book: BookEntity, newPath: String) {
+        bookDao.updateCoverPath(book.id, newPath)
+        val cached = cache.getBook(book.id)
+        val updated = cached?.copy(coverPath = newPath) ?: book.toDomain().copy(coverPath = newPath)
+        cache.putBook(updated, includesManifest = cache.isFullyLoaded(book.id))
+    }
+
+    private suspend fun resolveBookAndChapter(bookId: Long, chapterIndex: Int): Pair<Book, Chapter>? {
+        val book = cache.getBook(bookId)
+            ?: bookDao.getBookById(bookId)?.toDomain()?.also { cache.putBook(it, includesManifest = false) }
+            ?: return null
+        val chapter = cache.getChapters(bookId)?.getOrNull(chapterIndex)
+            ?: bookDao.getChapter(bookId, chapterIndex)?.toDomain()
+            ?: return null
+        return book to chapter
+    }
+}
+
+/**
+ * 图书主表、伴生清单、章节列表与阅读进度的一级内存热缓存。
+ */
+internal class BookMemoryCache {
+
+    private data class PersistedProgressSnapshot(
+        val progress: ReadingProgress,
+        val timestamp: Long
+    )
+
+    private val bookCache = ConcurrentHashMap<Long, Book>()
+    private val fullyLoadedBookIds = Collections.newSetFromMap(ConcurrentHashMap<Long, Boolean>())
+    private val chaptersCache = ConcurrentHashMap<Long, List<Chapter>>()
+    private val progressCache = ConcurrentHashMap<Long, ReadingProgress>()
+    private val persistedProgressSnapshots = ConcurrentHashMap<Long, PersistedProgressSnapshot>()
+
+    fun getBook(bookId: Long): Book? = bookCache[bookId]
+
+    fun isFullyLoaded(bookId: Long): Boolean = fullyLoadedBookIds.contains(bookId)
+
+    fun putBook(book: Book, includesManifest: Boolean = true) {
+        if (includesManifest) {
+            fullyLoadedBookIds.add(book.id)
+            bookCache[book.id] = book
+        } else {
+            bookCache.compute(book.id) { _, existing ->
+                if (existing != null && fullyLoadedBookIds.contains(book.id)) {
+                    book.copy(
+                        description = existing.description,
+                        tocJson = existing.tocJson,
+                        illustrationsJson = existing.illustrationsJson
+                    )
+                } else {
+                    book
+                }
+            }
+        }
+    }
+
+    fun putBooks(books: List<Book>) {
+        for (book in books) {
+            putBook(book, includesManifest = false)
+        }
+    }
+
+    fun getChapters(bookId: Long): List<Chapter>? = chaptersCache[bookId]
+
+    fun putChapters(bookId: Long, chapters: List<Chapter>) {
+        chaptersCache[bookId] = chapters
+    }
+
+    fun getProgress(bookId: Long): ReadingProgress? = progressCache[bookId]
+
+    fun putProgress(progress: ReadingProgress) {
+        progressCache[progress.bookId] = progress
+    }
+
+    fun getLastPersistedProgress(bookId: Long): ReadingProgress? = persistedProgressSnapshots[bookId]?.progress
+
+    fun setLastPersistedProgress(bookId: Long, progress: ReadingProgress, timestamp: Long) {
+        persistedProgressSnapshots[bookId] = PersistedProgressSnapshot(progress, timestamp)
+    }
+
+    fun getLastPersistedTime(bookId: Long): Long = persistedProgressSnapshots[bookId]?.timestamp ?: 0L
+
+    fun evictChaptersAndProgress(bookId: Long) {
+        chaptersCache.remove(bookId)
+        progressCache.remove(bookId)
+        persistedProgressSnapshots.remove(bookId)
+    }
+
+    fun evictBook(bookId: Long) {
+        fullyLoadedBookIds.remove(bookId)
+        bookCache.remove(bookId)
+        evictChaptersAndProgress(bookId)
+    }
+
+    fun evictBooks(bookIds: Collection<Long>) {
+        for (id in bookIds) {
+            evictBook(id)
+        }
+    }
+
+    fun clear() {
+        fullyLoadedBookIds.clear()
+        bookCache.clear()
+        chaptersCache.clear()
+        progressCache.clear()
+        persistedProgressSnapshots.clear()
     }
 }

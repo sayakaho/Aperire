@@ -4,7 +4,7 @@ import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.book.Highlight
 import com.dollchestra.aperire.domain.book.Book
-import com.dollchestra.aperire.data.repository.pipeline.ExistingBookFingerprints
+import com.dollchestra.aperire.data.repository.ExistingBookFingerprints
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
  */
 class BookManagementSettingsViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val ingestionPipeline = AppDataRegistry.bookIngestionPipeline(application)
+    private val bookLibraryService = AppDataRegistry.bookLibraryService(application)
     private val settingsStore = AppDataRegistry.bookManagementSettingsStore(application)
 
     val settings: StateFlow<BookManagementSettings> = settingsStore.settingsFlow.stateIn(
@@ -93,7 +93,7 @@ class BookManagementSettingsViewModel(application: Application) : AndroidViewMod
             _isScanning.value = true
             try {
                 val currentSettings = settingsStore.settingsFlow.first()
-                val count = ingestionPipeline.scanAndImport(currentSettings)
+                val count = bookLibraryService.scanAndImport(currentSettings)
                 val now = System.currentTimeMillis()
                 settingsStore.updateLastScanTimestamp(now)
                 _scanMessageEvent.emit("SCAN_COMPLETED:$count")

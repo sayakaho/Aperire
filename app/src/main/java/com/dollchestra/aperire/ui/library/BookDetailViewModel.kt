@@ -95,7 +95,7 @@ class BookDetailViewModel(
 
     private val bookRepository = AppDataRegistry.bookRepository(application)
     private val annotationRepository = AppDataRegistry.annotationRepository(application)
-    private val integrityHealer = AppDataRegistry.bookIntegrityHealer(application)
+    private val bookLibraryService = AppDataRegistry.bookLibraryService(application)
 
     private val _uiState = MutableStateFlow(
         run {
@@ -145,7 +145,7 @@ class BookDetailViewModel(
 
             val app = getApplication<Application>()
             val (book, chapters, progress, bookmarkCount, highlightCount) = withContext(Dispatchers.IO) {
-                val loadedBook = integrityHealer.ensureBookMetadata(bookId)
+                val loadedBook = bookLibraryService.ensureBookMetadata(bookId)
                 val loadedChapters = bookRepository.getChapters(bookId)
                 val loadedProgress = bookRepository.getProgress(bookId)
                 val bCount = annotationRepository.getBookmarkCount(bookId)

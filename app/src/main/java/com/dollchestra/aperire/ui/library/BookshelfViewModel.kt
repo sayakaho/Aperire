@@ -15,7 +15,6 @@ import com.dollchestra.aperire.domain.library.BookshelfRefreshSummary
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
-import com.dollchestra.aperire.data.repository.pipeline.ExistingBookFingerprints
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
 import com.dollchestra.aperire.domain.library.ReadingHistoryEntry
@@ -65,8 +64,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val bookRepository = AppDataRegistry.bookRepository(application)
     private val categoryRepository = AppDataRegistry.categoryRepository(application)
-    private val ingestionPipeline = AppDataRegistry.bookIngestionPipeline(application)
-    private val integrityHealer = AppDataRegistry.bookIntegrityHealer(application)
+    private val bookLibraryService = AppDataRegistry.bookLibraryService(application)
     private val settingsStore = AppDataRegistry.bookshelfSettingsStore(application)
     private val bookManagementStore = AppDataRegistry.bookManagementSettingsStore(application)
     private val webDavConfigStore = AppDataRegistry.webDavConfigStore(application)
@@ -323,14 +321,14 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
                     // ===== T1: 基础必选（存量图书物理探针巡检与原位自愈） =====
                     val inspection = runCatching {
-                        integrityHealer.inspectAndHealAllBooks()
+                        bookLibraryService.inspectAndHealAllBooks()
                     }.getOrDefault(BookshelfInspectionResult())
 
                     // ===== T2: 可选项（配置目录增量扫描与新书自动入库） =====
                     var importedCount = 0
                     if (currentBookshelfSettings.refreshAutoScan && currentMgmtSettings.scanDirectories.isNotEmpty()) {
                         runCatching {
-                            importedCount = ingestionPipeline.scanAndImport(currentMgmtSettings)
+                            importedCount = bookLibraryService.scanAndImport(currentMgmtSettings)
                             if (importedCount > 0) {
                                 bookManagementStore.updateLastScanTimestamp(System.currentTimeMillis())
                             }
@@ -460,7 +458,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 val activeCategory = category ?: selectedCategory.value
                 val categoryName = if (activeCategory is BookshelfCategory.Custom) activeCategory.name else null
-                val bookId = ingestionPipeline.importBook(uri, fileName, categoryName, sourceUri = uri.toString(), isReference = true)
+                val bookId = bookLibraryService.importBook(uri, fileName, categoryName, sourceUri = uri.toString(), isReference = true)
                 onSuccess(bookId)
             } finally {
                 _isImporting.value = false
@@ -500,7 +498,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
             _isImporting.value = true
             try {
-                val existing = ingestionPipeline.getExistingBookFingerprints()
+                val existing = bookLibraryService.getExistingBookFingerprints()
                 val candidateBooks = items.map { (uri, name, size) ->
                     val isExisting = existing.matches(uri.toString(), name, size)
                     ImportCandidateBook(
@@ -553,7 +551,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
             try {
                 val scanned = try {
-                    ingestionPipeline.scanCandidateFiles(mgmtSettings) { count, _ ->
+                    bookLibraryService.scanCandidateFiles(mgmtSettings) { count, _ ->
                         _importConfirmState.update { current ->
                             current?.copy(scannedCount = count)
                         }
@@ -570,7 +568,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     return@launch
                 }
 
-                val existing = ingestionPipeline.getExistingBookFingerprints()
+                val existing = bookLibraryService.getExistingBookFingerprints()
                 val standaloneFiles = scanned.filter { it.directoryName.isEmpty() }
                 val subfolderFiles = scanned.filter { it.directoryName.isNotEmpty() }
 
@@ -647,7 +645,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             _isImporting.value = true
             try {
-                val importedIds = ingestionPipeline.importBooksWithCategories(selectedBooks, categoryIds, isReference = true)
+                val importedIds = bookLibraryService.importBooksWithCategories(selectedBooks, categoryIds, isReference = true)
                 _importConfirmState.value = null
                 onCompleted(importedIds.size)
             } finally {
@@ -680,7 +678,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 val activeCategory = category ?: selectedCategory.value
                 val categoryName = if (activeCategory is BookshelfCategory.Custom) activeCategory.name else null
-                val importedIds = ingestionPipeline.importBooks(items, categoryName, isReference = true)
+                val importedIds = bookLibraryService.importBooks(items, categoryName, isReference = true)
                 onCompleted(importedIds.size)
             } finally {
                 _isImporting.value = false
@@ -703,7 +701,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             _isImporting.value = true
             try {
                 val count = try {
-                    ingestionPipeline.scanAndImport(mgmtSettings)
+                    bookLibraryService.scanAndImport(mgmtSettings)
                 } catch (e: SecurityException) {
                     onResult(false, 0)
                     return@launch

@@ -5,9 +5,9 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.remote.RemoteBinaryGateway
-import com.dollchestra.aperire.data.repository.BookContentLoader
+import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
-import com.dollchestra.aperire.data.repository.pipeline.BookIngestionPipeline
+import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.system.SyncSettings
 import kotlinx.coroutines.flow.first
 import java.io.File
@@ -38,8 +38,7 @@ internal fun remoteCoverFileName(hash: String): String =
 class RemoteAssetSynchronizer(
     private val context: Context,
     private val bookRepository: BookRepository,
-    private val bookContentLoader: BookContentLoader,
-    private val bookIngestionPipeline: BookIngestionPipeline,
+    private val bookLibraryService: BookLibraryService,
     private val syncSettingsStore: SyncSettingsStore
 ) {
     suspend fun uploadLocalAssets(gateway: RemoteBinaryGateway): Result<Unit> {
@@ -61,7 +60,7 @@ class RemoteAssetSynchronizer(
                 gateway.uploadBookFile(
                     fileName = bookFileName,
                     contentLength = book.fileSize,
-                    streamProvider = { bookContentLoader.openBookInputStream(book) }
+                    streamProvider = { BookStorageHelper.openInputStream(context, book.fileUri) }
                 ).getOrElse { return Result.failure(it) }
             }
 
@@ -125,7 +124,7 @@ class RemoteAssetSynchronizer(
 
             val existingBook = existingBooksByHash[manifest.fileHash]
             if (existingBook != null) {
-                bookIngestionPipeline.updateBookFromSyncManifest(
+                bookRepository.updateBookFromSyncManifest(
                     bookId = existingBook.id,
                     manifest = manifest,
                     syncedCoverRelativePath = syncedCoverPath
@@ -136,7 +135,7 @@ class RemoteAssetSynchronizer(
                 try {
                     val downloaded = gateway.downloadBookFile(manifest.remoteFileName, tempBook).getOrThrow()
                     if (downloaded && tempBook.isFile && tempBook.length() > 0L) {
-                        bookIngestionPipeline.importSyncedBookFile(
+                        bookLibraryService.importSyncedBookFile(
                             downloadedFile = tempBook,
                             manifest = manifest,
                             syncedCoverRelativePath = syncedCoverPath
