@@ -71,7 +71,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val bookManagementStore = AppDataRegistry.bookManagementSettingsStore(application)
     private val webDavConfigStore = AppDataRegistry.webDavConfigStore(application)
     private val googleAccountStore = AppDataRegistry.googleAccountStore(application)
-    private val webDavRepository = AppDataRegistry.webDavRepository(application)
     private val cloudSyncRepository = AppDataRegistry.cloudSyncRepository(application)
 
     val webDavConfig: StateFlow<WebDavConfig> = webDavConfigStore.configFlow.stateIn(
@@ -305,36 +304,13 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     val cloudDeferred = async {
                         try {
                             if (currentBookshelfSettings.refreshCloudSync) {
-                                val googleProfile = googleProfile.value
-                                if (googleProfile.isConfigured) {
-                                    val syncResult = cloudSyncRepository.pullSnapshotFromGoogle(googleProfile.idToken)
-                                    if (syncResult.isSuccess) {
-                                        if (!syncResult.getOrNull().isNullOrBlank()) {
-                                            CloudSyncOutcome.Success
-                                        } else {
-                                            CloudSyncOutcome.Skipped
-                                        }
-                                    } else {
-                                        CloudSyncOutcome.Failed(syncResult.exceptionOrNull()?.message)
-                                    }
-                                } else {
-                                    val webDavConfig = webDavRepository.configFlow.first()
-                                    if (webDavConfig.isValid) {
-                                        val syncResult = cloudSyncRepository.pullSnapshotFromWebDav()
-
-                                        if (syncResult.isSuccess) {
-                                            if (!syncResult.getOrNull().isNullOrBlank()) {
-                                                CloudSyncOutcome.Success
-                                            } else {
-                                                CloudSyncOutcome.Skipped
-                                            }
-                                        } else {
-                                            CloudSyncOutcome.Failed(syncResult.exceptionOrNull()?.message)
-                                        }
-                                    } else {
-                                        CloudSyncOutcome.Skipped
-                                    }
-                                }
+                                val syncResult = cloudSyncRepository.pullActive()
+                                syncResult.fold(
+                                    onSuccess = { content ->
+                                        if (content.isNullOrBlank()) CloudSyncOutcome.Skipped else CloudSyncOutcome.Success
+                                    },
+                                    onFailure = { error -> CloudSyncOutcome.Failed(error.message) }
+                                )
                             } else {
                                 CloudSyncOutcome.Skipped
                             }

@@ -62,6 +62,22 @@ data class WebDavConfig(
     }
 }
 
+fun resolveUserProfile(
+    googleProfile: GoogleAccountProfile,
+    webDavConfig: WebDavConfig
+): UserProfile = when {
+    googleProfile.isConfigured -> UserProfile(
+        displayName = googleProfile.displayName.ifBlank { googleProfile.email },
+        avatarUri = googleProfile.profilePictureUri,
+        serviceType = CloudServiceType.GoogleDrive
+    )
+    webDavConfig.isValid -> UserProfile(
+        displayName = webDavConfig.username,
+        serviceType = CloudServiceType.WebDAV
+    )
+    else -> UserProfile()
+}
+
 /**
  * 云端同步维度与传输策略配置。
  */

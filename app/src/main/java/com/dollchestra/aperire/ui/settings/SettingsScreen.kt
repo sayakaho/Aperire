@@ -45,7 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import androidx.compose.runtime.remember
-import com.dollchestra.aperire.data.remote.sync.resolveUserProfile
+import com.dollchestra.aperire.domain.system.resolveUserProfile
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.ui.components.ExpressiveSegmentedListItem

@@ -9,8 +9,8 @@ import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
+import com.dollchestra.aperire.data.remote.sync.RemoteAssetSynchronizer
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
-import com.dollchestra.aperire.data.remote.sync.WebDavRepository
 import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.BookContentLoader
 import com.dollchestra.aperire.data.repository.BookRepository
@@ -53,32 +53,35 @@ object AppDataRegistry {
         val webDavConfigStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { WebDavConfigStore(context) }
         val googleAccountStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { GoogleAccountStore(context) }
         val syncSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { SyncSettingsStore(context) }
+        val remoteAssetSynchronizer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            RemoteAssetSynchronizer(
+                context = context,
+                bookRepository = bookRepository,
+                bookContentLoader = bookContentLoader,
+                bookIngestionPipeline = bookIngestionPipeline,
+                syncSettingsStore = syncSettingsStore
+            )
+        }
         val syncCoordinator by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             SyncCoordinator(
                 context = context,
                 bookRepository = bookRepository,
                 categoryRepository = categoryRepository,
                 annotationRepository = annotationRepository,
-                bookContentLoader = bookContentLoader,
-                bookIngestionPipeline = bookIngestionPipeline,
                 syncSettingsStore = syncSettingsStore,
                 appearanceSettingsStore = appearanceSettingsStore,
                 readingSettingsStore = readingSettingsStore,
                 bookshelfSettingsStore = bookshelfSettingsStore,
-                bookManagementSettingsStore = bookManagementSettingsStore
-            )
-        }
-        val webDavRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-            WebDavRepository(
-                configStore = webDavConfigStore,
-                syncCoordinator = syncCoordinator
+                bookManagementSettingsStore = bookManagementSettingsStore,
+                assetSynchronizer = remoteAssetSynchronizer
             )
         }
         val cloudSyncRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             CloudSyncRepository(
                 googleAccountStore = googleAccountStore,
+                webDavConfigStore = webDavConfigStore,
                 syncCoordinator = syncCoordinator,
-                webDavRepository = webDavRepository
+                assetSynchronizer = remoteAssetSynchronizer
             )
         }
     }
@@ -114,10 +117,6 @@ object AppDataRegistry {
     fun googleAccountStore(context: Context): GoogleAccountStore = holder(context).googleAccountStore
 
     fun syncSettingsStore(context: Context): SyncSettingsStore = holder(context).syncSettingsStore
-
-    fun syncCoordinator(context: Context): SyncCoordinator = holder(context).syncCoordinator
-
-    fun webDavRepository(context: Context): WebDavRepository = holder(context).webDavRepository
 
     fun cloudSyncRepository(context: Context): CloudSyncRepository = holder(context).cloudSyncRepository
 }

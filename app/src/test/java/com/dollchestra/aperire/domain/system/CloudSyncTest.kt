@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.domain.system
 
-import com.dollchestra.aperire.data.remote.sync.resolveUserProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -32,6 +31,16 @@ class CloudSyncTest {
     }
 
     @Test
+    fun resolveUserProfile_whenGoogleDisplayNameBlank_fallsBackToEmail() {
+        val google = GoogleAccountProfile(email = "madoka@example.com", isConnected = true)
+
+        val profile = resolveUserProfile(google, WebDavConfig())
+
+        assertEquals("madoka@example.com", profile.displayName)
+        assertEquals(CloudServiceType.GoogleDrive, profile.serviceType)
+    }
+
+    @Test
     fun resolveUserProfile_whenOnlyWebDavConfigured_usesWebDavUsername() {
         val google = GoogleAccountProfile()
         val webDav = WebDavConfig(
@@ -56,6 +65,13 @@ class CloudSyncTest {
         assertNull(profile.avatarUri)
         assertNull(profile.serviceType)
         assertFalse(profile.isConfigured)
+    }
+
+    @Test
+    fun webDavConfig_requiresUrlUsernameAndPassword() {
+        assertFalse(WebDavConfig().isValid)
+        assertFalse(WebDavConfig(serverUrl = "https://dav.example.com/dav/", username = "user", password = "").isValid)
+        assertTrue(WebDavConfig(serverUrl = "https://dav.example.com/dav/", username = "user", password = "secret").isValid)
     }
 
     @Test

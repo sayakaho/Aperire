@@ -10,17 +10,18 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.remote.RemoteHttpException
 import com.dollchestra.aperire.data.remote.RemoteSyncException
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
-import com.dollchestra.aperire.data.remote.sync.WebDavRepository
-import com.dollchestra.aperire.data.remote.sync.resolveUserProfile
+import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.SyncSettings
 import com.dollchestra.aperire.domain.system.UserProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
+import com.dollchestra.aperire.domain.system.resolveUserProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -67,17 +68,17 @@ data class AccountsUiState(
  */
 class AccountsSettingsViewModel(
     application: Application,
-    private val repository: WebDavRepository
+    private val repository: CloudSyncRepository
 ) : AndroidViewModel(application) {
 
     constructor(application: Application) : this(
         application = application,
-        repository = AppDataRegistry.webDavRepository(application)
+        repository = AppDataRegistry.cloudSyncRepository(application)
     )
 
+    private val webDavConfigStore = AppDataRegistry.webDavConfigStore(application)
     private val googleAccountStore = AppDataRegistry.googleAccountStore(application)
     private val syncSettingsStore = AppDataRegistry.syncSettingsStore(application)
-    private val cloudSyncRepository = AppDataRegistry.cloudSyncRepository(application)
     private val googleAuthManager = GoogleAuthManager(application)
 
     private val _selectedService = MutableStateFlow(CloudServiceType.WebDAV)
@@ -91,7 +92,7 @@ class AccountsSettingsViewModel(
 
     init {
         viewModelScope.launch {
-            repository.configFlow.collect { saved ->
+            webDavConfigStore.configFlow.collect { saved ->
                 _uiConfig.value = saved
             }
         }
@@ -103,13 +104,13 @@ class AccountsSettingsViewModel(
             _uiConfig,
             _connectionState,
             googleAccountStore.profileFlow,
-            repository.configFlow
+            webDavConfigStore.configFlow
         ) { service, config, conn, google, savedConfig ->
             Tuple5(service, config, conn, google, savedConfig)
         },
         combine(
-            repository.lastUploadTimeFlow,
-            repository.lastSyncTimeFlow,
+            webDavConfigStore.lastUploadTimeFlow,
+            webDavConfigStore.lastSyncTimeFlow,
             googleAccountStore.lastUploadTimeFlow,
             googleAccountStore.lastSyncTimeFlow
         ) { webDavUp, webDavSync, googleUp, googleSync ->
@@ -208,14 +209,14 @@ class AccountsSettingsViewModel(
 
     fun saveConfig() {
         viewModelScope.launch {
-            repository.saveConfig(_uiConfig.value)
+            webDavConfigStore.updateConfig(_uiConfig.value)
             _userMessage.value = UiMessage(R.string.accounts_msg_config_saved)
         }
     }
 
     fun clearConfig() {
         viewModelScope.launch {
-            repository.clearConfig()
+            webDavConfigStore.clearConfig()
             _uiConfig.value = WebDavConfig()
             _connectionState.value = WebDavConnectionState.Disconnected
             _userMessage.value = UiMessage(R.string.accounts_msg_config_cleared)
@@ -236,13 +237,13 @@ class AccountsSettingsViewModel(
         viewModelScope.launch {
             _isTesting.value = true
             _connectionState.value = WebDavConnectionState.Connecting
-            val result = repository.testConnection(config)
+            val result = repository.testWebDavConnection(config)
             _isTesting.value = false
 
             result.onSuccess {
                 _connectionState.value = WebDavConnectionState.Connected()
                 _userMessage.value = UiMessage(R.string.accounts_msg_connection_ok)
-                repository.saveConfig(config)
+                webDavConfigStore.updateConfig(config)
             }.onFailure { err ->
                 val errorMsg = err.localizedMessage ?: err.message ?: "未知错误"
                 _connectionState.value = WebDavConnectionState.Error(errorMsg)
@@ -281,29 +282,23 @@ class AccountsSettingsViewModel(
     fun uploadSnapshot() {
         if (_isUploading.value) return
         viewModelScope.launch {
+            val service = _selectedService.value
+            if (service == CloudServiceType.GoogleDrive && !googleAccountStore.profileFlow.first().isConfigured) {
+                _userMessage.value = UiMessage(R.string.accounts_msg_google_required)
+                return@launch
+            }
             _isUploading.value = true
-            if (_selectedService.value == CloudServiceType.GoogleDrive) {
-                val profile = uiState.value.googleProfile
-                if (!profile.isConfigured) {
-                    _isUploading.value = false
-                    _userMessage.value = UiMessage(R.string.accounts_msg_google_required)
-                    return@launch
+            val result = repository.upload(service)
+            _isUploading.value = false
+            result.onSuccess {
+                val messageRes = if (service == CloudServiceType.GoogleDrive) {
+                    R.string.accounts_msg_upload_google_ok
+                } else {
+                    R.string.accounts_msg_upload_ok
                 }
-                val result = cloudSyncRepository.uploadSnapshotToGoogle(profile.idToken)
-                _isUploading.value = false
-                result.onSuccess {
-                    _userMessage.value = UiMessage(R.string.accounts_msg_upload_google_ok)
-                }.onFailure { err ->
-                    _userMessage.value = UiMessage(R.string.accounts_msg_upload_failed, err.describe())
-                }
-            } else {
-                val result = cloudSyncRepository.uploadSnapshotToWebDav()
-                _isUploading.value = false
-                result.onSuccess {
-                    _userMessage.value = UiMessage(R.string.accounts_msg_upload_ok)
-                }.onFailure { err ->
-                    _userMessage.value = UiMessage(R.string.accounts_msg_upload_failed, err.describe())
-                }
+                _userMessage.value = UiMessage(messageRes)
+            }.onFailure { err ->
+                _userMessage.value = UiMessage(R.string.accounts_msg_upload_failed, err.describe())
             }
         }
     }
@@ -311,35 +306,32 @@ class AccountsSettingsViewModel(
     fun syncSnapshot() {
         if (_isSyncing.value) return
         viewModelScope.launch {
+            val service = _selectedService.value
+            if (service == CloudServiceType.GoogleDrive && !googleAccountStore.profileFlow.first().isConfigured) {
+                _userMessage.value = UiMessage(R.string.accounts_msg_google_required)
+                return@launch
+            }
             _isSyncing.value = true
-            if (_selectedService.value == CloudServiceType.GoogleDrive) {
-                val profile = uiState.value.googleProfile
-                if (!profile.isConfigured) {
-                    _isSyncing.value = false
-                    _userMessage.value = UiMessage(R.string.accounts_msg_google_required)
-                    return@launch
-                }
-                val result = cloudSyncRepository.pullSnapshotFromGoogle(profile.idToken)
-                result.onSuccess { content ->
-                    if (!content.isNullOrBlank()) {
-                        _isSyncing.value = false
-                        _userMessage.value = UiMessage(R.string.accounts_msg_sync_google_ok)
+            val result = repository.pull(service)
+            _isSyncing.value = false
+            result.onSuccess { content ->
+                val messageRes = if (service == CloudServiceType.GoogleDrive) {
+                    if (content.isNullOrBlank()) {
+                        R.string.accounts_msg_sync_google_empty
                     } else {
-                        _isSyncing.value = false
-                        _userMessage.value = UiMessage(R.string.accounts_msg_sync_google_empty)
+                        R.string.accounts_msg_sync_google_ok
                     }
-                }.onFailure { err ->
-                    _isSyncing.value = false
-                    _userMessage.value = UiMessage(R.string.accounts_msg_sync_google_failed, err.describe())
+                } else {
+                    R.string.accounts_msg_sync_ok
                 }
-            } else {
-                val result = cloudSyncRepository.pullSnapshotFromWebDav()
-                _isSyncing.value = false
-                result.onSuccess {
-                    _userMessage.value = UiMessage(R.string.accounts_msg_sync_ok)
-                }.onFailure { err ->
-                    _userMessage.value = UiMessage(R.string.accounts_msg_sync_failed, err.describe())
+                _userMessage.value = UiMessage(messageRes)
+            }.onFailure { err ->
+                val messageRes = if (service == CloudServiceType.GoogleDrive) {
+                    R.string.accounts_msg_sync_google_failed
+                } else {
+                    R.string.accounts_msg_sync_failed
                 }
+                _userMessage.value = UiMessage(messageRes, err.describe())
             }
         }
     }
