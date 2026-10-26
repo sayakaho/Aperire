@@ -41,6 +41,7 @@ import com.dollchestra.aperire.domain.library.ReadingHistorySection
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.buildReadingHistorySections
 import com.dollchestra.aperire.ui.components.BookCard
+import com.dollchestra.aperire.ui.components.BookCardStyle
 import com.dollchestra.aperire.ui.components.EmptyStateDecoration
 import com.dollchestra.aperire.ui.components.ExpressiveEmptyState
 import java.time.Instant
@@ -113,6 +114,21 @@ fun HistoryContent(
             locale
         ).withZone(ZoneId.systemDefault())
     }
+    val cardStyle = remember(
+        settings.skeuomorphicCover,
+        settings.showProgressIndicator,
+        settings.showCardShadow,
+        settings.twoLineTitle,
+        settings.coverOnly
+    ) {
+        BookCardStyle(
+            skeuomorphicCover = settings.skeuomorphicCover,
+            showProgressIndicator = settings.showProgressIndicator,
+            showCardShadow = settings.showCardShadow,
+            twoLineTitle = settings.twoLineTitle,
+            coverOnly = settings.coverOnly
+        )
+    }
 
     AperireScaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -168,13 +184,9 @@ fun HistoryContent(
                             book = book,
                             onClick = { onOpenBook(book.id, lastChapter, isOpeningAsCover) },
                             viewMode = BookshelfViewMode.List,
+                            style = cardStyle,
                             progressPercent = progress,
-                            isOpeningAsCover = isOpeningAsCover,
-                            skeuomorphicCover = settings.skeuomorphicCover,
-                            showProgressIndicator = settings.showProgressIndicator,
-                            showCardShadow = settings.showCardShadow,
-                            sharedTransitionScope = sharedTransitionScope,
-                            animatedVisibilityScope = animatedVisibilityScope
+                            isOpeningAsCover = isOpeningAsCover
                         )
                     }
                 }

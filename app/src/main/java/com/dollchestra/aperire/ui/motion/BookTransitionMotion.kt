@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shape
@@ -71,6 +72,10 @@ object BookTransitionMotionDefaults {
     )
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
+val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { null }
+val LocalNavAnimatedVisibilityScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
+
 /**
  * 为书籍封面挂载共享边界 (sharedBounds)。
  * 仅在开书/退书处于封面章节（isOpeningAsCover = true）时启用 1:1 封面位图共享过渡。
@@ -80,8 +85,8 @@ object BookTransitionMotionDefaults {
 fun Modifier.bookCoverSharedBounds(
     bookId: Long,
     coverShape: Shape,
-    sharedTransitionScope: SharedTransitionScope?,
-    animatedVisibilityScope: AnimatedVisibilityScope?,
+    sharedTransitionScope: SharedTransitionScope? = LocalSharedTransitionScope.current,
+    animatedVisibilityScope: AnimatedVisibilityScope? = LocalNavAnimatedVisibilityScope.current,
     isOpeningAsCover: Boolean = false
 ): Modifier {
     if (!isOpeningAsCover || sharedTransitionScope == null || animatedVisibilityScope == null) return this

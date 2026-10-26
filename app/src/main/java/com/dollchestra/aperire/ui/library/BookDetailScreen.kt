@@ -126,7 +126,6 @@ import com.dollchestra.aperire.ui.components.TocListPane
 import com.dollchestra.aperire.ui.components.TopNodeRail
 import com.dollchestra.aperire.ui.components.expressiveSegmentedColors
 import com.dollchestra.aperire.ui.components.flattenAllNodes
-import com.dollchestra.aperire.ui.components.formatRelativeTime
 import com.dollchestra.aperire.ui.components.rememberCoverBitmap
 import com.dollchestra.aperire.ui.components.rememberCoverBlurBitmap
 import com.dollchestra.aperire.ui.components.segmentedListItemShapes
@@ -536,7 +535,6 @@ private fun BookDetailHeroSection(
                 bookId = book.id,
                 coverPath = book.coverPath,
                 showSpineLine = false,
-                animatedVisibilityScope = animatedVisibilityScope,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -1331,6 +1329,19 @@ private fun BookDetailMoreDropdownMenu(
                 onResetProgress()
             }
         )
+    }
+}
+
+@Composable
+private fun formatRelativeTime(timestamp: Long): String {
+    val now = System.currentTimeMillis()
+    val diff = now - timestamp
+    return when {
+        diff < 60_000 -> stringResource(R.string.time_just_now)
+        diff < 3600_000 -> stringResource(R.string.time_minutes_ago, (diff / 60_000).toInt())
+        diff < 86400_000 -> stringResource(R.string.time_hours_ago, (diff / 3600_000).toInt())
+        diff < 86400_000 * 2 -> stringResource(R.string.time_yesterday)
+        else -> SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(timestamp))
     }
 }
 

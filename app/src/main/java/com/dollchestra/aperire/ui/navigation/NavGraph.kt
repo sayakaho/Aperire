@@ -21,6 +21,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -65,6 +66,8 @@ import androidx.savedstate.SavedStateRegistryOwner
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
+import com.dollchestra.aperire.ui.motion.LocalNavAnimatedVisibilityScope
+import com.dollchestra.aperire.ui.motion.LocalSharedTransitionScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -657,43 +660,48 @@ fun AperireNavGraph(
                 exit = fadeOut(tween(durationMillis = 260, easing = LinearEasing), targetAlpha = 1f),
             ) {
                 val coverSharedVisibilityScope = this
-                Box(modifier = Modifier.fillMaxSize()) {
-                    val baseEntries = if (navigator.isReaderSuspendedByDetail) {
-                        navigator.visibleRegularEntries.filter { it.key != regularStack.lastOrNull()?.key }
-                    } else {
-                        navigator.visibleRegularEntries
-                    }
-                    baseEntries.forEachIndexed { index, entry ->
-                        key(entry.key) {
-                            if (index > 0) {
-                                StageScrim(stageController)
-                            }
-                            val isInteractive = navigator.activeReaderEntry == null &&
-                                !stageController.isClosing &&
-                                !navigator.isCoverPredictiveSeeking &&
-                                entry.key == regularStack.lastOrNull()?.key
+                CompositionLocalProvider(
+                    LocalSharedTransitionScope provides sharedTransitionScope,
+                    LocalNavAnimatedVisibilityScope provides coverSharedVisibilityScope,
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        val baseEntries = if (navigator.isReaderSuspendedByDetail) {
+                            navigator.visibleRegularEntries.filter { it.key != regularStack.lastOrNull()?.key }
+                        } else {
+                            navigator.visibleRegularEntries
+                        }
+                        baseEntries.forEachIndexed { index, entry ->
+                            key(entry.key) {
+                                if (index > 0) {
+                                    StageScrim(stageController)
+                                }
+                                val isInteractive = navigator.activeReaderEntry == null &&
+                                    !stageController.isClosing &&
+                                    !navigator.isCoverPredictiveSeeking &&
+                                    entry.key == regularStack.lastOrNull()?.key
 
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .stagePageLayer(
-                                        controller = stageController,
-                                        pageKey = entry.key,
-                                        isInteractive = isInteractive,
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .stagePageLayer(
+                                            controller = stageController,
+                                            pageKey = entry.key,
+                                            isInteractive = isInteractive,
+                                        )
+                                ) {
+                                    RenderRegularDestination(
+                                        entry = entry,
+                                        saveableStateHolder = saveableStateHolder,
+                                        application = application,
+                                        bookshelfViewModel = bookshelfViewModel,
+                                        appearanceSettings = appearanceSettings,
+                                        isMainScreenTopActive = navigator.isMainScreenTopActive,
+                                        navigateTo = navigateTo,
+                                        popBackStack = popBackStack,
+                                        sharedTransitionScope = sharedTransitionScope,
+                                        coverAnimatedVisibilityScope = coverSharedVisibilityScope,
                                     )
-                            ) {
-                                RenderRegularDestination(
-                                    entry = entry,
-                                    saveableStateHolder = saveableStateHolder,
-                                    application = application,
-                                    bookshelfViewModel = bookshelfViewModel,
-                                    appearanceSettings = appearanceSettings,
-                                    isMainScreenTopActive = navigator.isMainScreenTopActive,
-                                    navigateTo = navigateTo,
-                                    popBackStack = popBackStack,
-                                    sharedTransitionScope = sharedTransitionScope,
-                                    coverAnimatedVisibilityScope = coverSharedVisibilityScope,
-                                )
+                                }
                             }
                         }
                     }

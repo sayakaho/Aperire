@@ -1,12 +1,9 @@
 package com.dollchestra.aperire.ui.components
 
 import android.content.res.Configuration
-import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import com.dollchestra.aperire.ui.motion.MotionTokens
 import com.dollchestra.aperire.ui.motion.bookCoverSharedBounds
 import androidx.compose.animation.core.Spring
@@ -37,20 +34,19 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,20 +55,16 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.File
 import androidx.compose.ui.unit.sp
 import androidx.collection.LruCache
 import com.dollchestra.aperire.R
@@ -85,9 +77,6 @@ import com.dollchestra.aperire.ui.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.theme.PillShape
 import com.dollchestra.aperire.ui.theme.bookCoverShape
 import kotlin.math.abs
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * 全局轻量封面位图内存 LRU 缓存池（容量 60 张降采样位图）。
@@ -157,6 +146,24 @@ private fun SelectionBadge(
 }
 
 /**
+ * 书籍卡片展示与视觉动效配置。
+ */
+@Immutable
+data class BookCardStyle(
+    val skeuomorphicCover: Boolean = true,
+    val showProgressIndicator: Boolean = true,
+    val showCardShadow: Boolean = false,
+    val twoLineTitle: Boolean = false,
+    val coverOnly: Boolean = false
+) {
+    companion object {
+        val Default = BookCardStyle()
+    }
+}
+
+private val ListCardHeight: Dp = 140.dp
+
+/**
  * 通用书籍卡片容器，支持网格与列表视图模式切换及共享元素转场。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -167,20 +174,11 @@ fun BookCard(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
-    coverOnly: Boolean = false,
-    skeuomorphicCover: Boolean = true,
-    showProgressIndicator: Boolean = true,
-    showCardShadow: Boolean = false,
-    twoLineTitle: Boolean = false,
-    listCardHeight: androidx.compose.ui.unit.Dp = 140.dp,
+    style: BookCardStyle = BookCardStyle.Default,
     progressPercent: Float = 0f,
     isOpeningAsCover: Boolean = false,
     isSelected: Boolean = false,
-    isInSelectionMode: Boolean = false,
-    trailingMeta: (@Composable () -> Unit)? = null,
-    actionContent: (@Composable () -> Unit)? = null,
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    isInSelectionMode: Boolean = false
 ) {
     val cardModifier = modifier.fillMaxWidth()
 
@@ -188,38 +186,27 @@ fun BookCard(
         BookshelfViewMode.Grid -> {
             GridBookCard(
                 book = book,
-                coverOnly = coverOnly,
-                skeuomorphicCover = skeuomorphicCover,
+                onClick = onClick,
+                modifier = cardModifier,
+                style = style,
                 isOpeningAsCover = isOpeningAsCover,
                 progressPercent = progressPercent,
-                twoLineTitle = twoLineTitle,
                 isSelected = isSelected,
                 isInSelectionMode = isInSelectionMode,
-                onClick = onClick,
-                onLongClick = onLongClick,
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-                modifier = cardModifier
+                onLongClick = onLongClick
             )
         }
         BookshelfViewMode.List -> {
             ListBookCard(
                 book = book,
                 onClick = onClick,
-                cardHeight = listCardHeight,
+                modifier = cardModifier,
+                style = style,
                 progressPercent = progressPercent,
                 isOpeningAsCover = isOpeningAsCover,
-                skeuomorphicCover = skeuomorphicCover,
-                showProgressIndicator = showProgressIndicator,
-                showCardShadow = showCardShadow,
                 isSelected = isSelected,
                 isInSelectionMode = isInSelectionMode,
-                onLongClick = onLongClick,
-                trailingMeta = trailingMeta,
-                actionContent = actionContent,
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-                modifier = cardModifier
+                onLongClick = onLongClick
             )
         }
     }
@@ -232,12 +219,17 @@ fun BookCard(
 @Composable
 private fun BookPresentation(
     book: Book,
-    skeuomorphicCover: Boolean,
-    coverShape: RoundedCornerShape,
-    coverModifier: Modifier,
-    animatedVisibilityScope: AnimatedVisibilityScope?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    skeuomorphicCover: Boolean = true,
+    isOpeningAsCover: Boolean = false
 ) {
+    val coverShape = bookCoverShape(skeuomorphicCover)
+    val coverSharedModifier = Modifier.bookCoverSharedBounds(
+        bookId = book.id,
+        coverShape = coverShape,
+        isOpeningAsCover = isOpeningAsCover
+    )
+
     if (skeuomorphicCover) {
         val surfaceColor = MaterialTheme.colorScheme.surface
         val isDark = (surfaceColor.red * 0.299f + surfaceColor.green * 0.587f + surfaceColor.blue * 0.114f) < 0.5f
@@ -315,7 +307,7 @@ private fun BookPresentation(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(end = 2.5.dp, bottom = 2.dp)
-                    .then(coverModifier)
+                    .then(coverSharedModifier)
             ) {
                 BookCover(
                     title = book.title,
@@ -323,7 +315,6 @@ private fun BookPresentation(
                     bookId = book.id,
                     coverPath = book.coverPath,
                     showSpineLine = true,
-                    animatedVisibilityScope = animatedVisibilityScope,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -336,7 +327,7 @@ private fun BookPresentation(
             color = MaterialTheme.colorScheme.surfaceBright,
             modifier = modifier
                 .aspectRatio(BUNKOBON_ASPECT_RATIO)
-                .then(coverModifier)
+                .then(coverSharedModifier)
         ) {
             BookCover(
                 title = book.title,
@@ -344,7 +335,6 @@ private fun BookPresentation(
                 bookId = book.id,
                 coverPath = book.coverPath,
                 showSpineLine = false,
-                animatedVisibilityScope = animatedVisibilityScope,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -358,20 +348,16 @@ private fun BookPresentation(
 @Composable
 fun GridBookCard(
     book: Book,
-    coverOnly: Boolean,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
-    skeuomorphicCover: Boolean = true,
+    modifier: Modifier = Modifier,
+    style: BookCardStyle = BookCardStyle.Default,
     isOpeningAsCover: Boolean = false,
     progressPercent: Float = 0f,
-    twoLineTitle: Boolean = false,
     isSelected: Boolean = false,
     isInSelectionMode: Boolean = false,
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null,
-    modifier: Modifier = Modifier
+    onLongClick: (() -> Unit)? = null
 ) {
-    val coverShape = bookCoverShape(skeuomorphicCover)
+    val coverShape = bookCoverShape(style.skeuomorphicCover)
     val selectScale by animateFloatAsState(
         targetValue = if (isSelected) 0.95f else 1f,
         animationSpec = MotionTokens.BouncyInteractiveFloat,
@@ -383,33 +369,13 @@ fun GridBookCard(
         label = "grid_border_width"
     )
 
-    val coverModifier = Modifier.bookCoverSharedBounds(
-        bookId = book.id,
-        coverShape = coverShape,
-        sharedTransitionScope = sharedTransitionScope,
-        animatedVisibilityScope = animatedVisibilityScope,
-        isOpeningAsCover = isOpeningAsCover
-    )
-
-    if (coverOnly) {
-        Box(
-            modifier = modifier
-                .graphicsLayer {
-                    scaleX = selectScale
-                    scaleY = selectScale
-                }
-                .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = onLongClick
-                )
-        ) {
+    val coverSlot = @Composable {
+        Box(modifier = Modifier.fillMaxWidth()) {
             BookPresentation(
                 book = book,
-                skeuomorphicCover = skeuomorphicCover,
-                coverShape = coverShape,
-                coverModifier = coverModifier,
-                animatedVisibilityScope = animatedVisibilityScope,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                skeuomorphicCover = style.skeuomorphicCover,
+                isOpeningAsCover = isOpeningAsCover
             )
             if (isSelected) {
                 Box(
@@ -448,64 +414,25 @@ fun GridBookCard(
                 SelectionBadge(isSelected = isSelected)
             }
         }
+    }
+
+    val cardModifier = modifier
+        .graphicsLayer {
+            scaleX = selectScale
+            scaleY = selectScale
+        }
+        .combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongClick
+        )
+
+    if (style.coverOnly) {
+        Box(modifier = cardModifier) {
+            coverSlot()
+        }
     } else {
-        Column(
-            modifier = modifier
-                .graphicsLayer {
-                    scaleX = selectScale
-                    scaleY = selectScale
-                }
-                .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = onLongClick
-                )
-        ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                BookPresentation(
-                    book = book,
-                    skeuomorphicCover = skeuomorphicCover,
-                    coverShape = coverShape,
-                    coverModifier = coverModifier,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (isSelected) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .clip(coverShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                    )
-                }
-                if (borderWidth > 0.dp) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .border(borderWidth, MaterialTheme.colorScheme.primary, coverShape)
-                    )
-                }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = isInSelectionMode || isSelected,
-                    enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                            scaleIn(
-                                initialScale = 0.4f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMedium
-                                )
-                            ),
-                    exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium)) +
-                           scaleOut(
-                               targetScale = 0.4f,
-                               animationSpec = spring(stiffness = Spring.StiffnessMedium)
-                           ),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                ) {
-                    SelectionBadge(isSelected = isSelected)
-                }
-            }
+        Column(modifier = cardModifier) {
+            coverSlot()
 
             Spacer(modifier = Modifier.height(6.dp))
 
@@ -516,7 +443,7 @@ fun GridBookCard(
                     text = book.title,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
-                    maxLines = if (twoLineTitle) 2 else 1,
+                    maxLines = if (style.twoLineTitle) 2 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(
@@ -559,22 +486,14 @@ fun ListBookCard(
     book: Book,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    cardHeight: androidx.compose.ui.unit.Dp = 140.dp,
+    style: BookCardStyle = BookCardStyle.Default,
     progressPercent: Float = 0f,
-    skeuomorphicCover: Boolean = true,
     isOpeningAsCover: Boolean = false,
-    showProgressIndicator: Boolean = true,
-    showCardShadow: Boolean = false,
     isSelected: Boolean = false,
     isInSelectionMode: Boolean = false,
-    onLongClick: (() -> Unit)? = null,
-    trailingMeta: (@Composable () -> Unit)? = null,
-    actionContent: (@Composable () -> Unit)? = null,
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    onLongClick: (() -> Unit)? = null
 ) {
     val cardShape = RoundedCornerShape(12.dp)
-    val coverShape = bookCoverShape(skeuomorphicCover)
     val selectScale by animateFloatAsState(
         targetValue = if (isSelected) 0.97f else 1f,
         animationSpec = MotionTokens.BouncyInteractiveFloat,
@@ -586,33 +505,25 @@ fun ListBookCard(
         label = "list_border_alpha"
     )
 
-    val coverModifier = Modifier.bookCoverSharedBounds(
-        bookId = book.id,
-        coverShape = coverShape,
-        sharedTransitionScope = sharedTransitionScope,
-        animatedVisibilityScope = animatedVisibilityScope,
-        isOpeningAsCover = isOpeningAsCover
-    )
+    val baseContainerColor = MaterialTheme.colorScheme.primary
+        .copy(alpha = 0.035f)
+        .compositeOver(MaterialTheme.colorScheme.surfaceBright)
 
-    ElevatedCard(
+    Surface(
         shape = cardShape,
-        elevation = CardDefaults.elevatedCardElevation(
-            defaultElevation = if (showCardShadow) 3.dp else 0.dp
-        ),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = if (isSelected) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                    .compositeOver(MaterialTheme.colorScheme.surfaceBright)
-            } else {
-                MaterialTheme.colorScheme.surfaceBright
-            }
-        ),
+        shadowElevation = if (style.showCardShadow) 3.dp else 0.dp,
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                .compositeOver(baseContainerColor)
+        } else {
+            baseContainerColor
+        },
         modifier = modifier
             .graphicsLayer {
                 scaleX = selectScale
                 scaleY = selectScale
             }
-            .height(cardHeight)
+            .height(ListCardHeight)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Row(
@@ -624,102 +535,87 @@ fun ListBookCard(
                         onClick = onClick,
                         onLongClick = onLongClick
                     )
-                    .padding(start = 6.dp, top = 6.dp, end = 12.dp, bottom = 6.dp)
+                    .padding(6.dp)
             ) {
             BookPresentation(
                 book = book,
-                skeuomorphicCover = skeuomorphicCover,
-                coverShape = coverShape,
-                coverModifier = coverModifier,
-                animatedVisibilityScope = animatedVisibilityScope,
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .aspectRatio(BUNKOBON_ASPECT_RATIO)
+                modifier = Modifier.fillMaxHeight(),
+                skeuomorphicCover = style.skeuomorphicCover,
+                isOpeningAsCover = isOpeningAsCover
             )
 
             Spacer(modifier = Modifier.width(12.dp))
 
-            // 右侧信息区：自上而下 4 层布局
-            // 上半部分占满弹性剩余空间 (weight(1f))，底部组件行固定高度，确保绝不被挤压
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .padding(vertical = 2.dp)
             ) {
-                // 上半部分：3 层元信息
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
-                    // 第 1 层：书名（支持最大两行，超长不被截断）+ trailingMeta
-                    Row(
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                    Column(
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = book.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            lineHeight = 20.sp,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (trailingMeta != null) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            trailingMeta()
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = book.title,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontSize = 14.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                        }
+
+                        if (!book.author.isNullOrBlank()) {
+                            Text(
+                                text = book.author,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.2.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
-                    // 第 2 层：作者信息（纯作者展示，空间从容完整，绝不被挤压）
-                    val authorName = if (!book.author.isNullOrBlank()) {
-                        book.author
-                    } else {
-                        "TXT · ${formatFileSize(book.fileSize)}"
-                    }
-                    Text(
-                        text = authorName,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.outline,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    // 第 3 层：简介内容
                     if (!book.description.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = book.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            overflow = TextOverflow.Ellipsis,
-                            lineHeight = 15.sp
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)
+                            ),
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // 底部：状态与组件行
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Bottom,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(38.dp)
+                        .heightIn(min = 36.dp)
                 ) {
-                    // 左列（占据剩余宽度，包含两行：第一行进度指示器+文字，第二行系列名称）
                     Column(
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
+                        verticalArrangement = Arrangement.Bottom,
+                        modifier = Modifier.weight(1f)
                     ) {
-                        // 第一行：普通进度指示器 + 进度文字
-                        if (showProgressIndicator) {
+                        if (style.showProgressIndicator) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -732,29 +628,32 @@ fun ListBookCard(
 
                                 Text(
                                     text = "${(progressPercent * 100).toInt()}%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
 
-                        // 第二行：系列与卷号连体胶囊 (Connected Series-Volume Chip)
                         val hasSeries = !book.series.isNullOrBlank()
                         val hasPosition = book.seriesPosition != null
                         if (hasSeries || hasPosition) {
-                            Spacer(modifier = Modifier.height(2.dp))
+                            if (style.showProgressIndicator) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 if (hasSeries) {
                                     val seriesShape = if (hasPosition) {
                                         RoundedCornerShape(
                                             topStart = 999.dp,
                                             bottomStart = 999.dp,
-                                            topEnd = 3.dp,
-                                            bottomEnd = 3.dp
+                                            topEnd = 2.dp,
+                                            bottomEnd = 2.dp
                                         )
                                     } else {
                                         PillShape
@@ -765,15 +664,15 @@ fun ListBookCard(
                                             .clip(seriesShape)
                                             .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f))
                                             .padding(
-                                                start = 7.dp,
-                                                end = if (hasPosition) 5.dp else 7.dp,
-                                                top = 1.dp,
-                                                bottom = 1.dp
+                                                start = 8.dp,
+                                                end = if (hasPosition) 6.dp else 8.dp,
+                                                top = 2.dp,
+                                                bottom = 2.dp
                                             )
                                             .weight(1f, fill = false)
                                     ) {
                                         Text(
-                                            text = book.series!!,
+                                            text = book.series,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Medium,
                                             color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -785,8 +684,8 @@ fun ListBookCard(
                                 if (hasPosition) {
                                     val positionShape = if (hasSeries) {
                                         RoundedCornerShape(
-                                            topStart = 3.dp,
-                                            bottomStart = 3.dp,
+                                            topStart = 2.dp,
+                                            bottomStart = 2.dp,
                                             topEnd = 999.dp,
                                             bottomEnd = 999.dp
                                         )
@@ -799,10 +698,10 @@ fun ListBookCard(
                                             .clip(positionShape)
                                             .background(MaterialTheme.colorScheme.tertiaryContainer)
                                             .padding(
-                                                start = if (hasSeries) 5.dp else 7.dp,
-                                                end = 7.dp,
-                                                top = 1.dp,
-                                                bottom = 1.dp
+                                                start = if (hasSeries) 6.dp else 8.dp,
+                                                end = 8.dp,
+                                                top = 2.dp,
+                                                bottom = 2.dp
                                             )
                                     ) {
                                         Text(
@@ -817,12 +716,6 @@ fun ListBookCard(
                             }
                         }
                     }
-
-                    // 右列：操作区插槽
-                    if (actionContent != null) {
-                        Spacer(modifier = Modifier.width(10.dp))
-                        actionContent()
-                    }
                 }
             }
         }
@@ -836,7 +729,7 @@ fun ListBookCard(
                 .border(2.dp, MaterialTheme.colorScheme.primary, cardShape)
         )
 
-        androidx.compose.animation.AnimatedVisibility(
+        AnimatedVisibility(
             visible = isInSelectionMode || isSelected,
             enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
                     scaleIn(
@@ -872,78 +765,9 @@ fun BookCover(
     modifier: Modifier = Modifier,
     bookId: Long? = null,
     coverPath: String? = null,
-    showSpineLine: Boolean = true,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    showSpineLine: Boolean = true
 ) {
-    val context = LocalContext.current
-    val targetRelative = remember(coverPath, bookId) {
-        when {
-            coverPath == "" -> null
-            !coverPath.isNullOrEmpty() -> coverPath
-            bookId != null -> "covers/$bookId.jpg"
-            else -> null
-        }
-    }
-    val initialBitmap = remember(targetRelative) {
-        targetRelative?.let { coverMemoryCache[it] }
-    }
-    val coverBitmap by produceState<ImageBitmap?>(initialValue = initialBitmap, key1 = targetRelative) {
-        if (targetRelative != null) {
-            val cached = coverMemoryCache[targetRelative]
-            if (cached != null) {
-                value = cached
-                return@produceState
-            }
-            value = withContext(Dispatchers.IO) {
-                val file = File(context.filesDir, targetRelative)
-                if (file.exists() && file.length() > 0) {
-                    try {
-                        val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeFile(file.absolutePath, boundsOptions)
-
-                        // 书架卡片最大高度约 180dp，对应 3x 密度约 540px，宽度约 380px
-                        val reqWidth = 380
-                        val reqHeight = 540
-                        var inSampleSize = 1
-                        if (boundsOptions.outHeight > reqHeight || boundsOptions.outWidth > reqWidth) {
-                            val halfHeight = boundsOptions.outHeight / 2
-                            val halfWidth = boundsOptions.outWidth / 2
-                            while ((halfHeight / inSampleSize) >= reqHeight && (halfWidth / inSampleSize) >= reqWidth) {
-                                inSampleSize *= 2
-                            }
-                        }
-
-                        val decodeOptions = BitmapFactory.Options().apply {
-                            this.inSampleSize = inSampleSize.coerceAtLeast(1)
-                            inPreferredConfig = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                                android.graphics.Bitmap.Config.HARDWARE
-                            } else {
-                                android.graphics.Bitmap.Config.RGB_565
-                            }
-                        }
-
-                        val bitmap = try {
-                            BitmapFactory.decodeFile(file.absolutePath, decodeOptions)?.asImageBitmap()
-                        } catch (_: Throwable) {
-                            val fallbackOptions = BitmapFactory.Options().apply {
-                                this.inSampleSize = inSampleSize.coerceAtLeast(1)
-                                inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
-                            }
-                            BitmapFactory.decodeFile(file.absolutePath, fallbackOptions)?.asImageBitmap()
-                        }
-
-                        if (bitmap != null) {
-                            coverMemoryCache.put(targetRelative, bitmap)
-                        }
-                        bitmap
-                    } catch (_: Throwable) {
-                        null
-                    }
-                } else null
-            }
-        }
-    }
-
+    val coverBitmap by rememberCoverBitmap(bookId = bookId, coverPath = coverPath)
     val coverShape = bookCoverShape(showSpineLine)
 
     if (coverBitmap != null) {
@@ -1217,34 +1041,6 @@ private fun rememberLiteraryCoverPalette(title: String): LiteraryCoverPalette {
 }
 
 /**
- * 将物理毫秒时间戳格式化为相对语义时间。
- */
-@Composable
-fun formatRelativeTime(timestamp: Long): String {
-    val now = System.currentTimeMillis()
-    val diff = now - timestamp
-    return when {
-        diff < 60_000 -> stringResource(R.string.time_just_now)
-        diff < 3600_000 -> stringResource(R.string.time_minutes_ago, (diff / 60_000).toInt())
-        diff < 86400_000 -> stringResource(R.string.time_hours_ago, (diff / 3600_000).toInt())
-        diff < 86400_000 * 2 -> stringResource(R.string.time_yesterday)
-        else -> SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(timestamp))
-    }
-}
-
-/**
- * 格式化文件字节大小。
- */
-private fun formatFileSize(bytes: Long): String {
-    return when {
-        bytes <= 0L -> "0 B"
-        bytes < 1024L -> "$bytes B"
-        bytes < 1024L * 1024L -> String.format(Locale.getDefault(), "%.1f KB", bytes / 1024f)
-        else -> String.format(Locale.getDefault(), "%.1f MB", bytes / (1024f * 1024f))
-    }
-}
-
-/**
  * 格式化系列卷号信息。
  */
 private fun formatSeriesPosition(position: Float): String {
@@ -1276,7 +1072,6 @@ private fun GridBookCardPreview() {
         Box(modifier = Modifier.padding(16.dp)) {
             GridBookCard(
                 book = previewMockBook,
-                coverOnly = false,
                 progressPercent = 0.45f,
                 onClick = {}
             )
@@ -1291,7 +1086,6 @@ private fun GridBookCardSelectedPreview() {
         Box(modifier = Modifier.padding(16.dp)) {
             GridBookCard(
                 book = previewMockBook,
-                coverOnly = false,
                 progressPercent = 0.45f,
                 isSelected = true,
                 isInSelectionMode = true,

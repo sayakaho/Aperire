@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.dollchestra.aperire.ui.components.BookCard
+import com.dollchestra.aperire.ui.components.BookCardStyle
 import com.dollchestra.aperire.ui.theme.BUNKOBON_ASPECT_RATIO
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -708,6 +709,22 @@ fun BookshelfContent(
                             adaptiveColumns
                         }
 
+                        val cardStyle = remember(
+                            settings.skeuomorphicCover,
+                            settings.showProgressIndicator,
+                            settings.showCardShadow,
+                            settings.twoLineTitle,
+                            settings.coverOnly
+                        ) {
+                            BookCardStyle(
+                                skeuomorphicCover = settings.skeuomorphicCover,
+                                showProgressIndicator = settings.showProgressIndicator,
+                                showCardShadow = settings.showCardShadow,
+                                twoLineTitle = settings.twoLineTitle,
+                                coverOnly = settings.coverOnly
+                            )
+                        }
+
                         val pinchToZoomModifier = Modifier.pointerInput(columnCount, availableWidth) {
                             awaitEachGesture {
                                 var zoomAccumulator = 1f
@@ -767,7 +784,7 @@ fun BookshelfContent(
                                         .then(pinchToZoomModifier)
                                 ) {
                                     items(columnCount * 2) {
-                                        GridSkeletonCard(coverOnly = settings.coverOnly)
+                                        GridSkeletonCard(coverOnly = cardStyle.coverOnly)
                                     }
                                 }
                             } else {
@@ -809,15 +826,11 @@ fun BookshelfContent(
                                         },
                                         onLongClick = { onBookLongClick(book.id) },
                                         viewMode = BookshelfViewMode.Grid,
-                                        coverOnly = settings.coverOnly,
-                                        skeuomorphicCover = settings.skeuomorphicCover,
+                                        style = cardStyle,
                                         progressPercent = progress,
-                                        twoLineTitle = settings.twoLineTitle,
                                         isOpeningAsCover = isOpeningAsCover,
                                         isSelected = isSelected,
                                         isInSelectionMode = isInSelectionMode,
-                                        sharedTransitionScope = sharedTransitionScope,
-                                        animatedVisibilityScope = animatedVisibilityScope,
                                         modifier = Modifier.animateItem()
                                     )
                                 }
@@ -846,15 +859,11 @@ fun BookshelfContent(
                                         },
                                         onLongClick = { onBookLongClick(book.id) },
                                         viewMode = BookshelfViewMode.List,
+                                        style = cardStyle,
                                         progressPercent = progress,
                                         isOpeningAsCover = isOpeningAsCover,
-                                        skeuomorphicCover = settings.skeuomorphicCover,
-                                        showProgressIndicator = settings.showProgressIndicator,
-                                        showCardShadow = settings.showCardShadow,
                                         isSelected = isSelected,
-                                        isInSelectionMode = isInSelectionMode,
-                                        sharedTransitionScope = sharedTransitionScope,
-                                        animatedVisibilityScope = animatedVisibilityScope
+                                        isInSelectionMode = isInSelectionMode
                                     )
                                 }
                             }
