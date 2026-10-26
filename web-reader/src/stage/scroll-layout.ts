@@ -180,6 +180,8 @@ export class ScrollLayout implements LayoutEngine {
     mount(entry: StageEntry): void {
         this.stopSmoothScroll();
         this.currentSection = entry.section;
+        entry.section.style.transform = '';
+        entry.section.style.opacity = '1';
         syncBodyClasses(entry.newBodyClasses, SCROLL_PRESERVED_CLASSES);
         this.cachedBlocks = Array.from(entry.section.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
         this.lastVisibleBlockIndex = 0;

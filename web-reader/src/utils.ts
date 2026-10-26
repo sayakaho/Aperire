@@ -49,20 +49,8 @@ export function revealStageOnce(): void {
     purgeInitialTheme();
 }
 
-export function getScrollX(): number {
-    return window.scrollX || document.documentElement?.scrollLeft || document.body?.scrollLeft || 0;
-}
-
 export function getScrollY(): number {
     return window.scrollY || document.documentElement?.scrollTop || document.body?.scrollTop || 0;
-}
-
-export function getScrollWidth(): number {
-    return Math.max(
-        document.documentElement?.scrollWidth || 0,
-        document.body?.scrollWidth || 0,
-        window.innerWidth
-    );
 }
 
 export function getScrollHeight(): number {
@@ -71,10 +59,6 @@ export function getScrollHeight(): number {
         document.body?.scrollHeight || 0,
         window.innerHeight
     );
-}
-
-export function setScrollX(x: number, behavior: ScrollBehavior = 'smooth'): void {
-    window.scrollTo({ left: x, behavior });
 }
 
 function waitForHtmlImage(img: HTMLImageElement): Promise<void> {

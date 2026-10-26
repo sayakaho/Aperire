@@ -191,14 +191,11 @@ class ReaderWebView(context: Context) : WebView(context) {
                     if (absDx >= touchSlop || absDy >= touchSlop) {
                         isHorizontalDragUndecided = false
                         if (absDx > absDy) {
-                            val maxScrollX = (computeHorizontalScrollRange() - width).coerceAtLeast(0)
-                            val atLeftEdge = isAtFirstPageInChapter && scrollX <= 5
-                            val atRightEdge = isAtLastPageInChapter && scrollX >= maxScrollX - 5
-                            if (atLeftEdge && totalDx > 0f && canPullPrev) {
+                            if (isAtFirstPageInChapter && totalDx > 0f && canPullPrev) {
                                 isDampedActive = true
                                 overscrollDirection = DampedPullDirection.Right
                                 cancelWebTouchPipeline(event)
-                            } else if (atRightEdge && totalDx < 0f && canPullNext) {
+                            } else if (isAtLastPageInChapter && totalDx < 0f && canPullNext) {
                                 isDampedActive = true
                                 overscrollDirection = DampedPullDirection.Left
                                 cancelWebTouchPipeline(event)

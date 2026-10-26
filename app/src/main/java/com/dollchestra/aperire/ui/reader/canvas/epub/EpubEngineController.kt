@@ -13,6 +13,7 @@ import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
 import com.dollchestra.aperire.ui.reader.host.EpubBridgeCommander
 import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler
+import com.dollchestra.aperire.ui.reader.host.ReaderWebView
 
 /**
  * EPUB 富文本渲染引擎控制器宿主桥接契约。
@@ -305,6 +306,10 @@ class EpubEngineController(
 
         val direction = resolveDirection(chapter.index, lastIndex)
         val toEnd = initialCharOffset == Int.MAX_VALUE
+        (targetView as? ReaderWebView)?.let { wv ->
+            wv.isAtFirstPageInChapter = !toEnd && initialProgress <= 0.05f
+            wv.isAtLastPageInChapter = toEnd
+        }
         sendCommandOrQueue(
             ReaderInboundCommand.Navigate(
                 requestId = seekRequestId,
@@ -365,6 +370,11 @@ class EpubEngineController(
             pendingDispatch = null
             isInitialPageLoaded = false
             lastLoadedChapterIndex = chapter.index
+            val toEnd = initialCharOffset == Int.MAX_VALUE
+            (targetView as? ReaderWebView)?.let { wv ->
+                wv.isAtFirstPageInChapter = !toEnd && initialProgress <= 0.05f
+                wv.isAtLastPageInChapter = toEnd
+            }
             val entryPath = resourcePath.substringBefore('#')
             val url = "$virtualDomain$entryPath"
             targetView.loadUrl(url)
@@ -435,6 +445,10 @@ class EpubEngineController(
             }
             is ReaderOutboundEvent.ProgressChanged -> {
                 lastLoadedChapterIndex = event.chapterIndex
+                (webView as? ReaderWebView)?.let { wv ->
+                    wv.isAtFirstPageInChapter = event.currentPage <= 1
+                    wv.isAtLastPageInChapter = event.totalPages > 0 && event.currentPage >= event.totalPages
+                }
                 if (bridge != null) {
                     bridge.state.onProgressUpdate(
                         event.chapterIndex, event.blockIndex, event.progress, event.currentPage, event.totalPages, event.epoch

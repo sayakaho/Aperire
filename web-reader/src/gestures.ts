@@ -1,7 +1,7 @@
 import type { TapAction, TapConfig } from './types';
 import { Bridge } from './bridge';
 import { readerStore, getMetadata, isPaged } from './store';
-import { getScrollX, getScrollY } from './utils';
+import { getScrollY } from './utils';
 import { stageManager } from './stage';
 
 function isInteractiveElement(target: EventTarget | null): boolean {
@@ -173,7 +173,7 @@ function createTouchState(touch: Touch): TouchState {
         lastX: touch.clientX,
         lastY: touch.clientY,
         startTime: performance.now(),
-        startScrollX: getScrollX(),
+        startScrollX: stageManager.pagedLayout.getCurrentOffsetX(),
         startScrollY: getScrollY(),
         gestureMode: 'undecided',
         consumed: false,
@@ -200,7 +200,7 @@ function handlePagedMove(
         const isAtLeftBoundary = state.startScrollX <= 5;
         const isAtRightBoundary = state.startScrollX >= maxScroll - 5;
 
-        const isBoundaryPullRight = isAtLeftBoundary && dx > 0 && currentChapterIdx > minChapterIndex;
+        const isBoundaryPullRight = isAtLeftBoundary && dx > 0 && currentChapterIdx > 0;
         const isBoundaryPullLeft = isAtRightBoundary && dx < 0 && (totalChapters === 0 || currentChapterIdx < totalChapters - 1);
 
         if (isBoundaryPullRight || isBoundaryPullLeft) {

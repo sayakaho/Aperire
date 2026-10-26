@@ -308,10 +308,10 @@ fun EpubWebViewCanvas(
                     controller.attachWebView(webView)
                     webView.isVerticalMode = !isPaged
                     webView.pullThresholdDp = settings.dampedPullSensitivity.thresholdDp
-                    webView.canPullPrev = if (isPaged) chapter.index > minChapterIdx else chapter.index > 0
+                    webView.canPullPrev = chapter.index > 0
                     webView.canPullNext = chapters.isEmpty() || chapter.index < chapters.size - 1
                     webView.isAtFirstPageInChapter = state.uiState.currentPage <= 1
-                    webView.isAtLastPageInChapter = state.uiState.totalPages <= 1 || state.uiState.currentPage >= state.uiState.totalPages
+                    webView.isAtLastPageInChapter = state.uiState.totalPages > 0 && state.uiState.currentPage >= state.uiState.totalPages
                 },
                 onRelease = { webView ->
                     controller.bridgeHandler.deactivate()

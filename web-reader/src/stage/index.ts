@@ -658,6 +658,7 @@ readerStore.subscribeKey('typography', () => {
     stageManager.scrollLayout.markDirty();
     requestAnimationFrame(() => {
         if (!stageManager.isStageInitialized()) return;
+        stageManager.getVisibleBlockIndex();
         stageManager.checkScrollState();
     });
 });

@@ -45,23 +45,35 @@ export function ensureAnimationLayers(): { scrim: HTMLElement; shadow: HTMLEleme
     return { scrim, shadow };
 }
 
-export function resetAnimationLayers(stage?: HTMLElement | null): void {
+export function resetAnimationLayers(stage?: HTMLElement | null, baseTranslateX?: number): void {
     if (stage) {
         if (typeof stage.getAnimations === 'function') {
             for (const anim of stage.getAnimations()) {
                 anim.cancel();
             }
         }
-        stage.style.transform = '';
+        if (typeof baseTranslateX === 'number') {
+            stage.style.transform = baseTranslateX === 0 ? 'translate3d(0px, 0, 0)' : `translate3d(${baseTranslateX}px, 0, 0)`;
+        }
         stage.style.opacity = '1';
     }
     const shadow = document.getElementById('mr-cover-shadow');
     if (shadow) {
+        if (typeof shadow.getAnimations === 'function') {
+            for (const anim of shadow.getAnimations()) {
+                anim.cancel();
+            }
+        }
         shadow.style.opacity = '0';
         shadow.style.transform = 'translate3d(-9999px, 0, 0)';
     }
     const scrim = document.getElementById('mr-page-scrim');
     if (scrim) {
+        if (typeof scrim.getAnimations === 'function') {
+            for (const anim of scrim.getAnimations()) {
+                anim.cancel();
+            }
+        }
         scrim.style.opacity = '0';
     }
 }
@@ -85,14 +97,15 @@ function handleAnimationFinished(anim: Animation): Promise<void> {
     });
 }
 
-export function applyDragFollow(stage: HTMLElement, dx: number, animType: string): void {
+export function applyDragFollow(stage: HTMLElement, baseTranslateX: number, dx: number, animType: string): void {
     if (animType === 'none') return;
 
+    const currentTranslateX = baseTranslateX + dx;
     if (animType === 'slide') {
-        stage.style.transform = `translate3d(${dx}px, 0, 0)`;
+        stage.style.transform = `translate3d(${currentTranslateX}px, 0, 0)`;
     } else if (animType === 'cover') {
         const { shadow, scrim } = ensureAnimationLayers();
-        stage.style.transform = `translate3d(${dx}px, 0, 0)`;
+        stage.style.transform = `translate3d(${currentTranslateX}px, 0, 0)`;
         shadow.style.opacity = '1';
         const absDx = Math.abs(dx);
         const w = window.innerWidth;
@@ -152,16 +165,17 @@ export function animateChapterTransition(
 
 export function animateSlideTransition(
     stage: HTMLElement,
-    fromX: number,
-    toX: number,
+    fromTranslateX: number,
+    toTranslateX: number,
     duration = PageMotionTokens.DefaultPageDuration
 ): Promise<void> {
+    stage.style.transform = toTranslateX === 0 ? 'translate3d(0px, 0, 0)' : `translate3d(${toTranslateX}px, 0, 0)`;
     if (typeof stage.animate !== 'function') {
         return Promise.resolve();
     }
     const anim = stage.animate([
-        { transform: `translate3d(${fromX}px, 0, 0)` },
-        { transform: `translate3d(${toX}px, 0, 0)` }
+        { transform: `translate3d(${fromTranslateX}px, 0, 0)` },
+        { transform: `translate3d(${toTranslateX}px, 0, 0)` }
     ], {
         duration,
         easing: PageMotionTokens.EmphasizedDecelerate,
@@ -175,19 +189,21 @@ export function animateCoverTransition(
     shadow: HTMLElement,
     scrim: HTMLElement,
     direction: 'next' | 'prev',
-    fromX: number,
+    fromTranslateX: number,
+    toTranslateX: number,
+    dragDx: number,
     duration = PageMotionTokens.DefaultPageDuration,
     distance = window.innerWidth
 ): Promise<void> {
-    const toX = direction === 'next' ? -distance : distance;
-    const shadowFromX = direction === 'next' ? (distance + fromX) : fromX;
+    stage.style.transform = toTranslateX === 0 ? 'translate3d(0px, 0, 0)' : `translate3d(${toTranslateX}px, 0, 0)`;
+    const shadowFromX = direction === 'next' ? (distance + dragDx) : dragDx;
     const shadowToX = direction === 'next' ? 0 : distance;
 
     const anims: Promise<void>[] = [];
     if (typeof stage.animate === 'function') {
         const stageAnim = stage.animate([
-            { transform: `translate3d(${fromX}px, 0, 0)` },
-            { transform: `translate3d(${toX}px, 0, 0)` }
+            { transform: `translate3d(${fromTranslateX}px, 0, 0)` },
+            { transform: `translate3d(${toTranslateX}px, 0, 0)` }
         ], {
             duration,
             easing: PageMotionTokens.EmphasizedDecelerate,
@@ -223,14 +239,16 @@ export function animateSpringBack(
     stage: HTMLElement,
     shadow: HTMLElement,
     scrim: HTMLElement,
-    fromX: number,
+    fromTranslateX: number,
+    toTranslateX: number,
     duration = 160
 ): Promise<void> {
+    stage.style.transform = toTranslateX === 0 ? 'translate3d(0px, 0, 0)' : `translate3d(${toTranslateX}px, 0, 0)`;
     const anims: Promise<void>[] = [];
     if (typeof stage.animate === 'function') {
         const stageAnim = stage.animate([
-            { transform: `translate3d(${fromX}px, 0, 0)` },
-            { transform: 'translate3d(0, 0, 0)' }
+            { transform: `translate3d(${fromTranslateX}px, 0, 0)` },
+            { transform: `translate3d(${toTranslateX}px, 0, 0)` }
         ], {
             duration,
             easing: PageMotionTokens.SpringBack,
@@ -269,11 +287,16 @@ export function animateSpringBack(
 
 export function animateFadeTransition(
     stage: HTMLElement,
-    onMidpoint: () => void,
+    toTranslateX: number,
+    onMidpoint?: () => void,
     duration = PageMotionTokens.FadeDuration
 ): Promise<void> {
+    const applyTransform = () => {
+        stage.style.transform = toTranslateX === 0 ? 'translate3d(0px, 0, 0)' : `translate3d(${toTranslateX}px, 0, 0)`;
+        onMidpoint?.();
+    };
     if (typeof stage.animate !== 'function') {
-        onMidpoint();
+        applyTransform();
         return Promise.resolve();
     }
     const half = Math.max(50, Math.floor(duration / 2));
@@ -287,7 +310,7 @@ export function animateFadeTransition(
         fill: 'none',
     });
     return handleAnimationFinished(fadeOut).then(() => {
-        onMidpoint();
+        applyTransform();
         const fadeIn = stage.animate([
             { opacity: 0 },
             { opacity: 1 }
@@ -302,13 +325,13 @@ export function animateFadeTransition(
 
 export interface PageTurnOptions {
     stage: HTMLElement;
-    fromX: number;
-    currentX?: number;
-    toTargetX: number;
+    dragDx: number;
+    fromOffsetX: number;
+    toOffsetX: number;
     direction: 'next' | 'prev';
     animType: 'slide' | 'cover' | 'fade' | 'none';
     step: number;
-    onApplyScroll: (targetX: number) => void;
+    onCommitTarget?: (targetOffsetX: number) => void;
     onStartAnimation?: () => void;
     onEndAnimation?: () => void;
 }
@@ -316,63 +339,78 @@ export interface PageTurnOptions {
 export function executePageTurnTransition(options: PageTurnOptions): Promise<void> {
     const {
         stage,
-        fromX,
-        currentX,
-        toTargetX,
+        dragDx,
+        fromOffsetX,
+        toOffsetX,
         direction,
         animType,
         step,
-        onApplyScroll,
+        onCommitTarget,
         onStartAnimation,
         onEndAnimation
     } = options;
 
+    const fromTranslateX = -fromOffsetX + dragDx;
+    const toTranslateX = -toOffsetX;
+
     if (animType === 'none') {
-        onApplyScroll(toTargetX);
-        resetAnimationLayers(stage);
+        resetAnimationLayers(stage, toTranslateX);
+        onCommitTarget?.(toOffsetX);
         return Promise.resolve();
     }
 
     onStartAnimation?.();
 
-    const distance = (currentX !== undefined && Math.abs(toTargetX - currentX) > 0)
-        ? Math.abs(toTargetX - currentX)
+    const distance = Math.abs(toOffsetX - fromOffsetX) > 0
+        ? Math.abs(toOffsetX - fromOffsetX)
         : step;
 
     let animationPromise: Promise<void>;
     if (animType === 'fade') {
-        animationPromise = animateFadeTransition(stage, () => {
-            onApplyScroll(toTargetX);
+        animationPromise = animateFadeTransition(stage, toTranslateX, () => {
+            onCommitTarget?.(toOffsetX);
         });
     } else if (animType === 'cover') {
         const { shadow, scrim } = ensureAnimationLayers();
-        animationPromise = animateCoverTransition(stage, shadow, scrim, direction, fromX, PageMotionTokens.DefaultPageDuration, distance)
-            .then(() => {
-                onApplyScroll(toTargetX);
-            });
+        onCommitTarget?.(toOffsetX);
+        animationPromise = animateCoverTransition(
+            stage,
+            shadow,
+            scrim,
+            direction,
+            fromTranslateX,
+            toTranslateX,
+            dragDx,
+            PageMotionTokens.DefaultPageDuration,
+            distance
+        );
     } else {
-        const targetOffset = direction === 'next' ? -distance : distance;
-        animationPromise = animateSlideTransition(stage, fromX, targetOffset, PageMotionTokens.DefaultPageDuration)
-            .then(() => {
-                onApplyScroll(toTargetX);
-            });
+        onCommitTarget?.(toOffsetX);
+        animationPromise = animateSlideTransition(
+            stage,
+            fromTranslateX,
+            toTranslateX,
+            PageMotionTokens.DefaultPageDuration
+        );
     }
 
     return animationPromise.finally(() => {
-        resetAnimationLayers(stage);
+        resetAnimationLayers(stage, toTranslateX);
         onEndAnimation?.();
     });
 }
 
 export function executeSpringBackTransition(
     stage: HTMLElement,
-    fromX: number,
+    baseTranslateX: number,
+    dragDx: number,
     animType: 'slide' | 'cover' | 'fade' | 'none',
     onStartAnimation?: () => void,
     onEndAnimation?: () => void
 ): Promise<void> {
     onStartAnimation?.();
 
+    const fromTranslateX = baseTranslateX + dragDx;
     let animPromise: Promise<void>;
     if (animType === 'fade') {
         animPromise = (typeof stage.animate === 'function')
@@ -387,11 +425,11 @@ export function executeSpringBackTransition(
             : Promise.resolve();
     } else {
         const { shadow, scrim } = ensureAnimationLayers();
-        animPromise = animateSpringBack(stage, shadow, scrim, fromX);
+        animPromise = animateSpringBack(stage, shadow, scrim, fromTranslateX, baseTranslateX);
     }
 
     return animPromise.finally(() => {
-        resetAnimationLayers(stage);
+        resetAnimationLayers(stage, baseTranslateX);
         onEndAnimation?.();
     });
 }
