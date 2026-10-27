@@ -3,6 +3,7 @@ package com.dollchestra.aperire.ui.library
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.ui.components.BookCard
 import com.dollchestra.aperire.ui.components.BookCardStyle
 import com.dollchestra.aperire.ui.theme.BUNKOBON_ASPECT_RATIO
@@ -810,7 +811,7 @@ fun BookshelfContent(
                             ) {
                                 items(books, key = { it.id }) { book ->
                                     val lastChapter = readingProgressMap[book.id]?.resumeChapterIndex ?: 0
-                                    val isOpeningAsCover = book.format.equals("epub", ignoreCase = true) && lastChapter == 0
+                                    val isOpeningAsCover = book.isOpeningAsCover(lastChapter)
                                     val progress = readingProgressMap[book.id]?.readProgressPercent ?: 0f
                                     val isSelected = book.id in selectedBookIds
                                     BookCard(
@@ -843,7 +844,7 @@ fun BookshelfContent(
                             ) {
                                 items(books, key = { it.id }) { book ->
                                     val lastChapter = readingProgressMap[book.id]?.resumeChapterIndex ?: 0
-                                    val isOpeningAsCover = book.format.equals("epub", ignoreCase = true) && lastChapter == 0
+                                    val isOpeningAsCover = book.isOpeningAsCover(lastChapter)
                                     val progress = readingProgressMap[book.id]?.readProgressPercent ?: 0f
                                     val isSelected = book.id in selectedBookIds
                                     BookCard(

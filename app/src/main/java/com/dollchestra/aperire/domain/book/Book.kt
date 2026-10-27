@@ -120,3 +120,10 @@ data class ReadingProgress(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
+/**
+ * 校验在给定的目标章节下，是否应当以封面形式启动阅读（启用封面共享元素转场）。
+ */
+fun Book.isOpeningAsCover(chapterIndex: Int): Boolean {
+    return format.equals(BookFormat.EPUB.extension, ignoreCase = true) && chapterIndex == 0
+}
+

@@ -39,6 +39,7 @@ import com.dollchestra.aperire.domain.library.ReadingHistoryBucket
 import com.dollchestra.aperire.domain.library.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.library.ReadingHistorySection
 import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.domain.library.buildReadingHistorySections
 import com.dollchestra.aperire.ui.components.BookCard
 import com.dollchestra.aperire.ui.components.BookCardStyle
@@ -178,7 +179,7 @@ fun HistoryContent(
                     items(section.entries, key = { it.book.id }) { entry ->
                         val book = entry.book
                         val lastChapter = progressMap[book.id]?.resumeChapterIndex ?: 0
-                        val isOpeningAsCover = book.format.equals("epub", ignoreCase = true) && lastChapter == 0
+                        val isOpeningAsCover = book.isOpeningAsCover(lastChapter)
                         val progress = progressMap[book.id]?.readProgressPercent ?: 0f
                         BookCard(
                             book = book,

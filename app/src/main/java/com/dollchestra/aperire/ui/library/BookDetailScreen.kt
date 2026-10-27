@@ -520,24 +520,14 @@ private fun BookDetailHeroSection(
             )
     ) {
         // 现代风格卡片封面（文库本 1:√2 比例，12dp 统一圆角，关闭拟物光影）
-        Surface(
+        BookCover(
+            book = book,
+            skeuomorphic = false,
             shape = CardShape,
-            tonalElevation = 4.dp,
-            shadowElevation = 10.dp,
+            elevation = 10.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-            modifier = Modifier
-                .width(128.dp)
-                .aspectRatio(BUNKOBON_ASPECT_RATIO)
-        ) {
-            BookCover(
-                title = book.title,
-                totalChapters = book.totalChapters,
-                bookId = book.id,
-                coverPath = book.coverPath,
-                showSpineLine = false,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+            modifier = Modifier.width(128.dp)
+        )
 
         Spacer(modifier = Modifier.height(16.dp))
 

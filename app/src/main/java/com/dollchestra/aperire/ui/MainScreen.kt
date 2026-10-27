@@ -53,6 +53,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
+import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.motion.MotionTokens
@@ -276,7 +277,7 @@ fun MainScreen(
         onResumeClick = {
             lastReadBook?.let { b ->
                 val lastChapter = bookshelfViewModel.readingProgressMap.value[b.id]?.resumeChapterIndex ?: 0
-                val isOpeningAsCover = b.format.equals("epub", ignoreCase = true) && lastChapter == 0
+                val isOpeningAsCover = b.isOpeningAsCover(lastChapter)
                 onOpenBook(b.id, lastChapter, isOpeningAsCover)
             }
         },
@@ -372,7 +373,7 @@ fun MainScreen(
                         showSearchSheet = false
                         val b = books.find { it.id == bookId }
                         val lastChapter = bookshelfViewModel.readingProgressMap.value[bookId]?.resumeChapterIndex ?: 0
-                        val isOpeningAsCover = b?.format.equals("epub", ignoreCase = true) && lastChapter == 0
+                        val isOpeningAsCover = b?.isOpeningAsCover(lastChapter) ?: false
                         onOpenBook(bookId, lastChapter, isOpeningAsCover)
                     },
                     onDismiss = { showSearchSheet = false }

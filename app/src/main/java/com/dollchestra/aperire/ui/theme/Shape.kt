@@ -51,13 +51,13 @@ object DockMetrics {
 const val BUNKOBON_ASPECT_RATIO = 1f / 1.41421356f
 
 /**
- * 实体拟物化书籍轮廓：书脊（左侧）硬朗平直（2dp 微圆角），切口翻页（右侧）自然倒角（6dp 圆角）。
+ * 实体拟物化书籍轮廓：书脊（左侧）硬朗平直（2dp 微圆角），切口翻页（右侧）精细倒角（3dp 圆角）。
  */
 val SkeuomorphicBookShape = RoundedCornerShape(
     topStart = 2.dp,
     bottomStart = 2.dp,
-    topEnd = 6.dp,
-    bottomEnd = 6.dp
+    topEnd = 3.dp,
+    bottomEnd = 3.dp
 )
 
 /**
