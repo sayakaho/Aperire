@@ -100,4 +100,16 @@ class BookScannerTest {
         assertTrue(BookScanner.isExcluded("primary:%E8%BD%BB%E5%B0%8F%E8%AF%B4/%E6%96%87%E5%BA%93/book.epub", excludedSet))
         assertFalse(BookScanner.isExcluded("primary:轻小说/文库其他/book.epub", excludedSet))
     }
+
+    @Test
+    fun testExtractDirectoryDisplayName() {
+        val uri1 = "content://com.android.externalstorage.documents/tree/primary%3ADownload%2F%E8%BD%BB%E5%B0%8F%E8%AF%B4%E6%96%87%E5%BA%93"
+        assertEquals("轻小说文库", BookScanner.extractDirectoryDisplayName(uri1))
+
+        val uri2 = "content://com.android.externalstorage.documents/tree/primary%3ADownload%2F科幻经典"
+        assertEquals("科幻经典", BookScanner.extractDirectoryDisplayName(uri2))
+
+        val uri3 = "content://com.android.externalstorage.documents/tree/primary%3ADownload"
+        assertEquals("Download", BookScanner.extractDirectoryDisplayName(uri3))
+    }
 }

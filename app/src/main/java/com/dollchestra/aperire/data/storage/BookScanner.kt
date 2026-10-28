@@ -87,6 +87,17 @@ class BookScanner(private val context: Context) {
             }
             return bytes.toString(Charsets.UTF_8.name())
         }
+
+        fun extractDirectoryDisplayName(dirUriString: String): String {
+            val docId = extractDocumentId(dirUriString)
+            val decoded = decodePercent(docId)
+            val lastSegment = when {
+                decoded.contains('/') -> decoded.substringAfterLast('/')
+                decoded.contains(':') -> decoded.substringAfterLast(':')
+                else -> decoded
+            }
+            return lastSegment.ifBlank { "目录" }
+        }
     }
 
     suspend fun scan(
@@ -104,6 +115,7 @@ class BookScanner(private val context: Context) {
 
         Log.d(TAG, "Starting scan with ${settings.scanDirectories.size} directories, minSize: ${settings.minFileSizeKb}KB, extensions: $extensions")
 
+        val isMultiDir = settings.scanDirectories.size > 1
         for (dirUriString in settings.scanDirectories) {
             if (dirUriString in excludedUris) continue
             val treeUri = Uri.parse(dirUriString)
@@ -111,8 +123,9 @@ class BookScanner(private val context: Context) {
                 .getOrNull() ?: extractDocumentId(dirUriString)
             if (rootDocId.isEmpty() || isExcluded(rootDocId, excludedDocIds)) continue
 
+            val baseDirName = if (isMultiDir) extractDirectoryDisplayName(dirUriString) else ""
             val queue = ArrayDeque<Pair<String, String>>()
-            queue.add(rootDocId to "")
+            queue.add(rootDocId to baseDirName)
 
             while (queue.isNotEmpty()) {
                 currentCoroutineContext().ensureActive()

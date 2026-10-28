@@ -11,6 +11,7 @@ import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.buildFullTocTree
+import com.dollchestra.aperire.domain.book.formatFileSize
 import com.dollchestra.aperire.ui.components.FlatTocItem
 import com.dollchestra.aperire.ui.components.flattenAllNodes
 import kotlinx.coroutines.Dispatchers
@@ -293,17 +294,6 @@ private fun formatLanguageDisplayName(languageCode: String): String {
 }
 
 /**
- * 将字节大小格式化为易读的文件大小字符串（B / KB / MB）。
- */
-private fun formatFileSize(size: Long): String {
-    return when {
-        size >= 1024 * 1024 -> String.format(Locale.US, "%.2f MB", size / (1024.0 * 1024.0))
-        size >= 1024 -> String.format(Locale.US, "%.1f KB", size / 1024.0)
-        else -> "$size B"
-    }
-}
-
-/**
  * 将字数格式化为友好的本地化显示文本。
  * 中日文环境以“万字”为单位，英文环境以“k words”为单位。
  */
@@ -327,7 +317,7 @@ private fun formatWordCount(application: Application, count: Long): String {
  * 构建图书文件属性与沙箱存储相关的条目列表。
  */
 private fun buildFileItems(application: Application, book: Book): List<BookDetailFileItem> {
-    val formattedSize = formatFileSize(book.fileSize)
+    val formattedSize = book.fileSize.formatFileSize()
     val formattedWordCount = formatWordCount(application, book.wordCount)
     val formattedImportTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(book.createdAt))
     return buildList {

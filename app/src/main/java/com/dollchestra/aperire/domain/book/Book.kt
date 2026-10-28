@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.domain.book
 
+import java.util.Locale
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -125,5 +126,20 @@ data class ReadingProgress(
  */
 fun Book.isOpeningAsCover(chapterIndex: Int): Boolean {
     return format.equals(BookFormat.EPUB.extension, ignoreCase = true) && chapterIndex == 0
+}
+
+/**
+ * 将字节数物理换算为人类可读的大小文本（基于标准的二进制 1024 进位制）。
+ * 覆盖 B、KB、MB、GB。
+ */
+fun Long.formatFileSize(decimals: Int = 1): String {
+    if (this <= 0L) return "0 B"
+    val format = "%.${decimals}f"
+    return when {
+        this < 1024L -> "$this B"
+        this < 1024L * 1024L -> String.format(Locale.getDefault(), "$format KB", this / 1024.0)
+        this < 1024L * 1024L * 1024L -> String.format(Locale.getDefault(), "$format MB", this / (1024.0 * 1024.0))
+        else -> String.format(Locale.getDefault(), "$format GB", this / (1024.0 * 1024.0 * 1024.0))
+    }
 }
 

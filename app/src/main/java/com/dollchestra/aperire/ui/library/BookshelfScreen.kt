@@ -363,7 +363,6 @@ fun BookshelfContent(
     var showCategoryAssignmentDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showAddCategoryDialog by remember { mutableStateOf(false) }
-    var showImportDialog by remember { mutableStateOf(false) }
     var showSortBottomSheet by remember { mutableStateOf(false) }
     var isPinchingGrid by remember { mutableStateOf(false) }
 
@@ -651,7 +650,7 @@ fun BookshelfContent(
                                     state = rememberTooltipState()
                                 ) {
                                     IconButton(
-                                        onClick = { showImportDialog = true }
+                                        onClick = { onAction(BookshelfAction.PrepareImportFromDirectory) }
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Add,
@@ -673,7 +672,7 @@ fun BookshelfContent(
                 isRefreshing = isRefreshing,
                 onRefresh = { onAction(BookshelfAction.Refresh) },
                 state = pullRefreshState,
-                enabled = !isInSelectionMode && !isImporting && importConfirmState == null && !showSortBottomSheet && !showImportDialog && !isPinchingGrid,
+                enabled = !isInSelectionMode && !isImporting && importConfirmState == null && !showSortBottomSheet && !isPinchingGrid,
                 indicator = {
                     PullToRefreshDefaults.LoadingIndicator(
                         state = pullRefreshState,
@@ -1141,28 +1140,19 @@ fun BookshelfContent(
         )
     }
 
-    if (showImportDialog) {
-        BookshelfImportDialog(
-            onDismissRequest = { showImportDialog = false },
-            onImportFromFile = {
-                filePicker.launch(arrayOf("text/plain", "application/epub+zip", "application/octet-stream", "*/*"))
-            },
-            onSyncLibrary = {
-                onAction(BookshelfAction.PrepareImportFromDirectory)
-            },
-            onNavigateToSettings = {
-                onAction(BookshelfAction.NavigateToBookManagement)
-            }
-        )
-    }
-
     if (importConfirmState != null) {
         val confirmState = importConfirmState
-        BookImportConfirmBottomSheet(
+        BookshelfImportBottomSheet(
             state = confirmState,
             allCategories = roomCategories,
             isImporting = isImporting,
             onDismissRequest = { onAction(BookshelfAction.DismissImportConfirm) },
+            onImportFromFile = {
+                filePicker.launch(arrayOf("text/plain", "application/epub+zip", "application/octet-stream", "*/*"))
+            },
+            onNavigateToSettings = {
+                onAction(BookshelfAction.NavigateToBookManagement)
+            },
             onCreateCategory = { name, onCreated ->
                 onAction(BookshelfAction.CreateCategoryForImport(name, onCreated))
             },

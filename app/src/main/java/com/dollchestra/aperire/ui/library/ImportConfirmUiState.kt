@@ -24,8 +24,10 @@ data class ImportCandidateGroup(
 data class ImportConfirmUiState(
     val isScanning: Boolean = false,
     val scannedCount: Int = 0,
+    val manualPickedBooks: List<ImportCandidateBook> = emptyList(),
     val standaloneBooks: List<ImportCandidateBook> = emptyList(),
     val groups: List<ImportCandidateGroup> = emptyList(),
     val initialSelectedCategoryIds: Set<Long> = emptySet(),
-    val isSingleFileSource: Boolean = false
+    val isSingleFileSource: Boolean = false,
+    val hasNoDirectories: Boolean = false
 )

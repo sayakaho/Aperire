@@ -487,8 +487,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
         viewModelScope.launch {
             val mgmtSettings = bookManagementStore.settingsFlow.first()
+            val currentSheetState = _importConfirmState.value
             val isSingle = items.size == 1
-            if (isSingle && mgmtSettings.singleFileDirectImport) {
+            if (currentSheetState == null && isSingle && mgmtSettings.singleFileDirectImport) {
                 val (uri, fileName, _) = items.first()
                 importBook(uri, fileName) { newBookId ->
                     onSingleFileFastTrack(newBookId)
@@ -509,21 +510,31 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
 
-                val currentActiveCat = selectedCategory.value
-                val initialCatIds = mutableSetOf<Long>()
-                if (currentActiveCat is BookshelfCategory.Custom) {
-                    val matchingCat = roomCategories.value.firstOrNull { it.name == currentActiveCat.name }
-                    if (matchingCat != null) {
-                        initialCatIds.add(matchingCat.id)
+                if (currentSheetState != null) {
+                    val existingUris = currentSheetState.manualPickedBooks.map { it.uriString }.toSet()
+                    val newCandidates = candidateBooks.filter { it.uriString !in existingUris }
+                    _importConfirmState.value = currentSheetState.copy(
+                        manualPickedBooks = newCandidates + currentSheetState.manualPickedBooks,
+                        isScanning = false
+                    )
+                } else {
+                    val currentActiveCat = selectedCategory.value
+                    val initialCatIds = mutableSetOf<Long>()
+                    if (currentActiveCat is BookshelfCategory.Custom) {
+                        val matchingCat = roomCategories.value.firstOrNull { it.name == currentActiveCat.name }
+                        if (matchingCat != null) {
+                            initialCatIds.add(matchingCat.id)
+                        }
                     }
-                }
 
-                _importConfirmState.value = ImportConfirmUiState(
-                    standaloneBooks = candidateBooks,
-                    groups = emptyList(),
-                    initialSelectedCategoryIds = initialCatIds,
-                    isSingleFileSource = isSingle
-                )
+                    _importConfirmState.value = ImportConfirmUiState(
+                        manualPickedBooks = candidateBooks,
+                        standaloneBooks = emptyList(),
+                        groups = emptyList(),
+                        initialSelectedCategoryIds = initialCatIds,
+                        isSingleFileSource = isSingle
+                    )
+                }
             } finally {
                 _isImporting.value = false
             }
@@ -540,14 +551,30 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         scanJob?.cancel()
         scanJob = viewModelScope.launch {
+            val currentActiveCat = selectedCategory.value
+            val initialCatIds = mutableSetOf<Long>()
+            if (currentActiveCat is BookshelfCategory.Custom) {
+                val matchingCat = roomCategories.value.firstOrNull { it.name == currentActiveCat.name }
+                if (matchingCat != null) {
+                    initialCatIds.add(matchingCat.id)
+                }
+            }
+
             val mgmtSettings = bookManagementStore.settingsFlow.first()
             if (mgmtSettings.scanDirectories.isEmpty()) {
-                onNoDirectories()
+                _importConfirmState.value = ImportConfirmUiState(
+                    isScanning = false,
+                    hasNoDirectories = true,
+                    initialSelectedCategoryIds = initialCatIds
+                )
                 return@launch
             }
 
             // 立即弹出底栏并进入扫描状态（不设置 _isImporting，避免触发外层全屏遮罩）
-            _importConfirmState.value = ImportConfirmUiState(isScanning = true)
+            _importConfirmState.value = ImportConfirmUiState(
+                isScanning = true,
+                initialSelectedCategoryIds = initialCatIds
+            )
 
             try {
                 val scanned = try {
@@ -563,8 +590,14 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 }
 
                 if (scanned.isEmpty()) {
-                    _importConfirmState.value = null
-                    onNoFilesFound()
+                    val currentManualPicked = _importConfirmState.value?.manualPickedBooks ?: emptyList()
+                    _importConfirmState.value = ImportConfirmUiState(
+                        isScanning = false,
+                        manualPickedBooks = currentManualPicked,
+                        standaloneBooks = emptyList(),
+                        groups = emptyList(),
+                        initialSelectedCategoryIds = initialCatIds
+                    )
                     return@launch
                 }
 
@@ -605,8 +638,10 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
 
+                val currentManualPicked = _importConfirmState.value?.manualPickedBooks ?: emptyList()
                 _importConfirmState.value = ImportConfirmUiState(
                     isScanning = false,
+                    manualPickedBooks = currentManualPicked,
                     standaloneBooks = standaloneBooks,
                     groups = groups,
                     initialSelectedCategoryIds = initialCatIds,
