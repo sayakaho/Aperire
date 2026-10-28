@@ -185,6 +185,7 @@ fun BookshelfScreen(
     onOpenBook: (Long, Int?, Boolean) -> Unit,
     onOpenBookDetail: (Long) -> Unit = {},
     onNavigateToBookManagement: () -> Unit = {},
+    onNavigateToCategoryManagement: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
@@ -312,6 +313,7 @@ fun BookshelfScreen(
         actions = actions,
         snackbarHostState = snackbarHostState,
         getCategoriesForBook = { viewModel.getCategoriesForBook(it) },
+        onNavigateToCategoryManagement = onNavigateToCategoryManagement,
         sharedTransitionScope = sharedTransitionScope,
         animatedVisibilityScope = animatedVisibilityScope
     )
@@ -333,6 +335,7 @@ fun BookshelfContent(
     actions: @Composable RowScope.() -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     getCategoriesForBook: (Long) -> Flow<List<Category>> = { emptyFlow() },
+    onNavigateToCategoryManagement: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
@@ -912,6 +915,7 @@ fun BookshelfContent(
                         selectedCategory = selectedCategory,
                         onCategorySelect = { onAction(BookshelfAction.SelectCategory(it)) },
                         onAddCategoryClick = { showAddCategoryDialog = true },
+                        onManageCategoriesClick = onNavigateToCategoryManagement,
                         counts = if (settings.showCategoryCount) categoryBookCounts else emptyMap()
                     )
                 }

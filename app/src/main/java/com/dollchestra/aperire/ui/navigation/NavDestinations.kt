@@ -69,6 +69,7 @@ internal fun RenderRegularDestination(
                             navigateTo(BookDetailRoute(bookId))
                         },
                         onNavigateToBookManagement = { navigateTo(BookManagementSettingsRoute) },
+                        onNavigateToCategoryManagement = { navigateTo(CategoryManagementRoute) },
                         onNavigateToAppearance = { navigateTo(AppearanceSettingsRoute) },
                         onNavigateToBookshelfSettings = { navigateTo(BookshelfSettingsRoute) },
                         onNavigateToDataBackup = { navigateTo(DataBackupSettingsRoute) },

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,6 +23,10 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -29,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -36,25 +42,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.ui.motion.MotionTokens
+import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.DockShape
 import com.dollchestra.aperire.ui.theme.ElevationTokens
 import kotlinx.coroutines.coroutineScope
@@ -69,14 +85,13 @@ fun BookshelfCategoryFloatingDock(
     selectedCategory: BookshelfCategory,
     onCategorySelect: (BookshelfCategory) -> Unit,
     onAddCategoryClick: () -> Unit,
-    counts: Map<String, Int> = emptyMap(),
-    modifier: Modifier = Modifier
+    onManageCategoriesClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    counts: Map<String, Int> = emptyMap()
 ) {
-    val categoryAddLabel = stringResource(R.string.bookshelf_category_add)
-
     // 当前选中项，供测量回调判断是否需要更新指示器目标（避免回调闭包持有旧值）
     val currentSelection by rememberUpdatedState(selectedCategory)
-    val measuredBounds = remember { mutableMapOf<BookshelfCategory, Rect>() }
+    val measuredBounds = remember(categories) { mutableMapOf<BookshelfCategory, Rect>() }
     var indicatorTarget by remember { mutableStateOf<Rect?>(null) }
 
     // 切换选中项时直接取已测量矩形：位置未变的条目不会再次收到布局回调
@@ -84,9 +99,18 @@ fun BookshelfCategoryFloatingDock(
         measuredBounds[selectedCategory]?.let { indicatorTarget = it }
     }
 
+    val scrollState = rememberScrollState()
+    var viewportWidth by remember { mutableIntStateOf(0) }
+
     val indicatorX = remember { Animatable(0f) }
     val indicatorWidth = remember { Animatable(0f) }
     var hasPositionedIndicator by remember { mutableStateOf(false) }
+
+    val indicatorAlpha by animateFloatAsState(
+        targetValue = if (hasPositionedIndicator) 1f else 0f,
+        animationSpec = MotionTokens.SnappyToggleFloat,
+        label = "cat_dock_indicator_alpha"
+    )
 
     LaunchedEffect(indicatorTarget) {
         val target = indicatorTarget ?: return@LaunchedEffect
@@ -94,60 +118,118 @@ fun BookshelfCategoryFloatingDock(
             coroutineScope {
                 launch { indicatorX.animateTo(target.left, MotionTokens.smoothPlacement()) }
                 launch { indicatorWidth.animateTo(target.width, MotionTokens.smoothPlacement()) }
+                if (viewportWidth > 0 && scrollState.maxValue > 0) {
+                    val targetScroll = (target.center.x - viewportWidth / 2f)
+                        .coerceIn(0f, scrollState.maxValue.toFloat())
+                    launch { scrollState.animateScrollTo(targetScroll.toInt(), MotionTokens.SmoothPlacementFloat) }
+                }
             }
         } else {
             indicatorX.snapTo(target.left)
             indicatorWidth.snapTo(target.width)
             hasPositionedIndicator = true
+            if (viewportWidth > 0 && scrollState.maxValue > 0) {
+                val targetScroll = (target.center.x - viewportWidth / 2f)
+                    .coerceIn(0f, scrollState.maxValue.toFloat())
+                scrollState.scrollTo(targetScroll.toInt())
+            }
         }
     }
 
+    val density = LocalDensity.current
+    val leftMaxFadePx = with(density) { 6.dp.toPx() }
+    val rightMaxFadePx = with(density) { 12.dp.toPx() }
     val indicatorColor = MaterialTheme.colorScheme.primaryContainer
 
     Surface(
         shape = DockShape,
         color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.90f),
         shadowElevation = ElevationTokens.CompactDock.shadow,
-        modifier = modifier.height(38.dp)
+        modifier = modifier
+            .fillMaxWidth()
+            .height(38.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 4.dp, vertical = 2.dp)
-                .drawBehind {
-                    val target = indicatorTarget ?: return@drawBehind
-                    drawRoundRect(
-                        color = indicatorColor,
-                        topLeft = Offset(indicatorX.value, target.top),
-                        size = Size(indicatorWidth.value, target.height),
-                        cornerRadius = CornerRadius(target.height / 2f)
-                    )
-                }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.selectableGroup()
-            ) {
-                categories.forEach { category ->
-                    ExpressiveCategoryDockItem(
-                        label = category.displayName(),
-                        count = counts[category.key],
-                        isSelected = category == selectedCategory,
-                        onClick = { onCategorySelect(category) },
-                        onBoundsMeasured = { bounds ->
-                            measuredBounds[category] = bounds
-                            if (category == currentSelection) indicatorTarget = bounds
-                        }
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 2.dp)
+                    .onGloballyPositioned { coordinates ->
+                        viewportWidth = coordinates.size.width
+                    }
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        val scrollVal = scrollState.value
+                        val maxScroll = scrollState.maxValue
+                        val leftFade = if (scrollVal > 0) minOf(scrollVal.toFloat(), leftMaxFadePx) else 0f
+                        val rightFade = if (maxScroll > scrollVal) minOf((maxScroll - scrollVal).toFloat(), rightMaxFadePx) else 0f
 
-                // 末尾添加分类按钮
-                CategoryDockAddButton(
-                    label = categoryAddLabel,
-                    onClick = onAddCategoryClick
-                )
+                        if (leftFade > 0f) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Transparent, Color.Black),
+                                    startX = 0f,
+                                    endX = leftFade
+                                ),
+                                topLeft = Offset.Zero,
+                                size = Size(leftFade, size.height),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                        if (rightFade > 0f) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Black, Color.Transparent),
+                                    startX = size.width - rightFade,
+                                    endX = size.width
+                                ),
+                                topLeft = Offset(size.width - rightFade, 0f),
+                                size = Size(rightFade, size.height),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                    }
+                    .horizontalScroll(scrollState)
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .drawBehind {
+                        val target = indicatorTarget ?: return@drawBehind
+                        drawRoundRect(
+                            color = indicatorColor.copy(alpha = indicatorAlpha),
+                            topLeft = Offset(indicatorX.value, target.top),
+                            size = Size(indicatorWidth.value, target.height),
+                            cornerRadius = CornerRadius(target.height / 2f)
+                        )
+                    }
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.selectableGroup()
+                ) {
+                    categories.forEach { category ->
+                        ExpressiveCategoryDockItem(
+                            label = category.displayName(),
+                            count = counts[category.key],
+                            isSelected = category == selectedCategory,
+                            onClick = { onCategorySelect(category) },
+                            onBoundsMeasured = { bounds ->
+                                measuredBounds[category] = bounds
+                                if (category == currentSelection) indicatorTarget = bounds
+                            }
+                        )
+                    }
+                }
             }
+
+            CategoryDockOverflowButton(
+                onAddCategoryClick = onAddCategoryClick,
+                onManageCategoriesClick = onManageCategoriesClick,
+                modifier = Modifier.padding(end = 4.dp)
+            )
         }
     }
 }
@@ -189,7 +271,7 @@ private fun ExpressiveCategoryDockItem(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .height(34.dp)
+            .height(30.dp)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -205,6 +287,11 @@ private fun ExpressiveCategoryDockItem(
                     onClick()
                 }
             )
+            .semantics {
+                if (count != null) {
+                    contentDescription = "$label, $count"
+                }
+            }
             .padding(horizontal = 12.dp)
     ) {
         Row(
@@ -246,11 +333,12 @@ private fun ExpressiveCategoryDockItem(
  * 位于分类坞末尾的快捷添加分类轻量胶囊
  */
 @Composable
-private fun CategoryDockAddButton(
-    label: String,
-    onClick: () -> Unit,
+private fun CategoryDockOverflowButton(
+    onAddCategoryClick: () -> Unit,
+    onManageCategoriesClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var expanded by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -258,32 +346,72 @@ private fun CategoryDockAddButton(
     val pressScale by animateFloatAsState(
         targetValue = if (isPressed) 0.92f else 1.0f,
         animationSpec = MotionTokens.SnappyToggleFloat,
-        label = "cat_dock_add_press"
+        label = "cat_dock_more_press"
     )
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(34.dp)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(30.dp)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        expanded = true
+                    }
+                )
+        ) {
+            Icon(
+                imageVector = Icons.Default.MoreVert,
+                contentDescription = stringResource(R.string.book_detail_more_actions),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.bookshelf_add_category_title)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
                 onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClick()
+                    expanded = false
+                    onAddCategoryClick()
                 }
             )
-    ) {
-        Icon(
-            imageVector = Icons.Default.Add,
-            contentDescription = label,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp)
-        )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.bookshelf_settings_category_title)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Category,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                onClick = {
+                    expanded = false
+                    onManageCategoriesClick()
+                }
+            )
+        }
     }
 }
 
@@ -293,4 +421,24 @@ private fun BookshelfCategory.displayName(): String = when (this) {
     BookshelfCategory.Author -> stringResource(R.string.bookshelf_category_author)
     BookshelfCategory.Series -> stringResource(R.string.bookshelf_category_series)
     is BookshelfCategory.Custom -> this.name
+}
+
+@Preview(name = "Bookshelf Category Floating Dock Preview", showBackground = true)
+@Composable
+private fun BookshelfCategoryFloatingDockPreview() {
+    AperireTheme {
+        BookshelfCategoryFloatingDock(
+            categories = listOf(
+                BookshelfCategory.All,
+                BookshelfCategory.Author,
+                BookshelfCategory.Series,
+                BookshelfCategory.Custom("轻小说")
+            ),
+            selectedCategory = BookshelfCategory.All,
+            onCategorySelect = {},
+            onAddCategoryClick = {},
+            onManageCategoriesClick = {},
+            counts = mapOf(BookshelfCategory.All.key to 42, BookshelfCategory.Author.key to 15)
+        )
+    }
 }

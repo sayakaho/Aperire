@@ -133,6 +133,7 @@ fun MainScreen(
     onOpenBook: (Long, Int?, Boolean) -> Unit,
     onOpenBookDetail: (Long) -> Unit = {},
     onNavigateToBookManagement: () -> Unit = {},
+    onNavigateToCategoryManagement: () -> Unit = {},
     onNavigateToAppearance: () -> Unit = {},
     onNavigateToBookshelfSettings: () -> Unit = {},
     onNavigateToDataBackup: () -> Unit = {},
@@ -332,6 +333,7 @@ fun MainScreen(
                                     onOpenBook = onOpenBook,
                                     onOpenBookDetail = onOpenBookDetail,
                                     onNavigateToBookManagement = onNavigateToBookManagement,
+                                    onNavigateToCategoryManagement = onNavigateToCategoryManagement,
                                     actions = themeToggleAction,
                                     sharedTransitionScope = sharedTransitionScope,
                                     animatedVisibilityScope = animatedVisibilityScope
