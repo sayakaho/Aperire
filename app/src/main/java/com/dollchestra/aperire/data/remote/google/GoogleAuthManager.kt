@@ -1,49 +1,57 @@
 package com.dollchestra.aperire.data.remote.google
 
+import android.accounts.Account
+import android.app.PendingIntent
 import android.content.Context
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import com.dollchestra.aperire.data.remote.RemoteBodyException
+import com.dollchestra.aperire.data.remote.RemoteNetworkException
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import com.google.android.gms.tasks.Task
 
 /**
- * 基于 Jetpack Credential Manager API 的 Google 认证授权管理器。
- *
- * 职责与业务边界：
- * - 负责拉起系统级 Credential Manager 弹窗，执行 Google ID Token 免密登录与凭据清除交互；
- * - 不负责 ID Token 的加密存储（由 GoogleAccountStore 负责）或 Google Drive API 通信（由 GoogleDriveClient 负责）。
- *
- * 生命周期与托管约束：
- * - 依托 Android [Context] 构建，由登录设置相关 ViewModel 依赖持有。
- *
- * 并发与线程安全模型：
- * - 弹窗拉起强制在主线程调度 (`Dispatchers.Main`)，凭据状态清除调度在 IO 线程 (`Dispatchers.IO`)。
+ * Google 登录与 Google Drive 授权合并结果。
+ */
+sealed interface GoogleSignInResult {
+    data class Success(val profile: GoogleAccountProfile) : GoogleSignInResult
+    data class NeedsResolution(val profile: GoogleAccountProfile, val pendingIntent: PendingIntent) : GoogleSignInResult
+}
+
+/**
+ * 基于 Jetpack Credential Manager API 与 Google Play Services AuthorizationClient 的 Google 认证授权管理器。
  */
 class GoogleAuthManager(context: Context) {
 
     companion object {
-        /**
-         * 默认 Google OAuth 2.0 Web/Server Client ID，供云端凭据校验使用
-         */
         const val DEFAULT_SERVER_CLIENT_ID = "1046992832918-glcokvg4v56si3qhe7ie2dndfc0drgmq.apps.googleusercontent.com"
+        private const val DRIVE_APPDATA_SCOPE = "https://www.googleapis.com/auth/drive.appdata"
+        private const val GOOGLE_ACCOUNT_TYPE = "com.google"
     }
 
-    private val credentialManager = CredentialManager.create(context.applicationContext)
+    private val applicationContext = context.applicationContext
+    private val credentialManager = CredentialManager.create(applicationContext)
 
     /**
-     * 拉起系统 Credential Manager 凭据选择面板进行 Google 账号一键免密登录。
+     * 拉起系统 Credential Manager 凭据选择面板进行 Google 账号一键免密登录，并验证 Drive 授权。
      */
     suspend fun signIn(
         activityContext: Context,
         serverClientId: String = DEFAULT_SERVER_CLIENT_ID
-    ): Result<GoogleAccountProfile> = withContext(Dispatchers.Main) {
+    ): Result<GoogleSignInResult> = withContext(Dispatchers.Main) {
         try {
             val googleIdOptionBuilder = GetGoogleIdOption.Builder()
                 .setAutoSelectEnabled(false)
@@ -53,10 +61,8 @@ class GoogleAuthManager(context: Context) {
                 googleIdOptionBuilder.setServerClientId(serverClientId)
             }
 
-            val googleIdOption = googleIdOptionBuilder.build()
-
             val request = GetCredentialRequest.Builder()
-                .addCredentialOption(googleIdOption)
+                .addCredentialOption(googleIdOptionBuilder.build())
                 .build()
 
             val result = credentialManager.getCredential(
@@ -65,23 +71,59 @@ class GoogleAuthManager(context: Context) {
             )
 
             val credential = result.credential
-            if (credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val googleIdToken = GoogleIdTokenCredential.createFrom(credential.data)
-                Result.success(
-                    GoogleAccountProfile(
-                        email = googleIdToken.id,
-                        displayName = googleIdToken.displayName ?: googleIdToken.givenName ?: googleIdToken.id,
-                        profilePictureUri = googleIdToken.profilePictureUri?.toString(),
-                        idToken = googleIdToken.idToken,
-                        isConnected = true
-                    )
-                )
+            if (credential !is CustomCredential || credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                return@withContext Result.failure(RemoteBodyException("Unsupported credential type returned"))
+            }
+
+            val googleIdToken = GoogleIdTokenCredential.createFrom(credential.data)
+            val profile = GoogleAccountProfile(
+                email = googleIdToken.id,
+                displayName = googleIdToken.displayName ?: googleIdToken.givenName ?: googleIdToken.id,
+                profilePictureUri = googleIdToken.profilePictureUri?.toString(),
+                idToken = googleIdToken.idToken,
+                isConnected = true
+            )
+
+            val authRequest = buildDriveAuthRequest(profile.email)
+            val authClient = Identity.getAuthorizationClient(activityContext)
+            val authResult = authClient.authorize(authRequest).awaitTask()
+
+            if (authResult.hasResolution()) {
+                val pendingIntent = authResult.pendingIntent
+                    ?: return@withContext Result.failure(RemoteBodyException("Missing authorization resolution intent"))
+                Result.success(GoogleSignInResult.NeedsResolution(profile, pendingIntent))
             } else {
-                Result.failure(RemoteBodyException("Unsupported credential type returned"))
+                Result.success(GoogleSignInResult.Success(profile))
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Result.failure(e)
+        }
+    }
+
+    /**
+     * 获取指定 Google 账号当前有效的 Google Drive OAuth 2.0 Access Token。
+     * 由 Play Services 在后台自动命中缓存或静默续期。
+     */
+    suspend fun getAccessToken(accountEmail: String): Result<String> = withContext(Dispatchers.IO) {
+        if (accountEmail.isBlank()) {
+            return@withContext Result.failure(RemoteBodyException("Missing Google account email"))
+        }
+        try {
+            val authRequest = buildDriveAuthRequest(accountEmail)
+            val authClient = Identity.getAuthorizationClient(applicationContext)
+            val authResult = authClient.authorize(authRequest).awaitTask()
+            val token = authResult.accessToken
+            if (!token.isNullOrBlank()) {
+                Result.success(token)
+            } else if (authResult.hasResolution()) {
+                Result.failure(RemoteBodyException("Google Drive authorization expired or required"))
+            } else {
+                Result.failure(RemoteBodyException("Empty access token returned by Google Play Services"))
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(RemoteNetworkException("Failed to acquire Google access token: ${e.message}", e))
         }
     }
 
@@ -96,5 +138,20 @@ class GoogleAuthManager(context: Context) {
             if (e is CancellationException) throw e
             Result.failure(e)
         }
+    }
+
+    private fun buildDriveAuthRequest(accountEmail: String): AuthorizationRequest {
+        val driveScope = Scope(DRIVE_APPDATA_SCOPE)
+        val account = Account(accountEmail, GOOGLE_ACCOUNT_TYPE)
+        return AuthorizationRequest.builder()
+            .setRequestedScopes(listOf(driveScope))
+            .setAccount(account)
+            .build()
+    }
+
+    private suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { cont ->
+        addOnSuccessListener { cont.resume(it) }
+        addOnFailureListener { cont.resumeWithException(it) }
+        addOnCanceledListener { cont.cancel() }
     }
 }

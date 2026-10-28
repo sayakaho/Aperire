@@ -1,6 +1,10 @@
 package com.dollchestra.aperire.ui.settings
 
+import android.app.Activity
 import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
@@ -115,6 +119,8 @@ sealed interface AccountsAction {
     data object ClearConfig : AccountsAction
     data object SignInGoogle : AccountsAction
     data object SignOutGoogle : AccountsAction
+    data class DriveAuthorizationResult(val isSuccess: Boolean) : AccountsAction
+    data object PendingAuthIntentConsumed : AccountsAction
     data class ToggleSyncReadingProgress(val enabled: Boolean) : AccountsAction
     data class ToggleSyncAnnotations(val enabled: Boolean) : AccountsAction
     data class ToggleSyncCategories(val enabled: Boolean) : AccountsAction
@@ -154,6 +160,8 @@ fun AccountsSettingsScreen(
                 AccountsAction.ClearConfig -> viewModel.clearConfig()
                 AccountsAction.SignInGoogle -> viewModel.signInGoogle(context)
                 AccountsAction.SignOutGoogle -> viewModel.signOutGoogle()
+                is AccountsAction.DriveAuthorizationResult -> viewModel.onDriveAuthorizationResult(action.isSuccess)
+                AccountsAction.PendingAuthIntentConsumed -> viewModel.onPendingAuthIntentConsumed()
                 is AccountsAction.ToggleSyncReadingProgress -> viewModel.setSyncReadingProgress(action.enabled)
                 is AccountsAction.ToggleSyncAnnotations -> viewModel.setSyncAnnotations(action.enabled)
                 is AccountsAction.ToggleSyncCategories -> viewModel.setSyncCategories(action.enabled)
@@ -179,6 +187,19 @@ fun AccountsSettingsContent(
     val context = LocalContext.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val driveAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        onAction(AccountsAction.DriveAuthorizationResult(result.resultCode == Activity.RESULT_OK))
+    }
+
+    LaunchedEffect(uiState.pendingAuthIntent) {
+        uiState.pendingAuthIntent?.let { pendingIntent ->
+            driveAuthLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
+            onAction(AccountsAction.PendingAuthIntentConsumed)
+        }
+    }
 
     LaunchedEffect(uiState.userMessage) {
         uiState.userMessage?.let { msg ->

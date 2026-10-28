@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.settings
 
 import android.app.Application
+import android.app.PendingIntent
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
@@ -10,6 +11,7 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.remote.RemoteHttpException
 import com.dollchestra.aperire.data.remote.RemoteSyncException
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
+import com.dollchestra.aperire.data.remote.google.GoogleSignInResult
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
@@ -60,7 +62,8 @@ data class AccountsUiState(
     val isUploading: Boolean = false,
     val isSyncing: Boolean = false,
     val isGoogleSigningIn: Boolean = false,
-    val userMessage: UiMessage? = null
+    val userMessage: UiMessage? = null,
+    val pendingAuthIntent: PendingIntent? = null
 )
 
 /**
@@ -79,7 +82,7 @@ class AccountsSettingsViewModel(
     private val webDavConfigStore = AppDataRegistry.webDavConfigStore(application)
     private val googleAccountStore = AppDataRegistry.googleAccountStore(application)
     private val syncSettingsStore = AppDataRegistry.syncSettingsStore(application)
-    private val googleAuthManager = GoogleAuthManager(application)
+    private val googleAuthManager = AppDataRegistry.googleAuthManager(application)
 
     private val _selectedService = MutableStateFlow(CloudServiceType.WebDAV)
     private val _uiConfig = MutableStateFlow(WebDavConfig())
@@ -89,6 +92,8 @@ class AccountsSettingsViewModel(
     private val _isGoogleSigningIn = MutableStateFlow(false)
     private val _userMessage = MutableStateFlow<UiMessage?>(null)
     private val _connectionState = MutableStateFlow<WebDavConnectionState>(WebDavConnectionState.Disconnected)
+    private val _pendingAuthIntent = MutableStateFlow<PendingIntent?>(null)
+    private var pendingGoogleProfile: GoogleAccountProfile? = null
 
     init {
         viewModelScope.launch {
@@ -116,8 +121,14 @@ class AccountsSettingsViewModel(
         ) { webDavUp, webDavSync, googleUp, googleSync ->
             Tuple4(webDavUp, webDavSync, googleUp, googleSync)
         },
-        combine(_isTesting, _isUploading, _isSyncing, _isGoogleSigningIn, _userMessage) { testing, uploading, syncing, signingIn, msg ->
-            Tuple5(testing, uploading, syncing, signingIn, msg)
+        combine(
+            _isTesting,
+            _isUploading,
+            _isSyncing,
+            _userMessage,
+            combine(_isGoogleSigningIn, _pendingAuthIntent) { signingIn, authIntent -> signingIn to authIntent }
+        ) { testing, uploading, syncing, msg, (signingIn, authIntent) ->
+            Tuple6(testing, uploading, syncing, signingIn, msg, authIntent)
         },
         syncSettingsStore.settingsFlow
     ) { baseState, times, tuple, syncSettings ->
@@ -137,7 +148,8 @@ class AccountsSettingsViewModel(
             isUploading = tuple.b,
             isSyncing = tuple.c,
             isGoogleSigningIn = tuple.d,
-            userMessage = tuple.e
+            userMessage = tuple.e,
+            pendingAuthIntent = tuple.f
         )
     }.stateIn(
         scope = viewModelScope,
@@ -259,9 +271,17 @@ class AccountsSettingsViewModel(
             val result = googleAuthManager.signIn(activityContext)
             _isGoogleSigningIn.value = false
 
-            result.onSuccess { profile ->
-                googleAccountStore.saveProfile(profile)
-                _userMessage.value = UiMessage(R.string.accounts_msg_google_signed_in)
+            result.onSuccess { signInResult ->
+                when (signInResult) {
+                    is GoogleSignInResult.Success -> {
+                        googleAccountStore.saveProfile(signInResult.profile)
+                        _userMessage.value = UiMessage(R.string.accounts_msg_google_signed_in)
+                    }
+                    is GoogleSignInResult.NeedsResolution -> {
+                        pendingGoogleProfile = signInResult.profile
+                        _pendingAuthIntent.value = signInResult.pendingIntent
+                    }
+                }
             }.onFailure { err ->
                 if (err !is androidx.credentials.exceptions.GetCredentialCancellationException) {
                     val errorMsg = err.localizedMessage ?: err.message ?: "未知错误"
@@ -269,6 +289,26 @@ class AccountsSettingsViewModel(
                 }
             }
         }
+    }
+
+    fun onDriveAuthorizationResult(isSuccess: Boolean) {
+        val profile = pendingGoogleProfile
+        pendingGoogleProfile = null
+        _pendingAuthIntent.value = null
+        if (profile == null) return
+
+        if (isSuccess) {
+            viewModelScope.launch {
+                googleAccountStore.saveProfile(profile)
+                _userMessage.value = UiMessage(R.string.accounts_msg_google_signed_in)
+            }
+        } else {
+            _userMessage.value = UiMessage(R.string.accounts_msg_google_sign_in_failed, "Google Drive 授权未完成")
+        }
+    }
+
+    fun onPendingAuthIntentConsumed() {
+        _pendingAuthIntent.value = null
     }
 
     fun signOutGoogle() {
@@ -354,3 +394,4 @@ private fun Throwable.describe(): String = when (this) {
 
 private data class Tuple4<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 private data class Tuple5<A, B, C, D, E>(val a: A, val b: B, val c: C, val d: D, val e: E)
+private data class Tuple6<A, B, C, D, E, F>(val a: A, val b: B, val c: C, val d: D, val e: E, val f: F)

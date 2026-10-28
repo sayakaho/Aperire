@@ -8,6 +8,7 @@ import com.dollchestra.aperire.data.preferences.GoogleAccountStore
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
+import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
 import com.dollchestra.aperire.data.remote.sync.RemoteAssetSynchronizer
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
@@ -66,12 +67,14 @@ object AppDataRegistry {
                 assetSynchronizer = remoteAssetSynchronizer
             )
         }
+        val googleAuthManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { GoogleAuthManager(context) }
         val cloudSyncRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             CloudSyncRepository(
                 googleAccountStore = googleAccountStore,
                 webDavConfigStore = webDavConfigStore,
                 syncCoordinator = syncCoordinator,
-                assetSynchronizer = remoteAssetSynchronizer
+                assetSynchronizer = remoteAssetSynchronizer,
+                googleAuthManager = googleAuthManager
             )
         }
     }
@@ -101,6 +104,8 @@ object AppDataRegistry {
     fun webDavConfigStore(context: Context): WebDavConfigStore = holder(context).webDavConfigStore
 
     fun googleAccountStore(context: Context): GoogleAccountStore = holder(context).googleAccountStore
+
+    fun googleAuthManager(context: Context): GoogleAuthManager = holder(context).googleAuthManager
 
     fun syncSettingsStore(context: Context): SyncSettingsStore = holder(context).syncSettingsStore
 

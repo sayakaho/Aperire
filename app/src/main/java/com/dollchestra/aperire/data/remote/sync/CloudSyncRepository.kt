@@ -5,6 +5,7 @@ import com.dollchestra.aperire.data.preferences.GoogleAccountStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.RemoteBinaryGateway
 import com.dollchestra.aperire.data.remote.RemoteBodyException
+import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
 import com.dollchestra.aperire.data.remote.google.GoogleDriveGateway
 import com.dollchestra.aperire.data.remote.webdav.WebDavClient
@@ -27,6 +28,7 @@ class CloudSyncRepository(
     private val webDavConfigStore: WebDavConfigStore,
     private val syncCoordinator: SyncCoordinator,
     private val assetSynchronizer: RemoteAssetSynchronizer,
+    private val googleAuthManager: GoogleAuthManager,
     private val googleDriveClient: GoogleDriveClient = GoogleDriveClient(),
     private val webDavClient: WebDavClient = WebDavClient()
 ) {
@@ -126,10 +128,10 @@ class CloudSyncRepository(
 
     private suspend fun googleAccessToken(): Result<String> {
         val profile = googleAccountStore.profileFlow.first()
-        if (!profile.isConfigured || profile.idToken.isBlank()) {
-            return Result.failure(RemoteBodyException("Missing Google account or access token"))
+        if (!profile.isConfigured) {
+            return Result.failure(RemoteBodyException("Missing Google account"))
         }
-        return Result.success(profile.idToken)
+        return googleAuthManager.getAccessToken(profile.email)
     }
 
     private suspend fun webDavConfig(): Result<WebDavConfig> {
