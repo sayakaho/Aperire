@@ -519,11 +519,9 @@ private fun BookDetailHeroSection(
                 bottom = 20.dp
             )
     ) {
-        // 现代风格卡片封面（文库本 1:√2 比例，12dp 统一圆角，关闭拟物光影）
         BookCover(
             book = book,
             skeuomorphic = false,
-            shape = CardShape,
             elevation = 10.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
             modifier = Modifier.width(128.dp)
