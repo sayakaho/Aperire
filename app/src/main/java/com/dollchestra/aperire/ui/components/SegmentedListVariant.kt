@@ -237,7 +237,7 @@ private fun SegmentedItemSubtitle(
 
 /** 分段条目标准圆形前置图标（纯装饰，无障碍朗读由标题承担）。 */
 @Composable
-private fun SegmentedLeadingIcon(
+fun SegmentedLeadingIcon(
     icon: ImageVector,
     containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
     contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer

@@ -132,6 +132,7 @@ import kotlinx.coroutines.launch
 fun MainScreen(
     onOpenBook: (Long, Int?, Boolean) -> Unit,
     onOpenBookDetail: (Long) -> Unit = {},
+    onNavigateToImport: () -> Unit = {},
     onNavigateToBookManagement: () -> Unit = {},
     onNavigateToCategoryManagement: () -> Unit = {},
     onNavigateToAppearance: () -> Unit = {},
@@ -332,6 +333,7 @@ fun MainScreen(
                                     viewModel = bookshelfViewModel,
                                     onOpenBook = onOpenBook,
                                     onOpenBookDetail = onOpenBookDetail,
+                                    onNavigateToImport = onNavigateToImport,
                                     onNavigateToBookManagement = onNavigateToBookManagement,
                                     onNavigateToCategoryManagement = onNavigateToCategoryManagement,
                                     actions = themeToggleAction,

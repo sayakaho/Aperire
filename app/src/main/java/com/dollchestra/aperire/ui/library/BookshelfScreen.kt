@@ -134,7 +134,7 @@ import com.dollchestra.aperire.ui.theme.PillShape
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
-private fun getFileInfoFromUri(context: Context, uri: Uri): Triple<Uri, String, Long> {
+internal fun getFileInfoFromUri(context: Context, uri: Uri): Triple<Uri, String, Long> {
     var name = context.getString(R.string.bookshelf_unknown_book)
     var size = 0L
     context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
@@ -184,6 +184,7 @@ fun BookshelfScreen(
     viewModel: BookshelfViewModel,
     onOpenBook: (Long, Int?, Boolean) -> Unit,
     onOpenBookDetail: (Long) -> Unit = {},
+    onNavigateToImport: () -> Unit = {},
     onNavigateToBookManagement: () -> Unit = {},
     onNavigateToCategoryManagement: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
@@ -314,6 +315,7 @@ fun BookshelfScreen(
         snackbarHostState = snackbarHostState,
         getCategoriesForBook = { viewModel.getCategoriesForBook(it) },
         onNavigateToCategoryManagement = onNavigateToCategoryManagement,
+        onNavigateToImport = onNavigateToImport,
         sharedTransitionScope = sharedTransitionScope,
         animatedVisibilityScope = animatedVisibilityScope
     )
@@ -332,6 +334,7 @@ fun BookshelfContent(
     uiState: BookshelfUiState,
     onAction: (BookshelfAction) -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToImport: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     getCategoriesForBook: (Long) -> Flow<List<Category>> = { emptyFlow() },
@@ -394,23 +397,6 @@ fun BookshelfContent(
     }
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-
-    val filePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris: List<Uri> ->
-        if (uris.isNotEmpty()) {
-            val validFiles = uris.mapNotNull { uri ->
-                val (u, fileName, size) = getFileInfoFromUri(context, uri)
-                val ext = fileName.substringAfterLast('.', "").lowercase()
-                if (ext == "txt" || ext == "epub") {
-                    Triple(u, fileName, size)
-                } else null
-            }
-            if (validFiles.isNotEmpty()) {
-                onAction(BookshelfAction.PrepareImportFromFiles(validFiles))
-            }
-        }
-    }
 
     AperireScaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -650,7 +636,7 @@ fun BookshelfContent(
                                     state = rememberTooltipState()
                                 ) {
                                     IconButton(
-                                        onClick = { onAction(BookshelfAction.PrepareImportFromDirectory) }
+                                        onClick = onNavigateToImport
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Add,
@@ -672,7 +658,7 @@ fun BookshelfContent(
                 isRefreshing = isRefreshing,
                 onRefresh = { onAction(BookshelfAction.Refresh) },
                 state = pullRefreshState,
-                enabled = !isInSelectionMode && !isImporting && importConfirmState == null && !showSortBottomSheet && !isPinchingGrid,
+                enabled = !isInSelectionMode && !isImporting && !showSortBottomSheet && !isPinchingGrid,
                 indicator = {
                     PullToRefreshDefaults.LoadingIndicator(
                         state = pullRefreshState,
@@ -1137,28 +1123,6 @@ fun BookshelfContent(
                 onAction(BookshelfAction.SetSortOrder(newSortOrder))
             },
             onDismissRequest = { showSortBottomSheet = false }
-        )
-    }
-
-    if (importConfirmState != null) {
-        val confirmState = importConfirmState
-        BookshelfImportBottomSheet(
-            state = confirmState,
-            allCategories = roomCategories,
-            isImporting = isImporting,
-            onDismissRequest = { onAction(BookshelfAction.DismissImportConfirm) },
-            onImportFromFile = {
-                filePicker.launch(arrayOf("text/plain", "application/epub+zip", "application/octet-stream", "*/*"))
-            },
-            onNavigateToSettings = {
-                onAction(BookshelfAction.NavigateToBookManagement)
-            },
-            onCreateCategory = { name, onCreated ->
-                onAction(BookshelfAction.CreateCategoryForImport(name, onCreated))
-            },
-            onConfirmImport = { selectedBooks, categoryIds ->
-                onAction(BookshelfAction.ExecuteConfirmedImport(selectedBooks, categoryIds))
-            }
         )
     }
 }

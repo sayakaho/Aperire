@@ -9,6 +9,7 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
+import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfInspectionResult
 import com.dollchestra.aperire.domain.library.BookshelfRefreshSummary
@@ -162,6 +163,12 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = emptyList()
+    )
+
+    val bookManagementSettings: StateFlow<BookManagementSettings> = bookManagementStore.settingsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = BookManagementSettings.DEFAULT
     )
 
     val readingHistory: StateFlow<List<ReadingHistoryEntry>> = bookRepository.observeReadingHistory().stateIn(
@@ -545,9 +552,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
      * 准备从配置目录扫描并构建候选书籍列表，随后弹出确认底栏。
      */
     fun prepareImportFromDirectory(
-        onNoDirectories: () -> Unit,
-        onPermissionRevoked: () -> Unit,
-        onNoFilesFound: () -> Unit
+        onNoDirectories: () -> Unit = {},
+        onPermissionRevoked: () -> Unit = {},
+        onNoFilesFound: () -> Unit = {}
     ) {
         scanJob?.cancel()
         scanJob = viewModelScope.launch {
@@ -560,11 +567,13 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
 
+            val currentManualPicked = _importConfirmState.value?.manualPickedBooks ?: emptyList()
             val mgmtSettings = bookManagementStore.settingsFlow.first()
             if (mgmtSettings.scanDirectories.isEmpty()) {
                 _importConfirmState.value = ImportConfirmUiState(
                     isScanning = false,
                     hasNoDirectories = true,
+                    manualPickedBooks = currentManualPicked,
                     initialSelectedCategoryIds = initialCatIds
                 )
                 return@launch
@@ -573,6 +582,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             // 立即弹出底栏并进入扫描状态（不设置 _isImporting，避免触发外层全屏遮罩）
             _importConfirmState.value = ImportConfirmUiState(
                 isScanning = true,
+                manualPickedBooks = currentManualPicked,
                 initialSelectedCategoryIds = initialCatIds
             )
 

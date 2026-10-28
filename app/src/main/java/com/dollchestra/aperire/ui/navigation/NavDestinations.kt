@@ -19,6 +19,7 @@ import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.ui.MainScreen
 import com.dollchestra.aperire.ui.library.BookDetailScreen
 import com.dollchestra.aperire.ui.library.BookDetailViewModel
+import com.dollchestra.aperire.ui.library.BookshelfImportScreen
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.reader.ReaderScreen
 import com.dollchestra.aperire.ui.reader.ReaderViewModel
@@ -68,6 +69,7 @@ internal fun RenderRegularDestination(
                         onOpenBookDetail = { bookId ->
                             navigateTo(BookDetailRoute(bookId))
                         },
+                        onNavigateToImport = { navigateTo(BookshelfImportRoute) },
                         onNavigateToBookManagement = { navigateTo(BookManagementSettingsRoute) },
                         onNavigateToCategoryManagement = { navigateTo(CategoryManagementRoute) },
                         onNavigateToAppearance = { navigateTo(AppearanceSettingsRoute) },
@@ -81,6 +83,20 @@ internal fun RenderRegularDestination(
                         isTopActive = isMainScreenTopActive,
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = coverAnimatedVisibilityScope,
+                    )
+                }
+
+                BookshelfImportRoute -> {
+                    BookshelfImportScreen(
+                        viewModel = bookshelfViewModel,
+                        onBack = {
+                            bookshelfViewModel.dismissImportConfirm()
+                            popBackStack()
+                        },
+                        onNavigateToSettings = { navigateTo(BookManagementSettingsRoute) },
+                        onOpenBook = { bookId, chapterIndex, isOpeningAsCover ->
+                            navigateTo(ReaderRoute(bookId, chapterIndex, isOpeningAsCover))
+                        }
                     )
                 }
 

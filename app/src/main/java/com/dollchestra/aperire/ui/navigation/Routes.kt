@@ -24,6 +24,12 @@ sealed interface RegularRoute : AperireRoute
 data object BookshelfRoute : RegularRoute
 
 /**
+ * 书架书籍导入与目录同步工作台路由。
+ */
+@Serializable
+data object BookshelfImportRoute : RegularRoute
+
+/**
  * 全屏阅读器独立舞台路由。
  */
 @Serializable
@@ -104,6 +110,7 @@ data object AboutSettingsRoute : RegularRoute
  */
 internal fun AperireRoute.serialize(): String = when (this) {
     BookshelfRoute -> "BookshelfRoute"
+    BookshelfImportRoute -> "BookshelfImportRoute"
     is ReaderRoute -> "ReaderRoute:$bookId:${initialChapterIndex ?: -1}:$isOpeningAsCover"
     is BookDetailRoute -> "BookDetailRoute:$bookId"
     AppearanceSettingsRoute -> "AppearanceSettingsRoute"
@@ -141,6 +148,7 @@ internal fun deserializeRegularRoute(raw: String): RegularRoute {
     val parts = raw.split(":")
     return when (parts.getOrNull(0)) {
         "BookshelfRoute" -> BookshelfRoute
+        "BookshelfImportRoute" -> BookshelfImportRoute
         "BookDetailRoute" -> BookDetailRoute(parts.getOrNull(1)?.toLongOrNull() ?: 0L)
         "AppearanceSettingsRoute" -> AppearanceSettingsRoute
         "PalettePreviewRoute" -> PalettePreviewRoute
