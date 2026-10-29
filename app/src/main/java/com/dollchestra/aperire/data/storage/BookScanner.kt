@@ -15,7 +15,8 @@ data class ScannedFile(
     val uri: Uri,
     val name: String,
     val size: Long,
-    val directoryName: String = ""
+    val directoryName: String = "",
+    val lastModified: Long = 0L
 )
 
 class BookScanner(private val context: Context) {
@@ -139,7 +140,8 @@ class BookScanner(private val context: Context) {
                             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                             DocumentsContract.Document.COLUMN_MIME_TYPE,
-                            DocumentsContract.Document.COLUMN_SIZE
+                            DocumentsContract.Document.COLUMN_SIZE,
+                            DocumentsContract.Document.COLUMN_LAST_MODIFIED
                         ),
                         null,
                         null,
@@ -149,12 +151,14 @@ class BookScanner(private val context: Context) {
                         val nameIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                         val mimeIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
                         val sizeIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                        val lastModifiedIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
 
                         while (cursor.moveToNext()) {
                             val docId = cursor.getString(idIndex) ?: continue
                             val name = cursor.getString(nameIndex) ?: continue
                             val mime = cursor.getString(mimeIndex)
                             val size = if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else 0L
+                            val lastModified = if (lastModifiedIndex >= 0 && !cursor.isNull(lastModifiedIndex)) cursor.getLong(lastModifiedIndex) else 0L
 
                             if (isExcluded(docId, excludedDocIds)) continue
 
@@ -165,7 +169,15 @@ class BookScanner(private val context: Context) {
                                 val ext = name.substringAfterLast('.', "").lowercase()
                                 if (ext in extensions && size >= minSizeBytes) {
                                     val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                                    results.add(ScannedFile(uri = docUri, name = name, size = size, directoryName = currentDirName))
+                                    results.add(
+                                        ScannedFile(
+                                            uri = docUri,
+                                            name = name,
+                                            size = size,
+                                            directoryName = currentDirName,
+                                            lastModified = lastModified
+                                        )
+                                    )
                                     onProgress?.invoke(results.size, currentDirName)
                                 }
                             }

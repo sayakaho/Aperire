@@ -12,6 +12,8 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.library.BookManagementSettings
+import com.dollchestra.aperire.domain.library.ImportSortBy
+import com.dollchestra.aperire.domain.library.ImportSortOrder
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -35,6 +37,10 @@ class BookManagementSettingsStore(context: Context) {
         val AUTO_SCAN_ON_LAUNCH = booleanPreferencesKey("auto_scan_on_launch")
         val SINGLE_FILE_DIRECT_IMPORT = booleanPreferencesKey("single_file_direct_import")
         val LAST_SCAN_TIMESTAMP = longPreferencesKey("last_scan_timestamp")
+        val IMPORT_GROUP_BY_DIRECTORY = booleanPreferencesKey("import_group_by_directory")
+        val IMPORT_SORT_BY = stringPreferencesKey("import_sort_by")
+        val IMPORT_SORT_ORDER = stringPreferencesKey("import_sort_order")
+        val HIDE_IMPORTED_BOOKS = booleanPreferencesKey("hide_imported_books")
     }
 
     private fun parsePaths(raw: String?): List<String> {
@@ -85,6 +91,10 @@ class BookManagementSettingsStore(context: Context) {
             val autoScanOnLaunch = preferences[Keys.AUTO_SCAN_ON_LAUNCH] ?: BookManagementSettings.DEFAULT.autoScanOnLaunch
             val singleFileDirectImport = preferences[Keys.SINGLE_FILE_DIRECT_IMPORT] ?: BookManagementSettings.DEFAULT.singleFileDirectImport
             val lastScanTimestamp = preferences[Keys.LAST_SCAN_TIMESTAMP] ?: BookManagementSettings.DEFAULT.lastScanTimestamp
+            val importGroupByDirectory = preferences[Keys.IMPORT_GROUP_BY_DIRECTORY] ?: BookManagementSettings.DEFAULT.importGroupByDirectory
+            val importSortBy = preferences[Keys.IMPORT_SORT_BY]?.let { runCatching { ImportSortBy.valueOf(it) }.getOrNull() } ?: BookManagementSettings.DEFAULT.importSortBy
+            val importSortOrder = preferences[Keys.IMPORT_SORT_ORDER]?.let { runCatching { ImportSortOrder.valueOf(it) }.getOrNull() } ?: BookManagementSettings.DEFAULT.importSortOrder
+            val hideImportedBooks = preferences[Keys.HIDE_IMPORTED_BOOKS] ?: BookManagementSettings.DEFAULT.hideImportedBooks
 
             BookManagementSettings(
                 scanDirectories = scanDirectories,
@@ -93,7 +103,11 @@ class BookManagementSettingsStore(context: Context) {
                 minFileSizeKb = minFileSizeKb,
                 autoScanOnLaunch = autoScanOnLaunch,
                 singleFileDirectImport = singleFileDirectImport,
-                lastScanTimestamp = lastScanTimestamp
+                lastScanTimestamp = lastScanTimestamp,
+                importGroupByDirectory = importGroupByDirectory,
+                importSortBy = importSortBy,
+                importSortOrder = importSortOrder,
+                hideImportedBooks = hideImportedBooks
             )
         }
         .distinctUntilChanged()
@@ -131,6 +145,14 @@ class BookManagementSettingsStore(context: Context) {
 
     suspend fun updateLastScanTimestamp(timestamp: Long) = updateKey(Keys.LAST_SCAN_TIMESTAMP, timestamp)
 
+    suspend fun updateImportGroupByDirectory(enabled: Boolean) = updateKey(Keys.IMPORT_GROUP_BY_DIRECTORY, enabled)
+
+    suspend fun updateImportSortBy(sortBy: ImportSortBy) = updateKey(Keys.IMPORT_SORT_BY, sortBy.name)
+
+    suspend fun updateImportSortOrder(order: ImportSortOrder) = updateKey(Keys.IMPORT_SORT_ORDER, order.name)
+
+    suspend fun updateHideImportedBooks(enabled: Boolean) = updateKey(Keys.HIDE_IMPORTED_BOOKS, enabled)
+
     /**
      * 写入跨设备通用的便携书籍管理偏好，仅同步通用项，排除设备强绑定的本地 SAF 路径。
      */
@@ -141,11 +163,19 @@ class BookManagementSettingsStore(context: Context) {
             val currentMinSize = preferences[Keys.MIN_FILE_SIZE_KB] ?: BookManagementSettings.DEFAULT.minFileSizeKb
             val currentAutoScan = preferences[Keys.AUTO_SCAN_ON_LAUNCH] ?: BookManagementSettings.DEFAULT.autoScanOnLaunch
             val currentDirectImport = preferences[Keys.SINGLE_FILE_DIRECT_IMPORT] ?: BookManagementSettings.DEFAULT.singleFileDirectImport
+            val currentGroupBy = preferences[Keys.IMPORT_GROUP_BY_DIRECTORY] ?: BookManagementSettings.DEFAULT.importGroupByDirectory
+            val currentSortBy = preferences[Keys.IMPORT_SORT_BY]?.let { runCatching { ImportSortBy.valueOf(it) }.getOrNull() } ?: BookManagementSettings.DEFAULT.importSortBy
+            val currentSortOrder = preferences[Keys.IMPORT_SORT_ORDER]?.let { runCatching { ImportSortOrder.valueOf(it) }.getOrNull() } ?: BookManagementSettings.DEFAULT.importSortOrder
+            val currentHideImported = preferences[Keys.HIDE_IMPORTED_BOOKS] ?: BookManagementSettings.DEFAULT.hideImportedBooks
 
             if (currentExtensions == targetExtensions &&
                 currentMinSize == settings.minFileSizeKb &&
                 currentAutoScan == settings.autoScanOnLaunch &&
-                currentDirectImport == settings.singleFileDirectImport
+                currentDirectImport == settings.singleFileDirectImport &&
+                currentGroupBy == settings.importGroupByDirectory &&
+                currentSortBy == settings.importSortBy &&
+                currentSortOrder == settings.importSortOrder &&
+                currentHideImported == settings.hideImportedBooks
             ) {
                 return@edit
             }
@@ -154,6 +184,10 @@ class BookManagementSettingsStore(context: Context) {
             preferences[Keys.MIN_FILE_SIZE_KB] = settings.minFileSizeKb
             preferences[Keys.AUTO_SCAN_ON_LAUNCH] = settings.autoScanOnLaunch
             preferences[Keys.SINGLE_FILE_DIRECT_IMPORT] = settings.singleFileDirectImport
+            preferences[Keys.IMPORT_GROUP_BY_DIRECTORY] = settings.importGroupByDirectory
+            preferences[Keys.IMPORT_SORT_BY] = settings.importSortBy.name
+            preferences[Keys.IMPORT_SORT_ORDER] = settings.importSortOrder.name
+            preferences[Keys.HIDE_IMPORTED_BOOKS] = settings.hideImportedBooks
         }
     }
 }

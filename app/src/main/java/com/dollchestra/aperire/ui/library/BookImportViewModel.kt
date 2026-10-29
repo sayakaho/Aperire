@@ -3,6 +3,7 @@ package com.dollchestra.aperire.ui.library
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,6 +12,8 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.Category
+import com.dollchestra.aperire.domain.library.ImportSortBy
+import com.dollchestra.aperire.domain.library.ImportSortOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,7 +32,8 @@ data class ImportCandidateBook(
     val uriString: String,
     val name: String,
     val size: Long,
-    val isAlreadyInBookshelf: Boolean = false
+    val isAlreadyInBookshelf: Boolean = false,
+    val lastModified: Long = 0L
 )
 
 /**
@@ -80,9 +84,17 @@ data class BookImportUiState(
             .filter { !it.isAlreadyInBookshelf }
 }
 
-internal fun getFileInfoFromUri(context: Context, uri: Uri): Triple<Uri, String, Long> {
+data class PickedFileInfo(
+    val uri: Uri,
+    val name: String,
+    val size: Long,
+    val lastModified: Long = 0L
+)
+
+internal fun getFileInfoFromUri(context: Context, uri: Uri): PickedFileInfo {
     var name = context.getString(R.string.bookshelf_unknown_book)
     var size = 0L
+    var lastModified = 0L
     context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
         if (cursor.moveToFirst()) {
             val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -93,9 +105,13 @@ internal fun getFileInfoFromUri(context: Context, uri: Uri): Triple<Uri, String,
             if (sizeIndex != -1 && !cursor.isNull(sizeIndex)) {
                 size = cursor.getLong(sizeIndex)
             }
+            val modifiedIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            if (modifiedIndex != -1 && !cursor.isNull(modifiedIndex)) {
+                lastModified = cursor.getLong(modifiedIndex)
+            }
         }
     }
-    return Triple(uri, name, size)
+    return PickedFileInfo(uri, name, size, lastModified)
 }
 
 /**
@@ -131,13 +147,13 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
     /**
      * 准备从系统文件选择器导入所选文件列表。
      */
-    fun prepareImportFromFiles(items: List<Triple<Uri, String, Long>>) {
+    fun prepareImportFromFiles(items: List<PickedFileInfo>) {
         if (items.isEmpty()) return
-        items.forEach { (uri, _, _) ->
-            if (uri.scheme == "content") {
+        items.forEach { item ->
+            if (item.uri.scheme == "content") {
                 try {
                     getApplication<Application>().contentResolver.takePersistableUriPermission(
-                        uri,
+                        item.uri,
                         android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
                 } catch (_: SecurityException) {}
@@ -147,13 +163,14 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             _isImporting.value = true
             try {
                 val existing = bookLibraryService.getExistingBookFingerprints()
-                val candidateBooks = items.map { (uri, name, size) ->
-                    val isExisting = existing.matches(uri.toString(), name, size)
+                val candidateBooks = items.map { item ->
+                    val isExisting = existing.matches(item.uri.toString(), item.name, item.size)
                     ImportCandidateBook(
-                        uriString = uri.toString(),
-                        name = name,
-                        size = size,
-                        isAlreadyInBookshelf = isExisting
+                        uriString = item.uri.toString(),
+                        name = item.name,
+                        size = item.size,
+                        isAlreadyInBookshelf = isExisting,
+                        lastModified = item.lastModified
                     )
                 }
 
@@ -244,7 +261,8 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                         uriString = file.uri.toString(),
                         name = file.name,
                         size = file.size,
-                        isAlreadyInBookshelf = isExisting
+                        isAlreadyInBookshelf = isExisting,
+                        lastModified = file.lastModified
                     )
                 }
 
@@ -256,7 +274,8 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                             uriString = file.uri.toString(),
                             name = file.name,
                             size = file.size,
-                            isAlreadyInBookshelf = isExisting
+                            isAlreadyInBookshelf = isExisting,
+                            lastModified = file.lastModified
                         )
                     }
                     ImportCandidateGroup(directoryName = dirName, books = books)
@@ -318,6 +337,66 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             } finally {
                 _isImporting.value = false
             }
+        }
+    }
+
+    fun updateImportGroupByDirectory(enabled: Boolean) {
+        viewModelScope.launch {
+            bookManagementStore.updateImportGroupByDirectory(enabled)
+        }
+    }
+
+    fun updateImportSortBy(sortBy: ImportSortBy) {
+        viewModelScope.launch {
+            bookManagementStore.updateImportSortBy(sortBy)
+        }
+    }
+
+    fun updateImportSortOrder(order: ImportSortOrder) {
+        viewModelScope.launch {
+            bookManagementStore.updateImportSortOrder(order)
+        }
+    }
+
+    fun updateHideImportedBooks(enabled: Boolean) {
+        viewModelScope.launch {
+            bookManagementStore.updateHideImportedBooks(enabled)
+        }
+    }
+
+    fun addScanDirectory(path: String) {
+        viewModelScope.launch {
+            bookManagementStore.addScanDirectory(path)
+        }
+    }
+
+    fun removeScanDirectory(path: String) {
+        viewModelScope.launch {
+            bookManagementStore.removeScanDirectory(path)
+        }
+    }
+
+    fun addExcludedDirectory(path: String) {
+        viewModelScope.launch {
+            bookManagementStore.addExcludedDirectory(path)
+        }
+    }
+
+    fun removeExcludedDirectory(path: String) {
+        viewModelScope.launch {
+            bookManagementStore.removeExcludedDirectory(path)
+        }
+    }
+
+    fun toggleExtension(ext: String) {
+        viewModelScope.launch {
+            bookManagementStore.toggleSupportedExtension(ext)
+        }
+    }
+
+    fun setMinFileSizeKb(sizeKb: Int) {
+        viewModelScope.launch {
+            bookManagementStore.updateMinFileSizeKb(sizeKb)
         }
     }
 

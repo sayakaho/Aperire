@@ -4,6 +4,23 @@ import com.dollchestra.aperire.domain.book.BookFormat
 import kotlinx.serialization.Serializable
 
 /**
+ * 导入书籍排序依据。
+ */
+enum class ImportSortBy {
+    Name,
+    Date,
+    Size
+}
+
+/**
+ * 导入书籍排序顺序。
+ */
+enum class ImportSortOrder {
+    Ascending,
+    Descending
+}
+
+/**
  * 最小文件大小过滤预设选项。
  */
 data class FileSizeOption(
@@ -32,7 +49,11 @@ data class BookManagementSettings(
     val minFileSizeKb: Int = 0,
     val autoScanOnLaunch: Boolean = true,
     val singleFileDirectImport: Boolean = true,
-    val lastScanTimestamp: Long = 0L
+    val lastScanTimestamp: Long = 0L,
+    val importGroupByDirectory: Boolean = true,
+    val importSortBy: ImportSortBy = ImportSortBy.Name,
+    val importSortOrder: ImportSortOrder = ImportSortOrder.Ascending,
+    val hideImportedBooks: Boolean = false
 ) {
     companion object {
         val DEFAULT = BookManagementSettings()

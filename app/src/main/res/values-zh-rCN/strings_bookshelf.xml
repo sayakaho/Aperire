@@ -187,4 +187,14 @@
     <string name="book_import_badge_count">%1$d 本</string>
     <string name="book_import_badge_selected">%1$d / %2$d 本</string>
     <string name="book_import_badge_all">全选 (%1$d)</string>
+    <string name="book_import_tab_sort">排序</string>
+    <string name="book_import_tab_filter">过滤</string>
+    <string name="book_import_tab_directories">目录</string>
+    <string name="book_import_group_by_dir_title">按目录分组显示</string>
+    <string name="book_import_group_by_dir_desc">关闭后将所有候选书籍合并为单列表平铺展示</string>
+    <string name="book_import_hide_imported_title">隐藏已导入书籍</string>
+    <string name="book_import_hide_imported_desc">在候选列表中过滤掉已在书架中的书籍</string>
+    <string name="book_import_sort_by_name">文件名</string>
+    <string name="book_import_sort_by_date">修改日期</string>
+    <string name="book_import_sort_by_size">文件大小</string>
 </resources>

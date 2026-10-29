@@ -18,6 +18,10 @@ class BookManagementSettingsTest {
         assertTrue(settings.autoScanOnLaunch)
         assertTrue(settings.singleFileDirectImport)
         assertEquals(0L, settings.lastScanTimestamp)
+        assertTrue(settings.importGroupByDirectory)
+        assertEquals(ImportSortBy.Name, settings.importSortBy)
+        assertEquals(ImportSortOrder.Ascending, settings.importSortOrder)
+        org.junit.Assert.assertFalse(settings.hideImportedBooks)
     }
 
     @Test

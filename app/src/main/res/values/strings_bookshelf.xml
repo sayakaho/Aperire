@@ -187,4 +187,14 @@
     <string name="book_import_badge_count">%1$d books</string>
     <string name="book_import_badge_selected">%1$d / %2$d</string>
     <string name="book_import_badge_all">All (%1$d)</string>
+    <string name="book_import_tab_sort">Sort</string>
+    <string name="book_import_tab_filter">Filter</string>
+    <string name="book_import_tab_directories">Directories</string>
+    <string name="book_import_group_by_dir_title">Group by Directory</string>
+    <string name="book_import_group_by_dir_desc">Disable to flatten all candidate books into a single list</string>
+    <string name="book_import_hide_imported_title">Hide Imported Books</string>
+    <string name="book_import_hide_imported_desc">Filter out books that are already in the bookshelf</string>
+    <string name="book_import_sort_by_name">File Name</string>
+    <string name="book_import_sort_by_date">Date Modified</string>
+    <string name="book_import_sort_by_size">File Size</string>
 </resources>

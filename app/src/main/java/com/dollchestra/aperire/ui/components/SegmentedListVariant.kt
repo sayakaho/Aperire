@@ -158,7 +158,7 @@ fun defaultSegmentedContainerColor(): Color =
  * - [onLongClick] 为空时返回 null，使下游组件不注册长按手势。
  */
 @Composable
-private fun rememberHapticLongClick(onLongClick: (() -> Unit)?): (() -> Unit)? {
+internal fun rememberHapticLongClick(onLongClick: (() -> Unit)?): (() -> Unit)? {
     val haptic = LocalHapticFeedback.current
     val latest by rememberUpdatedState(onLongClick)
     val hasAction = onLongClick != null
@@ -177,7 +177,7 @@ private fun rememberHapticLongClick(onLongClick: (() -> Unit)?): (() -> Unit)? {
 
 /** 读取外层注入的分段形状，未处于 [SegmentedGroup] 内时回退为单项形状。 */
 @Composable
-private fun currentSegmentedShapes(): ListItemShapes =
+internal fun currentSegmentedShapes(): ListItemShapes =
     LocalSegmentedListItemShapes.current ?: segmentedListItemShapes(0, 1)
 
 /** 在基础切分圆角上叠加 Expressive 交互形变（选中时变为胶囊）。 */
@@ -196,18 +196,18 @@ private fun rememberExpressiveShapes(
 }
 
 @Composable
-private fun titleColor(enabled: Boolean): Color =
+internal fun titleColor(enabled: Boolean): Color =
     if (enabled) MaterialTheme.colorScheme.onSurface
     else MaterialTheme.colorScheme.onSurface.copy(alpha = DisabledAlpha)
 
 @Composable
-private fun subtitleColor(enabled: Boolean): Color =
+internal fun subtitleColor(enabled: Boolean): Color =
     if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DisabledAlpha)
 
 /** 分段条目标准主标题。传入 [Color.Unspecified] 表示沿用 ListItem 注入的内容色。 */
 @Composable
-private fun SegmentedItemTitle(
+internal fun SegmentedItemTitle(
     text: String,
     enabled: Boolean,
     fontWeight: FontWeight = FontWeight.Medium,

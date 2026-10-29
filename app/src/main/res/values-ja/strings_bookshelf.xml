@@ -187,4 +187,14 @@
     <string name="book_import_badge_count">%1$d 冊</string>
     <string name="book_import_badge_selected">%1$d / %2$d 冊</string>
     <string name="book_import_badge_all">全選択 (%1$d)</string>
+    <string name="book_import_tab_sort">並び替え</string>
+    <string name="book_import_tab_filter">フィルター</string>
+    <string name="book_import_tab_directories">ディレクトリ</string>
+    <string name="book_import_group_by_dir_title">ディレクトリごとにグループ化</string>
+    <string name="book_import_group_by_dir_desc">オフにするとすべての本をフラットな単一リストで表示します</string>
+    <string name="book_import_hide_imported_title">インポート済みの本を非表示</string>
+    <string name="book_import_hide_imported_desc">本棚にすでに存在する本を候補リストから除外します</string>
+    <string name="book_import_sort_by_name">ファイル名</string>
+    <string name="book_import_sort_by_date">更新日時</string>
+    <string name="book_import_sort_by_size">ファイルサイズ</string>
 </resources>
