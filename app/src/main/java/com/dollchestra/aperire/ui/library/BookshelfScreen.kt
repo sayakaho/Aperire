@@ -1,8 +1,6 @@
 package com.dollchestra.aperire.ui.library
 
 import android.content.Context
-import android.net.Uri
-import android.provider.OpenableColumns
 import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.ui.components.BookCard
 import com.dollchestra.aperire.ui.components.BookCardStyle
@@ -86,11 +84,11 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
 import com.dollchestra.aperire.ui.components.AperireConfirmDialog
 import com.dollchestra.aperire.ui.components.AperireScaffold
 import com.dollchestra.aperire.ui.components.AperireTopAppBar
+import com.dollchestra.aperire.ui.components.CreateCategoryDialog
 import com.dollchestra.aperire.ui.components.ExpressiveEmptyState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -134,24 +132,6 @@ import com.dollchestra.aperire.ui.theme.PillShape
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
-internal fun getFileInfoFromUri(context: Context, uri: Uri): Triple<Uri, String, Long> {
-    var name = context.getString(R.string.bookshelf_unknown_book)
-    var size = 0L
-    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (nameIndex != -1) {
-                name = cursor.getString(nameIndex)
-            }
-            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-            if (sizeIndex != -1 && !cursor.isNull(sizeIndex)) {
-                size = cursor.getLong(sizeIndex)
-            }
-        }
-    }
-    return Triple(uri, name, size)
-}
-
 sealed interface BookshelfAction {
     data class OpenBook(val bookId: Long, val chapterIndex: Int?, val isCover: Boolean) : BookshelfAction
     data class OpenBookDetail(val bookId: Long) : BookshelfAction
@@ -164,11 +144,6 @@ sealed interface BookshelfAction {
     data class SetSortOrder(val order: BookshelfSortOrder) : BookshelfAction
     data class SetGridColumns(val columns: Int) : BookshelfAction
     data object NavigateToBookManagement : BookshelfAction
-    data class PrepareImportFromFiles(val items: List<Triple<Uri, String, Long>>) : BookshelfAction
-    data object PrepareImportFromDirectory : BookshelfAction
-    data object DismissImportConfirm : BookshelfAction
-    data class CreateCategoryForImport(val name: String, val onCreated: (Long) -> Unit) : BookshelfAction
-    data class ExecuteConfirmedImport(val selectedBooks: List<Pair<Uri, String>>, val categoryIds: List<Long>) : BookshelfAction
 }
 
 /**
@@ -228,11 +203,6 @@ fun BookshelfScreen(
         }
     }
 
-    val noDirHint = stringResource(R.string.bookshelf_import_no_directory_hint)
-    val scanNoneMsg = stringResource(R.string.bookshelf_import_scan_none)
-    val permissionRevokedMsg = stringResource(R.string.bookshelf_import_permission_revoked)
-    val scanResultTemplate = stringResource(R.string.bookshelf_import_scan_result)
-
     BookshelfContent(
         uiState = uiState,
         onAction = { action ->
@@ -266,49 +236,6 @@ fun BookshelfScreen(
                 is BookshelfAction.SetSortOrder -> viewModel.setSortOrder(action.order)
                 is BookshelfAction.SetGridColumns -> viewModel.setGridColumns(action.columns)
                 BookshelfAction.NavigateToBookManagement -> onNavigateToBookManagement()
-                is BookshelfAction.PrepareImportFromFiles -> {
-                    val groupTitle = context.getString(R.string.book_import_files_group)
-                    viewModel.prepareImportFromFiles(
-                        items = action.items,
-                        defaultGroupTitle = groupTitle,
-                        onSingleFileFastTrack = { newBookId ->
-                            onOpenBook(newBookId, 0, true)
-                        }
-                    )
-                }
-                BookshelfAction.PrepareImportFromDirectory -> {
-                    viewModel.prepareImportFromDirectory(
-                        onNoDirectories = {
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar(noDirHint, withDismissAction = true)
-                                onNavigateToBookManagement()
-                            }
-                        },
-                        onPermissionRevoked = {
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar(permissionRevokedMsg, withDismissAction = true)
-                                onNavigateToBookManagement()
-                            }
-                        },
-                        onNoFilesFound = {
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar(scanNoneMsg, withDismissAction = true)
-                            }
-                        }
-                    )
-                }
-                BookshelfAction.DismissImportConfirm -> viewModel.dismissImportConfirm()
-                is BookshelfAction.CreateCategoryForImport -> viewModel.createCategoryForImport(action.name, action.onCreated)
-                is BookshelfAction.ExecuteConfirmedImport -> {
-                    viewModel.executeConfirmedImport(action.selectedBooks, action.categoryIds) { count ->
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar(
-                                scanResultTemplate.format(count),
-                                withDismissAction = true
-                            )
-                        }
-                    }
-                }
             }
         },
         actions = actions,
@@ -344,8 +271,6 @@ fun BookshelfContent(
 ) {
     val books = uiState.books
     val readingProgressMap = uiState.readingProgressMap
-    val isImporting = uiState.isImporting
-    val importConfirmState = uiState.importConfirmState
     val selectedCategory = uiState.selectedCategory
     val allCategories = uiState.allCategories
     val categoryBookCounts = uiState.categoryBookCounts
@@ -658,7 +583,7 @@ fun BookshelfContent(
                 isRefreshing = isRefreshing,
                 onRefresh = { onAction(BookshelfAction.Refresh) },
                 state = pullRefreshState,
-                enabled = !isInSelectionMode && !isImporting && !showSortBottomSheet && !isPinchingGrid,
+                enabled = !isInSelectionMode && !showSortBottomSheet && !isPinchingGrid,
                 indicator = {
                     PullToRefreshDefaults.LoadingIndicator(
                         state = pullRefreshState,
@@ -670,7 +595,7 @@ fun BookshelfContent(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (isInitialDataLoaded && books.isEmpty() && !isImporting) {
+                if (isInitialDataLoaded && books.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -904,34 +829,6 @@ fun BookshelfContent(
                         counts = if (settings.showCategoryCount) categoryBookCounts else emptyMap()
                     )
                 }
-
-                if (isImporting && importConfirmState == null) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Surface(
-                                shape = CardShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                tonalElevation = 6.dp,
-                                modifier = Modifier.padding(24.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(24.dp)
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                                    Spacer(modifier = Modifier.width(16.dp))
-                                    Text(
-                                        text = stringResource(R.string.bookshelf_parsing),
-                                        style = MaterialTheme.typography.bodyLarge
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             SnackbarHost(
@@ -945,37 +842,10 @@ fun BookshelfContent(
     }
 
     if (showAddCategoryDialog) {
-        var newCategoryName by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showAddCategoryDialog = false },
-            title = { Text(stringResource(R.string.bookshelf_add_category_title)) },
-            text = {
-                OutlinedTextField(
-                    value = newCategoryName,
-                    onValueChange = { newCategoryName = it },
-                    label = { Text(stringResource(R.string.bookshelf_add_category_hint)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val trimmed = newCategoryName.trim()
-                        if (trimmed.isNotEmpty()) {
-                            onAction(BookshelfAction.AddCategory(trimmed))
-                        }
-                        showAddCategoryDialog = false
-                    },
-                    enabled = newCategoryName.isNotBlank()
-                ) {
-                    Text(stringResource(R.string.action_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddCategoryDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+        CreateCategoryDialog(
+            onDismiss = { showAddCategoryDialog = false },
+            onConfirm = { name ->
+                onAction(BookshelfAction.AddCategory(name))
             }
         )
     }

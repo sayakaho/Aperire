@@ -138,7 +138,6 @@
 
     <!-- 图书导入与目录扫描 (Bookshelf Import & Scan) -->
     <string name="bookshelf_import_cd">导入书籍</string>
-    <string name="bookshelf_import_sheet_title">导入书籍</string>
     <string name="bookshelf_import_from_file_title">选择文件</string>
     <string name="bookshelf_import_from_file_desc">手动选择本地 TXT 或 EPUB 文件</string>
     <string name="bookshelf_import_from_directory_title">扫描目录</string>
@@ -178,8 +177,6 @@
     <string name="book_management_last_scan_never">从未扫描</string>
     <string name="book_management_last_scan_prefix">上次扫描：%1$s</string>
     <string name="book_management_scan_triggered">已开始扫描</string>
-    <string name="book_import_confirm_title">确认导入书籍</string>
-    <string name="book_import_selected_count">已选择 %1$d / %2$d 本</string>
     <string name="book_import_select_all">全选</string>
     <string name="book_import_invert_selection">反选</string>
     <string name="book_import_select_none">取消全选</string>

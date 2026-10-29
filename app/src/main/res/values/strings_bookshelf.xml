@@ -137,8 +137,7 @@
     <string name="bookshelf_settings_refresh_cloud_sync_desc">Sync latest cloud progress on refresh</string>
 
     <!-- Bookshelf Import & Scan -->
-    <string name="bookshelf_import_cd">Import books</string>
-    <string name="bookshelf_import_sheet_title">Import Books</string>
+    <string name="bookshelf_import_cd">Import Books</string>
     <string name="bookshelf_import_from_file_title">Select File</string>
     <string name="bookshelf_import_from_file_desc">Manually select local TXT or EPUB files</string>
     <string name="bookshelf_import_from_directory_title">Scan Directory</string>
@@ -178,8 +177,6 @@
     <string name="book_management_last_scan_never">Never scanned</string>
     <string name="book_management_last_scan_prefix">Last scanned: %1$s</string>
     <string name="book_management_scan_triggered">Scan started</string>
-    <string name="book_import_confirm_title">Confirm Import</string>
-    <string name="book_import_selected_count">Selected %1$d of %2$d</string>
     <string name="book_import_select_all">Select All</string>
     <string name="book_import_invert_selection">Invert</string>
     <string name="book_import_select_none">Deselect All</string>

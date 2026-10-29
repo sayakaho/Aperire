@@ -19,6 +19,7 @@ import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.ui.MainScreen
 import com.dollchestra.aperire.ui.library.BookDetailScreen
 import com.dollchestra.aperire.ui.library.BookDetailViewModel
+import com.dollchestra.aperire.ui.library.BookImportViewModel
 import com.dollchestra.aperire.ui.library.BookshelfImportScreen
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.reader.ReaderScreen
@@ -87,16 +88,11 @@ internal fun RenderRegularDestination(
                 }
 
                 BookshelfImportRoute -> {
+                    val importViewModel: BookImportViewModel = viewModel()
                     BookshelfImportScreen(
-                        viewModel = bookshelfViewModel,
-                        onBack = {
-                            bookshelfViewModel.dismissImportConfirm()
-                            popBackStack()
-                        },
-                        onNavigateToSettings = { navigateTo(BookManagementSettingsRoute) },
-                        onOpenBook = { bookId, chapterIndex, isOpeningAsCover ->
-                            navigateTo(ReaderRoute(bookId, chapterIndex, isOpeningAsCover))
-                        }
+                        viewModel = importViewModel,
+                        onBack = popBackStack,
+                        onNavigateToSettings = { navigateTo(BookManagementSettingsRoute) }
                     )
                 }
 

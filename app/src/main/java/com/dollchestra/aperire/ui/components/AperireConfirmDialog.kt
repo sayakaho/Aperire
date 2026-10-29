@@ -16,12 +16,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -152,6 +156,70 @@ fun AperireConfirmDialog(
             ) {
                 Text(
                     text = dismissText,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        },
+        shape = ExpressiveShapes.extraLarge,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier
+    )
+}
+
+/**
+ * 新建/添加书架分类通用对话框。
+ */
+@Composable
+fun CreateCategoryDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (categoryName: String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var categoryName by remember { mutableStateOf("") }
+    val trimmed = categoryName.trim()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.bookshelf_add_category_title),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            OutlinedTextField(
+                value = categoryName,
+                onValueChange = { categoryName = it },
+                label = { Text(stringResource(R.string.bookshelf_add_category_hint)) },
+                singleLine = true,
+                shape = ExpressiveShapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onConfirm(trimmed)
+                    onDismiss()
+                },
+                enabled = trimmed.isNotEmpty(),
+                shape = PillShape
+            ) {
+                Text(
+                    text = stringResource(R.string.action_confirm),
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                shape = PillShape
+            ) {
+                Text(
+                    text = stringResource(R.string.action_cancel),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Medium
                 )

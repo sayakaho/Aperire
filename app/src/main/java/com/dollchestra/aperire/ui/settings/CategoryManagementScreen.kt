@@ -79,6 +79,7 @@ import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.components.CreateCategoryDialog
 import com.dollchestra.aperire.ui.components.expressiveSegmentedColors
 import com.dollchestra.aperire.ui.components.segmentedListItemShapes
 import com.dollchestra.aperire.ui.components.segmentedShape
@@ -132,7 +133,6 @@ fun CategoryManagementContent(
 
     // 对话框状态
     var showAddCategoryDialog by remember { mutableStateOf(false) }
-    var addCategoryInput by remember { mutableStateOf("") }
     var categoryToRename by remember { mutableStateOf<String?>(null) }
     var renameInput by remember { mutableStateOf("") }
     var categoryToDelete by remember { mutableStateOf<String?>(null) }
@@ -185,10 +185,7 @@ fun CategoryManagementContent(
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = {
-                    addCategoryInput = ""
-                    showAddCategoryDialog = true
-                },
+                onClick = { showAddCategoryDialog = true },
                 icon = {
                     Icon(
                         imageVector = Icons.Default.Add,
@@ -716,44 +713,12 @@ fun CategoryManagementContent(
 
     // 新增分类对话框
     if (showAddCategoryDialog) {
-        AlertDialog(
-            onDismissRequest = { showAddCategoryDialog = false },
-            title = { Text(stringResource(R.string.bookshelf_add_category_title)) },
-            text = {
-                OutlinedTextField(
-                    value = addCategoryInput,
-                    onValueChange = { addCategoryInput = it },
-                    label = { Text(stringResource(R.string.bookshelf_add_category_hint)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val trimmed = addCategoryInput.trim()
-                        if (trimmed.isNotEmpty()) {
-                            onAction(CategoryManagementAction.AddCategory(trimmed))
-                            if (trimmed !in localCategories) {
-                                localCategories = localCategories + trimmed
-                            }
-                        }
-                        addCategoryInput = ""
-                        showAddCategoryDialog = false
-                    },
-                    enabled = addCategoryInput.isNotBlank()
-                ) {
-                    Text(stringResource(R.string.action_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        addCategoryInput = ""
-                        showAddCategoryDialog = false
-                    }
-                ) {
-                    Text(stringResource(R.string.action_cancel))
+        CreateCategoryDialog(
+            onDismiss = { showAddCategoryDialog = false },
+            onConfirm = { trimmed ->
+                onAction(CategoryManagementAction.AddCategory(trimmed))
+                if (trimmed !in localCategories) {
+                    localCategories = localCategories + trimmed
                 }
             }
         )
