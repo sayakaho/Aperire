@@ -6,6 +6,8 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,9 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.FilterAlt
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -32,9 +32,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookManagementSettings
@@ -57,12 +57,11 @@ import com.dollchestra.aperire.ui.theme.SheetShape
  * 书籍导入设置底部抽屉三大功能 Tab 枚举。
  */
 enum class BookImportSettingsTab(
-    @get:StringRes val titleRes: Int,
-    val icon: ImageVector
+    @get:StringRes val titleRes: Int
 ) {
-    Sort(R.string.book_import_tab_sort, Icons.AutoMirrored.Filled.Sort),
-    Filter(R.string.book_import_tab_filter, Icons.Default.FilterAlt),
-    Directories(R.string.book_import_tab_directories, Icons.Default.Folder)
+    Sort(R.string.book_import_tab_sort),
+    Filter(R.string.book_import_tab_filter),
+    Directories(R.string.book_import_tab_directories)
 }
 
 val ImportSortBy.labelRes: Int
@@ -127,17 +126,41 @@ fun BookImportSettingsBottomSheet(
                 selectedItem = currentTab,
                 onItemSelected = { currentTab = it },
                 variant = ButtonGroupVariant.Connected,
-                itemIcon = { it.icon },
                 itemLabel = { stringResource(it.titleRes) },
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 各 Tab 内容动态转场切换
+            // 各 Tab 内容动态转场切换：根据切换方向自适应左右滑入滑出
             AnimatedContent(
                 targetState = currentTab,
-                transitionSpec = { fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith fadeOut(spring(stiffness = Spring.StiffnessMediumLow)) },
+                transitionSpec = {
+                    val direction = when {
+                        targetState.ordinal > initialState.ordinal -> 1
+                        targetState.ordinal < initialState.ordinal -> -1
+                        else -> 0
+                    }
+                    val slideSpring = spring<IntOffset>(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                    val fadeSpring = spring<Float>(stiffness = Spring.StiffnessMediumLow)
+
+                    if (direction != 0) {
+                        (slideInHorizontally(
+                            animationSpec = slideSpring,
+                            initialOffsetX = { fullWidth -> (fullWidth * 0.35f * direction).toInt() }
+                        ) + fadeIn(animationSpec = fadeSpring)).togetherWith(
+                            slideOutHorizontally(
+                                animationSpec = slideSpring,
+                                targetOffsetX = { fullWidth -> (-fullWidth * 0.35f * direction).toInt() }
+                            ) + fadeOut(animationSpec = fadeSpring)
+                        )
+                    } else {
+                        fadeIn(fadeSpring) togetherWith fadeOut(fadeSpring)
+                    }
+                },
                 label = "import_settings_tab_content",
                 modifier = Modifier.fillMaxWidth()
             ) { tab ->
@@ -199,8 +222,6 @@ private fun ImportSortSettingsTabContent(
     sortOrder: ImportSortOrder,
     onSortOrderChange: (ImportSortOrder) -> Unit
 ) {
-    SectionHeader(title = stringResource(R.string.bookshelf_settings_layout_title))
-
     SegmentedGroup(
         containerColor = MaterialTheme.colorScheme.surfaceBright,
         modifier = Modifier.fillMaxWidth()
@@ -214,8 +235,6 @@ private fun ImportSortSettingsTabContent(
             )
         }
     }
-
-    SectionHeader(title = stringResource(R.string.bookshelf_settings_sort_title))
 
     val isAscending = sortOrder == ImportSortOrder.Ascending
     val nextOrder = if (isAscending) ImportSortOrder.Descending else ImportSortOrder.Ascending
@@ -245,8 +264,6 @@ private fun ImportFilterSettingsTabContent(
     minFileSizeKb: Int,
     onMinFileSizeKbChange: (Int) -> Unit
 ) {
-    SectionHeader(title = stringResource(R.string.book_management_section_filters))
-
     SegmentedGroup(
         containerColor = MaterialTheme.colorScheme.surfaceBright,
         modifier = Modifier.fillMaxWidth()
