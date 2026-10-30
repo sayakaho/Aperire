@@ -141,3 +141,30 @@ fun rememberAppColorScheme(
         )
     }
 }
+
+/**
+ * 根据外观设置动态计算并记忆 [ExpressiveAccentColors]。
+ */
+@Composable
+fun rememberAppAccentColors(
+    settings: AppearanceSettings,
+    systemInDark: Boolean = isSystemInDarkTheme()
+): ExpressiveAccentColors {
+    val context = LocalContext.current
+
+    val isDark = when (settings.darkMode) {
+        DarkModePreference.System -> systemInDark
+        DarkModePreference.Light -> false
+        DarkModePreference.Dark -> true
+    }
+
+    return remember(settings, isDark, context) {
+        val isSystemDynamic = settings.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX
+        val seedColor = if (isSystemDynamic) {
+            getSystemDynamicSwatch(context).primary
+        } else {
+            parseHexColor(settings.seedColorHex)
+        }
+        ExpressiveAccentColors.from(isDark = isDark, seedColor = seedColor)
+    }
+}

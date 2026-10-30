@@ -23,6 +23,7 @@ fun AperireTheme(
 ) {
     val context = LocalContext.current
     val colorScheme = rememberAppColorScheme(settings = appearanceSettings)
+    val accentColors = rememberAppAccentColors(settings = appearanceSettings)
 
     val titleFontFamily = remember(context) { getTitleFontFamily(context) }
     val typography = remember(titleFontFamily) {
@@ -34,12 +35,14 @@ fun AperireTheme(
         )
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = typography,
-        shapes = ExpressiveShapes,
-        content = content
-    )
+    CompositionLocalProvider(LocalExpressiveAccentColors provides accentColors) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = typography,
+            shapes = ExpressiveShapes,
+            content = content
+        )
+    }
 }
 
 /**
