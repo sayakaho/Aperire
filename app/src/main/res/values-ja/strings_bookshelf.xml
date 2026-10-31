@@ -150,6 +150,7 @@
     <string name="bookshelf_import_permission_revoked">フォルダの権限が切れました。再許可してください</string>
     <string name="bookshelf_sync_scanning">フォルダをスキャン中…</string>
     <string name="bookshelf_sync_scanned_count">%1$d 冊の本が見つかりました…</string>
+    <string name="bookshelf_sync_importing">書籍をインポート中…</string>
     <string name="book_management_dir_permission_revoked">権限が切れました。タップして再許可</string>
 
     <!-- 書籍管理設定とフィルター (Book Management Settings) -->
@@ -181,8 +182,8 @@
     <string name="book_import_invert_selection">反転</string>
     <string name="book_import_select_none">選択解除</string>
     <string name="book_import_category_section">カテゴリに追加</string>
-    <string name="book_import_action_confirm">インポート (%1$d)</string>
-    <string name="book_import_already_exists">本棚に追加済み</string>
+    <string name="book_import_action_title">インポート</string>
+    <string name="book_import_action_confirm">インポート %1$d</string>
     <string name="book_import_files_group">選択中の書籍</string>
     <string name="book_import_badge_count">%1$d 冊</string>
     <string name="book_import_badge_selected">%1$d / %2$d 冊</string>

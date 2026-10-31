@@ -150,6 +150,7 @@
     <string name="bookshelf_import_permission_revoked">Folder permission expired. Please re-authorize</string>
     <string name="bookshelf_sync_scanning">Scanning directories…</string>
     <string name="bookshelf_sync_scanned_count">Found %1$d books…</string>
+    <string name="bookshelf_sync_importing">Importing books…</string>
     <string name="book_management_dir_permission_revoked">Permission expired. Tap to re-authorize</string>
 
     <!-- Book Management Settings -->
@@ -181,8 +182,8 @@
     <string name="book_import_invert_selection">Invert</string>
     <string name="book_import_select_none">Deselect All</string>
     <string name="book_import_category_section">Add to Category</string>
-    <string name="book_import_action_confirm">Import (%1$d)</string>
-    <string name="book_import_already_exists">Already in Bookshelf</string>
+    <string name="book_import_action_title">Import</string>
+    <string name="book_import_action_confirm">Import %1$d</string>
     <string name="book_import_files_group">Selected Books</string>
     <string name="book_import_badge_count">%1$d books</string>
     <string name="book_import_badge_selected">%1$d / %2$d</string>

@@ -11,17 +11,18 @@ import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -35,7 +36,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,7 +52,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.FileOpen
@@ -65,7 +64,6 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -87,7 +85,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -105,6 +102,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -135,6 +133,9 @@ import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.CardShape
 import com.dollchestra.aperire.ui.theme.ElevationTokens
 import com.dollchestra.aperire.ui.theme.PillShape
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 书架书籍导入与目录同步全屏工作台界面。
@@ -143,12 +144,11 @@ import com.dollchestra.aperire.ui.theme.PillShape
 fun BookshelfImportScreen(
     viewModel: BookImportViewModel,
     onBack: () -> Unit,
-    onNavigateToSettings: () -> Unit
+    onNavigateToSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
     val allCategories by viewModel.roomCategories.collectAsState()
-    val isImporting by viewModel.isImporting.collectAsState()
     val mgmtSettings by viewModel.bookManagementSettings.collectAsState()
 
     LaunchedEffect(
@@ -188,24 +188,11 @@ fun BookshelfImportScreen(
         }
     }
 
-    val supportedExtensions = remember(mgmtSettings.supportedExtensions) {
-        mgmtSettings.supportedExtensions.map { it.lowercase() }.toSet()
-    }
-
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris: List<Uri> ->
         if (uris.isNotEmpty()) {
-            val validFiles = uris.mapNotNull { uri ->
-                val info = getFileInfoFromUri(context, uri)
-                val ext = info.name.substringAfterLast('.', "").lowercase()
-                if (ext in supportedExtensions) {
-                    info
-                } else null
-            }
-            if (validFiles.isNotEmpty()) {
-                viewModel.prepareImportFromFiles(items = validFiles)
-            }
+            viewModel.onFilesPicked(uris)
         }
     }
 
@@ -222,19 +209,20 @@ fun BookshelfImportScreen(
         state = state,
         allCategories = allCategories,
         mgmtSettings = mgmtSettings,
-        isImporting = isImporting,
         persistedUris = persistedUris,
         onBack = onBack,
         onRefreshScan = viewModel::prepareImportFromDirectory,
         onOpenFilePicker = {
             filePicker.launch(arrayOf("text/plain", "application/epub+zip", "application/octet-stream", "*/*"))
         },
-        onConfirmImport = { books, categoryIds ->
-            viewModel.executeConfirmedImport(books, categoryIds) { onBack() }
-        },
-        onCreateCategory = { name, onCreated ->
-            viewModel.createCategoryForImport(name, onCreated)
-        },
+        onSelectAll = viewModel::selectAll,
+        onInvertSelection = viewModel::invertSelection,
+        onClearSelection = viewModel::clearSelection,
+        onToggleBook = viewModel::toggleBook,
+        onToggleGroup = viewModel::toggleGroup,
+        onToggleCategory = viewModel::toggleCategory,
+        onConfirmImport = { viewModel.executeConfirmedImport(onBack) },
+        onCreateCategory = viewModel::createCategoryForImport,
         onUpdateImportGroupByDirectory = viewModel::updateImportGroupByDirectory,
         onUpdateImportSortBy = viewModel::updateImportSortBy,
         onUpdateImportSortOrder = viewModel::updateImportSortOrder,
@@ -257,12 +245,18 @@ fun BookshelfImportContent(
     state: BookImportUiState,
     allCategories: List<Category>,
     mgmtSettings: BookManagementSettings,
-    isImporting: Boolean = false,
+    modifier: Modifier = Modifier,
     persistedUris: Set<String> = emptySet(),
     onBack: () -> Unit = {},
     onRefreshScan: () -> Unit = {},
     onOpenFilePicker: () -> Unit = {},
-    onConfirmImport: (List<Pair<Uri, String>>, List<Long>) -> Unit = { _, _ -> },
+    onSelectAll: () -> Unit = {},
+    onInvertSelection: () -> Unit = {},
+    onClearSelection: () -> Unit = {},
+    onToggleBook: (String, Boolean) -> Unit = { _, _ -> },
+    onToggleGroup: (Set<String>, Boolean) -> Unit = { _, _ -> },
+    onToggleCategory: (Long) -> Unit = {},
+    onConfirmImport: () -> Unit = {},
     onCreateCategory: (String, (Long) -> Unit) -> Unit = { _, _ -> },
     onUpdateImportGroupByDirectory: (Boolean) -> Unit = {},
     onUpdateImportSortBy: (ImportSortBy) -> Unit = {},
@@ -273,102 +267,13 @@ fun BookshelfImportContent(
     onRequestAddScanDirectory: () -> Unit = {},
     onRemoveScanDirectory: (String) -> Unit = {},
     onRequestAddExcludedDirectory: () -> Unit = {},
-    onRemoveExcludedDirectory: (String) -> Unit = {},
-    modifier: Modifier = Modifier
+    onRemoveExcludedDirectory: (String) -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
-    val selectableBooks = state.allSelectableBooks
-
-    var selectedUris by remember { mutableStateOf(emptySet<String>()) }
-
-    LaunchedEffect(selectableBooks) {
-        val validUris = selectableBooks.map { it.uriString }.toSet()
-        val retained = selectedUris.intersect(validUris)
-        val newBooks = validUris - selectedUris
-        selectedUris = retained + newBooks
-    }
-
-    var selectedCategoryIds by remember {
-        mutableStateOf(state.initialSelectedCategoryIds)
-    }
-
-    LaunchedEffect(state.initialSelectedCategoryIds) {
-        if (selectedCategoryIds.isEmpty() && state.initialSelectedCategoryIds.isNotEmpty()) {
-            selectedCategoryIds = state.initialSelectedCategoryIds
-        }
-    }
-
-    val expandedMap = remember { mutableStateMapOf<String, Boolean>() }
-    var isManualGroupExpanded by remember { mutableStateOf(true) }
-
-    LaunchedEffect(state.scanStage) {
-        val groups = (state.scanStage as? DirectoryScanStage.Ready)?.groups.orEmpty()
-        groups.forEach { group ->
-            if (group.directoryName !in expandedMap) expandedMap[group.directoryName] = true
-        }
-        if ("/" !in expandedMap) expandedMap["/"] = true
-    }
-
+    var collapsedGroupKeys by remember { mutableStateOf(emptySet<String>()) }
     var showCreateCategoryDialog by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var sheetInitialTab by remember { mutableStateOf(BookImportSettingsTab.Sort) }
-
-    val bookComparator = remember(mgmtSettings.importSortBy, mgmtSettings.importSortOrder) {
-        val fieldComparator: Comparator<ImportCandidateBook> = when (mgmtSettings.importSortBy) {
-            ImportSortBy.Name -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-            ImportSortBy.Date -> compareBy<ImportCandidateBook> { it.lastModified }
-                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-            ImportSortBy.Size -> compareBy<ImportCandidateBook> { it.size }
-                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-        }
-        val directed = if (mgmtSettings.importSortOrder == ImportSortOrder.Descending) {
-            fieldComparator.reversed()
-        } else {
-            fieldComparator
-        }
-        compareBy<ImportCandidateBook> { it.isAlreadyInBookshelf }.then(directed)
-    }
-
-    val filterAndSort: (List<ImportCandidateBook>) -> List<ImportCandidateBook> = remember(mgmtSettings.hideImportedBooks, bookComparator) {
-        { books ->
-            val filtered = if (mgmtSettings.hideImportedBooks) {
-                books.filter { !it.isAlreadyInBookshelf }
-            } else {
-                books
-            }
-            filtered.sortedWith(bookComparator)
-        }
-    }
-
-    val displayManual = remember(state.manualPickedBooks, filterAndSort) {
-        filterAndSort(state.manualPickedBooks)
-    }
-
-    val readyStage = state.scanStage as? DirectoryScanStage.Ready
-
-    val displayStandalone = remember(readyStage?.standaloneBooks, filterAndSort) {
-        readyStage?.standaloneBooks?.let { filterAndSort(it) }.orEmpty()
-    }
-
-    val displayGroups = remember(readyStage?.groups, filterAndSort) {
-        readyStage?.groups?.mapNotNull { group ->
-            val sortedBooks = filterAndSort(group.books)
-            if (sortedBooks.isNotEmpty()) group.copy(books = sortedBooks) else null
-        }.orEmpty()
-    }
-
-    val allFlatBooks = remember(
-        state.manualPickedBooks,
-        readyStage?.standaloneBooks,
-        readyStage?.groups,
-        filterAndSort
-    ) {
-        val raw = state.manualPickedBooks +
-            (readyStage?.let { ready ->
-                ready.standaloneBooks + ready.groups.flatMap { it.books }
-            }.orEmpty())
-        filterAndSort(raw)
-    }
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
@@ -384,15 +289,14 @@ fun BookshelfImportContent(
                     )
                 },
                 actions = {
-                    val canSelect = !isImporting && !state.isScanning && selectableBooks.isNotEmpty()
+                    val hasSelectable = state.allSelectableBooks.isNotEmpty()
+                    val canSelect = !state.isBusy && hasSelectable
 
                     IconButton(
-                        onClick = {
-                            selectedUris = selectableBooks.map { it.uriString }.toSet()
-                        },
+                        onClick = onSelectAll,
                         enabled = canSelect
                     ) {
-                        val isAllSelected = canSelect && selectedUris.size == selectableBooks.size
+                        val isAllSelected = canSelect && state.selectedUris.size == state.allSelectableBooks.size
                         Icon(
                             imageVector = Icons.Default.SelectAll,
                             contentDescription = stringResource(R.string.book_import_select_all),
@@ -405,10 +309,7 @@ fun BookshelfImportContent(
                     }
 
                     IconButton(
-                        onClick = {
-                            val allUris = selectableBooks.map { it.uriString }.toSet()
-                            selectedUris = allUris - selectedUris
-                        },
+                        onClick = onInvertSelection,
                         enabled = canSelect
                     ) {
                         Icon(
@@ -419,8 +320,8 @@ fun BookshelfImportContent(
                     }
 
                     IconButton(
-                        onClick = { selectedUris = emptySet() },
-                        enabled = canSelect && selectedUris.isNotEmpty()
+                        onClick = onClearSelection,
+                        enabled = canSelect && state.selectedUris.isNotEmpty()
                     ) {
                         Icon(
                             imageVector = Icons.Default.Deselect,
@@ -431,7 +332,7 @@ fun BookshelfImportContent(
 
                     IconButton(
                         onClick = onRefreshScan,
-                        enabled = !isImporting && !state.isScanning
+                        enabled = !state.isBusy
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -455,487 +356,194 @@ fun BookshelfImportContent(
             )
         },
         bottomBar = {
-            AnimatedVisibility(
-                visible = !state.isScanning && state.hasAnyCandidates,
-                enter = slideInVertically(
-                    animationSpec = MotionTokens.smoothPlacement(),
-                    initialOffsetY = { it }
-                ) + fadeIn(animationSpec = MotionTokens.smoothPlacement()),
-                exit = slideOutVertically(
-                    animationSpec = MotionTokens.smoothPlacement(),
-                    targetOffsetY = { it }
-                ) + fadeOut(animationSpec = MotionTokens.smoothPlacement())
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 3.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    tonalElevation = 3.dp,
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    TextButton(
+                        onClick = onBack,
+                        enabled = !state.isImporting
                     ) {
-                        TextButton(
-                            onClick = onBack,
-                            enabled = !isImporting
-                        ) {
-                            Text(stringResource(R.string.action_cancel))
-                        }
-
-                        ImportSplitButton(
-                            selectedBookCount = selectedUris.size,
-                            selectedCategoryCount = selectedCategoryIds.size,
-                            categories = allCategories,
-                            selectedCategoryIds = selectedCategoryIds,
-                            onToggleCategory = { catId ->
-                                selectedCategoryIds = if (catId in selectedCategoryIds) {
-                                    selectedCategoryIds - catId
-                                } else {
-                                    selectedCategoryIds + catId
-                                }
-                            },
-                            onAddCategoryClick = { showCreateCategoryDialog = true },
-                            onConfirmImport = {
-                                val toImport = selectableBooks
-                                    .filter { it.uriString in selectedUris }
-                                    .map { Uri.parse(it.uriString) to it.name }
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onConfirmImport(toImport, selectedCategoryIds.toList())
-                            },
-                            isImporting = isImporting,
-                            enabled = selectedUris.isNotEmpty() && !isImporting
-                        )
+                        Text(stringResource(R.string.action_cancel))
                     }
+
+                    ImportSplitButton(
+                        selectedBookCount = state.selectedUris.size,
+                        selectedCategoryCount = state.selectedCategoryIds.size,
+                        categories = allCategories,
+                        selectedCategoryIds = state.selectedCategoryIds,
+                        onToggleCategory = onToggleCategory,
+                        onAddCategoryClick = { showCreateCategoryDialog = true },
+                        onConfirmImport = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onConfirmImport()
+                        },
+                        enabled = state.selectedUris.isNotEmpty() && !state.isBusy
+                    )
                 }
             }
         }
     ) { innerPadding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                bottom = innerPadding.calculateBottomPadding() + 16.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item { Spacer(modifier = Modifier.height(2.dp)) }
-
-            item(key = "_import_from_file_button") {
-                OutlinedButton(
-                    onClick = onOpenFilePicker,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = PillShape,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.primary
-                    ),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                    enabled = !isImporting
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.FileOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.bookshelf_import_from_file_title),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
-            if (mgmtSettings.importGroupByDirectory) {
-                if (displayManual.isNotEmpty()) {
-                    item(key = "_manual_picked_books_group") {
-                        ImportFolderGroupCard(
-                            folderName = stringResource(R.string.book_import_files_group),
-                            books = displayManual,
-                            isFilePath = false,
-                            isExpanded = isManualGroupExpanded,
-                            onToggleExpand = { isManualGroupExpanded = !isManualGroupExpanded },
-                            selectedUris = selectedUris,
-                            onToggleBook = { uri, checked ->
-                                selectedUris = if (checked) selectedUris + uri else selectedUris - uri
-                            },
-                            onToggleAllInGroup = { selectAll ->
-                                val selectable = displayManual.filter { !it.isAlreadyInBookshelf }.map { it.uriString }.toSet()
-                                selectedUris = if (selectAll) selectedUris + selectable else selectedUris - selectable
-                            },
-                            isImporting = isImporting
+            when (val stage = state.stage) {
+                is ImportWorkspaceStage.Scanning -> {
+                    item(key = "_workspace_scanning") {
+                        WorkspaceLoadingIndicator(
+                            message = if (stage.scannedCount > 0) {
+                                stringResource(R.string.bookshelf_sync_scanned_count, stage.scannedCount)
+                            } else {
+                                stringResource(R.string.bookshelf_sync_scanning)
+                            }
                         )
                     }
                 }
-
-                when (val stage = state.scanStage) {
-                    is DirectoryScanStage.Scanning -> {
-                        item(key = "_scanning_box") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 40.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    ContainedLoadingIndicator()
-                                    Spacer(modifier = Modifier.height(20.dp))
-                                    Text(
-                                        text = if (stage.scannedCount > 0) {
-                                            stringResource(R.string.bookshelf_sync_scanned_count, stage.scannedCount)
-                                        } else {
-                                            stringResource(R.string.bookshelf_sync_scanning)
-                                        },
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    is DirectoryScanStage.NoDirectories -> {
-                        if (displayManual.isEmpty()) {
-                            item(key = "_no_directories_card") {
-                                Surface(
-                                    shape = CardShape,
-                                    color = MaterialTheme.colorScheme.surfaceBright,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 8.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 24.dp, vertical = 28.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.FolderOff,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(44.dp),
-                                            tint = MaterialTheme.colorScheme.outline
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.bookshelf_import_no_directory_hint),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Button(
-                                            onClick = {
-                                                sheetInitialTab = BookImportSettingsTab.Directories
-                                                showSettingsSheet = true
-                                            },
-                                            shape = PillShape
-                                        ) {
-                                            Text(stringResource(R.string.bookshelf_import_settings_title))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    is DirectoryScanStage.Empty -> {
-                        if (displayManual.isEmpty()) {
-                            item(key = "_no_files_card") {
-                                Surface(
-                                    shape = CardShape,
-                                    color = MaterialTheme.colorScheme.surfaceBright,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 8.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 24.dp, vertical = 28.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.bookshelf_import_scan_none),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    is DirectoryScanStage.Ready -> {
-                        if (displayStandalone.isEmpty() && displayGroups.isEmpty() && displayManual.isEmpty()) {
-                            item(key = "_no_filtered_files_card") {
-                                Surface(
-                                    shape = CardShape,
-                                    color = MaterialTheme.colorScheme.surfaceBright,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 8.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 24.dp, vertical = 28.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.bookshelf_import_scan_none),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (displayStandalone.isNotEmpty()) {
-                            item(key = "_standalone_books_section") {
-                                if (displayGroups.isNotEmpty()) {
-                                    ImportFolderGroupCard(
-                                        folderName = "/",
-                                        books = displayStandalone,
-                                        isExpanded = expandedMap["/"] ?: true,
-                                        onToggleExpand = {
-                                            expandedMap["/"] = !(expandedMap["/"] ?: true)
-                                        },
-                                        selectedUris = selectedUris,
-                                        onToggleBook = { uri, checked ->
-                                            selectedUris = if (checked) selectedUris + uri else selectedUris - uri
-                                        },
-                                        onToggleAllInGroup = { selectAll ->
-                                            val selectable = displayStandalone.filter { !it.isAlreadyInBookshelf }.map { it.uriString }.toSet()
-                                            selectedUris = if (selectAll) selectedUris + selectable else selectedUris - selectable
-                                        },
-                                        isImporting = isImporting
-                                    )
-                                } else {
-                                    SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                                        items(displayStandalone, key = { it.uriString }) { book ->
-                                            val isChecked = book.uriString in selectedUris
-                                            BookCandidateListItem(
-                                                book = book,
-                                                isChecked = isChecked,
-                                                isImporting = isImporting,
-                                                onToggle = { checked ->
-                                                    selectedUris = if (checked) {
-                                                        selectedUris + book.uriString
-                                                    } else {
-                                                        selectedUris - book.uriString
-                                                    }
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        items(displayGroups, key = { it.directoryName }) { group ->
-                            ImportFolderGroupCard(
-                                folderName = group.directoryName,
-                                books = group.books,
-                                isExpanded = expandedMap[group.directoryName] ?: true,
-                                onToggleExpand = {
-                                    expandedMap[group.directoryName] = !(expandedMap[group.directoryName] ?: true)
-                                },
-                                selectedUris = selectedUris,
-                                onToggleBook = { uri, checked ->
-                                    selectedUris = if (checked) selectedUris + uri else selectedUris - uri
-                                },
-                                onToggleAllInGroup = { selectAll ->
-                                    val selectable = group.books.filter { !it.isAlreadyInBookshelf }.map { it.uriString }.toSet()
-                                    selectedUris = if (selectAll) selectedUris + selectable else selectedUris - selectable
-                                },
-                                isImporting = isImporting
-                            )
-                        }
+                is ImportWorkspaceStage.Importing -> {
+                    item(key = "_workspace_importing") {
+                        WorkspaceLoadingIndicator(
+                            message = stringResource(R.string.bookshelf_sync_importing)
+                        )
                     }
                 }
-            } else {
-                when (val stage = state.scanStage) {
-                    is DirectoryScanStage.Scanning -> {
-                        item(key = "_scanning_box") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 40.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    ContainedLoadingIndicator()
-                                    Spacer(modifier = Modifier.height(20.dp))
-                                    Text(
-                                        text = if (stage.scannedCount > 0) {
-                                            stringResource(R.string.bookshelf_sync_scanned_count, stage.scannedCount)
-                                        } else {
-                                            stringResource(R.string.bookshelf_sync_scanning)
+                is ImportWorkspaceStage.NoDirectories -> {
+                    item(key = "_import_from_file_button") {
+                        FilePickerButton(
+                            onClick = onOpenFilePicker,
+                            enabled = !state.isBusy
+                        )
+                    }
+                    item(key = "_no_directories_card") {
+                        NoDirectoriesCard(
+                            onOpenDirectoriesSettings = {
+                                sheetInitialTab = BookImportSettingsTab.Directories
+                                showSettingsSheet = true
+                            }
+                        )
+                    }
+                }
+                is ImportWorkspaceStage.Empty -> {
+                    item(key = "_import_from_file_button") {
+                        FilePickerButton(
+                            onClick = onOpenFilePicker,
+                            enabled = !state.isBusy
+                        )
+                    }
+                    item(key = "_empty_books_card") {
+                        EmptyBooksCard()
+                    }
+                }
+                is ImportWorkspaceStage.Ready -> {
+                    item(key = "_import_from_file_button") {
+                        FilePickerButton(
+                            onClick = onOpenFilePicker,
+                            enabled = !state.isBusy
+                        )
+                    }
+
+                    when (val layout = stage.layout) {
+                        is ImportListLayout.Grouped -> {
+                            if (layout.manualBooks.isNotEmpty()) {
+                                item(key = "_manual_picked_books_group") {
+                                    val isExpanded = "_manual" !in collapsedGroupKeys
+                                    ImportFolderGroupCard(
+                                        folderName = stringResource(R.string.book_import_files_group),
+                                        books = layout.manualBooks,
+                                        isFilePath = false,
+                                        isExpanded = isExpanded,
+                                        onToggleExpand = {
+                                            collapsedGroupKeys = if (isExpanded) {
+                                                collapsedGroupKeys + "_manual"
+                                            } else {
+                                                collapsedGroupKeys - "_manual"
+                                            }
                                         },
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        selectedUris = state.selectedUris,
+                                        onToggleBook = onToggleBook,
+                                        onToggleAllInGroup = onToggleGroup
                                     )
                                 }
                             }
-                        }
-                    }
-                    is DirectoryScanStage.NoDirectories -> {
-                        if (allFlatBooks.isEmpty()) {
-                            item(key = "_no_directories_card") {
-                                Surface(
-                                    shape = CardShape,
-                                    color = MaterialTheme.colorScheme.surfaceBright,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 8.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 24.dp, vertical = 28.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.FolderOff,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(44.dp),
-                                            tint = MaterialTheme.colorScheme.outline
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.bookshelf_import_no_directory_hint),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Button(
-                                            onClick = {
-                                                sheetInitialTab = BookImportSettingsTab.Directories
-                                                showSettingsSheet = true
+
+                            if (layout.standaloneBooks.isNotEmpty()) {
+                                item(key = "_standalone_books_section") {
+                                    if (layout.groups.isNotEmpty()) {
+                                        val isExpanded = "/" !in collapsedGroupKeys
+                                        ImportFolderGroupCard(
+                                            folderName = "/",
+                                            books = layout.standaloneBooks,
+                                            isExpanded = isExpanded,
+                                            onToggleExpand = {
+                                                collapsedGroupKeys = if (isExpanded) {
+                                                    collapsedGroupKeys + "/"
+                                                } else {
+                                                    collapsedGroupKeys - "/"
+                                                }
                                             },
-                                            shape = PillShape
-                                        ) {
-                                            Text(stringResource(R.string.bookshelf_import_settings_title))
+                                            selectedUris = state.selectedUris,
+                                            onToggleBook = onToggleBook,
+                                            onToggleAllInGroup = onToggleGroup
+                                        )
+                                    } else {
+                                        SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                                            items(layout.standaloneBooks, key = { it.uriString }) { book ->
+                                                BookCandidateListItem(
+                                                    book = book,
+                                                    isChecked = book.uriString in state.selectedUris,
+                                                    onToggle = { checked ->
+                                                        onToggleBook(book.uriString, checked)
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
-                        } else {
-                            item(key = "_flat_books_group") {
-                                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                                    items(allFlatBooks, key = { it.uriString }) { book ->
-                                        val isChecked = book.uriString in selectedUris
-                                        BookCandidateListItem(
-                                            book = book,
-                                            isChecked = isChecked,
-                                            isImporting = isImporting,
-                                            onToggle = { checked ->
-                                                selectedUris = if (checked) {
-                                                    selectedUris + book.uriString
-                                                } else {
-                                                    selectedUris - book.uriString
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
+
+                            items(layout.groups, key = { it.directoryName }) { group ->
+                                val isExpanded = group.directoryName !in collapsedGroupKeys
+                                ImportFolderGroupCard(
+                                    folderName = group.directoryName,
+                                    books = group.books,
+                                    isExpanded = isExpanded,
+                                    onToggleExpand = {
+                                        collapsedGroupKeys = if (isExpanded) {
+                                            collapsedGroupKeys + group.directoryName
+                                        } else {
+                                            collapsedGroupKeys - group.directoryName
+                                        }
+                                    },
+                                    selectedUris = state.selectedUris,
+                                    onToggleBook = onToggleBook,
+                                    onToggleAllInGroup = onToggleGroup
+                                )
                             }
                         }
-                    }
-                    is DirectoryScanStage.Empty -> {
-                        if (allFlatBooks.isEmpty()) {
-                            item(key = "_no_files_card") {
-                                Surface(
-                                    shape = CardShape,
-                                    color = MaterialTheme.colorScheme.surfaceBright,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 8.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 24.dp, vertical = 28.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.bookshelf_import_scan_none),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
+                        is ImportListLayout.Flat -> {
                             item(key = "_flat_books_group") {
                                 SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                                    items(allFlatBooks, key = { it.uriString }) { book ->
-                                        val isChecked = book.uriString in selectedUris
+                                    items(layout.books, key = { it.uriString }) { book ->
                                         BookCandidateListItem(
                                             book = book,
-                                            isChecked = isChecked,
-                                            isImporting = isImporting,
+                                            isChecked = book.uriString in state.selectedUris,
                                             onToggle = { checked ->
-                                                selectedUris = if (checked) {
-                                                    selectedUris + book.uriString
-                                                } else {
-                                                    selectedUris - book.uriString
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    is DirectoryScanStage.Ready -> {
-                        if (allFlatBooks.isEmpty()) {
-                            item(key = "_no_files_card") {
-                                Surface(
-                                    shape = CardShape,
-                                    color = MaterialTheme.colorScheme.surfaceBright,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 8.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 24.dp, vertical = 28.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.bookshelf_import_scan_none),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            item(key = "_flat_books_group") {
-                                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                                    items(allFlatBooks, key = { it.uriString }) { book ->
-                                        val isChecked = book.uriString in selectedUris
-                                        BookCandidateListItem(
-                                            book = book,
-                                            isChecked = isChecked,
-                                            isImporting = isImporting,
-                                            onToggle = { checked ->
-                                                selectedUris = if (checked) {
-                                                    selectedUris + book.uriString
-                                                } else {
-                                                    selectedUris - book.uriString
-                                                }
+                                                onToggleBook(book.uriString, checked)
                                             }
                                         )
                                     }
@@ -945,8 +553,6 @@ fun BookshelfImportContent(
                     }
                 }
             }
-
-            item { Spacer(modifier = Modifier.height(8.dp)) }
         }
     }
 
@@ -954,9 +560,7 @@ fun BookshelfImportContent(
         CreateCategoryDialog(
             onDismiss = { showCreateCategoryDialog = false },
             onConfirm = { name ->
-                onCreateCategory(name) { newCatId ->
-                    selectedCategoryIds = selectedCategoryIds + newCatId
-                }
+                onCreateCategory(name) { _ -> }
             }
         )
     }
@@ -981,6 +585,131 @@ fun BookshelfImportContent(
     }
 }
 
+@Composable
+private fun FilePickerButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = PillShape,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = MaterialTheme.colorScheme.primary
+        ),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        enabled = enabled
+    ) {
+        Icon(
+            imageVector = Icons.Default.FileOpen,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.bookshelf_import_from_file_title),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun WorkspaceLoadingIndicator(
+    message: String,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 48.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            ContainedLoadingIndicator()
+            Spacer(modifier = Modifier.height(20.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun NoDirectoriesCard(
+    onOpenDirectoriesSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = CardShape,
+        color = MaterialTheme.colorScheme.surfaceBright,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.FolderOff,
+                contentDescription = null,
+                modifier = Modifier.size(44.dp),
+                tint = MaterialTheme.colorScheme.outline
+            )
+            Text(
+                text = stringResource(R.string.bookshelf_import_no_directory_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Button(
+                onClick = onOpenDirectoriesSettings,
+                shape = PillShape
+            ) {
+                Text(stringResource(R.string.bookshelf_import_settings_title))
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyBooksCard(
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = CardShape,
+        color = MaterialTheme.colorScheme.surfaceBright,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.bookshelf_import_scan_none),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ImportFolderGroupCard(
@@ -990,19 +719,20 @@ private fun ImportFolderGroupCard(
     onToggleExpand: () -> Unit,
     selectedUris: Set<String>,
     onToggleBook: (String, Boolean) -> Unit,
-    onToggleAllInGroup: (Boolean) -> Unit,
-    isImporting: Boolean,
+    onToggleAllInGroup: (Set<String>, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     isFilePath: Boolean = true
 ) {
-    val selectableBooks = remember(books) {
-        books.filter { !it.isAlreadyInBookshelf }
+    val selectableUris = remember(books) {
+        books.filter { !it.isAlreadyInBookshelf }.map { it.uriString }.toSet()
     }
-    val selectedCount = selectableBooks.count { it.uriString in selectedUris }
+    val selectedCount = remember(selectedUris, selectableUris) {
+        selectableUris.count { it in selectedUris }
+    }
 
     val toggleState = when {
-        selectableBooks.isEmpty() -> ToggleableState.Off
-        selectedCount == selectableBooks.size -> ToggleableState.On
+        selectableUris.isEmpty() -> ToggleableState.Off
+        selectedCount == selectableUris.size -> ToggleableState.On
         selectedCount > 0 -> ToggleableState.Indeterminate
         else -> ToggleableState.Off
     }
@@ -1052,9 +782,9 @@ private fun ImportFolderGroupCard(
         }
     }
 
-    val canToggle = !isImporting && selectableBooks.isNotEmpty()
+    val canToggle = selectableUris.isNotEmpty()
     val toggleFolder = {
-        onToggleAllInGroup(toggleState != ToggleableState.On)
+        onToggleAllInGroup(selectableUris, toggleState != ToggleableState.On)
     }
 
     Column(
@@ -1100,24 +830,10 @@ private fun ImportFolderGroupCard(
                         }
                     ) {
                         Text(
-                            text = when {
-                                selectableBooks.isEmpty() -> stringResource(
-                                    R.string.book_import_badge_count,
-                                    books.size
-                                )
-                                selectedCount == selectableBooks.size -> stringResource(
-                                    R.string.book_import_badge_all,
-                                    books.size
-                                )
-                                selectedCount > 0 -> stringResource(
-                                    R.string.book_import_badge_selected,
-                                    selectedCount,
-                                    books.size
-                                )
-                                else -> stringResource(
-                                    R.string.book_import_badge_count,
-                                    books.size
-                                )
+                            text = when (toggleState) {
+                                ToggleableState.On -> stringResource(R.string.book_import_badge_all, books.size)
+                                ToggleableState.Indeterminate -> stringResource(R.string.book_import_badge_selected, selectedCount, books.size)
+                                ToggleableState.Off -> stringResource(R.string.book_import_badge_count, books.size)
                             },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
@@ -1157,11 +873,9 @@ private fun ImportFolderGroupCard(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                 books.forEachIndexed { subIndex, book ->
-                    val isChecked = book.uriString in selectedUris
                     BookCandidateListItem(
                         book = book,
-                        isChecked = isChecked,
-                        isImporting = isImporting,
+                        isChecked = book.uriString in selectedUris,
                         shapes = segmentedListItemShapes(
                             index = subIndex + 1,
                             count = 1 + books.size
@@ -1180,7 +894,6 @@ private fun ImportFolderGroupCard(
 private fun BookCandidateListItem(
     book: ImportCandidateBook,
     isChecked: Boolean,
-    isImporting: Boolean,
     onToggle: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     shapes: ListItemShapes = LocalSegmentedListItemShapes.current ?: ListItemDefaults.shapes()
@@ -1188,17 +901,54 @@ private fun BookCandidateListItem(
     val isAlreadyExists = book.isAlreadyInBookshelf
     val cleanTitle = remember(book.name) { book.name.substringBeforeLast('.', book.name) }
     val ext = remember(book.name) { book.name.substringAfterLast('.', "").uppercase() }
+    val sizeFormatted = remember(book.size) { book.size.formatFileSize() }
+    val formattedDate = remember(book.lastModified) {
+        if (book.lastModified > 0L) {
+            SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(book.lastModified))
+        } else null
+    }
+
+    val titleColor = if (isAlreadyExists) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val extContainerColor = if (isAlreadyExists) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        MaterialTheme.colorScheme.tertiaryContainer
+    }
+    val extContentColor = if (isAlreadyExists) {
+        MaterialTheme.colorScheme.outline
+    } else {
+        MaterialTheme.colorScheme.onTertiaryContainer
+    }
+    val sizeContainerColor = if (isAlreadyExists) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHighest
+    }
+    val sizeContentColor = if (isAlreadyExists) {
+        MaterialTheme.colorScheme.outline
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val dateColor = if (isAlreadyExists) {
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+    } else {
+        MaterialTheme.colorScheme.outline
+    }
 
     ExpressiveSegmentedListItem(
-        onClick = if (!isAlreadyExists && !isImporting) {
+        onClick = if (!isAlreadyExists) {
             { onToggle(!isChecked) }
         } else null,
         shapes = shapes,
         leadingContent = {
             Checkbox(
                 checked = if (isAlreadyExists) false else isChecked,
-                onCheckedChange = if (!isAlreadyExists && !isImporting) onToggle else null,
-                enabled = !isAlreadyExists && !isImporting
+                onCheckedChange = if (!isAlreadyExists) onToggle else null,
+                enabled = !isAlreadyExists
             )
         },
         supportingContent = null,
@@ -1213,77 +963,89 @@ private fun BookCandidateListItem(
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = if (isAlreadyExists) {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    }
+                    color = titleColor
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Surface(
                         shape = PillShape,
-                        color = if (isAlreadyExists) {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        } else {
-                            MaterialTheme.colorScheme.tertiaryContainer
-                        }
+                        color = extContainerColor
                     ) {
                         Text(
                             text = ext,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (isAlreadyExists) {
-                                MaterialTheme.colorScheme.outline
-                            } else {
-                                MaterialTheme.colorScheme.onTertiaryContainer
-                            },
+                            color = extContentColor,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                     Surface(
                         shape = PillShape,
-                        color = if (isAlreadyExists) {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        }
+                        color = sizeContainerColor
                     ) {
                         Text(
-                            text = book.size.formatFileSize(),
+                            text = sizeFormatted,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Medium,
-                            color = if (isAlreadyExists) {
-                                MaterialTheme.colorScheme.outline
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                            color = sizeContentColor,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                    if (formattedDate != null) {
+                        Spacer(modifier = Modifier.weight(1f))
+                        Text(
+                            text = formattedDate,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = dateColor
                         )
                     }
                 }
             }
         },
-        trailingContent = if (isAlreadyExists) {
-            {
-                Surface(
-                    shape = PillShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = MaterialTheme.colorScheme.outline
-                ) {
-                    Text(
-                        text = stringResource(R.string.book_import_already_exists),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-            }
-        } else null,
         modifier = modifier.fillMaxWidth()
     )
+}
+
+@Composable
+private fun NumberTickerText(
+    count: Int,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight = FontWeight.SemiBold,
+    label: String = "number_ticker"
+) {
+    AnimatedContent(
+        targetState = count,
+        contentAlignment = Alignment.Center,
+        modifier = modifier,
+        transitionSpec = {
+            if (targetState > initialState) {
+                (slideInVertically(animationSpec = MotionTokens.smoothPlacement()) { it } +
+                    fadeIn(animationSpec = MotionTokens.smoothPlacement()))
+                    .togetherWith(
+                        slideOutVertically(animationSpec = MotionTokens.smoothPlacement()) { -it } +
+                            fadeOut(animationSpec = MotionTokens.smoothPlacement())
+                    )
+            } else {
+                (slideInVertically(animationSpec = MotionTokens.smoothPlacement()) { -it } +
+                    fadeIn(animationSpec = MotionTokens.smoothPlacement()))
+                    .togetherWith(
+                        slideOutVertically(animationSpec = MotionTokens.smoothPlacement()) { it } +
+                            fadeOut(animationSpec = MotionTokens.smoothPlacement())
+                    )
+            }
+        },
+        label = label
+    ) { value ->
+        Text(
+            text = "$value",
+            style = style,
+            fontWeight = fontWeight
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -1296,14 +1058,11 @@ private fun ImportSplitButton(
     onToggleCategory: (Long) -> Unit,
     onAddCategoryClick: () -> Unit,
     onConfirmImport: () -> Unit,
-    isImporting: Boolean,
     enabled: Boolean,
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
-
-    val isTrailingSelected = menuExpanded || selectedCategoryIds.isNotEmpty()
 
     val arrowRotation by animateFloatAsState(
         targetValue = if (menuExpanded) 180f else 0f,
@@ -1318,55 +1077,38 @@ private fun ImportSplitButton(
                 onClick = onConfirmImport,
                 enabled = enabled
             ) {
-                if (isImporting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                AnimatedContent(
-                    targetState = selectedBookCount,
-                    contentAlignment = Alignment.Center,
-                    transitionSpec = {
-                        (slideInVertically(animationSpec = MotionTokens.smoothPlacement()) { it } +
-                            fadeIn(animationSpec = MotionTokens.smoothPlacement()))
-                            .togetherWith(
-                                slideOutVertically(animationSpec = MotionTokens.smoothPlacement()) { -it } +
-                                    fadeOut(animationSpec = MotionTokens.smoothPlacement())
-                            )
-                    },
-                    label = "split_confirm_count"
-                ) { count ->
+                Row(
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = stringResource(R.string.book_import_action_confirm, count),
+                        text = stringResource(R.string.book_import_action_title),
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.alignByBaseline()
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    NumberTickerText(
+                        count = selectedBookCount,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.alignByBaseline(),
+                        label = "split_confirm_number_ticker"
                     )
                 }
             }
         },
         trailingButton = {
             SplitButtonDefaults.TrailingButton(
-                checked = isTrailingSelected,
+                checked = menuExpanded,
                 onCheckedChange = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    menuExpanded = it
-                },
-                enabled = !isImporting
+                    menuExpanded = !menuExpanded
+                }
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.Center
                 ) {
-                    if (selectedCategoryCount > 0) {
-                        Text(
-                            text = "+$selectedCategoryCount",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = stringResource(R.string.book_import_category_section),
@@ -1377,6 +1119,65 @@ private fun ImportSplitButton(
                                 transformOrigin = TransformOrigin.Center
                             }
                     )
+
+                    AnimatedVisibility(
+                        visible = selectedCategoryCount > 0,
+                        enter = expandHorizontally(
+                            animationSpec = spring(
+                                stiffness = Spring.StiffnessMediumLow,
+                                dampingRatio = Spring.DampingRatioNoBouncy
+                            ),
+                            expandFrom = Alignment.Start
+                        ) + fadeIn(
+                            animationSpec = tween(durationMillis = 120, easing = LinearOutSlowInEasing)
+                        ) + scaleIn(
+                            animationSpec = spring(
+                                stiffness = Spring.StiffnessMediumLow,
+                                dampingRatio = Spring.DampingRatioLowBouncy
+                            ),
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                        ),
+                        exit = shrinkHorizontally(
+                            animationSpec = spring(
+                                stiffness = Spring.StiffnessMediumLow,
+                                dampingRatio = Spring.DampingRatioNoBouncy
+                            ),
+                            shrinkTowards = Alignment.Start
+                        ) + fadeOut(
+                            animationSpec = tween(durationMillis = 90, easing = FastOutLinearInEasing)
+                        ) + scaleOut(
+                            animationSpec = spring(
+                                stiffness = Spring.StiffnessMediumLow,
+                                dampingRatio = Spring.DampingRatioNoBouncy
+                            ),
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                        )
+                    ) {
+                        val pillContainerColor = if (menuExpanded) {
+                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.25f)
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        }
+                        val pillContentColor = if (menuExpanded) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        }
+                        Surface(
+                            shape = PillShape,
+                            color = pillContainerColor,
+                            contentColor = pillContentColor,
+                            modifier = Modifier.padding(start = 4.dp)
+                        ) {
+                            NumberTickerText(
+                                count = selectedCategoryCount,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                label = "category_count_ticker"
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1478,45 +1279,19 @@ private fun CategorySelectionPopover(
                     .fillMaxWidth()
                     .padding(vertical = 10.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .height(28.dp)
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.CenterStart
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Category,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = stringResource(R.string.book_import_category_section),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    if (selectedCategoryIds.isNotEmpty()) {
-                        Surface(
-                            shape = PillShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ) {
-                            Text(
-                                text = "${selectedCategoryIds.size}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
+                    Text(
+                        text = stringResource(R.string.book_import_category_section),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -1550,7 +1325,6 @@ private fun CategorySelectionPopover(
                             CategoryPopoverItem(
                                 categoryName = category.name,
                                 isSelected = isSelected,
-                                enabled = expanded,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onToggleCategory(category.id)
@@ -1570,13 +1344,14 @@ private fun CategorySelectionPopover(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp)
+                        .height(38.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable(enabled = expanded) {
+                        .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onDismissRequest()
                             onAddCategoryClick()
                         }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .padding(horizontal = 10.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
@@ -1600,7 +1375,6 @@ private fun CategorySelectionPopover(
 private fun CategoryPopoverItem(
     categoryName: String,
     isSelected: Boolean,
-    enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1614,28 +1388,18 @@ private fun CategoryPopoverItem(
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    val iconTint = if (isSelected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.outline
-    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         modifier = modifier
             .fillMaxWidth()
+            .height(38.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(containerColor)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp)
     ) {
-        Icon(
-            imageVector = Icons.Default.Category,
-            contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size(18.dp)
-        )
         Text(
             text = categoryName,
             style = MaterialTheme.typography.bodyMedium,
@@ -1687,40 +1451,59 @@ private fun BookshelfImportScreenPreview() {
     AperireTheme {
         BookshelfImportContent(
             state = BookImportUiState(
-                scanStage = DirectoryScanStage.Ready(
-                    standaloneBooks = listOf(
-                        ImportCandidateBook(
-                            uriString = "content://media/external/file/1",
-                            name = "百年孤独.txt",
-                            size = 820 * 1024L
+                stage = ImportWorkspaceStage.Ready(
+                    layout = ImportListLayout.Grouped(
+                        standaloneBooks = listOf(
+                            ImportCandidateBook(
+                                uriString = "content://media/external/file/1",
+                                name = "百年孤独.txt",
+                                size = 820 * 1024L
+                            ),
+                            ImportCandidateBook(
+                                uriString = "content://media/external/file/2",
+                                name = "银河铁道之夜.epub",
+                                size = 1024 * 1024L
+                            )
                         ),
-                        ImportCandidateBook(
-                            uriString = "content://media/external/file/2",
-                            name = "银河铁道之夜.epub",
-                            size = 1024 * 1024L
-                        )
-                    ),
-                    groups = listOf(
-                        ImportCandidateGroup(
-                            directoryName = "轻小说",
-                            books = listOf(
-                                ImportCandidateBook(
-                                    uriString = "content://media/external/file/3",
-                                    name = "刀剑神域 01.epub",
-                                    size = 2048 * 1024L
-                                ),
-                                ImportCandidateBook(
-                                    uriString = "content://media/external/file/4",
-                                    name = "关于我转生变成史莱姆这档事 01.epub",
-                                    size = 3072 * 1024L,
-                                    isAlreadyInBookshelf = true
+                        groups = listOf(
+                            ImportCandidateGroup(
+                                directoryName = "轻小说",
+                                books = listOf(
+                                    ImportCandidateBook(
+                                        uriString = "content://media/external/file/3",
+                                        name = "刀剑神域 01.epub",
+                                        size = 2048 * 1024L
+                                    ),
+                                    ImportCandidateBook(
+                                        uriString = "content://media/external/file/4",
+                                        name = "关于我转生变成史莱姆这档事 01.epub",
+                                        size = 3072 * 1024L,
+                                        isAlreadyInBookshelf = true
+                                    )
                                 )
                             )
                         )
                     )
                 ),
-                manualPickedBooks = emptyList(),
-                initialSelectedCategoryIds = setOf(1L)
+                selectedCategoryIds = setOf(1L),
+                selectedUris = setOf("content://media/external/file/1"),
+                allSelectableBooks = listOf(
+                    ImportCandidateBook(
+                        uriString = "content://media/external/file/1",
+                        name = "百年孤独.txt",
+                        size = 820 * 1024L
+                    ),
+                    ImportCandidateBook(
+                        uriString = "content://media/external/file/2",
+                        name = "银河铁道之夜.epub",
+                        size = 1024 * 1024L
+                    ),
+                    ImportCandidateBook(
+                        uriString = "content://media/external/file/3",
+                        name = "刀剑神域 01.epub",
+                        size = 2048 * 1024L
+                    )
+                )
             ),
             allCategories = listOf(
                 Category(id = 1L, name = "科幻"),
@@ -1740,29 +1523,43 @@ private fun BookshelfImportScreenDarkPreview() {
     AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
         BookshelfImportContent(
             state = BookImportUiState(
-                scanStage = DirectoryScanStage.Ready(
-                    standaloneBooks = listOf(
-                        ImportCandidateBook(
-                            uriString = "content://media/external/file/1",
-                            name = "百年孤独.txt",
-                            size = 820 * 1024L
-                        )
-                    ),
-                    groups = listOf(
-                        ImportCandidateGroup(
-                            directoryName = "轻小说",
-                            books = listOf(
-                                ImportCandidateBook(
-                                    uriString = "content://media/external/file/3",
-                                    name = "刀剑神域 01.epub",
-                                    size = 2048 * 1024L
+                stage = ImportWorkspaceStage.Ready(
+                    layout = ImportListLayout.Grouped(
+                        standaloneBooks = listOf(
+                            ImportCandidateBook(
+                                uriString = "content://media/external/file/1",
+                                name = "百年孤独.txt",
+                                size = 820 * 1024L
+                            )
+                        ),
+                        groups = listOf(
+                            ImportCandidateGroup(
+                                directoryName = "轻小说",
+                                books = listOf(
+                                    ImportCandidateBook(
+                                        uriString = "content://media/external/file/3",
+                                        name = "刀剑神域 01.epub",
+                                        size = 2048 * 1024L
+                                    )
                                 )
                             )
                         )
                     )
                 ),
-                manualPickedBooks = emptyList(),
-                initialSelectedCategoryIds = setOf(1L)
+                selectedCategoryIds = setOf(1L),
+                selectedUris = setOf("content://media/external/file/1"),
+                allSelectableBooks = listOf(
+                    ImportCandidateBook(
+                        uriString = "content://media/external/file/1",
+                        name = "百年孤独.txt",
+                        size = 820 * 1024L
+                    ),
+                    ImportCandidateBook(
+                        uriString = "content://media/external/file/3",
+                        name = "刀剑神域 01.epub",
+                        size = 2048 * 1024L
+                    )
+                )
             ),
             allCategories = listOf(
                 Category(id = 1L, name = "科幻"),
@@ -1781,8 +1578,7 @@ private fun BookshelfImportScreenScanningPreview() {
     AperireTheme {
         BookshelfImportContent(
             state = BookImportUiState(
-                scanStage = DirectoryScanStage.Scanning(scannedCount = 42),
-                manualPickedBooks = emptyList()
+                stage = ImportWorkspaceStage.Scanning(scannedCount = 42)
             ),
             allCategories = emptyList(),
             mgmtSettings = BookManagementSettings()

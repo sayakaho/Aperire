@@ -150,6 +150,7 @@
     <string name="bookshelf_import_permission_revoked">目录权限已失效，请重新授权</string>
     <string name="bookshelf_sync_scanning">正在扫描目录…</string>
     <string name="bookshelf_sync_scanned_count">已发现 %1$d 本书籍…</string>
+    <string name="bookshelf_sync_importing">正在导入书籍…</string>
     <string name="book_management_dir_permission_revoked">权限已失效，点击重新授权</string>
 
     <!-- 书籍管理设置与规则 (Book Management Settings) -->
@@ -181,8 +182,8 @@
     <string name="book_import_invert_selection">反选</string>
     <string name="book_import_select_none">取消全选</string>
     <string name="book_import_category_section">添加至分类</string>
-    <string name="book_import_action_confirm">导入 (%1$d)</string>
-    <string name="book_import_already_exists">已在书架</string>
+    <string name="book_import_action_title">导入</string>
+    <string name="book_import_action_confirm">导入 %1$d</string>
     <string name="book_import_files_group">选中的书籍</string>
     <string name="book_import_badge_count">%1$d 本</string>
     <string name="book_import_badge_selected">%1$d / %2$d 本</string>
