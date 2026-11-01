@@ -6,7 +6,7 @@
     <string name="settings_category_book_management">書籍管理</string>
     <string name="settings_category_book_management_desc">スキャンフォルダ、除外ルール、自動追加</string>
     <string name="settings_category_appearance">外観</string>
-    <string name="settings_category_appearance_desc">ダークモード、ダイナミックカラー、テーマスタイル</string>
+    <string name="settings_category_appearance_desc">ダークモード、ダイナミックカラー、テーマと言語</string>
     <string name="settings_category_bookshelf">本棚</string>
     <string name="settings_category_bookshelf_desc">レイアウト表示、並び替え、カテゴリ管理</string>
     <string name="settings_category_reader">リーダー</string>
@@ -25,6 +25,11 @@
     <string name="appearance_theme_mode_toggle">テーマモード（%1$s）</string>
     <string name="appearance_amoled_black">ピュアブラック</string>
     <string name="appearance_amoled_black_desc">ダークモード時に純黒背景を使用し、OLED画面の電力を節約</string>
+    <string name="appearance_language_title">アプリの言語</string>
+    <string name="appearance_language_system">システムデフォルト</string>
+    <string name="appearance_language_en">English</string>
+    <string name="appearance_language_zh_hans">簡体中国語</string>
+    <string name="appearance_language_ja">日本語</string>
     <string name="appearance_seed_color_custom">カスタムカラー</string>
     <string name="appearance_seed_color_dialog_title">カスタムテーマカラー</string>
     <string name="appearance_color_system_title">カラースタイル</string>
@@ -114,12 +119,22 @@
     <!-- アプリについて・ライセンス (About & Legal) -->
     <string name="about_title">アプリについて</string>
     <string name="about_version_format">バージョン %1$s (%2$d)</string>
-    <string name="about_section_project">プロジェクトと更新</string>
+    <string name="about_version_copied">バージョン情報をクリップボードにコピーしました</string>
+    <string name="about_section_version">リリースと更新</string>
+    <string name="about_section_project">コミュニティとソース</string>
     <string name="about_source_code">ソースコード</string>
-    <string name="about_source_code_desc">GitHub でソースコードを表示</string>
+    <string name="about_source_code_desc">sayakaho/Aperire (GitHub)</string>
     <string name="about_check_update">アップデートを確認</string>
-    <string name="about_check_update_desc">最新バージョンを利用中</string>
-    <string name="about_section_legal">ライセンスと規約</string>
+    <string name="about_check_update_desc">GitHub の最新リリースを確認</string>
+    <string name="about_checking_update">アップデートを確認中…</string>
+    <string name="about_update_available">新バージョン %1$s が利用可能（タップしてダウンロード）</string>
+    <string name="about_changelog">変更履歴</string>
+    <string name="about_changelog_desc">リリースノートとバージョン履歴を確認</string>
+    <string name="about_report_issue">問題を報告</string>
+    <string name="about_report_issue_desc">バグ報告や機能リクエストを送信</string>
+    <string name="about_section_legal">ライセンスと規约</string>
+    <string name="about_project_license">オープンソースライセンス</string>
+    <string name="about_project_license_desc">Apache License 2.0</string>
     <string name="about_licenses">オープンソースライセンス</string>
     <string name="about_licenses_desc">使用しているサードパーティ製ライブラリ</string>
     <string name="about_privacy_policy">プライバシーポリシー</string>

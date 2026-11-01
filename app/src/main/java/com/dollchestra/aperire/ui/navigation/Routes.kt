@@ -105,6 +105,9 @@ data object CustomCssEditorRoute : RegularRoute
 @Serializable
 data object AboutSettingsRoute : RegularRoute
 
+@Serializable
+data object LicensesRoute : RegularRoute
+
 /**
  * 将路由实体序列化为紧凑字符串，用于导航状态持久化与快照保存。
  */
@@ -123,6 +126,7 @@ internal fun AperireRoute.serialize(): String = when (this) {
     ReaderSettingsRoute -> "ReaderSettingsRoute"
     CustomCssEditorRoute -> "CustomCssEditorRoute"
     AboutSettingsRoute -> "AboutSettingsRoute"
+    LicensesRoute -> "LicensesRoute"
 }
 
 /**
@@ -160,6 +164,7 @@ internal fun deserializeRegularRoute(raw: String): RegularRoute {
         "ReaderSettingsRoute" -> ReaderSettingsRoute
         "CustomCssEditorRoute" -> CustomCssEditorRoute
         "AboutSettingsRoute" -> AboutSettingsRoute
+        "LicensesRoute" -> LicensesRoute
         else -> BookshelfRoute
     }
 }

@@ -26,6 +26,7 @@ import com.dollchestra.aperire.ui.reader.ReaderScreen
 import com.dollchestra.aperire.ui.reader.ReaderViewModel
 import com.dollchestra.aperire.ui.settings.AboutSettingsScreen
 import com.dollchestra.aperire.ui.settings.AccountsSettingsScreen
+import com.dollchestra.aperire.ui.settings.LicensesScreen
 import com.dollchestra.aperire.ui.settings.AccountsSettingsViewModel
 import com.dollchestra.aperire.ui.settings.AppearanceSettingsScreen
 import com.dollchestra.aperire.ui.settings.AppearanceSettingsViewModel
@@ -190,7 +191,14 @@ internal fun RenderRegularDestination(
                 }
 
                 AboutSettingsRoute -> {
-                    AboutSettingsScreen(onBack = popBackStack)
+                    AboutSettingsScreen(
+                        onBack = popBackStack,
+                        onNavigateToLicenses = { navigateTo(LicensesRoute) },
+                    )
+                }
+
+                LicensesRoute -> {
+                    LicensesScreen(onBack = popBackStack)
                 }
 
                 AccountsSettingsRoute -> {

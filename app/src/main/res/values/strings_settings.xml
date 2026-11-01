@@ -6,7 +6,7 @@
     <string name="settings_category_book_management">Book Management</string>
     <string name="settings_category_book_management_desc">Scan directories, filter rules, auto-import</string>
     <string name="settings_category_appearance">Appearance</string>
-    <string name="settings_category_appearance_desc">Dark mode, dynamic colors, theme styles</string>
+    <string name="settings_category_appearance_desc">Dark mode, dynamic colors, theme and language</string>
     <string name="settings_category_bookshelf">Bookshelf</string>
     <string name="settings_category_bookshelf_desc">View layout, sorting, category management</string>
     <string name="settings_category_reader">Reader</string>
@@ -25,6 +25,11 @@
     <string name="appearance_theme_mode_toggle">Theme mode (%1$s)</string>
     <string name="appearance_amoled_black">Pure Black Dark Mode</string>
     <string name="appearance_amoled_black_desc">Use pure black background in dark mode, saving power on OLED screens</string>
+    <string name="appearance_language_title">App Language</string>
+    <string name="appearance_language_system">System Default</string>
+    <string name="appearance_language_en">English</string>
+    <string name="appearance_language_zh_hans">Simplified Chinese</string>
+    <string name="appearance_language_ja">Japanese</string>
     <string name="appearance_seed_color_custom">Custom Color</string>
     <string name="appearance_seed_color_dialog_title">Custom Theme Color</string>
     <string name="appearance_color_system_title">Color Style</string>
@@ -114,12 +119,22 @@
     <!-- About & Legal -->
     <string name="about_title">About</string>
     <string name="about_version_format">Version %1$s (%2$d)</string>
-    <string name="about_section_project">Project &amp; Updates</string>
+    <string name="about_version_copied">Version info copied to clipboard</string>
+    <string name="about_section_version">Release &amp; Updates</string>
+    <string name="about_section_project">Community &amp; Source</string>
     <string name="about_source_code">Source Code</string>
-    <string name="about_source_code_desc">View source on GitHub</string>
+    <string name="about_source_code_desc">sayakaho/Aperire on GitHub</string>
     <string name="about_check_update">Check for Updates</string>
-    <string name="about_check_update_desc">Currently running the latest version</string>
+    <string name="about_check_update_desc">Click to check for latest release</string>
+    <string name="about_checking_update">Checking for updates…</string>
+    <string name="about_update_available">New release %1$s available (Tap to download)</string>
+    <string name="about_changelog">Changelog</string>
+    <string name="about_changelog_desc">View release notes and version history</string>
+    <string name="about_report_issue">Report an Issue</string>
+    <string name="about_report_issue_desc">Submit bug reports or feature requests</string>
     <string name="about_section_legal">Licenses &amp; Legal</string>
+    <string name="about_project_license">Project License</string>
+    <string name="about_project_license_desc">Apache License 2.0</string>
     <string name="about_licenses">Open Source Licenses</string>
     <string name="about_licenses_desc">Third-party software libraries and dependencies</string>
     <string name="about_privacy_policy">Privacy Policy</string>
