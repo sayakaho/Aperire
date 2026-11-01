@@ -17,17 +17,14 @@ import androidx.compose.material.icons.filled.HistoryEdu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import com.dollchestra.aperire.ui.components.AperireScaffold
-import com.dollchestra.aperire.ui.components.AperireTopAppBar
 import com.dollchestra.aperire.ui.components.SectionHeader
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -99,8 +96,6 @@ fun HistoryContent(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-
     val sections = remember(history) {
         buildReadingHistorySections(
             entries = history,
@@ -132,26 +127,16 @@ fun HistoryContent(
     }
 
     AperireScaffold(
-        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            AperireTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.history_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                actions = actions,
-                scrollBehavior = scrollBehavior
-            )
-        }
-    ) { innerPadding ->
+        title = stringResource(R.string.history_title),
+        actions = actions,
+        contentBottomSpacing = contentPaddingBottom.calculateBottomPadding(),
+        modifier = modifier,
+    ) { contentPadding ->
         if (sections.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .padding(contentPadding),
                 contentAlignment = Alignment.Center
             ) {
                 ExpressiveEmptyState(
@@ -163,12 +148,7 @@ fun HistoryContent(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = innerPadding.calculateTopPadding() + 8.dp,
-                    bottom = contentPaddingBottom.calculateBottomPadding()
-                ),
+                contentPadding = contentPadding,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
             ) {

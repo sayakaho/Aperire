@@ -83,7 +83,6 @@ import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -99,7 +98,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -127,7 +125,6 @@ import com.dollchestra.aperire.domain.library.ImportSortOrder
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.components.AperireScaffold
-import com.dollchestra.aperire.ui.components.AperireTopAppBar
 import com.dollchestra.aperire.ui.components.CreateCategoryDialog
 import com.dollchestra.aperire.ui.components.EmptyStateDecoration
 import com.dollchestra.aperire.ui.components.ExpressiveEmptyState
@@ -257,74 +254,60 @@ fun BookImportContent(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var sheetInitialTab by remember { mutableStateOf(BookImportSettingsTab.Sort) }
 
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-
     AperireScaffold(
-        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            AperireTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.bookshelf_import_cd),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                },
-                actions = {
-                    val hasSelectable = state.allSelectableBooks.isNotEmpty()
-                    val canSelect = !state.isBusy && hasSelectable
+        title = stringResource(R.string.bookshelf_import_cd),
+        actions = {
+            val hasSelectable = state.allSelectableBooks.isNotEmpty()
+            val canSelect = !state.isBusy && hasSelectable
 
-                    IconButton(
-                        onClick = onSelectAll,
-                        enabled = canSelect
-                    ) {
-                        val isAllSelected = canSelect && state.selectedUris.size == state.allSelectableBooks.size
-                        Icon(
-                            imageVector = Icons.Default.SelectAll,
-                            contentDescription = stringResource(R.string.book_import_select_all),
-                            tint = if (isAllSelected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
+            IconButton(
+                onClick = onSelectAll,
+                enabled = canSelect
+            ) {
+                val isAllSelected = canSelect && state.selectedUris.size == state.allSelectableBooks.size
+                Icon(
+                    imageVector = Icons.Default.SelectAll,
+                    contentDescription = stringResource(R.string.book_import_select_all),
+                    tint = if (isAllSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
                     }
+                )
+            }
 
-                    IconButton(
-                        onClick = onClearSelection,
-                        enabled = canSelect && state.selectedUris.isNotEmpty()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Deselect,
-                            contentDescription = stringResource(R.string.book_import_select_none),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+            IconButton(
+                onClick = onClearSelection,
+                enabled = canSelect && state.selectedUris.isNotEmpty()
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Deselect,
+                    contentDescription = stringResource(R.string.book_import_select_none),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
-                    IconButton(
-                        onClick = onRefreshScan,
-                        enabled = !state.isBusy
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.book_management_scan_now_button),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+            IconButton(
+                onClick = onRefreshScan,
+                enabled = !state.isBusy
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = stringResource(R.string.book_management_scan_now_button),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
-                    IconButton(onClick = {
-                        sheetInitialTab = BookImportSettingsTab.Sort
-                        showSettingsSheet = true
-                    }) {
-                        Icon(
-                            imageVector = Icons.Default.Tune,
-                            contentDescription = stringResource(R.string.bookshelf_import_settings_title),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                scrollBehavior = scrollBehavior
-            )
+            IconButton(onClick = {
+                sheetInitialTab = BookImportSettingsTab.Sort
+                showSettingsSheet = true
+            }) {
+                Icon(
+                    imageVector = Icons.Default.Tune,
+                    contentDescription = stringResource(R.string.bookshelf_import_settings_title),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         },
         bottomBar = {
             Surface(
@@ -362,8 +345,10 @@ fun BookImportContent(
                     )
                 }
             }
-        }
-    ) { innerPadding ->
+        },
+        contentBottomSpacing = 16.dp,
+        modifier = modifier,
+    ) { contentPadding ->
         val isReadyStage = state.stage is ImportWorkspaceStage.Ready
         val isInspection = LocalInspectionMode.current
         val readyEntranceProgress by animateFloatAsState(
@@ -374,12 +359,7 @@ fun BookImportContent(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = innerPadding.calculateBottomPadding() + 16.dp
-            ),
+            contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (isReadyStage) {

@@ -55,12 +55,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import com.dollchestra.aperire.ui.components.AperireScaffold
-import com.dollchestra.aperire.ui.components.AperireTopAppBar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -75,7 +73,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -185,7 +182,6 @@ fun AccountsSettingsContent(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val driveAuthLauncher = rememberLauncherForActivityResult(
@@ -214,29 +210,13 @@ fun AccountsSettingsContent(
     }
 
     AperireScaffold(
-        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        title = stringResource(R.string.accounts_title),
+        onBack = { onAction(AccountsAction.NavigateBack) },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        topBar = {
-            AperireTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.accounts_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                onBack = { onAction(AccountsAction.NavigateBack) },
-                scrollBehavior = scrollBehavior
-            )
-        }
-    ) { innerPadding ->
+        modifier = modifier,
+    ) { contentPadding ->
         LazyColumn(
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = 48.dp
-            ),
+            contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 1. 顶部用户头像与已连接云服务 Hero 区域

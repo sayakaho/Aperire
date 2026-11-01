@@ -36,12 +36,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import com.dollchestra.aperire.ui.components.AperireConfirmDialog
 import com.dollchestra.aperire.ui.components.AperireScaffold
-import com.dollchestra.aperire.ui.components.AperireTopAppBar
 import com.dollchestra.aperire.ui.components.ExpressiveEmptyState
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,7 +59,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -126,7 +123,6 @@ fun CategoryManagementContent(
     onAction: (CategoryManagementAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -169,20 +165,10 @@ fun CategoryManagementContent(
     val itemRelativeTopPositions = remember { mutableStateMapOf<String, Float>() }
 
     AperireScaffold(
-        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            AperireTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.bookshelf_settings_manage_categories),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                onBack = { onAction(CategoryManagementAction.NavigateBack) },
-                scrollBehavior = scrollBehavior
-            )
-        },
+        title = stringResource(R.string.bookshelf_settings_manage_categories),
+        onBack = { onAction(CategoryManagementAction.NavigateBack) },
+        modifier = modifier,
+        contentBottomSpacing = 88.dp,
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { showAddCategoryDialog = true },
@@ -197,13 +183,13 @@ fun CategoryManagementContent(
                 }
             )
         }
-    ) { innerPadding ->
+    ) { contentPadding ->
         if (localCategories.isEmpty()) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(contentPadding)
             ) {
                 ExpressiveEmptyState(
                     icon = Icons.Default.Category,
@@ -214,17 +200,11 @@ fun CategoryManagementContent(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
                     .onGloballyPositioned { containerCoordinates = it }
             ) {
                 // 1. 列表主体：包含常规项与在 targetDropIndex 处无边框半透明占位槽
                 LazyColumn(
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 8.dp,
-                        bottom = 88.dp
-                    ),
+                    contentPadding = contentPadding,
                     verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                     modifier = Modifier.fillMaxSize()
                 ) {

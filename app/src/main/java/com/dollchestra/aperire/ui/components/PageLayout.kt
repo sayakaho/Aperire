@@ -9,16 +9,17 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FabPosition
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FabPosition
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarColors
@@ -31,9 +32,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
@@ -55,11 +58,130 @@ object AperireScaffoldDefaults {
     /** 默认内容安全内边距 WindowInsets。 */
     val contentWindowInsets: WindowInsets
         @Composable get() = ScaffoldDefaults.contentWindowInsets
+
+    /** 标准页面水平边距。 */
+    val ContentHorizontalPadding: Dp = 16.dp
+
+    /** 顶栏与首个内容条目之间的标准留白。 */
+    val TopBarContentSpacing: Dp = 8.dp
+
+    /** 列表底部的标准缓冲内边距。 */
+    val BottomContentSpacing: Dp = 32.dp
 }
 
 /**
- * Aperire 全局统一页面脚手架。
- * 默认底色为沉静柔和的 [MaterialTheme.colorScheme.surfaceContainer]，使内部卡片与分段列表天然凸显。
+ * Aperire 统一页面脚手架（纯字符串标题重载）。
+ * 自动装配顶栏并管理滚动联动与内容安全边距。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AperireScaffold(
+    title: String,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    navigationIcon: (@Composable () -> Unit)? = null,
+    bottomBar: @Composable () -> Unit = {},
+    snackbarHost: @Composable () -> Unit = {},
+    floatingActionButton: @Composable () -> Unit = {},
+    floatingActionButtonPosition: FabPosition = FabPosition.End,
+    containerColor: Color = AperireScaffoldDefaults.containerColor,
+    contentColor: Color = contentColorFor(containerColor),
+    contentWindowInsets: WindowInsets = AperireScaffoldDefaults.contentWindowInsets,
+    contentHorizontalPadding: Dp = AperireScaffoldDefaults.ContentHorizontalPadding,
+    contentTopSpacing: Dp = AperireScaffoldDefaults.TopBarContentSpacing,
+    contentBottomSpacing: Dp = AperireScaffoldDefaults.BottomContentSpacing,
+    content: @Composable (contentPadding: PaddingValues) -> Unit
+) {
+    AperireScaffold(
+        title = { Text(title) },
+        modifier = modifier,
+        onBack = onBack,
+        actions = actions,
+        navigationIcon = navigationIcon,
+        bottomBar = bottomBar,
+        snackbarHost = snackbarHost,
+        floatingActionButton = floatingActionButton,
+        floatingActionButtonPosition = floatingActionButtonPosition,
+        containerColor = containerColor,
+        contentColor = contentColor,
+        contentWindowInsets = contentWindowInsets,
+        contentHorizontalPadding = contentHorizontalPadding,
+        contentTopSpacing = contentTopSpacing,
+        contentBottomSpacing = contentBottomSpacing,
+        content = content
+    )
+}
+
+/**
+ * Aperire 统一页面脚手架（自定义组件标题重载）。
+ * 自动装配顶栏并管理滚动联动与内容安全边距。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@JvmName("AperireScaffoldWithComposableTitle")
+@Composable
+fun AperireScaffold(
+    title: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    navigationIcon: (@Composable () -> Unit)? = null,
+    bottomBar: @Composable () -> Unit = {},
+    snackbarHost: @Composable () -> Unit = {},
+    floatingActionButton: @Composable () -> Unit = {},
+    floatingActionButtonPosition: FabPosition = FabPosition.End,
+    containerColor: Color = AperireScaffoldDefaults.containerColor,
+    contentColor: Color = contentColorFor(containerColor),
+    contentWindowInsets: WindowInsets = AperireScaffoldDefaults.contentWindowInsets,
+    contentHorizontalPadding: Dp = AperireScaffoldDefaults.ContentHorizontalPadding,
+    contentTopSpacing: Dp = AperireScaffoldDefaults.TopBarContentSpacing,
+    contentBottomSpacing: Dp = AperireScaffoldDefaults.BottomContentSpacing,
+    content: @Composable (contentPadding: PaddingValues) -> Unit
+) {
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
+    Scaffold(
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            AperireTopAppBar(
+                title = title,
+                onBack = onBack,
+                navigationIcon = navigationIcon,
+                actions = actions,
+                scrollBehavior = scrollBehavior
+            )
+        },
+        bottomBar = bottomBar,
+        snackbarHost = snackbarHost,
+        floatingActionButton = floatingActionButton,
+        floatingActionButtonPosition = floatingActionButtonPosition,
+        containerColor = containerColor,
+        contentColor = contentColor,
+        contentWindowInsets = contentWindowInsets,
+        content = { innerPadding ->
+            val pageContentPadding = remember(
+                innerPadding,
+                contentHorizontalPadding,
+                contentTopSpacing,
+                contentBottomSpacing
+            ) {
+                PaddingValues(
+                    start = contentHorizontalPadding,
+                    end = contentHorizontalPadding,
+                    top = innerPadding.calculateTopPadding() + contentTopSpacing,
+                    bottom = innerPadding.calculateBottomPadding() + contentBottomSpacing
+                )
+            }
+            content(pageContentPadding)
+        }
+    )
+}
+
+/**
+ * Aperire 统一页面脚手架（无顶栏 / 完全自定义 topBar 基础重载）。
+ * 保持对全屏沉浸页或自定义复杂顶栏（如书架多选动画）的完整兼容。
  */
 @Composable
 fun AperireScaffold(
@@ -95,6 +217,7 @@ fun AperireScaffold(
 /**
  * Aperire 全局统一沉浸式顶栏。
  * 滚动时启用垂直梯度消融羽化，顶部遮蔽内容，底部快速羽化至完全透明。
+ * 默认标题排版收敛为 [MaterialTheme.typography.titleLarge] + [FontWeight.Bold]。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -144,7 +267,13 @@ fun AperireTopAppBar(
     }
 
     TopAppBar(
-        title = title,
+        title = {
+            ProvideTextStyle(
+                value = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+            ) {
+                title()
+            }
+        },
         navigationIcon = resolvedNavigationIcon,
         actions = actions,
         windowInsets = windowInsets,
@@ -155,6 +284,33 @@ fun AperireTopAppBar(
                 drawRect(brush = gradientBrush)
             }
         }
+    )
+}
+
+/**
+ * [AperireTopAppBar] 的纯字符串标题便利重载。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AperireTopAppBar(
+    title: String,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    navigationIcon: (@Composable () -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    windowInsets: WindowInsets = TopAppBarDefaults.windowInsets,
+    colors: TopAppBarColors? = null,
+    scrollBehavior: TopAppBarScrollBehavior? = null
+) {
+    AperireTopAppBar(
+        title = { Text(title) },
+        modifier = modifier,
+        onBack = onBack,
+        navigationIcon = navigationIcon,
+        actions = actions,
+        windowInsets = windowInsets,
+        colors = colors,
+        scrollBehavior = scrollBehavior
     )
 }
 
@@ -179,29 +335,23 @@ fun SectionHeader(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Preview(name = "Page Layout & TopAppBar - Light", showBackground = true)
 @Composable
 private fun PageLayoutPreview() {
     AperireTheme {
         AperireScaffold(
-            topBar = {
-                AperireTopAppBar(
-                    title = { Text("设置") },
-                    onBack = {},
-                    actions = {
-                        IconButton(onClick = {}) {
-                            Icon(Icons.Default.MoreVert, contentDescription = null)
-                        }
-                    }
-                )
+            title = "设置",
+            onBack = {},
+            actions = {
+                IconButton(onClick = {}) {
+                    Icon(Icons.Default.MoreVert, contentDescription = null)
+                }
             }
         ) { paddingValues ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
-                    .padding(16.dp)
             ) {
                 SectionHeader("阅读器偏好")
             }
@@ -209,28 +359,21 @@ private fun PageLayoutPreview() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Preview(name = "Page Layout & TopAppBar - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun PageLayoutDarkPreview() {
     AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
         AperireScaffold(
-            topBar = {
-                AperireTopAppBar(
-                    title = { Text("外观与排版") },
-                    onBack = {}
-                )
-            }
+            title = "外观与排版",
+            onBack = {}
         ) { paddingValues ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
-                    .padding(16.dp)
             ) {
                 SectionHeader("字体设置")
             }
         }
     }
 }
-

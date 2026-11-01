@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
@@ -42,10 +43,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import com.dollchestra.aperire.ui.components.AperireScaffold
-import com.dollchestra.aperire.ui.components.AperireTopAppBar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -58,13 +57,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import com.dollchestra.aperire.ui.theme.DefaultSeedColorPresets
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.system.AppLanguage
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
@@ -92,6 +91,7 @@ sealed interface AppearanceAction {
     data class ToggleAmoledDark(val enabled: Boolean) : AppearanceAction
     data class SelectPaletteStyle(val style: PaletteStylePreference) : AppearanceAction
     data class SelectSpecVersion(val spec: ColorSpecVersion) : AppearanceAction
+    data class SelectLanguage(val language: AppLanguage) : AppearanceAction
     data object NavigateToPalettePreview : AppearanceAction
     data object NavigateBack : AppearanceAction
 }
@@ -106,9 +106,11 @@ fun AppearanceSettingsScreen(
     onNavigateToPalettePreview: () -> Unit = {}
 ) {
     val settings by viewModel.settings.collectAsState()
+    val currentLanguage by viewModel.currentLanguage.collectAsState()
 
     AppearanceSettingsContent(
         settings = settings,
+        currentLanguage = currentLanguage,
         onAction = { action ->
             when (action) {
                 AppearanceAction.NavigateBack -> onBack()
@@ -118,6 +120,7 @@ fun AppearanceSettingsScreen(
                 is AppearanceAction.ToggleAmoledDark -> viewModel.setAmoledDark(action.enabled)
                 is AppearanceAction.SelectPaletteStyle -> viewModel.setPaletteStyle(action.style)
                 is AppearanceAction.SelectSpecVersion -> viewModel.setSpecVersion(action.spec)
+                is AppearanceAction.SelectLanguage -> viewModel.setLanguage(action.language)
             }
         }
     )
@@ -127,36 +130,19 @@ fun AppearanceSettingsScreen(
 @Composable
 fun AppearanceSettingsContent(
     settings: AppearanceSettings,
+    currentLanguage: AppLanguage = AppLanguage.System,
     onAction: (AppearanceAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-
     var showCustomColorDialog by remember { mutableStateOf(false) }
 
     AperireScaffold(
-        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            AperireTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.appearance_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                onBack = { onAction(AppearanceAction.NavigateBack) },
-                scrollBehavior = scrollBehavior
-            )
-        }
-    ) { innerPadding ->
+        title = stringResource(R.string.appearance_title),
+        onBack = { onAction(AppearanceAction.NavigateBack) },
+        modifier = modifier,
+    ) { contentPadding ->
         LazyColumn(
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = 48.dp
-            ),
+            contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // 1. Aperire 专属微缩手机 Hero 模拟器
@@ -216,7 +202,25 @@ fun AppearanceSettingsContent(
                 }
             }
 
-            // 4. 色彩体系与风格 (与设置主界面保持一致圆形 Icon 风格，可再度展开)
+            // 4. 应用语言 (紧随主题模式之后，MD3E 下拉胶囊项)
+            item {
+                SectionHeader(title = stringResource(R.string.appearance_language_title))
+
+                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                    item(key = "appLanguage") {
+                        SegmentedDropdownItem(
+                            title = stringResource(R.string.appearance_language_title),
+                            selectedValue = currentLanguage,
+                            options = AppLanguage.entries,
+                            onOptionSelected = { onAction(AppearanceAction.SelectLanguage(it)) },
+                            icon = Icons.Default.Language,
+                            labelProvider = { stringResource(it.labelRes) }
+                        )
+                    }
+                }
+            }
+
+            // 5. 色彩体系与风格 (与设置主界面保持一致圆形 Icon 风格，可再度展开)
             item {
                 val context = LocalContext.current
                 val currentSeedColor = remember(settings.seedColorHex) {
@@ -238,7 +242,7 @@ fun AppearanceSettingsContent(
                 )
             }
 
-            // 5. 调色板全景预览入口（独立单个分段项）
+            // 6. 调色板全景预览入口（独立单个分段项）
             item {
                 SectionHeader(title = stringResource(R.string.palette_preview_title))
 
