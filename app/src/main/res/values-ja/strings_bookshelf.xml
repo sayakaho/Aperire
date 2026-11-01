@@ -144,12 +144,13 @@
     <string name="bookshelf_import_from_directory_desc">設定されたフォルダとルールに従って新着書籍を追加</string>
     <string name="bookshelf_import_settings_title">インポート設定</string>
     <string name="bookshelf_import_settings_desc">スキャン先フォルダとファイル除外ルールを管理</string>
-    <string name="bookshelf_import_no_directory_hint">先にスキャン先フォルダを追加してください</string>
     <string name="bookshelf_import_scan_result">%1$d 冊の新しい本を追加しました</string>
     <string name="bookshelf_import_scan_none">新しい本は見つかりませんでした</string>
     <string name="bookshelf_import_permission_revoked">フォルダの権限が切れました。再許可してください</string>
     <string name="bookshelf_sync_scanning">フォルダをスキャン中…</string>
     <string name="bookshelf_sync_scanned_count">%1$d 冊の本が見つかりました…</string>
+    <string name="bookshelf_sync_scanned_count_prefix">検出</string>
+    <string name="bookshelf_sync_scanned_count_suffix">冊の本</string>
     <string name="bookshelf_sync_importing">書籍をインポート中…</string>
     <string name="book_management_dir_permission_revoked">権限が切れました。タップして再許可</string>
 
@@ -179,7 +180,6 @@
     <string name="book_management_last_scan_prefix">前回スキャン: %1$s</string>
     <string name="book_management_scan_triggered">スキャンを開始しました</string>
     <string name="book_import_select_all">全選択</string>
-    <string name="book_import_invert_selection">反転</string>
     <string name="book_import_select_none">選択解除</string>
     <string name="book_import_category_section">カテゴリに追加</string>
     <string name="book_import_action_title">インポート</string>

@@ -2,6 +2,7 @@ package com.dollchestra.aperire.data.storage
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.util.Log
 import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
@@ -114,6 +115,9 @@ class BookScanner(private val context: Context) {
             .filter { it.isNotEmpty() }
             .toSet()
 
+        var lastProgressEmitTime = 0L
+        var lastEmittedCount = 0
+
         Log.d(TAG, "Starting scan with ${settings.scanDirectories.size} directories, minSize: ${settings.minFileSizeKb}KB, extensions: $extensions")
 
         val isMultiDir = settings.scanDirectories.size > 1
@@ -178,7 +182,12 @@ class BookScanner(private val context: Context) {
                                             lastModified = lastModified
                                         )
                                     )
-                                    onProgress?.invoke(results.size, currentDirName)
+                                    val now = SystemClock.uptimeMillis()
+                                    if (now - lastProgressEmitTime >= 60L) {
+                                        lastProgressEmitTime = now
+                                        lastEmittedCount = results.size
+                                        onProgress?.invoke(results.size, currentDirName)
+                                    }
                                 }
                             }
                         }
@@ -191,6 +200,9 @@ class BookScanner(private val context: Context) {
                     throw e
                 }
             }
+        }
+        if (lastEmittedCount != results.size) {
+            onProgress?.invoke(results.size, "")
         }
         Log.d(TAG, "Scan finished. Found ${results.size} files matching criteria.")
         return results

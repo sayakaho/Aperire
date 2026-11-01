@@ -144,12 +144,13 @@
     <string name="bookshelf_import_from_directory_desc">Auto-import new books using configured folders and rules</string>
     <string name="bookshelf_import_settings_title">Import Settings</string>
     <string name="bookshelf_import_settings_desc">Manage scan directories and file filter rules</string>
-    <string name="bookshelf_import_no_directory_hint">Please add a scan directory first</string>
     <string name="bookshelf_import_scan_result">Imported %1$d new book(s)</string>
-    <string name="bookshelf_import_scan_none">No new books found</string>
+    <string name="bookshelf_import_scan_none">No New Books Found</string>
     <string name="bookshelf_import_permission_revoked">Folder permission expired. Please re-authorize</string>
     <string name="bookshelf_sync_scanning">Scanning directories…</string>
     <string name="bookshelf_sync_scanned_count">Found %1$d books…</string>
+    <string name="bookshelf_sync_scanned_count_prefix">Found</string>
+    <string name="bookshelf_sync_scanned_count_suffix">books</string>
     <string name="bookshelf_sync_importing">Importing books…</string>
     <string name="book_management_dir_permission_revoked">Permission expired. Tap to re-authorize</string>
 
@@ -179,7 +180,6 @@
     <string name="book_management_last_scan_prefix">Last scanned: %1$s</string>
     <string name="book_management_scan_triggered">Scan started</string>
     <string name="book_import_select_all">Select All</string>
-    <string name="book_import_invert_selection">Invert</string>
     <string name="book_import_select_none">Deselect All</string>
     <string name="book_import_category_section">Add to Category</string>
     <string name="book_import_action_title">Import</string>
