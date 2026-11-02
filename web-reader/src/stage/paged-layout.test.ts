@@ -169,24 +169,27 @@ describe('PagedLayout Isolation & Zero-Scroll Transform Engine', () => {
             fromX: -120
         });
 
-        expect(pagedLayout.getCurrentOffsetX()).toBe(400);
-        expect(dummySection.style.transform).toBe('translate3d(-400px, 0, 0)');
+        // 翻页步长 = 视口宽 400 + 列间隙 16 = 416
+        expect(pagedLayout.getCurrentOffsetX()).toBe(416);
+        expect(dummySection.style.transform).toBe('translate3d(-416px, 0, 0)');
         expect(reportedPage).toBe(2);
 
         animationResolver!();
         await Promise.resolve();
         await Promise.resolve();
 
-        // 动画完成后舞台 transform 必须锁定在 -400px，绝不可被清空回跳到 0px
-        expect(pagedLayout.getCurrentOffsetX()).toBe(400);
-        expect(dummySection.style.transform).toBe('translate3d(-400px, 0, 0)');
+        // 动画完成后舞台 transform 必须锁定在 -416px，绝不可被清空回跳到 0px
+        expect(pagedLayout.getCurrentOffsetX()).toBe(416);
+        expect(dummySection.style.transform).toBe('translate3d(-416px, 0, 0)');
     });
 
     it('should compute accurate block page index when stage already has a negative transform offset', () => {
+        // 每页内容宽 400、列间隙 16，故单页步长 416；第 3 页的绝对左边界为 832
         const blocks = [
-            { getBoundingClientRect: () => ({ left: -400, right: 0 }) },
+            { getBoundingClientRect: () => ({ left: -416, right: 0 }) },
             { getBoundingClientRect: () => ({ left: 0, right: 400 }) },
-            { getBoundingClientRect: () => ({ left: 400, right: 800 }) }
+            // 该 rect 对应舞台已平移 -416px 时的测量结果：832 - 416 = 416
+            { getBoundingClientRect: () => ({ left: 416, right: 832 }) }
         ];
         const dummySection = {
             scrollWidth: 1200,
@@ -202,17 +205,18 @@ describe('PagedLayout Isolation & Zero-Scroll Transform Engine', () => {
             newBodyClasses: []
         });
 
-        // 处于第 2 页 (currentOffsetX = 400)，此时第 3 页段落相对于视口的 rect.left 为 400，绝对坐标为 400 + 400 = 800
+        // 未平移时 blockIndex = 1 的 rect.left 为 0，绝对坐标 0，归属第 1 页
         pagedLayout.scrollToBlock(1);
         expect(pagedLayout.getCurrentOffsetX()).toBe(0);
 
-        // 模拟已翻到第 2 页 (offset = 400)
-        (pagedLayout as any).applyStageOffset(400);
-        expect(pagedLayout.getCurrentOffsetX()).toBe(400);
+        // 模拟已翻到第 2 页 (offset = 416)
+        (pagedLayout as any).applyStageOffset(416);
+        expect(pagedLayout.getCurrentOffsetX()).toBe(416);
 
-        // 跳转到 blockIndex = 2 (rect.left = 400 -> absoluteLeft = 800 -> targetPage = 2 -> targetX = 800)
+        // 跳转 blockIndex = 2：rect.left = 416 -> 绝对坐标 416 + 416 = 832
+        // targetPage = floor((832 + 2) / 416) = 2 -> targetX = 832
         pagedLayout.scrollToBlock(2);
-        expect(pagedLayout.getCurrentOffsetX()).toBe(800);
-        expect(dummySection.style.transform).toBe('translate3d(-800px, 0, 0)');
+        expect(pagedLayout.getCurrentOffsetX()).toBe(832);
+        expect(dummySection.style.transform).toBe('translate3d(-832px, 0, 0)');
     });
 });
