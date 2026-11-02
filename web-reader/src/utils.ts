@@ -57,8 +57,39 @@ export function getScrollHeight(): number {
     return Math.max(
         document.documentElement?.scrollHeight || 0,
         document.body?.scrollHeight || 0,
-        window.innerHeight
+        getViewportHeight()
     );
+}
+
+/**
+ * 获取高精度浮点视口宽度（CSS像素）。
+ * 杜绝 window.innerWidth 将高分屏非整数视口宽度向下截断为整数导致的累计分页偏移（Subpixel Drift）。
+ */
+export function getViewportWidth(): number {
+    if (typeof window === 'undefined') return 1;
+    if (window.visualViewport && typeof window.visualViewport.width === 'number' && window.visualViewport.width > 0) {
+        return window.visualViewport.width;
+    }
+    if (typeof document !== 'undefined' && document.documentElement && typeof document.documentElement.getBoundingClientRect === 'function') {
+        const rectW = document.documentElement.getBoundingClientRect().width;
+        if (rectW > 0) return rectW;
+    }
+    return window.innerWidth || 1;
+}
+
+/**
+ * 获取高精度浮点视口高度（CSS像素）。
+ */
+export function getViewportHeight(): number {
+    if (typeof window === 'undefined') return 1;
+    if (window.visualViewport && typeof window.visualViewport.height === 'number' && window.visualViewport.height > 0) {
+        return window.visualViewport.height;
+    }
+    if (typeof document !== 'undefined' && document.documentElement && typeof document.documentElement.getBoundingClientRect === 'function') {
+        const rectH = document.documentElement.getBoundingClientRect().height;
+        if (rectH > 0) return rectH;
+    }
+    return window.innerHeight || 1;
 }
 
 function waitForHtmlImage(img: HTMLImageElement): Promise<void> {

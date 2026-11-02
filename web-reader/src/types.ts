@@ -30,6 +30,7 @@ export interface PaletteState {
     bgHex: string;
     fgHex: string;
     imgBrightness: number;
+    isDark?: boolean;
 }
 
 export interface TypographyState {
@@ -78,6 +79,7 @@ export interface InitialReaderConfig {
     pageTurnAnimation: PageTurnAnimationType;
     paragraphSpacingDp: number;
     imgBrightness: number;
+    isDark?: boolean;
     fontFamily?: string;
     fontWeight?: number;
     letterSpacingPx?: number;

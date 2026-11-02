@@ -35,6 +35,7 @@ function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 bgHex: cmd.bgHex,
                 fgHex: cmd.fgHex,
                 imgBrightness: cmd.imgBrightness ?? 1.0,
+                isDark: cmd.isDark ?? false,
             });
             break;
         case 'APPLY_TYPOGRAPHY': {

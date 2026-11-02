@@ -634,4 +634,85 @@ class EpubChapterPipelineTest {
             assertEquals("1520", img.attr("height"))
         }
     }
+
+    @Test
+    fun testRebaseImageMarksBlockImageAndImageContainer() {
+        val input = """
+            <html><body>
+            <p><img src="chapter1.png" alt="独占插图" /></p>
+            <figure><img src="chapter2.png" alt="Figure插图" /><figcaption>插画说明</figcaption></figure>
+            <div><a><img src="chapter3.png" alt="链接包裹插图" /></a></div>
+            </body></html>
+        """.trimIndent()
+
+        val doc = org.jsoup.Jsoup.parse(input)
+        pipeline.rebaseRelativeUrls(doc, "chapter.xhtml")
+
+        val p = doc.selectFirst("p")!!
+        val pImg = p.selectFirst("img")!!
+        assertTrue("单图段落应获得 mr-image-container 类", p.hasClass("mr-image-container"))
+        assertTrue("独占段落插图应获得 mr-block-img 类", pImg.hasClass("mr-block-img"))
+
+        val figure = doc.selectFirst("figure")!!
+        val figImg = figure.selectFirst("img")!!
+        assertTrue("Figure 容器应获得 mr-image-container 类", figure.hasClass("mr-image-container"))
+        assertTrue("Figure 内插图应获得 mr-block-img 类", figImg.hasClass("mr-block-img"))
+
+        val div = doc.selectFirst("div")!!
+        val divImg = div.selectFirst("img")!!
+        assertTrue("<a> 包裹的独占单图父容器应获得 mr-image-container 类", div.hasClass("mr-image-container"))
+        assertTrue("<a> 包裹的独占单图应获得 mr-block-img 类", divImg.hasClass("mr-block-img"))
+    }
+
+    @Test
+    fun testRebaseImageMarksInlineImageWhenSurroundedByText() {
+        val input = """
+            <html><body>
+            <p>请按 <img src="button_a.png" width="16" height="16" /> 键继续，或点击 <img src="icon.png" /> 图标。</p>
+            </body></html>
+        """.trimIndent()
+
+        val doc = org.jsoup.Jsoup.parse(input)
+        pipeline.rebaseRelativeUrls(doc, "chapter.xhtml")
+
+        val p = doc.selectFirst("p")!!
+        val imgs = p.select("img")
+        assertFalse("有文字混排的段落不应获得 mr-image-container 类", p.hasClass("mr-image-container"))
+        assertEquals(2, imgs.size)
+        assertTrue("行内混排小图应打上 mr-inline-img 类", imgs[0].hasClass("mr-inline-img"))
+        assertTrue("行内未标注尺寸的小图也应打上 mr-inline-img 类", imgs[1].hasClass("mr-inline-img"))
+        assertFalse("行内图不应打上 mr-block-img 类", imgs[0].hasClass("mr-block-img"))
+    }
+
+    @Test
+    fun testWrapInStageStructureMarksSingleIllustrationChapter() {
+        val doc = org.jsoup.Jsoup.parse("<html><body><p class=\"mr-image-container\"><img class=\"mr-block-img\" src=\"cover.jpg\" /></p></body></html>")
+        val html = pipeline.wrapInStageStructure(doc, chapterIndex = 0, isSingleIllustration = true)
+        assertTrue("单图彩插章节应在外壳 section 上添加 mr-single-illustration-chapter 类", html.contains("mr-single-illustration-chapter"))
+    }
+
+    @Test
+    fun testGroupMultiImagePagesPairsConsecutiveLandscapeImages() {
+        val input = """
+            <html><body>
+            <figure class="illust mr-image-container"><img class="mr-block-img" src="portrait.jpg" width="1400" height="2000" /></figure>
+            <figure class="illust mr-image-container"><img class="mr-block-img" src="land1.jpg" width="2000" height="1400" /></figure>
+            <figure class="illust mr-image-container"><img class="mr-block-img" src="land2.jpg" width="2000" height="1400" /></figure>
+            </body></html>
+        """.trimIndent()
+
+        val doc = org.jsoup.Jsoup.parse(input)
+        pipeline.groupMultiImagePages(doc)
+
+        val multiPages = doc.select(".mr-multi-image-page")
+        assertEquals("应包装生成 1 个双图同屏容器", 1, multiPages.size)
+
+        val wrappedFigures = multiPages[0].select(".mr-image-container")
+        assertEquals("多图容器内应包含 2 个横向插画容器", 2, wrappedFigures.size)
+        assertTrue("多图容器应包含 land1.jpg", wrappedFigures[0].selectFirst("img")!!.attr("src").contains("land1.jpg"))
+        assertTrue("多图容器应包含 land2.jpg", wrappedFigures[1].selectFirst("img")!!.attr("src").contains("land2.jpg"))
+
+        val portraitFigure = doc.selectFirst("figure img[src='portrait.jpg']")?.parent()
+        assertFalse("纵向大图不应被打包进多图容器", portraitFigure?.parent()?.hasClass("mr-multi-image-page") == true)
+    }
 }

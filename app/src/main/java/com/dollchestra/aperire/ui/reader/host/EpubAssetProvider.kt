@@ -240,8 +240,15 @@ class EpubAssetProvider(
                 ""
             }
 
+            val darkModeClassScript = if (isDark) {
+                """<script>document.documentElement.classList.add('dark-mode');</script>"""
+            } else {
+                ""
+            }
+
             val baseThemeInjection = """
                 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+                $darkModeClassScript
                 <style id="mr-initial-theme">
                     :root {
                         --reader-bg: $bgHex !important;
@@ -252,6 +259,7 @@ class EpubAssetProvider(
                         --reader-padding-bottom: 0px !important;
                         --reader-padding-left: 0px !important;
                         --reader-padding-right: 0px !important;
+                        --reader-img-brightness: ${if (isDark) "0.82" else "1.0"} !important;
                     }
                     html, body {
                         background-color: $bgHex !important;

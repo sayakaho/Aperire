@@ -41,6 +41,7 @@ export interface InboundApplyPaletteCommand {
     bgHex: string;
     fgHex: string;
     imgBrightness?: number;
+    isDark?: boolean;
 }
 
 export interface InboundApplyTypographyCommand {

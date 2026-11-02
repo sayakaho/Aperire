@@ -155,29 +155,92 @@ class EpubChapterPipeline(
         }
 
         val harvest = ChapterHarvest(chapterIndex, wordCount, chapterIllustrations)
-        val html = wrapInStageStructure(doc, chapterIndex)
+        groupMultiImagePages(doc)
+        val isSingleIllustration = chapterIllustrations.size == 1 && wordCount == 0L
+        val html = wrapInStageStructure(doc, chapterIndex, isSingleIllustration)
         processedChapterCache.put(htmlCacheKey, CachedChapter(html, harvest))
         return html to harvest
+    }
+
+    /**
+     * 将可同屏容纳的连续单图容器预包装入 `<div class="mr-multi-image-page">`，
+     * 消除多栏流式匿名列盒无法整体垂直居中的规范限制。
+     */
+    internal fun groupMultiImagePages(doc: Document) {
+        val containers = doc.select(".mr-image-container").filter { el ->
+            !el.parents().any { it.hasClass("mr-multi-image-page") }
+        }
+        var i = 0
+        while (i < containers.size) {
+            val c1 = containers[i]
+            val img1 = c1.selectFirst("img")
+            val w1 = img1?.attr("width")?.toIntOrNull() ?: 0
+            val h1 = img1?.attr("height")?.toIntOrNull() ?: 0
+            val r1 = if (w1 > 0) h1.toFloat() / w1 else 1f
+
+            val group = mutableListOf(c1)
+            var currentRatioSum = r1
+
+            var j = i + 1
+            while (j < containers.size) {
+                val cNext = containers[j]
+                if (cNext.previousElementSibling() != group.last()) break
+                val imgNext = cNext.selectFirst("img")
+                val wNext = imgNext?.attr("width")?.toIntOrNull() ?: 0
+                val hNext = imgNext?.attr("height")?.toIntOrNull() ?: 0
+                val rNext = if (wNext > 0) hNext.toFloat() / wNext else 1f
+
+                if (currentRatioSum + rNext <= MAX_MULTI_IMAGE_RATIO_SUM && group.size < MAX_MULTI_IMAGE_PER_PAGE) {
+                    group.add(cNext)
+                    currentRatioSum += rNext
+                    j++
+                } else {
+                    break
+                }
+            }
+
+            if (group.size > 1) {
+                val wrapper = doc.createElement("div")
+                wrapper.addClass("mr-multi-image-page")
+                c1.before(wrapper)
+                for (el in group) {
+                    wrapper.appendChild(el)
+                }
+                i = j
+            } else {
+                i++
+            }
+        }
     }
 
     /**
      * 将正文节点包装入规范的标准章节节点结构 (`<section class="mr-chapter">`)。
      * 直接输出标准语义化 section 外壳，坚决不嵌套任何多余的 `#mr-active-stage` 容器节点。
      */
-    internal fun wrapInStageStructure(doc: Document, chapterIndex: Int): String {
+    internal fun wrapInStageStructure(
+        doc: Document,
+        chapterIndex: Int,
+        isSingleIllustration: Boolean = false
+    ): String {
         val body = doc.body() ?: return doc.outerHtml()
+
+        val singleIllustClass = if (isSingleIllustration) " mr-single-illustration-chapter" else ""
 
         // 若正文已具备标准 section.mr-chapter，补齐属性后返回，杜绝重复嵌套
         val existingSection = body.selectFirst("section.mr-chapter")
         if (existingSection != null) {
             existingSection.attr("id", "chapter-$chapterIndex")
             existingSection.attr("data-chapter-index", chapterIndex.toString())
+            if (isSingleIllustration && !existingSection.hasClass("mr-single-illustration-chapter")) {
+                existingSection.addClass("mr-single-illustration-chapter")
+            }
             return doc.outerHtml()
         }
 
         val section = doc.createElement("section")
         val bodyClass = body.className().trim()
-        val sectionClass = if (bodyClass.isNotEmpty()) "mr-chapter $bodyClass" else "mr-chapter"
+        val baseClass = if (bodyClass.isNotEmpty()) "mr-chapter $bodyClass" else "mr-chapter"
+        val sectionClass = "$baseClass$singleIllustClass"
         section.attr("class", sectionClass)
         section.attr("id", "chapter-$chapterIndex")
         section.attr("data-chapter-index", chapterIndex.toString())
@@ -398,6 +461,30 @@ class EpubChapterPipeline(
                             }
                         }
                     }
+
+                    val parent = node.parent()
+                    val parentTag = parent?.normalName()
+                    val isDirectSingleChild = parent != null && parent.children().size == 1 && parent.ownText().isBlank()
+
+                    if (parentTag == "figure") {
+                        node.addClass("mr-block-img")
+                        parent.addClass("mr-image-container")
+                    } else if (isDirectSingleChild && parentTag in listOf("p", "div")) {
+                        parent.addClass("mr-image-container")
+                        node.addClass("mr-block-img")
+                    } else if (parentTag == "a" && isDirectSingleChild) {
+                        val grandParent = parent.parent()
+                        if (grandParent != null && grandParent.children().size == 1 && grandParent.ownText().isBlank() &&
+                            grandParent.normalName() in listOf("p", "div", "figure")
+                        ) {
+                            grandParent.addClass("mr-image-container")
+                            node.addClass("mr-block-img")
+                        }
+                    } else if (parentTag in listOf("p", "span", "h1", "h2", "h3", "h4", "h5", "h6", "li", "td", "th")) {
+                        if (w in 1..120 || h in 1..120 || (w <= 0 && h <= 0)) {
+                            node.addClass("mr-inline-img")
+                        }
+                    }
                     return
                 }
 
@@ -577,6 +664,9 @@ class EpubChapterPipeline(
         private const val MIN_ILLUSTRATION_DIMENSION = 120
         private const val MIN_ILLUSTRATION_AREA = 36_000L
         private const val MAX_ILLUSTRATION_ASPECT_RATIO = 5.5f
+
+        private const val MAX_MULTI_IMAGE_RATIO_SUM = 1.55f
+        private const val MAX_MULTI_IMAGE_PER_PAGE = 2
 
         /**
          * 插图几何尺寸与比例过滤规则，剔除细长分割线、装饰性小图标与非标比例位图。

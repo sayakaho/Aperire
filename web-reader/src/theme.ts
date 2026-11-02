@@ -4,7 +4,7 @@ import type {
 } from './types';
 import { THEME_MANAGED_CLASSES } from './types';
 import { readerStore } from './store';
-import { purgeInitialTheme } from './utils';
+import { purgeInitialTheme, getViewportWidth, getViewportHeight } from './utils';
 
 export function applyPaletteToDom(palette: PaletteState): void {
     const root = document.documentElement;
@@ -12,7 +12,11 @@ export function applyPaletteToDom(palette: PaletteState): void {
     root.style.setProperty('--reader-fg', palette.fgHex, 'important');
     root.style.setProperty('--reader-img-brightness', `${palette.imgBrightness ?? 1.0}`, 'important');
 
+    const isDark = Boolean(palette.isDark ?? (palette.imgBrightness < 0.9));
+    root.classList.toggle('dark-mode', isDark);
+
     if (document.body) {
+        document.body.classList.toggle('dark-mode', isDark);
         document.body.style.setProperty('background-color', palette.bgHex, 'important');
         document.body.style.setProperty('color', palette.fgHex, 'important');
     }
@@ -100,8 +104,8 @@ let lastViewportW = 0;
 let lastViewportH = 0;
 
 export const updateViewportVars = (): void => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const w = getViewportWidth();
+    const h = getViewportHeight();
     if (w <= 0 || h <= 0) return;
     if (w === lastViewportW && h === lastViewportH) return;
     lastViewportW = w;

@@ -111,6 +111,7 @@ data class InitialReaderConfig(
     val pageTurnAnimation: ReaderPageTurnAnimation,
     val paraSpacingPx: Float,
     val imgBrightness: Float,
+    val isDark: Boolean = false,
     val fontFamily: String? = null,
     val fontWeight: Int? = null,
     val letterSpacingPx: Float? = null,
@@ -138,7 +139,8 @@ sealed class ReaderInboundCommand {
     data class ApplyPalette(
         val bgHex: String,
         val fgHex: String,
-        val imgBrightness: Float = 1.0f
+        val imgBrightness: Float = 1.0f,
+        val isDark: Boolean = false
     ) : ReaderInboundCommand()
 
     @Serializable
@@ -330,7 +332,8 @@ object EpubSliceMapper {
     ): ReaderInboundCommand.ApplyPalette = ReaderInboundCommand.ApplyPalette(
         bgHex = bgHex,
         fgHex = fgHex,
-        imgBrightness = mapImageBrightness(isDark)
+        imgBrightness = mapImageBrightness(isDark),
+        isDark = isDark
     )
 
     fun createTypographyCommand(
@@ -397,6 +400,7 @@ object EpubSliceMapper {
         pageTurnAnimation = mapPageTurnAnimation(settings.pageTurnAnimation),
         paraSpacingPx = settings.paragraphSpacingDp,
         imgBrightness = mapImageBrightness(isDark),
+        isDark = isDark,
         fontFamily = mapFontFamily(settings.fontPreset),
         fontWeight = settings.fontWeight,
         letterSpacingPx = settings.letterSpacingSp,

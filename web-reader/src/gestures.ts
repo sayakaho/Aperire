@@ -1,7 +1,7 @@
 import type { TapAction, TapConfig } from './types';
 import { Bridge } from './bridge';
 import { readerStore, getMetadata, isPaged } from './store';
-import { getScrollY } from './utils';
+import { getScrollY, getViewportWidth, getViewportHeight } from './utils';
 import { stageManager } from './stage';
 
 function isInteractiveElement(target: EventTarget | null): boolean {
@@ -228,8 +228,10 @@ function tryDispatchTap(
         if (isInteractiveElement(hitEl)) {
             return true;
         }
-        const fractionX = window.innerWidth > 0 ? (clientX / window.innerWidth) : 0.5;
-        const fractionY = window.innerHeight > 0 ? (clientY / window.innerHeight) : 0.5;
+        const vw = getViewportWidth();
+        const vh = getViewportHeight();
+        const fractionX = vw > 0 ? (clientX / vw) : 0.5;
+        const fractionY = vh > 0 ? (clientY / vh) : 0.5;
         handleTap(fractionX, fractionY);
         return true;
     }

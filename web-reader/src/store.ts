@@ -21,6 +21,7 @@ export const DEFAULT_READER_STATE: Readonly<ReaderState> = Object.freeze({
         bgHex: '#ffffff',
         fgHex: '#000000',
         imgBrightness: 1.0,
+        isDark: false,
     }),
     typography: Object.freeze({
         fontSizePx: 18,
@@ -162,6 +163,7 @@ export function initReaderState(cfg: InitialReaderConfig): void {
         bgHex: cfg.bgHex,
         fgHex: cfg.fgHex,
         imgBrightness: cfg.imgBrightness ?? 1.0,
+        isDark: cfg.isDark ?? false,
     });
     readerStore.update('typography', {
         fontSizePx: cfg.fontSizeSp,
