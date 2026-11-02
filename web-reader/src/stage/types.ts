@@ -27,6 +27,7 @@ export interface TurnPageContext {
     totalChapters: number;
     scrollOverlapPx: number;
     fromX?: number;
+    velocity?: number;
 }
 
 export interface ScrollProgressInfo {

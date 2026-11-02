@@ -11,6 +11,8 @@ import {
     syncBodyClasses,
     findFirstVisibleBlock,
     findImageElementByPath,
+    getViewportWidth,
+    getViewportHeight,
     BLOCK_SELECTOR,
     type VisibleBlock
 } from '../utils';
@@ -18,10 +20,13 @@ import {
     executePageTurnTransition,
     executeSpringBackTransition,
     resetAnimationLayers,
-    applyDragFollow
+    applyDragFollow,
+    computeTransitionDuration
 } from '../motion';
 
 const PAGED_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'paged-mode']);
+
+const PAGED_COLUMN_GAP = 16;
 
 /**
  * 水平多栏分页模式下的物理分页与归一化进度度量纯函数
@@ -117,28 +122,30 @@ export class PagedLayout implements LayoutEngine {
             this.currentSection = sec;
             this.cachedBlocks = Array.from(sec.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
         }
-        const vw = Math.max(1, window.innerWidth || 1);
-        const vh = Math.max(1, window.innerHeight || 1);
+        const vw = Math.max(1, getViewportWidth());
+        const vh = Math.max(1, getViewportHeight());
         const rawScrollWidth = sec?.scrollWidth || document.documentElement?.scrollWidth || document.body?.scrollWidth || vw;
         const totalW = Math.max(vw, rawScrollWidth);
-        const totalPages = Math.max(1, Math.ceil((totalW - 2) / vw));
-        const maxScrollX = Math.max(0, (totalPages - 1) * vw);
+        const gap = PAGED_COLUMN_GAP;
+        const step = vw + gap;
+        const totalPages = Math.max(1, Math.ceil((totalW + gap - 2) / step));
+        const maxScrollX = Math.max(0, (totalPages - 1) * step);
 
         this.metrics = {
             viewportWidth: vw,
             viewportHeight: vh,
-            totalExtent: totalPages * vw,
+            totalExtent: maxScrollX + step,
             maxScroll: maxScrollX,
             totalPages,
-            step: vw
+            step
         };
         this.isDirty = false;
 
         if (this.currentOffsetX > maxScrollX) {
             this.applyStageOffset(maxScrollX);
-        } else if (this.currentOffsetX > 0 && vw > 0) {
-            const alignedPage = Math.min(totalPages - 1, Math.round(this.currentOffsetX / vw));
-            const alignedOffset = alignedPage * vw;
+        } else if (this.currentOffsetX > 0 && step > 0) {
+            const alignedPage = Math.min(totalPages - 1, Math.round(this.currentOffsetX / step));
+            const alignedOffset = alignedPage * step;
             if (alignedOffset !== this.currentOffsetX) {
                 this.applyStageOffset(alignedOffset);
             }
@@ -362,6 +369,7 @@ export class PagedLayout implements LayoutEngine {
         const currentChapterIndex = context.currentChapterIndex;
         const totalChapters = context.totalChapters;
         const dragDx = context.fromX !== undefined ? context.fromX : 0;
+        const velocity = context.velocity ?? 0;
         const { step, maxScroll } = this.getMetrics();
         const fromOffsetX = this.currentOffsetX;
 
@@ -379,6 +387,8 @@ export class PagedLayout implements LayoutEngine {
         const nextOffsetX = Math.min(maxScroll, fromOffsetX + step);
         this.currentOffsetX = nextOffsetX;
         const animType = getPageTurnAnimation();
+        const remainingPx = Math.max(0, step - Math.abs(dragDx));
+        const duration = computeTransitionDuration(remainingPx, velocity);
 
         executePageTurnTransition({
             stage,
@@ -388,6 +398,7 @@ export class PagedLayout implements LayoutEngine {
             direction: 'next',
             animType,
             step,
+            duration,
             onCommitTarget: (targetOffsetX) => {
                 this.reportProgress(targetOffsetX, maxScroll);
             },
@@ -409,6 +420,7 @@ export class PagedLayout implements LayoutEngine {
         const currentChapterIndex = context.currentChapterIndex;
         const minChapterIndex = context.minChapterIndex ?? 0;
         const dragDx = context.fromX !== undefined ? context.fromX : 0;
+        const velocity = context.velocity ?? 0;
         const { step, maxScroll } = this.getMetrics();
         const fromOffsetX = this.currentOffsetX;
 
@@ -426,6 +438,8 @@ export class PagedLayout implements LayoutEngine {
         const prevOffsetX = Math.max(0, fromOffsetX - step);
         this.currentOffsetX = prevOffsetX;
         const animType = getPageTurnAnimation();
+        const remainingPx = Math.max(0, step - Math.abs(dragDx));
+        const duration = computeTransitionDuration(remainingPx, velocity);
 
         executePageTurnTransition({
             stage,
@@ -435,6 +449,7 @@ export class PagedLayout implements LayoutEngine {
             direction: 'prev',
             animType,
             step,
+            duration,
             onCommitTarget: (targetOffsetX) => {
                 this.reportProgress(targetOffsetX, maxScroll);
             },

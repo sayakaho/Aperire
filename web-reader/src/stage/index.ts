@@ -5,7 +5,7 @@ import { ScrollLayout } from './scroll-layout';
 import { ChapterCache } from './cache';
 import { Bridge } from '../bridge';
 import { readerStore, getMetadata, isPaged, getScrollOverlapPx } from '../store';
-import { ensureImagesLoaded, revealStageOnce, purgeInitialTheme } from '../utils';
+import { ensureImagesLoaded, revealStageOnce, purgeInitialTheme, getViewportWidth } from '../utils';
 import { animateChapterTransition } from '../motion';
 
 export { ChapterCache } from './cache';
@@ -507,7 +507,7 @@ export class StageManager implements StageEngine {
     // 翻页操作
     // ==========================================
 
-    turnNextPage(fromX: number = 0): void {
+    turnNextPage(fromX: number = 0, velocity: number = 0): void {
         this.notifyUserInteraction();
         const { totalChapters, minChapterIndex } = getMetadata();
         this.getActiveLayoutEngine().turnNextPage({
@@ -516,10 +516,11 @@ export class StageManager implements StageEngine {
             totalChapters,
             scrollOverlapPx: getScrollOverlapPx(),
             fromX,
+            velocity,
         });
     }
 
-    turnPrevPage(fromX: number = 0): void {
+    turnPrevPage(fromX: number = 0, velocity: number = 0): void {
         this.notifyUserInteraction();
         const { totalChapters, minChapterIndex } = getMetadata();
         this.getActiveLayoutEngine().turnPrevPage({
@@ -528,6 +529,7 @@ export class StageManager implements StageEngine {
             totalChapters,
             scrollOverlapPx: getScrollOverlapPx(),
             fromX,
+            velocity,
         });
     }
 
@@ -551,7 +553,7 @@ export class StageManager implements StageEngine {
     }
 
     handleDragEnd(dx: number, duration: number): void {
-        const step = window.innerWidth;
+        const step = isPaged() ? this.pagedLayout.getMetrics().step : getViewportWidth();
         const velocity = duration > 0 ? dx / duration : 0;
         const threshold = step * 0.20;
 
@@ -559,9 +561,9 @@ export class StageManager implements StageEngine {
         const shouldTurnPrev = (dx > threshold || velocity > 0.40) && dx > 0;
 
         if (shouldTurnNext) {
-            this.turnNextPage(dx);
+            this.turnNextPage(dx, Math.abs(velocity));
         } else if (shouldTurnPrev) {
-            this.turnPrevPage(dx);
+            this.turnPrevPage(dx, Math.abs(velocity));
         } else {
             this.springBack(dx);
         }

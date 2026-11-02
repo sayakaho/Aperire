@@ -1,3 +1,5 @@
+import { getViewportWidth } from './utils';
+
 export interface TransitionOptions {
     duration?: number;
     easing?: string;
@@ -15,7 +17,15 @@ export const PageMotionTokens = {
     SpringBack: 'cubic-bezier(0.2, 0.8, 0.2, 1.0)',
     DefaultPageDuration: 200,
     FadeDuration: 160,
+    MinDuration: 120,
+    MaxDuration: 320,
 };
+
+export function computeTransitionDuration(remainingPx: number, absVelocity: number): number {
+    if (absVelocity < 0.05) return PageMotionTokens.DefaultPageDuration;
+    const raw = remainingPx / absVelocity;
+    return Math.round(Math.min(PageMotionTokens.MaxDuration, Math.max(PageMotionTokens.MinDuration, raw)));
+}
 
 /**
  * 垂直阅读模式 RAF 临界阻尼弹簧数值积分物理常数。
@@ -108,10 +118,10 @@ export function applyDragFollow(stage: HTMLElement, baseTranslateX: number, dx: 
         stage.style.transform = `translate3d(${currentTranslateX}px, 0, 0)`;
         shadow.style.opacity = '1';
         const absDx = Math.abs(dx);
-        const w = window.innerWidth;
+        const w = getViewportWidth();
         if (dx < 0) {
             shadow.style.transform = `translate3d(${w + dx}px, 0, 0)`;
-            const scrimAlpha = Math.min(0.20, (absDx / w) * 0.20);
+            const scrimAlpha = Math.min(0.28, (absDx / w) * 0.28);
             scrim.style.opacity = scrimAlpha.toString();
         } else {
             shadow.style.transform = `translate3d(${dx}px, 0, 0)`;
@@ -119,7 +129,7 @@ export function applyDragFollow(stage: HTMLElement, baseTranslateX: number, dx: 
         }
     } else if (animType === 'fade') {
         const absDx = Math.abs(dx);
-        const w = window.innerWidth;
+        const w = getViewportWidth();
         const alpha = Math.max(0.65, 1 - (absDx / w) * 0.35);
         stage.style.opacity = alpha.toString();
     }
@@ -193,7 +203,7 @@ export function animateCoverTransition(
     toTranslateX: number,
     dragDx: number,
     duration = PageMotionTokens.DefaultPageDuration,
-    distance = window.innerWidth
+    distance = getViewportWidth()
 ): Promise<void> {
     stage.style.transform = toTranslateX === 0 ? 'translate3d(0px, 0, 0)' : `translate3d(${toTranslateX}px, 0, 0)`;
     const shadowFromX = direction === 'next' ? (distance + dragDx) : dragDx;
@@ -331,6 +341,7 @@ export interface PageTurnOptions {
     direction: 'next' | 'prev';
     animType: 'slide' | 'cover' | 'fade' | 'none';
     step: number;
+    duration?: number;
     onCommitTarget?: (targetOffsetX: number) => void;
     onStartAnimation?: () => void;
     onEndAnimation?: () => void;
@@ -345,6 +356,7 @@ export function executePageTurnTransition(options: PageTurnOptions): Promise<voi
         direction,
         animType,
         step,
+        duration: explicitDuration,
         onCommitTarget,
         onStartAnimation,
         onEndAnimation
@@ -365,11 +377,13 @@ export function executePageTurnTransition(options: PageTurnOptions): Promise<voi
         ? Math.abs(toOffsetX - fromOffsetX)
         : step;
 
+    const dur = explicitDuration ?? PageMotionTokens.DefaultPageDuration;
+
     let animationPromise: Promise<void>;
     if (animType === 'fade') {
         animationPromise = animateFadeTransition(stage, toTranslateX, () => {
             onCommitTarget?.(toOffsetX);
-        });
+        }, dur);
     } else if (animType === 'cover') {
         const { shadow, scrim } = ensureAnimationLayers();
         onCommitTarget?.(toOffsetX);
@@ -381,7 +395,7 @@ export function executePageTurnTransition(options: PageTurnOptions): Promise<voi
             fromTranslateX,
             toTranslateX,
             dragDx,
-            PageMotionTokens.DefaultPageDuration,
+            dur,
             distance
         );
     } else {
@@ -390,7 +404,7 @@ export function executePageTurnTransition(options: PageTurnOptions): Promise<voi
             stage,
             fromTranslateX,
             toTranslateX,
-            PageMotionTokens.DefaultPageDuration
+            dur
         );
     }
 

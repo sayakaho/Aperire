@@ -375,11 +375,38 @@
         max-width: 100%;
         height: auto;
         object-fit: contain;
-        display: block;
-        margin-left: auto;
-        margin-right: auto;
+        position: relative;
+        background-color: rgba(127, 127, 127, 0.08); /* 加载中骨架占位色块，消除突兀空白 */
+        border-radius: 4px; /* 柔化位图边缘 */
         filter: brightness(var(--reader-img-brightness));
         transition: filter 0.2s ease;
+    }
+
+    /* 破损图片优雅降级占位：仅在图片加载失败（退化为非替换元素）时由 Chromium 渲染 */
+    :where(img):not(.mr-inline-img)::before {
+        content: "";
+        display: block;
+        position: absolute;
+        inset: 0;
+        background-color: rgba(127, 127, 127, 0.12);
+        border-radius: 4px;
+    }
+
+    :where(img):not(.mr-inline-img)::after {
+        content: "🖼 " attr(alt);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: absolute;
+        inset: 0;
+        font-size: 0.8em;
+        color: var(--reader-fg);
+        opacity: 0.55;
+        padding: 8px;
+        text-align: center;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     :where(svg) {
@@ -387,6 +414,33 @@
         height: auto;
         filter: brightness(var(--reader-img-brightness));
         transition: filter 0.2s ease;
+    }
+
+    /* 块级大图与单图容器：居中展示，彻底消除段落首行缩进偏斜 */
+    :where(.mr-image-container),
+    :where(p, div):has(> img:only-child),
+    :where(p, div):has(> a:only-child > img:only-child),
+    :where(figure) {
+        text-indent: 0 !important;
+        text-align: center;
+    }
+
+    :where(figure img, p > img:only-child, div > img:only-child, a:only-child > img:only-child, .viewport-img, img.mr-block-img) {
+        display: block;
+        margin-left: auto;
+        margin-right: auto;
+    }
+
+    /* 行内混排小图与符号图标（如行内按键符、emoji、注记图标等）：内联对齐基线，防止文本被撕裂换行 */
+    :where(img.mr-inline-img),
+    :where(p, span, h1, h2, h3, h4, h5, h6, li, td, th) > :where(img:not(:only-child), a:not(:only-child) > img) {
+        display: inline-block;
+        vertical-align: -0.15em;
+        width: auto;
+        max-height: 1.35em;
+        margin: 0 0.2em;
+        border-radius: 2px;
+        background-color: transparent; /* 行内小图标不显示灰色骨架垫底 */
     }
 
     :where(figure, figure.illust, .illust) {
@@ -454,6 +508,62 @@ body.vertical-mode {
     column-gap: normal;
 }
 
+/* 多图同屏包装容器：在水平分页下撑满单列并居中排布内部多张插图 */
+.paged-mode .mr-multi-image-page {
+    height: 100% !important;
+    max-height: 100% !important;
+    width: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    align-items: center !important;
+    gap: 20px !important;
+    box-sizing: border-box !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+.paged-mode .mr-multi-image-page .mr-image-container {
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    max-height: 46% !important;
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+}
+
+.paged-mode .mr-multi-image-page img {
+    max-height: 100% !important;
+    max-width: 100% !important;
+    object-fit: contain !important;
+}
+
+.vertical-mode .mr-multi-image-page {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    gap: 20px !important;
+    margin: 20px auto !important;
+}
+
+/* 水平分页下独立单图容器：全屏弹性垂直水平双向居中 */
+.paged-mode :not(.mr-multi-image-page) > .mr-image-container,
+.paged-mode section.mr-chapter > .mr-image-container {
+    height: 100% !important;
+    max-height: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    align-items: center !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
 /* 水平分页下正文插图防截断最大高度限制 (为上下边距预留空间) */
 .paged-mode img,
 .paged-mode svg:not(:root),
@@ -461,6 +571,24 @@ body.vertical-mode {
     max-height: 100% !important;
     max-width: 100% !important;
     object-fit: contain !important;
+}
+
+/* 单图彩插章节（卷首插画/扉页）：全屏弹性垂直水平双向居中 */
+.paged-mode section.mr-single-illustration-chapter {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    align-items: center !important;
+    height: 100% !important;
+    max-height: 100% !important;
+}
+
+.vertical-mode section.mr-single-illustration-chapter {
+    min-height: calc(var(--reader-viewport-height, 100vh)) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    align-items: center !important;
 }
 
 /* ==========================================================================
@@ -480,6 +608,14 @@ body.override-layout p, body.override-layout div {
     letter-spacing: var(--reader-letter-spacing) !important;
     word-spacing: var(--reader-word-spacing) !important;
     hyphens: var(--reader-hyphens) !important;
+}
+
+/* override-layout 下保障单图容器不被强制赋予 2em 首行缩进 */
+body.override-layout :is(p, div):has(> img:only-child),
+body.override-layout :is(p, div):has(> a:only-child > img:only-child),
+body.override-layout .mr-image-container {
+    text-indent: 0 !important;
+    text-align: center !important;
 }
 
 /* 禁用书籍内部样式 6 大维度 (BookCssStyleFilter)
@@ -525,6 +661,21 @@ body.filter-decorations :is(p, div, span, h1, h2, h3, h4, h5, h6, a) {
 }
 
 /* ==========================================================================
+   6. 暗黑模式与极端底色适配 (Dark Mode & Transparency Protection)
+   ========================================================================== */
+.dark-mode :where(img, svg) {
+    /* 注入微弱柔和透光衬底，杜绝透明底纯黑线稿在深色背景下隐形不可见 */
+    background-color: rgba(255, 255, 255, 0.05);
+    /* 微降对比度，消除刺眼白底强光 */
+    filter: brightness(var(--reader-img-brightness, 0.82)) contrast(0.96);
+}
+
+.dark-mode :where(img.mr-inline-img) {
+    background-color: transparent;
+    filter: brightness(var(--reader-img-brightness, 0.82));
+}
+
+/* ==========================================================================
    7. 虚拟单章舞台系统 (Isolated Stage System)
    ========================================================================== */
 section.mr-chapter {
@@ -543,7 +694,7 @@ section.mr-chapter {
     min-height: 100%;
     max-height: 100%;
     column-width: calc(var(--reader-viewport-width, 100vw));
-    column-gap: 0;
+    column-gap: 16px;
     column-fill: auto;
     will-change: transform, opacity;
 }
@@ -553,9 +704,9 @@ section.mr-chapter {
     position: fixed;
     top: 0;
     bottom: 0;
-    width: 1px;
-    background: transparent;
-    box-shadow: -8px 0 24px 2px rgba(0, 0, 0, 0.22);
+    width: 20px;
+    background: linear-gradient(to left, rgba(0, 0, 0, 0.10), transparent);
+    box-shadow: none;
     pointer-events: none;
     z-index: 9999;
     opacity: 0;
