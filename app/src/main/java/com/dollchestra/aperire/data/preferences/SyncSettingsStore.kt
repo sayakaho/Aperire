@@ -78,16 +78,6 @@ class SyncSettingsStore(context: Context) {
         }
     }
 
-    suspend fun updateSyncReadingProgress(enabled: Boolean) = updateKey(Keys.SYNC_READING_PROGRESS, enabled)
-
-    suspend fun updateSyncAnnotations(enabled: Boolean) = updateKey(Keys.SYNC_ANNOTATIONS, enabled)
-
-    suspend fun updateSyncCategories(enabled: Boolean) = updateKey(Keys.SYNC_CATEGORIES, enabled)
-
-    suspend fun updateSyncHistory(enabled: Boolean) = updateKey(Keys.SYNC_HISTORY, enabled)
-
-    suspend fun updateSyncSettings(enabled: Boolean) = updateKey(Keys.SYNC_SETTINGS, enabled)
-
     suspend fun updateSyncBookFiles(enabled: Boolean) = updateKey(Keys.SYNC_BOOK_FILES, enabled)
 
     suspend fun updateSyncBookFilesWifiOnly(enabled: Boolean) = updateKey(Keys.SYNC_BOOK_FILES_WIFI_ONLY, enabled)

@@ -86,8 +86,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.CloudServiceType
+import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.SyncSettings
+import com.dollchestra.aperire.domain.system.toDataScopeOptions
 import com.dollchestra.aperire.ui.components.AperireConfirmDialog
+import com.dollchestra.aperire.ui.components.DataScopeBottomSheet
 import com.dollchestra.aperire.ui.components.ExpressiveUserAvatar
 import com.dollchestra.aperire.ui.components.SectionHeader
 import com.dollchestra.aperire.ui.components.SegmentedGroup
@@ -118,11 +121,7 @@ sealed interface AccountsAction {
     data object SignOutGoogle : AccountsAction
     data class DriveAuthorizationResult(val isSuccess: Boolean) : AccountsAction
     data object PendingAuthIntentConsumed : AccountsAction
-    data class ToggleSyncReadingProgress(val enabled: Boolean) : AccountsAction
-    data class ToggleSyncAnnotations(val enabled: Boolean) : AccountsAction
-    data class ToggleSyncCategories(val enabled: Boolean) : AccountsAction
-    data class ToggleSyncHistory(val enabled: Boolean) : AccountsAction
-    data class ToggleSyncSettings(val enabled: Boolean) : AccountsAction
+    data class UpdateSyncScope(val scope: DataScopeOptions) : AccountsAction
     data class ToggleSyncBookFiles(val enabled: Boolean) : AccountsAction
     data class ToggleSyncBookFilesWifiOnly(val enabled: Boolean) : AccountsAction
     data object UploadSnapshot : AccountsAction
@@ -159,11 +158,7 @@ fun AccountsSettingsScreen(
                 AccountsAction.SignOutGoogle -> viewModel.signOutGoogle()
                 is AccountsAction.DriveAuthorizationResult -> viewModel.onDriveAuthorizationResult(action.isSuccess)
                 AccountsAction.PendingAuthIntentConsumed -> viewModel.onPendingAuthIntentConsumed()
-                is AccountsAction.ToggleSyncReadingProgress -> viewModel.setSyncReadingProgress(action.enabled)
-                is AccountsAction.ToggleSyncAnnotations -> viewModel.setSyncAnnotations(action.enabled)
-                is AccountsAction.ToggleSyncCategories -> viewModel.setSyncCategories(action.enabled)
-                is AccountsAction.ToggleSyncHistory -> viewModel.setSyncHistory(action.enabled)
-                is AccountsAction.ToggleSyncSettings -> viewModel.setSyncSettings(action.enabled)
+                is AccountsAction.UpdateSyncScope -> viewModel.updateSyncScope(action.scope)
                 is AccountsAction.ToggleSyncBookFiles -> viewModel.setSyncBookFiles(action.enabled)
                 is AccountsAction.ToggleSyncBookFilesWifiOnly -> viewModel.setSyncBookFilesWifiOnly(action.enabled)
                 AccountsAction.UploadSnapshot -> viewModel.uploadSnapshot()
@@ -183,6 +178,8 @@ fun AccountsSettingsContent(
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var showUploadScopeSheet by remember { mutableStateOf(false) }
+    var showRestoreScopeSheet by remember { mutableStateOf(false) }
 
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -280,36 +277,81 @@ fun AccountsSettingsContent(
                 )
             }
 
-            // 4. 同步内容维度选择区块
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SectionHeader(title = stringResource(R.string.accounts_section_sync_content))
-                    SyncContentGroup(
-                        syncSettings = uiState.syncSettings,
-                        onSyncReadingProgressChange = { onAction(AccountsAction.ToggleSyncReadingProgress(it)) },
-                        onSyncAnnotationsChange = { onAction(AccountsAction.ToggleSyncAnnotations(it)) },
-                        onSyncCategoriesChange = { onAction(AccountsAction.ToggleSyncCategories(it)) },
-                        onSyncHistoryChange = { onAction(AccountsAction.ToggleSyncHistory(it)) },
-                        onSyncSettingsChange = { onAction(AccountsAction.ToggleSyncSettings(it)) },
-                        onSyncBookFilesChange = { onAction(AccountsAction.ToggleSyncBookFiles(it)) },
-                        onSyncBookFilesWifiOnlyChange = { onAction(AccountsAction.ToggleSyncBookFilesWifiOnly(it)) }
-                    )
-                }
-            }
-
-            // 5. 云端数据管理动作区块
+            // 4. 云端数据管理动作区块
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionHeader(title = stringResource(R.string.accounts_section_actions))
                     CloudActionsGroup(
                         isUploading = uiState.isUploading,
                         isSyncing = uiState.isSyncing,
-                        onUploadSnapshot = { onAction(AccountsAction.UploadSnapshot) },
-                        onSyncSnapshot = { onAction(AccountsAction.SyncSnapshot) }
+                        onUploadSnapshot = { showUploadScopeSheet = true },
+                        onSyncSnapshot = { showRestoreScopeSheet = true }
                     )
                 }
             }
+
+            // 5. 书籍大文件同步选项
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionHeader(title = stringResource(R.string.accounts_sync_books))
+                    SegmentedGroup(
+                        outerCorner = 22.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        item(key = "sync_books") {
+                            SegmentedSwitchItem(
+                                title = stringResource(R.string.accounts_sync_books),
+                                subtitle = stringResource(R.string.accounts_sync_books_desc),
+                                icon = Icons.AutoMirrored.Filled.MenuBook,
+                                checked = uiState.syncSettings.syncBookFiles,
+                                onCheckedChange = { onAction(AccountsAction.ToggleSyncBookFiles(it)) }
+                            )
+                        }
+
+                        item(
+                            key = "sync_books_wifi_only",
+                            visible = uiState.syncSettings.syncBookFiles
+                        ) {
+                            SegmentedSwitchItem(
+                                title = stringResource(R.string.accounts_sync_books_wifi_only),
+                                subtitle = stringResource(R.string.accounts_sync_books_wifi_only_desc),
+                                icon = Icons.Default.Wifi,
+                                checked = uiState.syncSettings.syncBookFilesWifiOnly,
+                                onCheckedChange = { onAction(AccountsAction.ToggleSyncBookFilesWifiOnly(it)) }
+                            )
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    if (showUploadScopeSheet) {
+        DataScopeBottomSheet(
+            scope = uiState.syncSettings.toDataScopeOptions(),
+            onScopeChange = { onAction(AccountsAction.UpdateSyncScope(it)) },
+            onDismissRequest = { showUploadScopeSheet = false },
+            title = stringResource(R.string.accounts_action_upload_title),
+            confirmText = stringResource(R.string.accounts_action_upload_title),
+            onConfirm = {
+                showUploadScopeSheet = false
+                onAction(AccountsAction.UploadSnapshot)
+            }
+        )
+    }
+
+    if (showRestoreScopeSheet) {
+        DataScopeBottomSheet(
+            scope = uiState.syncSettings.toDataScopeOptions(),
+            onScopeChange = { onAction(AccountsAction.UpdateSyncScope(it)) },
+            onDismissRequest = { showRestoreScopeSheet = false },
+            title = stringResource(R.string.accounts_action_sync_title),
+            confirmText = stringResource(R.string.accounts_action_sync_title),
+            onConfirm = {
+                showRestoreScopeSheet = false
+                onAction(AccountsAction.SyncSnapshot)
+            }
+        )
     }
 }
 
@@ -790,96 +832,6 @@ private fun GoogleDriveConfigurationContent(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SyncContentGroup(
-    syncSettings: SyncSettings,
-    onSyncReadingProgressChange: (Boolean) -> Unit,
-    onSyncAnnotationsChange: (Boolean) -> Unit,
-    onSyncCategoriesChange: (Boolean) -> Unit,
-    onSyncHistoryChange: (Boolean) -> Unit,
-    onSyncSettingsChange: (Boolean) -> Unit,
-    onSyncBookFilesChange: (Boolean) -> Unit,
-    onSyncBookFilesWifiOnlyChange: (Boolean) -> Unit
-) {
-    SegmentedGroup(
-        outerCorner = 22.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        item(key = "sync_progress") {
-            SegmentedSwitchItem(
-                title = stringResource(R.string.accounts_sync_progress),
-                subtitle = stringResource(R.string.accounts_sync_progress_desc),
-                icon = Icons.Default.QueryStats,
-                checked = syncSettings.syncReadingProgress,
-                onCheckedChange = onSyncReadingProgressChange
-            )
-        }
-
-        item(key = "sync_annotations") {
-            SegmentedSwitchItem(
-                title = stringResource(R.string.accounts_sync_annotations),
-                subtitle = stringResource(R.string.accounts_sync_annotations_desc),
-                icon = Icons.Default.Bookmark,
-                checked = syncSettings.syncAnnotations,
-                onCheckedChange = onSyncAnnotationsChange
-            )
-        }
-
-        item(key = "sync_categories") {
-            SegmentedSwitchItem(
-                title = stringResource(R.string.accounts_sync_categories),
-                subtitle = stringResource(R.string.accounts_sync_categories_desc),
-                icon = Icons.Default.Category,
-                checked = syncSettings.syncCategories,
-                onCheckedChange = onSyncCategoriesChange
-            )
-        }
-
-        item(key = "sync_history") {
-            SegmentedSwitchItem(
-                title = stringResource(R.string.accounts_sync_history),
-                subtitle = stringResource(R.string.accounts_sync_history_desc),
-                icon = Icons.Default.History,
-                checked = syncSettings.syncHistory,
-                onCheckedChange = onSyncHistoryChange
-            )
-        }
-
-        item(key = "sync_settings") {
-            SegmentedSwitchItem(
-                title = stringResource(R.string.accounts_sync_settings),
-                subtitle = stringResource(R.string.accounts_sync_settings_desc),
-                icon = Icons.Default.Tune,
-                checked = syncSettings.syncSettings,
-                onCheckedChange = onSyncSettingsChange
-            )
-        }
-
-        item(key = "sync_books") {
-            SegmentedSwitchItem(
-                title = stringResource(R.string.accounts_sync_books),
-                subtitle = stringResource(R.string.accounts_sync_books_desc),
-                icon = Icons.AutoMirrored.Filled.MenuBook,
-                checked = syncSettings.syncBookFiles,
-                onCheckedChange = onSyncBookFilesChange
-            )
-        }
-
-        item(
-            key = "sync_books_wifi_only",
-            visible = syncSettings.syncBookFiles
-        ) {
-            SegmentedSwitchItem(
-                title = stringResource(R.string.accounts_sync_books_wifi_only),
-                subtitle = stringResource(R.string.accounts_sync_books_wifi_only_desc),
-                icon = Icons.Default.Wifi,
-                checked = syncSettings.syncBookFilesWifiOnly,
-                onCheckedChange = onSyncBookFilesWifiOnlyChange
-            )
         }
     }
 }

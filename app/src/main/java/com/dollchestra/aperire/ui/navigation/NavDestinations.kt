@@ -36,9 +36,9 @@ import com.dollchestra.aperire.ui.settings.BookshelfSettingsScreen
 import com.dollchestra.aperire.ui.settings.BookshelfSettingsViewModel
 import com.dollchestra.aperire.ui.settings.CategoryManagementScreen
 import com.dollchestra.aperire.ui.settings.CustomCssEditorScreen
-import com.dollchestra.aperire.ui.settings.DataBackupSettingsScreen
 import com.dollchestra.aperire.ui.settings.PalettePreviewScreen
 import com.dollchestra.aperire.ui.settings.ReaderSettingsScreen
+import com.dollchestra.aperire.ui.settings.StorageSettingsScreen
 
 /**
  * 渲染常规页面栈（[RegularRoute]）中的单个页面条目。
@@ -76,7 +76,7 @@ internal fun RenderRegularDestination(
                         onNavigateToCategoryManagement = { navigateTo(CategoryManagementRoute) },
                         onNavigateToAppearance = { navigateTo(AppearanceSettingsRoute) },
                         onNavigateToBookshelfSettings = { navigateTo(BookshelfSettingsRoute) },
-                        onNavigateToDataBackup = { navigateTo(DataBackupSettingsRoute) },
+                        onNavigateToDataBackup = { navigateTo(StorageSettingsRoute) },
                         onNavigateToReaderSettings = { navigateTo(ReaderSettingsRoute) },
                         onNavigateToAbout = { navigateTo(AboutSettingsRoute) },
                         onNavigateToAccounts = { navigateTo(AccountsSettingsRoute) },
@@ -167,8 +167,8 @@ internal fun RenderRegularDestination(
                     )
                 }
 
-                DataBackupSettingsRoute -> {
-                    DataBackupSettingsScreen(onBack = popBackStack)
+                StorageSettingsRoute -> {
+                    StorageSettingsScreen(onBack = popBackStack)
                 }
 
                 BookManagementSettingsRoute -> {

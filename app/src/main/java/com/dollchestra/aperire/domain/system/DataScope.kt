@@ -1,0 +1,85 @@
+package com.dollchestra.aperire.domain.system
+
+import kotlinx.serialization.Serializable
+
+/**
+ * 数据维度选择项，用于云端同步与本地数据备份恢复。
+ */
+@Serializable
+data class DataScopeOptions(
+    val readingProgress: Boolean = true,
+    val annotations: Boolean = true,
+    val categories: Boolean = true,
+    val readingHistory: Boolean = true,
+    val settings: Boolean = true
+) {
+    val hasAnySelected: Boolean
+        get() = readingProgress || annotations || categories || readingHistory || settings
+
+    val selectedCount: Int
+        get() = listOf(readingProgress, annotations, categories, readingHistory, settings).count { it }
+
+    val isAllSelected: Boolean
+        get() = readingProgress && annotations && categories && readingHistory && settings
+
+    companion object {
+        val ALL = DataScopeOptions(
+            readingProgress = true,
+            annotations = true,
+            categories = true,
+            readingHistory = true,
+            settings = true
+        )
+        val NONE = DataScopeOptions(
+            readingProgress = false,
+            annotations = false,
+            categories = false,
+            readingHistory = false,
+            settings = false
+        )
+    }
+}
+
+/**
+ * 备份快照摘要，供导入恢复前展示确认信息。
+ */
+data class BackupSnapshotSummary(
+    val version: Int,
+    val deviceName: String,
+    val exportTime: Long,
+    val progressCount: Int,
+    val bookmarkCount: Int,
+    val highlightCount: Int,
+    val categoryCount: Int,
+    val historyCount: Int,
+    val hasSettings: Boolean
+)
+
+/**
+ * 本地物理存储占用细分统计（单位：字节）。
+ */
+data class StorageBreakdown(
+    val bookBytes: Long = 0L,
+    val coverBytes: Long = 0L,
+    val databaseBytes: Long = 0L,
+    val cacheBytes: Long = 0L
+) {
+    val totalBytes: Long
+        get() = bookBytes + coverBytes + databaseBytes + cacheBytes
+}
+
+fun SyncSettings.toDataScopeOptions(): DataScopeOptions = DataScopeOptions(
+    readingProgress = syncReadingProgress,
+    annotations = syncAnnotations,
+    categories = syncCategories,
+    readingHistory = syncHistory,
+    settings = syncSettings
+)
+
+fun SyncSettings.copyFromDataScope(options: DataScopeOptions): SyncSettings = copy(
+    syncReadingProgress = options.readingProgress,
+    syncAnnotations = options.annotations,
+    syncCategories = options.categories,
+    syncHistory = options.readingHistory,
+    syncSettings = options.settings
+)

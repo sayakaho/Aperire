@@ -66,6 +66,37 @@
     <string name="storage_category_records">読書記録</string>
     <string name="storage_category_app_data">アプリデータ・設定</string>
 
+    <!-- バックアップ範囲と対象項目 -->
+    <string name="backup_scope_title">対象データを選択</string>
+    <string name="backup_scope_select_all">すべて選択</string>
+    <string name="backup_scope_deselect_all">選択を解除</string>
+
+    <string name="data_backup_section_backup">ローカルバックアップと復元</string>
+    <string name="data_backup_section_cleanup">ストレージ管理</string>
+    <string name="data_backup_export_title">バックアップを作成</string>
+    <string name="data_backup_export_desc">進捗、ノート、設定を JSON ファイルに出力</string>
+    <string name="data_backup_restore_title">ファイルから復元</string>
+    <string name="data_backup_restore_desc">ローカルの JSON バックアップファイルから復元</string>
+    <string name="data_backup_export_scope_title">バックアップ範囲を選択</string>
+    <string name="data_backup_action_export">エクスポートして保存</string>
+    <string name="data_backup_restore_scope_title">データを復元</string>
+    <string name="data_backup_action_restore">復元を実行</string>
+    <string name="data_backup_restore_summary_desc">進捗 %1$d 冊・ノート %2$d 件・カテゴリ %3$d 件</string>
+    <string name="data_backup_clear_cache_title">一時キャッシュを削除</string>
+    <string name="data_backup_clear_cache_desc">%1$s MB の一時ファイルと描画キャッシュ</string>
+    <string name="data_backup_clear_cache_confirm">一時ファイルと Web キャッシュを削除します。書籍本体や読書記録には影響しません。</string>
+    <string name="data_backup_cache_cleared">%1$s のキャッシュを削除しました</string>
+    <string name="data_backup_clean_orphan_covers_title">不要な表紙を削除</string>
+    <string name="data_backup_clean_orphan_covers_desc">削除された書籍の不要な表紙画像をクリーンアップ</string>
+    <string name="data_backup_clean_covers_confirm">本棚から削除された書籍の表紙画像をスキャンして削除します。</string>
+    <string name="data_backup_orphan_covers_cleaned">%1$s 枚の不要な表紙を削除しました</string>
+    <string name="data_backup_no_orphan_covers">不要な表紙は見つかりませんでした</string>
+    <string name="data_backup_export_success">バックアップのエクスポートに成功しました</string>
+    <string name="data_backup_export_failed">バックアップのエクスポートに失敗しました：%1$s</string>
+    <string name="data_backup_restore_success">データの復元が完了しました</string>
+    <string name="data_backup_restore_failed">データの復元に失敗しました：%1$s</string>
+    <string name="data_backup_invalid_file">無効または破損したバックアップファイルです</string>
+
     <!-- アカウントとクラウド同期 (Cloud Sync & Accounts) -->
     <string name="accounts_title">クラウド同期</string>
     <string name="accounts_user_guest">未接続</string>

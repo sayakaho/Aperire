@@ -66,6 +66,37 @@
     <string name="storage_category_records">Reading Records</string>
     <string name="storage_category_app_data">App Data &amp; Settings</string>
 
+    <!-- Backup Scope & Dimensions -->
+    <string name="backup_scope_title">Select Dimensions</string>
+    <string name="backup_scope_select_all">Select All</string>
+    <string name="backup_scope_deselect_all">Deselect All</string>
+
+    <string name="data_backup_section_backup">Local Backup &amp; Restore</string>
+    <string name="data_backup_section_cleanup">Storage Governance</string>
+    <string name="data_backup_export_title">Create Backup</string>
+    <string name="data_backup_export_desc">Export progress, notes, and preferences to JSON</string>
+    <string name="data_backup_restore_title">Restore from Backup</string>
+    <string name="data_backup_restore_desc">Import data snapshot from local JSON file</string>
+    <string name="data_backup_export_scope_title">Select Backup Dimensions</string>
+    <string name="data_backup_action_export">Export &amp; Save</string>
+    <string name="data_backup_restore_scope_title">Restore Data</string>
+    <string name="data_backup_action_restore">Confirm Restore</string>
+    <string name="data_backup_restore_summary_desc">%1$d books, %2$d notes, %3$d categories</string>
+    <string name="data_backup_clear_cache_title">Clear Temporary Cache</string>
+    <string name="data_backup_clear_cache_desc">%1$s MB temporary and rendering cache</string>
+    <string name="data_backup_clear_cache_confirm">This will clear temporary files and web cache without affecting books or reading progress.</string>
+    <string name="data_backup_cache_cleared">Cleared %1$s cache</string>
+    <string name="data_backup_clean_orphan_covers_title">Clean Orphan Covers</string>
+    <string name="data_backup_clean_orphan_covers_desc">Scan and remove unused cover caches</string>
+    <string name="data_backup_clean_covers_confirm">This will scan your cover cache and delete images belonging to removed books.</string>
+    <string name="data_backup_orphan_covers_cleaned">Cleaned %1$s orphan covers</string>
+    <string name="data_backup_no_orphan_covers">No orphan covers found</string>
+    <string name="data_backup_export_success">Backup exported successfully</string>
+    <string name="data_backup_export_failed">Backup export failed: %1$s</string>
+    <string name="data_backup_restore_success">Backup restored successfully</string>
+    <string name="data_backup_restore_failed">Backup restore failed: %1$s</string>
+    <string name="data_backup_invalid_file">Invalid or corrupted backup file</string>
+
     <!-- Cloud Sync & Accounts -->
     <string name="accounts_title">Cloud Sync</string>
     <string name="accounts_user_guest">Not Connected</string>

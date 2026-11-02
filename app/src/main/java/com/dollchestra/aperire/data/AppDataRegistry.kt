@@ -16,6 +16,7 @@ import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
+import com.dollchestra.aperire.data.storage.StorageInspector
 
 /**
  * 应用级数据层统一注册表与按需惰性服务定位器。
@@ -68,6 +69,7 @@ object AppDataRegistry {
             )
         }
         val googleAuthManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { GoogleAuthManager(context) }
+        val storageInspector by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { StorageInspector(context) }
         val cloudSyncRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             CloudSyncRepository(
                 googleAccountStore = googleAccountStore,
@@ -108,6 +110,10 @@ object AppDataRegistry {
     fun googleAuthManager(context: Context): GoogleAuthManager = holder(context).googleAuthManager
 
     fun syncSettingsStore(context: Context): SyncSettingsStore = holder(context).syncSettingsStore
+
+    fun syncCoordinator(context: Context): SyncCoordinator = holder(context).syncCoordinator
+
+    fun storageInspector(context: Context): StorageInspector = holder(context).storageInspector
 
     fun cloudSyncRepository(context: Context): CloudSyncRepository = holder(context).cloudSyncRepository
 }

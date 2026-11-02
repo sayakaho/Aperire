@@ -1,0 +1,90 @@
+package com.dollchestra.aperire.data.storage
+
+import android.content.Context
+import com.dollchestra.aperire.domain.system.StorageBreakdown
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * 物理磁盘占用测量与缓存碎片清理服务。
+ */
+class StorageInspector(
+    private val context: Context
+) {
+
+    suspend fun queryStorageBreakdown(): StorageBreakdown = withContext(Dispatchers.IO) {
+        val booksDir = File(context.filesDir, BookStorageHelper.SANDBOX_BOOKS_DIR)
+        val coversDir = File(context.filesDir, BookStorageHelper.COVERS_DIR)
+
+        val bookBytes = calculateDirectorySize(booksDir)
+        val coverBytes = calculateDirectorySize(coversDir)
+
+        val dbFile = context.getDatabasePath("aperire.db")
+        val dbWal = File(dbFile.parentFile, "aperire.db-wal")
+        val dbShm = File(dbFile.parentFile, "aperire.db-shm")
+        val datastoreDir = File(context.filesDir, "datastore")
+
+        val databaseBytes = (if (dbFile.exists()) dbFile.length() else 0L) +
+            (if (dbWal.exists()) dbWal.length() else 0L) +
+            (if (dbShm.exists()) dbShm.length() else 0L) +
+            calculateDirectorySize(datastoreDir)
+
+        val cacheBytes = calculateDirectorySize(context.cacheDir) +
+            calculateDirectorySize(context.codeCacheDir)
+
+        StorageBreakdown(
+            bookBytes = bookBytes,
+            coverBytes = coverBytes,
+            databaseBytes = databaseBytes,
+            cacheBytes = cacheBytes
+        )
+    }
+
+    suspend fun clearTemporaryCache(): Long = withContext(Dispatchers.IO) {
+        val before = calculateDirectorySize(context.cacheDir)
+        deleteDirectoryContents(context.cacheDir)
+        val after = calculateDirectorySize(context.cacheDir)
+        (before - after).coerceAtLeast(0L)
+    }
+
+    suspend fun cleanOrphanCovers(activeBookUuids: Set<String>): Int = withContext(Dispatchers.IO) {
+        val coversDir = File(context.filesDir, BookStorageHelper.COVERS_DIR)
+        if (!coversDir.exists() || !coversDir.isDirectory) return@withContext 0
+
+        val coverFiles = coversDir.listFiles() ?: return@withContext 0
+        var deletedCount = 0
+
+        for (file in coverFiles) {
+            val uuid = file.nameWithoutExtension
+            if (uuid !in activeBookUuids) {
+                if (file.delete()) {
+                    deletedCount++
+                }
+            }
+        }
+        deletedCount
+    }
+
+    private fun calculateDirectorySize(dir: File?): Long {
+        if (dir == null || !dir.exists()) return 0L
+        if (dir.isFile) return dir.length()
+        var size = 0L
+        val children = dir.listFiles() ?: return 0L
+        for (child in children) {
+            size += if (child.isDirectory) calculateDirectorySize(child) else child.length()
+        }
+        return size
+    }
+
+    private fun deleteDirectoryContents(dir: File?) {
+        if (dir == null || !dir.exists() || !dir.isDirectory) return
+        val children = dir.listFiles() ?: return
+        for (child in children) {
+            if (child.isDirectory) {
+                deleteDirectoryContents(child)
+            }
+            child.delete()
+        }
+    }
+}

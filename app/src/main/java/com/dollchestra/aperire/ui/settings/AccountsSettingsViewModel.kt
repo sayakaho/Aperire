@@ -14,10 +14,12 @@ import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.google.GoogleSignInResult
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
 import com.dollchestra.aperire.domain.system.CloudServiceType
+import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.SyncSettings
 import com.dollchestra.aperire.domain.system.UserProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
+import com.dollchestra.aperire.domain.system.copyFromDataScope
 import com.dollchestra.aperire.domain.system.resolveUserProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -177,33 +179,10 @@ class AccountsSettingsViewModel(
         _uiConfig.value = _uiConfig.value.copy(rootDirectory = dir)
     }
 
-    fun setSyncReadingProgress(enabled: Boolean) {
+    fun updateSyncScope(scope: DataScopeOptions) {
         viewModelScope.launch {
-            syncSettingsStore.updateSyncReadingProgress(enabled)
-        }
-    }
-
-    fun setSyncAnnotations(enabled: Boolean) {
-        viewModelScope.launch {
-            syncSettingsStore.updateSyncAnnotations(enabled)
-        }
-    }
-
-    fun setSyncCategories(enabled: Boolean) {
-        viewModelScope.launch {
-            syncSettingsStore.updateSyncCategories(enabled)
-        }
-    }
-
-    fun setSyncHistory(enabled: Boolean) {
-        viewModelScope.launch {
-            syncSettingsStore.updateSyncHistory(enabled)
-        }
-    }
-
-    fun setSyncSettings(enabled: Boolean) {
-        viewModelScope.launch {
-            syncSettingsStore.updateSyncSettings(enabled)
+            val current = uiState.value.syncSettings
+            syncSettingsStore.updateSettings(current.copyFromDataScope(scope))
         }
     }
 

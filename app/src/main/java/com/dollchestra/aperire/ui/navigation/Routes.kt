@@ -76,10 +76,10 @@ data object BookshelfSettingsRoute : RegularRoute
 data object CategoryManagementRoute : RegularRoute
 
 /**
- * 数据备份与导出恢复设置页路由。
+ * 本地存储分析与数据备份恢复设置页路由。
  */
 @Serializable
-data object DataBackupSettingsRoute : RegularRoute
+data object StorageSettingsRoute : RegularRoute
 
 /**
  * 云端同步与外部账户设置页路由。
@@ -121,7 +121,7 @@ internal fun AperireRoute.serialize(): String = when (this) {
     BookManagementSettingsRoute -> "BookManagementSettingsRoute"
     BookshelfSettingsRoute -> "BookshelfSettingsRoute"
     CategoryManagementRoute -> "CategoryManagementRoute"
-    DataBackupSettingsRoute -> "DataBackupSettingsRoute"
+    StorageSettingsRoute -> "StorageSettingsRoute"
     AccountsSettingsRoute -> "AccountsSettingsRoute"
     ReaderSettingsRoute -> "ReaderSettingsRoute"
     CustomCssEditorRoute -> "CustomCssEditorRoute"
@@ -159,7 +159,7 @@ internal fun deserializeRegularRoute(raw: String): RegularRoute {
         "BookManagementSettingsRoute" -> BookManagementSettingsRoute
         "BookshelfSettingsRoute" -> BookshelfSettingsRoute
         "CategoryManagementRoute" -> CategoryManagementRoute
-        "DataBackupSettingsRoute" -> DataBackupSettingsRoute
+        "StorageSettingsRoute" -> StorageSettingsRoute
         "AccountsSettingsRoute" -> AccountsSettingsRoute
         "ReaderSettingsRoute" -> ReaderSettingsRoute
         "CustomCssEditorRoute" -> CustomCssEditorRoute

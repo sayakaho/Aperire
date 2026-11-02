@@ -17,6 +17,8 @@ import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.book.Highlight
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.ReadingSession
+import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
+import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.SyncSettings
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
@@ -56,6 +58,64 @@ class SyncCoordinator(
     suspend fun buildSnapshotPayload(): String {
         val settings = syncSettingsStore.settingsFlow.first()
         return json.encodeToString(SyncMetadata.serializer(), buildSnapshotMetadata(settings))
+    }
+
+    suspend fun buildSnapshotPayload(scope: DataScopeOptions): String {
+        val settings = SyncSettings(
+            syncReadingProgress = scope.readingProgress,
+            syncAnnotations = scope.annotations,
+            syncCategories = scope.categories,
+            syncHistory = scope.readingHistory,
+            syncSettings = scope.settings,
+            syncBookFiles = false,
+            syncBookFilesWifiOnly = false
+        )
+        return json.encodeToString(SyncMetadata.serializer(), buildSnapshotMetadata(settings))
+    }
+
+    fun parseSnapshotSummary(content: String): BackupSnapshotSummary {
+        val metadata = json.decodeFromString(SyncMetadata.serializer(), content)
+        return BackupSnapshotSummary(
+            version = metadata.version,
+            deviceName = metadata.deviceName,
+            exportTime = metadata.updatedAt,
+            progressCount = metadata.progress?.size ?: 0,
+            bookmarkCount = metadata.annotations?.bookmarks?.size ?: 0,
+            highlightCount = metadata.annotations?.highlights?.size ?: 0,
+            categoryCount = metadata.categories?.categories?.size ?: 0,
+            historyCount = metadata.history?.size ?: 0,
+            hasSettings = metadata.settings != null
+        )
+    }
+
+    suspend fun restoreLocalSnapshot(content: String, scope: DataScopeOptions) {
+        val metadata = try {
+            json.decodeFromString(SyncMetadata.serializer(), content)
+        } catch (e: Exception) {
+            Log.e(TAG, "Local snapshot deserialization failed", e)
+            throw IllegalArgumentException("Invalid backup format", e)
+        }
+
+        val booksByHash = bookRepository.getAllBooks().first().mapNotNull { book ->
+            val hash = book.fileHash?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            hash to book
+        }.toMap()
+
+        if (scope.readingProgress && !metadata.progress.isNullOrEmpty()) {
+            mergeProgress(metadata.progress, booksByHash)
+        }
+        if (scope.annotations && metadata.annotations != null) {
+            mergeAnnotations(metadata.annotations, booksByHash)
+        }
+        if (scope.categories && metadata.categories != null) {
+            mergeCategories(metadata.categories, booksByHash)
+        }
+        if (scope.readingHistory && !metadata.history.isNullOrEmpty()) {
+            mergeHistory(metadata.history, booksByHash)
+        }
+        if (scope.settings && metadata.settings != null) {
+            mergeSettings(metadata.settings)
+        }
     }
 
     suspend fun mergeRemoteSnapshotToLocal(content: String, gateway: RemoteBinaryGateway) {
