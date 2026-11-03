@@ -19,6 +19,24 @@ class AppearanceSettingsTest {
     }
 
     @Test
+    fun appLanguage_fromTagResolvesCorrectly() {
+        assertEquals(AppLanguage.System, AppLanguage.fromTag(null))
+        assertEquals(AppLanguage.System, AppLanguage.fromTag(""))
+        assertEquals(AppLanguage.English, AppLanguage.fromTag("en"))
+        assertEquals(AppLanguage.SimplifiedChinese, AppLanguage.fromTag("zh-Hans"))
+        assertEquals(AppLanguage.SimplifiedChinese, AppLanguage.fromTag("zh-CN"))
+        assertEquals(AppLanguage.Japanese, AppLanguage.fromTag("ja"))
+    }
+
+    @Test
+    fun appLanguage_hasCorrectLabelResources() {
+        assertEquals(R.string.appearance_language_system, AppLanguage.System.labelRes)
+        assertEquals(R.string.appearance_language_en, AppLanguage.English.labelRes)
+        assertEquals(R.string.appearance_language_zh_hans, AppLanguage.SimplifiedChinese.labelRes)
+        assertEquals(R.string.appearance_language_ja, AppLanguage.Japanese.labelRes)
+    }
+
+    @Test
     fun darkModePreference_cycleOrderIsSystemLightDarkSystem() {
         assertEquals(DarkModePreference.Light, DarkModePreference.System.next())
         assertEquals(DarkModePreference.Dark, DarkModePreference.Light.next())

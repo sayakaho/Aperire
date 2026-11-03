@@ -3,7 +3,9 @@ package com.dollchestra.aperire.ui.reader.host
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.view.ActionMode
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
 import android.webkit.WebView
 import android.widget.EdgeEffect
@@ -26,10 +28,19 @@ class ReaderWebView(context: Context) : WebView(context) {
     var canPullNext: Boolean = false
     var isAtFirstPageInChapter: Boolean = true
     var isAtLastPageInChapter: Boolean = true
+    var isSelectionActive: Boolean = false
     var pullThresholdDp: Float = DampedOverscrollMath.THRESHOLD_DP
     var onOverscrollPullDelta: ((rawDeltaPx: Float, direction: DampedPullDirection, thresholdPx: Float) -> Float)? = null
     var onOverscrollRelease: (() -> Unit)? = null
     var onOverscrollReset: (() -> Unit)? = null
+
+    override fun startActionMode(callback: ActionMode.Callback?): ActionMode? = null
+
+    override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? = null
+
+    override fun startActionModeForChild(originalView: View?, callback: ActionMode.Callback?): ActionMode? = null
+
+    override fun startActionModeForChild(originalView: View?, callback: ActionMode.Callback?, type: Int): ActionMode? = null
 
     private val touchSlop: Int = ViewConfiguration.get(context).scaledTouchSlop
 
@@ -121,7 +132,7 @@ class ReaderWebView(context: Context) : WebView(context) {
         )
 
         val isTouch = isTouchEvent || isFingerDown
-        if (!isVerticalMode || !isTouch) return result
+        if (!isVerticalMode || !isTouch || isSelectionActive) return result
 
         if (!isDampedActive) {
             val isAtTop = scrollY <= 4 || (scrollY + deltaY <= 0)
@@ -183,7 +194,7 @@ class ReaderWebView(context: Context) : WebView(context) {
                 lastTouchX = currentX
                 lastTouchY = currentY
 
-                if (!isVerticalMode && !isDampedActive && isHorizontalDragUndecided) {
+                if (!isVerticalMode && !isDampedActive && isHorizontalDragUndecided && !isSelectionActive) {
                     val totalDx = currentX - downX
                     val totalDy = currentY - downY
                     val absDx = abs(totalDx)
@@ -345,5 +356,6 @@ class ReaderWebView(context: Context) : WebView(context) {
         isAtFirstPageInChapter = true
         isAtLastPageInChapter = true
         isVerticalMode = false
+        isSelectionActive = false
     }
 }

@@ -102,6 +102,7 @@ class EpubBridgeHandler(
 
         const val EVENT_NAV_ACK = "NAV_ACK"
         const val EVENT_PROGRESS_CHANGED = "PROGRESS_CHANGED"
+        const val EVENT_TEXT_SELECTION_CHANGED = "TEXT_SELECTION_CHANGED"
         const val EVENT_INIT_READY = "INIT_READY"
         const val EVENT_TAP_CENTER = "TAP_CENTER"
         const val EVENT_IMAGE_LONG_PRESS = "IMAGE_LONG_PRESS"
@@ -113,6 +114,7 @@ class EpubBridgeHandler(
         val KNOWN_EVENT_TYPES: Set<String> = setOf(
             EVENT_NAV_ACK,
             EVENT_PROGRESS_CHANGED,
+            EVENT_TEXT_SELECTION_CHANGED,
             EVENT_INIT_READY,
             EVENT_TAP_CENTER,
             EVENT_IMAGE_LONG_PRESS,
@@ -140,6 +142,9 @@ class EpubBridgeHandler(
                         val progress = ReaderJson.decodeFromString<ReaderOutboundEvent.ProgressChanged>(safeJsonStr)
                         require(progress.chapterIndex >= 0) { "PROGRESS_CHANGED chapterIndex cannot be negative: ${progress.chapterIndex}" }
                         progress
+                    }
+                    EVENT_TEXT_SELECTION_CHANGED -> {
+                        ReaderJson.decodeFromString<ReaderOutboundEvent.TextSelectionChanged>(safeJsonStr)
                     }
                     EVENT_INIT_READY -> ReaderOutboundEvent.InitReady
                     EVENT_TAP_CENTER -> ReaderOutboundEvent.TapCenter

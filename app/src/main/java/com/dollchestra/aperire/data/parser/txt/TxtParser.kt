@@ -2,13 +2,10 @@ package com.dollchestra.aperire.data.parser.txt
 
 import com.dollchestra.aperire.data.parser.ParsedBook
 import com.dollchestra.aperire.data.parser.trimIncompleteUtf8TrailingBytes
-import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.WordCounter
-import com.dollchestra.aperire.domain.reader.ReaderBlock
-import com.dollchestra.aperire.domain.reader.TextType
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
@@ -19,7 +16,7 @@ import java.nio.charset.CodingErrorAction
 import java.util.regex.Pattern
 
 /**
- * TXT 纯文本小说分章、字符编码探测与正文块切片解析器。
+ * TXT 纯文本小说分章、字符编码探测与正文 HTML 解析器。
  */
 object TxtParser {
 
@@ -81,20 +78,11 @@ object TxtParser {
         )
     }
 
-    fun loadChapterBlocks(file: File, book: Book, chapter: Chapter): List<ReaderBlock> {
-        return FileInputStream(file).channel.use { channel ->
-            loadChapterBlocks(channel, book.charset, chapter)
-        }
-    }
-
-    /**
-     * 使用 FileChannel 在系统调用层执行 O(1) 随机寻址零拷贝读取章节正文。
-     */
-    fun loadChapterBlocks(
+    fun loadChapterHtml(
         channel: FileChannel,
         charsetName: String,
         chapter: Chapter
-    ): List<ReaderBlock> {
+    ): String {
         val charset = Charset.forName(charsetName)
         val targetSize = chapter.byteLength.toInt()
         val buffer = ByteBuffer.allocate(targetSize)
@@ -107,17 +95,14 @@ object TxtParser {
             currentPos += read
         }
         val rawText = String(buffer.array(), 0, totalRead, charset)
-        return parseContentToBlocks(rawText)
+        return parseContentToHtml(rawText, chapter.index)
     }
 
-    /**
-     * 根据章节物理字节偏移流式定位并读取该章节的正文内容块（适用于非 Channel 兼容流）。
-     */
-    fun loadChapterBlocks(
+    fun loadChapterHtml(
         inputStreamProvider: () -> InputStream,
         charsetName: String,
         chapter: Chapter
-    ): List<ReaderBlock> {
+    ): String {
         val charset = Charset.forName(charsetName)
         val bytes = ByteArray(chapter.byteLength.toInt())
         var totalRead = 0
@@ -140,7 +125,118 @@ object TxtParser {
             }
         }
         val rawText = String(bytes, 0, totalRead, charset)
-        return parseContentToBlocks(rawText)
+        return parseContentToHtml(rawText, chapter.index)
+    }
+
+    fun loadChapterSnippet(
+        channel: FileChannel,
+        charsetName: String,
+        chapter: Chapter,
+        maxLength: Int = 50
+    ): String {
+        val targetSize = minOf(4096L, chapter.byteLength).toInt()
+        if (targetSize <= 0 || maxLength <= 0) return ""
+        val charset = Charset.forName(charsetName)
+        val buffer = ByteBuffer.allocate(targetSize)
+        var totalRead = 0
+        var currentPos = chapter.startByteOffset
+        while (totalRead < targetSize) {
+            val read = channel.read(buffer, currentPos)
+            if (read == -1) break
+            totalRead += read
+            currentPos += read
+        }
+        val rawText = String(buffer.array(), 0, totalRead, charset)
+        return extractSnippet(rawText, maxLength)
+    }
+
+    fun loadChapterSnippet(
+        inputStreamProvider: () -> InputStream,
+        charsetName: String,
+        chapter: Chapter,
+        maxLength: Int = 50
+    ): String {
+        val targetSize = minOf(4096L, chapter.byteLength).toInt()
+        if (targetSize <= 0 || maxLength <= 0) return ""
+        val charset = Charset.forName(charsetName)
+        val bytes = ByteArray(targetSize)
+        var totalRead = 0
+        inputStreamProvider().use { stream ->
+            var remainingToSkip = chapter.startByteOffset
+            while (remainingToSkip > 0) {
+                val skipped = stream.skip(remainingToSkip)
+                if (skipped <= 0) {
+                    if (stream.read() == -1) break
+                    remainingToSkip -= 1
+                } else {
+                    remainingToSkip -= skipped
+                }
+            }
+            if (remainingToSkip != 0L) return ""
+            while (totalRead < bytes.size) {
+                val read = stream.read(bytes, totalRead, bytes.size - totalRead)
+                if (read == -1) break
+                totalRead += read
+            }
+        }
+        val rawText = String(bytes, 0, totalRead, charset)
+        return extractSnippet(rawText, maxLength)
+    }
+
+    fun wrapHtmlDocument(chapterTitle: String, sectionHtml: String): String {
+        return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/><title>${escapeHtml(chapterTitle)}</title></head><body>$sectionHtml</body></html>"
+    }
+
+    internal fun escapeHtml(text: String): String {
+        return buildString(text.length) {
+            for (c in text) {
+                when (c) {
+                    '&' -> append("&amp;")
+                    '<' -> append("&lt;")
+                    '>' -> append("&gt;")
+                    '"' -> append("&quot;")
+                    '\'' -> append("&#39;")
+                    else -> append(c)
+                }
+            }
+        }
+    }
+
+    internal fun parseContentToHtml(rawContent: String, chapterIndex: Int): String {
+        val content = rawContent.removePrefix("﻿")
+        val bodyContent = buildString {
+            var isFirstNonBlank = true
+            for (rawLine in content.lineSequence()) {
+                val line = rawLine.trim()
+                if (line.isEmpty()) continue
+
+                val matchedTitle = matchChapterTitle(line)
+                if (isFirstNonBlank && matchedTitle != null) {
+                    append("<h2>").append(escapeHtml(matchedTitle)).append("</h2>")
+                } else {
+                    append("<p>").append(escapeHtml(line)).append("</p>")
+                }
+                isFirstNonBlank = false
+            }
+        }
+        return "<section class=\"mr-chapter\" id=\"chapter-$chapterIndex\" data-chapter-index=\"$chapterIndex\">$bodyContent</section>"
+    }
+
+    private fun extractSnippet(rawContent: String, maxLength: Int): String {
+        val content = rawContent.removePrefix("﻿")
+        var isFirstNonBlank = true
+        for (rawLine in content.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+
+            val matchedTitle = matchChapterTitle(line)
+            if (isFirstNonBlank && matchedTitle != null) {
+                isFirstNonBlank = false
+                continue
+            }
+            return line.take(maxLength)
+        }
+        return ""
     }
 
     private val CHAPTER_PATTERNS = listOf(
@@ -241,14 +337,15 @@ object TxtParser {
 
             if (matchedTitle != null) {
                 if (currentBytes > 0) {
+                    val chIndex = chapterIndex++
                     chapters.add(
                         Chapter(
                             bookId = 0L,
-                            index = chapterIndex++,
+                            index = chIndex,
                             title = currentTitle,
                             startByteOffset = currentStartOffset,
                             byteLength = currentBytes,
-                            resourcePath = null,
+                            resourcePath = "chapter_${chIndex}.html",
                             charCount = currentChapterWords
                         )
                     )
@@ -272,7 +369,7 @@ object TxtParser {
                     title = currentTitle,
                     startByteOffset = currentStartOffset,
                     byteLength = currentBytes,
-                    resourcePath = null,
+                    resourcePath = "chapter_${chapterIndex}.html",
                     charCount = currentChapterWords
                 )
             )
@@ -422,38 +519,5 @@ object TxtParser {
                 appendToLine(b1.toByte())
             }
         }
-    }
-
-    /**
-     * 将章节纯文本切分为结构化富文本内容块 [ReaderBlock]。
-     */
-    internal fun parseContentToBlocks(rawContent: String): List<ReaderBlock> {
-        val blocks = mutableListOf<ReaderBlock>()
-        var isFirstNonBlank = true
-
-        for (rawLine in rawContent.lineSequence()) {
-            val line = rawLine.trim()
-            if (line.isEmpty()) continue
-
-            val titleMatch = matchChapterTitle(line)
-            if (isFirstNonBlank && titleMatch != null) {
-                blocks.add(
-                    ReaderBlock.Text(
-                        content = titleMatch,
-                        type = TextType.Title
-                    )
-                )
-            } else {
-                blocks.add(
-                    ReaderBlock.Text(
-                        content = "　　$line",
-                        type = TextType.Paragraph
-                    )
-                )
-            }
-            isFirstNonBlank = false
-        }
-
-        return blocks
     }
 }

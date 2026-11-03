@@ -27,7 +27,7 @@ data class ChapterHarvest(
  * - 负责相对 URL 绝对化变基（以 "/" 绝对根路径重定向）、XML Prolog 剥离、SVG 单图容器升级为 HTML5 <img> 标签；
  * - 负责为未显式标注尺寸的图片提取真实固有像素尺寸并注入宽高属性，杜绝排版渲染累计布局偏移（CLS）；
  * - 负责将章节正文前置包装至规范的标准章节节点结构 (`<section class="mr-chapter">`) 中，避免下游客户端执行二次 DOM 重排；
- * - 不负责拦截 WebView 网络资源请求（由 EpubAssetProvider 负责）。
+ * - 不负责拦截 WebView 网络资源请求（由 [com.dollchestra.aperire.ui.reader.host.BookAssetProvider] 负责）。
  *
  * 生命周期与托管约束：
  * - 通常由单例提供者或仓储层持有，内部维护最大 [maxCacheEntries] 的已清洗 HTML 字符串 LRU 缓存。

@@ -124,9 +124,8 @@ data class ReadingProgress(
 /**
  * 校验在给定的目标章节下，是否应当以封面形式启动阅读（启用封面共享元素转场）。
  */
-fun Book.isOpeningAsCover(chapterIndex: Int): Boolean {
-    return format.equals(BookFormat.EPUB.extension, ignoreCase = true) && chapterIndex == 0
-}
+fun Book.isOpeningAsCover(chapterIndex: Int): Boolean =
+    chapterIndex == 0 && (format.equals(BookFormat.EPUB.extension, ignoreCase = true) || coverPath != null)
 
 /**
  * 将字节数物理换算为人类可读的大小文本（基于标准的二进制 1024 进位制）。

@@ -31,5 +31,7 @@ data class ReaderCanvasState(
     val onNavigationAck: ((requestId: Long, chapterIndex: Int, success: Boolean, error: String?) -> Unit)? = null,
     val onResolveCurrentProgress: (() -> Pair<Int, Float>)? = null,
     val onChaptersHarvested: ((illustrations: List<com.dollchestra.aperire.domain.book.BookIllustration>, wordCount: Long) -> Unit)? = null,
+    val onTextSelectionChanged: ((com.dollchestra.aperire.domain.reader.ReaderOutboundEvent.TextSelectionChanged) -> Unit)? = null,
+    val onCanvasBoundsChanged: ((androidx.compose.ui.geometry.Offset) -> Unit)? = null,
     val onBack: (() -> Unit)? = null
 )

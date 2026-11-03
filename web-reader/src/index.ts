@@ -1,4 +1,5 @@
 import { initGestures } from './gestures';
+import { initSelection, clearSelection } from './selection';
 import { stageManager } from './stage';
 import { initViewportVars, syncAllThemeToDom } from './theme';
 import {
@@ -13,6 +14,7 @@ import type { InitialReaderConfig } from './types';
 
 initViewportVars();
 initGestures();
+initSelection();
 
 function consumeInitialConfig(): InitialReaderConfig | null {
     const cfg = window.__INITIAL_CONFIG__;
@@ -105,6 +107,9 @@ function handleReaderCommand(cmd: ReaderInboundCommand): void {
             } else {
                 stageManager.turnPrevPage();
             }
+            break;
+        case 'CLEAR_SELECTION':
+            clearSelection();
             break;
         default: {
             const unknownCmd = cmd as { type?: string };

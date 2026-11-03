@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader.canvas.epub
+package com.dollchestra.aperire.ui.reader.canvas
 
 import android.annotation.SuppressLint
 import android.content.pm.ApplicationInfo
@@ -22,16 +22,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.viewinterop.AndroidView
 import com.dollchestra.aperire.VolumeKeyDispatcher
 import com.dollchestra.aperire.domain.reader.PageMode
-import com.dollchestra.aperire.domain.reader.ReaderSeekMath
-import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
-import com.dollchestra.aperire.ui.reader.host.EpubAssetProvider
-import com.dollchestra.aperire.ui.reader.host.EpubRenderParams
-import com.dollchestra.aperire.ui.reader.host.EpubWebViewClient
+import com.dollchestra.aperire.ui.reader.canvas.epub.EpubEngineController
+import com.dollchestra.aperire.ui.reader.canvas.epub.EpubHostBridge
+import com.dollchestra.aperire.ui.reader.host.BookAssetProvider
+import com.dollchestra.aperire.ui.reader.host.BookRenderParams
+import com.dollchestra.aperire.ui.reader.host.BookWebViewClient
 import com.dollchestra.aperire.ui.reader.host.ReaderWebView
 import com.dollchestra.aperire.ui.reader.shell.DampedPullController
 import com.dollchestra.aperire.ui.reader.shell.ReaderAutoTurnEffect
@@ -39,18 +41,11 @@ import com.dollchestra.aperire.ui.reader.shell.ReaderVolumeKeyEffect
 import com.dollchestra.aperire.ui.theme.LocalReadingColors
 
 /**
- * EPUB 富文本流核心 WebView 排版画布。
- *
- * 承担职责：
- * 1. 宿主装配：实例化专用的 [ReaderWebView] 并装配 [EpubWebViewClient] 与 [EpubEngineController]；
- * 2. 状态机绑定：通过 [EpubHostBridge] 动态同步宿主状态，消除多层级 rememberUpdatedState 开销；
- * 3. 命令式精准寻址：由唯一的 [seekRequestId] 驱动跨章/章内定位，杜绝声明式回流死锁；
- * 4. 崩溃自愈：监听 Chromium 进程崩溃并通过 [webViewRecreateEpoch] 无感知精准复原当前阅读锚点；
- * 5. 退出彻底析构：在 [AndroidView.onRelease] 中彻底清理手势与桥接并销毁原生视图。
+ * 统一 Web 排版阅读画布。
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun EpubWebViewCanvas(
+fun ReaderWebViewCanvas(
     state: ReaderCanvasState,
     dampedPullController: DampedPullController,
     volumeDispatcher: VolumeKeyDispatcher? = null,
@@ -111,11 +106,11 @@ fun EpubWebViewCanvas(
     )
 
     val virtualDomain = remember(book.bookUuid) {
-        EpubAssetProvider.getVirtualDomain(book.bookUuid)
+        BookAssetProvider.getVirtualDomain(book.bookUuid)
     }
 
     val assetProvider = remember(book.id, book.fileUri) {
-        EpubAssetProvider(
+        BookAssetProvider(
             context = context,
             book = book,
             chaptersProvider = { state.uiState.chapters },
@@ -123,7 +118,7 @@ fun EpubWebViewCanvas(
                 val isExplicitSeek = state.uiState.seekRequestId > 0L
                 val (latestOffset, latestProgress) = state.onResolveCurrentProgress?.invoke()
                     ?: (state.uiState.currentCharOffset to state.uiState.currentChapterProgress)
-                EpubRenderParams(
+                BookRenderParams(
                     settings = state.settings,
                     chapter = state.uiState.chapters.getOrNull(state.uiState.currentChapterIndex) ?: chapter,
                     bgHex = bgHex,
@@ -144,9 +139,7 @@ fun EpubWebViewCanvas(
     }
 
     val isPaged = settings.pageMode == PageMode.Horizontal
-    val minChapterIdx = remember(chapters) { ReaderSeekMath.resolveMinChapterIndex(chapters) }
 
-    // 1. Settings 切片差量分发
     LaunchedEffect(
         controller,
         settings,
@@ -162,7 +155,6 @@ fun EpubWebViewCanvas(
         )
     }
 
-    // 2. 宿主就绪或崩溃自愈时触发冷加载（携带当前最新进度自愈）
     LaunchedEffect(webViewRecreateEpoch, controller) {
         if (!controller.isInitialPageLoaded) {
             val isExplicitSeek = seekRequestId > 0L
@@ -182,7 +174,6 @@ fun EpubWebViewCanvas(
         }
     }
 
-    // 3. 唯一定向命令式寻址（与声明式重组彻底解耦，消除竞态死锁）
     LaunchedEffect(seekRequestId) {
         if (seekRequestId > 0L) {
             controller.performSeek(
@@ -197,7 +188,6 @@ fun EpubWebViewCanvas(
         }
     }
 
-    // 4. 后台全书章节异步预热与画廊字数静默回填
     LaunchedEffect(assetProvider, chapter.index) {
         assetProvider.preloadChaptersAsync(
             scope = this,
@@ -216,13 +206,19 @@ fun EpubWebViewCanvas(
     ReaderAutoTurnEffect(
         enabled = settings.autoTurnEnabled,
         intervalSeconds = settings.autoTurnIntervalSeconds,
-        paused = showControls || !controller.isInitialPageLoaded,
+        paused = showControls || !controller.isInitialPageLoaded || controller.isSelectionActive,
         onTurnPage = {
             controller.turnPage(forward = true)
         }
     )
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coordinates ->
+                state.onCanvasBoundsChanged?.invoke(coordinates.positionInRoot())
+            }
+    ) {
         key(webViewRecreateEpoch) {
             AndroidView(
                 factory = { ctx ->
@@ -287,7 +283,7 @@ fun EpubWebViewCanvas(
 
                         addJavascriptInterface(controller.bridgeHandler, "ReaderBridge")
 
-                        webViewClient = EpubWebViewClient(
+                        webViewClient = BookWebViewClient(
                             virtualDomain = virtualDomain,
                             chaptersProvider = { state.uiState.chapters },
                             assetProvider = assetProvider,

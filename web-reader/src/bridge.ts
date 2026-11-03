@@ -31,6 +31,31 @@ export interface ReaderOutboundEventMap {
     PREV_CHAPTER: Record<string, never>;
     NEXT_CHAPTER: Record<string, never>;
     HAPTIC: { type: 'boundary' | 'turn' };
+    TEXT_SELECTION_CHANGED: {
+        active: boolean;
+        isScrolling?: boolean;
+        selectedText?: string;
+        rect?: {
+            left: number;
+            top: number;
+            right: number;
+            bottom: number;
+            width: number;
+            height: number;
+            firstLineTop?: number;
+            firstLineBottom?: number;
+            lastLineTop?: number;
+            lastLineBottom?: number;
+        };
+        anchor?: {
+            blockIndex: number;
+            startOffset: number;
+            endOffset: number;
+            textPrefix?: string;
+            textExact: string;
+            textSuffix?: string;
+        };
+    };
     ERROR: { message: string; stack?: string };
 }
 
@@ -88,13 +113,18 @@ export interface InboundTurnPageCommand {
     forward: boolean;
 }
 
+export interface InboundClearSelectionCommand {
+    type: 'CLEAR_SELECTION';
+}
+
 export type ReaderInboundCommand =
     | InboundApplyPaletteCommand
     | InboundApplyTypographyCommand
     | InboundSetPageModeCommand
     | InboundUpdateGesturesCommand
     | InboundNavigateCommand
-    | InboundTurnPageCommand;
+    | InboundTurnPageCommand
+    | InboundClearSelectionCommand;
 
 declare global {
     interface Window {

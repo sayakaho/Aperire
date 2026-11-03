@@ -4,7 +4,7 @@ import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.findAncestorsForChapter
-import com.dollchestra.aperire.ui.reader.host.EpubAssetProvider
+import com.dollchestra.aperire.ui.reader.host.BookAssetProvider
 import com.dollchestra.aperire.ui.reader.shell.ReaderImagePreview
 import com.dollchestra.aperire.ui.reader.shell.resolveGalleryItems
 import org.jsoup.Jsoup
@@ -78,17 +78,17 @@ class EpubMetadataAndTocTest {
 
     @Test
     fun testAssetProviderMimeTypeMapping() {
-        assertEquals("image/avif", EpubAssetProvider.getMimeType("cover.avif"))
-        assertEquals("image/bmp", EpubAssetProvider.getMimeType("pic.bmp"))
-        assertEquals("image/x-icon", EpubAssetProvider.getMimeType("favicon.ico"))
-        assertEquals("audio/mpeg", EpubAssetProvider.getMimeType("voice.mp3"))
-        assertEquals("audio/mp4", EpubAssetProvider.getMimeType("audio.m4a"))
-        assertEquals("video/mp4", EpubAssetProvider.getMimeType("movie.mp4"))
-        assertEquals("application/vnd.ms-fontobject", EpubAssetProvider.getMimeType("font.eot"))
-        assertEquals("font/sfnt", EpubAssetProvider.getMimeType("font.sfnt"))
-        assertEquals("font/otf", EpubAssetProvider.getMimeType("font.otf"))
-        assertEquals("font/ttf", EpubAssetProvider.getMimeType("font.ttf"))
-        assertEquals("font/woff2", EpubAssetProvider.getMimeType("font.woff2"))
+        assertEquals("image/avif", BookAssetProvider.getMimeType("cover.avif"))
+        assertEquals("image/bmp", BookAssetProvider.getMimeType("pic.bmp"))
+        assertEquals("image/x-icon", BookAssetProvider.getMimeType("favicon.ico"))
+        assertEquals("audio/mpeg", BookAssetProvider.getMimeType("voice.mp3"))
+        assertEquals("audio/mp4", BookAssetProvider.getMimeType("audio.m4a"))
+        assertEquals("video/mp4", BookAssetProvider.getMimeType("movie.mp4"))
+        assertEquals("application/vnd.ms-fontobject", BookAssetProvider.getMimeType("font.eot"))
+        assertEquals("font/sfnt", BookAssetProvider.getMimeType("font.sfnt"))
+        assertEquals("font/otf", BookAssetProvider.getMimeType("font.otf"))
+        assertEquals("font/ttf", BookAssetProvider.getMimeType("font.ttf"))
+        assertEquals("font/woff2", BookAssetProvider.getMimeType("font.woff2"))
     }
 
     @Test

@@ -47,7 +47,8 @@ class EpubEngineController(
     private val onNextChapter: () -> Unit = {},
     private val onToggleControls: () -> Unit = {},
     private val onImageLongPress: (url: String, alt: String?, width: Int, height: Int) -> Unit = { _, _, _, _ -> },
-    private val onHaptic: (type: String) -> Unit = {}
+    private val onHaptic: (type: String) -> Unit = {},
+    private val onTextSelectionChanged: (ReaderOutboundEvent.TextSelectionChanged) -> Unit = {}
 ) {
     constructor(
         onNavigationAck: (requestId: Long, chapterIndex: Int) -> Unit,
@@ -56,7 +57,8 @@ class EpubEngineController(
         onNextChapter: () -> Unit = {},
         onToggleControls: () -> Unit = {},
         onImageLongPress: (url: String, alt: String?, width: Int, height: Int) -> Unit = { _, _, _, _ -> },
-        onHaptic: (type: String) -> Unit = {}
+        onHaptic: (type: String) -> Unit = {},
+        onTextSelectionChanged: (ReaderOutboundEvent.TextSelectionChanged) -> Unit = {}
     ) : this(
         onNavigationAck = { reqId, chIdx, _, _ -> onNavigationAck(reqId, chIdx) },
         onProgressUpdate = onProgressUpdate,
@@ -64,7 +66,8 @@ class EpubEngineController(
         onNextChapter = onNextChapter,
         onToggleControls = onToggleControls,
         onImageLongPress = onImageLongPress,
-        onHaptic = onHaptic
+        onHaptic = onHaptic,
+        onTextSelectionChanged = onTextSelectionChanged
     )
 
     private var hostBridge: EpubHostBridge? = null
@@ -74,6 +77,16 @@ class EpubEngineController(
     }
 
     private var webView: WebView? = null
+
+    val isSelectionActive: Boolean
+        get() = (webView as? ReaderWebView)?.isSelectionActive == true
+
+    /**
+     * 向 Web Reader 发送指令清除当前文本选区。
+     */
+    fun clearSelection() {
+        EpubBridgeCommander.sendCommand(webView, ReaderInboundCommand.ClearSelection)
+    }
 
     var lastLoadedChapterIndex: Int? = null
         internal set
@@ -482,6 +495,14 @@ class EpubEngineController(
                     bridge.onHaptic(typeStr)
                 } else {
                     onHaptic(typeStr)
+                }
+            }
+            is ReaderOutboundEvent.TextSelectionChanged -> {
+                (webView as? ReaderWebView)?.isSelectionActive = event.active
+                if (bridge != null) {
+                    bridge.state.onTextSelectionChanged?.invoke(event)
+                } else {
+                    onTextSelectionChanged(event)
                 }
             }
             is ReaderOutboundEvent.Error -> {

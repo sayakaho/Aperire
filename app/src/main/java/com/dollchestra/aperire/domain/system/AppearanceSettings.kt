@@ -46,6 +46,28 @@ enum class ColorSpecVersion {
 }
 
 /**
+ * 界面应用语言偏好
+ */
+@Serializable
+enum class AppLanguage(val tag: String) {
+    System(""),
+    English("en"),
+    SimplifiedChinese("zh-Hans"),
+    Japanese("ja");
+
+    companion object {
+        fun fromTag(tag: String?): AppLanguage {
+            if (tag.isNullOrBlank()) return System
+            return entries.find { it.tag.equals(tag, ignoreCase = true) }
+                ?: if (tag.startsWith("zh", ignoreCase = true)) SimplifiedChinese
+                else if (tag.startsWith("ja", ignoreCase = true)) Japanese
+                else if (tag.startsWith("en", ignoreCase = true)) English
+                else System
+        }
+    }
+}
+
+/**
  * 外观全局配置
  */
 @Serializable

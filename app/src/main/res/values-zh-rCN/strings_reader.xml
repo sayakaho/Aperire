@@ -247,4 +247,24 @@
     <string name="css_editor_save">保存</string>
     <string name="css_editor_saved_toast">CSS 已保存</string>
     <string name="css_editor_reset_toast">已恢复默认 CSS</string>
+
+    <!-- 阅读器目录抽屉与书签 (Reader Chapter Drawer & Bookmarks) -->
+    <string name="reader_drawer_tab_toc">目录</string>
+    <string name="reader_drawer_tab_bookmarks">书签</string>
+    <string name="reader_bookmark_count">共 %1$d 处书签</string>
+    <string name="reader_bookmark_empty_title">暂无书签</string>
+    <string name="reader_bookmark_empty_desc">轻触顶栏书签图标，即可将精彩位置保存至此</string>
+    <string name="reader_bookmark_delete">删除</string>
+    <string name="reader_bookmark_jump">跳转至此位置</string>
+    <string name="reader_bookmark_copy_snippet">复制摘录</string>
+    <string name="reader_bookmark_deleted_toast">已删除书签</string>
+    <string name="reader_bookmark_copied_toast">已复制摘录至剪贴板</string>
+
+    <!-- 文本选区悬浮菜单 (Floating Selection Toolbar) -->
+    <string name="reader_selection_copy">复制</string>
+    <string name="reader_selection_highlight">划线</string>
+    <string name="reader_selection_note">想法</string>
+    <string name="reader_selection_search">搜索</string>
+    <string name="reader_selection_share">分享</string>
+    <string name="reader_selection_copied_toast">已复制到剪贴板</string>
 </resources>

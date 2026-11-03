@@ -3,6 +3,7 @@ import { Bridge } from './bridge';
 import { readerStore, getMetadata, isPaged } from './store';
 import { getScrollY, getViewportWidth, getViewportHeight } from './utils';
 import { stageManager } from './stage';
+import { isSelectionActive, clearSelection } from './selection';
 
 function isInteractiveElement(target: EventTarget | null): boolean {
     if (!target || !(target instanceof Element)) return false;
@@ -186,6 +187,10 @@ function handlePagedMove(
     absDx: number,
     absDy: number
 ): void {
+    if (isSelectionActive()) {
+        return;
+    }
+
     state.lastX = state.startX + dx;
 
     if (state.gestureMode === 'undecided') {
@@ -224,6 +229,11 @@ function tryDispatchTap(
     duration: number
 ): boolean {
     if (duration < 350 && Math.abs(dx) < 15 && Math.abs(dy) < 15) {
+        if (isSelectionActive()) {
+            clearSelection();
+            return true;
+        }
+
         const hitEl = document.elementFromPoint(clientX, clientY);
         if (isInteractiveElement(hitEl)) {
             return true;

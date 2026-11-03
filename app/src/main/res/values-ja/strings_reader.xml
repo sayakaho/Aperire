@@ -247,4 +247,24 @@
     <string name="css_editor_save">保存</string>
     <string name="css_editor_saved_toast">CSSを保存しました</string>
     <string name="css_editor_reset_toast">デフォルトCSSに戻しました</string>
+
+    <!-- リーダー目次ドロワーとしおり (Reader Chapter Drawer & Bookmarks) -->
+    <string name="reader_drawer_tab_toc">目次</string>
+    <string name="reader_drawer_tab_bookmarks">しおり</string>
+    <string name="reader_bookmark_count">全 %1$d 件のしおり</string>
+    <string name="reader_bookmark_empty_title">しおりはありません</string>
+    <string name="reader_bookmark_empty_desc">上部のしおりアイコンをタップして保存できます</string>
+    <string name="reader_bookmark_delete">削除</string>
+    <string name="reader_bookmark_jump">この位置へ移動</string>
+    <string name="reader_bookmark_copy_snippet">引用をコピー</string>
+    <string name="reader_bookmark_deleted_toast">しおりを削除しました</string>
+    <string name="reader_bookmark_copied_toast">引用をクリップボードにコピーしました</string>
+
+    <!-- 選択テキスト浮動メニュー (Floating Selection Toolbar) -->
+    <string name="reader_selection_copy">コピー</string>
+    <string name="reader_selection_highlight">ハイライト</string>
+    <string name="reader_selection_note">ノート</string>
+    <string name="reader_selection_search">検索</string>
+    <string name="reader_selection_share">共有</string>
+    <string name="reader_selection_copied_toast">クリップボードにコピーしました</string>
 </resources>

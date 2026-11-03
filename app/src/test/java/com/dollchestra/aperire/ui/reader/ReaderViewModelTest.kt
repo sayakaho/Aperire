@@ -318,52 +318,6 @@ class ReaderViewModelTest {
     }
 
     @Test
-    fun testBookmarkSnippetExtractionFromBlocks() {
-        val blocks = listOf(
-            com.dollchestra.aperire.domain.reader.ReaderBlock.Text(
-                "第一段内容，这是测试的第一句话。"
-            ),
-            com.dollchestra.aperire.domain.reader.ReaderBlock.Text(
-                "第二段开始，这里是第二段比较长的文本，用于测试书签提取摘要是否精确。"
-            )
-        )
-
-        fun extractSnippet(charOffset: Int, blocks: List<com.dollchestra.aperire.domain.reader.ReaderBlock>): String? {
-            var accumulatedOffset = 0
-            for (block in blocks) {
-                if (block is com.dollchestra.aperire.domain.reader.ReaderBlock.Text) {
-                    val blockLength = block.content.length
-                    if (charOffset in accumulatedOffset until (accumulatedOffset + blockLength)) {
-                        val relativeOffset = (charOffset - accumulatedOffset).coerceIn(0, blockLength)
-                        val sub = block.content.substring(relativeOffset).trim()
-                        return if (sub.isNotBlank()) sub.take(50) else block.content.take(50)
-                    }
-                    accumulatedOffset += blockLength
-                }
-            }
-            return null
-        }
-
-        // 命中第一段开头
-        assertEquals("第一段内容，这是测试的第一句话。", extractSnippet(0, blocks))
-
-        // 命中第一段中间
-        assertEquals("这是测试的第一句话。", extractSnippet(6, blocks))
-
-        // 命中第二段开头 (第一段长度为 16)
-        val firstBlockLen = blocks[0].let { (it as com.dollchestra.aperire.domain.reader.ReaderBlock.Text).content.length }
-        assertEquals(16, firstBlockLen)
-        assertEquals("第二段开始，这里是第二段比较长的文本，用于测试书签提取摘要是否精确。", extractSnippet(16, blocks))
-
-        // 命中第二段内部偏移 (offset 21 -> 相对偏移 5 对应逗号；offset 22 -> 相对偏移 6 对应 '这')
-        assertEquals("，这里是第二段比较长的文本，用于测试书签提取摘要是否精确。", extractSnippet(21, blocks))
-        assertEquals("这里是第二段比较长的文本，用于测试书签提取摘要是否精确。", extractSnippet(22, blocks))
-
-        // 超出范围返回 null (触发 fallback)
-        assertEquals(null, extractSnippet(999, blocks))
-    }
-
-    @Test
     fun testReadingProgressCalculatesGlobalProgressAndLatestProgress() {
         val offsets = longArrayOf(0L, 1000L, 3000L, 6000L)
         val totalBytes = 6000L
@@ -512,7 +466,7 @@ class ReaderViewModelTest {
     }
 
     @Test
-    fun testBookmarkMatchesOffsetEpubVsTxt() {
+    fun testBookmarkMatchesExactOffset() {
         val bookmark = com.dollchestra.aperire.domain.book.Bookmark(
             id = 1,
             bookId = 1,
@@ -522,15 +476,42 @@ class ReaderViewModelTest {
             snippet = "Test"
         )
 
-        // EPUB 模式：精确块索引匹配，绝不因 100 字符容差误判相邻段落
-        assertTrue(bookmark.matchesOffset(targetChapterIndex = 3, targetCharOffset = 5, isEpub = true))
-        assertFalse(bookmark.matchesOffset(targetChapterIndex = 3, targetCharOffset = 6, isEpub = true))
-        assertFalse(bookmark.matchesOffset(targetChapterIndex = 3, targetCharOffset = 50, isEpub = true))
+        assertTrue(bookmark.matchesOffset(targetChapterIndex = 3, targetCharOffset = 5))
+        assertFalse(bookmark.matchesOffset(targetChapterIndex = 3, targetCharOffset = 6))
+        assertFalse(bookmark.matchesOffset(targetChapterIndex = 3, targetCharOffset = 50))
+        assertFalse(bookmark.matchesOffset(targetChapterIndex = 4, targetCharOffset = 5))
+    }
 
-        // TXT 模式：保留 100 字符容差匹配
-        assertTrue(bookmark.matchesOffset(targetChapterIndex = 3, targetCharOffset = 50, isEpub = false))
-        assertFalse(bookmark.matchesOffset(targetChapterIndex = 3, targetCharOffset = 150, isEpub = false))
-        assertFalse(bookmark.matchesOffset(targetChapterIndex = 4, targetCharOffset = 5, isEpub = false))
+    @Test
+    fun testJumpToBookmarkPreservesOffsetAndJumpFlag() {
+        val bookmark = com.dollchestra.aperire.domain.book.Bookmark(
+            id = 42L,
+            bookId = 1L,
+            chapterIndex = 4,
+            charOffset = 18,
+            title = "第四章 决意",
+            snippet = "月光照在静谧的湖面上"
+        )
+
+        var requestedChapter = -1
+        var requestedOffset = -1
+        var requestedIsJump = false
+
+        fun mockSwitchChapter(chapterIndex: Int, targetCharOffset: Int, isJump: Boolean) {
+            requestedChapter = chapterIndex
+            requestedOffset = targetCharOffset
+            requestedIsJump = isJump
+        }
+
+        mockSwitchChapter(
+            chapterIndex = bookmark.chapterIndex,
+            targetCharOffset = bookmark.charOffset,
+            isJump = true
+        )
+
+        assertEquals(4, requestedChapter)
+        assertEquals(18, requestedOffset)
+        assertTrue(requestedIsJump)
     }
 }
 

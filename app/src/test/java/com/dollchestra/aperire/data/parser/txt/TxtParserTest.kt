@@ -53,30 +53,46 @@ class TxtParserTest {
     }
 
     @Test
-    fun testParseContentToBlocks() {
+    fun testParseContentToHtml() {
         val raw = """
-            第一章 风起云涌
-            江畔春草青青。
-            剑客独行。
+            第一章 <风起 & 云涌>
+            江畔"春草"青青。
+            '剑客'独行 & 远望。
         """.trimIndent()
 
-        val blocks = TxtParser.parseContentToBlocks(raw)
-        assertEquals(3, blocks.size)
-        assertTrue(blocks[0] is com.dollchestra.aperire.domain.reader.ReaderBlock.Text)
+        val html = TxtParser.parseContentToHtml(raw, 1)
+        val expected = "<section class=\"mr-chapter\" id=\"chapter-1\" data-chapter-index=\"1\">" +
+            "<h2>第一章 &lt;风起 &amp; 云涌&gt;</h2>" +
+            "<p>江畔&quot;春草&quot;青青。</p>" +
+            "<p>&#39;剑客&#39;独行 &amp; 远望。</p>" +
+            "</section>"
+        assertEquals(expected, html)
+
+        val doc = TxtParser.wrapHtmlDocument("第一章 <风起 & 云涌>", html)
+        assertTrue(doc.startsWith("<!DOCTYPE html><html><head><meta charset=\"utf-8\"/><title>第一章 &lt;风起 &amp; 云涌&gt;</title></head><body>"))
+        assertTrue(doc.endsWith("</body></html>"))
     }
 
     @Test
-    fun testParseContentToBlocksWithLeadingBlankLines() {
-        val raw = "\r\n\r\n  第一章 风起云涌  \r\n江畔春草青青。\r\n"
-        val blocks = TxtParser.parseContentToBlocks(raw)
-        assertEquals(2, blocks.size)
-        val titleBlock = blocks[0] as com.dollchestra.aperire.domain.reader.ReaderBlock.Text
-        assertEquals("第一章 风起云涌", titleBlock.content)
-        assertEquals(com.dollchestra.aperire.domain.reader.TextType.Title, titleBlock.type)
+    fun testExtractChaptersWithResourcePath() {
+        val text = """
+            序言内容
+            第一章 风起云涌
+            江畔春草青青。
+            第二章 刀光剑影
+            决战紫禁之巅。
+        """.trimIndent()
 
-        val paragraphBlock = blocks[1] as com.dollchestra.aperire.domain.reader.ReaderBlock.Text
-        assertEquals("　　江畔春草青青。", paragraphBlock.content)
-        assertEquals(com.dollchestra.aperire.domain.reader.TextType.Paragraph, paragraphBlock.type)
+        val inputStream = ByteArrayInputStream(text.toByteArray(Charsets.UTF_8))
+        val chapters = TxtParser.extractChaptersWithCount(inputStream, Charsets.UTF_8).chapters
+
+        assertEquals(3, chapters.size)
+        assertEquals("chapter_0.html", chapters[0].resourcePath)
+        assertEquals("chapter_1.html", chapters[1].resourcePath)
+        assertEquals("chapter_2.html", chapters[2].resourcePath)
+        assertEquals("chapter_0.html", chapters[0].primaryResourcePath)
+        assertEquals("chapter_1.html", chapters[1].primaryResourcePath)
+        assertEquals("chapter_2.html", chapters[2].primaryResourcePath)
     }
 
     @Test
@@ -130,15 +146,46 @@ class TxtParserTest {
             assertEquals("第一章 迎难而上", chapters[1].title)
             assertEquals("第二章 至高无上", chapters[2].title)
 
-            val ch1Blocks = TxtParser.loadChapterBlocks(
+            val ch1Html = TxtParser.loadChapterHtml(
                 inputStreamProvider = { ByteArrayInputStream(fullBytes) },
                 charsetName = charset.name(),
                 chapter = chapters[1]
             )
-            assertEquals(2, ch1Blocks.size)
-            assertEquals("第一章 迎难而上", (ch1Blocks[0] as com.dollchestra.aperire.domain.reader.ReaderBlock.Text).content)
-            assertEquals("　　她是最强剑客，凌驾于九天之上。", (ch1Blocks[1] as com.dollchestra.aperire.domain.reader.ReaderBlock.Text).content)
+            assertTrue(ch1Html.contains("<section class=\"mr-chapter\" id=\"chapter-1\" data-chapter-index=\"1\">"))
+            assertTrue(ch1Html.contains("<h2>第一章 迎难而上</h2>"))
+            assertTrue(ch1Html.contains("<p>她是最强剑客，凌驾于九天之上。</p>"))
         }
+    }
+
+    @Test
+    fun testLoadChapterSnippet() {
+        val text = """
+            第一章 标题测试
+            这是第一段内容，用来作为摘要提取测试。
+            这是第二段内容。
+        """.trimIndent()
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        val chapters = TxtParser.extractChaptersWithCount(ByteArrayInputStream(bytes), Charsets.UTF_8).chapters
+        assertEquals(1, chapters.size)
+
+        val snippet = TxtParser.loadChapterSnippet(
+            inputStreamProvider = { ByteArrayInputStream(bytes) },
+            charsetName = "UTF-8",
+            chapter = chapters[0],
+            maxLength = 10
+        )
+        assertEquals("这是第一段内容，用来", snippet)
+
+        val textNoTitle = "没有标题的第一段内容\n第二段内容"
+        val bytesNoTitle = textNoTitle.toByteArray(Charsets.UTF_8)
+        val chaptersNoTitle = TxtParser.extractChaptersWithCount(ByteArrayInputStream(bytesNoTitle), Charsets.UTF_8).chapters
+        val snippetNoTitle = TxtParser.loadChapterSnippet(
+            inputStreamProvider = { ByteArrayInputStream(bytesNoTitle) },
+            charsetName = "UTF-8",
+            chapter = chaptersNoTitle[0],
+            maxLength = 6
+        )
+        assertEquals("没有标题的第", snippetNoTitle)
     }
 
     @Test

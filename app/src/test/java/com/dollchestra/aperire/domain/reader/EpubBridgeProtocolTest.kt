@@ -309,4 +309,44 @@ class EpubBridgeProtocolTest {
         assertNotEquals(baseSig, base.copy(pagePaddingTopDp = 32f).computeLayoutSignature())
         assertNotEquals(baseSig, base.copy(pageMode = PageMode.Vertical).computeLayoutSignature())
     }
+
+    @Test
+    fun testSelectionProtocol() {
+        val clearCmd = ReaderInboundCommand.ClearSelection
+        val clearJson = ReaderJson.encodeToString<ReaderInboundCommand>(clearCmd)
+        assertTrue(clearJson.contains("\"type\":\"CLEAR_SELECTION\""))
+
+        val eventJson = """
+            {
+                "active": true,
+                "selectedText": "Hello World",
+                "rect": {
+                    "left": 10.0,
+                    "top": 20.0,
+                    "right": 100.0,
+                    "bottom": 50.0,
+                    "width": 90.0,
+                    "height": 30.0
+                },
+                "anchor": {
+                    "blockIndex": 2,
+                    "startOffset": 5,
+                    "endOffset": 16,
+                    "textPrefix": "pre ",
+                    "textExact": "Hello World",
+                    "textSuffix": " post"
+                }
+            }
+        """.trimIndent()
+
+        val parsed = EpubBridgeHandler.parseEvent("TEXT_SELECTION_CHANGED", eventJson)
+        assertTrue(parsed is ReaderOutboundEvent.TextSelectionChanged)
+        val sel = parsed as ReaderOutboundEvent.TextSelectionChanged
+        assertTrue(sel.active)
+        assertEquals("Hello World", sel.selectedText)
+        assertNotNull(sel.rect)
+        assertEquals(10f, sel.rect?.left ?: 0f, 0.01f)
+        assertEquals(2, sel.anchor?.blockIndex)
+        assertEquals("Hello World", sel.anchor?.textExact)
+    }
 }

@@ -247,4 +247,24 @@
     <string name="css_editor_save">Save</string>
     <string name="css_editor_saved_toast">CSS saved</string>
     <string name="css_editor_reset_toast">Default CSS restored</string>
+
+    <!-- Reader Chapter Drawer & Bookmarks -->
+    <string name="reader_drawer_tab_toc">Table of contents</string>
+    <string name="reader_drawer_tab_bookmarks">Bookmarks</string>
+    <string name="reader_bookmark_count">%1$d bookmarks</string>
+    <string name="reader_bookmark_empty_title">No bookmarks</string>
+    <string name="reader_bookmark_empty_desc">Tap the bookmark icon in the top bar to save locations here</string>
+    <string name="reader_bookmark_delete">Delete</string>
+    <string name="reader_bookmark_jump">Jump to location</string>
+    <string name="reader_bookmark_copy_snippet">Copy quote</string>
+    <string name="reader_bookmark_deleted_toast">Bookmark removed</string>
+    <string name="reader_bookmark_copied_toast">Quote copied to clipboard</string>
+
+    <!-- Floating Selection Toolbar -->
+    <string name="reader_selection_copy">Copy</string>
+    <string name="reader_selection_highlight">Highlight</string>
+    <string name="reader_selection_note">Note</string>
+    <string name="reader_selection_search">Search</string>
+    <string name="reader_selection_share">Share</string>
+    <string name="reader_selection_copied_toast">Copied to clipboard</string>
 </resources>

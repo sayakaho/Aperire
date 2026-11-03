@@ -191,7 +191,35 @@ sealed class ReaderInboundCommand {
     data class TurnPage(
         val forward: Boolean
     ) : ReaderInboundCommand()
+
+    @Serializable
+    @SerialName("CLEAR_SELECTION")
+    data object ClearSelection : ReaderInboundCommand()
 }
+
+@Serializable
+data class SelectionRect(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val width: Float,
+    val height: Float,
+    val firstLineTop: Float = top,
+    val firstLineBottom: Float = top,
+    val lastLineTop: Float = bottom,
+    val lastLineBottom: Float = bottom
+)
+
+@Serializable
+data class TextAnchorPayload(
+    val blockIndex: Int = 0,
+    val startOffset: Int = 0,
+    val endOffset: Int = 0,
+    val textPrefix: String? = null,
+    val textExact: String = "",
+    val textSuffix: String? = null
+)
 
 /**
  * Web Reader 渲染引擎通过 JavascriptInterface 回调给 Native 宿主的强类型出站事件集 (Outbound Events)。
@@ -221,6 +249,16 @@ sealed class ReaderOutboundEvent {
         val blockIndex: Int = 0,
         val currentPage: Int = 1,
         val totalPages: Int = 0
+    ) : ReaderOutboundEvent()
+
+    @Serializable
+    @SerialName("TEXT_SELECTION_CHANGED")
+    data class TextSelectionChanged(
+        val active: Boolean,
+        val isScrolling: Boolean = false,
+        val selectedText: String? = null,
+        val rect: SelectionRect? = null,
+        val anchor: TextAnchorPayload? = null
     ) : ReaderOutboundEvent()
 
     @Serializable

@@ -1,22 +1,32 @@
 package com.dollchestra.aperire.ui.reader.canvas
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntSize
 import com.dollchestra.aperire.LocalVolumeKeyDispatcher
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReaderTapZoneMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
-import com.dollchestra.aperire.ui.reader.canvas.epub.EpubReaderCanvas
-import com.dollchestra.aperire.ui.reader.canvas.txt.TxtReaderCanvas
+import com.dollchestra.aperire.ui.reader.canvas.epub.EpubNativeCoverCanvas
 import com.dollchestra.aperire.ui.reader.shell.DampedPullController
 import com.dollchestra.aperire.ui.reader.shell.DampedPullOverlay
 
@@ -53,12 +63,12 @@ fun resolveTapAction(
 }
 
 /**
- * 阅读器格式分发顶层路由器（ReaderCanvas）。
+ * 阅读器统一排版渲染画布（ReaderCanvas）。
  *
- * 依据图书格式（EPUB 富文本流 vs TXT 离线文本流），将统一聚合状态 [state]
- * 路由派发至对应格式的专属排版渲染引擎画布：
- * - EPUB 轨 -> [EpubReaderCanvas]（双层转场协调器与 Web 引擎宿主）；
- * - TXT 轨  -> [TxtReaderCanvas]（基于 TextMeasurer 的离线分页与流式滚动引擎）。
+ * 统一承载原生封面层转场与 Web 渲染画布：
+ * - 顶层原生封面层：承载首章原生封面并支持共享元素展开；
+ * - 核心排版引擎层：承载 Web Reader 正文排版与交互；
+ * - 阶梯式激活与转场：处于封面时静默向底层预排版正文第一章，实现封面到正文的平滑转场。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -77,26 +87,77 @@ fun ReaderCanvas(
         dampedPullController.reset()
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        if (book.format.equals("epub", ignoreCase = true)) {
-            EpubReaderCanvas(
-                state = state,
-                dampedPullController = dampedPullController,
-                volumeDispatcher = volumeDispatcher,
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-                modifier = Modifier.fillMaxSize(),
-                pageWrapper = pageWrapper
+    val currentChapter = state.uiState.chapters.getOrNull(state.uiState.currentChapterIndex)
+    val isCover = currentChapter?.isCover == true || (state.uiState.currentChapterIndex == 0 && book.coverPath != null)
+
+    val effectiveWebState = remember(state, isCover) {
+        if (isCover) {
+            val firstTextChapterIndex = state.uiState.chapters.indexOfFirst { !it.isCover }.takeIf { it >= 0 } ?: 0
+            state.copy(
+                uiState = state.uiState.copy(
+                    currentChapterIndex = firstTextChapterIndex,
+                    initialCharOffset = 0,
+                    initialChapterProgress = 0f,
+                    seekRequestId = 0L
+                ),
+                settings = state.settings.copy(autoTurnEnabled = false),
+                onProgressUpdate = { _, _, _, _, _, _ -> },
+                onImageLongPress = null
             )
         } else {
-            pageWrapper {
-                TxtReaderCanvas(
-                    state = state,
+            state
+        }
+    }
+
+    val webViewAlpha by animateFloatAsState(
+        targetValue = if (isCover) 0f else 1f,
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "reader_web_alpha"
+    )
+
+    var isWebWarmupReady by remember { mutableStateOf(!isCover) }
+    LaunchedEffect(isCover) {
+        if (isCover && !isWebWarmupReady) {
+            withFrameNanos { }
+            isWebWarmupReady = true
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        pageWrapper {
+            if (isWebWarmupReady) {
+                ReaderWebViewCanvas(
+                    state = effectiveWebState,
                     dampedPullController = dampedPullController,
-                    volumeDispatcher = volumeDispatcher,
-                    modifier = Modifier.fillMaxSize()
+                    volumeDispatcher = if (isCover) null else volumeDispatcher,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = webViewAlpha
+                        }
                 )
             }
+        }
+
+        AnimatedVisibility(
+            visible = isCover,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(durationMillis = 200, easing = FastOutSlowInEasing))
+        ) {
+            EpubNativeCoverCanvas(
+                book = book,
+                settings = state.settings,
+                dampedPullController = dampedPullController,
+                isSkeuomorphicCover = state.uiState.isSkeuomorphicCover,
+                onResolveCoverBitmap = state.onResolveCoverBitmap,
+                onToggleControls = state.onToggleControls,
+                onNextChapter = state.onNextChapter,
+                onPrevChapter = state.onPrevChapter,
+                onBack = state.onBack,
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
         DampedPullOverlay(controller = dampedPullController)

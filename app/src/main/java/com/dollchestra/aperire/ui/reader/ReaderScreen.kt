@@ -2,6 +2,7 @@ package com.dollchestra.aperire.ui.reader
 
 import android.app.Activity
 import android.content.ContextWrapper
+import android.content.Intent
 import android.view.ViewTreeObserver
 import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
@@ -22,9 +23,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -45,9 +51,14 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -63,14 +74,18 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.book.matchesOffset
+import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
+import com.dollchestra.aperire.domain.reader.SelectionAnchorMath
 import com.dollchestra.aperire.ui.theme.bookCoverShape
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvas
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
+import com.dollchestra.aperire.ui.reader.shell.BookmarkSheet
 import com.dollchestra.aperire.ui.reader.shell.ChapterDrawerSheet
 import com.dollchestra.aperire.ui.reader.shell.DockActionItem
 import com.dollchestra.aperire.ui.reader.shell.FloatingReaderDock
 import com.dollchestra.aperire.ui.reader.shell.FloatingReaderTopBar
+import com.dollchestra.aperire.ui.reader.shell.FloatingSelectionToolbar
 import com.dollchestra.aperire.ui.reader.shell.ReaderImagePreview
 import com.dollchestra.aperire.ui.reader.shell.ReaderImageViewer
 import com.dollchestra.aperire.ui.reader.shell.ReaderSettingsSheet
@@ -108,12 +123,24 @@ fun ReaderScreen(
     }
 
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val clipboardManager = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
     val transitionCoverShape = bookCoverShape(uiState.isSkeuomorphicCover)
 
     var showControls by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showChapterSheet by rememberSaveable { mutableStateOf(false) }
+    var showBookmarkSheet by rememberSaveable { mutableStateOf(false) }
     var activeImagePreview by remember { mutableStateOf<ReaderImagePreview?>(null) }
+    var activeSelectionEvent by remember { mutableStateOf<ReaderOutboundEvent.TextSelectionChanged?>(null) }
+    var canvasRootOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+
+    LaunchedEffect(showControls, uiState.currentChapterIndex) {
+        if (showControls) {
+            activeSelectionEvent = null
+        }
+    }
 
     // 阶梯式生命周期调度：首帧让出给导航容器几何形变，次帧激活正文画布，正文稳定后再闲时预热控制坞
     var isCanvasWarmupAllowed by remember { mutableStateOf(false) }
@@ -366,8 +393,9 @@ fun ReaderScreen(
         val readingColors = LocalReadingColors.current
 
         val currentChapter = uiState.chapters.getOrNull(uiState.currentChapterIndex)
-        val isCoverChapter = if (uiState.book != null) {
-            uiState.book?.format.equals("epub", ignoreCase = true) && currentChapter?.isCover == true
+        val book = uiState.book
+        val isCoverChapter = if (book != null) {
+            currentChapter?.isCover == true || (uiState.currentChapterIndex == 0 && book.coverPath != null)
         } else {
             isOpeningAsCover
         }
@@ -458,9 +486,12 @@ fun ReaderScreen(
             label = "reader_content_alpha"
         )
 
-        Box(
+        BoxWithConstraints(
             modifier = containerModifier
         ) {
+            val screenWidthPx = constraints.maxWidth
+            val screenHeightPx = constraints.maxHeight
+
             // 1. 底板层：纯净不透明底色（随卡片飞入以 260ms 柔和晕染显现，退场时 180ms 淡出露出书架）
             Box(
                 modifier = Modifier
@@ -541,6 +572,12 @@ fun ReaderScreen(
                                 viewModel.uiState.value.currentCharOffset to viewModel.uiState.value.currentChapterProgress
                             },
                             onChaptersHarvested = viewModel::onChaptersHarvested,
+                            onTextSelectionChanged = { event ->
+                                activeSelectionEvent = if (event.active) event else null
+                            },
+                            onCanvasBoundsChanged = { offset ->
+                                canvasRootOffset = offset
+                            },
                             onBack = handleBack
                         )
                     }
@@ -688,6 +725,23 @@ fun ReaderScreen(
                 )
             }
 
+            // 独立书签管理底部弹窗
+            if (showBookmarkSheet) {
+                BookmarkSheet(
+                    bookmarks = bookmarks,
+                    chapterByteOffsets = uiState.chapterByteOffsets,
+                    totalBytes = uiState.totalBytes,
+                    onSelectBookmark = { bookmark ->
+                        viewModel.jumpToBookmark(bookmark)
+                        showControls = false
+                    },
+                    onDeleteBookmark = { bookmarkId ->
+                        viewModel.deleteBookmark(bookmarkId)
+                    },
+                    onDismiss = { showBookmarkSheet = false }
+                )
+            }
+
             // 全屏插图查看器
             ReaderImageViewer(
                 preview = activeImagePreview,
@@ -706,6 +760,94 @@ fun ReaderScreen(
                 },
                 onDismiss = { activeImagePreview = null }
             )
+
+            // 文本选区悬浮操作胶囊工具栏
+            val currentSelection = activeSelectionEvent
+            val isSelectionVisible = currentSelection?.active == true &&
+                currentSelection.rect != null &&
+                !currentSelection.isScrolling &&
+                !showControls &&
+                !isCoverChapter &&
+                activeImagePreview == null
+
+            val rawSelectionRect = currentSelection?.rect
+            if (isSelectionVisible && rawSelectionRect != null) {
+                val absoluteRect = remember(rawSelectionRect, canvasRootOffset) {
+                    rawSelectionRect.copy(
+                        left = rawSelectionRect.left + canvasRootOffset.x,
+                        top = rawSelectionRect.top + canvasRootOffset.y,
+                        right = rawSelectionRect.right + canvasRootOffset.x,
+                        bottom = rawSelectionRect.bottom + canvasRootOffset.y,
+                        firstLineTop = rawSelectionRect.firstLineTop + canvasRootOffset.y,
+                        firstLineBottom = rawSelectionRect.firstLineBottom + canvasRootOffset.y,
+                        lastLineTop = rawSelectionRect.lastLineTop + canvasRootOffset.y,
+                        lastLineBottom = rawSelectionRect.lastLineBottom + canvasRootOffset.y
+                    )
+                }
+
+                val topInset = with(density) { WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx() }
+                val bottomInset = with(density) { WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().toPx() }
+                val toolbarPos = remember(absoluteRect, density, screenWidthPx, screenHeightPx, topInset, bottomInset) {
+                    SelectionAnchorMath.calculatePosition(
+                        selectionRect = absoluteRect,
+                        toolbarWidthPx = with(density) { 280.dp.toPx() },
+                        toolbarHeightPx = with(density) { 46.dp.toPx() },
+                        viewportWidthPx = screenWidthPx,
+                        viewportHeightPx = screenHeightPx,
+                        topSafeInsetPx = topInset,
+                        bottomSafeInsetPx = bottomInset
+                    )
+                }
+
+                FloatingSelectionToolbar(
+                    visible = true,
+                    position = toolbarPos,
+                    onHighlight = { colorHex ->
+                        val text = currentSelection.selectedText.orEmpty()
+                        val anchor = currentSelection.anchor
+                        viewModel.addHighlight(
+                            colorHex = colorHex,
+                            selectedText = text,
+                            startOffset = anchor?.startOffset ?: 0,
+                            endOffset = anchor?.endOffset ?: text.length
+                        )
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        activeSelectionEvent = null
+                    },
+                    onNote = {
+                        val text = currentSelection.selectedText.orEmpty()
+                        val anchor = currentSelection.anchor
+                        viewModel.addHighlight(
+                            colorHex = "#FFE082",
+                            selectedText = text,
+                            startOffset = anchor?.startOffset ?: 0,
+                            endOffset = anchor?.endOffset ?: text.length,
+                            note = ""
+                        )
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        activeSelectionEvent = null
+                    },
+                    onSearch = {
+                        activeSelectionEvent = null
+                    },
+                    onCopy = {
+                        val text = currentSelection.selectedText.orEmpty()
+                        clipboardManager.setText(AnnotatedString(text))
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        Toast.makeText(context, context.getString(R.string.reader_selection_copied_toast), Toast.LENGTH_SHORT).show()
+                        activeSelectionEvent = null
+                    },
+                    onShare = {
+                        val text = currentSelection.selectedText.orEmpty()
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            putExtra(Intent.EXTRA_TEXT, text)
+                            type = "text/plain"
+                        }
+                        context.startActivity(Intent.createChooser(sendIntent, null))
+                        activeSelectionEvent = null
+                    }
+                )
+            }
         }
     }
 }

@@ -19,7 +19,6 @@ import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.library.ReadingSession
-import com.dollchestra.aperire.domain.reader.ReaderBlock
 import java.io.File
 import java.io.FileInputStream
 import java.util.Collections
@@ -347,26 +346,6 @@ class BookRepository(
         BookStorageHelper.decodeSampledBitmap(file, reqWidth, reqHeight)
     }
 
-    suspend fun loadChapterBlocks(bookId: Long, chapterIndex: Int): List<ReaderBlock> = withContext(Dispatchers.IO) {
-        val (book, chapter) = resolveBookAndChapter(bookId, chapterIndex)
-            ?: error("Book $bookId or chapter $chapterIndex not found")
-
-        if (book.format.equals("txt", ignoreCase = true)) {
-            val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
-            if (sandboxFile != null) {
-                TxtParser.loadChapterBlocks(sandboxFile, book, chapter)
-            } else {
-                BookStorageHelper.openFileDescriptor(context, book.fileUri).use { pfd ->
-                    FileInputStream(pfd.fileDescriptor).channel.use { channel ->
-                        TxtParser.loadChapterBlocks(channel, book.charset, chapter)
-                    }
-                }
-            }
-        } else {
-            emptyList()
-        }
-    }
-
     suspend fun getChapterSnippet(
         bookId: Long,
         chapterIndex: Int,
@@ -388,8 +367,18 @@ class BookRepository(
                 }
             }
         } else {
-            val blocks = loadChapterBlocks(bookId, chapterIndex)
-            blocks.filterIsInstance<ReaderBlock.Text>().firstOrNull()?.content?.take(maxLength)?.toString() ?: ""
+            val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
+            if (sandboxFile != null) {
+                FileInputStream(sandboxFile).channel.use { channel ->
+                    TxtParser.loadChapterSnippet(channel, book.charset, chapter, maxLength)
+                }
+            } else {
+                BookStorageHelper.openFileDescriptor(context, book.fileUri).use { pfd ->
+                    FileInputStream(pfd.fileDescriptor).channel.use { channel ->
+                        TxtParser.loadChapterSnippet(channel, book.charset, chapter, maxLength)
+                    }
+                }
+            }
         }
     }
 

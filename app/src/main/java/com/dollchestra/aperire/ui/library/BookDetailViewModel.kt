@@ -20,8 +20,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -47,7 +48,8 @@ sealed interface BookDetailMetadataItem {
  */
 data class BookDetailFileItem(
     val labelRes: Int,
-    val value: String
+    val value: String,
+    val displayValue: String = value
 )
 
 /**
@@ -313,13 +315,16 @@ private fun formatWordCount(application: Application, count: Long): String {
     }
 }
 
+private val importDateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+    .withZone(ZoneId.systemDefault())
+
 /**
  * 构建图书文件属性与沙箱存储相关的条目列表。
  */
 private fun buildFileItems(application: Application, book: Book): List<BookDetailFileItem> {
     val formattedSize = book.fileSize.formatFileSize()
     val formattedWordCount = formatWordCount(application, book.wordCount)
-    val formattedImportTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(book.createdAt))
+    val formattedImportTime = importDateTimeFormatter.format(Instant.ofEpochMilli(book.createdAt))
     return buildList {
         add(BookDetailFileItem(R.string.book_detail_file_name, book.originalFileName.ifEmpty { book.title }))
         add(BookDetailFileItem(R.string.book_detail_file_format, book.format.uppercase()))
@@ -327,7 +332,12 @@ private fun buildFileItems(application: Application, book: Book): List<BookDetai
         add(BookDetailFileItem(R.string.book_detail_word_count, formattedWordCount))
         add(BookDetailFileItem(R.string.book_detail_charset, book.charset))
         if (!book.fileHash.isNullOrBlank()) {
-            add(BookDetailFileItem(R.string.book_detail_file_hash, book.fileHash))
+            val shortHash = if (book.fileHash.length > 16) {
+                "${book.fileHash.take(8)}...${book.fileHash.takeLast(8)}"
+            } else {
+                book.fileHash
+            }
+            add(BookDetailFileItem(R.string.book_detail_file_hash, book.fileHash, displayValue = shortHash))
         }
         add(BookDetailFileItem(R.string.book_detail_import_date, formattedImportTime))
         add(BookDetailFileItem(R.string.book_detail_sandbox_path, book.fileUri))

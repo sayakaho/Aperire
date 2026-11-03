@@ -126,8 +126,6 @@ internal fun RenderRegularDestination(
                         onOpenReader = { bookId, chapterIndex ->
                             navigateTo(ReaderRoute(bookId, chapterIndex))
                         },
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = coverAnimatedVisibilityScope,
                     )
                 }
 

@@ -80,10 +80,8 @@ class MainActivity : ComponentActivity(), VolumeKeyDispatcher {
             runCatching {
                 Class.forName("com.dollchestra.aperire.ui.reader.ReaderScreenKt")
                 Class.forName("com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasKt")
-                Class.forName("com.dollchestra.aperire.ui.reader.canvas.epub.EpubWebViewCanvasKt")
-                Class.forName("com.dollchestra.aperire.ui.reader.canvas.txt.TextPaginator")
+                Class.forName("com.dollchestra.aperire.ui.reader.canvas.ReaderWebViewCanvasKt")
                 Class.forName("com.dollchestra.aperire.data.preferences.ReadingSettingsStoreKt")
-                Class.forName("androidx.compose.ui.text.TextMeasurer")
             }
         }
     }

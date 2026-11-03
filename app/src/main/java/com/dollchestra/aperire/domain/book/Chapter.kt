@@ -69,11 +69,11 @@ data class Chapter(
         parseResourcePaths(resourcePath)
     }
 
-    val primaryResourcePath: String?
+    val primaryResourcePath: String
         get() = resourcePath?.let {
             val pipe = it.indexOf('|')
             if (pipe == -1) it.trim().ifEmpty { null } else it.substring(0, pipe).trim().ifEmpty { null }
-        }
+        } ?: "chapter_${index}.html"
 
     val isCover: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) {
         index == 0 && (hasCoverMarker(title) || resourcePaths.any { hasCoverMarker(it) })

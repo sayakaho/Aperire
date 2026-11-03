@@ -15,10 +15,10 @@ import android.graphics.Bitmap
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Bookmark
+import com.dollchestra.aperire.domain.book.Highlight
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.buildFullTocTree
 import com.dollchestra.aperire.domain.book.matchesOffset
-import com.dollchestra.aperire.domain.reader.extractSnippet
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.library.ReadingSession
@@ -48,7 +48,7 @@ import kotlinx.coroutines.sync.withLock
  * 阅读器屏幕核心业务与排版生命周期控制器。
  *
  * 承担职责：
- * 1. 负责书籍元数据、章节列表、全量目录树与正文内容块（Rich Text IR）的异步分段加载；
+ * 1. 负责书籍元数据、章节列表与全量目录树的异步分段加载；
  * 2. 统筹单向递增代际寻址状态机（Epoch-based Seeking），配合 [NAVIGATION_WATCHDOG_TIMEOUT_MS] 看门狗定时器确保跨引擎导航自愈；
  * 3. 维护连续活跃阅读会话（[ReadingSession]）计时与单调防回退已读进度（[ContinuousReadingTracker]）的节流持久化；
  * 4. 集中管理高亮书签增删、自动翻页调度、主题轮换以及底层 [EpubArchive] 资源句柄的释放。
@@ -263,6 +263,12 @@ class ReaderViewModel(
         initialValue = emptyList()
     )
 
+    val highlights: StateFlow<List<Highlight>> = annotationRepository.getHighlights(bookId).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
     private val _uiState = MutableStateFlow(ReaderUiState())
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
 
@@ -313,13 +319,6 @@ class ReaderViewModel(
             val charOffset = if (isCustomChapter) 0 else (progress?.resumeCharOffset ?: 0)
             val chapterProgress = if (isCustomChapter) 0f else (progress?.resumeChapterProgress ?: 0f)
 
-            val isEpub = book.format.equals("epub", ignoreCase = true)
-            val blocks = if (!isEpub && chapters.isNotEmpty()) {
-                runCatching { repository.loadChapterBlocks(bookId, chapterIndex) }.getOrDefault(emptyList())
-            } else {
-                emptyList()
-            }
-
             val progressPercent = if (isCustomChapter) {
                 ReaderSeekMath.calculateGlobalProgress(chapterIndex, chapterProgress, offsets, totalBytes)
             } else {
@@ -337,7 +336,6 @@ class ReaderViewModel(
                 chapterByteOffsets = offsets,
                 totalBytes = totalBytes,
                 currentChapterIndex = chapterIndex,
-                currentBlocks = blocks,
                 initialCharOffset = charOffset,
                 initialChapterProgress = chapterProgress,
                 currentProgressPercent = progressPercent,
@@ -428,7 +426,7 @@ class ReaderViewModel(
      * 执行跨章切换或章内锚点精确定位。
      *
      * 递增代际 Epoch 并激活 [NAVIGATION_WATCHDOG_TIMEOUT_MS] 超时自愈看门狗，
-     * 区分 EPUB 虚拟引擎通道与 TXT 离线块加载通道完成状态更新与进度推进。
+     * 统一通过代际状态机完成状态更新与进度推进。
      */
     fun switchChapter(
         chapterIndex: Int,
@@ -484,81 +482,37 @@ class ReaderViewModel(
             cachedPageCounts = _uiState.value.chapterPageCounts
         )
 
-        val isEpub = _uiState.value.book?.format.equals("epub", ignoreCase = true)
-        if (isEpub) {
-            if (isCoverChapter) {
-                activePendingEpoch = 0L
-                pendingTargetChapter = -1
-                watchdogJob?.cancel()
-                watchdogJob = null
-            }
-            _uiState.update {
-                it.copy(
-                    currentChapterIndex = chapterIndex,
-                    initialCharOffset = if (isCoverChapter) 0 else targetCharOffset,
-                    initialChapterProgress = if (isCoverChapter) 0f else targetChapterProgress,
-                    targetImagePath = if (isCoverChapter) null else targetImagePath,
-                    currentProgressPercent = percent,
-                    currentChapterProgress = if (isCoverChapter) 0f else targetChapterProgress,
-                    currentCharOffset = if (isCoverChapter || isToEnd) 0 else targetCharOffset,
-                    seekRequestId = if (isCoverChapter) 0L else epoch,
-                    currentPage = initialPage,
-                    totalPages = knownTotalPages
-                )
-            }
-            if (!isToEnd || isCoverChapter) {
-                updateProgress(
-                    chapterIndex = chapterIndex,
-                    charOffset = if (isCoverChapter) 0 else targetCharOffset,
-                    chapterProgress = if (isCoverChapter) 0f else targetChapterProgress,
-                    currentPage = initialPage,
-                    totalPages = knownTotalPages,
-                    immediate = true
-                )
-            } else {
-                flushProgress()
-            }
-            return
-        }
-
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            val blocksResult = runCatching { repository.loadChapterBlocks(bookId, chapterIndex) }
-            val blocks = blocksResult.getOrDefault(emptyList())
-            // 代际拦截：若在此期间发起了更新的切章操作，丢弃过期的历史块加载
-            if (epoch < currentEpoch.get()) return@launch
-            _uiState.update {
-                it.copy(
-                    currentChapterIndex = chapterIndex,
-                    currentBlocks = blocks,
-                    initialCharOffset = targetCharOffset,
-                    initialChapterProgress = targetChapterProgress,
-                    currentProgressPercent = percent,
-                    currentChapterProgress = targetChapterProgress,
-                    currentCharOffset = if (isToEnd) 0 else targetCharOffset,
-                    seekRequestId = epoch,
-                    currentPage = initialPage,
-                    totalPages = knownTotalPages,
-                    isLoading = false
-                )
-            }
-            if (!isToEnd) {
-                updateProgress(
-                    chapterIndex = chapterIndex,
-                    charOffset = targetCharOffset,
-                    chapterProgress = targetChapterProgress,
-                    currentPage = initialPage,
-                    totalPages = knownTotalPages,
-                    immediate = true
-                )
-            } else {
-                flushProgress()
-            }
-            // 状态与进度全部提交完毕后才释放锁，防止旧回调在窗口期内覆盖新进度
+        if (isCoverChapter) {
             activePendingEpoch = 0L
             pendingTargetChapter = -1
             watchdogJob?.cancel()
             watchdogJob = null
+        }
+        _uiState.update {
+            it.copy(
+                currentChapterIndex = chapterIndex,
+                initialCharOffset = if (isCoverChapter) 0 else targetCharOffset,
+                initialChapterProgress = if (isCoverChapter) 0f else targetChapterProgress,
+                targetImagePath = if (isCoverChapter) null else targetImagePath,
+                currentProgressPercent = percent,
+                currentChapterProgress = if (isCoverChapter) 0f else targetChapterProgress,
+                currentCharOffset = if (isCoverChapter || isToEnd) 0 else targetCharOffset,
+                seekRequestId = if (isCoverChapter) 0L else epoch,
+                currentPage = initialPage,
+                totalPages = knownTotalPages
+            )
+        }
+        if (!isToEnd || isCoverChapter) {
+            updateProgress(
+                chapterIndex = chapterIndex,
+                charOffset = if (isCoverChapter) 0 else targetCharOffset,
+                chapterProgress = if (isCoverChapter) 0f else targetChapterProgress,
+                currentPage = initialPage,
+                totalPages = knownTotalPages,
+                immediate = true
+            )
+        } else {
+            flushProgress()
         }
     }
 
@@ -601,19 +555,17 @@ class ReaderViewModel(
      */
     suspend fun toggleBookmark(charOffset: Int): Boolean = bookmarkMutex.withLock {
         val chapterIndex = _uiState.value.currentChapterIndex
-        val isEpub = _uiState.value.book?.format.equals("epub", ignoreCase = true)
         val existingBookmarks = annotationRepository.getBookmarks(bookId).first()
         val found = existingBookmarks.find {
-            it.matchesOffset(chapterIndex, charOffset, isEpub = isEpub)
+            it.matchesOffset(chapterIndex, charOffset)
         }
         if (found != null) {
             annotationRepository.deleteBookmark(found.id)
             false
         } else {
             val chapterTitle = _uiState.value.chapters.getOrNull(chapterIndex)?.title ?: "Chapter ${chapterIndex + 1}"
-            val foundSnippet = _uiState.value.currentBlocks.extractSnippet(charOffset, 50)
-            val snippet = foundSnippet?.ifBlank { null }
-                ?: repository.getChapterSnippet(bookId, chapterIndex, 50, archive = getOrCreateEpubArchive()).ifBlank { chapterTitle }
+            val snippet = repository.getChapterSnippet(bookId, chapterIndex, 50, archive = getOrCreateEpubArchive())
+                .ifBlank { chapterTitle }
             annotationRepository.addBookmark(
                 Bookmark(
                     bookId = bookId,
@@ -635,6 +587,20 @@ class ReaderViewModel(
         viewModelScope.launch {
             toggleBookmark(offset)
         }
+    }
+
+    fun deleteBookmark(bookmarkId: Long) {
+        viewModelScope.launch {
+            annotationRepository.deleteBookmark(bookmarkId)
+        }
+    }
+
+    fun jumpToBookmark(bookmark: Bookmark) {
+        switchChapter(
+            chapterIndex = bookmark.chapterIndex,
+            targetCharOffset = bookmark.charOffset,
+            isJump = true
+        )
     }
 
     /**
@@ -822,6 +788,41 @@ class ReaderViewModel(
     fun updateSettings(newSettings: ReadingSettings) {
         viewModelScope.launch {
             settingsStore.updateSettings(newSettings)
+        }
+    }
+
+    /**
+     * 新增用户正文划线批注。
+     */
+    fun addHighlight(
+        colorHex: String,
+        selectedText: String,
+        startOffset: Int = 0,
+        endOffset: Int = 0,
+        note: String? = null
+    ) {
+        val chapterIdx = _uiState.value.currentChapterIndex
+        viewModelScope.launch {
+            annotationRepository.addHighlight(
+                Highlight(
+                    bookId = bookId,
+                    chapterIndex = chapterIdx,
+                    startCharOffset = startOffset,
+                    endCharOffset = endOffset,
+                    selectedText = selectedText,
+                    note = note,
+                    colorHex = colorHex
+                )
+            )
+        }
+    }
+
+    /**
+     * 删除指定划线批注。
+     */
+    fun deleteHighlight(highlightId: Long) {
+        viewModelScope.launch {
+            annotationRepository.deleteHighlight(highlightId)
         }
     }
 }

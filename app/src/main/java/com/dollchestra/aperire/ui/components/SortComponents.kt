@@ -58,13 +58,6 @@ import kotlin.math.sin
 
 /**
  * 分段列表排序顺序（升序/降序）切换条目。
- *
- * 融合 PixelPlayer 核心设计语言：
- * 1. 信息层级主次反转：属性名（"排序顺序"）为上方精致小标签（labelMedium），当前状态（"升序"/"降序"）为下方主焦点大字（titleMedium SemiBold）。
- * 2. 动态双色调反转：升序使用 primaryContainer ⇄ 降序使用 tertiaryContainer，搭配对应高对比度 onContainer 内容色。
- * 3. 联动透明图标底板：图标圆形底板直接提取当前内容色的 16% 半透明（alpha = 0.16f），保证内外色相与明度完全同频联动。
- * 4. 三维空间翻转：旋转过程中 90° 中段空间微弹跳（Pop）与按压 0.88f 深度反馈。
- * 5. 零重组平滑转场：所有数值插值推迟至绘制期，文字滑动通过 SizeTransform(snap) 锁死单行高度，坚决杜绝高度抖动。
  */
 @Composable
 fun SegmentedSortOrderItem(

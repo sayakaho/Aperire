@@ -3,7 +3,6 @@ package com.dollchestra.aperire.ui.reader
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
-import com.dollchestra.aperire.domain.reader.ReaderBlock
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.reader.PhysicalPageTable
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
@@ -12,7 +11,7 @@ import com.dollchestra.aperire.domain.reader.ReaderSeekMath
  * 阅读器主界面不可变 UI 状态载体。
  *
  * 聚合阅读排版渲染所需的书籍元数据、章节目录树、插图列表、分卷字节断点标尺，
- * 以及当前章节内容块、章内进度、代际寻址请求（[seekRequestId]）与分页度量数据。
+ * 以及章内进度、代际寻址请求（[seekRequestId]）与分页度量数据。
  *
  * 作为阅读器单向数据流的单真实源视图映射，由 [ReaderViewModel] 统一发布。
  */
@@ -24,7 +23,6 @@ data class ReaderUiState(
     val chapterByteOffsets: LongArray = LongArray(0),
     val totalBytes: Long = 1L,
     val currentChapterIndex: Int = 0,
-    val currentBlocks: List<ReaderBlock> = emptyList(),
     val initialCharOffset: Int = 0,
     val initialChapterProgress: Float = 0f,
     val targetImagePath: String? = null,
@@ -53,7 +51,6 @@ data class ReaderUiState(
         if (!chapterByteOffsets.contentEquals(other.chapterByteOffsets)) return false
         if (totalBytes != other.totalBytes) return false
         if (currentChapterIndex != other.currentChapterIndex) return false
-        if (currentBlocks != other.currentBlocks) return false
         if (initialCharOffset != other.initialCharOffset) return false
         if (initialChapterProgress != other.initialChapterProgress) return false
         if (targetImagePath != other.targetImagePath) return false
@@ -80,7 +77,6 @@ data class ReaderUiState(
         result = 31 * result + chapterByteOffsets.contentHashCode()
         result = 31 * result + totalBytes.hashCode()
         result = 31 * result + currentChapterIndex
-        result = 31 * result + currentBlocks.hashCode()
         result = 31 * result + initialCharOffset
         result = 31 * result + initialChapterProgress.hashCode()
         result = 31 * result + (targetImagePath?.hashCode() ?: 0)

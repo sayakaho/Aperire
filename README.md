@@ -7,10 +7,10 @@ Aperire is a local novel reader for Android built with Jetpack Compose and Kotli
 ## Features
 
 - **Material 3 Expressive UI**: Floating navigation dock with companion action FAB, large-radius pill shapes, and edge-to-edge system bar handling.
-- **Dual-Mode Reading Engine**: Native Compose text pagination engine supporting both horizontal paging and vertical continuous scrolling, with character offset preservation across font size and line height changes.
+- **Unified Web Reading Engine**: High-performance TypeScript Web Reader micro-kernel hosted in a virtual-domain WebView, supporting both horizontal multi-column paging and vertical continuous scrolling with tactile Damped Pull transitions.
 - **Reading Palettes**: Five curated color presets designed for reading comfort (Aurora, Parchment, Bamboo, DeepSea, and Onyx).
-- **Fast Local Parsing**: Automatic encoding detection (UTF-8, GBK, UTF-16) and regex-based streaming chapter segmentation for local TXT files.
-- **Unified Rich Text Model**: Block-based domain representation (`ReaderBlock`) bridging plain text and structured rich text.
+- **Fast Local Parsing**: Automatic encoding detection (UTF-8, GBK, UTF-16) and regex-based streaming chapter segmentation for local TXT and EPUB files.
+- **Terminal Structured Output**: Format processing pipelines deliver pre-structured `<section class="mr-chapter">` HTML directly from the data layer for zero-DOM-reshuffle rendering.
 - **Multi-language Support**: English (default fallback), Simplified Chinese, and Japanese.
 
 ---
@@ -19,6 +19,7 @@ Aperire is a local novel reader for Android built with Jetpack Compose and Kotli
 
 - **Language**: Kotlin 2.2.10
 - **UI Toolkit**: Jetpack Compose (BOM 2026.02.01, Material 3 1.5.0-alpha23 Expressive)
+- **Web Reader Core**: TypeScript (ESBuild bundled, zero external runtime dependencies)
 - **Architecture**: Single-module layered architecture (Domain, Data, Presentation)
 - **Database**: Room 2.6.1 (KSP Kotlin codegen)
 - **Preferences**: DataStore Preferences 1.1.3
@@ -32,23 +33,27 @@ Aperire is a local novel reader for Android built with Jetpack Compose and Kotli
 ```
 app/src/main/java/com/dollchestra/aperire/
 ├── MainActivity.kt                  # Entry point with edge-to-edge setup
-├── domain/                          # Business models and pagination logic
-│   ├── model/                       # ReaderBlock, ReaderPage, ReadingSettings, Book, Chapter
-│   └── paginator/                   # TextPaginator engine
+├── domain/                          # Pure Kotlin domain models, math operators, and settings
+│   ├── book/                        # Book, Chapter, Bookmark, Annotation, exceptions
+│   ├── reader/                      # ReadingSettings, SeekMath, OverscrollMath, BridgeProtocol
+│   └── system/                      # AppearanceSettings, CloudSync
 ├── data/                            # Persistence and file parsing
 │   ├── db/                          # Room Database, DAOs, and Entities
 │   ├── datastore/                   # ReadingSettingsStore preferences
-│   ├── parser/                      # TxtParser (charset detection, regex chapter split)
-│   └── repository/                  # BookRepository
+│   ├── parser/                      # TxtParser, EpubParser, EpubChapterPipeline
+│   └── repository/                  # BookRepository, BookLibraryService
 ├── ui/                              # Compose UI layer
 │   ├── MainScreen.kt                # Root App Shell and floating navigation bar
 │   ├── navigation/                  # NavGraph and type-safe Routes (Routes.kt, NavGraph.kt)
 │   ├── library/                     # Bookshelf, History, and BookDetail screens, viewmodels, and sheets
-│   ├── reader/                      # Dual-track reader canvas (TXT/EPUB), controls, and bridge
+│   ├── reader/                      # Unified reader canvas (ReaderWebViewCanvas), controls, and bridge
 │   ├── settings/                    # SettingsScreen, sub-settings screens, and viewmodels
 │   ├── components/                  # Reusable domain/design components (BookCard, SegmentedList, Dialogs)
 │   ├── theme/                       # Color schemes, reading presets, typography, shapes
 │   └── motion/                      # Motion tokens and transitions
+web-reader/                          # TypeScript Web Reader core
+├── src/                             # Stage orchestrator, paged/scroll layouts, cache, gestures
+└── package.json
 ```
 
 ---
