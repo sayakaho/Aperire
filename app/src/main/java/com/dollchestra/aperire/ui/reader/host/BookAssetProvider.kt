@@ -222,6 +222,25 @@ class BookAssetProvider(
             )
             return response
         }
+        if (relPath.startsWith("__aperire_fonts/")) {
+            val fontFileName = relPath.substringAfter("__aperire_fonts/")
+            val fontFile = context.filesDir.resolve("fonts").resolve(fontFileName)
+            if (fontFile.exists() && fontFile.isFile) {
+                val mimeType = when {
+                    fontFileName.endsWith(".otf", ignoreCase = true) -> "font/otf"
+                    fontFileName.endsWith(".woff2", ignoreCase = true) -> "font/woff2"
+                    fontFileName.endsWith(".woff", ignoreCase = true) -> "font/woff"
+                    else -> "font/ttf"
+                }
+                val response = WebResourceResponse(mimeType, null, fontFile.inputStream())
+                response.responseHeaders = mapOf(
+                    "Access-Control-Allow-Origin" to "*",
+                    "Cache-Control" to "max-age=86400, immutable"
+                )
+                return response
+            }
+            return createNotFoundResponse()
+        }
 
         val targetPath = ReaderPathMath.normalizePath(relPath)
 
@@ -345,15 +364,38 @@ class BookAssetProvider(
             ""
         }
 
+        val customFontFaceRules = if (currentSettings.customFonts.isNotEmpty()) {
+            val rules = currentSettings.customFonts.joinToString("\n") { font ->
+                val formatStr = when {
+                    font.fileName.endsWith(".otf", ignoreCase = true) -> "opentype"
+                    font.fileName.endsWith(".woff2", ignoreCase = true) -> "woff2"
+                    font.fileName.endsWith(".woff", ignoreCase = true) -> "woff"
+                    else -> "truetype"
+                }
+                """
+                @font-face {
+                    font-family: '${font.id}';
+                    src: url('${virtualDomain}__aperire_fonts/${font.fileName}') format('$formatStr');
+                    font-display: swap;
+                }
+                """.trimIndent()
+            }
+            "<style id=\"mr-custom-fonts\">\n$rules\n</style>"
+        } else {
+            ""
+        }
+
         val baseThemeInjection = """
             <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
             $darkModeClassScript
+            $customFontFaceRules
             <style id="mr-initial-theme">
                 :root {
                     --reader-bg: $bgHex !important;
                     --reader-fg: $fgHex !important;
                     --reader-font-size: ${currentSettings.fontSizeSp}px !important;
                     --reader-line-height: ${currentSettings.lineHeightMultiplier} !important;
+                    --reader-para-spacing: ${currentSettings.paragraphSpacingDp}px !important;
                     --reader-padding-top: 0px !important;
                     --reader-padding-bottom: 0px !important;
                     --reader-padding-left: 0px !important;

@@ -195,7 +195,34 @@ sealed class ReaderInboundCommand {
     @Serializable
     @SerialName("CLEAR_SELECTION")
     data object ClearSelection : ReaderInboundCommand()
+
+    @Serializable
+    @SerialName("APPLY_HIGHLIGHTS")
+    data class ApplyHighlights(
+        val chapterIndex: Int,
+        val highlights: List<HighlightDto>
+    ) : ReaderInboundCommand()
+
+    @Serializable
+    @SerialName("PULSE_HIGHLIGHT")
+    data class PulseHighlight(
+        val highlightId: Long
+    ) : ReaderInboundCommand()
 }
+
+@Serializable
+data class HighlightDto(
+    val id: Long,
+    val colorHex: String,
+    val style: String,
+    val textExact: String,
+    val blockIndex: Int = 0,
+    val startOffset: Int = 0,
+    val endOffset: Int = 0,
+    val textPrefix: String? = null,
+    val textSuffix: String? = null,
+    val hasNote: Boolean = false
+)
 
 @Serializable
 data class SelectionRect(
@@ -262,6 +289,15 @@ sealed class ReaderOutboundEvent {
     ) : ReaderOutboundEvent()
 
     @Serializable
+    @SerialName("HIGHLIGHT_CLICKED")
+    data class HighlightClicked(
+        val highlightId: Long,
+        val colorHex: String,
+        val style: String,
+        val rect: SelectionRect
+    ) : ReaderOutboundEvent()
+
+    @Serializable
     @SerialName("TAP_CENTER")
     data object TapCenter : ReaderOutboundEvent()
 
@@ -310,11 +346,13 @@ object EpubSliceMapper {
     private const val DARK_MODE_IMAGE_BRIGHTNESS: Float = 0.82f
     private const val LIGHT_MODE_IMAGE_BRIGHTNESS: Float = 1.0f
 
-    fun mapFontFamily(fontPreset: String): String = when (fontPreset) {
-        "system", "" -> "system-ui, -apple-system, sans-serif"
-        "noto_sans" -> "sans-serif"
-        "noto_serif" -> "serif"
-        "kaiti" -> "STKaiti, 'KaiTi', '楷体', cursive, serif"
+    fun mapFontFamily(fontPreset: String): String = when {
+        fontPreset == "system" || fontPreset.isEmpty() -> "system-ui, -apple-system, sans-serif"
+        fontPreset == "serif" -> "serif"
+        fontPreset.startsWith("custom_") -> "'$fontPreset', serif, sans-serif"
+        fontPreset == "noto_sans" -> "sans-serif"
+        fontPreset == "noto_serif" -> "serif"
+        fontPreset == "kaiti" -> "STKaiti, 'KaiTi', '楷体', cursive, serif"
         else -> fontPreset
     }
 
@@ -324,28 +362,15 @@ object EpubSliceMapper {
     fun mapHyphens(isHyphenationEnabled: Boolean): ReaderHyphens =
         if (isHyphenationEnabled) ReaderHyphens.AUTO else ReaderHyphens.NONE
 
-    fun mapChineseVariant(chineseVariant: Int): String? = when (chineseVariant) {
-        1 -> "simplified"
-        2 -> "traditional"
-        else -> null
-    }
-
     fun mapStyleClasses(
         overrideFont: Boolean,
         overrideLayout: Boolean,
-        disabledCssFilters: Collection<String>,
-        chineseVariant: Int = 0,
-        isMergeEmptyLinesEnabled: Boolean = false
+        disabledCssFilters: Collection<String>
     ): List<String> = buildList {
         if (overrideFont) add("override-font")
         if (overrideLayout) add("override-layout")
-        if (isMergeEmptyLinesEnabled) add("merge-empty-lines")
         for (filter in disabledCssFilters) {
             BookCssStyleFilter.fromNameOrNull(filter)?.let { add(it.cssClassName) }
-        }
-        when (chineseVariant) {
-            1 -> add("chinese-simplified")
-            2 -> add("chinese-traditional")
         }
     }
 
@@ -390,9 +415,7 @@ object EpubSliceMapper {
         styleClasses = mapStyleClasses(
             overrideFont = settings.overrideBookFont,
             overrideLayout = settings.overrideBookLayout,
-            disabledCssFilters = settings.disabledCssFilters,
-            chineseVariant = settings.chineseVariant,
-            isMergeEmptyLinesEnabled = settings.isMergeEmptyLinesEnabled
+            disabledCssFilters = settings.disabledCssFilters
         )
     )
 
@@ -450,9 +473,7 @@ object EpubSliceMapper {
         styleClasses = mapStyleClasses(
             overrideFont = settings.overrideBookFont,
             overrideLayout = settings.overrideBookLayout,
-            disabledCssFilters = settings.disabledCssFilters,
-            chineseVariant = settings.chineseVariant,
-            isMergeEmptyLinesEnabled = settings.isMergeEmptyLinesEnabled
+            disabledCssFilters = settings.disabledCssFilters
         ),
         totalChapters = totalChapters,
         minChapterIndex = minChapterIndex,

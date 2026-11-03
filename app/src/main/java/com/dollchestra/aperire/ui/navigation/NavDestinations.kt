@@ -37,6 +37,7 @@ import com.dollchestra.aperire.ui.settings.BookshelfSettingsViewModel
 import com.dollchestra.aperire.ui.settings.CategoryManagementScreen
 import com.dollchestra.aperire.ui.settings.CustomCssEditorScreen
 import com.dollchestra.aperire.ui.settings.PalettePreviewScreen
+import com.dollchestra.aperire.ui.settings.ReaderFontSettingsScreen
 import com.dollchestra.aperire.ui.settings.ReaderSettingsScreen
 import com.dollchestra.aperire.ui.settings.StorageSettingsScreen
 
@@ -181,11 +182,16 @@ internal fun RenderRegularDestination(
                     ReaderSettingsScreen(
                         onBack = popBackStack,
                         onNavigateToCustomCss = { navigateTo(CustomCssEditorRoute) },
+                        onNavigateToFontSettings = { navigateTo(ReaderFontSettingsRoute) },
                     )
                 }
 
                 CustomCssEditorRoute -> {
                     CustomCssEditorScreen(onBack = popBackStack)
+                }
+
+                ReaderFontSettingsRoute -> {
+                    ReaderFontSettingsScreen(onBack = popBackStack)
                 }
 
                 AboutSettingsRoute -> {
@@ -225,6 +231,8 @@ internal fun RenderReaderDestination(
     isParentTransitioning: Boolean,
     onBack: () -> Unit,
     onNavigateToBookDetail: (Long) -> Unit,
+    onNavigateToCustomCss: () -> Unit = {},
+    onNavigateToFontSettings: () -> Unit = {},
     onCoverChapterChanged: (Boolean) -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
@@ -249,6 +257,8 @@ internal fun RenderReaderDestination(
                 isOpeningAsCover = route.isOpeningAsCover,
                 onBack = onBack,
                 onNavigateToBookDetail = onNavigateToBookDetail,
+                onNavigateToCustomCss = onNavigateToCustomCss,
+                onNavigateToFontSettings = onNavigateToFontSettings,
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
                 isParentTransitioning = isParentTransitioning,

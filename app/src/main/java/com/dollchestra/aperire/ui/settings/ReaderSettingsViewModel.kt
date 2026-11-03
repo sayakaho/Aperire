@@ -18,6 +18,12 @@ import com.dollchestra.aperire.domain.reader.TimeBatteryVariant
 import com.dollchestra.aperire.domain.reader.ChapterTitleVariant
 import com.dollchestra.aperire.domain.reader.ProgressVariant
 import com.dollchestra.aperire.domain.reader.ReaderThemeItem
+import android.net.Uri
+import android.provider.OpenableColumns
+import com.dollchestra.aperire.data.parser.font.OpenTypeParser
+import com.dollchestra.aperire.domain.reader.CustomFontItem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -171,6 +177,92 @@ class ReaderSettingsViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
+    fun setCustomFontSpecimenText(text: String) {
+        viewModelScope.launch {
+            settingsStore.updateCustomFontSpecimenText(text)
+        }
+    }
+
+    fun importCustomFont(uri: Uri, onResult: (success: Boolean, fontName: String?) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val context = getApplication<Application>()
+            val contentResolver = context.contentResolver
+            val uuid = java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+
+            var displayName: String? = null
+            var fileSize: Long = 0L
+            val queryCursor = runCatching {
+                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+            }.getOrNull()
+            queryCursor?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0) displayName = cursor.getString(nameIdx)
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (sizeIdx >= 0) fileSize = cursor.getLong(sizeIdx)
+                }
+            }
+            val ext = displayName?.substringAfterLast('.', "")?.lowercase().takeIf { it in listOf("ttf", "otf", "woff", "woff2") } ?: "ttf"
+            val fileName = "font_$uuid.$ext"
+
+            val fontsDir = context.filesDir.resolve("fonts")
+            if (!fontsDir.exists()) fontsDir.mkdirs()
+            val targetFile = fontsDir.resolve(fileName)
+
+            val copySuccess = runCatching {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    targetFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+            }.isSuccess
+
+            if (!copySuccess || !targetFile.exists() || targetFile.length() == 0L) {
+                targetFile.delete()
+                withContext(Dispatchers.Main) {
+                    onResult(false, null)
+                }
+                return@launch
+            }
+
+            val metadata = OpenTypeParser.parse(targetFile)
+            val fontName = metadata.familyName ?: metadata.fullName ?: displayName?.substringBeforeLast('.') ?: "Custom Font"
+            val fontId = "custom_$uuid"
+            val item = CustomFontItem(
+                id = fontId,
+                name = fontName,
+                fileName = fileName,
+                fileSize = targetFile.length(),
+                classification = metadata.classification
+            )
+
+            val updatedFonts = settings.value.customFonts + item
+            settingsStore.updateCustomFonts(updatedFonts)
+            settingsStore.updateFontPreset(fontId)
+
+            withContext(Dispatchers.Main) {
+                onResult(true, fontName)
+            }
+        }
+    }
+
+    fun deleteCustomFont(fontId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val context = getApplication<Application>()
+            val currentFonts = settings.value.customFonts
+            val target = currentFonts.find { it.id == fontId }
+            if (target != null) {
+                val file = context.filesDir.resolve("fonts").resolve(target.fileName)
+                if (file.exists()) file.delete()
+                val updatedFonts = currentFonts.filterNot { it.id == fontId }
+                settingsStore.updateCustomFonts(updatedFonts)
+                if (settings.value.fontPreset == fontId) {
+                    settingsStore.updateFontPreset("system")
+                }
+            }
+        }
+    }
+
     fun setFontSizeSp(sizeSp: Float) {
         viewModelScope.launch {
             settingsStore.updateFontSizeSp(sizeSp)
@@ -234,18 +326,6 @@ class ReaderSettingsViewModel(application: Application) : AndroidViewModel(appli
     fun setDisabledCssFilters(filters: Set<String>) {
         viewModelScope.launch {
             settingsStore.updateDisabledCssFilters(filters)
-        }
-    }
-
-    fun setChineseVariant(variant: Int) {
-        viewModelScope.launch {
-            settingsStore.updateChineseVariant(variant)
-        }
-    }
-
-    fun setMergeEmptyLinesEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            settingsStore.updateMergeEmptyLinesEnabled(enabled)
         }
     }
 

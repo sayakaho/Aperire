@@ -355,8 +355,15 @@ private class AperireNavigator(
      * 在保留全屏阅读器舞台实例的前提下挂起阅读器，并压栈打开书籍详情页。
      */
     fun suspendReaderAndNavigateToDetail(bookId: Long, density: Float, isRtl: Boolean) {
+        suspendReaderAndNavigate(BookDetailRoute(bookId), density, isRtl)
+    }
+
+    /**
+     * 在保留全屏阅读器舞台实例的前提下挂起阅读器，并压栈打开目标常规页面。
+     */
+    fun suspendReaderAndNavigate(route: RegularRoute, density: Float, isRtl: Boolean) {
         updateSuspendedByDetail(true)
-        navigateTo(BookDetailRoute(bookId), density, isRtl)
+        navigateTo(route, density, isRtl)
     }
 
     /**
@@ -749,6 +756,12 @@ fun AperireNavGraph(
                                 onBack = { navigator.closeReaderByClick(density, isRtl) },
                                 onNavigateToBookDetail = { bookId ->
                                     navigator.suspendReaderAndNavigateToDetail(bookId, density, isRtl)
+                                },
+                                onNavigateToCustomCss = {
+                                    navigator.suspendReaderAndNavigate(CustomCssEditorRoute, density, isRtl)
+                                },
+                                onNavigateToFontSettings = {
+                                    navigator.suspendReaderAndNavigate(ReaderFontSettingsRoute, density, isRtl)
                                 },
                                 onCoverChapterChanged = navigator::onCoverChapterChanged,
                                 sharedTransitionScope = sharedTransitionScope,

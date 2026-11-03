@@ -39,9 +39,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -71,21 +75,29 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.BorderColor
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.book.Highlight
+import com.dollchestra.aperire.domain.book.HighlightStyle
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.book.matchesOffset
+import com.dollchestra.aperire.domain.reader.ReaderJson
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.SelectionAnchorMath
 import com.dollchestra.aperire.ui.theme.bookCoverShape
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvas
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
+import com.dollchestra.aperire.ui.reader.canvas.epub.EpubEngineController
+import com.dollchestra.aperire.ui.reader.shell.AnnotationSheet
 import com.dollchestra.aperire.ui.reader.shell.BookmarkSheet
 import com.dollchestra.aperire.ui.reader.shell.ChapterDrawerSheet
 import com.dollchestra.aperire.ui.reader.shell.DockActionItem
 import com.dollchestra.aperire.ui.reader.shell.FloatingReaderDock
 import com.dollchestra.aperire.ui.reader.shell.FloatingReaderTopBar
 import com.dollchestra.aperire.ui.reader.shell.FloatingSelectionToolbar
+import com.dollchestra.aperire.ui.reader.shell.NoteBottomSheet
+import com.dollchestra.aperire.ui.reader.shell.ProcessTextHelper
 import com.dollchestra.aperire.ui.reader.shell.ReaderImagePreview
 import com.dollchestra.aperire.ui.reader.shell.ReaderImageViewer
 import com.dollchestra.aperire.ui.reader.shell.ReaderSettingsSheet
@@ -109,6 +121,8 @@ fun ReaderScreen(
     isOpeningAsCover: Boolean = false,
     onBack: () -> Unit,
     onNavigateToBookDetail: ((Long) -> Unit)? = null,
+    onNavigateToCustomCss: () -> Unit = {},
+    onNavigateToFontSettings: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     isParentTransitioning: Boolean = false,
@@ -126,12 +140,16 @@ fun ReaderScreen(
     val density = LocalDensity.current
     val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
     val transitionCoverShape = bookCoverShape(uiState.isSkeuomorphicCover)
 
     var showControls by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showChapterSheet by rememberSaveable { mutableStateOf(false) }
     var showBookmarkSheet by rememberSaveable { mutableStateOf(false) }
+    var showAnnotationSheet by rememberSaveable { mutableStateOf(false) }
+    var editingHighlight by remember { mutableStateOf<Highlight?>(null) }
+    var engineController by remember { mutableStateOf<EpubEngineController?>(null) }
     var activeImagePreview by remember { mutableStateOf<ReaderImagePreview?>(null) }
     var activeSelectionEvent by remember { mutableStateOf<ReaderOutboundEvent.TextSelectionChanged?>(null) }
     var canvasRootOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
@@ -158,6 +176,7 @@ fun ReaderScreen(
         showChapterSheet,
         activeImagePreview,
         showSettingsSheet,
+        showAnnotationSheet,
         settings.autoTurnEnabled,
         isCurrentBookmarked,
         uiState.illustrations
@@ -169,6 +188,7 @@ fun ReaderScreen(
             val galleryDesc = context.getString(R.string.reader_action_gallery)
             val autoTurnDesc = context.getString(R.string.reader_action_auto_turn)
             val bookmarkDesc = context.getString(R.string.reader_action_bookmark)
+            val annotationDesc = context.getString(R.string.reader_annotation_drawer_title)
             val settingsDesc = context.getString(R.string.reader_settings)
 
             listOf(
@@ -217,6 +237,16 @@ fun ReaderScreen(
                     contentDescription = bookmarkDesc,
                     isActive = isCurrentBookmarked,
                     onToggle = { viewModel.toggleBookmarkAtCurrentOffset() }
+                ),
+                DockActionItem.SheetLauncher(
+                    id = "annotations",
+                    icon = Icons.Outlined.BorderColor,
+                    contentDescription = annotationDesc,
+                    isSheetOpen = showAnnotationSheet,
+                    onClick = {
+                        showControls = false
+                        showAnnotationSheet = true
+                    }
                 ),
                 DockActionItem.SheetLauncher(
                     id = "settings",
@@ -575,6 +605,15 @@ fun ReaderScreen(
                             onTextSelectionChanged = { event ->
                                 activeSelectionEvent = if (event.active) event else null
                             },
+                            onHighlightClicked = { event ->
+                                val hl = uiState.allHighlights.find { it.id == event.highlightId }
+                                if (hl != null) {
+                                    editingHighlight = hl
+                                }
+                            },
+                            onBindController = { ctrl ->
+                                engineController = ctrl
+                            },
                             onCanvasBoundsChanged = { offset ->
                                 canvasRootOffset = offset
                             },
@@ -708,7 +747,15 @@ fun ReaderScreen(
             // 设置面板弹窗 (全新统一 BottomSheet，支持多档悬停与全量 3 大分类配置)
             if (showSettingsSheet) {
                 ReaderSettingsSheet(
-                    onDismiss = { showSettingsSheet = false }
+                    onDismiss = { showSettingsSheet = false },
+                    onNavigateToCustomCss = {
+                        showSettingsSheet = false
+                        onNavigateToCustomCss()
+                    },
+                    onNavigateToFontSettings = {
+                        showSettingsSheet = false
+                        onNavigateToFontSettings()
+                    }
                 )
             }
 
@@ -739,6 +786,52 @@ fun ReaderScreen(
                         viewModel.deleteBookmark(bookmarkId)
                     },
                     onDismiss = { showBookmarkSheet = false }
+                )
+            }
+
+            // 全书划线与想法汇总抽屉
+            if (showAnnotationSheet) {
+                AnnotationSheet(
+                    highlights = uiState.allHighlights,
+                    chapters = uiState.chapters,
+                    chapterByteOffsets = uiState.chapterByteOffsets,
+                    totalBytes = uiState.totalBytes,
+                    onSelectHighlight = { highlight ->
+                        viewModel.jumpToHighlight(highlight)
+                        showControls = false
+                        coroutineScope.launch {
+                            delay(300L)
+                            engineController?.pulseHighlight(highlight.id)
+                        }
+                    },
+                    onEditHighlight = { highlight ->
+                        editingHighlight = highlight
+                    },
+                    onDeleteHighlight = { highlightId ->
+                        viewModel.deleteHighlight(highlightId)
+                    },
+                    onDismiss = { showAnnotationSheet = false }
+                )
+            }
+
+            // 划线想法与批注编辑底栏
+            editingHighlight?.let { highlight ->
+                NoteBottomSheet(
+                    selectedText = highlight.selectedText,
+                    initialColorHex = highlight.colorHex,
+                    initialNote = highlight.note,
+                    onSave = { colorHex, note ->
+                        if (highlight.colorHex != colorHex) {
+                            viewModel.updateHighlightStyle(highlight.id, colorHex, highlight.style)
+                        }
+                        viewModel.updateHighlightNote(highlight.id, note)
+                        editingHighlight = null
+                    },
+                    onDelete = {
+                        viewModel.deleteHighlight(highlight.id)
+                        editingHighlight = null
+                    },
+                    onDismiss = { editingHighlight = null }
                 )
             }
 
@@ -790,8 +883,8 @@ fun ReaderScreen(
                 val toolbarPos = remember(absoluteRect, density, screenWidthPx, screenHeightPx, topInset, bottomInset) {
                     SelectionAnchorMath.calculatePosition(
                         selectionRect = absoluteRect,
-                        toolbarWidthPx = with(density) { 280.dp.toPx() },
-                        toolbarHeightPx = with(density) { 46.dp.toPx() },
+                        toolbarWidthPx = with(density) { 260.dp.toPx() },
+                        toolbarHeightPx = with(density) { 48.dp.toPx() },
                         viewportWidthPx = screenWidthPx,
                         viewportHeightPx = screenHeightPx,
                         topSafeInsetPx = topInset,
@@ -805,30 +898,46 @@ fun ReaderScreen(
                     onHighlight = { colorHex ->
                         val text = currentSelection.selectedText.orEmpty()
                         val anchor = currentSelection.anchor
+                        val anchorJson = anchor?.let { ReaderJson.encodeToString(it) }
                         viewModel.addHighlight(
                             colorHex = colorHex,
                             selectedText = text,
                             startOffset = anchor?.startOffset ?: 0,
-                            endOffset = anchor?.endOffset ?: text.length
+                            endOffset = anchor?.endOffset ?: text.length,
+                            style = HighlightStyle.MARKER,
+                            anchor = anchorJson
                         )
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         activeSelectionEvent = null
+                        engineController?.clearSelection()
                     },
                     onNote = {
                         val text = currentSelection.selectedText.orEmpty()
                         val anchor = currentSelection.anchor
+                        val anchorJson = anchor?.let { ReaderJson.encodeToString(it) }
                         viewModel.addHighlight(
                             colorHex = "#FFE082",
                             selectedText = text,
                             startOffset = anchor?.startOffset ?: 0,
                             endOffset = anchor?.endOffset ?: text.length,
-                            note = ""
+                            note = "",
+                            style = HighlightStyle.MARKER,
+                            anchor = anchorJson
                         )
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         activeSelectionEvent = null
+                        engineController?.clearSelection()
+                        coroutineScope.launch {
+                            delay(100L)
+                            val latest = viewModel.uiState.value.allHighlights.lastOrNull()
+                            if (latest != null) {
+                                editingHighlight = latest
+                            }
+                        }
                     },
                     onSearch = {
                         activeSelectionEvent = null
+                        engineController?.clearSelection()
                     },
                     onCopy = {
                         val text = currentSelection.selectedText.orEmpty()
@@ -836,15 +945,25 @@ fun ReaderScreen(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         Toast.makeText(context, context.getString(R.string.reader_selection_copied_toast), Toast.LENGTH_SHORT).show()
                         activeSelectionEvent = null
+                        engineController?.clearSelection()
                     },
                     onShare = {
                         val text = currentSelection.selectedText.orEmpty()
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            putExtra(Intent.EXTRA_TEXT, text)
-                            type = "text/plain"
-                        }
-                        context.startActivity(Intent.createChooser(sendIntent, null))
+                        ProcessTextHelper.executeShare(context, text)
                         activeSelectionEvent = null
+                        engineController?.clearSelection()
+                    },
+                    onWebSearch = {
+                        val text = currentSelection.selectedText.orEmpty()
+                        ProcessTextHelper.executeWebSearch(context, text)
+                        activeSelectionEvent = null
+                        engineController?.clearSelection()
+                    },
+                    onProcessTextAction = { action ->
+                        val text = currentSelection.selectedText.orEmpty()
+                        ProcessTextHelper.executeProcessText(context, text, action.component)
+                        activeSelectionEvent = null
+                        engineController?.clearSelection()
                     }
                 )
             }

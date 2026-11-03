@@ -42,6 +42,8 @@ class ReadingSettingsTest {
         // Typography defaults
         assertFalse(settings.overrideBookFont)
         assertEquals("system", settings.fontPreset)
+        assertTrue(settings.customFonts.isEmpty())
+        assertEquals("", settings.customFontSpecimenText)
         assertEquals(400, settings.fontWeight)
         assertFalse(settings.overrideBookLayout)
         assertEquals(0f, settings.letterSpacingSp)
@@ -50,8 +52,6 @@ class ReadingSettingsTest {
         assertEquals("justify", settings.textAlign)
         assertTrue(settings.isHyphenationEnabled)
         assertTrue(settings.disabledCssFilters.isEmpty())
-        assertEquals(0, settings.chineseVariant)
-        assertTrue(settings.isMergeEmptyLinesEnabled)
 
         // Status Bar defaults
         assertEquals(StatusBarComponent.ChapterTitle, settings.headerLeftComponent)

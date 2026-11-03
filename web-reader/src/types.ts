@@ -22,8 +22,7 @@ export interface TapConfig {
 export const THEME_MANAGED_CLASSES: ReadonlySet<string> = new Set([
     'override-font', 'override-layout',
     'filter-colors', 'filter-fonts', 'filter-sizes',
-    'filter-margins', 'filter-align', 'filter-decorations',
-    'merge-empty-lines', 'chinese-simplified', 'chinese-traditional'
+    'filter-margins', 'filter-align', 'filter-decorations'
 ]);
 
 export interface PaletteState {
@@ -73,11 +72,11 @@ export interface InitialReaderConfig {
     initialCharOffset: number;
     bgHex: string;
     fgHex: string;
-    fontSizeSp: number;
+    fontSizePx: number;
     lineHeightMultiplier: number;
     pageMode: PageMode;
     pageTurnAnimation: PageTurnAnimationType;
-    paragraphSpacingDp: number;
+    paraSpacingPx: number;
     imgBrightness: number;
     isDark?: boolean;
     fontFamily?: string;

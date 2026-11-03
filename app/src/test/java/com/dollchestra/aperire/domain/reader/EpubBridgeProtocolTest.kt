@@ -225,27 +225,20 @@ class EpubBridgeProtocolTest {
     }
 
     @Test
-    fun testChineseVariantMapping() {
-        assertEquals("simplified", EpubSliceMapper.mapChineseVariant(1))
-        assertEquals("traditional", EpubSliceMapper.mapChineseVariant(2))
-        assertNull(EpubSliceMapper.mapChineseVariant(0))
-        assertNull(EpubSliceMapper.mapChineseVariant(3))
-
-        val simplifiedClasses = EpubSliceMapper.mapStyleClasses(
+    fun testMapStyleClasses() {
+        val emptyClasses = EpubSliceMapper.mapStyleClasses(
             overrideFont = false,
             overrideLayout = false,
-            disabledCssFilters = emptySet(),
-            chineseVariant = 1
+            disabledCssFilters = emptySet()
         )
-        assertEquals(listOf("chinese-simplified"), simplifiedClasses)
+        assertTrue(emptyClasses.isEmpty())
 
-        val traditionalClasses = EpubSliceMapper.mapStyleClasses(
+        val overrideClasses = EpubSliceMapper.mapStyleClasses(
             overrideFont = true,
-            overrideLayout = false,
-            disabledCssFilters = setOf("Colors"),
-            chineseVariant = 2
+            overrideLayout = true,
+            disabledCssFilters = setOf("Colors")
         )
-        assertEquals(listOf("override-font", "filter-colors", "chinese-traditional"), traditionalClasses)
+        assertEquals(listOf("override-font", "override-layout", "filter-colors"), overrideClasses)
     }
 
     @Test
@@ -257,7 +250,6 @@ class EpubBridgeProtocolTest {
             fontPreset = "noto_sans",
             pageMode = PageMode.Horizontal,
             pageTurnAnimation = PageTurnAnimation.Slide,
-            chineseVariant = 1,
             tapSidesToTurn = true
         )
 
@@ -292,7 +284,7 @@ class EpubBridgeProtocolTest {
         assertEquals(0, config.minChapterIndex)
         assertEquals(listOf("url1", "url2"), config.chapterUrls)
         assertEquals(1002L, config.requestId)
-        assertTrue(config.styleClasses.contains("chinese-simplified"))
+        assertTrue(config.styleClasses.isEmpty())
         assertNotNull(config.tapConfig)
         assertTrue(config.tapConfig!!.tapSidesToTurn)
     }

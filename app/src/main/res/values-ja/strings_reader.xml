@@ -45,6 +45,24 @@
     <string name="reader_settings_weight_thin">細 (100)</string>
     <string name="reader_settings_weight_black">太 (900)</string>
 
+    <!-- フォント管理画面 (Font Management Screen) -->
+    <string name="reader_font_settings_import_button">ローカルフォントを追加</string>
+    <string name="reader_font_settings_specimen_default">色は匂へど 散りぬるを 我が世誰ぞ 常ならむ\nThe quick brown fox jumps over the lazy dog.\n0123456789 · 「」『』【】（）…！？、。</string>
+    <string name="reader_font_settings_specimen_placeholder">テキストを入力してフォントをプレビュー…</string>
+    <string name="reader_font_settings_specimen_reset">標準の試し読みに戻す</string>
+    <string name="reader_font_settings_system_section">システムフォント</string>
+    <string name="reader_font_settings_custom_section">マイフォント</string>
+    <string name="reader_font_settings_font_serif">システム明朝</string>
+    <string name="reader_font_settings_font_serif_desc">システム標準の明朝体</string>
+    <string name="reader_font_settings_font_sans_desc">システム標準のゴシック体</string>
+    <string name="reader_font_settings_tag_serif">明朝体</string>
+    <string name="reader_font_settings_tag_sans">ゴシック</string>
+    <string name="reader_font_settings_tag_script">筆記体</string>
+    <string name="reader_font_settings_delete_title">フォントを削除</string>
+    <string name="reader_font_settings_delete_message">フォント「%1$s」を削除しますか？ローカルファイルが削除されます。</string>
+    <string name="reader_font_settings_import_success">フォント「%1$s」を追加しました</string>
+    <string name="reader_font_settings_import_failed">フォントの追加に失敗しました</string>
+
     <!-- レイアウトと余白 (Layout & Spacing) -->
     <string name="reader_settings_section_layout">間隔と配置</string>
     <string name="reader_settings_override_book_layout">カスタム組版を強制</string>
@@ -71,17 +89,8 @@
     <string name="reader_settings_text_align">テキスト配置</string>
     <string name="reader_settings_align_justify">両端揃え</string>
     <string name="reader_settings_align_left">左揃え</string>
-
-    <!-- 本文テキスト処理 (Content Processing) -->
-    <string name="reader_settings_section_content">テキスト処理</string>
     <string name="reader_settings_hyphenation">欧文ハイフネーション</string>
     <string name="reader_settings_hyphenation_desc">行末で欧文単語が途切れる場合にハイフン (-) で自動分割</string>
-    <string name="reader_settings_chinese_convert">簡繁変換</string>
-    <string name="reader_settings_chinese_original">原文</string>
-    <string name="reader_settings_chinese_simplified">簡体字</string>
-    <string name="reader_settings_chinese_traditional">繁体字</string>
-    <string name="reader_settings_merge_empty_lines">連続空行の圧縮</string>
-    <string name="reader_settings_merge_empty_lines_desc">連続する複数の空行を1行に圧縮</string>
 
     <!-- ページ余白 (Page Margins) -->
     <string name="reader_settings_section_page_margins">ページ余白</string>
@@ -266,5 +275,20 @@
     <string name="reader_selection_note">ノート</string>
     <string name="reader_selection_search">検索</string>
     <string name="reader_selection_share">共有</string>
+    <string name="reader_selection_more">その他</string>
+    <string name="reader_selection_back">戻る</string>
+    <string name="reader_selection_palette">カラーパレット</string>
+    <string name="reader_selection_web_search">ウェブ検索</string>
     <string name="reader_selection_copied_toast">クリップボードにコピーしました</string>
+    <string name="reader_selection_delete_highlight">ハイライトを削除</string>
+
+    <!-- ハイライトとメモ抽屉 (Highlights & Notes Sheet) -->
+    <string name="reader_note_title">メモ</string>
+    <string name="reader_note_edit_title">メモを編集</string>
+    <string name="reader_note_placeholder">感想やメモを入力…</string>
+    <string name="reader_note_save">保存</string>
+    <string name="reader_annotation_drawer_title">ハイライトとメモ</string>
+    <string name="reader_annotation_count">%1$d件のハイライト、%2$d件のメモ</string>
+    <string name="reader_annotation_empty">ハイライトやメモはまだありません</string>
+    <string name="reader_annotation_delete">削除</string>
 </resources>

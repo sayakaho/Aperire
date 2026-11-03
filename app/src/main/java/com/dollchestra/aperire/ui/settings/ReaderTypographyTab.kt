@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,7 +48,6 @@ import kotlin.math.roundToInt
 
 sealed interface TypographyAction {
     data class ToggleOverrideBookFont(val enabled: Boolean) : TypographyAction
-    data class SelectFontPreset(val preset: String) : TypographyAction
     data class SetFontSizeSp(val sizeSp: Float) : TypographyAction
     data class SetFontWeight(val weight: Int) : TypographyAction
     data class ToggleOverrideBookLayout(val enabled: Boolean) : TypographyAction
@@ -58,10 +58,9 @@ sealed interface TypographyAction {
     data class SetIndentChars(val chars: Float) : TypographyAction
     data class SetTextAlign(val align: String) : TypographyAction
     data class ToggleHyphenation(val enabled: Boolean) : TypographyAction
-    data class SelectChineseVariant(val variant: Int) : TypographyAction
-    data class ToggleMergeEmptyLines(val enabled: Boolean) : TypographyAction
     data class SetDisabledCssFilters(val filters: Set<String>) : TypographyAction
     data object NavigateToCustomCss : TypographyAction
+    data object NavigateToFontSettings : TypographyAction
 }
 
 /**
@@ -70,7 +69,8 @@ sealed interface TypographyAction {
 @Composable
 internal fun TypographySettingsSection(
     viewModel: ReaderSettingsViewModel = viewModel(),
-    onNavigateToCustomCss: () -> Unit = {}
+    onNavigateToCustomCss: () -> Unit = {},
+    onNavigateToFontSettings: () -> Unit = {}
 ) {
     val settings by viewModel.settings.collectAsState()
 
@@ -79,7 +79,6 @@ internal fun TypographySettingsSection(
         onAction = { action ->
             when (action) {
                 is TypographyAction.ToggleOverrideBookFont -> viewModel.setOverrideBookFont(action.enabled)
-                is TypographyAction.SelectFontPreset -> viewModel.setFontPreset(action.preset)
                 is TypographyAction.SetFontSizeSp -> viewModel.setFontSizeSp(action.sizeSp)
                 is TypographyAction.SetFontWeight -> viewModel.setFontWeight(action.weight)
                 is TypographyAction.ToggleOverrideBookLayout -> viewModel.setOverrideBookLayout(action.enabled)
@@ -90,10 +89,9 @@ internal fun TypographySettingsSection(
                 is TypographyAction.SetIndentChars -> viewModel.setIndentChars(action.chars)
                 is TypographyAction.SetTextAlign -> viewModel.setTextAlign(action.align)
                 is TypographyAction.ToggleHyphenation -> viewModel.setHyphenationEnabled(action.enabled)
-                is TypographyAction.SelectChineseVariant -> viewModel.setChineseVariant(action.variant)
-                is TypographyAction.ToggleMergeEmptyLines -> viewModel.setMergeEmptyLinesEnabled(action.enabled)
                 is TypographyAction.SetDisabledCssFilters -> viewModel.setDisabledCssFilters(action.filters)
                 TypographyAction.NavigateToCustomCss -> onNavigateToCustomCss()
+                TypographyAction.NavigateToFontSettings -> onNavigateToFontSettings()
             }
         }
     )
@@ -106,13 +104,20 @@ internal fun TypographySettingsContent(
     onAction: (TypographyAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val defaultSettings = remember { ReadingSettings() }
 
-    var showFontDialog by remember { mutableStateOf(false) }
     var showDisableCssDialog by remember { mutableStateOf(false) }
 
-    val fontOptions = DefaultReaderFontOptions
-    val currentFontIndex = fontOptions.indexOfFirst { it.id == settings.fontPreset }.let { if (it >= 0) it else 0 }
+    val currentFontTitle = remember(settings.fontPreset, settings.customFonts) {
+        val custom = settings.customFonts.find { it.id == settings.fontPreset }
+        if (custom != null) {
+            custom.name
+        } else {
+            val builtin = DefaultReaderFontOptions.find { it.id == settings.fontPreset }
+            if (builtin != null) context.getString(builtin.titleRes) else context.getString(R.string.reader_settings_font_system)
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -149,25 +154,12 @@ internal fun TypographySettingsContent(
 
                     // 字体参数 3 项分段列表
                     SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                        // Item 0: 正文字体选择 (Dialog)
+                        // Item 0: 正文字体选择 (跳转独立设置页)
                         item(key = "fontFamily") {
-                            ExpressiveSegmentedListItem(
-                                onClick = { showFontDialog = true },
-                                content = {
-                                    Text(
-                                        text = stringResource(R.string.reader_settings_font_family),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                supportingContent = {
-                                    Text(
-                                        text = stringResource(fontOptions[currentFontIndex].titleRes),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                },
-                                modifier = Modifier.fillMaxWidth()
+                            SegmentedNavigationItem(
+                                title = stringResource(R.string.reader_settings_font_family),
+                                subtitle = currentFontTitle,
+                                onClick = { onAction(TypographyAction.NavigateToFontSettings) }
                             )
                         }
 
@@ -349,42 +341,7 @@ internal fun TypographySettingsContent(
             }
 
             // -------------------------------------------------------------
-            // C. 文本与内容 (Text & Content) - 2 项标准 SegmentedGroup
-            // -------------------------------------------------------------
-            item {
-                SectionHeader(title = stringResource(R.string.reader_settings_section_content))
-                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                    // Item 0: 简繁转换 (Dropdown)
-                    item(key = "chineseConvert") {
-                        SegmentedDropdownItem(
-                            title = stringResource(R.string.reader_settings_chinese_convert),
-                            selectedValue = settings.chineseVariant,
-                            options = listOf(0, 1, 2),
-                            onOptionSelected = { onAction(TypographyAction.SelectChineseVariant(it)) },
-                            labelProvider = { variant ->
-                                when (variant) {
-                                    1 -> stringResource(R.string.reader_settings_chinese_simplified)
-                                    2 -> stringResource(R.string.reader_settings_chinese_traditional)
-                                    else -> stringResource(R.string.reader_settings_chinese_original)
-                                }
-                            }
-                        )
-                    }
-
-                    // Item 1: 智能合并空行 (Switch)
-                    item(key = "mergeEmptyLines") {
-                        SegmentedSwitchItem(
-                            title = stringResource(R.string.reader_settings_merge_empty_lines),
-                            subtitle = stringResource(R.string.reader_settings_merge_empty_lines_desc),
-                            checked = settings.isMergeEmptyLinesEnabled,
-                            onCheckedChange = { onAction(TypographyAction.ToggleMergeEmptyLines(it)) }
-                        )
-                    }
-                }
-            }
-
-            // -------------------------------------------------------------
-            // D. 高级选项 (Advanced Options)
+            // C. 高级选项 (Advanced Options)
             // 包含：
             // 1. 禁用电子书内部样式（可平级原地展开的 SegmentedListItem，展开后 6 项精细多选）
             // 2. 自定义 CSS 样式（页面跳转项）
@@ -419,36 +376,6 @@ internal fun TypographySettingsContent(
                 }
             }
         }
-    }
-
-    // 字体单选对话框
-    if (showFontDialog) {
-        AlertDialog(
-            onDismissRequest = { showFontDialog = false },
-            title = { Text(stringResource(R.string.reader_settings_font_family)) },
-            text = {
-                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                    items(
-                        items = fontOptions,
-                        key = { it.id }
-                    ) { option ->
-                        SegmentedRadioItem(
-                            title = stringResource(option.titleRes),
-                            selected = currentFontIndex == fontOptions.indexOf(option),
-                            onClick = {
-                                onAction(TypographyAction.SelectFontPreset(option.id))
-                                showFontDialog = false
-                            }
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showFontDialog = false }) {
-                    Text(stringResource(R.string.action_confirm))
-                }
-            }
-        )
     }
 
     // 禁用电子书内部样式对话框 (使用 SegmentedGroup 与 SegmentedRadioItem)

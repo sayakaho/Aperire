@@ -166,9 +166,9 @@ export function initReaderState(cfg: InitialReaderConfig): void {
         isDark: cfg.isDark ?? false,
     });
     readerStore.update('typography', {
-        fontSizePx: cfg.fontSizeSp,
+        fontSizePx: cfg.fontSizePx,
         lineHeight: cfg.lineHeightMultiplier,
-        paraSpacingPx: cfg.paragraphSpacingDp,
+        paraSpacingPx: cfg.paraSpacingPx,
         fontFamily: cfg.fontFamily,
         fontWeight: cfg.fontWeight,
         letterSpacingPx: cfg.letterSpacingPx,

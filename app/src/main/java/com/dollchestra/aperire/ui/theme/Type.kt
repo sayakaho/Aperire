@@ -103,23 +103,22 @@ val ExpressiveTypography = Typography(
 data class ReaderFontOption(
     val id: String,
     @get:StringRes val titleRes: Int,
+    @get:StringRes val descRes: Int? = null,
     val fontFamily: FontFamily
 )
 
-/** 内置默认字体选项列表。 */
+/** 内置默认系统字体选项列表。 */
 val DefaultReaderFontOptions: List<ReaderFontOption> = listOf(
-    ReaderFontOption("system", R.string.reader_settings_font_system, FontFamily.Default),
-    ReaderFontOption("noto_sans", R.string.reader_settings_font_noto_sans, FontFamily.SansSerif),
-    ReaderFontOption("noto_serif", R.string.reader_settings_font_noto_serif, FontFamily.Serif),
-    ReaderFontOption("kaiti", R.string.reader_settings_font_kaiti, FontFamily.Cursive)
+    ReaderFontOption("system", R.string.reader_settings_font_system, R.string.reader_font_settings_font_sans_desc, FontFamily.Default),
+    ReaderFontOption("serif", R.string.reader_font_settings_font_serif, R.string.reader_font_settings_font_serif_desc, FontFamily.Serif)
 )
 
 /**
  * 将偏好配置项中的字体 ID 安全转换为对应的 Compose [FontFamily]。
  */
 fun String?.toReaderFontFamily(): FontFamily = when (this) {
+    "serif", "noto_serif" -> FontFamily.Serif
     "noto_sans" -> FontFamily.SansSerif
-    "noto_serif" -> FontFamily.Serif
     "kaiti" -> FontFamily.Cursive
     else -> FontFamily.Default
 }

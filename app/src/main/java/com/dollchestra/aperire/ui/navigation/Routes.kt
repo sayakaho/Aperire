@@ -100,6 +100,12 @@ data object ReaderSettingsRoute : RegularRoute
 data object CustomCssEditorRoute : RegularRoute
 
 /**
+ * 阅读器正文字体管理与导入路由。
+ */
+@Serializable
+data object ReaderFontSettingsRoute : RegularRoute
+
+/**
  * 关于应用与致谢信息页路由。
  */
 @Serializable
@@ -125,6 +131,7 @@ internal fun AperireRoute.serialize(): String = when (this) {
     AccountsSettingsRoute -> "AccountsSettingsRoute"
     ReaderSettingsRoute -> "ReaderSettingsRoute"
     CustomCssEditorRoute -> "CustomCssEditorRoute"
+    ReaderFontSettingsRoute -> "ReaderFontSettingsRoute"
     AboutSettingsRoute -> "AboutSettingsRoute"
     LicensesRoute -> "LicensesRoute"
 }
@@ -163,6 +170,7 @@ internal fun deserializeRegularRoute(raw: String): RegularRoute {
         "AccountsSettingsRoute" -> AccountsSettingsRoute
         "ReaderSettingsRoute" -> ReaderSettingsRoute
         "CustomCssEditorRoute" -> CustomCssEditorRoute
+        "ReaderFontSettingsRoute" -> ReaderFontSettingsRoute
         "AboutSettingsRoute" -> AboutSettingsRoute
         "LicensesRoute" -> LicensesRoute
         else -> BookshelfRoute

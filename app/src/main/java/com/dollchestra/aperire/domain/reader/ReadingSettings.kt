@@ -153,6 +153,28 @@ enum class ProgressVariant {
 }
 
 /**
+ * 字体排版风格分类（依据 OpenType OS/2 国际标准识别）。
+ */
+@Serializable
+enum class FontClassification {
+    Serif,
+    SansSerif,
+    Script
+}
+
+/**
+ * 自定义导入的本地字体项。
+ */
+@Serializable
+data class CustomFontItem(
+    val id: String,
+    val name: String,
+    val fileName: String,
+    val fileSize: Long = 0L,
+    val classification: FontClassification? = null
+)
+
+/**
  * 自定义阅读配色主题项。
  */
 @Serializable
@@ -213,6 +235,8 @@ data class ReadingSettings(
 
     val overrideBookFont: Boolean = false,
     val fontPreset: String = "system",
+    val customFonts: List<CustomFontItem> = emptyList(),
+    val customFontSpecimenText: String = "",
     val fontWeight: Int = 400,
     val overrideBookLayout: Boolean = false,
     val letterSpacingSp: Float = 0f,
@@ -221,8 +245,6 @@ data class ReadingSettings(
     val textAlign: String = "justify",
     val isHyphenationEnabled: Boolean = true,
     val disabledCssFilters: Set<String> = emptySet(),
-    val chineseVariant: Int = 0,
-    val isMergeEmptyLinesEnabled: Boolean = true,
 
     val headerLeftComponent: StatusBarComponent? = StatusBarComponent.ChapterTitle,
     val headerCenterComponent: StatusBarComponent? = null,
@@ -254,6 +276,7 @@ data class ReadingSettings(
         result = 31 * result + lineHeightMultiplier.hashCode()
         result = 31 * result + paragraphSpacingDp.hashCode()
         result = 31 * result + fontPreset.hashCode()
+        result = 31 * result + customFonts.hashCode()
         result = 31 * result + fontWeight.hashCode()
         result = 31 * result + letterSpacingSp.hashCode()
         result = 31 * result + wordSpacingSp.hashCode()
@@ -263,8 +286,6 @@ data class ReadingSettings(
         result = 31 * result + overrideBookFont.hashCode()
         result = 31 * result + overrideBookLayout.hashCode()
         result = 31 * result + disabledCssFilters.hashCode()
-        result = 31 * result + chineseVariant.hashCode()
-        result = 31 * result + isMergeEmptyLinesEnabled.hashCode()
         result = 31 * result + pageMode.hashCode()
         result = 31 * result + scrollOverlapDp.hashCode()
         result = 31 * result + pagePaddingTopDp.hashCode()

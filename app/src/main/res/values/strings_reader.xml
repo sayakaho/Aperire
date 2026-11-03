@@ -45,6 +45,24 @@
     <string name="reader_settings_weight_thin">Thin (100)</string>
     <string name="reader_settings_weight_black">Bold (900)</string>
 
+    <!-- Font Management Screen -->
+    <string name="reader_font_settings_import_button">Import Font</string>
+    <string name="reader_font_settings_specimen_default">The quick brown fox jumps over the lazy dog.\nPack my box with five dozen liquor jugs.\n0123456789 · “Hello”, (World) — [A/B] &amp; !?</string>
+    <string name="reader_font_settings_specimen_placeholder">Type text to preview font…</string>
+    <string name="reader_font_settings_specimen_reset">Reset to default specimen</string>
+    <string name="reader_font_settings_system_section">System Fonts</string>
+    <string name="reader_font_settings_custom_section">Custom Fonts</string>
+    <string name="reader_font_settings_font_serif">System Serif</string>
+    <string name="reader_font_settings_font_serif_desc">System generic serif font</string>
+    <string name="reader_font_settings_font_sans_desc">System default sans-serif font</string>
+    <string name="reader_font_settings_tag_serif">Serif</string>
+    <string name="reader_font_settings_tag_sans">Sans</string>
+    <string name="reader_font_settings_tag_script">Script</string>
+    <string name="reader_font_settings_delete_title">Delete Font</string>
+    <string name="reader_font_settings_delete_message">Are you sure you want to delete font \"%1$s\"? The font file will be removed.</string>
+    <string name="reader_font_settings_import_success">Imported font \"%1$s\"</string>
+    <string name="reader_font_settings_import_failed">Failed to import font</string>
+
     <!-- Layout & Spacing -->
     <string name="reader_settings_section_layout">Spacing &amp; Alignment</string>
     <string name="reader_settings_override_book_layout">Force Custom Layout</string>
@@ -71,17 +89,8 @@
     <string name="reader_settings_text_align">Alignment</string>
     <string name="reader_settings_align_justify">Justify</string>
     <string name="reader_settings_align_left">Left</string>
-
-    <!-- Content Processing -->
-    <string name="reader_settings_section_content">Text Processing</string>
     <string name="reader_settings_hyphenation">Latin Hyphenation</string>
     <string name="reader_settings_hyphenation_desc">Automatically hyphenate Latin words at line breaks (-)</string>
-    <string name="reader_settings_chinese_convert">Chinese Variant</string>
-    <string name="reader_settings_chinese_original">Original</string>
-    <string name="reader_settings_chinese_simplified">Simplified</string>
-    <string name="reader_settings_chinese_traditional">Traditional</string>
-    <string name="reader_settings_merge_empty_lines">Compress Blank Lines</string>
-    <string name="reader_settings_merge_empty_lines_desc">Compress multiple consecutive blank lines into one</string>
 
     <!-- Page Margins -->
     <string name="reader_settings_section_page_margins">Page Margins</string>
@@ -266,5 +275,20 @@
     <string name="reader_selection_note">Note</string>
     <string name="reader_selection_search">Search</string>
     <string name="reader_selection_share">Share</string>
+    <string name="reader_selection_more">More</string>
+    <string name="reader_selection_back">Back</string>
+    <string name="reader_selection_palette">Color palette</string>
+    <string name="reader_selection_web_search">Web search</string>
     <string name="reader_selection_copied_toast">Copied to clipboard</string>
+    <string name="reader_selection_delete_highlight">Delete highlight</string>
+
+    <!-- Highlights & Notes Sheet -->
+    <string name="reader_note_title">Note</string>
+    <string name="reader_note_edit_title">Edit note</string>
+    <string name="reader_note_placeholder">Write your thoughts or notes…</string>
+    <string name="reader_note_save">Save</string>
+    <string name="reader_annotation_drawer_title">Highlights &amp; Notes</string>
+    <string name="reader_annotation_count">%1$d highlights, %2$d notes</string>
+    <string name="reader_annotation_empty">No highlights or notes yet</string>
+    <string name="reader_annotation_delete">Delete</string>
 </resources>

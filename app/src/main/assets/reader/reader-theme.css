@@ -602,9 +602,11 @@ body.override-font, body.override-font * {
 
 /* 覆盖书籍排版间距与对齐 */
 body.override-layout p, body.override-layout div {
+    line-height: var(--reader-line-height) !important;
+    margin-top: 0 !important;
+    margin-bottom: var(--reader-para-spacing) !important;
     text-indent: var(--reader-indent) !important;
     text-align: var(--reader-text-align) !important;
-    margin-bottom: var(--reader-para-spacing) !important;
     letter-spacing: var(--reader-letter-spacing) !important;
     word-spacing: var(--reader-word-spacing) !important;
     hyphens: var(--reader-hyphens) !important;
@@ -721,6 +723,71 @@ section.mr-chapter {
     opacity: 0;
     pointer-events: none;
     z-index: 9998;
+}
+
+/* ==========================================================================
+   8. 正文划线与批注样式系统 (Highlights & Annotations)
+   ========================================================================== */
+.mr-highlight {
+    cursor: pointer;
+    transition: background-color 0.2s cubic-bezier(0.2, 0, 0, 1),
+                box-shadow 0.2s cubic-bezier(0.2, 0, 0, 1);
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* 荧光背景色模式 (Marker) */
+.mr-highlight-style-marker {
+    background-color: var(--highlight-color, rgba(255, 224, 130, 0.45));
+    border-radius: 2px;
+    padding: 1px 0;
+}
+
+/* 下划线模式 (Underline) */
+.mr-highlight-style-underline {
+    background-color: transparent;
+    border-bottom: 2px solid var(--highlight-color, #FFE082);
+    padding-bottom: 1px;
+}
+
+/* 波浪线模式 (Wavy) */
+.mr-highlight-style-wavy {
+    background-color: transparent;
+    text-decoration: underline wavy var(--highlight-color, #FFE082);
+    text-underline-offset: 3px;
+}
+
+/* 含有想法批注的微型彩色指示角标 */
+.mr-highlight[data-has-note="true"]::after {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-left: 2px;
+    vertical-align: super;
+    border-radius: 50%;
+    background-color: var(--highlight-color, #FFE082);
+    box-shadow: 0 0 0 1px var(--reader-bg, #FFFFFF);
+}
+
+/* 呼吸聚焦动效 (Pulse Focus Animation) */
+@keyframes highlight-pulse {
+    0% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 var(--highlight-color, rgba(255, 224, 130, 0.8));
+    }
+    50% {
+        transform: scale(1.05);
+        box-shadow: 0 0 12px 4px var(--highlight-color, rgba(255, 224, 130, 0.6));
+    }
+    100% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 transparent;
+    }
+}
+
+.mr-highlight-pulse {
+    animation: highlight-pulse 1.2s cubic-bezier(0.2, 0, 0, 1) ease-in-out;
+    display: inline-block;
 }
 
 

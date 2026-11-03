@@ -29,6 +29,8 @@ import com.dollchestra.aperire.domain.reader.TimeBatteryVariant
 import com.dollchestra.aperire.domain.reader.ChapterTitleVariant
 import com.dollchestra.aperire.domain.reader.ProgressVariant
 import com.dollchestra.aperire.domain.reader.ReaderThemeItem
+import com.dollchestra.aperire.domain.reader.CustomFontItem
+import com.dollchestra.aperire.domain.reader.ReaderJson
 
 private const val DATA_STORE_NAME = "reading_settings"
 private const val STATUS_BAR_NONE = "NONE"
@@ -95,6 +97,8 @@ class ReadingSettingsStore(context: Context) {
         // 排版全要素 (Typography & Layout)
         val OVERRIDE_BOOK_FONT = booleanPreferencesKey("override_book_font")
         val FONT_PRESET = stringPreferencesKey("font_preset")
+        val CUSTOM_FONTS_SERIALIZED = stringPreferencesKey("custom_fonts_serialized")
+        val CUSTOM_FONT_SPECIMEN_TEXT = stringPreferencesKey("custom_font_specimen_text")
         val FONT_WEIGHT = intPreferencesKey("font_weight")
         val OVERRIDE_BOOK_LAYOUT = booleanPreferencesKey("override_book_layout")
         val LETTER_SPACING = floatPreferencesKey("letter_spacing_sp")
@@ -103,8 +107,6 @@ class ReadingSettingsStore(context: Context) {
         val TEXT_ALIGN = stringPreferencesKey("text_align")
         val IS_HYPHENATION_ENABLED = booleanPreferencesKey("is_hyphenation_enabled")
         val DISABLED_CSS_FILTERS = stringSetPreferencesKey("disabled_css_filters")
-        val CHINESE_VARIANT = intPreferencesKey("chinese_variant")
-        val IS_MERGE_EMPTY_LINES_ENABLED = booleanPreferencesKey("is_merge_empty_lines_enabled")
 
         // 阅读状态栏 (Header & Footer Status Bar)
         val HEADER_LEFT_COMPONENT = stringPreferencesKey("status_bar_header_left")
@@ -167,6 +169,19 @@ class ReadingSettingsStore(context: Context) {
         }.joinToString("\n")
     }
 
+    private fun parseCustomFonts(raw: String?): List<CustomFontItem> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            ReaderJson.decodeFromString<List<CustomFontItem>>(raw)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun serializeCustomFonts(fonts: List<CustomFontItem>): String {
+        return runCatching {
+            ReaderJson.encodeToString(fonts)
+        }.getOrDefault("")
+    }
+
     val settingsFlow: Flow<ReadingSettings> = context.readingDataStore.data
         .catch { exception ->
             if (exception is IOException) {
@@ -182,6 +197,7 @@ class ReadingSettingsStore(context: Context) {
                 default.customTapGridActions
             )
             val customThemes = parseCustomThemes(preferences[Keys.CUSTOM_THEMES_SERIALIZED])
+            val customFonts = parseCustomFonts(preferences[Keys.CUSTOM_FONTS_SERIALIZED])
 
             ReadingSettings(
                 fontSizeSp = preferences[Keys.FONT_SIZE] ?: default.fontSizeSp,
@@ -221,6 +237,8 @@ class ReadingSettingsStore(context: Context) {
                 keepScreenOn = preferences[Keys.KEEP_SCREEN_ON] ?: default.keepScreenOn,
                 overrideBookFont = preferences[Keys.OVERRIDE_BOOK_FONT] ?: default.overrideBookFont,
                 fontPreset = preferences[Keys.FONT_PRESET] ?: default.fontPreset,
+                customFonts = customFonts,
+                customFontSpecimenText = preferences[Keys.CUSTOM_FONT_SPECIMEN_TEXT] ?: default.customFontSpecimenText,
                 fontWeight = preferences[Keys.FONT_WEIGHT] ?: default.fontWeight,
                 overrideBookLayout = preferences[Keys.OVERRIDE_BOOK_LAYOUT] ?: default.overrideBookLayout,
                 letterSpacingSp = preferences[Keys.LETTER_SPACING] ?: default.letterSpacingSp,
@@ -229,8 +247,6 @@ class ReadingSettingsStore(context: Context) {
                 textAlign = preferences[Keys.TEXT_ALIGN] ?: default.textAlign,
                 isHyphenationEnabled = preferences[Keys.IS_HYPHENATION_ENABLED] ?: default.isHyphenationEnabled,
                 disabledCssFilters = preferences[Keys.DISABLED_CSS_FILTERS] ?: default.disabledCssFilters,
-                chineseVariant = preferences[Keys.CHINESE_VARIANT] ?: default.chineseVariant,
-                isMergeEmptyLinesEnabled = preferences[Keys.IS_MERGE_EMPTY_LINES_ENABLED] ?: default.isMergeEmptyLinesEnabled,
                 headerLeftComponent = parseStatusBarComponent(preferences[Keys.HEADER_LEFT_COMPONENT], default.headerLeftComponent),
                 headerCenterComponent = parseStatusBarComponent(preferences[Keys.HEADER_CENTER_COMPONENT], default.headerCenterComponent),
                 headerRightComponent = parseStatusBarComponent(preferences[Keys.HEADER_RIGHT_COMPONENT], default.headerRightComponent),
@@ -293,6 +309,8 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.KEEP_SCREEN_ON] = settings.keepScreenOn
             preferences[Keys.OVERRIDE_BOOK_FONT] = settings.overrideBookFont
             preferences[Keys.FONT_PRESET] = settings.fontPreset
+            preferences[Keys.CUSTOM_FONTS_SERIALIZED] = serializeCustomFonts(settings.customFonts)
+            preferences[Keys.CUSTOM_FONT_SPECIMEN_TEXT] = settings.customFontSpecimenText
             preferences[Keys.FONT_WEIGHT] = settings.fontWeight
             preferences[Keys.OVERRIDE_BOOK_LAYOUT] = settings.overrideBookLayout
             preferences[Keys.LETTER_SPACING] = settings.letterSpacingSp
@@ -301,8 +319,6 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.TEXT_ALIGN] = settings.textAlign
             preferences[Keys.IS_HYPHENATION_ENABLED] = settings.isHyphenationEnabled
             preferences[Keys.DISABLED_CSS_FILTERS] = settings.disabledCssFilters
-            preferences[Keys.CHINESE_VARIANT] = settings.chineseVariant
-            preferences[Keys.IS_MERGE_EMPTY_LINES_ENABLED] = settings.isMergeEmptyLinesEnabled
             preferences[Keys.HEADER_LEFT_COMPONENT] = settings.headerLeftComponent?.name ?: STATUS_BAR_NONE
             preferences[Keys.HEADER_CENTER_COMPONENT] = settings.headerCenterComponent?.name ?: STATUS_BAR_NONE
             preferences[Keys.HEADER_RIGHT_COMPONENT] = settings.headerRightComponent?.name ?: STATUS_BAR_NONE
@@ -408,6 +424,12 @@ class ReadingSettingsStore(context: Context) {
 
     suspend fun updateFontPreset(preset: String) = updateKey(Keys.FONT_PRESET, preset)
 
+    suspend fun updateCustomFonts(fonts: List<CustomFontItem>) =
+        updateKey(Keys.CUSTOM_FONTS_SERIALIZED, serializeCustomFonts(fonts))
+
+    suspend fun updateCustomFontSpecimenText(text: String) =
+        updateKey(Keys.CUSTOM_FONT_SPECIMEN_TEXT, text)
+
     suspend fun updateFontSizeSp(sizeSp: Float) = updateKey(Keys.FONT_SIZE, sizeSp)
 
     suspend fun updateFontWeight(weight: Int) = updateKey(Keys.FONT_WEIGHT, weight)
@@ -435,11 +457,6 @@ class ReadingSettingsStore(context: Context) {
 
     suspend fun updateDisabledCssFilters(filters: Set<String>) =
         updateKey(Keys.DISABLED_CSS_FILTERS, filters)
-
-    suspend fun updateChineseVariant(variant: Int) = updateKey(Keys.CHINESE_VARIANT, variant)
-
-    suspend fun updateMergeEmptyLinesEnabled(enabled: Boolean) =
-        updateKey(Keys.IS_MERGE_EMPTY_LINES_ENABLED, enabled)
 
     suspend fun updateStatusBarSlot(slot: StatusBarSlot, component: StatusBarComponent?) {
         val key = when (slot) {
