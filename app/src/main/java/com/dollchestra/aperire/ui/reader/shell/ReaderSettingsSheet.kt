@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.dollchestra.aperire.ui.components.DockMetrics
 import com.dollchestra.aperire.ui.settings.ControlsSettingsSection
 import com.dollchestra.aperire.ui.settings.PageThemeSettingsSection
 import com.dollchestra.aperire.ui.settings.ReaderSettingsCategory
@@ -47,6 +48,7 @@ fun ReaderSettingsSheetContent(
     onCategorySelected: (ReaderSettingsCategory) -> Unit,
     viewModel: ReaderSettingsViewModel = viewModel(),
     onNavigateToCustomCss: () -> Unit = {},
+    onNavigateToFontSettings: () -> Unit = {},
     showBottomDock: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -56,7 +58,8 @@ fun ReaderSettingsSheetContent(
         typographyContent = {
             TypographySettingsSection(
                 viewModel = viewModel,
-                onNavigateToCustomCss = onNavigateToCustomCss
+                onNavigateToCustomCss = onNavigateToCustomCss,
+                onNavigateToFontSettings = onNavigateToFontSettings
             )
         },
         pageThemeContent = {
@@ -107,7 +110,7 @@ internal fun ReaderSettingsSheetStatelessContent(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 12.dp)
+                    .padding(bottom = DockMetrics.BottomMargin)
             )
         }
     }
@@ -124,6 +127,7 @@ internal fun ReaderSettingsSheetStatelessContent(
 fun ReaderSettingsSheet(
     onDismiss: () -> Unit,
     onNavigateToCustomCss: () -> Unit = {},
+    onNavigateToFontSettings: () -> Unit = {},
     viewModel: ReaderSettingsViewModel = viewModel()
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -144,7 +148,8 @@ fun ReaderSettingsSheet(
                 selectedCategory = selectedCategory,
                 onCategorySelected = { selectedCategory = it },
                 viewModel = viewModel,
-                onNavigateToCustomCss = onNavigateToCustomCss
+                onNavigateToCustomCss = onNavigateToCustomCss,
+                onNavigateToFontSettings = onNavigateToFontSettings
             )
         }
     }

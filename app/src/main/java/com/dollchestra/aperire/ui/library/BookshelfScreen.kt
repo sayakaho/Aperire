@@ -127,7 +127,7 @@ import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
 import com.dollchestra.aperire.ui.theme.CardShape
-import com.dollchestra.aperire.ui.theme.DockMetrics
+import com.dollchestra.aperire.ui.components.DockMetrics
 import com.dollchestra.aperire.ui.theme.PillShape
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -835,7 +835,7 @@ fun BookshelfContent(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = safeBottomInset + DockMetrics.Height + DockMetrics.ContentGap)
+                    .padding(bottom = safeBottomInset + DockMetrics.Height + DockMetrics.BottomMargin + DockMetrics.ContentGap)
                     .zIndex(2f)
             )
         }

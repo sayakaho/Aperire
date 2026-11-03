@@ -96,17 +96,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
-import com.dollchestra.aperire.ui.theme.DockMetrics
-import com.dollchestra.aperire.ui.theme.DockShape
-import com.dollchestra.aperire.ui.theme.ElevationTokens
-import com.dollchestra.aperire.ui.theme.PillShape
+import com.dollchestra.aperire.ui.components.DockMetrics
+import com.dollchestra.aperire.ui.components.ExpressiveDockTabItem
+import com.dollchestra.aperire.ui.components.FloatingDockSurface
 import com.dollchestra.aperire.ui.components.SearchBottomSheet
 import com.dollchestra.aperire.ui.components.ThemeModeIconButton
 import com.dollchestra.aperire.ui.library.BookshelfScreen
@@ -496,7 +488,7 @@ fun MainFloatingNavBar(
                     start = DockMetrics.HorizontalMargin,
                     end = DockMetrics.HorizontalMargin,
                     top = DockMetrics.ContentGap,
-                    bottom = safeBottomInset
+                    bottom = safeBottomInset + DockMetrics.BottomMargin
                 )
         ) {
             Row(
@@ -538,12 +530,7 @@ fun MainFloatingNavBar(
                 Spacer(modifier = Modifier.width(10.dp))
 
                 // 2. 中间主导航浮动药丸容器 (Floating Dock)
-                Surface(
-                    shape = DockShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
-                    shadowElevation = ElevationTokens.ElevatedDock.shadow,
-                    modifier = Modifier.height(DockMetrics.Height)
-                ) {
+                FloatingDockSurface {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -551,7 +538,7 @@ fun MainFloatingNavBar(
                     ) {
                         MainNavTab.entries.forEach { tab ->
                             val isSelected = tab == selectedTab
-                            MainDockTabItem(
+                            ExpressiveDockTabItem(
                                 icon = tab.icon,
                                 title = stringResource(tab.titleRes),
                                 isSelected = isSelected,
@@ -594,82 +581,6 @@ fun MainFloatingNavBar(
                             modifier = Modifier.size(26.dp)
                         )
                     }
-                }
-            }
-        }
-    }
-}
-
-/**
- * 主导航悬浮药丸项（私有组件）
- */
-@Composable
-private fun MainDockTabItem(
-    icon: ImageVector,
-    title: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-
-    val containerColor by animateColorAsState(
-        targetValue = if (isSelected) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0f)
-        },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "main_dock_tab_container_color"
-    )
-
-    val contentColor by animateColorAsState(
-        targetValue = if (isSelected) {
-            MaterialTheme.colorScheme.onSecondaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "main_dock_tab_content_color"
-    )
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .height(40.dp)
-            .clip(PillShape)
-            .background(containerColor)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(horizontal = if (isSelected) 16.dp else 12.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = contentColor,
-                modifier = Modifier.size(22.dp)
-            )
-
-            AnimatedVisibility(
-                visible = isSelected,
-                enter = fadeIn() + expandHorizontally(),
-                exit = fadeOut() + shrinkHorizontally()
-            ) {
-                Row {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = contentColor
-                    )
                 }
             }
         }

@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.ui.components.DockMetrics
 import com.dollchestra.aperire.ui.reader.shell.ReaderSettingsSheetContent
 import com.dollchestra.aperire.ui.theme.DefaultReaderFontOptions
 import com.dollchestra.aperire.ui.theme.PillShape
@@ -86,6 +87,7 @@ sealed interface ReaderSettingsAction {
 fun ReaderSettingsScreen(
     onBack: () -> Unit,
     onNavigateToCustomCss: () -> Unit = {},
+    onNavigateToFontSettings: () -> Unit = {},
     viewModel: ReaderSettingsViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
@@ -105,6 +107,7 @@ fun ReaderSettingsScreen(
                 onCategorySelected = onCategorySelected,
                 viewModel = viewModel,
                 onNavigateToCustomCss = onNavigateToCustomCss,
+                onNavigateToFontSettings = onNavigateToFontSettings,
                 showBottomDock = false,
                 modifier = Modifier.fillMaxSize()
             )
@@ -222,7 +225,7 @@ fun ReaderSettingsContent(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 12.dp)
+                .padding(bottom = DockMetrics.BottomMargin)
         )
 
         // =====================================================================

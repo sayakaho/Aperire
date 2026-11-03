@@ -29,23 +29,6 @@ val DockShape = RoundedCornerShape(36.dp)
 val SheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
 
 /**
- * 悬浮导航坞几何度量常量。
- *
- * 导航坞独立覆盖于页面之上，需为其让位的浮动层（如提示气泡或底部内边距）
- * 统一引用此常量，避免局部副本计算失准。
- */
-object DockMetrics {
-    /** 导航坞标准物理高度。 */
-    val Height = 58.dp
-
-    /** 导航坞顶部与上方浮层之间的标准垂直间隙。 */
-    val ContentGap = 12.dp
-
-    /** 导航坞与屏幕左右边缘的水平留白。 */
-    val HorizontalMargin = 12.dp
-}
-
-/**
  * 日本标准文库本（Bunkobon / A6 判）物理高宽黄金比例（1 : √2 ≈ 0.7071f）。
  */
 const val BUNKOBON_ASPECT_RATIO = 1f / 1.41421356f

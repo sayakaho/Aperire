@@ -75,8 +75,9 @@ import kotlin.math.roundToInt
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.ui.tooling.preview.Preview
+import com.dollchestra.aperire.ui.components.DockMetrics
+import com.dollchestra.aperire.ui.components.FloatingDockSurface
 import com.dollchestra.aperire.ui.theme.AperireTheme
-import com.dollchestra.aperire.ui.theme.DockShape
 import com.dollchestra.aperire.ui.theme.ElevationTokens
 import com.dollchestra.aperire.ui.theme.PillShape
 
@@ -423,7 +424,7 @@ fun FloatingReaderDock(
                 .fillMaxWidth()
                 .displayCutoutPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 20.dp, vertical = DockMetrics.BottomMargin),
             contentAlignment = Alignment.BottomCenter
         ) {
             Column(
@@ -736,10 +737,7 @@ fun FloatingReaderDock(
 
                 // 主悬浮工具坞 (MD3 Expressive Floating Dock: 无独立按钮底色，纯净通透，数据驱动支持自定义顺序)
                 if (actions.isNotEmpty()) {
-                    Surface(
-                        shape = DockShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                        shadowElevation = ElevationTokens.ModalDock.shadow,
+                    FloatingDockSurface(
                         modifier = Modifier
                             .widthIn(max = 480.dp)
                             .fillMaxWidth()
@@ -747,7 +745,9 @@ fun FloatingReaderDock(
                         Row(
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             actions.forEach { action ->
                                 DockActionButton(action = action)
