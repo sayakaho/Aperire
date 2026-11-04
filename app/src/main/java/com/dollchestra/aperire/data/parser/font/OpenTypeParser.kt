@@ -8,13 +8,17 @@ import java.nio.charset.StandardCharsets
 data class ParsedFontMetadata(
     val familyName: String?,
     val fullName: String?,
-    val classification: FontClassification?
+    val classification: FontClassification?,
+    val isVariable: Boolean = false,
+    val minWeight: Int = 400,
+    val maxWeight: Int = 400,
+    val nativeWeight: Int = 400
 )
 
 /**
  * 依据 ISO/IEC 14496-22 (OpenType) 与 TrueType 国际规范实现的二进制字体元数据解析器。
  *
- * 专注于流式无锁读取 SFNT 标头、'OS/2' 表分类指标与 'name' 表字族名称，
+ * 专注于流式无锁读取 SFNT 标头、'OS/2' 表分类与字重指标、'fvar' 可变轴及 'name' 表字族名称，
  * 绝不使用模糊启发式猜测，确保分类与字体名称解析结果具备确定性与高判别力。
  */
 object OpenTypeParser {
@@ -22,6 +26,8 @@ object OpenTypeParser {
     private const val TAG_OS2 = 0x4F532F32 // 'OS/2'
     private const val TAG_NAME = 0x6E616D65 // 'name'
     private const val TAG_TTCF = 0x74746366 // 'ttcf' (TrueType Collection)
+    private const val TAG_FVAR = 0x66766172 // 'fvar' (Font Variations)
+    private const val TAG_WGHT = 0x77676874 // 'wght' (Weight Axis)
 
     fun parse(file: File): ParsedFontMetadata {
         if (!file.exists() || !file.isFile || file.length() < 32) {
@@ -55,6 +61,8 @@ object OpenTypeParser {
         var os2Length = 0L
         var nameOffset = 0L
         var nameLength = 0L
+        var fvarOffset = 0L
+        var fvarLength = 0L
 
         for (i in 0 until numTables) {
             val tag = raf.readInt()
@@ -62,12 +70,19 @@ object OpenTypeParser {
             val offset = raf.readInt().toLong() and 0xFFFFFFFFL
             val length = raf.readInt().toLong() and 0xFFFFFFFFL
 
-            if (tag == TAG_OS2) {
-                os2Offset = offset
-                os2Length = length
-            } else if (tag == TAG_NAME) {
-                nameOffset = offset
-                nameLength = length
+            when (tag) {
+                TAG_OS2 -> {
+                    os2Offset = offset
+                    os2Length = length
+                }
+                TAG_NAME -> {
+                    nameOffset = offset
+                    nameLength = length
+                }
+                TAG_FVAR -> {
+                    fvarOffset = offset
+                    fvarLength = length
+                }
             }
         }
 
@@ -77,17 +92,75 @@ object OpenTypeParser {
             null
         }
 
+        val nativeWeight = if (os2Offset > 0L && os2Length >= 6) {
+            parseOs2Weight(raf, os2Offset)
+        } else {
+            400
+        }
+
         val (familyName, fullName) = if (nameOffset > 0L && nameLength > 6) {
             parseNameTable(raf, nameOffset, nameLength)
         } else {
             null to null
         }
 
+        val variableWeightRange = if (fvarOffset > 0L && fvarLength >= 16) {
+            parseFvarWeightAxis(raf, fvarOffset, fvarLength)
+        } else {
+            null
+        }
+
         return ParsedFontMetadata(
             familyName = familyName,
             fullName = fullName,
-            classification = classification
+            classification = classification,
+            isVariable = variableWeightRange != null,
+            minWeight = variableWeightRange?.first ?: nativeWeight,
+            maxWeight = variableWeightRange?.second ?: nativeWeight,
+            nativeWeight = nativeWeight
         )
+    }
+
+    /**
+     * 依据 OpenType OS/2 表读取 usWeightClass（偏移 +4..+5，uint16）。
+     */
+    private fun parseOs2Weight(raf: RandomAccessFile, os2Offset: Long): Int {
+        raf.seek(os2Offset + 4)
+        val weight = raf.readUnsignedShort()
+        return if (weight in 1..1000) weight else 400
+    }
+
+    /**
+     * 依据 OpenType fvar 表结构解析 'wght' 轴取值范围 (16.16 Fixed)。
+     */
+    private fun parseFvarWeightAxis(
+        raf: RandomAccessFile,
+        fvarOffset: Long,
+        fvarLength: Long
+    ): Pair<Int, Int>? {
+        raf.seek(fvarOffset + 4) // 跳过 majorVersion (2) + minorVersion (2)
+        val axesArrayOffset = raf.readUnsignedShort()
+        raf.skipBytes(2) // reserved
+        val axisCount = raf.readUnsignedShort()
+        val axisSize = raf.readUnsignedShort()
+
+        if (axisCount <= 0 || axisSize < 12 || axesArrayOffset < 8) return null
+        val axesStart = fvarOffset + axesArrayOffset
+        if (axesStart + axisCount * axisSize > fvarOffset + fvarLength) return null
+
+        for (i in 0 until axisCount) {
+            raf.seek(axesStart + i * axisSize)
+            val axisTag = raf.readInt()
+            if (axisTag == TAG_WGHT) {
+                val minFixed = raf.readInt()
+                raf.skipBytes(4) // defaultValue
+                val maxFixed = raf.readInt()
+                val minWeight = Math.round(minFixed.toDouble() / 65536.0).toInt().coerceIn(1, 1000)
+                val maxWeight = Math.round(maxFixed.toDouble() / 65536.0).toInt().coerceIn(minWeight, 1000)
+                return minWeight to maxWeight
+            }
+        }
+        return null
     }
 
     /**

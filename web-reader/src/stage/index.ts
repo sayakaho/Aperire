@@ -266,7 +266,7 @@ export class StageManager implements StageEngine {
         }
 
         const initialStyles = Array.from(document.head.querySelectorAll<HTMLStyleElement>(
-            'style:not(#mr-initial-theme):not(#mr-chapter-style)'
+            'style:not(#mr-initial-theme):not(#mr-chapter-style):not(#mr-custom-fonts):not(#mr-custom-css)'
         ));
         for (const el of initialStyles) {
             chapterCss += (el.textContent || '').replace(/@charset\s+["'][^"']*["'];?/gi, '') + '\n';

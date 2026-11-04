@@ -180,6 +180,14 @@ internal fun TypographySettingsContent(
 
                         // Item 2: 字重粗细 (纯 Slider 控制，100~900 细粒度调节)
                         item(key = "fontWeight") {
+                            val currentCustomFont = settings.customFonts.find { it.id == settings.fontPreset }
+                            val isStaticCustomFont = currentCustomFont != null && !currentCustomFont.isVariable
+                            val weightSubtitle = if (isStaticCustomFont) {
+                                stringResource(R.string.reader_settings_static_font_weight_hint)
+                            } else {
+                                null
+                            }
+
                             SegmentedSliderItem(
                                 title = stringResource(R.string.reader_settings_font_weight),
                                 valueBadgeText = stringResource(R.string.reader_settings_font_weight_val, settings.fontWeight),
@@ -187,6 +195,7 @@ internal fun TypographySettingsContent(
                                 onValueChange = { onAction(TypographyAction.SetFontWeight(((it / 10f).roundToInt() * 10).coerceIn(100, 900))) },
                                 valueRange = 100f..900f,
                                 defaultValue = defaultSettings.fontWeight.toFloat(),
+                                subtitle = weightSubtitle,
                                 steps = 79,
                                 minLabel = stringResource(R.string.reader_settings_weight_thin),
                                 maxLabel = stringResource(R.string.reader_settings_weight_black)
@@ -309,13 +318,6 @@ internal fun TypographySettingsContent(
                                     } else {
                                         stringResource(R.string.reader_settings_align_justify)
                                     }
-                                },
-                                pillLeadingContent = {
-                                    Icon(
-                                        imageVector = if (currentAlign == "left") Icons.AutoMirrored.Filled.FormatAlignLeft else Icons.Default.FormatAlignCenter,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
                                 },
                                 itemLeadingContent = { align ->
                                     Icon(

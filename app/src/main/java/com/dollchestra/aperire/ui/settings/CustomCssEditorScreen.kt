@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -95,6 +96,7 @@ em, strong {
 @Composable
 fun CustomCssEditorScreen(
     onBack: () -> Unit,
+    viewModel: ReaderSettingsViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -137,6 +139,7 @@ fun CustomCssEditorScreen(
                             if (cssFile.exists()) {
                                 cssFile.delete()
                             }
+                            viewModel.notifyCustomCssChanged()
                             Toast.makeText(context, resetToastMessage, Toast.LENGTH_SHORT).show()
                         }
                     ) {
@@ -149,6 +152,7 @@ fun CustomCssEditorScreen(
                         onClick = {
                             val textToSave = editorInstance?.text?.toString() ?: ""
                             cssFile.writeText(textToSave)
+                            viewModel.notifyCustomCssChanged()
                             Toast.makeText(context, savedToastMessage, Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.padding(end = 8.dp)

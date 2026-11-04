@@ -15,6 +15,8 @@ export interface ExtractedChapter {
 const CHARSET_REGEX = /@charset\s+["'][^"']*["'];?/gi;
 const INITIAL_THEME_ID_REGEX = /\bid\s*=\s*["']mr-initial-theme["']/i;
 const CHAPTER_STYLE_ID_REGEX = /\bid\s*=\s*["']mr-chapter-style["']/i;
+const CUSTOM_FONTS_ID_REGEX = /\bid\s*=\s*["']mr-custom-fonts["']/i;
+const CUSTOM_CSS_ID_REGEX = /\bid\s*=\s*["']mr-custom-css["']/i;
 const STYLE_TAG_REGEX = /<style(?:\s+[^>]*)?>([\s\S]*?)<\/style>/gi;
 const LINK_STYLESHEET_REGEX = /<link\b(?=[^>]*\brel=["']stylesheet["'])(?=[^>]*\bhref=["']([^"']+)["'])[^>]*>/gi;
 const BODY_CLASS_REGEX = /<body[^>]*class=["']([^"']*)["'][^>]*>/i;
@@ -75,7 +77,10 @@ export function extractChapterData(htmlText: string, chapterIndex: number): Extr
     STYLE_TAG_REGEX.lastIndex = 0;
     while ((styleMatch = STYLE_TAG_REGEX.exec(htmlText)) !== null) {
         const fullTag = styleMatch[0];
-        if (!INITIAL_THEME_ID_REGEX.test(fullTag) && !CHAPTER_STYLE_ID_REGEX.test(fullTag)) {
+        if (!INITIAL_THEME_ID_REGEX.test(fullTag) &&
+            !CHAPTER_STYLE_ID_REGEX.test(fullTag) &&
+            !CUSTOM_FONTS_ID_REGEX.test(fullTag) &&
+            !CUSTOM_CSS_ID_REGEX.test(fullTag)) {
             const rawCss = styleMatch[1].replace(CHARSET_REGEX, '').trim();
             if (rawCss) {
                 styleRules.push(rawCss);
@@ -103,7 +108,7 @@ export function extractChapterData(htmlText: string, chapterIndex: number): Extr
     }
 
     const filteredClasses = bodyClasses.filter(
-        (cls) => !cls.startsWith('mr-') && cls !== 'paged-mode' && cls !== 'vertical-mode'
+        (cls) => !cls.startsWith('mr-') && cls !== 'paged-mode' && cls !== 'vertical-mode' && cls !== 'dark-mode' && cls !== 'hide-scrollbar'
     );
     const classAttr = ['mr-chapter', ...filteredClasses].join(' ').trim();
     const cleanHtml = `<section id="chapter-${chapterIndex}" class="${classAttr}" data-chapter-index="${chapterIndex}">${bodyContent}</section>`;
