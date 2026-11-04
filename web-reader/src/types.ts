@@ -16,6 +16,7 @@ export interface TapConfig {
     customTapGridY1?: number;
     customTapGridY2?: number;
     customTapGridActions?: TapAction[];
+    doubleTapAction?: 'none' | 'toggle_bookmark' | 'toggle_auto_turn' | 'toggle_theme';
 }
 
 /** 主题样式管理的 body 类名集合，章节切换与 DOM 清洗时强制受白名单保护 */
@@ -32,6 +33,16 @@ export interface PaletteState {
     isDark?: boolean;
 }
 
+export interface CustomFontDto {
+    id: string;
+    url: string;
+    format: string;
+    isVariable?: boolean;
+    minWeight?: number;
+    maxWeight?: number;
+    nativeWeight?: number;
+}
+
 export interface TypographyState {
     fontSizePx: number;
     lineHeight: number;
@@ -44,6 +55,7 @@ export interface TypographyState {
     textAlign?: string;
     hyphens?: string;
     styleClasses?: string[];
+    customFonts?: CustomFontDto[];
 }
 
 export interface LayoutState {
@@ -88,6 +100,7 @@ export interface InitialReaderConfig {
     hyphens?: string;
     scrollOverlapPx?: number;
     styleClasses?: string[];
+    customFonts?: CustomFontDto[];
     totalChapters?: number;
     minChapterIndex?: number;
     chapterUrls?: (string | null)[];

@@ -151,6 +151,7 @@ fun ReaderCanvas(
                 isSkeuomorphicCover = state.uiState.isSkeuomorphicCover,
                 onResolveCoverBitmap = state.onResolveCoverBitmap,
                 onToggleControls = state.onToggleControls,
+                onDoubleTap = state.onDoubleTap,
                 onNextChapter = state.onNextChapter,
                 onPrevChapter = state.onPrevChapter,
                 onBack = state.onBack,

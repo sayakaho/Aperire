@@ -73,16 +73,23 @@
         line-height: var(--reader-line-height);
         font-family: var(--reader-font-family);
         font-weight: var(--reader-font-weight);
+        font-synthesis: weight;
+        -webkit-font-synthesis: weight;
         letter-spacing: var(--reader-letter-spacing);
         word-spacing: var(--reader-word-spacing);
         overscroll-behavior: none !important;
     }
 
-    /* 隐藏 WebView 原生滚动条 */
+    /* 全局彻底隐藏 WebView 滚动条（阅读器任何排版模式均无滚动条） */
+    html, body {
+        scrollbar-width: none !important;
+        -ms-overflow-style: none !important;
+    }
+
     ::-webkit-scrollbar {
-        display: none;
-        width: 0;
-        height: 0;
+        display: none !important;
+        width: 0 !important;
+        height: 0 !important;
     }
 
     /* ==========================================================================
@@ -476,12 +483,15 @@ body.paged-mode {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
-    scrollbar-width: none;
+    scrollbar-width: none !important;
     overscroll-behavior: none !important;
 }
 
+html.paged-mode::-webkit-scrollbar,
 body.paged-mode::-webkit-scrollbar {
-    display: none;
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
 }
 
 /* 垂直连续滚动模式 (Vertical Continuous) */
@@ -492,6 +502,14 @@ html.vertical-mode {
     overflow-y: auto;
     overscroll-behavior-y: contain !important;
     overscroll-behavior-x: none !important;
+    scrollbar-width: none !important;
+}
+
+html.vertical-mode::-webkit-scrollbar,
+body.vertical-mode::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
 }
 
 /* 方案 A：流式自适应盒模型，width: auto 允许书籍 margin 自动压缩留白，彻底消灭横向过约束溢出 */
@@ -598,6 +616,8 @@ body.vertical-mode {
 body.override-font, body.override-font * {
     font-family: var(--reader-font-family) !important;
     font-weight: var(--reader-font-weight) !important;
+    font-synthesis: weight !important;
+    -webkit-font-synthesis: weight !important;
 }
 
 /* 覆盖书籍排版间距与对齐 */

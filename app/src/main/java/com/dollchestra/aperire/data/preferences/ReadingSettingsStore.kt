@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -69,7 +70,6 @@ class ReadingSettingsStore(context: Context) {
         // 垂直滚动模式专属
         val SCROLL_OVERLAP_DP = floatPreferencesKey("scroll_overlap_dp")
         val EDGE_FADE_MASK = booleanPreferencesKey("edge_fade_mask")
-        val HIDE_SCROLL_BAR = booleanPreferencesKey("hide_scroll_bar")
 
         // 触控与点击翻页（通用）
         val TAP_SIDES_TO_TURN = booleanPreferencesKey("tap_sides_to_turn")
@@ -100,6 +100,7 @@ class ReadingSettingsStore(context: Context) {
         val CUSTOM_FONTS_SERIALIZED = stringPreferencesKey("custom_fonts_serialized")
         val CUSTOM_FONT_SPECIMEN_TEXT = stringPreferencesKey("custom_font_specimen_text")
         val FONT_WEIGHT = intPreferencesKey("font_weight")
+        val CUSTOM_CSS_TIMESTAMP = longPreferencesKey("custom_css_timestamp")
         val OVERRIDE_BOOK_LAYOUT = booleanPreferencesKey("override_book_layout")
         val LETTER_SPACING = floatPreferencesKey("letter_spacing_sp")
         val WORD_SPACING = floatPreferencesKey("word_spacing_sp")
@@ -217,7 +218,6 @@ class ReadingSettingsStore(context: Context) {
                 pageTurnAnimation = preferences[Keys.PAGE_TURN_ANIMATION].toEnumOrDefault(default.pageTurnAnimation),
                 scrollOverlapDp = preferences[Keys.SCROLL_OVERLAP_DP] ?: default.scrollOverlapDp,
                 edgeFadeMask = preferences[Keys.EDGE_FADE_MASK] ?: default.edgeFadeMask,
-                hideScrollBar = preferences[Keys.HIDE_SCROLL_BAR] ?: default.hideScrollBar,
                 tapSidesToTurn = preferences[Keys.TAP_SIDES_TO_TURN] ?: default.tapSidesToTurn,
                 swapTapZones = preferences[Keys.SWAP_TAP_ZONES] ?: default.swapTapZones,
                 oneHandedMode = preferences[Keys.ONE_HANDED_MODE] ?: default.oneHandedMode,
@@ -240,6 +240,7 @@ class ReadingSettingsStore(context: Context) {
                 customFonts = customFonts,
                 customFontSpecimenText = preferences[Keys.CUSTOM_FONT_SPECIMEN_TEXT] ?: default.customFontSpecimenText,
                 fontWeight = preferences[Keys.FONT_WEIGHT] ?: default.fontWeight,
+                customCssTimestamp = preferences[Keys.CUSTOM_CSS_TIMESTAMP] ?: default.customCssTimestamp,
                 overrideBookLayout = preferences[Keys.OVERRIDE_BOOK_LAYOUT] ?: default.overrideBookLayout,
                 letterSpacingSp = preferences[Keys.LETTER_SPACING] ?: default.letterSpacingSp,
                 wordSpacingSp = preferences[Keys.WORD_SPACING] ?: default.wordSpacingSp,
@@ -289,7 +290,6 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.PAGE_TURN_ANIMATION] = settings.pageTurnAnimation.name
             preferences[Keys.SCROLL_OVERLAP_DP] = settings.scrollOverlapDp
             preferences[Keys.EDGE_FADE_MASK] = settings.edgeFadeMask
-            preferences[Keys.HIDE_SCROLL_BAR] = settings.hideScrollBar
             preferences[Keys.TAP_SIDES_TO_TURN] = settings.tapSidesToTurn
             preferences[Keys.SWAP_TAP_ZONES] = settings.swapTapZones
             preferences[Keys.ONE_HANDED_MODE] = settings.oneHandedMode
@@ -312,6 +312,7 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.CUSTOM_FONTS_SERIALIZED] = serializeCustomFonts(settings.customFonts)
             preferences[Keys.CUSTOM_FONT_SPECIMEN_TEXT] = settings.customFontSpecimenText
             preferences[Keys.FONT_WEIGHT] = settings.fontWeight
+            preferences[Keys.CUSTOM_CSS_TIMESTAMP] = settings.customCssTimestamp
             preferences[Keys.OVERRIDE_BOOK_LAYOUT] = settings.overrideBookLayout
             preferences[Keys.LETTER_SPACING] = settings.letterSpacingSp
             preferences[Keys.WORD_SPACING] = settings.wordSpacingSp
@@ -345,8 +346,6 @@ class ReadingSettingsStore(context: Context) {
     suspend fun updateScrollOverlapDp(overlapDp: Float) = updateKey(Keys.SCROLL_OVERLAP_DP, overlapDp)
 
     suspend fun updateEdgeFadeMask(enabled: Boolean) = updateKey(Keys.EDGE_FADE_MASK, enabled)
-
-    suspend fun updateHideScrollBar(hide: Boolean) = updateKey(Keys.HIDE_SCROLL_BAR, hide)
 
     suspend fun updateTapSidesToTurn(enabled: Boolean) = updateKey(Keys.TAP_SIDES_TO_TURN, enabled)
 
@@ -433,6 +432,8 @@ class ReadingSettingsStore(context: Context) {
     suspend fun updateFontSizeSp(sizeSp: Float) = updateKey(Keys.FONT_SIZE, sizeSp)
 
     suspend fun updateFontWeight(weight: Int) = updateKey(Keys.FONT_WEIGHT, weight)
+
+    suspend fun updateCustomCssTimestamp(timestamp: Long) = updateKey(Keys.CUSTOM_CSS_TIMESTAMP, timestamp)
 
     suspend fun updateOverrideBookLayout(enabled: Boolean) =
         updateKey(Keys.OVERRIDE_BOOK_LAYOUT, enabled)

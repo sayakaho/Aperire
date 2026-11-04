@@ -69,12 +69,6 @@ class ReaderSettingsViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    fun setHideScrollBar(hide: Boolean) {
-        viewModelScope.launch {
-            settingsStore.updateHideScrollBar(hide)
-        }
-    }
-
     fun setTapSidesToTurn(enabled: Boolean) {
         viewModelScope.launch {
             settingsStore.updateTapSidesToTurn(enabled)
@@ -233,7 +227,11 @@ class ReaderSettingsViewModel(application: Application) : AndroidViewModel(appli
                 name = fontName,
                 fileName = fileName,
                 fileSize = targetFile.length(),
-                classification = metadata.classification
+                classification = metadata.classification,
+                isVariable = metadata.isVariable,
+                minWeight = metadata.minWeight,
+                maxWeight = metadata.maxWeight,
+                nativeWeight = metadata.nativeWeight
             )
 
             val updatedFonts = settings.value.customFonts + item
@@ -400,6 +398,12 @@ class ReaderSettingsViewModel(application: Application) : AndroidViewModel(appli
     fun resetStatusBarSettings() {
         viewModelScope.launch {
             settingsStore.resetStatusBarSettings()
+        }
+    }
+
+    fun notifyCustomCssChanged() {
+        viewModelScope.launch {
+            settingsStore.updateCustomCssTimestamp(System.currentTimeMillis())
         }
     }
 

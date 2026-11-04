@@ -71,6 +71,10 @@ fun ReaderWebViewCanvas(
         String.format("#%06X", 0xFFFFFF and readingColors.onBackground.toArgb())
     }
 
+    val virtualDomain = remember(book.bookUuid) {
+        BookAssetProvider.getVirtualDomain(book.bookUuid)
+    }
+
     var webViewRecreateEpoch by remember { mutableIntStateOf(0) }
 
     val controller = remember(book.id) {
@@ -79,9 +83,14 @@ fun ReaderWebViewCanvas(
                 settings = settings,
                 bgHex = bgHex,
                 fgHex = fgHex,
-                isDark = readingColors.isDark
+                isDark = readingColors.isDark,
+                virtualDomain = virtualDomain
             )
         }
+    }
+
+    LaunchedEffect(controller) {
+        state.onBindController?.invoke(controller)
     }
 
     controller.bindHost(
@@ -90,6 +99,12 @@ fun ReaderWebViewCanvas(
             override val bgHex: String get() = bgHex
             override val fgHex: String get() = fgHex
             override val isDark: Boolean get() = readingColors.isDark
+            override val virtualDomain: String get() = virtualDomain
+
+            override fun resolveCustomCss(): String {
+                val file = context.filesDir.resolve("custom_reader.css")
+                return if (file.exists() && file.length() > 0) file.readText() else ""
+            }
 
             override fun onHaptic(type: String) {
                 if (type == "turn") {
@@ -104,10 +119,6 @@ fun ReaderWebViewCanvas(
             }
         }
     )
-
-    val virtualDomain = remember(book.bookUuid) {
-        BookAssetProvider.getVirtualDomain(book.bookUuid)
-    }
 
     val assetProvider = remember(book.id, book.fileUri) {
         BookAssetProvider(
@@ -151,7 +162,8 @@ fun ReaderWebViewCanvas(
             settings = settings,
             bgHex = bgHex,
             fgHex = fgHex,
-            isDark = readingColors.isDark
+            isDark = readingColors.isDark,
+            virtualDomain = virtualDomain
         )
     }
 
@@ -194,6 +206,25 @@ fun ReaderWebViewCanvas(
             centerChapterIndex = chapter.index,
             onHarvestComplete = state.onChaptersHarvested
         )
+    }
+
+    LaunchedEffect(state.uiState.currentChapterIndex, state.uiState.currentChapterHighlights) {
+        val dtos = state.uiState.currentChapterHighlights.map { hl ->
+            val anchor = hl.parsedAnchor
+            com.dollchestra.aperire.domain.reader.HighlightDto(
+                id = hl.id,
+                colorHex = hl.colorHex,
+                style = hl.style.name,
+                textExact = hl.selectedText,
+                blockIndex = anchor?.blockIndex ?: 0,
+                startOffset = anchor?.startOffset ?: hl.startCharOffset,
+                endOffset = anchor?.endOffset ?: hl.endCharOffset,
+                textPrefix = anchor?.textPrefix,
+                textSuffix = anchor?.textSuffix,
+                hasNote = !hl.note.isNullOrBlank()
+            )
+        }
+        controller.applyHighlights(state.uiState.currentChapterIndex, dtos)
     }
 
     ReaderVolumeKeyEffect(

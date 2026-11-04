@@ -76,12 +76,14 @@ class EpubBridgeProtocolTest {
                 tapSidesToTurn = true,
                 swapTapZones = true,
                 oneHandedMode = false,
-                tapZoneLayout = "edge_only"
+                tapZoneLayout = "edge_only",
+                doubleTapAction = "toggle_bookmark"
             )
         )
         val gesturesJson = ReaderJson.encodeToString<ReaderInboundCommand>(updateGestures)
         assertTrue(gesturesJson.contains("\"type\":\"UPDATE_GESTURES\""))
         assertTrue(gesturesJson.contains("\"tapZoneLayout\":\"edge_only\""))
+        assertTrue(gesturesJson.contains("\"doubleTapAction\":\"toggle_bookmark\""))
 
         val initialConfig = InitialReaderConfig(
             chapterIndex = 1,
@@ -134,6 +136,24 @@ class EpubBridgeProtocolTest {
 
         val tapCenterEvent = EpubBridgeHandler.parseEvent("TAP_CENTER", "")
         assertSame(ReaderOutboundEvent.TapCenter, tapCenterEvent)
+
+        val doubleTapEvent = EpubBridgeHandler.parseEvent("DOUBLE_TAP", "")
+        assertSame(ReaderOutboundEvent.DoubleTap, doubleTapEvent)
+    }
+
+    @Test
+    fun testTapConfigDoubleTapActionMapping() {
+        val settingsNone = ReadingSettings(doubleTapAction = DoubleTapAction.None)
+        assertEquals("none", settingsNone.toTapConfig().doubleTapAction)
+
+        val settingsBookmark = ReadingSettings(doubleTapAction = DoubleTapAction.ToggleBookmark)
+        assertEquals("toggle_bookmark", settingsBookmark.toTapConfig().doubleTapAction)
+
+        val settingsAutoTurn = ReadingSettings(doubleTapAction = DoubleTapAction.ToggleAutoTurn)
+        assertEquals("toggle_auto_turn", settingsAutoTurn.toTapConfig().doubleTapAction)
+
+        val settingsTheme = ReadingSettings(doubleTapAction = DoubleTapAction.ToggleTheme)
+        assertEquals("toggle_theme", settingsTheme.toTapConfig().doubleTapAction)
     }
 
     @Test

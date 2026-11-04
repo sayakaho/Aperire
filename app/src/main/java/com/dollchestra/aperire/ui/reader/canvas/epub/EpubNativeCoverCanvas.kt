@@ -75,6 +75,7 @@ fun EpubNativeCoverCanvas(
     isSkeuomorphicCover: Boolean = true,
     onResolveCoverBitmap: (suspend (reqWidth: Int, reqHeight: Int) -> Bitmap?)? = null,
     onToggleControls: () -> Unit,
+    onDoubleTap: (() -> Unit)? = null,
     onNextChapter: () -> Unit,
     onPrevChapter: () -> Unit,
     onBack: (() -> Unit)? = null,
@@ -204,6 +205,9 @@ fun EpubNativeCoverCanvas(
 
     val tapModifier = Modifier.pointerInput(settings) {
         detectTapGestures(
+            onDoubleTap = if (settings.doubleTapAction != com.dollchestra.aperire.domain.reader.DoubleTapAction.None) {
+                { onDoubleTap?.invoke() }
+            } else null,
             onTap = { offset ->
                 when (resolveTapAction(offset, size, settings)) {
                     ReaderTapAction.PrevPage -> {

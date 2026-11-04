@@ -221,6 +221,28 @@ function handlePagedMove(
     }
 }
 
+export const DOUBLE_TAP_TIMEOUT_MS = 280;
+export const DOUBLE_TAP_DISTANCE_THRESHOLD_PX = 36;
+
+let singleTapTimer: ReturnType<typeof setTimeout> | null = null;
+let lastTapTimestamp = 0;
+let lastTapX = 0;
+let lastTapY = 0;
+
+export function clearPendingSingleTap(): void {
+    if (singleTapTimer !== null) {
+        clearTimeout(singleTapTimer);
+        singleTapTimer = null;
+    }
+}
+
+export function resetDoubleTapState(): void {
+    clearPendingSingleTap();
+    lastTapTimestamp = 0;
+    lastTapX = 0;
+    lastTapY = 0;
+}
+
 function tryDispatchTap(
     clientX: number,
     clientY: number,
@@ -231,18 +253,82 @@ function tryDispatchTap(
     if (duration < 350 && Math.abs(dx) < 15 && Math.abs(dy) < 15) {
         if (isSelectionActive()) {
             clearSelection();
+            resetDoubleTapState();
             return true;
         }
 
         const hitEl = document.elementFromPoint(clientX, clientY);
+        const highlightEl = hitEl?.closest<HTMLElement>('.mr-highlight');
+        if (highlightEl && highlightEl.dataset.highlightId) {
+            resetDoubleTapState();
+            const rect = highlightEl.getBoundingClientRect();
+            const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : 1;
+            const highlightId = parseInt(highlightEl.dataset.highlightId, 10);
+            if (!isNaN(highlightId)) {
+                Bridge.sendEvent('HIGHLIGHT_CLICKED', {
+                    highlightId,
+                    colorHex: highlightEl.dataset.color || '#FFE082',
+                    style: highlightEl.dataset.style || 'MARKER',
+                    rect: {
+                        left: rect.left * dpr,
+                        top: rect.top * dpr,
+                        right: rect.right * dpr,
+                        bottom: rect.bottom * dpr,
+                        width: rect.width * dpr,
+                        height: rect.height * dpr,
+                        firstLineTop: rect.top * dpr,
+                        firstLineBottom: rect.bottom * dpr,
+                        lastLineTop: rect.bottom * dpr,
+                        lastLineBottom: rect.bottom * dpr
+                    }
+                });
+                return true;
+            }
+        }
+
         if (isInteractiveElement(hitEl)) {
+            resetDoubleTapState();
             return true;
         }
         const vw = getViewportWidth();
         const vh = getViewportHeight();
         const fractionX = vw > 0 ? (clientX / vw) : 0.5;
         const fractionY = vh > 0 ? (clientY / vh) : 0.5;
-        handleTap(fractionX, fractionY);
+
+        const gesturesConfig = readerStore.getState().gestures;
+        const doubleTapAction = gesturesConfig.doubleTapAction;
+        const isDoubleTapEnabled = Boolean(doubleTapAction && doubleTapAction !== 'none');
+
+        if (!isDoubleTapEnabled) {
+            // 零延迟不变式：未启用双击手势时立即执行单击，绝不引入额外延迟
+            resetDoubleTapState();
+            handleTap(fractionX, fractionY);
+            return true;
+        }
+
+        const now = performance.now();
+        const timeDiff = now - lastTapTimestamp;
+        const dist = Math.hypot(clientX - lastTapX, clientY - lastTapY);
+
+        if (timeDiff < DOUBLE_TAP_TIMEOUT_MS && dist < DOUBLE_TAP_DISTANCE_THRESHOLD_PX && singleTapTimer !== null) {
+            // 命中双击！取消待发的第一次单击并重置状态，派发 DOUBLE_TAP
+            resetDoubleTapState();
+            Bridge.onDoubleTap();
+            return true;
+        }
+
+        // 判定为潜在的第一击：清空旧任务，记录锚点并启动消歧窗口
+        clearPendingSingleTap();
+        lastTapTimestamp = now;
+        lastTapX = clientX;
+        lastTapY = clientY;
+
+        singleTapTimer = setTimeout(() => {
+            singleTapTimer = null;
+            lastTapTimestamp = 0;
+            handleTap(fractionX, fractionY);
+        }, DOUBLE_TAP_TIMEOUT_MS);
+
         return true;
     }
     return false;
@@ -304,6 +390,7 @@ export function initGestures(): void {
     });
 
     const resetMultiTouchDefense = () => {
+        resetDoubleTapState();
         if (holdTimer !== null) {
             clearTimeout(holdTimer);
             holdTimer = null;
@@ -362,6 +449,7 @@ export function initGestures(): void {
                 if (!touchState || touchState.consumed) return;
                 const imgTarget = findImageTargetAtPoint(clientX, clientY);
                 if (imgTarget) {
+                    resetDoubleTapState();
                     touchState.consumed = true;
                     if (touchState.gestureMode === 'drag') {
                         stageManager.cancelDrag();
@@ -398,6 +486,7 @@ export function initGestures(): void {
         const absDy = Math.abs(targetTouch.clientY - touchState.startY);
 
         if (absDx > 10 || absDy > 10) {
+            resetDoubleTapState();
             if (imageLongPressTimer !== null) {
                 clearTimeout(imageLongPressTimer);
                 imageLongPressTimer = null;
@@ -463,6 +552,7 @@ export function initGestures(): void {
     });
 
     document.addEventListener('touchcancel', (e) => {
+        resetDoubleTapState();
         if (holdTimer !== null) {
             clearTimeout(holdTimer);
             holdTimer = null;

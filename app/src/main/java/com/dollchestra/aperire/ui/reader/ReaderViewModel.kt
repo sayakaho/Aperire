@@ -16,10 +16,12 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.book.Highlight
+import com.dollchestra.aperire.domain.book.HighlightStyle
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.buildFullTocTree
 import com.dollchestra.aperire.domain.book.matchesOffset
 import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.library.ReadingSession
 import com.dollchestra.aperire.domain.reader.ReadingThemePreset
@@ -368,6 +370,17 @@ class ReaderViewModel(
                     )
                 }
             }
+
+            viewModelScope.launch {
+                annotationRepository.getHighlights(bookId).collect { list ->
+                    _uiState.update { current ->
+                        current.copy(
+                            allHighlights = list,
+                            currentChapterHighlights = list.filter { it.chapterIndex == current.currentChapterIndex }
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -499,7 +512,8 @@ class ReaderViewModel(
                 currentCharOffset = if (isCoverChapter || isToEnd) 0 else targetCharOffset,
                 seekRequestId = if (isCoverChapter) 0L else epoch,
                 currentPage = initialPage,
-                totalPages = knownTotalPages
+                totalPages = knownTotalPages,
+                currentChapterHighlights = it.allHighlights.filter { hl -> hl.chapterIndex == chapterIndex }
             )
         }
         if (!isToEnd || isCoverChapter) {
@@ -612,15 +626,19 @@ class ReaderViewModel(
         }
     }
 
-    /**
-     * 循环切换预设阅读主题色系。
-     */
-    fun cycleTheme() {
+    fun toggleThemeMode(currentIsDark: Boolean) {
         viewModelScope.launch {
-            val presets = ReadingThemePreset.entries
-            val currentIndex = presets.indexOf(settings.value.themePreset)
-            val nextPreset = presets[(currentIndex + 1) % presets.size]
-            settingsStore.updateSelectedThemeId(nextPreset.id)
+            settingsStore.updateThemeFollowSystem(false)
+            settingsStore.updateThemeManualDarkMode(!currentIsDark)
+        }
+    }
+
+    fun handleDoubleTap(currentIsDark: Boolean) {
+        when (settings.value.doubleTapAction) {
+            DoubleTapAction.None -> Unit
+            DoubleTapAction.ToggleBookmark -> toggleBookmarkAtCurrentOffset()
+            DoubleTapAction.ToggleAutoTurn -> toggleAutoTurn()
+            DoubleTapAction.ToggleTheme -> toggleThemeMode(currentIsDark)
         }
     }
 
@@ -799,7 +817,9 @@ class ReaderViewModel(
         selectedText: String,
         startOffset: Int = 0,
         endOffset: Int = 0,
-        note: String? = null
+        note: String? = null,
+        style: HighlightStyle = HighlightStyle.MARKER,
+        anchor: String? = null
     ) {
         val chapterIdx = _uiState.value.currentChapterIndex
         viewModelScope.launch {
@@ -811,8 +831,41 @@ class ReaderViewModel(
                     endCharOffset = endOffset,
                     selectedText = selectedText,
                     note = note,
-                    colorHex = colorHex
+                    colorHex = colorHex,
+                    style = style,
+                    anchor = anchor
                 )
+            )
+        }
+    }
+
+    /**
+     * 更新指定划线的用户想法批注。
+     */
+    fun updateHighlightNote(highlightId: Long, note: String?) {
+        viewModelScope.launch {
+            annotationRepository.updateNote(highlightId, note)
+        }
+    }
+
+    /**
+     * 更新指定划线的颜色与展现形态。
+     */
+    fun updateHighlightStyle(highlightId: Long, colorHex: String, style: HighlightStyle = HighlightStyle.MARKER) {
+        viewModelScope.launch {
+            annotationRepository.updateHighlightStyle(highlightId, colorHex, style)
+        }
+    }
+
+    /**
+     * 寻址并跳转至指定划线位置。
+     */
+    fun jumpToHighlight(highlight: Highlight) {
+        if (_uiState.value.currentChapterIndex != highlight.chapterIndex) {
+            switchChapter(
+                chapterIndex = highlight.chapterIndex,
+                targetCharOffset = highlight.startCharOffset,
+                isJump = true
             )
         }
     }

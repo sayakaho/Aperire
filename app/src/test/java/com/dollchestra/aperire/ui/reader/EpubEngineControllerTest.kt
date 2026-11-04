@@ -114,6 +114,17 @@ class EpubEngineControllerTest {
     }
 
     @Test
+    fun testDoubleTapEventRouting() {
+        var doubleTapped = false
+        val controller = EpubEngineController(
+            onDoubleTap = { doubleTapped = true }
+        )
+
+        controller.handleOutboundEvent(ReaderOutboundEvent.DoubleTap)
+        assertTrue(doubleTapped)
+    }
+
+    @Test
     fun testImageLongPressEventRouting() {
         var clickedUrl = ""
         var clickedAlt: String? = null

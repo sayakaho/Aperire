@@ -1,6 +1,7 @@
 import type {
     PaletteState,
-    TypographyState
+    TypographyState,
+    CustomFontDto
 } from './types';
 import { THEME_MANAGED_CLASSES } from './types';
 import { readerStore } from './store';
@@ -40,11 +41,53 @@ export function applyTypographyToDom(typography: TypographyState): void {
     if (typography.styleClasses) {
         setStyleClasses(typography.styleClasses);
     }
+
+    if (typography.customFonts) {
+        applyCustomFontsToDom(typography.customFonts);
+    }
+}
+
+export function applyCustomFontsToDom(fonts?: CustomFontDto[]): void {
+    if (typeof document === 'undefined') return;
+    let styleEl = document.getElementById('mr-custom-fonts') as HTMLStyleElement | null;
+    if (!fonts || fonts.length === 0) {
+        if (styleEl) styleEl.textContent = '';
+        return;
+    }
+    if (!styleEl) {
+        styleEl = document.createElement('style');
+        styleEl.id = 'mr-custom-fonts';
+        document.head.appendChild(styleEl);
+    }
+    const rules = fonts.map((font) => {
+        const weightDesc = font.isVariable
+            ? `font-weight: ${font.minWeight ?? 100} ${font.maxWeight ?? 900};`
+            : (font.nativeWeight ? `font-weight: ${font.nativeWeight};` : '');
+        return `@font-face {
+  font-family: '${font.id}';
+  src: url('${font.url}') format('${font.format}');
+  font-display: swap;
+  ${weightDesc}
+}`;
+    }).join('\n');
+    styleEl.textContent = rules;
+}
+
+export function applyCustomCssToDom(cssText: string): void {
+    if (typeof document === 'undefined') return;
+    let styleEl = document.getElementById('mr-custom-css') as HTMLStyleElement | null;
+    if (!styleEl) {
+        styleEl = document.createElement('style');
+        styleEl.id = 'mr-custom-css';
+        document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = cssText;
 }
 
 export function applyLayoutClassesToDom(isPaged: boolean): void {
     const html = document.documentElement;
     const body = document.body;
+
     if (isPaged) {
         html.classList.remove('vertical-mode');
         html.classList.add('paged-mode');

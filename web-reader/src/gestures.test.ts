@@ -25,7 +25,13 @@ if (typeof (globalThis as any).document === 'undefined') {
 }
 
 import { describe, it, expect } from 'bun:test';
-import { resolveTapAction, findImageTargetAtPoint } from './gestures';
+import {
+    resolveTapAction,
+    findImageTargetAtPoint,
+    DOUBLE_TAP_TIMEOUT_MS,
+    DOUBLE_TAP_DISTANCE_THRESHOLD_PX,
+    resetDoubleTapState
+} from './gestures';
 import type { TapConfig } from './types';
 
 describe('WebReader Gestures resolveTapAction Golden Pair Tests', () => {
@@ -170,5 +176,34 @@ describe('WebReader Gestures resolveTapAction Golden Pair Tests', () => {
         expect(findImageTargetAtPoint(50, 50)).toBeNull();
 
         (globalThis as any).document.elementFromPoint = origElementFromPoint;
+    });
+
+    it('should support doubleTapAction in TapConfig model', () => {
+        const configNone: TapConfig = {
+            tapSidesToTurn: true,
+            swapTapZones: false,
+            oneHandedMode: false,
+            tapZoneLayout: 'left_right',
+            doubleTapAction: 'none'
+        };
+        expect(configNone.doubleTapAction).toBe('none');
+
+        const configBookmark: TapConfig = {
+            ...configNone,
+            doubleTapAction: 'toggle_bookmark'
+        };
+        expect(configBookmark.doubleTapAction).toBe('toggle_bookmark');
+
+        const configTheme: TapConfig = {
+            ...configNone,
+            doubleTapAction: 'toggle_theme'
+        };
+        expect(configTheme.doubleTapAction).toBe('toggle_theme');
+    });
+
+    it('should define robust double tap disambiguation threshold constants', () => {
+        expect(DOUBLE_TAP_TIMEOUT_MS).toBe(280);
+        expect(DOUBLE_TAP_DISTANCE_THRESHOLD_PX).toBe(36);
+        expect(() => resetDoubleTapState()).not.toThrow();
     });
 });

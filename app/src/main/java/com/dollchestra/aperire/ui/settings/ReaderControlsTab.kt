@@ -94,7 +94,6 @@ sealed interface ControlsAction {
     data class SelectPageTurnAnimation(val animation: PageTurnAnimation) : ControlsAction
     data class SetScrollOverlapDp(val overlapDp: Float) : ControlsAction
     data class ToggleEdgeFadeMask(val enabled: Boolean) : ControlsAction
-    data class ToggleHideScrollBar(val hide: Boolean) : ControlsAction
     data class ToggleTapSidesToTurn(val enabled: Boolean) : ControlsAction
     data class ToggleSwapTapZones(val enabled: Boolean) : ControlsAction
     data class ToggleOneHandedMode(val enabled: Boolean) : ControlsAction
@@ -131,7 +130,6 @@ internal fun ControlsSettingsSection(
                 is ControlsAction.SelectPageTurnAnimation -> viewModel.setPageTurnAnimation(action.animation)
                 is ControlsAction.SetScrollOverlapDp -> viewModel.setScrollOverlapDp(action.overlapDp)
                 is ControlsAction.ToggleEdgeFadeMask -> viewModel.setEdgeFadeMask(action.enabled)
-                is ControlsAction.ToggleHideScrollBar -> viewModel.setHideScrollBar(action.hide)
                 is ControlsAction.ToggleTapSidesToTurn -> viewModel.setTapSidesToTurn(action.enabled)
                 is ControlsAction.ToggleSwapTapZones -> viewModel.setSwapTapZones(action.enabled)
                 is ControlsAction.ToggleOneHandedMode -> viewModel.setOneHandedMode(action.enabled)
@@ -293,16 +291,6 @@ internal fun ControlsSettingsContent(
                                     subtitle = stringResource(R.string.reader_settings_edge_fade_mask_desc),
                                     checked = settings.edgeFadeMask,
                                     onCheckedChange = { onAction(ControlsAction.ToggleEdgeFadeMask(it)) }
-                                )
-                            }
-
-                            // 隐藏滚动条 (Switch)
-                            item(key = "hideScrollBar") {
-                                SegmentedSwitchItem(
-                                    title = stringResource(R.string.reader_settings_hide_scrollbar),
-                                    subtitle = stringResource(R.string.reader_settings_hide_scrollbar_desc),
-                                    checked = settings.hideScrollBar,
-                                    onCheckedChange = { onAction(ControlsAction.ToggleHideScrollBar(it)) }
                                 )
                             }
                         }

@@ -1,4 +1,4 @@
-import type { TapConfig, InitialReaderConfig, PageMode, PageTurnAnimationType } from './types';
+import type { TapConfig, InitialReaderConfig, PageMode, PageTurnAnimationType, CustomFontDto } from './types';
 
 /**
  * Android 宿主注入的 JavascriptInterface 接口定义
@@ -22,6 +22,7 @@ export interface ReaderOutboundEventMap {
         totalPages?: number;
     };
     TAP_CENTER: Record<string, never>;
+    DOUBLE_TAP: Record<string, never>;
     IMAGE_LONG_PRESS: {
         url: string;
         alt?: string;
@@ -31,6 +32,23 @@ export interface ReaderOutboundEventMap {
     PREV_CHAPTER: Record<string, never>;
     NEXT_CHAPTER: Record<string, never>;
     HAPTIC: { type: 'boundary' | 'turn' };
+    HIGHLIGHT_CLICKED: {
+        highlightId: number;
+        colorHex: string;
+        style: string;
+        rect: {
+            left: number;
+            top: number;
+            right: number;
+            bottom: number;
+            width: number;
+            height: number;
+            firstLineTop?: number;
+            firstLineBottom?: number;
+            lastLineTop?: number;
+            lastLineBottom?: number;
+        };
+    };
     TEXT_SELECTION_CHANGED: {
         active: boolean;
         isScrolling?: boolean;
@@ -82,6 +100,12 @@ export interface InboundApplyTypographyCommand {
     textAlign?: string;
     hyphens?: string;
     styleClasses?: string[];
+    customFonts?: CustomFontDto[];
+}
+
+export interface InboundApplyCustomCssCommand {
+    type: 'APPLY_CUSTOM_CSS';
+    cssText: string;
 }
 
 export interface InboundUpdateGesturesCommand {
@@ -117,14 +141,41 @@ export interface InboundClearSelectionCommand {
     type: 'CLEAR_SELECTION';
 }
 
+export interface HighlightItemDto {
+    id: number;
+    colorHex: string;
+    style: string;
+    textExact: string;
+    blockIndex?: number;
+    startOffset?: number;
+    endOffset?: number;
+    textPrefix?: string;
+    textSuffix?: string;
+    hasNote?: boolean;
+}
+
+export interface InboundApplyHighlightsCommand {
+    type: 'APPLY_HIGHLIGHTS';
+    chapterIndex: number;
+    highlights: HighlightItemDto[];
+}
+
+export interface InboundPulseHighlightCommand {
+    type: 'PULSE_HIGHLIGHT';
+    highlightId: number;
+}
+
 export type ReaderInboundCommand =
     | InboundApplyPaletteCommand
     | InboundApplyTypographyCommand
+    | InboundApplyCustomCssCommand
     | InboundSetPageModeCommand
     | InboundUpdateGesturesCommand
     | InboundNavigateCommand
     | InboundTurnPageCommand
-    | InboundClearSelectionCommand;
+    | InboundClearSelectionCommand
+    | InboundApplyHighlightsCommand
+    | InboundPulseHighlightCommand;
 
 declare global {
     interface Window {
@@ -192,6 +243,10 @@ export const Bridge = {
 
     onTapCenter(): void {
         this.sendEvent('TAP_CENTER');
+    },
+
+    onDoubleTap(): void {
+        this.sendEvent('DOUBLE_TAP');
     },
 
     onImageLongPress(url: string, alt?: string, width?: number, height?: number): void {
@@ -318,12 +373,20 @@ export function validateInboundCommand(cmd: any): boolean {
             return typeof cmd.bgHex === 'string' && typeof cmd.fgHex === 'string';
         case 'APPLY_TYPOGRAPHY':
             return typeof cmd.fontSizePx === 'number' && typeof cmd.lineHeight === 'number';
+        case 'APPLY_CUSTOM_CSS':
+            return typeof cmd.cssText === 'string';
         case 'SET_PAGE_MODE':
             return typeof cmd.mode === 'string' && typeof cmd.animation === 'string';
         case 'UPDATE_GESTURES':
             return !!cmd.tapConfig && typeof cmd.tapConfig === 'object';
         case 'TURN_PAGE':
             return typeof cmd.forward === 'boolean';
+        case 'CLEAR_SELECTION':
+            return true;
+        case 'APPLY_HIGHLIGHTS':
+            return typeof cmd.chapterIndex === 'number' && Array.isArray(cmd.highlights);
+        case 'PULSE_HIGHLIGHT':
+            return typeof cmd.highlightId === 'number';
         default:
             return false;
     }

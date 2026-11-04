@@ -1,7 +1,8 @@
 import { initGestures } from './gestures';
 import { initSelection, clearSelection } from './selection';
 import { stageManager } from './stage';
-import { initViewportVars, syncAllThemeToDom } from './theme';
+import { applyHighlights, pulseHighlight } from './stage/highlight';
+import { initViewportVars, syncAllThemeToDom, applyCustomCssToDom } from './theme';
 import {
     setupInboundBridge,
     markInboundReady,
@@ -56,6 +57,7 @@ function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 textAlign: cmd.textAlign,
                 hyphens: cmd.hyphens,
                 styleClasses: cmd.styleClasses,
+                customFonts: cmd.customFonts,
             });
             if (stageManager.isStageInitialized() && anchorBlockIndex >= 0) {
                 const reanchor = () => {
@@ -70,6 +72,20 @@ function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 } else {
                     requestAnimationFrame(reanchor);
                 }
+            }
+            break;
+        }
+        case 'APPLY_CUSTOM_CSS': {
+            const anchorBlockIndex = stageManager.isStageInitialized()
+                ? stageManager.getVisibleBlockIndex()
+                : 0;
+            applyCustomCssToDom(cmd.cssText);
+            if (stageManager.isStageInitialized() && anchorBlockIndex >= 0) {
+                stageManager.pagedLayout.markDirty();
+                stageManager.scrollLayout.markDirty();
+                requestAnimationFrame(() => {
+                    stageManager.scrollToBlock(anchorBlockIndex);
+                });
             }
             break;
         }
@@ -110,6 +126,12 @@ function handleReaderCommand(cmd: ReaderInboundCommand): void {
             break;
         case 'CLEAR_SELECTION':
             clearSelection();
+            break;
+        case 'APPLY_HIGHLIGHTS':
+            applyHighlights(cmd.chapterIndex, cmd.highlights);
+            break;
+        case 'PULSE_HIGHLIGHT':
+            pulseHighlight(cmd.highlightId);
             break;
         default: {
             const unknownCmd = cmd as { type?: string };

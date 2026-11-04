@@ -205,15 +205,6 @@ class BookAssetProvider(
             )
             return response
         }
-        if (relPath == "__aperire_custom.css") {
-            val bytes = if (hasCustomCss) customCssFile.readBytes() else EMPTY_BYTES
-            val response = WebResourceResponse("text/css", "UTF-8", ByteArrayInputStream(bytes))
-            response.responseHeaders = mapOf(
-                "Cache-Control" to "no-cache, no-store, must-revalidate",
-                "Access-Control-Allow-Origin" to "*"
-            )
-            return response
-        }
         if (relPath == "__aperire_bridge.js") {
             val response = WebResourceResponse("application/javascript", "UTF-8", ByteArrayInputStream(cachedBridgeJsBytes))
             response.responseHeaders = mapOf(
@@ -352,11 +343,7 @@ class BookAssetProvider(
         val currentInitialChapterProgress = params.initialChapterProgress
         val currentInitialCharOffset = params.initialCharOffset
 
-        val customCssLink = if (hasCustomCss) {
-            """<link rel="stylesheet" type="text/css" href="${virtualDomain}__aperire_custom.css"/>"""
-        } else {
-            ""
-        }
+        val customCssStyle = """<style id="mr-custom-css">${if (hasCustomCss) customCssFile.readText() else ""}</style>"""
 
         val darkModeClassScript = if (isDark) {
             """<script>document.documentElement.classList.add('dark-mode');</script>"""
@@ -372,17 +359,23 @@ class BookAssetProvider(
                     font.fileName.endsWith(".woff", ignoreCase = true) -> "woff"
                     else -> "truetype"
                 }
+                val weightDesc = if (font.isVariable) {
+                    "font-weight: ${font.minWeight} ${font.maxWeight};"
+                } else {
+                    "font-weight: ${font.nativeWeight};"
+                }
                 """
                 @font-face {
                     font-family: '${font.id}';
                     src: url('${virtualDomain}__aperire_fonts/${font.fileName}') format('$formatStr');
                     font-display: swap;
+                    $weightDesc
                 }
                 """.trimIndent()
             }
             "<style id=\"mr-custom-fonts\">\n$rules\n</style>"
         } else {
-            ""
+            "<style id=\"mr-custom-fonts\"></style>"
         }
 
         val baseThemeInjection = """
@@ -424,14 +417,15 @@ class BookAssetProvider(
             totalChapters = chaptersProvider().size,
             minChapterIndex = ReaderSeekMath.resolveMinChapterIndex(chaptersProvider()),
             chapterUrls = chapterUrls,
-            requestId = params.seekRequestId
+            requestId = params.seekRequestId,
+            virtualDomain = virtualDomain
         )
 
         val initialConfigJson = ReaderJson.encodeToString<InitialReaderConfig>(initialConfig)
             .replace("<", "\\u003C")
 
         val tailInjection = """
-            $customCssLink
+            $customCssStyle
             <script id="mr-initial-config">window.__INITIAL_CONFIG__ = $initialConfigJson;</script>
             <script src="${virtualDomain}__aperire_bridge.js"></script>
         """.trimIndent()

@@ -26,6 +26,8 @@ interface EpubHostBridge {
     val bgHex: String
     val fgHex: String
     val isDark: Boolean
+    val virtualDomain: String get() = ""
+    fun resolveCustomCss(): String = ""
     fun onHaptic(type: String)
 }
 
@@ -46,6 +48,7 @@ class EpubEngineController(
     private val onPrevChapter: () -> Unit = {},
     private val onNextChapter: () -> Unit = {},
     private val onToggleControls: () -> Unit = {},
+    private val onDoubleTap: () -> Unit = {},
     private val onImageLongPress: (url: String, alt: String?, width: Int, height: Int) -> Unit = { _, _, _, _ -> },
     private val onHaptic: (type: String) -> Unit = {},
     private val onTextSelectionChanged: (ReaderOutboundEvent.TextSelectionChanged) -> Unit = {}
@@ -56,6 +59,7 @@ class EpubEngineController(
         onPrevChapter: () -> Unit = {},
         onNextChapter: () -> Unit = {},
         onToggleControls: () -> Unit = {},
+        onDoubleTap: () -> Unit = {},
         onImageLongPress: (url: String, alt: String?, width: Int, height: Int) -> Unit = { _, _, _, _ -> },
         onHaptic: (type: String) -> Unit = {},
         onTextSelectionChanged: (ReaderOutboundEvent.TextSelectionChanged) -> Unit = {}
@@ -65,6 +69,7 @@ class EpubEngineController(
         onPrevChapter = onPrevChapter,
         onNextChapter = onNextChapter,
         onToggleControls = onToggleControls,
+        onDoubleTap = onDoubleTap,
         onImageLongPress = onImageLongPress,
         onHaptic = onHaptic,
         onTextSelectionChanged = onTextSelectionChanged
@@ -86,6 +91,20 @@ class EpubEngineController(
      */
     fun clearSelection() {
         EpubBridgeCommander.sendCommand(webView, ReaderInboundCommand.ClearSelection)
+    }
+
+    /**
+     * 向 Web Reader 同步当前章节的高亮标记列表。
+     */
+    fun applyHighlights(chapterIndex: Int, highlights: List<com.dollchestra.aperire.domain.reader.HighlightDto>) {
+        sendCommandOrQueue(ReaderInboundCommand.ApplyHighlights(chapterIndex, highlights))
+    }
+
+    /**
+     * 向 Web Reader 发送指定高亮条目的脉冲呼吸动效聚焦指令。
+     */
+    fun pulseHighlight(highlightId: Long) {
+        sendCommandOrQueue(ReaderInboundCommand.PulseHighlight(highlightId))
     }
 
     var lastLoadedChapterIndex: Int? = null
@@ -142,6 +161,7 @@ class EpubEngineController(
         private set
     internal var lastGesturesCommand: ReaderInboundCommand.UpdateGestures? = null
         private set
+    private var lastCustomCssTimestamp: Long = 0L
 
     private var lastSettings: ReadingSettings? = null
     private var lastBgHex: String? = null
@@ -187,6 +207,7 @@ class EpubEngineController(
         this.lastTypographyCommand = null
         this.lastPageModeCommand = null
         this.lastGesturesCommand = null
+        this.lastCustomCssTimestamp = 0L
     }
 
     fun onPageFinished(url: String?, virtualDomain: String) {
@@ -198,7 +219,8 @@ class EpubEngineController(
                     bgHex = lastBgHex.orEmpty(),
                     fgHex = lastFgHex.orEmpty(),
                     isDark = lastIsDark,
-                    force = false
+                    force = false,
+                    virtualDomain = virtualDomain
                 )
             }
         }
@@ -211,15 +233,17 @@ class EpubEngineController(
         settings: ReadingSettings,
         bgHex: String,
         fgHex: String,
-        isDark: Boolean
+        isDark: Boolean,
+        virtualDomain: String = ""
     ) {
         lastSettings = settings
         lastBgHex = bgHex
         lastFgHex = fgHex
         lastIsDark = isDark
+        lastCustomCssTimestamp = settings.customCssTimestamp
 
         lastPaletteCommand = EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark)
-        lastTypographyCommand = EpubSliceMapper.createTypographyCommand(settings)
+        lastTypographyCommand = EpubSliceMapper.createTypographyCommand(settings, virtualDomain)
         lastPageModeCommand = EpubSliceMapper.createPageModeCommand(settings, settings.scrollOverlapDp.toFloat())
         lastGesturesCommand = EpubSliceMapper.createGesturesCommand(settings)
     }
@@ -229,12 +253,19 @@ class EpubEngineController(
         bgHex: String,
         fgHex: String,
         isDark: Boolean,
-        force: Boolean = false
+        force: Boolean = false,
+        virtualDomain: String = hostBridge?.virtualDomain.orEmpty()
     ) {
         lastSettings = settings
         lastBgHex = bgHex
         lastFgHex = fgHex
         lastIsDark = isDark
+
+        if (force || lastCustomCssTimestamp != settings.customCssTimestamp) {
+            lastCustomCssTimestamp = settings.customCssTimestamp
+            val cssText = hostBridge?.resolveCustomCss().orEmpty()
+            sendCommandOrQueue(ReaderInboundCommand.ApplyCustomCss(cssText))
+        }
 
         val paletteCommand = EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark)
         if (force || lastPaletteCommand != paletteCommand) {
@@ -242,7 +273,7 @@ class EpubEngineController(
             sendCommandOrQueue(paletteCommand)
         }
 
-        val typographyCommand = EpubSliceMapper.createTypographyCommand(settings)
+        val typographyCommand = EpubSliceMapper.createTypographyCommand(settings, virtualDomain)
         if (force || lastTypographyCommand != typographyCommand) {
             lastTypographyCommand = typographyCommand
             sendCommandOrQueue(typographyCommand)
@@ -473,6 +504,9 @@ class EpubEngineController(
             is ReaderOutboundEvent.TapCenter -> {
                 if (bridge != null) bridge.state.onToggleControls() else onToggleControls()
             }
+            is ReaderOutboundEvent.DoubleTap -> {
+                if (bridge != null) bridge.state.onDoubleTap?.invoke() else onDoubleTap()
+            }
             is ReaderOutboundEvent.ImageLongPress -> {
                 if (bridge != null) {
                     bridge.state.onImageLongPress?.invoke(event.url, event.alt, event.width, event.height)
@@ -504,6 +538,9 @@ class EpubEngineController(
                 } else {
                     onTextSelectionChanged(event)
                 }
+            }
+            is ReaderOutboundEvent.HighlightClicked -> {
+                bridge?.state?.onHighlightClicked?.invoke(event)
             }
             is ReaderOutboundEvent.Error -> {
                 Log.e(TAG, "Web Reader Error: ${event.message}${event.stack?.let { "\n$it" }.orEmpty()}")

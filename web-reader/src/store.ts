@@ -177,5 +177,6 @@ export function initReaderState(cfg: InitialReaderConfig): void {
         textAlign: cfg.textAlign,
         hyphens: cfg.hyphens,
         styleClasses: cfg.styleClasses,
+        customFonts: cfg.customFonts,
     });
 }
