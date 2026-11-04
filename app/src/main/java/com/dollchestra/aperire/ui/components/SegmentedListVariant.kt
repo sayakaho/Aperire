@@ -39,12 +39,12 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,6 +90,7 @@ import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.PillShape
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 // =============================================================================
 // 常量
@@ -660,27 +661,50 @@ fun SegmentedSliderItem(
     defaultValue: Float,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    step: Float? = null,
     steps: Int = 0,
     minLabel: String = "",
     maxLabel: String = "",
     enabled: Boolean = true,
+    onValueChangeFinished: (() -> Unit)? = null,
     onResetToDefault: (() -> Unit)? = null
 ) {
     val shape = LocalSegmentedShape.current ?: StandaloneShape
     val containerColor = defaultSegmentedContainerColor()
     val haptic = LocalHapticFeedback.current
 
+    val computedSteps = remember(valueRange, step, steps) {
+        if (step != null && step > 0f) {
+            ((valueRange.endInclusive - valueRange.start) / step).roundToInt() - 1
+        } else {
+            steps
+        }
+    }
+
+    val handleValueChange: (Float) -> Unit = remember(valueRange, step, onValueChange) {
+        { raw ->
+            val snapped = if (step != null && step > 0f) {
+                val count = ((raw - valueRange.start) / step).roundToInt()
+                (valueRange.start + count * step).coerceIn(valueRange.start, valueRange.endInclusive)
+            } else {
+                raw.coerceIn(valueRange.start, valueRange.endInclusive)
+            }
+            onValueChange(snapped)
+        }
+    }
+
     val isModified = remember(value, defaultValue) {
         abs(value - defaultValue) > 0.001f
     }
 
-    val handleReset = {
+    val handleReset: () -> Unit = {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         if (onResetToDefault != null) {
             onResetToDefault()
         } else {
-            onValueChange(defaultValue)
+            handleValueChange(defaultValue)
         }
+        onValueChangeFinished?.invoke()
     }
 
     Column(
@@ -754,9 +778,10 @@ fun SegmentedSliderItem(
 
         Slider(
             value = value,
-            onValueChange = onValueChange,
+            onValueChange = handleValueChange,
+            onValueChangeFinished = onValueChangeFinished,
             valueRange = valueRange,
-            steps = steps,
+            steps = computedSteps,
             enabled = enabled,
             colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.primary,
@@ -1101,7 +1126,7 @@ private fun SegmentedGroupPreview() {
                         subtitle = "按键与手势微触觉提示",
                         checked = switchChecked,
                         onCheckedChange = { switchChecked = it },
-                        icon = Icons.Default.VolumeUp
+                        icon = Icons.AutoMirrored.Filled.VolumeUp
                     )
                 }
                 item {

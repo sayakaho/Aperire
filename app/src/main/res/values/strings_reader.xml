@@ -178,7 +178,8 @@
     <string name="reader_settings_tap_zone_edge">Edges Only</string>
     <string name="reader_settings_tap_zone_custom">Custom Grid</string>
     <string name="reader_settings_tap_zone_edit_grid">Edit Grid</string>
-    <string name="reader_settings_tap_zone_reset_grid">Reset to Default</string>
+    <string name="reader_settings_tap_zone_reset_grid">Reset</string>
+    <string name="reader_settings_tap_zone_save">Save</string>
     <string name="reader_settings_tap_zone_edit_hint">Drag dividers to resize; tap cells to toggle action</string>
     <string name="reader_settings_tap_zone_prev">Previous</string>
     <string name="reader_settings_tap_zone_menu">Menu</string>

@@ -145,12 +145,15 @@ class PreferenceStoresTest {
         assertEquals(default.pagePaddingTopDp, initial.pagePaddingTopDp, 0.01f)
         assertEquals(default.pagePaddingBottomDp, initial.pagePaddingBottomDp, 0.01f)
 
-        store.updateMarginTopDp(36f)
+        store.updatePageMargins(36f, default.pagePaddingBottomDp, default.pagePaddingLeftDp, default.pagePaddingRightDp)
         val afterTop = store.settingsFlow.first()
         assertEquals(36f, afterTop.pagePaddingTopDp, 0.01f)
         assertEquals(default.pagePaddingBottomDp, afterTop.pagePaddingBottomDp, 0.01f)
 
-        store.updateCustomTapGridCellAction(4, com.dollchestra.aperire.domain.reader.ReaderTapAction.NextPage)
+        val updatedActions = default.customTapGridActions.toMutableList().also {
+            it[4] = com.dollchestra.aperire.domain.reader.ReaderTapAction.NextPage
+        }
+        store.updateCustomTapGrid(default.customTapGridX1, default.customTapGridX2, default.customTapGridY1, default.customTapGridY2, updatedActions)
         val afterCell = store.settingsFlow.first()
         assertEquals(com.dollchestra.aperire.domain.reader.ReaderTapAction.NextPage, afterCell.customTapGridActions[4])
 

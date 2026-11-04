@@ -170,11 +170,20 @@ class ReadingSettingsStore(context: Context) {
         }.joinToString("\n")
     }
 
+    private data class FontsCache(val raw: String, val items: List<CustomFontItem>)
+
+    @Volatile
+    private var fontsCache: FontsCache? = null
+
     private fun parseCustomFonts(raw: String?): List<CustomFontItem> {
         if (raw.isNullOrBlank()) return emptyList()
-        return runCatching {
+        val current = fontsCache
+        if (current != null && current.raw == raw) return current.items
+        val parsed = runCatching {
             ReaderJson.decodeFromString<List<CustomFontItem>>(raw)
         }.getOrDefault(emptyList())
+        fontsCache = FontsCache(raw, parsed)
+        return parsed
     }
 
     private fun serializeCustomFonts(fonts: List<CustomFontItem>): String {
@@ -337,13 +346,8 @@ class ReadingSettingsStore(context: Context) {
 
     suspend fun updatePageMode(pageMode: PageMode) = updateKey(Keys.PAGE_MODE, pageMode.name)
 
-    suspend fun updateDampedPullSensitivity(sensitivity: DampedPullSensitivity) =
-        updateKey(Keys.DAMPED_PULL_SENSITIVITY, sensitivity.name)
-
     suspend fun updatePageTurnAnimation(animation: PageTurnAnimation) =
         updateKey(Keys.PAGE_TURN_ANIMATION, animation.name)
-
-    suspend fun updateScrollOverlapDp(overlapDp: Float) = updateKey(Keys.SCROLL_OVERLAP_DP, overlapDp)
 
     suspend fun updateEdgeFadeMask(enabled: Boolean) = updateKey(Keys.EDGE_FADE_MASK, enabled)
 
@@ -355,31 +359,27 @@ class ReadingSettingsStore(context: Context) {
 
     suspend fun updateTapZoneLayout(layout: TapZoneLayout) = updateKey(Keys.TAP_ZONE_LAYOUT, layout.name)
 
-    suspend fun updateCustomTapGridLines(x1: Float, x2: Float, y1: Float, y2: Float) {
+    suspend fun updateCustomTapGrid(
+        x1: Float,
+        x2: Float,
+        y1: Float,
+        y2: Float,
+        actions: List<ReaderTapAction>
+    ) {
+        val serializedActions = actions.joinToString(",") { it.name }
         context.readingDataStore.edit { preferences ->
             if (preferences[Keys.CUSTOM_TAP_GRID_X1] == x1 &&
                 preferences[Keys.CUSTOM_TAP_GRID_X2] == x2 &&
                 preferences[Keys.CUSTOM_TAP_GRID_Y1] == y1 &&
-                preferences[Keys.CUSTOM_TAP_GRID_Y2] == y2
+                preferences[Keys.CUSTOM_TAP_GRID_Y2] == y2 &&
+                preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] == serializedActions
             ) return@edit
+
             preferences[Keys.CUSTOM_TAP_GRID_X1] = x1
             preferences[Keys.CUSTOM_TAP_GRID_X2] = x2
             preferences[Keys.CUSTOM_TAP_GRID_Y1] = y1
             preferences[Keys.CUSTOM_TAP_GRID_Y2] = y2
-        }
-    }
-
-    suspend fun updateCustomTapGridCellAction(index: Int, action: ReaderTapAction) {
-        if (index !in 0 until TAP_GRID_CELL_COUNT) return
-        context.readingDataStore.edit { preferences ->
-            val currentList = parseCustomTapGridActions(
-                raw = preferences[Keys.CUSTOM_TAP_GRID_ACTIONS],
-                defaultActions = ReadingSettings.DEFAULT.customTapGridActions
-            ).toMutableList()
-            if (index in currentList.indices && currentList[index] != action) {
-                currentList[index] = action
-                preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] = currentList.joinToString(",") { it.name }
-            }
+            preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] = serializedActions
         }
     }
 
@@ -429,27 +429,68 @@ class ReadingSettingsStore(context: Context) {
     suspend fun updateCustomFontSpecimenText(text: String) =
         updateKey(Keys.CUSTOM_FONT_SPECIMEN_TEXT, text)
 
-    suspend fun updateFontSizeSp(sizeSp: Float) = updateKey(Keys.FONT_SIZE, sizeSp)
+    suspend fun updateTypographySliderSettings(
+        fontSizeSp: Float,
+        fontWeight: Int,
+        lineHeightMultiplier: Float,
+        paragraphSpacingDp: Float,
+        letterSpacingSp: Float,
+        wordSpacingSp: Float,
+        indentChars: Float
+    ) {
+        context.readingDataStore.edit { preferences ->
+            if (preferences[Keys.FONT_SIZE] == fontSizeSp &&
+                preferences[Keys.FONT_WEIGHT] == fontWeight &&
+                preferences[Keys.LINE_HEIGHT_MULTIPLIER] == lineHeightMultiplier &&
+                preferences[Keys.PARAGRAPH_SPACING] == paragraphSpacingDp &&
+                preferences[Keys.LETTER_SPACING] == letterSpacingSp &&
+                preferences[Keys.WORD_SPACING] == wordSpacingSp &&
+                preferences[Keys.INDENT_CHARS] == indentChars
+            ) return@edit
 
-    suspend fun updateFontWeight(weight: Int) = updateKey(Keys.FONT_WEIGHT, weight)
+            preferences[Keys.FONT_SIZE] = fontSizeSp
+            preferences[Keys.FONT_WEIGHT] = fontWeight
+            preferences[Keys.LINE_HEIGHT_MULTIPLIER] = lineHeightMultiplier
+            preferences[Keys.PARAGRAPH_SPACING] = paragraphSpacingDp
+            preferences[Keys.LETTER_SPACING] = letterSpacingSp
+            preferences[Keys.WORD_SPACING] = wordSpacingSp
+            preferences[Keys.INDENT_CHARS] = indentChars
+        }
+    }
+
+    suspend fun updateControlsSliderSettings(
+        sensitivity: DampedPullSensitivity,
+        overlapDp: Float,
+        autoTurnInterval: Int
+    ) {
+        context.readingDataStore.edit { preferences ->
+            if (preferences[Keys.DAMPED_PULL_SENSITIVITY] == sensitivity.name &&
+                preferences[Keys.SCROLL_OVERLAP_DP] == overlapDp &&
+                preferences[Keys.AUTO_TURN_INTERVAL_SECONDS] == autoTurnInterval
+            ) return@edit
+            preferences[Keys.DAMPED_PULL_SENSITIVITY] = sensitivity.name
+            preferences[Keys.SCROLL_OVERLAP_DP] = overlapDp
+            preferences[Keys.AUTO_TURN_INTERVAL_SECONDS] = autoTurnInterval
+        }
+    }
+
+    suspend fun updateStatusBarSliderSettings(
+        fontSizeSp: Float,
+        standardPageCharCount: Int
+    ) {
+        context.readingDataStore.edit { preferences ->
+            if (preferences[Keys.STATUS_BAR_FONT_SIZE] == fontSizeSp &&
+                preferences[Keys.STANDARD_PAGE_CHAR_COUNT] == standardPageCharCount
+            ) return@edit
+            preferences[Keys.STATUS_BAR_FONT_SIZE] = fontSizeSp
+            preferences[Keys.STANDARD_PAGE_CHAR_COUNT] = standardPageCharCount
+        }
+    }
 
     suspend fun updateCustomCssTimestamp(timestamp: Long) = updateKey(Keys.CUSTOM_CSS_TIMESTAMP, timestamp)
 
     suspend fun updateOverrideBookLayout(enabled: Boolean) =
         updateKey(Keys.OVERRIDE_BOOK_LAYOUT, enabled)
-
-    suspend fun updateLineHeightMultiplier(multiplier: Float) =
-        updateKey(Keys.LINE_HEIGHT_MULTIPLIER, multiplier)
-
-    suspend fun updateParagraphSpacingDp(spacingDp: Float) =
-        updateKey(Keys.PARAGRAPH_SPACING, spacingDp)
-
-    suspend fun updateLetterSpacingSp(spacingSp: Float) =
-        updateKey(Keys.LETTER_SPACING, spacingSp)
-
-    suspend fun updateWordSpacingSp(spacingSp: Float) = updateKey(Keys.WORD_SPACING, spacingSp)
-
-    suspend fun updateIndentChars(chars: Float) = updateKey(Keys.INDENT_CHARS, chars)
 
     suspend fun updateTextAlign(align: String) = updateKey(Keys.TEXT_ALIGN, align)
 
@@ -479,12 +520,6 @@ class ReadingSettingsStore(context: Context) {
 
     suspend fun updateProgressVariant(variant: ProgressVariant) =
         updateKey(Keys.PROGRESS_VARIANT, variant.name)
-
-    suspend fun updateStandardPageCharCount(count: Int) =
-        updateKey(Keys.STANDARD_PAGE_CHAR_COUNT, count)
-
-    suspend fun updateStatusBarFontSize(fontSizeSp: Float) =
-        updateKey(Keys.STATUS_BAR_FONT_SIZE, fontSizeSp)
 
     suspend fun updateStatusBarDimmed(dimmed: Boolean) =
         updateKey(Keys.STATUS_BAR_DIMMED, dimmed)

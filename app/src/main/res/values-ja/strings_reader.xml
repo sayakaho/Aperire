@@ -178,7 +178,8 @@
     <string name="reader_settings_tap_zone_edge">端のみ</string>
     <string name="reader_settings_tap_zone_custom">カスタム九分割</string>
     <string name="reader_settings_tap_zone_edit_grid">グリッド編集</string>
-    <string name="reader_settings_tap_zone_reset_grid">デフォルトに戻す</string>
+    <string name="reader_settings_tap_zone_reset_grid">リセット</string>
+    <string name="reader_settings_tap_zone_save">保存</string>
     <string name="reader_settings_tap_zone_edit_hint">仕切りをドラッグしてサイズ調整、タップで動作切替</string>
     <string name="reader_settings_tap_zone_prev">前へ</string>
     <string name="reader_settings_tap_zone_menu">メニュー</string>

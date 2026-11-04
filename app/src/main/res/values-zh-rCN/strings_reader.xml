@@ -178,7 +178,8 @@
     <string name="reader_settings_tap_zone_edge">边缘翻页</string>
     <string name="reader_settings_tap_zone_custom">自定义九宫格</string>
     <string name="reader_settings_tap_zone_edit_grid">编辑网格</string>
-    <string name="reader_settings_tap_zone_reset_grid">恢复默认</string>
+    <string name="reader_settings_tap_zone_reset_grid">重置</string>
+    <string name="reader_settings_tap_zone_save">保存</string>
     <string name="reader_settings_tap_zone_edit_hint">拖动分割线调整区域大小，点击方格切换功能</string>
     <string name="reader_settings_tap_zone_prev">上一页</string>
     <string name="reader_settings_tap_zone_menu">菜单</string>
