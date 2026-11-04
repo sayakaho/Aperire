@@ -58,6 +58,8 @@
     <string name="reader_font_settings_tag_serif">Serif</string>
     <string name="reader_font_settings_tag_sans">Sans</string>
     <string name="reader_font_settings_tag_script">Script</string>
+    <string name="reader_font_settings_tag_variable">Variable</string>
+    <string name="reader_settings_static_font_weight_hint">Static font: fine weight adjustments apply at bold thresholds</string>
     <string name="reader_font_settings_delete_title">Delete Font</string>
     <string name="reader_font_settings_delete_message">Are you sure you want to delete font \"%1$s\"? The font file will be removed.</string>
     <string name="reader_font_settings_import_success">Imported font \"%1$s\"</string>
@@ -107,7 +109,7 @@
     <!-- Status Bar & Header/Footer Editor -->
     <string name="status_bar_editor_title">Header &amp; Footer</string>
     <string name="status_bar_editor_reset">Reset to Default</string>
-    <string name="status_bar_editor_shelf_desc">Drag components into slots above, or tap to fill empty slots</string>
+    <string name="status_bar_editor_shelf_desc">Tap slots to configure or remove components</string>
     <string name="status_bar_editor_empty_slot">Empty</string>
     <string name="status_bar_editor_clear_slot">Remove</string>
     <string name="status_bar_component_chapter_title">Chapter Title</string>
@@ -126,7 +128,9 @@
     <string name="status_bar_variant_progress">Progress</string>
     <string name="status_bar_progress_total_percentage">Percentage</string>
     <string name="status_bar_progress_total_chapters">Chapter Progress</string>
+    <string name="status_bar_progress_chapters_val">%1$d / %2$d</string>
     <string name="status_bar_progress_standard_pages">Estimated Pages</string>
+    <string name="status_bar_progress_standard_pages_val">p. %1$d / %2$d</string>
     <string name="status_bar_standard_page_chars">Chars per Page</string>
     <string name="status_bar_standard_page_chars_val">%1$d chars</string>
     <string name="status_bar_standard_page_chars_min">300 chars</string>
@@ -149,8 +153,6 @@
     <string name="reader_settings_scroll_overlap_max">80 dp</string>
     <string name="reader_settings_edge_fade_mask">Edge Fade</string>
     <string name="reader_settings_edge_fade_mask_desc">Smoothly fade top and bottom edges during scrolling</string>
-    <string name="reader_settings_hide_scrollbar">Hide Scrollbar</string>
-    <string name="reader_settings_hide_scrollbar_desc">Hide scrollbar on the right while reading</string>
     <string name="reader_settings_damped_pull_sensitivity">Chapter Pull Sensitivity</string>
     <string name="reader_settings_damped_pull_low">Low</string>
     <string name="reader_settings_damped_pull_medium">Medium</string>

@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,6 +42,7 @@ import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.anchoredDraggable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.drawBehind
@@ -51,18 +53,20 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextIndent
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.components.DockMetrics
+import com.dollchestra.aperire.ui.reader.ReaderStatusBarMetrics
 import com.dollchestra.aperire.ui.reader.shell.ReaderSettingsSheetContent
-import com.dollchestra.aperire.ui.theme.DefaultReaderFontOptions
+import com.dollchestra.aperire.ui.reader.shell.ReaderStatusBarRow
 import com.dollchestra.aperire.ui.theme.PillShape
 import com.dollchestra.aperire.ui.theme.SheetShape
-import com.dollchestra.aperire.ui.theme.parseHexColor
-import com.dollchestra.aperire.ui.theme.rememberBuiltInReaderThemes
+import com.dollchestra.aperire.ui.theme.resolveColors
+import com.dollchestra.aperire.ui.theme.resolveReaderFontFamily
 import androidx.compose.ui.tooling.preview.Preview
 import com.dollchestra.aperire.ui.theme.AperireTheme
 
@@ -128,12 +132,11 @@ fun ReaderSettingsContent(
     val density = LocalDensity.current
 
     val isSystemDark = isSystemInDarkTheme()
-    val isDark = if (settings.themeFollowSystem) isSystemDark else settings.themeManualDarkMode
-    val builtInThemes = rememberBuiltInReaderThemes()
-    val currentTheme = builtInThemes.find { it.id.equals(settings.selectedThemeId, ignoreCase = true) }
-        ?: builtInThemes[1]
-    val themeBgColor = parseHexColor(if (isDark) currentTheme.darkBgHex else currentTheme.lightBgHex)
-    val themeTextColor = parseHexColor(if (isDark) currentTheme.darkTextHex else currentTheme.lightTextHex)
+    val readingColors = remember(settings, isSystemDark) {
+        settings.resolveColors(isSystemDark)
+    }
+    val themeBgColor = readingColors.background
+    val themeTextColor = readingColors.onBackground
 
     BoxWithConstraints(
         modifier = modifier.fillMaxSize()
@@ -279,8 +282,10 @@ fun ReaderSettingsPreviewCanvas(
     collapsedSheetHeightDp: androidx.compose.ui.unit.Dp = 0.dp,
     modifier: Modifier = Modifier
 ) {
-    val fontOptions = DefaultReaderFontOptions
-    val selectedFont = fontOptions.find { it.id == settings.fontPreset }?.fontFamily ?: FontFamily.Default
+    val context = LocalContext.current
+    val selectedFont = remember(settings.fontPreset, settings.customFonts) {
+        resolveReaderFontFamily(context, settings.fontPreset, settings.customFonts)
+    }
 
     val sampleTitle = "第一章 暮色与白雪"
     val sampleParagraphs = listOf(
@@ -294,6 +299,29 @@ fun ReaderSettingsPreviewCanvas(
         "夜色终于彻底笼罩了大地，星河在云层的缝隙间悄然浮现，璀璨而遥远。故事在纸上流淌，如同未曾停歇的河流，静静流向未知的明朝。"
     )
 
+    val previewMetrics = remember(settings) {
+        val sampleTotalChars = 360_000L
+        val safeCharsPerPage = settings.standardPageCharCount.coerceAtLeast(100)
+        val totalStdPages = ((sampleTotalChars + safeCharsPerPage - 1) / safeCharsPerPage).toInt().coerceAtLeast(1)
+        val currentStdPage = ((0.275f * totalStdPages).toInt() + 1).coerceIn(1, totalStdPages)
+        ReaderStatusBarMetrics(
+            chapterTitle = sampleTitle,
+            chapterNumber = 1,
+            totalChapters = 62,
+            currentPage = 1,
+            totalPages = 18,
+            progressPercent = 0.275f,
+            chapterProgress = 0.05f,
+            currentStandardPage = currentStdPage,
+            totalStandardPages = totalStdPages
+        )
+    }
+
+    val currentDensity = LocalDensity.current
+    val previewDensity = remember(currentDensity.density) {
+        Density(density = currentDensity.density, fontScale = 1.0f)
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -306,80 +334,76 @@ fun ReaderSettingsPreviewCanvas(
                 bottom = settings.pagePaddingBottomDp.dp + collapsedSheetHeightDp
             )
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize()
-        ) {
-            // 页眉 (若配置了任意顶部槽位)
-            val hasHeader = settings.headerLeftComponent != null || settings.headerCenterComponent != null || settings.headerRightComponent != null
-            if (hasHeader) {
-                Text(
-                    text = sampleTitle,
-                    style = TextStyle(
-                        fontSize = settings.statusBarFontSizeSp.sp,
-                        color = themeTextColor.copy(alpha = if (settings.statusBarDimmed) 0.55f else 0.85f)
-                    ),
-                    maxLines = 1,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-            }
-
-            // 正文段落 (支持自由垂直平滑滚动)
+        CompositionLocalProvider(LocalDensity provides previewDensity) {
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
+                modifier = Modifier.fillMaxSize()
             ) {
-                Text(
-                    text = sampleTitle,
-                    style = TextStyle(
-                        fontFamily = selectedFont,
-                        fontSize = (settings.fontSizeSp * 1.25f).sp,
-                        fontWeight = FontWeight.Bold,
-                        color = themeTextColor
-                    ),
-                    modifier = Modifier.padding(bottom = 12.dp)
-                )
-
-                sampleParagraphs.forEach { para ->
-                    Text(
-                        text = para,
-                        style = TextStyle(
-                            fontFamily = selectedFont,
-                            fontSize = settings.fontSizeSp.sp,
-                            fontWeight = FontWeight(settings.fontWeight),
-                            lineHeight = (settings.fontSizeSp * settings.lineHeightMultiplier).sp,
-                            letterSpacing = settings.letterSpacingSp.sp,
-                            textAlign = if (settings.textAlign == "left") TextAlign.Start else TextAlign.Justify,
-                            textIndent = TextIndent(firstLine = (settings.fontSizeSp * settings.indentChars).sp),
-                            color = themeTextColor
-                        )
+                // 页眉 (若配置了任意顶部槽位)
+                val hasHeader = settings.headerLeftComponent != null || settings.headerCenterComponent != null || settings.headerRightComponent != null
+                if (hasHeader) {
+                    ReaderStatusBarRow(
+                        leftComponent = settings.headerLeftComponent,
+                        centerComponent = settings.headerCenterComponent,
+                        rightComponent = settings.headerRightComponent,
+                        metrics = previewMetrics,
+                        settings = settings,
+                        contentColor = themeTextColor.copy(alpha = if (settings.statusBarDimmed) 0.55f else 0.88f),
+                        fontSize = settings.statusBarFontSizeSp.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
                     )
-                    Spacer(modifier = Modifier.height(settings.paragraphSpacingDp.dp))
                 }
-            }
 
-            // 页脚 (若配置了任意底部槽位)
-            val hasFooter = settings.footerLeftComponent != null || settings.footerCenterComponent != null || settings.footerRightComponent != null
-            if (hasFooter) {
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                // 正文段落 (支持自由垂直平滑滚动)
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
                 ) {
                     Text(
-                        text = "21:30 · 🔋 92%",
+                        text = sampleTitle,
                         style = TextStyle(
-                            fontSize = settings.statusBarFontSizeSp.sp,
-                            color = themeTextColor.copy(alpha = if (settings.statusBarDimmed) 0.55f else 0.85f)
-                        )
+                            fontFamily = selectedFont,
+                            fontSize = (settings.fontSizeSp * 1.25f).sp,
+                            fontWeight = FontWeight.Bold,
+                            color = themeTextColor
+                        ),
+                        modifier = Modifier.padding(bottom = 12.dp)
                     )
-                    Text(
-                        text = "15.8%",
-                        style = TextStyle(
-                            fontSize = settings.statusBarFontSizeSp.sp,
-                            color = themeTextColor.copy(alpha = if (settings.statusBarDimmed) 0.55f else 0.85f)
+
+                    sampleParagraphs.forEach { para ->
+                        Text(
+                            text = para,
+                            style = TextStyle(
+                                fontFamily = selectedFont,
+                                fontSize = settings.fontSizeSp.sp,
+                                fontWeight = FontWeight(settings.fontWeight),
+                                lineHeight = (settings.fontSizeSp * settings.lineHeightMultiplier).sp,
+                                letterSpacing = settings.letterSpacingSp.sp,
+                                textAlign = if (settings.textAlign == "left") TextAlign.Start else TextAlign.Justify,
+                                textIndent = TextIndent(firstLine = (settings.fontSizeSp * settings.indentChars).sp),
+                                color = themeTextColor
+                            )
                         )
+                        Spacer(modifier = Modifier.height(settings.paragraphSpacingDp.dp))
+                    }
+                }
+
+                // 页脚 (若配置了任意底部槽位)
+                val hasFooter = settings.footerLeftComponent != null || settings.footerCenterComponent != null || settings.footerRightComponent != null
+                if (hasFooter) {
+                    ReaderStatusBarRow(
+                        leftComponent = settings.footerLeftComponent,
+                        centerComponent = settings.footerCenterComponent,
+                        rightComponent = settings.footerRightComponent,
+                        metrics = previewMetrics,
+                        settings = settings,
+                        contentColor = themeTextColor.copy(alpha = if (settings.statusBarDimmed) 0.55f else 0.88f),
+                        fontSize = settings.statusBarFontSizeSp.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
                     )
                 }
             }

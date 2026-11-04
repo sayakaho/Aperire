@@ -171,7 +171,11 @@ data class CustomFontItem(
     val name: String,
     val fileName: String,
     val fileSize: Long = 0L,
-    val classification: FontClassification? = null
+    val classification: FontClassification? = null,
+    val isVariable: Boolean = false,
+    val minWeight: Int = 400,
+    val maxWeight: Int = 400,
+    val nativeWeight: Int = 400
 )
 
 /**
@@ -211,7 +215,6 @@ data class ReadingSettings(
     val pageTurnAnimation: PageTurnAnimation = PageTurnAnimation.Slide,
     val scrollOverlapDp: Float = 40f,
     val edgeFadeMask: Boolean = false,
-    val hideScrollBar: Boolean = false,
 
     val tapSidesToTurn: Boolean = true,
     val swapTapZones: Boolean = false,
@@ -238,6 +241,7 @@ data class ReadingSettings(
     val customFonts: List<CustomFontItem> = emptyList(),
     val customFontSpecimenText: String = "",
     val fontWeight: Int = 400,
+    val customCssTimestamp: Long = 0L,
     val overrideBookLayout: Boolean = false,
     val letterSpacingSp: Float = 0f,
     val wordSpacingSp: Float = 0f,
@@ -249,9 +253,9 @@ data class ReadingSettings(
     val headerLeftComponent: StatusBarComponent? = StatusBarComponent.ChapterTitle,
     val headerCenterComponent: StatusBarComponent? = null,
     val headerRightComponent: StatusBarComponent? = null,
-    val footerLeftComponent: StatusBarComponent? = StatusBarComponent.ReadingProgress,
+    val footerLeftComponent: StatusBarComponent? = StatusBarComponent.TimeAndBattery,
     val footerCenterComponent: StatusBarComponent? = null,
-    val footerRightComponent: StatusBarComponent? = StatusBarComponent.TimeAndBattery,
+    val footerRightComponent: StatusBarComponent? = StatusBarComponent.ReadingProgress,
     val statusBarFontSizeSp: Float = 11f,
     val statusBarDimmed: Boolean = true,
     val timeBatteryVariant: TimeBatteryVariant = TimeBatteryVariant.TimeAndIcon,
@@ -278,6 +282,7 @@ data class ReadingSettings(
         result = 31 * result + fontPreset.hashCode()
         result = 31 * result + customFonts.hashCode()
         result = 31 * result + fontWeight.hashCode()
+        result = 31 * result + customCssTimestamp.hashCode()
         result = 31 * result + letterSpacingSp.hashCode()
         result = 31 * result + wordSpacingSp.hashCode()
         result = 31 * result + indentChars.hashCode()

@@ -39,12 +39,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ChapterTitleVariant
 import com.dollchestra.aperire.domain.reader.ProgressVariant
 import com.dollchestra.aperire.domain.reader.ReadingSettings
@@ -207,7 +209,17 @@ internal fun ReaderStatusBarContent(
             .displayCutoutPadding()
     ) {
         // 顶部页眉行 (Native 上页边距区 + 页眉槽位，高度严格由 pagePaddingTopDp 控制)
-        Row(
+        ReaderStatusBarRow(
+            leftComponent = settings.headerLeftComponent,
+            centerComponent = settings.headerCenterComponent,
+            rightComponent = settings.headerRightComponent,
+            metrics = metrics,
+            settings = settings,
+            contentColor = contentColor,
+            fontSize = fontSize,
+            time = time,
+            batteryLevel = batteryLevel,
+            isCharging = isCharging,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(settings.pagePaddingTopDp.dp)
@@ -215,21 +227,8 @@ internal fun ReaderStatusBarContent(
                     start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
                     end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
                 )
-                .graphicsLayer { this.alpha = statusBarAlpha },
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            StatusBarRowContent(
-                leftComponent = settings.headerLeftComponent,
-                centerComponent = settings.headerCenterComponent,
-                rightComponent = settings.headerRightComponent,
-                metrics = metrics,
-                systemState = systemState,
-                settings = settings,
-                contentColor = contentColor,
-                fontSize = fontSize
-            )
-        }
+                .graphicsLayer { this.alpha = statusBarAlpha }
+        )
 
         // 中央正文版芯容器 (扣除左右页边距后，内部画布直接铺满)
         Box(
@@ -245,7 +244,17 @@ internal fun ReaderStatusBarContent(
         }
 
         // 底部页脚行 (Native 下页边距区 + 页脚槽位，高度严格由 pagePaddingBottomDp 控制)
-        Row(
+        ReaderStatusBarRow(
+            leftComponent = settings.footerLeftComponent,
+            centerComponent = settings.footerCenterComponent,
+            rightComponent = settings.footerRightComponent,
+            metrics = metrics,
+            settings = settings,
+            contentColor = contentColor,
+            fontSize = fontSize,
+            time = time,
+            batteryLevel = batteryLevel,
+            isCharging = isCharging,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(settings.pagePaddingBottomDp.dp)
@@ -253,21 +262,48 @@ internal fun ReaderStatusBarContent(
                     start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
                     end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
                 )
-                .graphicsLayer { this.alpha = statusBarAlpha },
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            StatusBarRowContent(
-                leftComponent = settings.footerLeftComponent,
-                centerComponent = settings.footerCenterComponent,
-                rightComponent = settings.footerRightComponent,
-                metrics = metrics,
-                systemState = systemState,
-                settings = settings,
-                contentColor = contentColor,
-                fontSize = fontSize
-            )
-        }
+                .graphicsLayer { this.alpha = statusBarAlpha }
+        )
+    }
+}
+
+/**
+ * 通用状态栏行组件，供阅读器主界面状态栏遮罩与设置页仿真阅读画布统一复用。
+ */
+@Composable
+fun ReaderStatusBarRow(
+    leftComponent: StatusBarComponent?,
+    centerComponent: StatusBarComponent?,
+    rightComponent: StatusBarComponent?,
+    metrics: ReaderStatusBarMetrics,
+    settings: ReadingSettings,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+    fontSize: androidx.compose.ui.unit.TextUnit = settings.statusBarFontSizeSp.sp,
+    time: String = remember { getFormattedTime() },
+    batteryLevel: Int = 85,
+    isCharging: Boolean = false
+) {
+    val systemState = SystemBarState(
+        time = time,
+        batteryLevel = batteryLevel,
+        isCharging = isCharging
+    )
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        StatusBarRowContent(
+            leftComponent = leftComponent,
+            centerComponent = centerComponent,
+            rightComponent = rightComponent,
+            metrics = metrics,
+            systemState = systemState,
+            settings = settings,
+            contentColor = contentColor,
+            fontSize = fontSize
+        )
     }
 }
 
@@ -413,8 +449,8 @@ private fun RenderSlotComponent(
             val pct = (metrics.progressPercent * 100).coerceIn(0f, 100f)
             val progressText = when (settings.progressVariant) {
                 ProgressVariant.TotalPercentage -> String.format(Locale.getDefault(), "%.1f%%", pct)
-                ProgressVariant.TotalChapters -> "${metrics.chapterNumber} / ${metrics.totalChapters} 章"
-                ProgressVariant.StandardPages -> "P. ${metrics.currentStandardPage} / ${metrics.totalStandardPages} 页"
+                ProgressVariant.TotalChapters -> stringResource(R.string.status_bar_progress_chapters_val, metrics.chapterNumber, metrics.totalChapters)
+                ProgressVariant.StandardPages -> stringResource(R.string.status_bar_progress_standard_pages_val, metrics.currentStandardPage, metrics.totalStandardPages)
             }
             Text(
                 text = progressText,

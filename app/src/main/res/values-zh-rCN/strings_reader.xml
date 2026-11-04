@@ -58,6 +58,8 @@
     <string name="reader_font_settings_tag_serif">衬线体</string>
     <string name="reader_font_settings_tag_sans">无衬线</string>
     <string name="reader_font_settings_tag_script">手书体</string>
+    <string name="reader_font_settings_tag_variable">可变字重</string>
+    <string name="reader_settings_static_font_weight_hint">静态单字重字体：细粒度调节将在粗体阈值生效</string>
     <string name="reader_font_settings_delete_title">删除字体</string>
     <string name="reader_font_settings_delete_message">确认删除字体「%1$s」？对应本地文件将被移除。</string>
     <string name="reader_font_settings_import_success">已导入字体「%1$s」</string>
@@ -107,7 +109,7 @@
     <!-- 页眉与页脚定制编辑器 (Status Bar & Header/Footer Editor) -->
     <string name="status_bar_editor_title">页眉与页脚</string>
     <string name="status_bar_editor_reset">恢复默认</string>
-    <string name="status_bar_editor_shelf_desc">长按拖拽至上方槽位，或点击填入空槽位</string>
+    <string name="status_bar_editor_shelf_desc">轻触槽位即可配置或移除组件</string>
     <string name="status_bar_editor_empty_slot">空</string>
     <string name="status_bar_editor_clear_slot">移除</string>
     <string name="status_bar_component_chapter_title">章节标题</string>
@@ -126,7 +128,9 @@
     <string name="status_bar_variant_progress">阅读进度</string>
     <string name="status_bar_progress_total_percentage">百分比</string>
     <string name="status_bar_progress_total_chapters">章节进度</string>
+    <string name="status_bar_progress_chapters_val">%1$d / %2$d 章</string>
     <string name="status_bar_progress_standard_pages">估算页码</string>
+    <string name="status_bar_progress_standard_pages_val">P. %1$d / %2$d 页</string>
     <string name="status_bar_standard_page_chars">单页折算字数</string>
     <string name="status_bar_standard_page_chars_val">%1$d 字</string>
     <string name="status_bar_standard_page_chars_min">300 字</string>
@@ -149,8 +153,6 @@
     <string name="reader_settings_scroll_overlap_max">80 dp</string>
     <string name="reader_settings_edge_fade_mask">上下边缘渐隐</string>
     <string name="reader_settings_edge_fade_mask_desc">滚动时平滑过渡页面上下边缘</string>
-    <string name="reader_settings_hide_scrollbar">隐藏滚动条</string>
-    <string name="reader_settings_hide_scrollbar_desc">隐藏右侧阅读进度滚动条</string>
     <string name="reader_settings_damped_pull_sensitivity">拉动切章灵敏度</string>
     <string name="reader_settings_damped_pull_low">低</string>
     <string name="reader_settings_damped_pull_medium">中</string>

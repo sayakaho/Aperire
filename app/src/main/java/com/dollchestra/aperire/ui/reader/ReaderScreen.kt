@@ -480,8 +480,8 @@ fun ReaderScreen(
             )
         }
 
-        val statusBarMetrics = remember(uiState, pageTable) {
-            ReaderStatusBarMetrics.from(uiState, pageTable)
+        val statusBarMetrics = remember(uiState, pageTable, settings.standardPageCharCount) {
+            ReaderStatusBarMetrics.from(uiState, pageTable, settings.standardPageCharCount)
         }
 
         val transition = animatedVisibilityScope?.transition
@@ -563,6 +563,12 @@ fun ReaderScreen(
                                 viewModel.loadCoverBitmap(reqWidth, reqHeight)
                             },
                             onToggleControls = { showControls = !showControls },
+                            onDoubleTap = {
+                                if (settings.hapticFeedback) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                                viewModel.handleDoubleTap(readingColors.isDark)
+                            },
                             onImageLongPress = { url, alt, width, height ->
                                 showControls = false
                                 activeImagePreview = ReaderImagePreview(
@@ -587,15 +593,6 @@ fun ReaderScreen(
                             },
                             onProgressUpdate = { chapterIndex, offset, chapterProgress, currentPage, totalPages, epoch ->
                                 viewModel.updateProgress(chapterIndex, offset, chapterProgress, currentPage, totalPages, epoch = epoch)
-                            },
-                            onToggleBookmark = { offset ->
-                                viewModel.toggleBookmark(offset)
-                            },
-                            onToggleAutoTurn = {
-                                viewModel.toggleAutoTurn()
-                            },
-                            onCycleTheme = {
-                                viewModel.cycleTheme()
                             },
                             onNavigationAck = viewModel::onNavigationAck,
                             onResolveCurrentProgress = {

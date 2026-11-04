@@ -35,6 +35,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,10 +46,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -63,6 +66,7 @@ import com.dollchestra.aperire.ui.components.SectionHeader
 import com.dollchestra.aperire.ui.components.SegmentedGroup
 import com.dollchestra.aperire.ui.theme.DefaultReaderFontOptions
 import com.dollchestra.aperire.ui.theme.PillShape
+import com.dollchestra.aperire.ui.theme.resolveReaderFontFamily
 import com.dollchestra.aperire.ui.theme.toReaderFontFamily
 import java.io.File
 import java.util.Locale
@@ -110,18 +114,7 @@ fun ReaderFontSettingsScreen(
     }
 
     val activeFontFamily = remember(settings.fontPreset, settings.customFonts) {
-        val custom = settings.customFonts.find { it.id == settings.fontPreset }
-        if (custom != null) {
-            val file = context.filesDir.resolve("fonts").resolve(custom.fileName)
-            if (file.exists()) {
-                runCatching {
-                    val typeface = Typeface.createFromFile(file)
-                    FontFamily(typeface)
-                }.getOrNull()
-            } else null
-        } else {
-            null
-        } ?: settings.fontPreset.toReaderFontFamily()
+        resolveReaderFontFamily(context, settings.fontPreset, settings.customFonts)
     }
 
     AperireScaffold(
@@ -252,6 +245,9 @@ fun ReaderFontSettingsScreen(
                                                 }
                                                 FontClassificationChip(tag = clsTag)
                                             }
+                                            if (fontItem.isVariable) {
+                                                FontClassificationChip(tag = stringResource(R.string.reader_font_settings_tag_variable))
+                                            }
                                         }
                                     },
                                     trailingContent = {
@@ -354,6 +350,10 @@ private fun FontSpecimenCard(
     }
 
     val isCustomized = customSpecimenText.isNotEmpty() || textValue != defaultSpecimen
+    val currentDensity = LocalDensity.current
+    val specimenDensity = remember(currentDensity.density) {
+        Density(density = currentDensity.density, fontScale = 1.0f)
+    }
 
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -361,59 +361,61 @@ private fun FontSpecimenCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
         modifier = modifier.fillMaxWidth()
     ) {
-        Box(
-            modifier = Modifier.padding(18.dp)
-        ) {
-            val specimenFontSize = fontSizeSp.coerceIn(16f, 22f).sp
-            val specimenLineHeight = (fontSizeSp.coerceIn(16f, 22f) * lineHeightMultiplier.coerceIn(1.3f, 1.8f)).sp
+        CompositionLocalProvider(LocalDensity provides specimenDensity) {
+            Box(
+                modifier = Modifier.padding(18.dp)
+            ) {
+                val specimenFontSize = fontSizeSp.coerceIn(16f, 22f).sp
+                val specimenLineHeight = (fontSizeSp.coerceIn(16f, 22f) * lineHeightMultiplier.coerceIn(1.3f, 1.8f)).sp
 
-            BasicTextField(
-                value = textValue,
-                onValueChange = { textValue = it },
-                textStyle = TextStyle(
-                    fontFamily = activeFontFamily,
-                    fontWeight = FontWeight(fontWeight),
-                    fontSize = specimenFontSize,
-                    lineHeight = specimenLineHeight,
-                    color = MaterialTheme.colorScheme.onSurface
-                ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = if (isCustomized) 36.dp else 0.dp),
-                decorationBox = { innerTextField ->
-                    if (textValue.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.reader_font_settings_specimen_placeholder),
-                            style = TextStyle(
-                                fontFamily = activeFontFamily,
-                                fontWeight = FontWeight(fontWeight),
-                                fontSize = specimenFontSize,
-                                lineHeight = specimenLineHeight,
-                                color = MaterialTheme.colorScheme.outline
+                BasicTextField(
+                    value = textValue,
+                    onValueChange = { textValue = it },
+                    textStyle = TextStyle(
+                        fontFamily = activeFontFamily,
+                        fontWeight = FontWeight(fontWeight),
+                        fontSize = specimenFontSize,
+                        lineHeight = specimenLineHeight,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = if (isCustomized) 36.dp else 0.dp),
+                    decorationBox = { innerTextField ->
+                        if (textValue.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.reader_font_settings_specimen_placeholder),
+                                style = TextStyle(
+                                    fontFamily = activeFontFamily,
+                                    fontWeight = FontWeight(fontWeight),
+                                    fontSize = specimenFontSize,
+                                    lineHeight = specimenLineHeight,
+                                    color = MaterialTheme.colorScheme.outline
+                                )
                             )
+                        }
+                        innerTextField()
+                    }
+                )
+
+                if (isCustomized) {
+                    IconButton(
+                        onClick = {
+                            textValue = defaultSpecimen
+                            onResetSpecimenText()
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.RestartAlt,
+                            contentDescription = stringResource(R.string.reader_font_settings_specimen_reset),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-                    innerTextField()
-                }
-            )
-
-            if (isCustomized) {
-                IconButton(
-                    onClick = {
-                        textValue = defaultSpecimen
-                        onResetSpecimenText()
-                    },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.RestartAlt,
-                        contentDescription = stringResource(R.string.reader_font_settings_specimen_reset),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        modifier = Modifier.size(20.dp)
-                    )
                 }
             }
         }

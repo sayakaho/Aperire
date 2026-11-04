@@ -3,9 +3,10 @@ package com.dollchestra.aperire.ui.reader
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.book.Highlight
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.reader.PhysicalPageTable
-import com.dollchestra.aperire.domain.reader.ReaderSeekMath
+import com.dollchestra.aperire.domain.reader.ReadingSettings
 
 /**
  * 阅读器主界面不可变 UI 状态载体。
@@ -36,7 +37,9 @@ data class ReaderUiState(
     val isLoading: Boolean = true,
     val isSkeuomorphicCover: Boolean = true,
     val chapterBreakpoints: FloatArray = FloatArray(0),
-    val visibleDividers: List<Float> = emptyList()
+    val visibleDividers: List<Float> = emptyList(),
+    val currentChapterHighlights: List<Highlight> = emptyList(),
+    val allHighlights: List<Highlight> = emptyList()
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -65,6 +68,8 @@ data class ReaderUiState(
         if (isSkeuomorphicCover != other.isSkeuomorphicCover) return false
         if (!chapterBreakpoints.contentEquals(other.chapterBreakpoints)) return false
         if (visibleDividers != other.visibleDividers) return false
+        if (currentChapterHighlights != other.currentChapterHighlights) return false
+        if (allHighlights != other.allHighlights) return false
 
         return true
     }
@@ -91,6 +96,8 @@ data class ReaderUiState(
         result = 31 * result + isSkeuomorphicCover.hashCode()
         result = 31 * result + chapterBreakpoints.contentHashCode()
         result = 31 * result + visibleDividers.hashCode()
+        result = 31 * result + currentChapterHighlights.hashCode()
+        result = 31 * result + allHighlights.hashCode()
         return result
     }
 }
@@ -110,19 +117,30 @@ data class ReaderStatusBarMetrics(
     val totalStandardPages: Int
 ) {
     companion object {
-        fun from(uiState: ReaderUiState, pageTable: PhysicalPageTable): ReaderStatusBarMetrics {
+        fun from(
+            uiState: ReaderUiState,
+            pageTable: PhysicalPageTable,
+            standardPageCharCount: Int = ReadingSettings.DEFAULT.standardPageCharCount
+        ): ReaderStatusBarMetrics {
             val totalChapters = uiState.chapters.size.coerceAtLeast(1)
             val currentChapterTitle = uiState.chapters.getOrNull(uiState.currentChapterIndex)?.title ?: ""
             val currentProgressPercent = uiState.currentProgressPercent
             val currentChapterProgress = uiState.currentChapterProgress
             val chapterNumber = (uiState.currentChapterIndex + 1).coerceIn(1, totalChapters)
-            val (currentPhysicalPage, totalPhysicalPages) = ReaderSeekMath.calculatePhysicalPagesFast(
-                table = pageTable,
-                currentChapterIndex = uiState.currentChapterIndex,
-                currentPageInChapter = uiState.currentPage,
-                totalPagesInChapter = uiState.totalPages,
-                chapterProgress = currentChapterProgress
-            )
+
+            val totalChars = if ((uiState.book?.wordCount ?: 0L) > 0L) {
+                uiState.book!!.wordCount
+            } else if (uiState.totalBytes > 1L) {
+                uiState.totalBytes / 2L
+            } else {
+                pageTable.totalPhysicalPages.toLong() * standardPageCharCount
+            }.coerceAtLeast(1L)
+
+            val safeCharsPerPage = standardPageCharCount.coerceAtLeast(100)
+            val totalStandardPages = ((totalChars + safeCharsPerPage - 1) / safeCharsPerPage).toInt().coerceAtLeast(1)
+            val currentReadChars = (totalChars.toDouble() * currentProgressPercent.toDouble()).toLong()
+            val currentStandardPage = ((currentReadChars / safeCharsPerPage).toInt() + 1).coerceIn(1, totalStandardPages)
+
             return ReaderStatusBarMetrics(
                 chapterTitle = currentChapterTitle,
                 chapterNumber = chapterNumber,
@@ -131,8 +149,8 @@ data class ReaderStatusBarMetrics(
                 totalPages = uiState.totalPages,
                 progressPercent = currentProgressPercent,
                 chapterProgress = currentChapterProgress,
-                currentStandardPage = currentPhysicalPage,
-                totalStandardPages = totalPhysicalPages
+                currentStandardPage = currentStandardPage,
+                totalStandardPages = totalStandardPages
             )
         }
     }

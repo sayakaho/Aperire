@@ -58,6 +58,8 @@
     <string name="reader_font_settings_tag_serif">明朝体</string>
     <string name="reader_font_settings_tag_sans">ゴシック</string>
     <string name="reader_font_settings_tag_script">筆記体</string>
+    <string name="reader_font_settings_tag_variable">可変ウェイト</string>
+    <string name="reader_settings_static_font_weight_hint">静的単一ウェイト：微細調整は太字しきい値で反映されます</string>
     <string name="reader_font_settings_delete_title">フォントを削除</string>
     <string name="reader_font_settings_delete_message">フォント「%1$s」を削除しますか？ローカルファイルが削除されます。</string>
     <string name="reader_font_settings_import_success">フォント「%1$s」を追加しました</string>
@@ -107,7 +109,7 @@
     <!-- ヘッダー・フッター編集 (Status Bar & Header/Footer Editor) -->
     <string name="status_bar_editor_title">ヘッダー・フッター</string>
     <string name="status_bar_editor_reset">デフォルトに戻す</string>
-    <string name="status_bar_editor_shelf_desc">長押しで上のスロットにドラッグ、またはタップで空きスロットに配置</string>
+    <string name="status_bar_editor_shelf_desc">スロットをタップして配置または削除</string>
     <string name="status_bar_editor_empty_slot">空</string>
     <string name="status_bar_editor_clear_slot">削除</string>
     <string name="status_bar_component_chapter_title">章タイトル</string>
@@ -126,7 +128,9 @@
     <string name="status_bar_variant_progress">読書進捗</string>
     <string name="status_bar_progress_total_percentage">パーセンテージ</string>
     <string name="status_bar_progress_total_chapters">章進捗</string>
+    <string name="status_bar_progress_chapters_val">%1$d / %2$d 章</string>
     <string name="status_bar_progress_standard_pages">推定ページ番号</string>
+    <string name="status_bar_progress_standard_pages_val">P. %1$d / %2$d ページ</string>
     <string name="status_bar_standard_page_chars">1ページあたりの換算文字数</string>
     <string name="status_bar_standard_page_chars_val">%1$d 文字</string>
     <string name="status_bar_standard_page_chars_min">300 文字</string>
@@ -149,8 +153,6 @@
     <string name="reader_settings_scroll_overlap_max">80 dp</string>
     <string name="reader_settings_edge_fade_mask">上下エッジフェード</string>
     <string name="reader_settings_edge_fade_mask_desc">スクロール時に上下の境界を滑らかにフェード</string>
-    <string name="reader_settings_hide_scrollbar">スクロールバーを非表示</string>
-    <string name="reader_settings_hide_scrollbar_desc">読書中に右側のスクロールバーを非表示にします</string>
     <string name="reader_settings_damped_pull_sensitivity">引っ張り切替感度</string>
     <string name="reader_settings_damped_pull_low">低</string>
     <string name="reader_settings_damped_pull_medium">中</string>

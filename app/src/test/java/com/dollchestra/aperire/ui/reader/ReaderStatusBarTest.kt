@@ -25,7 +25,7 @@ class ReaderStatusBarTest {
             wordCount = uiState.book?.wordCount ?: 0L,
             totalBytes = uiState.totalBytes
         )
-        return ReaderStatusBarMetrics.from(uiState, table)
+        return ReaderStatusBarMetrics.from(uiState, table, settings.standardPageCharCount)
     }
 
     @Test
@@ -79,8 +79,43 @@ class ReaderStatusBarTest {
         assertEquals(5, metrics.currentPage)
         assertEquals(10, metrics.totalPages)
         assertEquals(0.40f, metrics.progressPercent, 0.001f)
-        assertEquals(30, metrics.totalStandardPages)
-        assertEquals(10, metrics.currentStandardPage)
+        assertEquals(100, metrics.totalStandardPages)
+        assertEquals(41, metrics.currentStandardPage)
+    }
+
+    @Test
+    fun testStandardPageCharCountDynamicScaling() {
+        val book = Book(
+            id = 1L,
+            title = "Book",
+            author = "Author",
+            format = "epub",
+            coverPath = null,
+            fileUri = "file:///book",
+            fileSize = 1000L,
+            charset = "UTF-8",
+            totalChapters = 1,
+            wordCount = 80000L
+        )
+        val uiState = ReaderUiState(
+            book = book,
+            chapters = listOf(Chapter(bookId = 1L, index = 0, title = "Ch 1", byteLength = 1000L)),
+            currentChapterIndex = 0,
+            currentPage = 1,
+            totalPages = 10,
+            currentProgressPercent = 0.50f,
+            totalBytes = 1000L
+        )
+
+        // 默认 800 字: 80000 / 800 = 100 页; 50% 处为 40000 / 800 + 1 = 51 页
+        val metrics800 = buildMetrics(uiState, ReadingSettings(standardPageCharCount = 800))
+        assertEquals(100, metrics800.totalStandardPages)
+        assertEquals(51, metrics800.currentStandardPage)
+
+        // 调整为 400 字: 80000 / 400 = 200 页; 50% 处为 101 页
+        val metrics400 = buildMetrics(uiState, ReadingSettings(standardPageCharCount = 400))
+        assertEquals(200, metrics400.totalStandardPages)
+        assertEquals(101, metrics400.currentStandardPage)
     }
 
     @Test

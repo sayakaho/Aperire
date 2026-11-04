@@ -16,7 +16,6 @@ class ReadingSettingsTest {
         assertEquals(PageMode.Horizontal, settings.pageMode)
         assertEquals(PageTurnAnimation.Slide, settings.pageTurnAnimation)
         assertEquals(40f, settings.scrollOverlapDp)
-        assertFalse(settings.hideScrollBar)
 
         assertTrue(settings.tapSidesToTurn)
         assertFalse(settings.swapTapZones)
@@ -57,9 +56,9 @@ class ReadingSettingsTest {
         assertEquals(StatusBarComponent.ChapterTitle, settings.headerLeftComponent)
         assertEquals(null, settings.headerCenterComponent)
         assertEquals(null, settings.headerRightComponent)
-        assertEquals(StatusBarComponent.ReadingProgress, settings.footerLeftComponent)
+        assertEquals(StatusBarComponent.TimeAndBattery, settings.footerLeftComponent)
         assertEquals(null, settings.footerCenterComponent)
-        assertEquals(StatusBarComponent.TimeAndBattery, settings.footerRightComponent)
+        assertEquals(StatusBarComponent.ReadingProgress, settings.footerRightComponent)
         assertEquals(11f, settings.statusBarFontSizeSp)
         assertTrue(settings.statusBarDimmed)
         assertEquals(TimeBatteryVariant.TimeAndIcon, settings.timeBatteryVariant)
@@ -155,12 +154,10 @@ class ReadingSettingsTest {
 
         val vertical = initial.copy(
             pageMode = PageMode.Vertical,
-            scrollOverlapDp = 60f,
-            hideScrollBar = true
+            scrollOverlapDp = 60f
         )
         assertEquals(PageMode.Vertical, vertical.pageMode)
         assertEquals(60f, vertical.scrollOverlapDp)
-        assertTrue(vertical.hideScrollBar)
 
         val horizontal = vertical.copy(
             pageMode = PageMode.Horizontal,

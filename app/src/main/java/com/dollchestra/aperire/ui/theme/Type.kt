@@ -9,6 +9,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.reader.CustomFontItem
 
 private var cachedTitleFontFamily: FontFamily? = null
 
@@ -121,4 +122,26 @@ fun String?.toReaderFontFamily(): FontFamily = when (this) {
     "noto_sans" -> FontFamily.SansSerif
     "kaiti" -> FontFamily.Cursive
     else -> FontFamily.Default
+}
+
+/**
+ * 统一解析阅读器字体族，优先匹配本地导入字体，其次匹配内置选项与通用回退。
+ */
+fun resolveReaderFontFamily(
+    context: Context,
+    fontPreset: String,
+    customFonts: List<CustomFontItem>
+): FontFamily {
+    val custom = customFonts.find { it.id == fontPreset }
+    if (custom != null) {
+        val file = context.filesDir.resolve("fonts").resolve(custom.fileName)
+        if (file.exists()) {
+            runCatching {
+                val typeface = Typeface.createFromFile(file)
+                FontFamily(typeface)
+            }.getOrNull()?.let { return it }
+        }
+    }
+    return DefaultReaderFontOptions.find { it.id == fontPreset }?.fontFamily
+        ?: fontPreset.toReaderFontFamily()
 }

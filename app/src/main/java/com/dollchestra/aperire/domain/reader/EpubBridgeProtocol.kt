@@ -91,12 +91,27 @@ data class TapConfig(
     val customTapGridX2: Float = 0.67f,
     val customTapGridY1: Float = 0.33f,
     val customTapGridY2: Float = 0.67f,
-    val customTapGridActions: List<String> = emptyList()
+    val customTapGridActions: List<String> = emptyList(),
+    val doubleTapAction: String = "none"
+)
+
+@Serializable
+data class CustomFontDto(
+    val id: String,
+    val url: String,
+    val format: String,
+    val isVariable: Boolean = false,
+    val minWeight: Int? = null,
+    val maxWeight: Int? = null,
+    val nativeWeight: Int? = null
 )
 
 /**
  * 首屏注入给 WebView 的全局初始配置实体 (window.__INITIAL_CONFIG__)，实现首帧零闪烁秒开排版。
- * 字段命名与语义全链路统一对齐物理像素 (Px)。
+ *
+ * 尺度契约：字段名中 `*Px` 指代 W3C CSS 逻辑像素 (CSS px)。
+ * 在 WebView `textZoom = 100` 与 `width=device-width` 契约下，CSS px 与 Android 逻辑像素 `dp`
+ * 严格 1:1 等价，禁止未经 density 转换直接传入屏幕物理设备像素。
  */
 @Serializable
 data class InitialReaderConfig(
@@ -121,6 +136,7 @@ data class InitialReaderConfig(
     val hyphens: ReaderHyphens? = null,
     val scrollOverlapPx: Float? = null,
     val styleClasses: List<String> = emptyList(),
+    val customFonts: List<CustomFontDto> = emptyList(),
     val totalChapters: Int? = null,
     val minChapterIndex: Int? = null,
     val chapterUrls: List<String?>? = null,
@@ -156,7 +172,8 @@ sealed class ReaderInboundCommand {
         val indentEm: Float,
         val textAlign: ReaderTextAlign,
         val hyphens: ReaderHyphens,
-        val styleClasses: List<String>
+        val styleClasses: List<String>,
+        val customFonts: List<CustomFontDto> = emptyList()
     ) : ReaderInboundCommand()
 
     @Serializable
@@ -207,6 +224,12 @@ sealed class ReaderInboundCommand {
     @SerialName("PULSE_HIGHLIGHT")
     data class PulseHighlight(
         val highlightId: Long
+    ) : ReaderInboundCommand()
+
+    @Serializable
+    @SerialName("APPLY_CUSTOM_CSS")
+    data class ApplyCustomCss(
+        val cssText: String
     ) : ReaderInboundCommand()
 }
 
@@ -300,6 +323,10 @@ sealed class ReaderOutboundEvent {
     @Serializable
     @SerialName("TAP_CENTER")
     data object TapCenter : ReaderOutboundEvent()
+
+    @Serializable
+    @SerialName("DOUBLE_TAP")
+    data object DoubleTap : ReaderOutboundEvent()
 
     @Serializable
     @SerialName("IMAGE_LONG_PRESS")
@@ -399,8 +426,30 @@ object EpubSliceMapper {
         isDark = isDark
     )
 
+    fun mapCustomFonts(
+        customFonts: List<CustomFontItem>,
+        virtualDomain: String
+    ): List<CustomFontDto> = customFonts.map { font ->
+        val formatStr = when {
+            font.fileName.endsWith(".otf", ignoreCase = true) -> "opentype"
+            font.fileName.endsWith(".woff2", ignoreCase = true) -> "woff2"
+            font.fileName.endsWith(".woff", ignoreCase = true) -> "woff"
+            else -> "truetype"
+        }
+        CustomFontDto(
+            id = font.id,
+            url = "${virtualDomain}__aperire_fonts/${font.fileName}",
+            format = formatStr,
+            isVariable = font.isVariable,
+            minWeight = font.minWeight,
+            maxWeight = font.maxWeight,
+            nativeWeight = font.nativeWeight
+        )
+    }
+
     fun createTypographyCommand(
-        settings: ReadingSettings
+        settings: ReadingSettings,
+        virtualDomain: String = ""
     ): ReaderInboundCommand.ApplyTypography = ReaderInboundCommand.ApplyTypography(
         fontSizePx = settings.fontSizeSp,
         lineHeight = settings.lineHeightMultiplier,
@@ -416,7 +465,8 @@ object EpubSliceMapper {
             overrideFont = settings.overrideBookFont,
             overrideLayout = settings.overrideBookLayout,
             disabledCssFilters = settings.disabledCssFilters
-        )
+        ),
+        customFonts = if (virtualDomain.isNotEmpty()) mapCustomFonts(settings.customFonts, virtualDomain) else emptyList()
     )
 
     fun createPageModeCommand(
@@ -448,7 +498,8 @@ object EpubSliceMapper {
         totalChapters: Int? = null,
         minChapterIndex: Int? = null,
         chapterUrls: List<String?>? = null,
-        requestId: Long = 0L
+        requestId: Long = 0L,
+        virtualDomain: String = ""
     ): InitialReaderConfig = InitialReaderConfig(
         chapterIndex = chapterIndex,
         initialProgress = initialProgress,
@@ -475,6 +526,7 @@ object EpubSliceMapper {
             overrideLayout = settings.overrideBookLayout,
             disabledCssFilters = settings.disabledCssFilters
         ),
+        customFonts = if (virtualDomain.isNotEmpty()) mapCustomFonts(settings.customFonts, virtualDomain) else emptyList(),
         totalChapters = totalChapters,
         minChapterIndex = minChapterIndex,
         chapterUrls = chapterUrls,
@@ -501,6 +553,12 @@ fun ReadingSettings.toTapConfig(): TapConfig {
             }
         }
     }
+    val doubleTapStr = when (doubleTapAction) {
+        DoubleTapAction.None -> "none"
+        DoubleTapAction.ToggleBookmark -> "toggle_bookmark"
+        DoubleTapAction.ToggleAutoTurn -> "toggle_auto_turn"
+        DoubleTapAction.ToggleTheme -> "toggle_theme"
+    }
     return TapConfig(
         tapSidesToTurn = tapSidesToTurn,
         swapTapZones = swapTapZones,
@@ -510,6 +568,7 @@ fun ReadingSettings.toTapConfig(): TapConfig {
         customTapGridX2 = customTapGridX2,
         customTapGridY1 = customTapGridY1,
         customTapGridY2 = customTapGridY2,
-        customTapGridActions = actionsStr
+        customTapGridActions = actionsStr,
+        doubleTapAction = doubleTapStr
     )
 }
