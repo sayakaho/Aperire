@@ -45,8 +45,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -518,55 +516,21 @@ fun <T> SegmentedDropdownItem(
                         }
                     }
 
-                    DropdownMenu(
+                    AperirePopoverMenu(
                         expanded = expanded,
                         onDismissRequest = { expanded = false },
-                        shape = RoundedCornerShape(16.dp),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        tonalElevation = 6.dp,
-                        shadowElevation = 6.dp
+                        alignment = PopoverAlignment.End,
+                        width = 200.dp
                     ) {
                         options.forEach { option ->
-                            val isSelected = option == selectedValue
-                            DropdownMenuItem(
+                            AperireMenuItem(
+                                text = labelProvider(option),
+                                selected = option == selectedValue,
                                 leadingIcon = itemLeadingContent?.let { { it(option) } },
-                                text = {
-                                    Text(
-                                        text = labelProvider(option),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.onTertiaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        }
-                                    )
-                                },
-                                trailingIcon = if (isSelected) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                } else null,
                                 onClick = {
                                     onOptionSelected(option)
                                     expanded = false
-                                },
-                                modifier = Modifier
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .then(
-                                        if (isSelected) {
-                                            Modifier.background(MaterialTheme.colorScheme.tertiaryContainer)
-                                        } else {
-                                            Modifier
-                                        }
-                                    ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                }
                             )
                         }
                     }

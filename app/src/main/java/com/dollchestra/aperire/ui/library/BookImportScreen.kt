@@ -114,8 +114,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.formatFileSize
 import com.dollchestra.aperire.domain.library.BookManagementSettings
@@ -124,6 +122,9 @@ import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.components.AperireMenuItem
+import com.dollchestra.aperire.ui.components.AperirePopoverMenu
+import com.dollchestra.aperire.ui.components.PopoverAlignment
 import com.dollchestra.aperire.ui.components.AperireScaffold
 import com.dollchestra.aperire.ui.components.CreateCategoryDialog
 import com.dollchestra.aperire.ui.components.EmptyStateDecoration
@@ -1306,245 +1307,52 @@ private fun CategorySelectionPopover(
     onAddCategoryClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (LocalInspectionMode.current) return
-
-    val expandedStates = remember { MutableTransitionState(false) }
-    LaunchedEffect(expanded) {
-        expandedStates.targetState = expanded
-    }
-
-    if (!expandedStates.currentState && !expandedStates.targetState) return
-
-    val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
-
-    val transition = rememberTransition(expandedStates, label = "category_popover_transition")
-
-    val scale by transition.animateFloat(
-        transitionSpec = {
-            if (false isTransitioningTo true) {
-                spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            } else {
-                spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium
-                )
-            }
-        },
-        label = "popover_scale"
-    ) { isExp ->
-        if (isExp) 1f else 0.8f
-    }
-
-    val alpha by transition.animateFloat(
-        transitionSpec = {
-            if (false isTransitioningTo true) {
-                tween(durationMillis = 80, easing = LinearOutSlowInEasing)
-            } else {
-                tween(durationMillis = 120, easing = FastOutLinearInEasing)
-            }
-        },
-        label = "popover_alpha"
-    ) { isExp ->
-        if (isExp) 1f else 0f
-    }
-
-    Popup(
-        alignment = Alignment.BottomEnd,
-        offset = IntOffset(x = 0, y = with(density) { (-48).dp.roundToPx() }),
+    AperirePopoverMenu(
+        expanded = expanded,
         onDismissRequest = onDismissRequest,
-        properties = PopupProperties(
-            focusable = expanded,
-            dismissOnClickOutside = expanded
-        )
-    ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = ElevationTokens.Dialog.tonal,
-            shadowElevation = ElevationTokens.Dialog.shadow,
-            border = BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f * alpha)
-            ),
-            modifier = modifier
-                .width(260.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    this.alpha = alpha
-                    transformOrigin = TransformOrigin(1f, 1f)
-                }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 10.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(28.dp)
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    Text(
-                        text = stringResource(R.string.book_import_category_section),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 240.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    if (categories.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = stringResource(R.string.bookshelf_settings_category_empty),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.outline
-                            )
-                        }
-                    } else {
-                        categories.forEach { category ->
-                            val isSelected = category.id in selectedCategoryIds
-                            CategoryPopoverItem(
-                                categoryName = category.name,
-                                isSelected = isSelected,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleCategory(category.id)
-                                }
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-                Spacer(modifier = Modifier.height(2.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp)
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onDismissRequest()
-                            onAddCategoryClick()
-                        }
-                        .padding(horizontal = 10.dp)
-                ) {
+        title = stringResource(R.string.book_import_category_section),
+        alignment = PopoverAlignment.End,
+        width = 260.dp,
+        gap = 8.dp,
+        maxHeight = 240.dp,
+        footer = {
+            AperireMenuItem(
+                text = stringResource(R.string.bookshelf_category_add),
+                leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        contentDescription = null
                     )
-                    Text(
-                        text = stringResource(R.string.bookshelf_category_add),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                },
+                onClick = {
+                    onDismissRequest()
+                    onAddCategoryClick()
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CategoryPopoverItem(
-    categoryName: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val containerColor = if (isSelected) {
-        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
-    } else {
-        Color.Transparent
-    }
-    val contentColor = if (isSelected) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+            )
+        },
         modifier = modifier
-            .fillMaxWidth()
-            .height(38.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(containerColor)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp)
     ) {
-        Text(
-            text = categoryName,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        AnimatedVisibility(
-            visible = isSelected,
-            enter = scaleIn(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium
-                )
-            ) + fadeIn(),
-            exit = scaleOut(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium
-                )
-            ) + fadeOut()
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(18.dp)
+        if (categories.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 16.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(12.dp)
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.bookshelf_settings_category_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline
+                )
+            }
+        } else {
+            categories.forEach { category ->
+                val isSelected = category.id in selectedCategoryIds
+                AperireMenuItem(
+                    text = category.name,
+                    selected = isSelected,
+                    onClick = { onToggleCategory(category.id) }
+                )
             }
         }
     }

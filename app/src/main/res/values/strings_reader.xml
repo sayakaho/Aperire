@@ -294,4 +294,8 @@
     <string name="reader_annotation_count">%1$d highlights, %2$d notes</string>
     <string name="reader_annotation_empty">No highlights or notes yet</string>
     <string name="reader_annotation_delete">Delete</string>
+
+    <!-- Action Dock Popover -->
+    <string name="reader_dock_label_annotations">Notes</string>
+    <string name="reader_dock_more_actions">More Actions</string>
 </resources>

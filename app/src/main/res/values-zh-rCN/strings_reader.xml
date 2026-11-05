@@ -294,4 +294,8 @@
     <string name="reader_annotation_count">共 %1$d 处划线，%2$d 条想法</string>
     <string name="reader_annotation_empty">暂无划线与想法</string>
     <string name="reader_annotation_delete">删除</string>
+
+    <!-- 动作气泡浮层 (Action Dock Popover) -->
+    <string name="reader_dock_label_annotations">批注</string>
+    <string name="reader_dock_more_actions">更多功能</string>
 </resources>

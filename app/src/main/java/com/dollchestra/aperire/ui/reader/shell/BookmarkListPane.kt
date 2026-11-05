@@ -34,12 +34,14 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.dollchestra.aperire.ui.components.AperireMenuItem
+import com.dollchestra.aperire.ui.components.AperireMenuItemVariant
+import com.dollchestra.aperire.ui.components.AperirePopoverMenu
+import com.dollchestra.aperire.ui.components.PopoverAlignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -322,6 +324,7 @@ private fun BookmarkItemCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     Surface(
@@ -329,6 +332,7 @@ private fun BookmarkItemCard(
         modifier = modifier.combinedClickable(
             onClick = onClick,
             onLongClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 menuExpanded = true
             }
         )
@@ -405,12 +409,14 @@ private fun BookmarkItemCard(
             }
 
             // 长按菜单
-            DropdownMenu(
+            AperirePopoverMenu(
                 expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false }
+                onDismissRequest = { menuExpanded = false },
+                alignment = PopoverAlignment.End,
+                width = 180.dp
             ) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.reader_bookmark_jump)) },
+                AperireMenuItem(
+                    text = stringResource(R.string.reader_bookmark_jump),
                     leadingIcon = {
                         Icon(Icons.Default.Navigation, contentDescription = null)
                     },
@@ -419,8 +425,8 @@ private fun BookmarkItemCard(
                         onClick()
                     }
                 )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.reader_bookmark_copy_snippet)) },
+                AperireMenuItem(
+                    text = stringResource(R.string.reader_bookmark_copy_snippet),
                     leadingIcon = {
                         Icon(Icons.Default.ContentCopy, contentDescription = null)
                     },
@@ -432,20 +438,12 @@ private fun BookmarkItemCard(
                         Toast.makeText(context, context.getString(R.string.reader_bookmark_copied_toast), Toast.LENGTH_SHORT).show()
                     }
                 )
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = stringResource(R.string.reader_bookmark_delete),
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    },
+                AperireMenuItem(
+                    text = stringResource(R.string.reader_bookmark_delete),
                     leadingIcon = {
-                        Icon(
-                            Icons.Default.DeleteOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error
-                        )
+                        Icon(Icons.Default.DeleteOutline, contentDescription = null)
                     },
+                    variant = AperireMenuItemVariant.Destructive,
                     onClick = {
                         menuExpanded = false
                         onDelete()

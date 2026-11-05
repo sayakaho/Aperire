@@ -294,4 +294,8 @@
     <string name="reader_annotation_count">%1$d件のハイライト、%2$d件のメモ</string>
     <string name="reader_annotation_empty">ハイライトやメモはまだありません</string>
     <string name="reader_annotation_delete">削除</string>
+
+    <!-- アクションドック ポップオーバー -->
+    <string name="reader_dock_label_annotations">メモ</string>
+    <string name="reader_dock_more_actions">その他の機能</string>
 </resources>

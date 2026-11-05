@@ -51,8 +51,6 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -60,6 +58,9 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.dollchestra.aperire.ui.components.AperireMenuItem
+import com.dollchestra.aperire.ui.components.AperirePopoverMenu
+import com.dollchestra.aperire.ui.components.PopoverAlignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
@@ -1308,12 +1309,14 @@ private fun BookDetailMoreDropdownMenu(
     onCopyTitle: () -> Unit,
     onResetProgress: () -> Unit
 ) {
-    DropdownMenu(
+    AperirePopoverMenu(
         expanded = expanded,
-        onDismissRequest = onDismissRequest
+        onDismissRequest = onDismissRequest,
+        alignment = PopoverAlignment.End,
+        width = 180.dp
     ) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.book_detail_copy_title)) },
+        AperireMenuItem(
+            text = stringResource(R.string.book_detail_copy_title),
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Default.ContentCopy,
@@ -1325,8 +1328,8 @@ private fun BookDetailMoreDropdownMenu(
                 onCopyTitle()
             }
         )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.book_detail_reset_progress)) },
+        AperireMenuItem(
+            text = stringResource(R.string.book_detail_reset_progress),
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Default.Restore,

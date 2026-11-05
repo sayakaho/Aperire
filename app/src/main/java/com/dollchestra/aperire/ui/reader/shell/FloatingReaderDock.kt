@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.background
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -70,13 +71,16 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.MagneticDetentResult
+import com.dollchestra.aperire.domain.reader.ReaderDockAction
+import com.dollchestra.aperire.domain.reader.ReaderDockMath
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
+import androidx.compose.material.icons.filled.MoreHoriz
+import com.dollchestra.aperire.ui.components.FloatingDockSurface
 import kotlin.math.roundToInt
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.ui.tooling.preview.Preview
 import com.dollchestra.aperire.ui.components.DockMetrics
-import com.dollchestra.aperire.ui.components.FloatingDockSurface
 import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.ElevationTokens
 import com.dollchestra.aperire.ui.theme.PillShape
@@ -87,35 +91,38 @@ import com.dollchestra.aperire.ui.theme.PillShape
  * 定义底部工具坞支持的各类轻量交互能力，支持声明式装配。
  */
 sealed interface DockActionItem {
-    val id: String
+    val action: ReaderDockAction
     val contentDescription: String
+    val label: String
 
-    /**
-     * 面板唤起类动作项。
-     *
-     * 点击弹出对应 BottomSheet；处于展开状态时图标高亮显示。
-     */
     data class SheetLauncher(
-        override val id: String,
+        override val action: ReaderDockAction,
         val icon: ImageVector,
         override val contentDescription: String,
+        override val label: String = contentDescription,
         val isSheetOpen: Boolean = false,
         val onClick: () -> Unit
     ) : DockActionItem
 
-    /**
-     * 二值状态快捷切换动作项。
-     *
-     * 点击在激活/未激活状态间切换，支持激活与未激活图标分别配置。
-     */
     data class ToggleShortcut(
-        override val id: String,
+        override val action: ReaderDockAction,
         val inactiveIcon: ImageVector,
         val activeIcon: ImageVector = inactiveIcon,
         override val contentDescription: String,
+        override val label: String = contentDescription,
         val isActive: Boolean,
         val onToggle: () -> Unit
     ) : DockActionItem
+}
+
+internal fun DockActionItem.displayIcon(): ImageVector = when (this) {
+    is DockActionItem.SheetLauncher -> icon
+    is DockActionItem.ToggleShortcut -> if (isActive) activeIcon else inactiveIcon
+}
+
+internal fun DockActionItem.isItemActive(): Boolean = when (this) {
+    is DockActionItem.SheetLauncher -> isSheetOpen
+    is DockActionItem.ToggleShortcut -> isActive
 }
 
 /**
@@ -176,7 +183,7 @@ fun DockActionButton(
                             (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 0.82f))
                                 .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessMediumLow)) + scaleOut(targetScale = 0.82f))
                         },
-                        label = "dock_toggle_anim_${action.id}"
+                        label = "dock_toggle_anim_${action.action.name}"
                     ) { active ->
                         Icon(
                             imageVector = if (active) action.activeIcon else action.inactiveIcon,
@@ -289,6 +296,8 @@ fun FloatingReaderDock(
     onPrevChapter: () -> Unit = {},
     onNextChapter: () -> Unit = {},
     actions: List<DockActionItem> = emptyList(),
+    isMoreActionsOpen: Boolean = false,
+    onToggleMoreActions: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     AnimatedVisibility(
@@ -735,8 +744,17 @@ fun FloatingReaderDock(
                     }
                 }
 
-                // 主悬浮工具坞 (MD3 Expressive Floating Dock: 无独立按钮底色，纯净通透，数据驱动支持自定义顺序)
+                // 主悬浮工具坞 (MD3 Expressive: 58dp 单行胶囊，常驻 4 项 + 尾部更多按钮)
                 if (actions.isNotEmpty()) {
+                    val hasOverflow = actions.size > ReaderDockMath.PINNED_SLOT_COUNT
+                    val pinnedActions = if (hasOverflow) {
+                        actions.take(ReaderDockMath.PINNED_SLOT_COUNT)
+                    } else {
+                        actions
+                    }
+                    val overflowActions = if (hasOverflow) actions.drop(ReaderDockMath.PINNED_SLOT_COUNT) else emptyList()
+                    val isOverflowActive = overflowActions.any { it.isItemActive() }
+
                     FloatingDockSurface(
                         modifier = Modifier
                             .widthIn(max = 480.dp)
@@ -749,12 +767,73 @@ fun FloatingReaderDock(
                                 .fillMaxWidth()
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
-                            actions.forEach { action ->
+                            pinnedActions.forEach { action ->
                                 DockActionButton(action = action)
                             }
+
+                            if (hasOverflow) {
+                                MoreActionButton(
+                                    isOpen = isMoreActionsOpen,
+                                    hasActiveItem = isOverflowActive,
+                                    onClick = onToggleMoreActions
+                                )
+                            }
+                        }
+
+                        if (hasOverflow) {
+                            ReaderActionPopover(
+                                expanded = isMoreActionsOpen,
+                                onDismissRequest = onToggleMoreActions,
+                                overflowActions = overflowActions
+                            )
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoreActionButton(
+    isOpen: Boolean,
+    hasActiveItem: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val iconColor by animateColorAsState(
+        targetValue = if (isOpen || hasActiveItem) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "more_action_icon_color"
+    )
+
+    IconButton(
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
+        modifier = modifier.size(48.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Default.MoreHoriz,
+                contentDescription = stringResource(R.string.reader_dock_more_actions),
+                tint = iconColor,
+                modifier = Modifier.size(24.dp)
+            )
+            if (hasActiveItem && !isOpen) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 4.dp, end = 4.dp)
+                        .size(6.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                )
             }
         }
     }
@@ -793,7 +872,7 @@ private fun FloatingReaderDockPreview() {
             onProgressChange = {},
             actions = listOf(
                 DockActionItem.SheetLauncher(
-                    id = "toc",
+                    action = ReaderDockAction.Toc,
                     icon = Icons.Default.Menu,
                     contentDescription = "目录",
                     onClick = {}

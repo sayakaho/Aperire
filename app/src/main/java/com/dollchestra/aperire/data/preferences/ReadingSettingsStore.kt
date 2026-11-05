@@ -31,6 +31,8 @@ import com.dollchestra.aperire.domain.reader.ChapterTitleVariant
 import com.dollchestra.aperire.domain.reader.ProgressVariant
 import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 import com.dollchestra.aperire.domain.reader.CustomFontItem
+import com.dollchestra.aperire.domain.reader.ReaderDockAction
+import com.dollchestra.aperire.domain.reader.ReaderDockMath
 import com.dollchestra.aperire.domain.reader.ReaderJson
 
 private const val DATA_STORE_NAME = "reading_settings"
@@ -93,6 +95,8 @@ class ReadingSettingsStore(context: Context) {
         val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
         val BOUNDARY_HAPTIC_FEEDBACK = booleanPreferencesKey("boundary_haptic_feedback")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+
+        val DOCK_ACTION_ORDER = stringPreferencesKey("dock_action_order")
 
         // 排版全要素 (Typography & Layout)
         val OVERRIDE_BOOK_FONT = booleanPreferencesKey("override_book_font")
@@ -244,6 +248,11 @@ class ReadingSettingsStore(context: Context) {
                 hapticFeedback = preferences[Keys.HAPTIC_FEEDBACK] ?: default.hapticFeedback,
                 boundaryHapticFeedback = preferences[Keys.BOUNDARY_HAPTIC_FEEDBACK] ?: default.boundaryHapticFeedback,
                 keepScreenOn = preferences[Keys.KEEP_SCREEN_ON] ?: default.keepScreenOn,
+                dockActionOrder = ReaderDockMath.normalizeDockOrder(
+                    (preferences[Keys.DOCK_ACTION_ORDER] ?: default.dockActionOrder.joinToString(",") { it.name })
+                        .split(",")
+                        .mapNotNull { it.trim().toEnumOrNull<ReaderDockAction>() }
+                ),
                 overrideBookFont = preferences[Keys.OVERRIDE_BOOK_FONT] ?: default.overrideBookFont,
                 fontPreset = preferences[Keys.FONT_PRESET] ?: default.fontPreset,
                 customFonts = customFonts,
@@ -316,6 +325,7 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.HAPTIC_FEEDBACK] = settings.hapticFeedback
             preferences[Keys.BOUNDARY_HAPTIC_FEEDBACK] = settings.boundaryHapticFeedback
             preferences[Keys.KEEP_SCREEN_ON] = settings.keepScreenOn
+            preferences[Keys.DOCK_ACTION_ORDER] = settings.dockActionOrder.joinToString(",") { it.name }
             preferences[Keys.OVERRIDE_BOOK_FONT] = settings.overrideBookFont
             preferences[Keys.FONT_PRESET] = settings.fontPreset
             preferences[Keys.CUSTOM_FONTS_SERIALIZED] = serializeCustomFonts(settings.customFonts)
@@ -418,6 +428,9 @@ class ReadingSettingsStore(context: Context) {
         updateKey(Keys.BOUNDARY_HAPTIC_FEEDBACK, enabled)
 
     suspend fun updateKeepScreenOn(enabled: Boolean) = updateKey(Keys.KEEP_SCREEN_ON, enabled)
+
+    suspend fun updateDockActionOrder(order: List<ReaderDockAction>) =
+        updateKey(Keys.DOCK_ACTION_ORDER, order.joinToString(",") { it.name })
 
     suspend fun updateOverrideBookFont(enabled: Boolean) = updateKey(Keys.OVERRIDE_BOOK_FONT, enabled)
 

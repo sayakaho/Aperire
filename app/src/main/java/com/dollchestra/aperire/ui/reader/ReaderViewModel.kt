@@ -25,6 +25,7 @@ import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.library.ReadingSession
 import com.dollchestra.aperire.domain.reader.ReadingThemePreset
+import com.dollchestra.aperire.domain.reader.ReaderDockAction
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import kotlin.math.roundToInt
@@ -630,6 +631,12 @@ class ReaderViewModel(
         viewModelScope.launch {
             settingsStore.updateThemeFollowSystem(false)
             settingsStore.updateThemeManualDarkMode(!currentIsDark)
+        }
+    }
+
+    fun updateDockActionOrder(order: List<ReaderDockAction>) {
+        viewModelScope.launch {
+            settingsStore.updateDockActionOrder(order)
         }
     }
 

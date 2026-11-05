@@ -236,6 +236,8 @@ data class ReadingSettings(
     val boundaryHapticFeedback: Boolean = true,
     val keepScreenOn: Boolean = true,
 
+    val dockActionOrder: List<ReaderDockAction> = DEFAULT_DOCK_ACTION_ORDER,
+
     val overrideBookFont: Boolean = false,
     val fontPreset: String = "system",
     val customFonts: List<CustomFontItem> = emptyList(),

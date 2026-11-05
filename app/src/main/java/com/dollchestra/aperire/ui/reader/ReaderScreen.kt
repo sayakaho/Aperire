@@ -68,6 +68,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Toc
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Pause
@@ -76,11 +77,14 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.BorderColor
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Highlight
 import com.dollchestra.aperire.domain.book.HighlightStyle
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.book.matchesOffset
+import com.dollchestra.aperire.domain.reader.ReaderDockAction
 import com.dollchestra.aperire.domain.reader.ReaderJson
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
@@ -144,6 +148,7 @@ fun ReaderScreen(
     val transitionCoverShape = bookCoverShape(uiState.isSkeuomorphicCover)
 
     var showControls by rememberSaveable { mutableStateOf(false) }
+    var showMoreActionsMenu by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showChapterSheet by rememberSaveable { mutableStateOf(false) }
     var showBookmarkSheet by rememberSaveable { mutableStateOf(false) }
@@ -171,13 +176,17 @@ fun ReaderScreen(
     }
 
     val isActionsReady = showControls || isControlsPrewarmed
+    val currentReadingIsDark = LocalReadingColors.current.isDark
     val dockActions = remember(
         isActionsReady,
         showChapterSheet,
+        showBookmarkSheet,
         activeImagePreview,
         showSettingsSheet,
         showAnnotationSheet,
         settings.autoTurnEnabled,
+        settings.dockActionOrder,
+        currentReadingIsDark,
         isCurrentBookmarked,
         uiState.illustrations
     ) {
@@ -189,11 +198,14 @@ fun ReaderScreen(
             val autoTurnDesc = context.getString(R.string.reader_action_auto_turn)
             val bookmarkDesc = context.getString(R.string.reader_action_bookmark)
             val annotationDesc = context.getString(R.string.reader_annotation_drawer_title)
+            val annotationLabel = context.getString(R.string.reader_dock_label_annotations)
             val settingsDesc = context.getString(R.string.reader_settings)
+            val cycleThemeDesc = context.getString(R.string.reader_cycle_theme)
+            val bookmarkListDesc = context.getString(R.string.reader_drawer_tab_bookmarks)
 
-            listOf(
-                DockActionItem.SheetLauncher(
-                    id = "toc",
+            val builders: Map<ReaderDockAction, DockActionItem> = mapOf(
+                ReaderDockAction.Toc to DockActionItem.SheetLauncher(
+                    action = ReaderDockAction.Toc,
                     icon = Icons.AutoMirrored.Filled.Toc,
                     contentDescription = tocDesc,
                     isSheetOpen = showChapterSheet,
@@ -202,8 +214,8 @@ fun ReaderScreen(
                         showChapterSheet = true
                     }
                 ),
-                DockActionItem.SheetLauncher(
-                    id = "gallery",
+                ReaderDockAction.Gallery to DockActionItem.SheetLauncher(
+                    action = ReaderDockAction.Gallery,
                     icon = Icons.Default.PhotoLibrary,
                     contentDescription = galleryDesc,
                     isSheetOpen = activeImagePreview != null,
@@ -222,34 +234,35 @@ fun ReaderScreen(
                         }
                     }
                 ),
-                DockActionItem.ToggleShortcut(
-                    id = "auto_turn",
+                ReaderDockAction.AutoTurn to DockActionItem.ToggleShortcut(
+                    action = ReaderDockAction.AutoTurn,
                     inactiveIcon = Icons.Default.PlayArrow,
                     activeIcon = Icons.Default.Pause,
                     contentDescription = autoTurnDesc,
                     isActive = settings.autoTurnEnabled,
                     onToggle = { viewModel.toggleAutoTurn() }
                 ),
-                DockActionItem.ToggleShortcut(
-                    id = "bookmark",
+                ReaderDockAction.Bookmark to DockActionItem.ToggleShortcut(
+                    action = ReaderDockAction.Bookmark,
                     inactiveIcon = Icons.Outlined.BookmarkBorder,
                     activeIcon = Icons.Default.Bookmark,
                     contentDescription = bookmarkDesc,
                     isActive = isCurrentBookmarked,
                     onToggle = { viewModel.toggleBookmarkAtCurrentOffset() }
                 ),
-                DockActionItem.SheetLauncher(
-                    id = "annotations",
+                ReaderDockAction.Annotations to DockActionItem.SheetLauncher(
+                    action = ReaderDockAction.Annotations,
                     icon = Icons.Outlined.BorderColor,
                     contentDescription = annotationDesc,
+                    label = annotationLabel,
                     isSheetOpen = showAnnotationSheet,
                     onClick = {
                         showControls = false
                         showAnnotationSheet = true
                     }
                 ),
-                DockActionItem.SheetLauncher(
-                    id = "settings",
+                ReaderDockAction.Settings to DockActionItem.SheetLauncher(
+                    action = ReaderDockAction.Settings,
                     icon = Icons.Default.Tune,
                     contentDescription = settingsDesc,
                     isSheetOpen = showSettingsSheet,
@@ -257,8 +270,27 @@ fun ReaderScreen(
                         showControls = false
                         showSettingsSheet = true
                     }
+                ),
+                ReaderDockAction.CycleTheme to DockActionItem.ToggleShortcut(
+                    action = ReaderDockAction.CycleTheme,
+                    inactiveIcon = Icons.Outlined.DarkMode,
+                    activeIcon = Icons.Outlined.LightMode,
+                    contentDescription = cycleThemeDesc,
+                    isActive = currentReadingIsDark,
+                    onToggle = { viewModel.toggleThemeMode(currentReadingIsDark) }
+                ),
+                ReaderDockAction.BookmarkList to DockActionItem.SheetLauncher(
+                    action = ReaderDockAction.BookmarkList,
+                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                    contentDescription = bookmarkListDesc,
+                    isSheetOpen = showBookmarkSheet,
+                    onClick = {
+                        showControls = false
+                        showBookmarkSheet = true
+                    }
                 )
             )
+            settings.dockActionOrder.mapNotNull { builders[it] }
         }
     }
 
@@ -388,7 +420,7 @@ fun ReaderScreen(
         }
     }
 
-    // 仅在控制菜单打开且无弹窗无大图且非后台挂起时以预测式返回手势拦截并跟手收起顶底栏
+    // 更多工具气泡打开时优先收起气泡，未展开时再由预测式返回手势收起控制栏
     val handleControlsBack = showControls && !showSettingsSheet && !showChapterSheet && activeImagePreview == null && !isParentTransitioning
     var controlsBackProgress by remember { mutableFloatStateOf(0f) }
     PredictiveBackHandler(enabled = handleControlsBack) { progress ->
@@ -396,9 +428,22 @@ fun ReaderScreen(
             progress.collect { backEvent ->
                 controlsBackProgress = backEvent.progress
             }
-            showControls = false
+            if (showMoreActionsMenu) {
+                showMoreActionsMenu = false
+            } else {
+                showControls = false
+            }
         } finally {
             controlsBackProgress = 0f
+        }
+    }
+
+    LaunchedEffect(showControls) {
+        if (!showControls) showMoreActionsMenu = false
+    }
+    LaunchedEffect(showSettingsSheet, showChapterSheet, showBookmarkSheet, showAnnotationSheet, activeImagePreview) {
+        if (showSettingsSheet || showChapterSheet || showBookmarkSheet || showAnnotationSheet || activeImagePreview != null) {
+            showMoreActionsMenu = false
         }
     }
 
@@ -727,6 +772,8 @@ fun ReaderScreen(
                         }
                     },
                     actions = dockActions,
+                    isMoreActionsOpen = showMoreActionsMenu,
+                    onToggleMoreActions = { showMoreActionsMenu = !showMoreActionsMenu },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .graphicsLayer {
