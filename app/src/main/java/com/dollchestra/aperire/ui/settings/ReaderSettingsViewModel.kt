@@ -117,12 +117,16 @@ class ReaderSettingsViewModel(application: Application) : AndroidViewModel(appli
                 _settings.update { it.copy(isHyphenationEnabled = action.enabled) }
                 viewModelScope.launch { settingsStore.updateHyphenationEnabled(action.enabled) }
             }
-            is TypographyAction.SetDisabledCssFilters -> {
-                _settings.update { it.copy(disabledCssFilters = action.filters) }
-                viewModelScope.launch { settingsStore.updateDisabledCssFilters(action.filters) }
+            is TypographyAction.ToggleDisabledCssFilter -> {
+                val current = _settings.value.disabledCssFilters
+                val updated = if (action.filterName in current) {
+                    current - action.filterName
+                } else {
+                    current + action.filterName
+                }
+                _settings.update { it.copy(disabledCssFilters = updated) }
+                viewModelScope.launch { settingsStore.updateDisabledCssFilters(updated) }
             }
-            TypographyAction.NavigateToCustomCss,
-            TypographyAction.NavigateToFontSettings -> Unit
         }
     }
 
@@ -342,6 +346,59 @@ class ReaderSettingsViewModel(application: Application) : AndroidViewModel(appli
             is PageThemeAction.SetMarginLeftDp -> updateMarginsSlider { copy(pagePaddingLeftDp = action.margin) }
             is PageThemeAction.SetMarginRightDp -> updateMarginsSlider { copy(pagePaddingRightDp = action.margin) }
             PageThemeAction.CommitPageMarginsChanges -> commitPendingMargins()
+
+            is PageThemeAction.SetStatusBarSlot -> {
+                _settings.update {
+                    when (action.slot) {
+                        StatusBarSlot.HeaderLeft -> it.copy(headerLeftComponent = action.component)
+                        StatusBarSlot.HeaderCenter -> it.copy(headerCenterComponent = action.component)
+                        StatusBarSlot.HeaderRight -> it.copy(headerRightComponent = action.component)
+                        StatusBarSlot.FooterLeft -> it.copy(footerLeftComponent = action.component)
+                        StatusBarSlot.FooterCenter -> it.copy(footerCenterComponent = action.component)
+                        StatusBarSlot.FooterRight -> it.copy(footerRightComponent = action.component)
+                    }
+                }
+                viewModelScope.launch { settingsStore.updateStatusBarSlot(action.slot, action.component) }
+            }
+            PageThemeAction.ResetStatusBarSettings -> {
+                val default = ReadingSettings.DEFAULT
+                _settings.update {
+                    it.copy(
+                        headerLeftComponent = default.headerLeftComponent,
+                        headerCenterComponent = default.headerCenterComponent,
+                        headerRightComponent = default.headerRightComponent,
+                        footerLeftComponent = default.footerLeftComponent,
+                        footerCenterComponent = default.footerCenterComponent,
+                        footerRightComponent = default.footerRightComponent,
+                        statusBarFontSizeSp = default.statusBarFontSizeSp,
+                        statusBarDimmed = default.statusBarDimmed,
+                        timeBatteryVariant = default.timeBatteryVariant,
+                        chapterTitleVariant = default.chapterTitleVariant,
+                        progressVariant = default.progressVariant,
+                        standardPageCharCount = default.standardPageCharCount
+                    )
+                }
+                viewModelScope.launch { settingsStore.resetStatusBarSettings() }
+            }
+            is PageThemeAction.SetChapterTitleVariant -> {
+                _settings.update { it.copy(chapterTitleVariant = action.variant) }
+                viewModelScope.launch { settingsStore.updateChapterTitleVariant(action.variant) }
+            }
+            is PageThemeAction.SetTimeBatteryVariant -> {
+                _settings.update { it.copy(timeBatteryVariant = action.variant) }
+                viewModelScope.launch { settingsStore.updateTimeBatteryVariant(action.variant) }
+            }
+            is PageThemeAction.SetProgressVariant -> {
+                _settings.update { it.copy(progressVariant = action.variant) }
+                viewModelScope.launch { settingsStore.updateProgressVariant(action.variant) }
+            }
+            is PageThemeAction.SetStandardPageCharCount -> updateStatusBarSlider { copy(standardPageCharCount = action.count) }
+            is PageThemeAction.SetStatusBarFontSize -> updateStatusBarSlider { copy(statusBarFontSizeSp = action.fontSize) }
+            is PageThemeAction.SetStatusBarDimmed -> {
+                _settings.update { it.copy(statusBarDimmed = action.dimmed) }
+                viewModelScope.launch { settingsStore.updateStatusBarDimmed(action.dimmed) }
+            }
+            PageThemeAction.CommitStatusBarChanges -> commitPendingStatusBar()
         }
     }
 
@@ -368,67 +425,6 @@ class ReaderSettingsViewModel(application: Application) : AndroidViewModel(appli
                 left = current.pagePaddingLeftDp,
                 right = current.pagePaddingRightDp
             )
-        }
-    }
-
-    // =========================================================================
-    // StatusBar 领域处理与双模持久化
-    // =========================================================================
-
-    fun onStatusBarAction(action: StatusBarAction) {
-        when (action) {
-            is StatusBarAction.SetStatusBarSlot -> {
-                _settings.update {
-                    when (action.slot) {
-                        StatusBarSlot.HeaderLeft -> it.copy(headerLeftComponent = action.component)
-                        StatusBarSlot.HeaderCenter -> it.copy(headerCenterComponent = action.component)
-                        StatusBarSlot.HeaderRight -> it.copy(headerRightComponent = action.component)
-                        StatusBarSlot.FooterLeft -> it.copy(footerLeftComponent = action.component)
-                        StatusBarSlot.FooterCenter -> it.copy(footerCenterComponent = action.component)
-                        StatusBarSlot.FooterRight -> it.copy(footerRightComponent = action.component)
-                    }
-                }
-                viewModelScope.launch { settingsStore.updateStatusBarSlot(action.slot, action.component) }
-            }
-            StatusBarAction.ResetStatusBarSettings -> {
-                val default = ReadingSettings.DEFAULT
-                _settings.update {
-                    it.copy(
-                        headerLeftComponent = default.headerLeftComponent,
-                        headerCenterComponent = default.headerCenterComponent,
-                        headerRightComponent = default.headerRightComponent,
-                        footerLeftComponent = default.footerLeftComponent,
-                        footerCenterComponent = default.footerCenterComponent,
-                        footerRightComponent = default.footerRightComponent,
-                        statusBarFontSizeSp = default.statusBarFontSizeSp,
-                        statusBarDimmed = default.statusBarDimmed,
-                        timeBatteryVariant = default.timeBatteryVariant,
-                        chapterTitleVariant = default.chapterTitleVariant,
-                        progressVariant = default.progressVariant,
-                        standardPageCharCount = default.standardPageCharCount
-                    )
-                }
-                viewModelScope.launch { settingsStore.resetStatusBarSettings() }
-            }
-            is StatusBarAction.SetChapterTitleVariant -> {
-                _settings.update { it.copy(chapterTitleVariant = action.variant) }
-                viewModelScope.launch { settingsStore.updateChapterTitleVariant(action.variant) }
-            }
-            is StatusBarAction.SetTimeBatteryVariant -> {
-                _settings.update { it.copy(timeBatteryVariant = action.variant) }
-                viewModelScope.launch { settingsStore.updateTimeBatteryVariant(action.variant) }
-            }
-            is StatusBarAction.SetProgressVariant -> {
-                _settings.update { it.copy(progressVariant = action.variant) }
-                viewModelScope.launch { settingsStore.updateProgressVariant(action.variant) }
-            }
-            is StatusBarAction.SetStandardPageCharCount -> updateStatusBarSlider { copy(standardPageCharCount = action.count) }
-            is StatusBarAction.SetStatusBarFontSize -> updateStatusBarSlider { copy(statusBarFontSizeSp = action.fontSize) }
-            is StatusBarAction.SetStatusBarDimmed -> {
-                _settings.update { it.copy(statusBarDimmed = action.dimmed) }
-                viewModelScope.launch { settingsStore.updateStatusBarDimmed(action.dimmed) }
-            }
-            StatusBarAction.CommitStatusBarChanges -> commitPendingStatusBar()
         }
     }
 

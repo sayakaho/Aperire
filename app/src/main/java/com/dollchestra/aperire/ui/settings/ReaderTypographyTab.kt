@@ -1,7 +1,6 @@
 package com.dollchestra.aperire.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,13 +29,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
-import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.components.SectionHeader
 import com.dollchestra.aperire.ui.components.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.components.SegmentedGroup
 import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
-import com.dollchestra.aperire.ui.components.SegmentedRadioItem
 import com.dollchestra.aperire.ui.components.SegmentedSliderItem
 import com.dollchestra.aperire.ui.components.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.theme.AperireTheme
@@ -58,10 +55,8 @@ sealed interface TypographyAction {
     data class SetIndentChars(val chars: Float) : TypographyAction
     data class SetTextAlign(val align: String) : TypographyAction
     data class ToggleHyphenation(val enabled: Boolean) : TypographyAction
-    data class SetDisabledCssFilters(val filters: Set<String>) : TypographyAction
+    data class ToggleDisabledCssFilter(val filterName: String) : TypographyAction
     data object CommitTypographyChanges : TypographyAction
-    data object NavigateToCustomCss : TypographyAction
-    data object NavigateToFontSettings : TypographyAction
 }
 
 @Composable
@@ -74,13 +69,9 @@ internal fun TypographySettingsSection(
 
     TypographySettingsContent(
         settings = settings,
-        onAction = { action ->
-            when (action) {
-                TypographyAction.NavigateToCustomCss -> onNavigateToCustomCss()
-                TypographyAction.NavigateToFontSettings -> onNavigateToFontSettings()
-                else -> viewModel.onTypographyAction(action)
-            }
-        }
+        onAction = viewModel::onTypographyAction,
+        onNavigateToCustomCss = onNavigateToCustomCss,
+        onNavigateToFontSettings = onNavigateToFontSettings
     )
 }
 
@@ -89,45 +80,46 @@ internal fun TypographySettingsSection(
 internal fun TypographySettingsContent(
     settings: ReadingSettings,
     onAction: (TypographyAction) -> Unit,
+    onNavigateToCustomCss: () -> Unit,
+    onNavigateToFontSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val defaultSettings = remember { ReadingSettings() }
     var showDisableCssDialog by remember { mutableStateOf(false) }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        LazyColumn(
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 8.dp,
-                bottom = 100.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            item {
-                FontAndStylesSection(
-                    settings = settings,
-                    defaultSettings = defaultSettings,
-                    onAction = onAction
-                )
-            }
+    LazyColumn(
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 8.dp,
+            bottom = 100.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = modifier.fillMaxSize()
+    ) {
+        item {
+            FontAndStylesSection(
+                settings = settings,
+                defaultSettings = defaultSettings,
+                onAction = onAction,
+                onNavigateToFontSettings = onNavigateToFontSettings
+            )
+        }
 
-            item {
-                LayoutAndSpacingSection(
-                    settings = settings,
-                    defaultSettings = defaultSettings,
-                    onAction = onAction
-                )
-            }
+        item {
+            LayoutAndSpacingSection(
+                settings = settings,
+                defaultSettings = defaultSettings,
+                onAction = onAction
+            )
+        }
 
-            item {
-                AdvancedTypographySection(
-                    disabledCssFilterCount = settings.disabledCssFilters.size,
-                    onShowDisableCssDialog = { showDisableCssDialog = true },
-                    onNavigateToCustomCss = { onAction(TypographyAction.NavigateToCustomCss) }
-                )
-            }
+        item {
+            AdvancedTypographySection(
+                disabledCssFilterCount = settings.disabledCssFilters.size,
+                onShowDisableCssDialog = { showDisableCssDialog = true },
+                onNavigateToCustomCss = onNavigateToCustomCss
+            )
         }
     }
 
@@ -135,36 +127,8 @@ internal fun TypographySettingsContent(
         DisabledCssFiltersDialog(
             disabledFilters = settings.disabledCssFilters,
             onDismiss = { showDisableCssDialog = false },
-            onUpdateFilters = { onAction(TypographyAction.SetDisabledCssFilters(it)) }
+            onToggleFilter = { onAction(TypographyAction.ToggleDisabledCssFilter(it)) }
         )
-    }
-}
-
-internal data class ResolvedFontInfo(
-    val fontTitle: String,
-    val isStaticCustomFont: Boolean
-)
-
-@Composable
-internal fun rememberResolvedFontInfo(
-    fontPreset: String,
-    customFonts: List<CustomFontItem>
-): ResolvedFontInfo {
-    val context = LocalContext.current
-    return remember(fontPreset, customFonts) {
-        val custom = customFonts.find { it.id == fontPreset }
-        if (custom != null) {
-            ResolvedFontInfo(
-                fontTitle = custom.name,
-                isStaticCustomFont = !custom.isVariable
-            )
-        } else {
-            val builtin = DefaultReaderFontOptions.find { it.id == fontPreset }
-            ResolvedFontInfo(
-                fontTitle = if (builtin != null) context.getString(builtin.titleRes) else context.getString(R.string.reader_settings_font_system),
-                isStaticCustomFont = false
-            )
-        }
     }
 }
 
@@ -172,9 +136,20 @@ internal fun rememberResolvedFontInfo(
 private fun FontAndStylesSection(
     settings: ReadingSettings,
     defaultSettings: ReadingSettings,
-    onAction: (TypographyAction) -> Unit
+    onAction: (TypographyAction) -> Unit,
+    onNavigateToFontSettings: () -> Unit
 ) {
-    val fontInfo = rememberResolvedFontInfo(settings.fontPreset, settings.customFonts)
+    val context = LocalContext.current
+    val (fontTitle, isStaticCustomFont) = remember(settings.fontPreset, settings.customFonts) {
+        val custom = settings.customFonts.find { it.id == settings.fontPreset }
+        if (custom != null) {
+            custom.name to !custom.isVariable
+        } else {
+            val builtin = DefaultReaderFontOptions.find { it.id == settings.fontPreset }
+            val title = if (builtin != null) context.getString(builtin.titleRes) else context.getString(R.string.reader_settings_font_system)
+            title to false
+        }
+    }
 
     SectionHeader(title = stringResource(R.string.reader_settings_section_font))
     Column(
@@ -195,8 +170,8 @@ private fun FontAndStylesSection(
             item(key = "fontFamily") {
                 SegmentedNavigationItem(
                     title = stringResource(R.string.reader_settings_font_family),
-                    subtitle = fontInfo.fontTitle,
-                    onClick = { onAction(TypographyAction.NavigateToFontSettings) }
+                    subtitle = fontTitle,
+                    onClick = onNavigateToFontSettings
                 )
             }
 
@@ -216,7 +191,7 @@ private fun FontAndStylesSection(
             }
 
             item(key = "fontWeight") {
-                val weightSubtitle = if (fontInfo.isStaticCustomFont) {
+                val weightSubtitle = if (isStaticCustomFont) {
                     stringResource(R.string.reader_settings_static_font_weight_hint)
                 } else {
                     null
@@ -410,7 +385,7 @@ private fun AdvancedTypographySection(
 private fun DisabledCssFiltersDialog(
     disabledFilters: Set<String>,
     onDismiss: () -> Unit,
-    onUpdateFilters: (Set<String>) -> Unit
+    onToggleFilter: (String) -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -422,18 +397,11 @@ private fun DisabledCssFiltersDialog(
                     key = { it.name }
                 ) { filter ->
                     val isChecked = filter.name in disabledFilters
-                    SegmentedRadioItem(
+                    SegmentedSwitchItem(
                         title = stringResource(filter.titleRes),
                         subtitle = stringResource(filter.descRes),
-                        selected = isChecked,
-                        onClick = {
-                            val newSet = if (isChecked) {
-                                disabledFilters - filter.name
-                            } else {
-                                disabledFilters + filter.name
-                            }
-                            onUpdateFilters(newSet)
-                        }
+                        checked = isChecked,
+                        onCheckedChange = { onToggleFilter(filter.name) }
                     )
                 }
             }
@@ -452,7 +420,9 @@ private fun TypographySettingsContentPreview() {
     AperireTheme {
         TypographySettingsContent(
             settings = ReadingSettings(),
-            onAction = {}
+            onAction = {},
+            onNavigateToCustomCss = {},
+            onNavigateToFontSettings = {}
         )
     }
 }
