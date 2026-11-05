@@ -22,9 +22,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -48,6 +50,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableIntStateOf
@@ -305,15 +308,20 @@ fun AperirePopoverMenu(
                     .padding(vertical = 8.dp)
             ) {
                 if (title != null) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                    )
+                            .heightIn(min = 38.dp)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
                         modifier = Modifier
@@ -412,5 +420,96 @@ fun AperireMenuItem(
         }
     }
 }
+
+/**
+ * 专用于 Footer 的紧凑快捷动作项（支持单行或多行纵向堆叠）。
+ */
+@Composable
+fun AperireMenuAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    enabled: Boolean = true
+) {
+    val haptic = LocalHapticFeedback.current
+    val contentColor = if (enabled) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .padding(horizontal = 6.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 10.dp)
+    ) {
+        if (leadingIcon != null) {
+            CompositionLocalProvider(LocalContentColor provides contentColor) {
+                Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                    leadingIcon()
+                }
+            }
+        }
+
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = contentColor,
+            modifier = Modifier.weight(1f)
+        )
+
+        if (trailingContent != null) {
+            trailingContent()
+        }
+    }
+}
+
+/**
+ * Aperire 统一材质样式下拉菜单。
+ * 包装 Material 3 DropdownMenu，统一样式规范（Expressive 形状、surfaceContainerHigh 背景与 Dialog 海拔高度）。
+ */
+@Composable
+fun AperireDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    offset: DpOffset = DpOffset.Zero,
+    scrollState: ScrollState = rememberScrollState(),
+    properties: PopupProperties = PopupProperties(focusable = true),
+    shape: Shape = ExpressiveShapes.medium,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    tonalElevation: Dp = ElevationTokens.Dialog.tonal,
+    shadowElevation: Dp = ElevationTokens.Dialog.shadow,
+    border: BorderStroke? = BorderStroke(
+        1.dp,
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    ),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        offset = offset,
+        scrollState = scrollState,
+        properties = properties,
+        shape = shape,
+        containerColor = containerColor,
+        tonalElevation = tonalElevation,
+        shadowElevation = shadowElevation,
+        border = border,
+        content = content
+    )
+}
+
 
 

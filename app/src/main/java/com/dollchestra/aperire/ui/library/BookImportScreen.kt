@@ -122,6 +122,7 @@ import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.components.AperireMenuAction
 import com.dollchestra.aperire.ui.components.AperireMenuItem
 import com.dollchestra.aperire.ui.components.AperirePopoverMenu
 import com.dollchestra.aperire.ui.components.PopoverAlignment
@@ -1316,7 +1317,7 @@ private fun CategorySelectionPopover(
         gap = 8.dp,
         maxHeight = 240.dp,
         footer = {
-            AperireMenuItem(
+            AperireMenuAction(
                 text = stringResource(R.string.bookshelf_category_add),
                 leadingIcon = {
                     Icon(
