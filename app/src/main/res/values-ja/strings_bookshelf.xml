@@ -8,8 +8,16 @@
     <string name="bookshelf_parsing">章を解析中…</string>
 
     <!-- 一括操作と選択 (Batch Actions & Selection) -->
-    <string name="bookshelf_action_sort">並び替え</string>
+    <string name="bookshelf_action_sort">並び替えとグループ化</string>
     <string name="bookshelf_sort_sheet_title">並び替え</string>
+    <string name="bookshelf_group_by_title">グループ化</string>
+    <string name="bookshelf_group_by_none">なし</string>
+    <string name="bookshelf_group_by_author">作者別</string>
+    <string name="bookshelf_group_by_series">シリーズ別</string>
+    <string name="bookshelf_group_unknown_author">作者不明</string>
+    <string name="bookshelf_group_unknown_series">シリーズなし</string>
+    <string name="bookshelf_group_book_count">全 %1$d 冊</string>
+    <string name="bookshelf_group_view_all">すべて表示</string>
     <string name="bookshelf_selection_count">%1$d 件選択中</string>
     <string name="bookshelf_action_select_all">すべて選択</string>
     <string name="bookshelf_action_deselect_all">選択を解除</string>

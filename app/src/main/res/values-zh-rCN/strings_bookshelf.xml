@@ -8,8 +8,16 @@
     <string name="bookshelf_parsing">正在解析章节…</string>
 
     <!-- 书架操作与批量管理 (Batch Actions & Selection) -->
-    <string name="bookshelf_action_sort">排序</string>
+    <string name="bookshelf_action_sort">排序与分组</string>
     <string name="bookshelf_sort_sheet_title">排序方式</string>
+    <string name="bookshelf_group_by_title">分组方式</string>
+    <string name="bookshelf_group_by_none">不分组</string>
+    <string name="bookshelf_group_by_author">按作者</string>
+    <string name="bookshelf_group_by_series">按系列</string>
+    <string name="bookshelf_group_unknown_author">未知作者</string>
+    <string name="bookshelf_group_unknown_series">未归入系列</string>
+    <string name="bookshelf_group_book_count">共 %1$d 册</string>
+    <string name="bookshelf_group_view_all">查看全部</string>
     <string name="bookshelf_selection_count">已选择 %1$d 项</string>
     <string name="bookshelf_action_select_all">全选</string>
     <string name="bookshelf_action_deselect_all">取消全选</string>

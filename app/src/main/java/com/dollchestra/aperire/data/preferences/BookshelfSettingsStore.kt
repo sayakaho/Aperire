@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dollchestra.aperire.domain.library.BookshelfCategory
+import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
@@ -33,6 +34,7 @@ class BookshelfSettingsStore(context: Context) {
         val SELECTED_CATEGORY = stringPreferencesKey("selected_category")
 
         val VIEW_MODE = stringPreferencesKey("view_mode")
+        val GROUP_BY = stringPreferencesKey("group_by")
         val COVER_ONLY = booleanPreferencesKey("cover_only")
         val DIRECT_READING = booleanPreferencesKey("direct_reading")
         val SKEUOMORPHIC_COVER = booleanPreferencesKey("skeuomorphic_cover")
@@ -73,6 +75,7 @@ class BookshelfSettingsStore(context: Context) {
         }
         .map { preferences ->
             val viewMode = preferences[Keys.VIEW_MODE].toEnumOrDefault(BookshelfSettings.DEFAULT.viewMode)
+            val groupBy = preferences[Keys.GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.groupBy)
             val coverOnly = preferences[Keys.COVER_ONLY] ?: BookshelfSettings.DEFAULT.coverOnly
             val directReading = preferences[Keys.DIRECT_READING] ?: BookshelfSettings.DEFAULT.directReading
             val skeuomorphicCover = preferences[Keys.SKEUOMORPHIC_COVER] ?: BookshelfSettings.DEFAULT.skeuomorphicCover
@@ -91,6 +94,7 @@ class BookshelfSettingsStore(context: Context) {
 
             BookshelfSettings(
                 viewMode = viewMode,
+                groupBy = groupBy,
                 coverOnly = coverOnly,
                 directReading = directReading,
                 skeuomorphicCover = skeuomorphicCover,
@@ -129,11 +133,14 @@ class BookshelfSettingsStore(context: Context) {
 
     suspend fun updateViewMode(mode: BookshelfViewMode) = updateKey(Keys.VIEW_MODE, mode.name)
 
+    suspend fun updateGroupBy(groupBy: BookshelfGroupBy) = updateKey(Keys.GROUP_BY, groupBy.name)
+
     suspend fun updateSettings(settings: BookshelfSettings, overwriteCustomCategories: Boolean = false) {
         val targetCategoriesOrder = if (overwriteCustomCategories) cleanAndSerializeCategories(settings.customCategories) else null
         context.bookshelfDataStore.edit { preferences ->
             val sameCategories = !overwriteCustomCategories || preferences[Keys.CATEGORIES_ORDER] == targetCategoriesOrder
             if (preferences[Keys.VIEW_MODE] == settings.viewMode.name &&
+                preferences[Keys.GROUP_BY] == settings.groupBy.name &&
                 preferences[Keys.COVER_ONLY] == settings.coverOnly &&
                 preferences[Keys.DIRECT_READING] == settings.directReading &&
                 preferences[Keys.SKEUOMORPHIC_COVER] == settings.skeuomorphicCover &&
@@ -151,6 +158,7 @@ class BookshelfSettingsStore(context: Context) {
                 return@edit
             }
             preferences[Keys.VIEW_MODE] = settings.viewMode.name
+            preferences[Keys.GROUP_BY] = settings.groupBy.name
             preferences[Keys.COVER_ONLY] = settings.coverOnly
             preferences[Keys.DIRECT_READING] = settings.directReading
             preferences[Keys.SKEUOMORPHIC_COVER] = settings.skeuomorphicCover

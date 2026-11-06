@@ -13,11 +13,9 @@ class BookshelfTest {
     @Test
     fun builtInCategories_haveCorrectKeys() {
         assertEquals("all", BookshelfCategory.All.key)
-        assertEquals("author", BookshelfCategory.Author.key)
-        assertEquals("series", BookshelfCategory.Series.key)
 
         assertEquals(
-            listOf(BookshelfCategory.All, BookshelfCategory.Author, BookshelfCategory.Series),
+            listOf(BookshelfCategory.All),
             BookshelfCategory.BUILT_IN
         )
     }
@@ -32,8 +30,8 @@ class BookshelfTest {
     @Test
     fun fromKey_resolvesStandardKeys() {
         assertEquals(BookshelfCategory.All, BookshelfCategory.fromKey("all"))
-        assertEquals(BookshelfCategory.Author, BookshelfCategory.fromKey("author"))
-        assertEquals(BookshelfCategory.Series, BookshelfCategory.fromKey("series"))
+        assertEquals(BookshelfCategory.All, BookshelfCategory.fromKey("author"))
+        assertEquals(BookshelfCategory.All, BookshelfCategory.fromKey("series"))
     }
 
     @Test
@@ -71,6 +69,7 @@ class BookshelfTest {
     fun defaultSettings_haveExpectedDefaults() {
         val defaultSettings = BookshelfSettings()
         assertEquals(BookshelfViewMode.Grid, defaultSettings.viewMode)
+        assertEquals(BookshelfGroupBy.None, defaultSettings.groupBy)
         assertFalse(defaultSettings.coverOnly)
         assertTrue(defaultSettings.directReading)
         assertTrue(defaultSettings.skeuomorphicCover)
@@ -84,6 +83,13 @@ class BookshelfTest {
         assertEquals(emptyList<String>(), defaultSettings.customCategories)
         assertFalse(defaultSettings.refreshAutoScan)
         assertFalse(defaultSettings.refreshCloudSync)
+    }
+
+    @Test
+    fun groupByEnum_hasCorrectStringResources() {
+        assertEquals(R.string.bookshelf_group_by_none, BookshelfGroupBy.None.labelRes)
+        assertEquals(R.string.bookshelf_group_by_author, BookshelfGroupBy.Author.labelRes)
+        assertEquals(R.string.bookshelf_group_by_series, BookshelfGroupBy.Series.labelRes)
     }
 
     @Test

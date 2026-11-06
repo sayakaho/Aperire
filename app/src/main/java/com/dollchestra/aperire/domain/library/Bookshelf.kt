@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.domain.library
 
+import com.dollchestra.aperire.domain.book.Book
 import kotlinx.serialization.Serializable
 
 /**
@@ -31,8 +32,6 @@ sealed interface BookshelfCategory {
     ) : BookshelfCategory
 
     data object All : BuiltIn(key = "all")
-    data object Author : BuiltIn(key = "author")
-    data object Series : BuiltIn(key = "series")
 
     data class Custom(val name: String) : BookshelfCategory {
         override val key: String = "$PREFIX$name"
@@ -43,18 +42,26 @@ sealed interface BookshelfCategory {
     }
 
     companion object {
-        val BUILT_IN: List<BookshelfCategory> = listOf(All, Author, Series)
+        val BUILT_IN: List<BookshelfCategory> = listOf(All)
 
         fun fromKey(rawKey: String): BookshelfCategory = when (rawKey) {
-            All.key -> All
-            Author.key -> Author
-            Series.key -> Series
+            All.key, "author", "series" -> All
             else -> {
                 val name = rawKey.removePrefix(Custom.PREFIX)
                 Custom(name)
             }
         }
     }
+}
+
+/**
+ * 书架视图分组模式。
+ */
+@Serializable
+enum class BookshelfGroupBy {
+    None,
+    Author,
+    Series
 }
 
 /**
@@ -93,6 +100,7 @@ enum class BookshelfSortOrder {
 @Serializable
 data class BookshelfSettings(
     val viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
+    val groupBy: BookshelfGroupBy = BookshelfGroupBy.None,
     val coverOnly: Boolean = false,
     val directReading: Boolean = true,
     val skeuomorphicCover: Boolean = true,
@@ -109,6 +117,32 @@ data class BookshelfSettings(
 ) {
     companion object {
         val DEFAULT = BookshelfSettings()
+    }
+}
+
+/**
+ * 书架书籍分组实体。
+ */
+data class BookGroup(
+    val type: BookshelfGroupBy,
+    val name: String,
+    val books: List<Book>
+) {
+    val bookCount: Int get() = books.size
+}
+
+/**
+ * 书架界面渲染展示条目（单本书籍或聚合分组）。
+ */
+sealed interface BookshelfDisplayItem {
+    val id: String
+
+    data class SingleBook(val book: Book) : BookshelfDisplayItem {
+        override val id: String = "book_${book.id}"
+    }
+
+    data class Group(val group: BookGroup) : BookshelfDisplayItem {
+        override val id: String = "group_${group.type.name}_${group.name}"
     }
 }
 

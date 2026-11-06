@@ -8,8 +8,16 @@
     <string name="bookshelf_parsing">Parsing chapters…</string>
 
     <!-- Batch Actions & Selection -->
-    <string name="bookshelf_action_sort">Sort</string>
+    <string name="bookshelf_action_sort">Sort &amp; Group</string>
     <string name="bookshelf_sort_sheet_title">Sort by</string>
+    <string name="bookshelf_group_by_title">Group by</string>
+    <string name="bookshelf_group_by_none">None</string>
+    <string name="bookshelf_group_by_author">Author</string>
+    <string name="bookshelf_group_by_series">Series</string>
+    <string name="bookshelf_group_unknown_author">Unknown Author</string>
+    <string name="bookshelf_group_unknown_series">Standalone</string>
+    <string name="bookshelf_group_book_count">%1$d books</string>
+    <string name="bookshelf_group_view_all">View all</string>
     <string name="bookshelf_selection_count">%1$d selected</string>
     <string name="bookshelf_action_select_all">Select all</string>
     <string name="bookshelf_action_deselect_all">Deselect all</string>
