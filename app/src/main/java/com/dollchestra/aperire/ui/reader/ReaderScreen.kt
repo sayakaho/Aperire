@@ -718,7 +718,13 @@ fun ReaderScreen(
                         .pointerInput(showControls) {
                             if (!showControls) return@pointerInput
                             detectTapGestures(
-                                onTap = { showControls = false }
+                                onTap = {
+                                    if (showMoreActionsMenu) {
+                                        showMoreActionsMenu = false
+                                    } else {
+                                        showControls = false
+                                    }
+                                }
                             )
                         }
                 )
@@ -774,6 +780,7 @@ fun ReaderScreen(
                     actions = dockActions,
                     isMoreActionsOpen = showMoreActionsMenu,
                     onToggleMoreActions = { showMoreActionsMenu = !showMoreActionsMenu },
+                    onReorderActions = viewModel::updateDockActionOrder,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .graphicsLayer {
