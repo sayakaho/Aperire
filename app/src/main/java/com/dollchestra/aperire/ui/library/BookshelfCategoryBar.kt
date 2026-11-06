@@ -25,12 +25,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.dollchestra.aperire.ui.components.AperireMenuItem
+import com.dollchestra.aperire.ui.components.AperirePopoverMenu
+import com.dollchestra.aperire.ui.components.PopoverAlignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,10 +48,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -140,10 +139,13 @@ fun BookshelfCategoryFloatingDock(
     val leftMaxFadePx = with(density) { 6.dp.toPx() }
     val rightMaxFadePx = with(density) { 12.dp.toPx() }
     val indicatorColor = MaterialTheme.colorScheme.primaryContainer
+    val dockBgColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.90f)
+    val fadeColorsLeft = remember(dockBgColor) { listOf(dockBgColor, Color.Transparent) }
+    val fadeColorsRight = remember(dockBgColor) { listOf(Color.Transparent, dockBgColor) }
 
     Surface(
         shape = DockShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.90f),
+        color = dockBgColor,
         shadowElevation = ElevationTokens.CompactDock.shadow,
         modifier = modifier
             .fillMaxWidth()
@@ -160,7 +162,6 @@ fun BookshelfCategoryFloatingDock(
                     .onGloballyPositioned { coordinates ->
                         viewportWidth = coordinates.size.width
                     }
-                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                     .drawWithContent {
                         drawContent()
                         val scrollVal = scrollState.value
@@ -171,25 +172,23 @@ fun BookshelfCategoryFloatingDock(
                         if (leftFade > 0f) {
                             drawRect(
                                 brush = Brush.horizontalGradient(
-                                    colors = listOf(Color.Transparent, Color.Black),
+                                    colors = fadeColorsLeft,
                                     startX = 0f,
                                     endX = leftFade
                                 ),
                                 topLeft = Offset.Zero,
-                                size = Size(leftFade, size.height),
-                                blendMode = BlendMode.DstIn
+                                size = Size(leftFade, size.height)
                             )
                         }
                         if (rightFade > 0f) {
                             drawRect(
                                 brush = Brush.horizontalGradient(
-                                    colors = listOf(Color.Black, Color.Transparent),
+                                    colors = fadeColorsRight,
                                     startX = size.width - rightFade,
                                     endX = size.width
                                 ),
                                 topLeft = Offset(size.width - rightFade, 0f),
-                                size = Size(rightFade, size.height),
-                                blendMode = BlendMode.DstIn
+                                size = Size(rightFade, size.height)
                             )
                         }
                     }
@@ -250,10 +249,10 @@ private fun ExpressiveCategoryDockItem(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    // 单一选中进度驱动全部配色，保证文字与计数胶囊同步流转
+    // 单一选中进度驱动全部配色，采用敏捷弹簧阻尼收敛重组帧率
     val selectionProgress by animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = MotionTokens.SnappyToggleFloat,
         label = "cat_dock_item_selection"
     )
     val colors = MaterialTheme.colorScheme
@@ -379,17 +378,18 @@ private fun CategoryDockOverflowButton(
             )
         }
 
-        DropdownMenu(
+        AperirePopoverMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false }
+            onDismissRequest = { expanded = false },
+            alignment = PopoverAlignment.End,
+            width = 180.dp
         ) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.bookshelf_add_category_title)) },
+            AperireMenuItem(
+                text = stringResource(R.string.bookshelf_add_category_title),
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
+                        contentDescription = null
                     )
                 },
                 onClick = {
@@ -397,13 +397,12 @@ private fun CategoryDockOverflowButton(
                     onAddCategoryClick()
                 }
             )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.bookshelf_settings_category_title)) },
+            AperireMenuItem(
+                text = stringResource(R.string.bookshelf_settings_category_title),
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Category,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
+                        contentDescription = null
                     )
                 },
                 onClick = {
@@ -418,8 +417,6 @@ private fun CategoryDockOverflowButton(
 @Composable
 private fun BookshelfCategory.displayName(): String = when (this) {
     BookshelfCategory.All -> stringResource(R.string.bookshelf_category_all)
-    BookshelfCategory.Author -> stringResource(R.string.bookshelf_category_author)
-    BookshelfCategory.Series -> stringResource(R.string.bookshelf_category_series)
     is BookshelfCategory.Custom -> this.name
 }
 
@@ -430,15 +427,14 @@ private fun BookshelfCategoryFloatingDockPreview() {
         BookshelfCategoryFloatingDock(
             categories = listOf(
                 BookshelfCategory.All,
-                BookshelfCategory.Author,
-                BookshelfCategory.Series,
-                BookshelfCategory.Custom("轻小说")
+                BookshelfCategory.Custom("轻小说"),
+                BookshelfCategory.Custom("文学")
             ),
             selectedCategory = BookshelfCategory.All,
             onCategorySelect = {},
             onAddCategoryClick = {},
             onManageCategoriesClick = {},
-            counts = mapOf(BookshelfCategory.All.key to 42, BookshelfCategory.Author.key to 15)
+            counts = mapOf(BookshelfCategory.All.key to 42)
         )
     }
 }

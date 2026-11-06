@@ -153,10 +153,14 @@ fun HistoryContent(
                 modifier = Modifier.fillMaxSize()
             ) {
                 sections.forEach { section ->
-                    item(key = sectionKey(section)) {
+                    item(key = sectionKey(section), contentType = "section_header") {
                         SectionHeader(title = sectionTitle(section, monthFormatter))
                     }
-                    items(section.entries, key = { it.book.id }) { entry ->
+                    items(
+                        items = section.entries,
+                        key = { it.book.id },
+                        contentType = { "history_book_card" }
+                    ) { entry ->
                         val book = entry.book
                         val lastChapter = progressMap[book.id]?.resumeChapterIndex ?: 0
                         val isOpeningAsCover = book.isOpeningAsCover(lastChapter)

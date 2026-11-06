@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -359,10 +360,22 @@ fun BookImportContent(
             label = "ready_entrance_progress"
         )
 
+        val readyStage = state.stage as? ImportWorkspaceStage.Ready
+        val isFlatList = when (val layout = readyStage?.layout) {
+            is ImportListLayout.Flat -> true
+            is ImportListLayout.Grouped -> layout.groups.isEmpty() && layout.manualBooks.isEmpty()
+            null -> false
+        }
+        val listArrangement = if (isFlatList) {
+            Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
+        } else {
+            Arrangement.spacedBy(10.dp)
+        }
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = listArrangement
         ) {
             if (isReadyStage) {
                 item(key = "_import_from_file_button") {
@@ -370,6 +383,7 @@ fun BookImportContent(
                         onClick = onOpenFilePicker,
                         enabled = !state.isBusy,
                         modifier = readyItemModifier(readyEntranceProgress)
+                            .then(if (isFlatList) Modifier.padding(bottom = 8.dp) else Modifier)
                     )
                 }
             }
@@ -572,9 +586,9 @@ fun BookImportContent(
                             }
 
                             if (layout.standaloneBooks.isNotEmpty()) {
-                                item(key = "_standalone_books_section") {
-                                    val sectionModifier = readyItemModifier(readyEntranceProgress)
-                                    if (layout.groups.isNotEmpty()) {
+                                if (layout.groups.isNotEmpty()) {
+                                    item(key = "_standalone_books_section") {
+                                        val sectionModifier = readyItemModifier(readyEntranceProgress)
                                         val isExpanded = "/" !in collapsedGroupKeys
                                         ImportFolderGroupCard(
                                             folderName = "/",
@@ -592,18 +606,25 @@ fun BookImportContent(
                                             onToggleAllInGroup = onToggleGroup,
                                             modifier = sectionModifier
                                         )
-                                    } else {
-                                        SegmentedGroup(modifier = sectionModifier.fillMaxWidth()) {
-                                            items(layout.standaloneBooks, key = { it.uriString }) { book ->
-                                                BookCandidateListItem(
-                                                    book = book,
-                                                    isChecked = book.uriString in state.selectedUris,
-                                                    onToggle = { checked ->
-                                                        onToggleBook(book.uriString, checked)
-                                                    }
-                                                )
-                                            }
-                                        }
+                                    }
+                                } else {
+                                    itemsIndexed(
+                                        items = layout.standaloneBooks,
+                                        key = { _, book -> book.uriString },
+                                        contentType = { _, _ -> "import_candidate_book" }
+                                    ) { index, book ->
+                                        BookCandidateListItem(
+                                            book = book,
+                                            isChecked = book.uriString in state.selectedUris,
+                                            shapes = segmentedListItemShapes(
+                                                index = index,
+                                                count = layout.standaloneBooks.size
+                                            ),
+                                            onToggle = { checked ->
+                                                onToggleBook(book.uriString, checked)
+                                            },
+                                            modifier = readyItemModifier(readyEntranceProgress).fillMaxWidth()
+                                        )
                                     }
                                 }
                             }
@@ -629,20 +650,23 @@ fun BookImportContent(
                             }
                         }
                         is ImportListLayout.Flat -> {
-                            item(key = "_flat_books_group") {
-                                SegmentedGroup(
+                            itemsIndexed(
+                                items = layout.books,
+                                key = { _, book -> book.uriString },
+                                contentType = { _, _ -> "import_candidate_book" }
+                            ) { index, book ->
+                                BookCandidateListItem(
+                                    book = book,
+                                    isChecked = book.uriString in state.selectedUris,
+                                    shapes = segmentedListItemShapes(
+                                        index = index,
+                                        count = layout.books.size
+                                    ),
+                                    onToggle = { checked ->
+                                        onToggleBook(book.uriString, checked)
+                                    },
                                     modifier = readyItemModifier(readyEntranceProgress).fillMaxWidth()
-                                ) {
-                                    items(layout.books, key = { it.uriString }) { book ->
-                                        BookCandidateListItem(
-                                            book = book,
-                                            isChecked = book.uriString in state.selectedUris,
-                                            onToggle = { checked ->
-                                                onToggleBook(book.uriString, checked)
-                                            }
-                                        )
-                                    }
-                                }
+                                )
                             }
                         }
                     }
