@@ -59,35 +59,10 @@ class BookScanner(private val context: Context) {
         }
 
         /**
-         * 解码百分号编码并保留 '+' 原字符，避免被替换为空格。
+         * 解码百分号编码并保留 '+' 原字符（原生 Uri.decode 规范兼容）。
          */
         fun decodePercent(input: String): String {
-            if (!input.contains('%')) return input
-            val bytes = ByteArrayOutputStream(input.length)
-            var i = 0
-            while (i < input.length) {
-                val c = input[i]
-                if (c == '%' && i + 2 < input.length) {
-                    val hex = input.substring(i + 1, i + 3)
-                    val byteVal = hex.toIntOrNull(16)
-                    if (byteVal != null) {
-                        bytes.write(byteVal)
-                        i += 3
-                        continue
-                    }
-                }
-                if (c.code < 0x80) {
-                    bytes.write(c.code)
-                    i++
-                } else {
-                    val codePoint = input.codePointAt(i)
-                    val charCount = Character.charCount(codePoint)
-                    val charBytes = input.substring(i, i + charCount).toByteArray(Charsets.UTF_8)
-                    bytes.write(charBytes, 0, charBytes.size)
-                    i += charCount
-                }
-            }
-            return bytes.toString(Charsets.UTF_8.name())
+            return android.net.Uri.decode(input) ?: input
         }
 
         fun extractDirectoryDisplayName(dirUriString: String): String {

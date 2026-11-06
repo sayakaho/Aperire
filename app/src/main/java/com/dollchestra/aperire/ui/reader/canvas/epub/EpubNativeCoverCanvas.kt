@@ -54,7 +54,6 @@ import com.dollchestra.aperire.domain.reader.DampedPullDirection
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
-import com.dollchestra.aperire.ui.components.coverMemoryCache
 import com.dollchestra.aperire.ui.theme.bookCoverShape
 
 /**
@@ -88,32 +87,15 @@ fun EpubNativeCoverCanvas(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
 
-    val targetRelative = remember(book.id, book.coverPath, book.bookUuid) {
-        if (!book.coverPath.isNullOrEmpty()) book.coverPath
-        else "covers/${book.bookUuid.ifBlank { book.id.toString() }}.jpg"
-    }
-    val fullscreenCacheKey = remember(targetRelative) { "$targetRelative#fullscreen" }
-    val thumbnailCacheKey = remember(book.id, book.coverPath) {
-        if (!book.coverPath.isNullOrEmpty()) book.coverPath
-        else if (book.id != 0L) "covers/${book.id}.jpg"
-        else null
-    }
-    val fallbackInitialBitmap = remember(fullscreenCacheKey, thumbnailCacheKey) {
-        coverMemoryCache[fullscreenCacheKey] ?: (thumbnailCacheKey?.let { coverMemoryCache[it] })
-    }
-
     val coverBitmap by produceState<ImageBitmap?>(
-        initialValue = fallbackInitialBitmap,
-        key1 = fullscreenCacheKey
+        initialValue = null,
+        key1 = book.id,
+        key2 = book.coverPath
     ) {
-        if (coverMemoryCache[fullscreenCacheKey] != null) return@produceState
         val displayMetrics = context.resources.displayMetrics
         val reqWidth = displayMetrics.widthPixels.coerceAtLeast(720)
         val reqHeight = displayMetrics.heightPixels.coerceAtLeast(1280)
         val bitmap = onResolveCoverBitmap?.invoke(reqWidth, reqHeight)?.asImageBitmap()
-        if (bitmap != null) {
-            coverMemoryCache.put(fullscreenCacheKey, bitmap)
-        }
         value = bitmap
     }
 

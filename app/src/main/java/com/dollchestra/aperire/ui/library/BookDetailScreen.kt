@@ -65,6 +65,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -117,7 +118,7 @@ import com.dollchestra.aperire.ui.components.SectionHeader
 import com.dollchestra.aperire.ui.components.SegmentedGroup
 import com.dollchestra.aperire.ui.components.TocListPane
 import com.dollchestra.aperire.ui.components.TopNodeRail
-import com.dollchestra.aperire.ui.components.rememberCoverBlurBitmap
+import com.dollchestra.aperire.ui.components.resolveCoverFile
 import com.dollchestra.aperire.ui.components.smoothJumpToItem
 import com.dollchestra.aperire.ui.motion.MotionTokens
 import com.dollchestra.aperire.ui.theme.CardShape
@@ -287,11 +288,10 @@ fun BookDetailContent(
         val currentChapterIndex = uiState.progress?.resumeChapterIndex ?: 0
         val progressPercent = uiState.progress?.readProgressPercent ?: 0f
 
-        val coverBlurBitmap by rememberCoverBlurBitmap(
-            bookId = book.id,
-            coverPath = book.coverPath,
-            bookUuid = book.bookUuid
-        )
+        val context = LocalContext.current
+        val coverFile = remember(book.id, book.coverPath, book.bookUuid) {
+            resolveCoverFile(context, book.id, book.coverPath, book.bookUuid)
+        }
 
         val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val density = LocalDensity.current
@@ -320,7 +320,9 @@ fun BookDetailContent(
             window?.let { WindowCompat.getInsetsController(it, currentView) }
         }
         val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-        val isScrolled = collapseState.isScrolled
+        val isScrolled by remember(collapseState) {
+            derivedStateOf { collapseState.isScrolled }
+        }
 
         DisposableEffect(insetsController, isDarkTheme, isScrolled) {
             val prevLightStatusBars = insetsController?.isAppearanceLightStatusBars ?: true
@@ -445,8 +447,7 @@ fun BookDetailContent(
             ) {
                 // ==================== Layer 0: 最底层全屏封面模糊背景 ====================
                 CoverBlurBackdrop(
-                    coverBitmap = coverBlurBitmap,
-                    isPreblurred = coverBlurBitmap != null,
+                    coverFile = coverFile,
                     alignment = Alignment.TopCenter,
                     scrim = CoverBlurScrim.ReaderDark(
                         dimColor = Color.Black,
