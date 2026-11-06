@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -226,7 +227,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         _selectedCategoryIds
     ) { raw, categories, isImporting, selectedUris, selectedCategoryIds ->
         buildUiState(raw, categories, isImporting, selectedUris, selectedCategoryIds)
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = BookImportUiState()

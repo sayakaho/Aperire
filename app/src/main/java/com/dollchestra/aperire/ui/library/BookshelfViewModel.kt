@@ -6,6 +6,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.library.BookGroup
+import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
+import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.library.BookManagementSettings
@@ -21,6 +24,7 @@ import com.dollchestra.aperire.domain.library.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.ui.components.preloadAvatarBitmap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -35,6 +39,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -44,6 +49,7 @@ import kotlinx.coroutines.launch
  */
 data class BookshelfUiState(
     val books: List<Book> = emptyList(),
+    val displayItems: List<BookshelfDisplayItem> = emptyList(),
     val readingProgressMap: Map<Long, ReadingProgress> = emptyMap(),
     val selectedCategory: BookshelfCategory = BookshelfCategory.All,
     val allCategories: List<BookshelfCategory> = BookshelfCategory.BUILT_IN,
@@ -86,6 +92,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val _books = MutableStateFlow<List<Book>>(emptyList())
     val books: StateFlow<List<Book>> = _books.asStateFlow()
 
+    private val _displayItems = MutableStateFlow<List<BookshelfDisplayItem>>(emptyList())
+    val displayItems: StateFlow<List<BookshelfDisplayItem>> = _displayItems.asStateFlow()
+
     private val _categoryBookCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
     val categoryBookCounts: StateFlow<Map<String, Int>> = _categoryBookCounts.asStateFlow()
 
@@ -125,10 +134,12 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 settingsStore.settingsFlow
             ) { allBooks, categories, categoryBookMap, selectedCat, currentSettings ->
                 val fullList = filterAndSortBooks(allBooks, categories, categoryBookMap, selectedCat, currentSettings)
+                val displayItems = buildDisplayItems(fullList, currentSettings)
                 val counts = calculateCategoryBookCounts(allBooks, categories, categoryBookMap, currentSettings.customCategories)
-                fullList to counts
-            }.collect { (fullList, counts) ->
+                Triple(fullList, displayItems, counts)
+            }.flowOn(Dispatchers.Default).collect { (fullList, displayItems, counts) ->
                 _books.value = fullList
+                _displayItems.value = displayItems
                 _categoryBookCounts.value = counts
                 _isInitialDataLoaded.value = true
             }
@@ -182,8 +193,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     ): List<Book> {
         val filteredBooks = when (selectedCat) {
             is BookshelfCategory.All -> allBooks
-            is BookshelfCategory.Author -> allBooks.filter { !it.author.isNullOrBlank() }
-            is BookshelfCategory.Series -> allBooks.filter { !it.series.isNullOrBlank() }
             is BookshelfCategory.Custom -> {
                 val category = categories.find { it.name == selectedCat.name }
                 if (category == null) {
@@ -216,9 +225,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         customCategories: List<String>
     ): Map<String, Int> {
         val counts = mutableMapOf(
-            BookshelfCategory.All.key to allBooks.size,
-            BookshelfCategory.Author.key to allBooks.count { !it.author.isNullOrBlank() },
-            BookshelfCategory.Series.key to allBooks.count { !it.series.isNullOrBlank() }
+            BookshelfCategory.All.key to allBooks.size
         )
         val categoryIdByName = categories.associate { it.name to it.id }
         for (customName in customCategories) {
@@ -240,9 +247,64 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
+    private fun buildDisplayItems(
+        books: List<Book>,
+        settings: BookshelfSettings
+    ): List<BookshelfDisplayItem> {
+        return when (settings.groupBy) {
+            BookshelfGroupBy.None -> books.map { BookshelfDisplayItem.SingleBook(it) }
+            BookshelfGroupBy.Author -> {
+                val (withAuthor, noAuthor) = books.partition { !it.author.isNullOrBlank() }
+                val groups = withAuthor.groupBy { it.author!!.trim() }.map { (author, groupBooks) ->
+                    BookGroup(
+                        type = BookshelfGroupBy.Author,
+                        name = author,
+                        books = groupBooks
+                    )
+                }
+                val sortedGroups = sortBookGroups(groups, settings)
+                sortedGroups.map { BookshelfDisplayItem.Group(it) } + noAuthor.map { BookshelfDisplayItem.SingleBook(it) }
+            }
+            BookshelfGroupBy.Series -> {
+                val (withSeries, noSeries) = books.partition { !it.series.isNullOrBlank() }
+                val groups = withSeries.groupBy { it.series!!.trim() }.map { (series, groupBooks) ->
+                    val sortedSeriesBooks = groupBooks.sortedWith(
+                        compareBy<Book, Float?>(nullsLast()) { it.seriesPosition }
+                            .thenBy { it.createdAt }
+                    )
+                    BookGroup(
+                        type = BookshelfGroupBy.Series,
+                        name = series,
+                        books = sortedSeriesBooks
+                    )
+                }
+                val sortedGroups = sortBookGroups(groups, settings)
+                sortedGroups.map { BookshelfDisplayItem.Group(it) } + noSeries.map { BookshelfDisplayItem.SingleBook(it) }
+            }
+        }
+    }
+
+    private fun sortBookGroups(
+        groups: List<BookGroup>,
+        settings: BookshelfSettings
+    ): List<BookGroup> {
+        val comparator: Comparator<BookGroup> = when (settings.sortBy) {
+            BookshelfSortBy.Title -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            BookshelfSortBy.Author -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.books.firstOrNull()?.author.orEmpty() }
+            BookshelfSortBy.Series -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            BookshelfSortBy.DateAdded -> compareBy { it.books.maxOfOrNull { b -> b.createdAt } ?: 0L }
+            BookshelfSortBy.PublishDate -> compareBy(nullsLast()) { it.books.maxOfOrNull { b -> b.publishDate.orEmpty() } }
+        }
+        return if (settings.sortOrder == BookshelfSortOrder.Descending) {
+            groups.sortedWith(comparator.reversed())
+        } else {
+            groups.sortedWith(comparator)
+        }
+    }
+
     val uiState: StateFlow<BookshelfUiState> = combine(
-        combine(books, readingProgressMap) { b, rp ->
-            listOf(b, rp)
+        combine(books, displayItems, readingProgressMap) { b, di, rp ->
+            listOf(b, di, rp)
         },
         combine(selectedCategory, allCategories, categoryBookCounts, roomCategories) { sc, ac, cbc, rc ->
             listOf(sc, ac, cbc, rc)
@@ -254,7 +316,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         @Suppress("UNCHECKED_CAST")
         BookshelfUiState(
             books = p1[0] as List<Book>,
-            readingProgressMap = p1[1] as Map<Long, ReadingProgress>,
+            displayItems = p1[1] as List<BookshelfDisplayItem>,
+            readingProgressMap = p1[2] as Map<Long, ReadingProgress>,
             selectedCategory = p2[0] as BookshelfCategory,
             allCategories = p2[1] as List<BookshelfCategory>,
             categoryBookCounts = p2[2] as Map<String, Int>,
@@ -370,6 +433,15 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         pendingCategory.value = category
         viewModelScope.launch {
             settingsStore.selectCategory(category)
+        }
+    }
+
+    /**
+     * 更新书架视图分组模式。
+     */
+    fun setGroupBy(groupBy: BookshelfGroupBy) {
+        viewModelScope.launch {
+            settingsStore.updateGroupBy(groupBy)
         }
     }
 
