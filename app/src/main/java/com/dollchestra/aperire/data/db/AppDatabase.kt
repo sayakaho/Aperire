@@ -14,8 +14,7 @@ import androidx.room.RoomDatabase
         ReadingHistoryEntity::class,
         CategoryEntity::class,
         BookCategoryCrossRef::class,
-        BookmarkEntity::class,
-        HighlightEntity::class
+        BookmarkEntity::class
     ],
     version = 1,
     exportSchema = true
@@ -25,7 +24,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun bookDao(): BookDao
     abstract fun categoryDao(): CategoryDao
     abstract fun bookmarkDao(): BookmarkDao
-    abstract fun highlightDao(): HighlightDao
     abstract fun readingHistoryDao(): ReadingHistoryDao
 
     companion object {

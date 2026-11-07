@@ -30,7 +30,6 @@ data class ReaderCanvasState(
     val onResolveCurrentProgress: (() -> Pair<Int, Float>)? = null,
     val onChaptersHarvested: ((illustrations: List<com.dollchestra.aperire.domain.book.BookIllustration>, wordCount: Long) -> Unit)? = null,
     val onTextSelectionChanged: ((com.dollchestra.aperire.domain.reader.ReaderOutboundEvent.TextSelectionChanged) -> Unit)? = null,
-    val onHighlightClicked: ((com.dollchestra.aperire.domain.reader.ReaderOutboundEvent.HighlightClicked) -> Unit)? = null,
     val onBindController: ((com.dollchestra.aperire.ui.reader.canvas.epub.EpubEngineController) -> Unit)? = null,
     val onCanvasBoundsChanged: ((androidx.compose.ui.geometry.Offset) -> Unit)? = null,
     val onBack: (() -> Unit)? = null

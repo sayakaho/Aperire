@@ -214,38 +214,11 @@ sealed class ReaderInboundCommand {
     data object ClearSelection : ReaderInboundCommand()
 
     @Serializable
-    @SerialName("APPLY_HIGHLIGHTS")
-    data class ApplyHighlights(
-        val chapterIndex: Int,
-        val highlights: List<HighlightDto>
-    ) : ReaderInboundCommand()
-
-    @Serializable
-    @SerialName("PULSE_HIGHLIGHT")
-    data class PulseHighlight(
-        val highlightId: Long
-    ) : ReaderInboundCommand()
-
-    @Serializable
     @SerialName("APPLY_CUSTOM_CSS")
     data class ApplyCustomCss(
         val cssText: String
     ) : ReaderInboundCommand()
 }
-
-@Serializable
-data class HighlightDto(
-    val id: Long,
-    val colorHex: String,
-    val style: String,
-    val textExact: String,
-    val blockIndex: Int = 0,
-    val startOffset: Int = 0,
-    val endOffset: Int = 0,
-    val textPrefix: String? = null,
-    val textSuffix: String? = null,
-    val hasNote: Boolean = false
-)
 
 @Serializable
 data class SelectionRect(
@@ -309,15 +282,6 @@ sealed class ReaderOutboundEvent {
         val selectedText: String? = null,
         val rect: SelectionRect? = null,
         val anchor: TextAnchorPayload? = null
-    ) : ReaderOutboundEvent()
-
-    @Serializable
-    @SerialName("HIGHLIGHT_CLICKED")
-    data class HighlightClicked(
-        val highlightId: Long,
-        val colorHex: String,
-        val style: String,
-        val rect: SelectionRect
     ) : ReaderOutboundEvent()
 
     @Serializable

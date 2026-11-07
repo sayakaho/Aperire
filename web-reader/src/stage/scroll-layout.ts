@@ -15,7 +15,7 @@ import {
     type VisibleBlock
 } from '../utils';
 
-const SCROLL_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'vertical-mode']);
+const SCROLL_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'vertical-mode', 'dark-mode', 'hide-scrollbar']);
 
 /**
  * 垂直连续滚动模式下的物理分页与归一化进度度量纯函数

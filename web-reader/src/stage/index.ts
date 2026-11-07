@@ -281,7 +281,7 @@ export class StageManager implements StageEngine {
             chapterIndex,
             section: currentSection,
             newBodyClasses: Array.from(document.body.classList).filter(
-                (cls) => !cls.startsWith('mr-') && cls !== 'paged-mode' && cls !== 'vertical-mode'
+                (cls) => !cls.startsWith('mr-') && cls !== 'paged-mode' && cls !== 'vertical-mode' && cls !== 'dark-mode' && cls !== 'hide-scrollbar'
             ),
             url: window.location.href
         };
@@ -607,7 +607,7 @@ export class StageManager implements StageEngine {
                 chapterIndex: currentIdx,
                 section: currentSection,
                 newBodyClasses: Array.from(currentSection.classList).filter(
-                    (cls) => !cls.startsWith('mr-') && cls !== 'paged-mode' && cls !== 'vertical-mode'
+                    (cls) => !cls.startsWith('mr-') && cls !== 'paged-mode' && cls !== 'vertical-mode' && cls !== 'dark-mode' && cls !== 'hide-scrollbar'
                 )
             });
             engine.restoreProgress(0, currentBlockIndex, currentIdx);

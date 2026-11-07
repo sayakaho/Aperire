@@ -14,7 +14,6 @@ import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Bookmark
-import com.dollchestra.aperire.domain.book.Highlight
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.ReadingSession
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
@@ -40,13 +39,6 @@ class SyncCoordinator(
         val bookId: Long,
         val chapterIndex: Int,
         val charOffset: Int
-    )
-
-    private data class HighlightKey(
-        val bookId: Long,
-        val chapterIndex: Int,
-        val startCharOffset: Int,
-        val endCharOffset: Int
     )
 
     private val json = Json {
@@ -81,7 +73,6 @@ class SyncCoordinator(
             exportTime = metadata.updatedAt,
             progressCount = metadata.progress?.size ?: 0,
             bookmarkCount = metadata.annotations?.bookmarks?.size ?: 0,
-            highlightCount = metadata.annotations?.highlights?.size ?: 0,
             categoryCount = metadata.categories?.categories?.size ?: 0,
             historyCount = metadata.history?.size ?: 0,
             hasSettings = metadata.settings != null
@@ -192,20 +183,7 @@ class SyncCoordinator(
                     createdAt = bookmark.createdAt
                 )
             }
-            val highlights = annotationRepository.getAllHighlights().mapNotNull { highlight ->
-                val hash = bookIdToHash[highlight.bookId] ?: return@mapNotNull null
-                SyncHighlightItem(
-                    fileHash = hash,
-                    chapterIndex = highlight.chapterIndex,
-                    startCharOffset = highlight.startCharOffset,
-                    endCharOffset = highlight.endCharOffset,
-                    selectedText = highlight.selectedText,
-                    note = highlight.note,
-                    colorHex = highlight.colorHex,
-                    createdAt = highlight.createdAt
-                )
-            }
-            SyncAnnotationsRecord(bookmarks = bookmarks, highlights = highlights)
+            SyncAnnotationsRecord(bookmarks = bookmarks)
         } else null
 
         val categoriesRecord = if (settings.syncCategories) {
@@ -361,28 +339,6 @@ class SyncCoordinator(
                 )
             }
             annotationRepository.insertBookmarks(newBookmarks)
-        }
-
-        if (annotations.highlights.isNotEmpty()) {
-            val existingKeys = annotationRepository.getAllHighlights().map {
-                HighlightKey(it.bookId, it.chapterIndex, it.startCharOffset, it.endCharOffset)
-            }.toSet()
-            val newHighlights = annotations.highlights.mapNotNull { item ->
-                val book = booksByHash[item.fileHash] ?: return@mapNotNull null
-                val key = HighlightKey(book.id, item.chapterIndex, item.startCharOffset, item.endCharOffset)
-                if (key in existingKeys) return@mapNotNull null
-                Highlight(
-                    bookId = book.id,
-                    chapterIndex = item.chapterIndex,
-                    startCharOffset = item.startCharOffset,
-                    endCharOffset = item.endCharOffset,
-                    selectedText = item.selectedText,
-                    note = item.note,
-                    colorHex = item.colorHex,
-                    createdAt = item.createdAt
-                )
-            }
-            annotationRepository.insertHighlights(newHighlights)
         }
     }
 

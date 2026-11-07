@@ -274,28 +274,12 @@
 
     <!-- 選択テキスト浮動メニュー (Floating Selection Toolbar) -->
     <string name="reader_selection_copy">コピー</string>
-    <string name="reader_selection_highlight">ハイライト</string>
-    <string name="reader_selection_note">ノート</string>
     <string name="reader_selection_search">検索</string>
     <string name="reader_selection_share">共有</string>
     <string name="reader_selection_more">その他</string>
-    <string name="reader_selection_back">戻る</string>
-    <string name="reader_selection_palette">カラーパレット</string>
     <string name="reader_selection_web_search">ウェブ検索</string>
     <string name="reader_selection_copied_toast">クリップボードにコピーしました</string>
-    <string name="reader_selection_delete_highlight">ハイライトを削除</string>
-
-    <!-- ハイライトとメモ抽屉 (Highlights & Notes Sheet) -->
-    <string name="reader_note_title">メモ</string>
-    <string name="reader_note_edit_title">メモを編集</string>
-    <string name="reader_note_placeholder">感想やメモを入力…</string>
-    <string name="reader_note_save">保存</string>
-    <string name="reader_annotation_drawer_title">ハイライトとメモ</string>
-    <string name="reader_annotation_count">%1$d件のハイライト、%2$d件のメモ</string>
-    <string name="reader_annotation_empty">ハイライトやメモはまだありません</string>
-    <string name="reader_annotation_delete">削除</string>
 
     <!-- アクションドック ポップオーバー -->
-    <string name="reader_dock_label_annotations">メモ</string>
     <string name="reader_dock_more_actions">その他の機能</string>
 </resources>

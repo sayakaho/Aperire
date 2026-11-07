@@ -1,7 +1,6 @@
 import { initGestures } from './gestures';
 import { initSelection, clearSelection } from './selection';
 import { stageManager } from './stage';
-import { applyHighlights, pulseHighlight } from './stage/highlight';
 import { initViewportVars, syncAllThemeToDom, applyCustomCssToDom } from './theme';
 import {
     setupInboundBridge,
@@ -126,12 +125,6 @@ function handleReaderCommand(cmd: ReaderInboundCommand): void {
             break;
         case 'CLEAR_SELECTION':
             clearSelection();
-            break;
-        case 'APPLY_HIGHLIGHTS':
-            applyHighlights(cmd.chapterIndex, cmd.highlights);
-            break;
-        case 'PULSE_HIGHLIGHT':
-            pulseHighlight(cmd.highlightId);
             break;
         default: {
             const unknownCmd = cmd as { type?: string };

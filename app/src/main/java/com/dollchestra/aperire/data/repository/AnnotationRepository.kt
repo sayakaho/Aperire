@@ -4,24 +4,19 @@ import android.content.Context
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.BookmarkDao
 import com.dollchestra.aperire.data.db.BookmarkEntity
-import com.dollchestra.aperire.data.db.HighlightDao
-import com.dollchestra.aperire.data.db.HighlightEntity
 import com.dollchestra.aperire.domain.book.Bookmark
-import com.dollchestra.aperire.domain.book.Highlight
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 /**
- * 书签与划线笔记批注的持久化数据仓储。
+ * 书签持久化数据仓储。
  */
 class AnnotationRepository(
-    private val bookmarkDao: BookmarkDao,
-    private val highlightDao: HighlightDao
+    private val bookmarkDao: BookmarkDao
 ) {
 
     constructor(context: Context) : this(
-        bookmarkDao = AppDatabase.getInstance(context).bookmarkDao(),
-        highlightDao = AppDatabase.getInstance(context).highlightDao()
+        bookmarkDao = AppDatabase.getInstance(context).bookmarkDao()
     )
 
     suspend fun getAllBookmarks(): List<Bookmark> =
@@ -44,28 +39,4 @@ class AnnotationRepository(
 
     suspend fun deleteBookmark(id: Long): Int =
         bookmarkDao.deleteBookmark(id)
-
-    suspend fun getAllHighlights(): List<Highlight> =
-        highlightDao.getAllHighlights().map { it.toDomain() }
-
-    suspend fun insertHighlights(highlights: List<Highlight>) {
-        if (highlights.isNotEmpty()) {
-            highlightDao.insertHighlights(highlights.map { HighlightEntity.fromDomain(it) })
-        }
-    }
-
-    fun getHighlights(bookId: Long): Flow<List<Highlight>> =
-        highlightDao.getHighlightsForBook(bookId).map { list -> list.map { it.toDomain() } }
-
-    suspend fun getHighlightCount(bookId: Long): Int =
-        highlightDao.getHighlightCountForBook(bookId)
-
-    fun getHighlightsForChapter(bookId: Long, chapterIndex: Int): Flow<List<Highlight>> =
-        highlightDao.getHighlightsForChapter(bookId, chapterIndex).map { list -> list.map { it.toDomain() } }
-
-    suspend fun addHighlight(highlight: Highlight): Long =
-        highlightDao.insertHighlight(HighlightEntity.fromDomain(highlight))
-
-    suspend fun deleteHighlight(id: Long): Int =
-        highlightDao.deleteHighlight(id)
 }

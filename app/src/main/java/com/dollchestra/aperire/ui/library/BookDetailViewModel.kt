@@ -68,7 +68,6 @@ data class BookDetailUiState(
     val totalChapters: Int = 0,
     val progress: ReadingProgress? = null,
     val bookmarkCount: Int = 0,
-    val highlightCount: Int = 0,
     val isDescriptionExpanded: Boolean = false
 )
 
@@ -76,8 +75,7 @@ private data class IoLoadedDetailData(
     val book: Book?,
     val chapters: List<Chapter>,
     val progress: ReadingProgress?,
-    val bookmarkCount: Int,
-    val highlightCount: Int
+    val bookmarkCount: Int
 )
 
 private data class ProcessedDetailData(
@@ -158,13 +156,12 @@ class BookDetailViewModel(
             }
 
             val app = getApplication<Application>()
-            val (book, chapters, progress, bookmarkCount, highlightCount) = withContext(Dispatchers.IO) {
+            val (book, chapters, progress, bookmarkCount) = withContext(Dispatchers.IO) {
                 val loadedBook = bookLibraryService.ensureBookMetadata(bookId)
                 val loadedChapters = bookRepository.getChapters(bookId)
                 val loadedProgress = bookRepository.getProgress(bookId)
                 val bCount = annotationRepository.getBookmarkCount(bookId)
-                val hCount = annotationRepository.getHighlightCount(bookId)
-                IoLoadedDetailData(loadedBook, loadedChapters, loadedProgress, bCount, hCount)
+                IoLoadedDetailData(loadedBook, loadedChapters, loadedProgress, bCount)
             }
 
             val processed = withContext(Dispatchers.Default) {
@@ -214,8 +211,7 @@ class BookDetailViewModel(
                 flatItems = processed.flatItems,
                 totalChapters = processed.totalChapters,
                 progress = progress,
-                bookmarkCount = bookmarkCount,
-                highlightCount = highlightCount
+                bookmarkCount = bookmarkCount
             )
         }
     }

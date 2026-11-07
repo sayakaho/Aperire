@@ -472,7 +472,6 @@ fun BookDetailContent(
                             progressPercent = progressPercent,
                             progress = uiState.progress,
                             bookmarkCount = uiState.bookmarkCount,
-                            highlightCount = uiState.highlightCount,
                             isDescriptionExpanded = uiState.isDescriptionExpanded,
                             onToggleDescription = { handleToggleDescription() },
                             onSelectChapter = { index -> onAction(BookDetailAction.OpenChapter(index)) },
@@ -720,7 +719,6 @@ private fun BookDetailSheet(
     progressPercent: Float,
     progress: ReadingProgress?,
     bookmarkCount: Int,
-    highlightCount: Int,
     isDescriptionExpanded: Boolean,
     onToggleDescription: () -> Unit,
     onSelectChapter: (Int) -> Unit,
@@ -988,7 +986,7 @@ private fun BookDetailSheet(
                                 },
                                 content = {
                                     Text(
-                                        text = stringResource(R.string.book_detail_bookmarks_highlights, bookmarkCount, highlightCount),
+                                        text = stringResource(R.string.book_detail_bookmarks, bookmarkCount),
                                         style = MaterialTheme.typography.bodyMedium
                                     )
                                 }

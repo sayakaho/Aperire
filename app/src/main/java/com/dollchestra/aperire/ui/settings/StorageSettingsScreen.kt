@@ -224,7 +224,7 @@ fun StorageSettingsScreen(
         val summaryDesc = stringResource(
             R.string.data_backup_restore_summary_desc,
             summary.progressCount,
-            summary.bookmarkCount + summary.highlightCount,
+            summary.bookmarkCount,
             summary.categoryCount
         )
 

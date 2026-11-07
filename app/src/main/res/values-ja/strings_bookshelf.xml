@@ -82,7 +82,7 @@
     <string name="book_detail_reading_now">読書中</string>
     <string name="book_detail_progress_percent">進捗：%1$d%%</string>
     <string name="book_detail_last_read">前回の読書：%1$s</string>
-    <string name="book_detail_bookmarks_highlights">%1$d 件のしおり · %2$d 件のハイライト</string>
+    <string name="book_detail_bookmarks">%1$d 件のしおり</string>
     <string name="book_detail_reset_progress">読書進捗をリセット</string>
     <string name="book_detail_reset_confirm_title">読書進捗をリセット</string>
     <string name="book_detail_reset_confirm_msg">読書進捗をリセットして最初に戻りますか？</string>

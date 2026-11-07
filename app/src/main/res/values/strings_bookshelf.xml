@@ -82,7 +82,7 @@
     <string name="book_detail_reading_now">Reading</string>
     <string name="book_detail_progress_percent">Progress: %1$d%%</string>
     <string name="book_detail_last_read">Last read: %1$s</string>
-    <string name="book_detail_bookmarks_highlights">%1$d bookmarks · %2$d highlights</string>
+    <string name="book_detail_bookmarks">%1$d bookmarks</string>
     <string name="book_detail_reset_progress">Reset Reading Progress</string>
     <string name="book_detail_reset_confirm_title">Reset Reading Progress</string>
     <string name="book_detail_reset_confirm_msg">Clear reading progress and return to the beginning?</string>

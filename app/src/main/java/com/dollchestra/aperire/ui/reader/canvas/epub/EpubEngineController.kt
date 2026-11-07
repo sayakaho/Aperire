@@ -93,19 +93,6 @@ class EpubEngineController(
         EpubBridgeCommander.sendCommand(webView, ReaderInboundCommand.ClearSelection)
     }
 
-    /**
-     * 向 Web Reader 同步当前章节的高亮标记列表。
-     */
-    fun applyHighlights(chapterIndex: Int, highlights: List<com.dollchestra.aperire.domain.reader.HighlightDto>) {
-        sendCommandOrQueue(ReaderInboundCommand.ApplyHighlights(chapterIndex, highlights))
-    }
-
-    /**
-     * 向 Web Reader 发送指定高亮条目的脉冲呼吸动效聚焦指令。
-     */
-    fun pulseHighlight(highlightId: Long) {
-        sendCommandOrQueue(ReaderInboundCommand.PulseHighlight(highlightId))
-    }
 
     var lastLoadedChapterIndex: Int? = null
         internal set
@@ -538,9 +525,6 @@ class EpubEngineController(
                 } else {
                     onTextSelectionChanged(event)
                 }
-            }
-            is ReaderOutboundEvent.HighlightClicked -> {
-                bridge?.state?.onHighlightClicked?.invoke(event)
             }
             is ReaderOutboundEvent.Error -> {
                 Log.e(TAG, "Web Reader Error: ${event.message}${event.stack?.let { "\n$it" }.orEmpty()}")

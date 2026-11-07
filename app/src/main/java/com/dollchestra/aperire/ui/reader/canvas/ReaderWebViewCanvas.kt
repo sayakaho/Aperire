@@ -206,25 +206,6 @@ fun ReaderWebViewCanvas(
         )
     }
 
-    LaunchedEffect(state.uiState.currentChapterIndex, state.uiState.currentChapterHighlights) {
-        val dtos = state.uiState.currentChapterHighlights.map { hl ->
-            val anchor = hl.parsedAnchor
-            com.dollchestra.aperire.domain.reader.HighlightDto(
-                id = hl.id,
-                colorHex = hl.colorHex,
-                style = hl.style.name,
-                textExact = hl.selectedText,
-                blockIndex = anchor?.blockIndex ?: 0,
-                startOffset = anchor?.startOffset ?: hl.startCharOffset,
-                endOffset = anchor?.endOffset ?: hl.endCharOffset,
-                textPrefix = anchor?.textPrefix,
-                textSuffix = anchor?.textSuffix,
-                hasNote = !hl.note.isNullOrBlank()
-            )
-        }
-        controller.applyHighlights(state.uiState.currentChapterIndex, dtos)
-    }
-
     val isCover = chapter.isCover || (state.uiState.currentChapterIndex == 0 && book.coverPath != null)
     ReaderVolumeKeyEffect(
         enabled = settings.volumeKeyTurn && !showControls && !isCover,

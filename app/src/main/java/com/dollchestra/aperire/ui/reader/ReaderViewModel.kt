@@ -15,8 +15,6 @@ import android.graphics.Bitmap
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Bookmark
-import com.dollchestra.aperire.domain.book.Highlight
-import com.dollchestra.aperire.domain.book.HighlightStyle
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.buildFullTocTree
 import com.dollchestra.aperire.domain.book.matchesOffset
@@ -266,12 +264,6 @@ class ReaderViewModel(
         initialValue = emptyList()
     )
 
-    val highlights: StateFlow<List<Highlight>> = annotationRepository.getHighlights(bookId).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
-
     private val _uiState = MutableStateFlow(ReaderUiState())
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
 
@@ -369,17 +361,6 @@ class ReaderViewModel(
                         tocTree = fullTocTree,
                         illustrations = parsedIllustrations
                     )
-                }
-            }
-
-            viewModelScope.launch {
-                annotationRepository.getHighlights(bookId).collect { list ->
-                    _uiState.update { current ->
-                        current.copy(
-                            allHighlights = list,
-                            currentChapterHighlights = list.filter { it.chapterIndex == current.currentChapterIndex }
-                        )
-                    }
                 }
             }
         }
@@ -513,8 +494,7 @@ class ReaderViewModel(
                 currentCharOffset = if (isCoverChapter || isToEnd) 0 else targetCharOffset,
                 seekRequestId = if (isCoverChapter) 0L else epoch,
                 currentPage = initialPage,
-                totalPages = knownTotalPages,
-                currentChapterHighlights = it.allHighlights.filter { hl -> hl.chapterIndex == chapterIndex }
+                totalPages = knownTotalPages
             )
         }
         if (!isToEnd || isCoverChapter) {
@@ -813,76 +793,6 @@ class ReaderViewModel(
     fun updateSettings(newSettings: ReadingSettings) {
         viewModelScope.launch {
             settingsStore.updateSettings(newSettings)
-        }
-    }
-
-    /**
-     * 新增用户正文划线批注。
-     */
-    fun addHighlight(
-        colorHex: String,
-        selectedText: String,
-        startOffset: Int = 0,
-        endOffset: Int = 0,
-        note: String? = null,
-        style: HighlightStyle = HighlightStyle.MARKER,
-        anchor: String? = null
-    ) {
-        val chapterIdx = _uiState.value.currentChapterIndex
-        viewModelScope.launch {
-            annotationRepository.addHighlight(
-                Highlight(
-                    bookId = bookId,
-                    chapterIndex = chapterIdx,
-                    startCharOffset = startOffset,
-                    endCharOffset = endOffset,
-                    selectedText = selectedText,
-                    note = note,
-                    colorHex = colorHex,
-                    style = style,
-                    anchor = anchor
-                )
-            )
-        }
-    }
-
-    /**
-     * 更新指定划线的用户想法批注。
-     */
-    fun updateHighlightNote(highlightId: Long, note: String?) {
-        viewModelScope.launch {
-            annotationRepository.updateNote(highlightId, note)
-        }
-    }
-
-    /**
-     * 更新指定划线的颜色与展现形态。
-     */
-    fun updateHighlightStyle(highlightId: Long, colorHex: String, style: HighlightStyle = HighlightStyle.MARKER) {
-        viewModelScope.launch {
-            annotationRepository.updateHighlightStyle(highlightId, colorHex, style)
-        }
-    }
-
-    /**
-     * 寻址并跳转至指定划线位置。
-     */
-    fun jumpToHighlight(highlight: Highlight) {
-        if (_uiState.value.currentChapterIndex != highlight.chapterIndex) {
-            switchChapter(
-                chapterIndex = highlight.chapterIndex,
-                targetCharOffset = highlight.startCharOffset,
-                isJump = true
-            )
-        }
-    }
-
-    /**
-     * 删除指定划线批注。
-     */
-    fun deleteHighlight(highlightId: Long) {
-        viewModelScope.launch {
-            annotationRepository.deleteHighlight(highlightId)
         }
     }
 }

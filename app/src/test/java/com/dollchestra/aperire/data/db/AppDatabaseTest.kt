@@ -2,7 +2,6 @@ package com.dollchestra.aperire.data.db
 
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.library.Category
-import com.dollchestra.aperire.domain.book.Highlight
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.data.repository.ExistingBookFingerprints
 import org.junit.Assert.assertEquals
@@ -93,34 +92,6 @@ class AppDatabaseTest {
         assertEquals(2000L, entity.endedAt)
         assertEquals(0, entity.startChapterIndex)
         assertEquals(2, entity.endChapterIndex)
-
-        val convertedBack = entity.toDomain()
-        assertEquals(domain, convertedBack)
-    }
-
-    @Test
-    fun testHighlightEntityMapping() {
-        val domain = Highlight(
-            id = 7L,
-            bookId = 1L,
-            chapterIndex = 0,
-            startCharOffset = 10,
-            endCharOffset = 25,
-            selectedText = "书中名言句子",
-            note = "很深刻的句子",
-            colorHex = "#4CAF50",
-            createdAt = 3000L
-        )
-        val entity = HighlightEntity.fromDomain(domain)
-        assertEquals(7L, entity.id)
-        assertEquals(1L, entity.bookId)
-        assertEquals(0, entity.chapterIndex)
-        assertEquals(10, entity.startCharOffset)
-        assertEquals(25, entity.endCharOffset)
-        assertEquals("书中名言句子", entity.selectedText)
-        assertEquals("很深刻的句子", entity.note)
-        assertEquals("#4CAF50", entity.colorHex)
-        assertEquals(3000L, entity.createdAt)
 
         val convertedBack = entity.toDomain()
         assertEquals(domain, convertedBack)

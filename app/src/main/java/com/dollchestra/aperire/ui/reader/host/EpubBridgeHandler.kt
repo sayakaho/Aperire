@@ -103,7 +103,6 @@ class EpubBridgeHandler(
         const val EVENT_NAV_ACK = "NAV_ACK"
         const val EVENT_PROGRESS_CHANGED = "PROGRESS_CHANGED"
         const val EVENT_TEXT_SELECTION_CHANGED = "TEXT_SELECTION_CHANGED"
-        const val EVENT_HIGHLIGHT_CLICKED = "HIGHLIGHT_CLICKED"
         const val EVENT_INIT_READY = "INIT_READY"
         const val EVENT_TAP_CENTER = "TAP_CENTER"
         const val EVENT_DOUBLE_TAP = "DOUBLE_TAP"
@@ -117,7 +116,6 @@ class EpubBridgeHandler(
             EVENT_NAV_ACK,
             EVENT_PROGRESS_CHANGED,
             EVENT_TEXT_SELECTION_CHANGED,
-            EVENT_HIGHLIGHT_CLICKED,
             EVENT_INIT_READY,
             EVENT_TAP_CENTER,
             EVENT_DOUBLE_TAP,
@@ -149,9 +147,6 @@ class EpubBridgeHandler(
                     }
                     EVENT_TEXT_SELECTION_CHANGED -> {
                         ReaderJson.decodeFromString<ReaderOutboundEvent.TextSelectionChanged>(safeJsonStr)
-                    }
-                    EVENT_HIGHLIGHT_CLICKED -> {
-                        ReaderJson.decodeFromString<ReaderOutboundEvent.HighlightClicked>(safeJsonStr)
                     }
                     EVENT_INIT_READY -> ReaderOutboundEvent.InitReady
                     EVENT_TAP_CENTER -> ReaderOutboundEvent.TapCenter

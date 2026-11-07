@@ -3,7 +3,6 @@ package com.dollchestra.aperire.ui.reader
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
-import com.dollchestra.aperire.domain.book.Highlight
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.reader.PhysicalPageTable
 import com.dollchestra.aperire.domain.reader.ReadingSettings
@@ -37,9 +36,7 @@ data class ReaderUiState(
     val isLoading: Boolean = true,
     val isSkeuomorphicCover: Boolean = true,
     val chapterBreakpoints: FloatArray = FloatArray(0),
-    val visibleDividers: List<Float> = emptyList(),
-    val currentChapterHighlights: List<Highlight> = emptyList(),
-    val allHighlights: List<Highlight> = emptyList()
+    val visibleDividers: List<Float> = emptyList()
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -68,8 +65,6 @@ data class ReaderUiState(
         if (isSkeuomorphicCover != other.isSkeuomorphicCover) return false
         if (!chapterBreakpoints.contentEquals(other.chapterBreakpoints)) return false
         if (visibleDividers != other.visibleDividers) return false
-        if (currentChapterHighlights != other.currentChapterHighlights) return false
-        if (allHighlights != other.allHighlights) return false
 
         return true
     }
@@ -96,8 +91,6 @@ data class ReaderUiState(
         result = 31 * result + isSkeuomorphicCover.hashCode()
         result = 31 * result + chapterBreakpoints.contentHashCode()
         result = 31 * result + visibleDividers.hashCode()
-        result = 31 * result + currentChapterHighlights.hashCode()
-        result = 31 * result + allHighlights.hashCode()
         return result
     }
 }

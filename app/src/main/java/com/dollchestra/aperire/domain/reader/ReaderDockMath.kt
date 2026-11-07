@@ -8,7 +8,6 @@ enum class ReaderDockAction {
     Gallery,
     AutoTurn,
     Bookmark,
-    Annotations,
     Settings,
     CycleTheme,
     BookmarkList

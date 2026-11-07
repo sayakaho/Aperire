@@ -3,38 +3,34 @@ package com.dollchestra.aperire.ui.reader.shell
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FormatColorText
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,48 +38,54 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.SelectionAnchorMath
+import com.dollchestra.aperire.ui.components.AperireMenuItem
+import com.dollchestra.aperire.ui.components.AperirePopoverMenu
+import com.dollchestra.aperire.ui.components.PopoverAlignment
 import com.dollchestra.aperire.ui.theme.ElevationTokens
 import com.dollchestra.aperire.ui.theme.PillShape
 
 /**
- * 经典划线预设颜色序列（黄、绿、粉、蓝、紫）。
- */
-val HIGHLIGHT_PRESET_COLORS: List<String> = listOf(
-    "#FFE082",
-    "#A5D6A7",
-    "#F48FB1",
-    "#90CAF9",
-    "#CE93D8"
-)
-
-/**
- * Material 3 Expressive 文本选区悬浮操作胶囊工具栏。
+ * 选中文本时的瞬态悬浮操作工具栏。
  *
- * 承担职责：
- * 1. 响应 Web 微内核上报的选区坐标，自适应锚定在选区上方/下方；
- * 2. 提供划线设色、写笔记、书内搜索、复制与分享等高频操作矩阵；
- * 3. 采用标准 MD3E 胶囊药丸轮廓与微弹簧物理入场动效。
+ * 专注于小说阅读场景下的即时动作（查词/翻译、复制、书内搜索、系统分享），
+ * 不维护任何持久化状态，随选区释放即刻销毁。
  */
 @Composable
 fun FloatingSelectionToolbar(
     visible: Boolean,
     position: SelectionAnchorMath.ToolbarPosition,
-    onHighlight: (colorHex: String) -> Unit,
-    onNote: () -> Unit,
-    onSearch: () -> Unit,
     onCopy: () -> Unit,
+    onSearch: () -> Unit,
     onShare: () -> Unit,
+    onWebSearch: () -> Unit,
+    onProcessTextAction: (ProcessTextAction) -> Unit,
+    onSizeMeasured: ((IntSize) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var showColorPalette by remember { mutableStateOf(false) }
-    var activeColorHex by remember { mutableStateOf(HIGHLIGHT_PRESET_COLORS.first()) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+
+    LaunchedEffect(visible) {
+        if (!visible) {
+            showMoreMenu = false
+        }
+    }
+
+    val context = LocalContext.current
+    val processTextActions = remember(context) {
+        ProcessTextHelper.queryProcessTextActions(context)
+    }
+
+    val primaryAction = processTextActions.firstOrNull()
+    val secondaryActions = if (processTextActions.size > 1) processTextActions.drop(1) else emptyList()
 
     val transformOrigin = when (position.placement) {
         SelectionAnchorMath.VerticalPlacement.ABOVE -> TransformOrigin(0.5f, 1f)
@@ -128,137 +130,20 @@ fun FloatingSelectionToolbar(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = ElevationTokens.FloatingBar.tonal,
             shadowElevation = ElevationTokens.FloatingBar.shadow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+            modifier = Modifier.onSizeChanged { onSizeMeasured?.invoke(it) }
         ) {
             Row(
                 modifier = Modifier
                     .height(44.dp)
-                    .padding(horizontal = 6.dp),
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                // 1. 划线主按钮与色彩指示
-                Box(
-                    modifier = Modifier
-                        .clip(PillShape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            if (showColorPalette) {
-                                onHighlight(activeColorHex)
-                                showColorPalette = false
-                            } else {
-                                onHighlight(activeColorHex)
-                            }
-                        }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.FormatColorText,
-                            contentDescription = stringResource(R.string.reader_selection_highlight),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(Color(android.graphics.Color.parseColor(activeColorHex)))
-                                .border(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), CircleShape)
-                        )
-                    }
-                }
-
-                // 2. 调色盘快速展开/收起切换
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .clickable { showColorPalette = !showColorPalette },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(14.dp)
-                            .clip(CircleShape)
-                            .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.8f), CircleShape)
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = showColorPalette,
-                    enter = fadeIn() + expandHorizontally(),
-                    exit = fadeOut() + shrinkHorizontally()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        HIGHLIGHT_PRESET_COLORS.forEach { colorHex ->
-                            val isSelected = activeColorHex == colorHex
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(android.graphics.Color.parseColor(colorHex)))
-                                    .border(
-                                        width = if (isSelected) 2.dp else 0.5.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                                        shape = CircleShape
-                                    )
-                                    .clickable {
-                                        activeColorHex = colorHex
-                                        onHighlight(colorHex)
-                                    }
-                            )
-                        }
-                    }
-                }
-
-                VerticalDivider(
-                    modifier = Modifier
-                        .height(18.dp)
-                        .padding(horizontal = 2.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                )
-
-                // 3. 写笔记
-                IconButton(
-                    onClick = onNote,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = stringResource(R.string.reader_selection_note),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                // 4. 书内搜索
-                IconButton(
-                    onClick = onSearch,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = stringResource(R.string.reader_selection_search),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                // 5. 复制
+                // 1. 复制
                 IconButton(
                     onClick = onCopy,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.ContentCopy,
@@ -268,17 +153,135 @@ fun FloatingSelectionToolbar(
                     )
                 }
 
-                // 6. 分享
+                // 2. 首选查词/翻译应用快捷方式（若设备上存在）
+                if (primaryAction != null) {
+                    IconButton(
+                        onClick = { onProcessTextAction(primaryAction) },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        if (primaryAction.icon != null) {
+                            Image(
+                                bitmap = primaryAction.icon,
+                                contentDescription = primaryAction.label,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Translate,
+                                contentDescription = primaryAction.label,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                // 3. 书内搜索
                 IconButton(
-                    onClick = onShare,
-                    modifier = Modifier.size(32.dp)
+                    onClick = onSearch,
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Share,
-                        contentDescription = stringResource(R.string.reader_selection_share),
+                        imageVector = Icons.Default.Search,
+                        contentDescription = stringResource(R.string.reader_selection_search),
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(18.dp)
                     )
+                }
+
+                VerticalDivider(
+                    modifier = Modifier
+                        .height(16.dp)
+                        .padding(horizontal = 2.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                )
+
+                // 4. 更多菜单（展开其他三方查词翻译、网页搜索、系统分享）
+                Box {
+                    IconButton(
+                        onClick = { showMoreMenu = true },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = stringResource(R.string.reader_selection_more),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    AperirePopoverMenu(
+                        expanded = showMoreMenu,
+                        onDismissRequest = { showMoreMenu = false },
+                        alignment = PopoverAlignment.End,
+                        width = 200.dp
+                    ) {
+                        if (secondaryActions.isNotEmpty()) {
+                            secondaryActions.forEach { action ->
+                                AperireMenuItem(
+                                    text = action.label,
+                                    leadingIcon = {
+                                        if (action.icon != null) {
+                                            Image(
+                                                bitmap = action.icon,
+                                                contentDescription = null,
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Default.Translate,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onProcessTextAction(action)
+                                    }
+                                )
+                            }
+
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        }
+
+                        AperireMenuItem(
+                            text = stringResource(R.string.reader_selection_web_search),
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Language,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            onClick = {
+                                showMoreMenu = false
+                                onWebSearch()
+                            }
+                        )
+
+                        AperireMenuItem(
+                            text = stringResource(R.string.reader_selection_share),
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Share,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            onClick = {
+                                showMoreMenu = false
+                                onShare()
+                            }
+                        )
+                    }
                 }
             }
         }

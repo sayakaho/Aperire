@@ -258,34 +258,6 @@ function tryDispatchTap(
         }
 
         const hitEl = document.elementFromPoint(clientX, clientY);
-        const highlightEl = hitEl?.closest<HTMLElement>('.mr-highlight');
-        if (highlightEl && highlightEl.dataset.highlightId) {
-            resetDoubleTapState();
-            const rect = highlightEl.getBoundingClientRect();
-            const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : 1;
-            const highlightId = parseInt(highlightEl.dataset.highlightId, 10);
-            if (!isNaN(highlightId)) {
-                Bridge.sendEvent('HIGHLIGHT_CLICKED', {
-                    highlightId,
-                    colorHex: highlightEl.dataset.color || '#FFE082',
-                    style: highlightEl.dataset.style || 'MARKER',
-                    rect: {
-                        left: rect.left * dpr,
-                        top: rect.top * dpr,
-                        right: rect.right * dpr,
-                        bottom: rect.bottom * dpr,
-                        width: rect.width * dpr,
-                        height: rect.height * dpr,
-                        firstLineTop: rect.top * dpr,
-                        firstLineBottom: rect.bottom * dpr,
-                        lastLineTop: rect.bottom * dpr,
-                        lastLineBottom: rect.bottom * dpr
-                    }
-                });
-                return true;
-            }
-        }
-
         if (isInteractiveElement(hitEl)) {
             resetDoubleTapState();
             return true;

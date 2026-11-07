@@ -82,7 +82,7 @@
     <string name="book_detail_reading_now">阅读中</string>
     <string name="book_detail_progress_percent">进度：%1$d%%</string>
     <string name="book_detail_last_read">上次阅读：%1$s</string>
-    <string name="book_detail_bookmarks_highlights">%1$d 个书签 · %2$d 处划线</string>
+    <string name="book_detail_bookmarks">%1$d 个书签</string>
     <string name="book_detail_reset_progress">重置阅读进度</string>
     <string name="book_detail_reset_confirm_title">重置阅读进度</string>
     <string name="book_detail_reset_confirm_msg">确定清空本书的阅读进度并回到开头吗？</string>

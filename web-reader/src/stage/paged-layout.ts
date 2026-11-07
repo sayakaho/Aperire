@@ -24,7 +24,7 @@ import {
     computeTransitionDuration
 } from '../motion';
 
-const PAGED_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'paged-mode']);
+const PAGED_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'paged-mode', 'dark-mode', 'hide-scrollbar']);
 
 const PAGED_COLUMN_GAP = 16;
 
@@ -207,6 +207,15 @@ export class PagedLayout implements LayoutEngine {
         this.applyStageOffset(targetX);
         this.lastVisibleBlockIndex = blockIndex;
         this.reportProgress(targetX, maxScroll, blockIndex, this.currentSection, undefined, true);
+    }
+
+    scrollToOffset(offsetX: number): void {
+        const { step, maxScroll } = this.getMetrics();
+        const targetPage = Math.max(0, Math.floor((offsetX + 2) / step));
+        const targetX = Math.min(maxScroll, targetPage * step);
+        this.applyStageOffset(targetX);
+        const blockIdx = this.getVisibleBlockIndex();
+        this.reportProgress(targetX, maxScroll, blockIdx, this.currentSection, undefined, true);
     }
 
     scrollToChapter(

@@ -49,7 +49,6 @@ data class BackupSnapshotSummary(
     val exportTime: Long,
     val progressCount: Int,
     val bookmarkCount: Int,
-    val highlightCount: Int,
     val categoryCount: Int,
     val historyCount: Int,
     val hasSettings: Boolean

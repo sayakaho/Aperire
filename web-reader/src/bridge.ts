@@ -32,23 +32,6 @@ export interface ReaderOutboundEventMap {
     PREV_CHAPTER: Record<string, never>;
     NEXT_CHAPTER: Record<string, never>;
     HAPTIC: { type: 'boundary' | 'turn' };
-    HIGHLIGHT_CLICKED: {
-        highlightId: number;
-        colorHex: string;
-        style: string;
-        rect: {
-            left: number;
-            top: number;
-            right: number;
-            bottom: number;
-            width: number;
-            height: number;
-            firstLineTop?: number;
-            firstLineBottom?: number;
-            lastLineTop?: number;
-            lastLineBottom?: number;
-        };
-    };
     TEXT_SELECTION_CHANGED: {
         active: boolean;
         isScrolling?: boolean;
@@ -141,30 +124,6 @@ export interface InboundClearSelectionCommand {
     type: 'CLEAR_SELECTION';
 }
 
-export interface HighlightItemDto {
-    id: number;
-    colorHex: string;
-    style: string;
-    textExact: string;
-    blockIndex?: number;
-    startOffset?: number;
-    endOffset?: number;
-    textPrefix?: string;
-    textSuffix?: string;
-    hasNote?: boolean;
-}
-
-export interface InboundApplyHighlightsCommand {
-    type: 'APPLY_HIGHLIGHTS';
-    chapterIndex: number;
-    highlights: HighlightItemDto[];
-}
-
-export interface InboundPulseHighlightCommand {
-    type: 'PULSE_HIGHLIGHT';
-    highlightId: number;
-}
-
 export type ReaderInboundCommand =
     | InboundApplyPaletteCommand
     | InboundApplyTypographyCommand
@@ -173,9 +132,7 @@ export type ReaderInboundCommand =
     | InboundUpdateGesturesCommand
     | InboundNavigateCommand
     | InboundTurnPageCommand
-    | InboundClearSelectionCommand
-    | InboundApplyHighlightsCommand
-    | InboundPulseHighlightCommand;
+    | InboundClearSelectionCommand;
 
 declare global {
     interface Window {
@@ -383,10 +340,6 @@ export function validateInboundCommand(cmd: any): boolean {
             return typeof cmd.forward === 'boolean';
         case 'CLEAR_SELECTION':
             return true;
-        case 'APPLY_HIGHLIGHTS':
-            return typeof cmd.chapterIndex === 'number' && Array.isArray(cmd.highlights);
-        case 'PULSE_HIGHLIGHT':
-            return typeof cmd.highlightId === 'number';
         default:
             return false;
     }
