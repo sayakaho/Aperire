@@ -316,7 +316,7 @@ export function animateFadeTransition(
         { opacity: 0 }
     ], {
         duration: half,
-        easing: 'ease-out',
+        easing: 'ease-in',
         fill: 'none',
     });
     return handleAnimationFinished(fadeOut).then(() => {
@@ -326,7 +326,7 @@ export function animateFadeTransition(
             { opacity: 1 }
         ], {
             duration: half,
-            easing: 'ease-in',
+            easing: 'ease-out',
             fill: 'none',
         });
         return handleAnimationFinished(fadeIn);

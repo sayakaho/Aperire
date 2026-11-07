@@ -806,7 +806,7 @@ section.mr-chapter {
 }
 
 .mr-highlight-pulse {
-    animation: highlight-pulse 1.2s cubic-bezier(0.2, 0, 0, 1) ease-in-out;
+    animation: highlight-pulse 1.2s ease-in-out;
     display: inline-block;
 }
 
