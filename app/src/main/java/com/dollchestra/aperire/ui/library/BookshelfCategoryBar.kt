@@ -71,7 +71,6 @@ import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.ui.theme.MotionTokens
 import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.DockShape
-import com.dollchestra.aperire.ui.theme.ElevationTokens
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -146,7 +145,7 @@ fun BookshelfCategoryFloatingDock(
     Surface(
         shape = DockShape,
         color = dockBgColor,
-        shadowElevation = ElevationTokens.CompactDock.shadow,
+        shadowElevation = 6.dp,
         modifier = modifier
             .fillMaxWidth()
             .height(38.dp)

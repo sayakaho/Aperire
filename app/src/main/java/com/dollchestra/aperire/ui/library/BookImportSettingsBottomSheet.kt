@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.library
 
+import com.dollchestra.aperire.ui.theme.MotionTokens
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
@@ -141,24 +142,18 @@ fun BookImportSettingsBottomSheet(
                         targetState.ordinal < initialState.ordinal -> -1
                         else -> 0
                     }
-                    val slideSpring = spring<IntOffset>(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                    val fadeSpring = spring<Float>(stiffness = Spring.StiffnessMediumLow)
-
                     if (direction != 0) {
                         (slideInHorizontally(
-                            animationSpec = slideSpring,
+                            animationSpec = MotionTokens.SmoothPlacementIntOffset,
                             initialOffsetX = { fullWidth -> (fullWidth * 0.35f * direction).toInt() }
-                        ) + fadeIn(animationSpec = fadeSpring)).togetherWith(
+                        ) + fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat)).togetherWith(
                             slideOutHorizontally(
-                                animationSpec = slideSpring,
+                                animationSpec = MotionTokens.SmoothPlacementIntOffset,
                                 targetOffsetX = { fullWidth -> (-fullWidth * 0.35f * direction).toInt() }
-                            ) + fadeOut(animationSpec = fadeSpring)
+                            ) + fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat)
                         )
                     } else {
-                        fadeIn(fadeSpring) togetherWith fadeOut(fadeSpring)
+                        fadeIn(MotionTokens.SmoothPlacementFloat) togetherWith fadeOut(MotionTokens.SmoothPlacementFloat)
                     }
                 },
                 label = "import_settings_tab_content",

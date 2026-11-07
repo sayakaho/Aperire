@@ -63,7 +63,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import com.dollchestra.aperire.ui.theme.ElevationTokens
 import com.dollchestra.aperire.ui.theme.ExpressiveShapes
 
 enum class AperireMenuItemVariant {
@@ -287,8 +286,8 @@ fun AperirePopoverMenu(
         Surface(
             shape = ExpressiveShapes.large,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = ElevationTokens.Dialog.tonal,
-            shadowElevation = ElevationTokens.Dialog.shadow,
+            tonalElevation = 6.dp,
+            shadowElevation = 6.dp,
             border = BorderStroke(
                 1.dp,
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f * alpha)
@@ -487,8 +486,8 @@ fun AperireDropdownMenu(
     properties: PopupProperties = PopupProperties(focusable = true),
     shape: Shape = ExpressiveShapes.medium,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    tonalElevation: Dp = ElevationTokens.Dialog.tonal,
-    shadowElevation: Dp = ElevationTokens.Dialog.shadow,
+    tonalElevation: Dp = 6.dp,
+    shadowElevation: Dp = 6.dp,
     border: BorderStroke? = BorderStroke(
         1.dp,
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)

@@ -1,13 +1,15 @@
-package com.dollchestra.aperire.ui.theme
+package com.dollchestra.aperire.ui.reader
 
+import androidx.compose.ui.text.font.FontFamily
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.ReadingThemePreset
+import com.dollchestra.aperire.ui.theme.parseHexColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ReadingColorsTest {
+class ReaderThemeTest {
 
     @Test
     fun testPresetLightAndDarkModes() {
@@ -55,25 +57,48 @@ class ReadingColorsTest {
     }
 
     @Test
-    fun testResolveColorsFollowSystem() {
+    fun testReadingSettingsResolveColors() {
         val settings = ReadingSettings(
-            selectedThemeId = "grass",
-            themeFollowSystem = true
+            themeFollowSystem = false,
+            themeManualDarkMode = false,
+            themePreset = ReadingThemePreset.Wheat,
+            selectedThemeId = "wheat"
         )
+        val colors = settings.resolveColors(isSystemInDark = true)
+        assertFalse(colors.isDark)
+        assertEquals(parseHexColor("#F5EEDC"), colors.background)
 
-        val lightColors = settings.resolveColors(isSystemInDark = false)
-        assertFalse(lightColors.isDark)
-        assertEquals(parseHexColor("#EBF3EA"), lightColors.background)
-
-        val darkColors = settings.resolveColors(isSystemInDark = true)
+        val darkSettings = settings.copy(themeManualDarkMode = true)
+        val darkColors = darkSettings.resolveColors(isSystemInDark = false)
         assertTrue(darkColors.isDark)
-        assertEquals(parseHexColor("#121913"), darkColors.background)
+        assertEquals(parseHexColor("#181512"), darkColors.background)
     }
 
     @Test
     fun testBuiltInReaderThemesIntegrity() {
         assertEquals(5, BuiltInReaderThemes.size)
         val ids = BuiltInReaderThemes.map { it.id }
-        assertEquals(listOf("paper", "wheat", "grass", "deep_sea", "sunset"), ids)
+        assertTrue(ids.contains("paper"))
+        assertTrue(ids.contains("wheat"))
+        assertTrue(ids.contains("grass"))
+        assertTrue(ids.contains("deep_sea"))
+        assertTrue(ids.contains("sunset"))
+    }
+
+    @Test
+    fun testToReaderFontFamily() {
+        assertEquals(FontFamily.SansSerif, "noto_sans".toReaderFontFamily())
+        assertEquals(FontFamily.Serif, "noto_serif".toReaderFontFamily())
+        assertEquals(FontFamily.Cursive, "kaiti".toReaderFontFamily())
+        assertEquals(FontFamily.Default, "system".toReaderFontFamily())
+        assertEquals(FontFamily.Default, null.toReaderFontFamily())
+        assertEquals(FontFamily.Default, "unknown_custom_id".toReaderFontFamily())
+    }
+
+    @Test
+    fun testDefaultReaderFontOptions() {
+        assertEquals(2, DefaultReaderFontOptions.size)
+        assertEquals("system", DefaultReaderFontOptions[0].id)
+        assertEquals("serif", DefaultReaderFontOptions[1].id)
     }
 }

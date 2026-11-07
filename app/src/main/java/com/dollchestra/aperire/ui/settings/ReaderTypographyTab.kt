@@ -39,7 +39,7 @@ import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.components.SegmentedSliderItem
 import com.dollchestra.aperire.ui.components.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.theme.AperireTheme
-import com.dollchestra.aperire.ui.theme.DefaultReaderFontOptions
+import com.dollchestra.aperire.ui.reader.DefaultReaderFontOptions
 import java.util.Locale
 import kotlin.math.roundToInt
 

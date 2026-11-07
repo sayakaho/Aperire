@@ -5,9 +5,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
 
-/**
- * Material 3 Expressive (MD3E) 全局标准形状规范集合。
- */
 val ExpressiveShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
@@ -16,26 +13,15 @@ val ExpressiveShapes = Shapes(
     extraLarge = RoundedCornerShape(32.dp)
 )
 
-/** 胶囊药丸形状（全圆角）。 */
 val PillShape = CircleShape
-
-/** 基础卡片外壳大圆角形状（22dp）。 */
 val CardShape = RoundedCornerShape(22.dp)
-
-/** 悬浮控制坞大胶囊形状（36dp）。 */
 val DockShape = RoundedCornerShape(36.dp)
-
-/** 模态底部抽屉顶部大圆角形状（32dp）。 */
 val SheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
 
-/**
- * 日本标准文库本（Bunkobon / A6 判）物理高宽黄金比例（1 : √2 ≈ 0.7071f）。
- */
+/** 日本标准文库本（Bunkobon / A6 判）物理高宽黄金比例（1 : √2 ≈ 0.7071f）。 */
 const val BUNKOBON_ASPECT_RATIO = 1f / 1.41421356f
 
-/**
- * 实体拟物化书籍轮廓：书脊（左侧）硬朗平直（2dp 微圆角），切口翻页（右侧）精细倒角（3dp 圆角）。
- */
+/** 实体拟物书籍轮廓：书脊（左侧）平直硬朗（2dp），切口翻页（右侧）精细倒角（3dp）。 */
 val SkeuomorphicBookShape = RoundedCornerShape(
     topStart = 2.dp,
     bottomStart = 2.dp,
@@ -43,14 +29,7 @@ val SkeuomorphicBookShape = RoundedCornerShape(
     bottomEnd = 3.dp
 )
 
-/**
- * 现代扁平化书籍卡片轮廓：对称微圆角（6dp）。
- */
 val FlatBookShape = RoundedCornerShape(6.dp)
 
-/**
- * 根据是否开启拟物封面自适应匹配转场裁切形状。
- */
 fun bookCoverShape(skeuomorphic: Boolean): RoundedCornerShape =
     if (skeuomorphic) SkeuomorphicBookShape else FlatBookShape
-

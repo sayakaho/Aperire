@@ -37,7 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.ui.theme.DockShape
-import com.dollchestra.aperire.ui.theme.ElevationTokens
 import com.dollchestra.aperire.ui.theme.PillShape
 
 /**
@@ -67,7 +66,7 @@ fun FloatingDockSurface(
     modifier: Modifier = Modifier,
     shape: Shape = DockShape,
     color: Color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
-    shadowElevation: Dp = ElevationTokens.ElevatedDock.shadow,
+    shadowElevation: Dp = 8.dp,
     content: @Composable () -> Unit
 ) {
     Surface(

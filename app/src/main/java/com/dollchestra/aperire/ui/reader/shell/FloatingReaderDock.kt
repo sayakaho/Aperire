@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.reader.shell
 
+import com.dollchestra.aperire.ui.theme.MotionTokens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -110,7 +111,6 @@ import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.ui.components.DockMetrics
 import com.dollchestra.aperire.ui.components.FloatingDockSurface
 import com.dollchestra.aperire.ui.theme.AperireTheme
-import com.dollchestra.aperire.ui.theme.ElevationTokens
 import com.dollchestra.aperire.ui.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.theme.PillShape
 import kotlin.math.roundToInt
@@ -196,7 +196,7 @@ fun FloatingReaderTopBar(
             Surface(
                 shape = PillShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
-                shadowElevation = ElevationTokens.FloatingBar.shadow,
+                shadowElevation = 8.dp,
                 modifier = Modifier
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
@@ -250,8 +250,8 @@ private fun ActionPanelSection(
     Surface(
         shape = ExpressiveShapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = ElevationTokens.Dialog.tonal,
-        shadowElevation = ElevationTokens.Dialog.shadow,
+        tonalElevation = 6.dp,
+        shadowElevation = 6.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
         modifier = modifier
     ) {
@@ -493,7 +493,7 @@ private fun ReaderProgressPanel(
         Surface(
             shape = PillShape,
             color = infoIslandBgColor,
-            shadowElevation = if (isDragging) ElevationTokens.FloatingBar.shadow else 3.dp,
+            shadowElevation = if (isDragging) 8.dp else 3.dp,
             modifier = Modifier
                 .graphicsLayer {
                     scaleX = infoIslandScale
@@ -1168,20 +1168,6 @@ private object ReorderTokens {
     val CardHorizontalPadding = 14.dp
     val CardIconLabelGap = 10.dp
     val IconSize = 24.dp
-
-    val BouncyInteractive = spring<Float>(
-        dampingRatio = Spring.DampingRatioMediumBouncy,
-        stiffness = Spring.StiffnessMediumLow
-    )
-    val SmoothPlacementOffset = spring(
-        dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMediumLow,
-        visibilityThreshold = Offset.VisibilityThreshold
-    )
-    val SmoothPlacementFloat = spring<Float>(
-        dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMediumLow
-    )
 }
 
 /**
@@ -1258,7 +1244,7 @@ private class DockReorderState internal constructor(
         pointer = bounds.topLeft + localOffset
         grabOffset = pointer - bounds.center
         scope.launch { morph.snapTo(morphTargetOf(index)) }
-        scope.launch { lift.animateTo(1f, ReorderTokens.BouncyInteractive) }
+        scope.launch { lift.animateTo(1f, MotionTokens.BouncyInteractiveFloat) }
         haptic?.performHapticFeedback(HapticFeedbackType.LongPress)
     }
 
@@ -1294,7 +1280,7 @@ private class DockReorderState internal constructor(
         val crossesZone = isPinnedSlot(target) != isPinnedSlot(draggingIndex)
         draggingIndex = target
         if (crossesZone) {
-            scope.launch { morph.animateTo(morphTargetOf(target), ReorderTokens.BouncyInteractive) }
+            scope.launch { morph.animateTo(morphTargetOf(target), MotionTokens.BouncyInteractiveFloat) }
         }
         haptic?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
@@ -1309,8 +1295,8 @@ private class DockReorderState internal constructor(
         settleJob = scope.launch {
             settleCenter.snapTo(start)
             coroutineScope {
-                if (target != null) launch { settleCenter.animateTo(target.center, ReorderTokens.SmoothPlacementOffset) }
-                launch { lift.animateTo(0f, ReorderTokens.SmoothPlacementFloat) }
+                if (target != null) launch { settleCenter.animateTo(target.center, MotionTokens.SmoothPlacementOffset) }
+                launch { lift.animateTo(0f, MotionTokens.SmoothPlacementFloat) }
             }
             draggingAction = null
             isSettling = false
@@ -1373,14 +1359,14 @@ private fun ReorderSlot(
         if (fromBounds != null && toBounds != null && state.isPinnedSlot(from) == state.isPinnedSlot(index)) {
             try {
                 shift.snapTo(fromBounds.center - toBounds.center)
-                shift.animateTo(Offset.Zero, ReorderTokens.SmoothPlacementOffset)
+                shift.animateTo(Offset.Zero, MotionTokens.SmoothPlacementOffset)
             } finally {
                 shift.snapTo(Offset.Zero)
             }
         } else {
             shift.snapTo(Offset.Zero)
             appear.snapTo(0f)
-            appear.animateTo(1f, ReorderTokens.BouncyInteractive)
+            appear.animateTo(1f, MotionTokens.BouncyInteractiveFloat)
         }
     }
 

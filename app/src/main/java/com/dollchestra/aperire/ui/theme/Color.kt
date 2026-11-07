@@ -1,6 +1,10 @@
 package com.dollchestra.aperire.ui.theme
 
+import android.content.Context
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -9,26 +13,25 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import com.dollchestra.aperire.domain.system.AppearanceSettings
+import com.dollchestra.aperire.domain.system.ColorSpecVersion
+import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.domain.system.PaletteStylePreference
+import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
+import com.materialkolor.PaletteStyle
+import com.materialkolor.dynamicColorScheme
 import com.materialkolor.ktx.harmonize
 import com.materialkolor.palettes.TonalPalette
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/**
- * 预设动态主题种子色数据模型。
- *
- * Material 3 Expressive 动态色彩引擎仅需单一种子色，
- * 即可依托 HCT 色彩空间算法与指定调色板风格动态推导完整的色阶。
- */
 data class SeedColorPreset(
     val name: String,
     val color: Color,
     val hex: String
 )
 
-/**
- * Material 3 Expressive 8 大官方精选预设种子色集合。
- */
 val DefaultSeedColorPresets = listOf(
     SeedColorPreset("Green", Color(0xFF2E6B47), "#2E6B47"),
     SeedColorPreset("Coral", Color(0xFF9C4146), "#9C4146"),
@@ -41,8 +44,7 @@ val DefaultSeedColorPresets = listOf(
 )
 
 /**
- * 满足 Material 3 Expressive 图标底座容器与前景符号对比度规范的双色对。
- *
+ * Material 3 Expressive 图标底座容器与前景符号对比度双色对。
  * 浅色模式锚定 Tone 90 (容器) 与 Tone 20~30 (前景)，深色模式锚定 Tone 30 (容器) 与 Tone 90 (前景)。
  */
 data class ExpressiveAccentPair(
@@ -52,7 +54,6 @@ data class ExpressiveAccentPair(
 
 /**
  * 跨色相环均匀分布的多彩强调角色定义。
- *
  * 支持开箱即用的标准 M3 Tonal 配对，亦支持依托 [Color.harmonize] 与种子色发生动态微调。
  */
 enum class ExpressiveAccent(
@@ -106,10 +107,6 @@ enum class ExpressiveAccent(
         darkPair = ExpressiveAccentPair(container = Color(0xFF3F474D), onContainer = Color(0xFFDEE3EB))
     );
 
-    /**
-     * 解析该强调角色的双色对。
-     * 若传入 [seedColor]，则通过 HCT 调和算法向主题色微偏转；否则直接返回经过视觉校准的标准固定配对。
-     */
     fun resolve(isDark: Boolean, seedColor: Color? = null): ExpressiveAccentPair {
         if (seedColor == null) {
             return if (isDark) darkPair else lightPair
@@ -130,9 +127,6 @@ enum class ExpressiveAccent(
     }
 }
 
-/**
- * 全套 Material 3 Expressive 强调色彩集合。
- */
 @Immutable
 data class ExpressiveAccentColors(
     val blue: ExpressiveAccentPair,
@@ -172,24 +166,15 @@ data class ExpressiveAccentColors(
     }
 }
 
-/**
- * 全局强调色彩上下文 CompositionLocal。
- */
 val LocalExpressiveAccentColors = staticCompositionLocalOf {
     ExpressiveAccentColors.from(isDark = false)
 }
 
-/**
- * 伴随 [MaterialTheme] 注入的强调色彩集合只读扩展。
- */
 val MaterialTheme.accentColors: ExpressiveAccentColors
     @Composable
     @ReadOnlyComposable
     get() = LocalExpressiveAccentColors.current
 
-/**
- * 响应当前主题明暗与可选种子色上下文的便捷获取函数。
- */
 @Composable
 fun ExpressiveAccent.color(seedColor: Color? = null): ExpressiveAccentPair {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -198,12 +183,129 @@ fun ExpressiveAccent.color(seedColor: Color? = null): ExpressiveAccentPair {
     }
 }
 
-/**
- * 将 Compose [Color] 转换为大写 `#RRGGBB` 格式十六进制字符串。
- */
 fun Color.toHex(): String {
     val r = (red * 255).roundToInt().coerceIn(0, 255)
     val g = (green * 255).roundToInt().coerceIn(0, 255)
     val b = (blue * 255).roundToInt().coerceIn(0, 255)
     return String.format(Locale.US, "#%02X%02X%02X", r, g, b)
+}
+
+/**
+ * 解析 6 位（#RRGGBB）或 8 位（#AARRGGBB）十六进制颜色字符串，失败时返回 fallback。
+ */
+fun parseHexColor(hex: String, fallback: Color = Color(0xFF2E6B47)): Color {
+    val cleanHex = hex.trim().removePrefix("#")
+    if (cleanHex.length != 6 && cleanHex.length != 8) return fallback
+    val colorLong = cleanHex.toLongOrNull(16) ?: return fallback
+    return if (cleanHex.length == 6) {
+        Color(colorLong or 0xFF000000L)
+    } else {
+        Color(colorLong)
+    }
+}
+
+/**
+ * 色盘 Swatch 预览模型：上半 180° 为 Primary，左下 90° 为 Secondary，右下 90° 为 Tertiary，外层容器为 Container。
+ */
+data class FourZoneColors(
+    val primary: Color,
+    val secondary: Color,
+    val tertiary: Color,
+    val container: Color
+)
+
+fun PaletteStylePreference.toMaterialKolorStyle(): PaletteStyle = when (this) {
+    PaletteStylePreference.TonalSpot -> PaletteStyle.TonalSpot
+    PaletteStylePreference.Neutral -> PaletteStyle.Neutral
+    PaletteStylePreference.Vibrant -> PaletteStyle.Vibrant
+    PaletteStylePreference.Expressive -> PaletteStyle.Expressive
+    PaletteStylePreference.Rainbow -> PaletteStyle.Rainbow
+    PaletteStylePreference.FruitSalad -> PaletteStyle.FruitSalad
+    PaletteStylePreference.Monochrome -> PaletteStyle.Monochrome
+    PaletteStylePreference.Fidelity -> PaletteStyle.Fidelity
+    PaletteStylePreference.Content -> PaletteStyle.Content
+}
+
+fun getSystemDynamicSwatch(context: Context): FourZoneColors {
+    val scheme = dynamicLightColorScheme(context)
+    return FourZoneColors(
+        primary = scheme.primary,
+        secondary = scheme.secondary,
+        tertiary = scheme.tertiary,
+        container = scheme.surfaceContainer
+    )
+}
+
+fun previewColorsForStyle(seed: Color, style: PaletteStylePreference): FourZoneColors {
+    val scheme = dynamicColorScheme(
+        seedColor = seed,
+        isDark = false,
+        isAmoled = false,
+        style = style.toMaterialKolorStyle()
+    )
+    return FourZoneColors(
+        primary = scheme.primary,
+        secondary = scheme.secondary,
+        tertiary = scheme.tertiary,
+        container = scheme.surfaceContainer
+    )
+}
+
+@Composable
+fun rememberAppColorScheme(
+    settings: AppearanceSettings,
+    systemInDark: Boolean = isSystemInDarkTheme()
+): ColorScheme {
+    val context = LocalContext.current
+
+    val isDark = when (settings.darkMode) {
+        DarkModePreference.System -> systemInDark
+        DarkModePreference.Light -> false
+        DarkModePreference.Dark -> true
+    }
+
+    return remember(settings, isDark, context) {
+        val isAmoled = isDark && settings.amoledDark
+        val isSystemDynamic = settings.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX
+
+        val seedColor = if (isSystemDynamic) {
+            getSystemDynamicSwatch(context).primary
+        } else {
+            parseHexColor(settings.seedColorHex)
+        }
+        val style = settings.paletteStyle.toMaterialKolorStyle()
+        val isExtended = settings.specVersion == ColorSpecVersion.Spec2025
+
+        dynamicColorScheme(
+            seedColor = seedColor,
+            isDark = isDark,
+            isAmoled = isAmoled,
+            style = style,
+            isExtendedFidelity = isExtended
+        )
+    }
+}
+
+@Composable
+fun rememberAppAccentColors(
+    settings: AppearanceSettings,
+    systemInDark: Boolean = isSystemInDarkTheme()
+): ExpressiveAccentColors {
+    val context = LocalContext.current
+
+    val isDark = when (settings.darkMode) {
+        DarkModePreference.System -> systemInDark
+        DarkModePreference.Light -> false
+        DarkModePreference.Dark -> true
+    }
+
+    return remember(settings, isDark, context) {
+        val isSystemDynamic = settings.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX
+        val seedColor = if (isSystemDynamic) {
+            getSystemDynamicSwatch(context).primary
+        } else {
+            parseHexColor(settings.seedColorHex)
+        }
+        ExpressiveAccentColors.from(isDark = isDark, seedColor = seedColor)
+    }
 }

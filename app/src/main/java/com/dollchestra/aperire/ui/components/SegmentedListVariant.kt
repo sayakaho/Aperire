@@ -5,6 +5,7 @@
 
 package com.dollchestra.aperire.ui.components
 
+import com.dollchestra.aperire.ui.theme.MotionTokens
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -102,20 +103,6 @@ private val SegmentedItemSpacing = 2.dp
 
 /** 独立（非分组）使用时的默认单项形状，等价于 `segmentedShape(0, 1)`。 */
 private val StandaloneShape: CornerBasedShape = segmentedShape(0, 1)
-
-/** 默认转场使用的弹簧规格（顶层持有，避免每次重组重复创建）。 */
-private val TransitionFloatSpring = spring<Float>(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = Spring.StiffnessMediumLow
-)
-private val TransitionOffsetSpring = spring<IntOffset>(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = Spring.StiffnessMediumLow
-)
-private val TransitionSizeSpring = spring<IntSize>(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = Spring.StiffnessMediumLow
-)
 
 // =============================================================================
 // CompositionLocal 上下文与形状扩展
@@ -697,12 +684,12 @@ fun SegmentedSliderItem(
             ) {
                 AnimatedVisibility(
                     visible = enabled && isModified,
-                    enter = fadeIn(TransitionFloatSpring) + expandHorizontally(
-                        animationSpec = TransitionSizeSpring,
+                    enter = fadeIn(MotionTokens.SmoothPlacementFloat) + expandHorizontally(
+                        animationSpec = MotionTokens.SmoothPlacementIntSize,
                         expandFrom = Alignment.End
                     ),
-                    exit = fadeOut(TransitionFloatSpring) + shrinkHorizontally(
-                        animationSpec = TransitionSizeSpring,
+                    exit = fadeOut(MotionTokens.SmoothPlacementFloat) + shrinkHorizontally(
+                        animationSpec = MotionTokens.SmoothPlacementIntSize,
                         shrinkTowards = Alignment.End
                     )
                 ) {
@@ -906,12 +893,12 @@ private fun <S> AnimatedContentTransitionScope<S>.defaultSegmentedTransition(): 
     val direction = if (isForward) 1 else -1
     val slideRatio = 0.15f
 
-    return (fadeIn(animationSpec = TransitionFloatSpring) + slideInHorizontally(
-        animationSpec = TransitionOffsetSpring,
+    return (fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) + slideInHorizontally(
+        animationSpec = MotionTokens.SmoothPlacementIntOffset,
         initialOffsetX = { (it * slideRatio * direction).toInt() }
     )).togetherWith(
-        fadeOut(animationSpec = TransitionFloatSpring) + slideOutHorizontally(
-            animationSpec = TransitionOffsetSpring,
+        fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat) + slideOutHorizontally(
+            animationSpec = MotionTokens.SmoothPlacementIntOffset,
             targetOffsetX = { (-it * slideRatio * direction).toInt() }
         )
     ) using SizeTransform(clip = false)

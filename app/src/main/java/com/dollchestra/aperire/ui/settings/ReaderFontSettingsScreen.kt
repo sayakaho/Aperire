@@ -64,10 +64,10 @@ import com.dollchestra.aperire.ui.components.AperireScaffold
 import com.dollchestra.aperire.ui.components.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.components.SectionHeader
 import com.dollchestra.aperire.ui.components.SegmentedGroup
-import com.dollchestra.aperire.ui.theme.DefaultReaderFontOptions
+import com.dollchestra.aperire.ui.reader.DefaultReaderFontOptions
 import com.dollchestra.aperire.ui.theme.PillShape
-import com.dollchestra.aperire.ui.theme.resolveReaderFontFamily
-import com.dollchestra.aperire.ui.theme.toReaderFontFamily
+import com.dollchestra.aperire.ui.reader.resolveReaderFontFamily
+import com.dollchestra.aperire.ui.reader.toReaderFontFamily
 import java.io.File
 import java.util.Locale
 

@@ -50,7 +50,6 @@ import com.dollchestra.aperire.domain.reader.SelectionAnchorMath
 import com.dollchestra.aperire.ui.components.AperireMenuItem
 import com.dollchestra.aperire.ui.components.AperirePopoverMenu
 import com.dollchestra.aperire.ui.components.PopoverAlignment
-import com.dollchestra.aperire.ui.theme.ElevationTokens
 import com.dollchestra.aperire.ui.theme.PillShape
 
 /**
@@ -128,8 +127,8 @@ fun FloatingSelectionToolbar(
         Surface(
             shape = PillShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = ElevationTokens.FloatingBar.tonal,
-            shadowElevation = ElevationTokens.FloatingBar.shadow,
+            tonalElevation = 6.dp,
+            shadowElevation = 8.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
             modifier = Modifier.onSizeChanged { onSizeMeasured?.invoke(it) }
         ) {

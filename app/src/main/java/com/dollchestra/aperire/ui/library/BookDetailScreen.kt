@@ -122,7 +122,6 @@ import com.dollchestra.aperire.ui.components.smoothJumpToItem
 import com.dollchestra.aperire.ui.theme.MotionTokens
 import com.dollchestra.aperire.ui.theme.CardShape
 import com.dollchestra.aperire.ui.theme.DockShape
-import com.dollchestra.aperire.ui.theme.ElevationTokens
 import com.dollchestra.aperire.ui.theme.PillShape
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -752,7 +751,7 @@ private fun BookDetailSheet(
 
     Surface(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        tonalElevation = ElevationTokens.Card.tonal,
+        tonalElevation = 1.dp,
         shadowElevation = 10.dp,
         modifier = modifier.fillMaxWidth()
     ) {
@@ -1211,7 +1210,7 @@ private fun BookDetailFloatingTopBar(
         Surface(
             shape = DockShape,
             color = barColor.copy(alpha = barColor.alpha * morphProgress),
-            shadowElevation = ElevationTokens.FloatingBar.shadow * morphProgress,
+            shadowElevation = 8.dp * morphProgress,
             modifier = Modifier.fillMaxSize()
         ) {
             Row(
@@ -1226,7 +1225,7 @@ private fun BookDetailFloatingTopBar(
                     onClick = onBack,
                     shape = CircleShape,
                     color = barColor.copy(alpha = barColor.alpha * (1f - morphProgress)),
-                    shadowElevation = ElevationTokens.CompactDock.shadow * (1f - morphProgress),
+                    shadowElevation = 6.dp * (1f - morphProgress),
                     modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
@@ -1266,7 +1265,7 @@ private fun BookDetailFloatingTopBar(
                         onClick = { showMoreMenu = true },
                         shape = CircleShape,
                         color = barColor.copy(alpha = barColor.alpha * (1f - morphProgress)),
-                        shadowElevation = ElevationTokens.CompactDock.shadow * (1f - morphProgress),
+                        shadowElevation = 6.dp * (1f - morphProgress),
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {

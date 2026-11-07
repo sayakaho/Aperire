@@ -65,8 +65,8 @@ import com.dollchestra.aperire.ui.reader.shell.ReaderSettingsSheetContent
 import com.dollchestra.aperire.ui.reader.shell.ReaderStatusBarRow
 import com.dollchestra.aperire.ui.theme.PillShape
 import com.dollchestra.aperire.ui.theme.SheetShape
-import com.dollchestra.aperire.ui.theme.resolveColors
-import com.dollchestra.aperire.ui.theme.resolveReaderFontFamily
+import com.dollchestra.aperire.ui.reader.resolveColors
+import com.dollchestra.aperire.ui.reader.resolveReaderFontFamily
 import androidx.compose.ui.tooling.preview.Preview
 import com.dollchestra.aperire.ui.theme.AperireTheme
 

@@ -96,7 +96,7 @@ import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.CardShape
 import com.dollchestra.aperire.ui.theme.PillShape
 import com.dollchestra.aperire.ui.theme.parseHexColor
-import com.dollchestra.aperire.ui.theme.rememberBuiltInReaderThemes
+import com.dollchestra.aperire.ui.reader.rememberBuiltInReaderThemes
 import com.dollchestra.aperire.ui.theme.toHex
 import kotlin.math.roundToInt
 

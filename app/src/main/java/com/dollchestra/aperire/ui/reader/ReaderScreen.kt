@@ -101,8 +101,6 @@ import com.dollchestra.aperire.ui.reader.shell.ReaderImagePreview
 import com.dollchestra.aperire.ui.reader.shell.ReaderImageViewer
 import com.dollchestra.aperire.ui.reader.shell.ReaderSettingsSheet
 import com.dollchestra.aperire.ui.reader.shell.ReaderStatusBarOverlay
-import com.dollchestra.aperire.ui.theme.LocalReadingColors
-import com.dollchestra.aperire.ui.theme.ReadingThemeProvider
 
 /**
  * 阅读器主屏全屏宿主容器。
