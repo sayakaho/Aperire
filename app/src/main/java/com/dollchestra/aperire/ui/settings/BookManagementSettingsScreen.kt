@@ -43,12 +43,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import com.dollchestra.aperire.ui.components.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import com.dollchestra.aperire.ui.components.ExpressiveSegmentedListItem
+import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -65,15 +65,14 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.library.FileSizeOption
-import com.dollchestra.aperire.ui.components.AdaptiveExtensionGrid
-import com.dollchestra.aperire.ui.components.DirectoryListSection
-import com.dollchestra.aperire.ui.components.formatDisplayPath
-import com.dollchestra.aperire.ui.components.formatFileSizeLabel
-import com.dollchestra.aperire.ui.components.SectionHeader
-import com.dollchestra.aperire.ui.components.SegmentedDropdownItem
-import com.dollchestra.aperire.ui.components.SegmentedGroup
-import com.dollchestra.aperire.ui.components.SegmentedSwitchItem
-import com.dollchestra.aperire.ui.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.components.import.BookFormatFilterGrid
+import com.dollchestra.aperire.ui.components.import.DirectoryListSection
+import com.dollchestra.aperire.ui.components.import.formatFileSizeLabel
+import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import java.net.URLDecoder
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -81,7 +80,7 @@ import java.util.Locale
 
 import androidx.compose.ui.tooling.preview.Preview
 import com.dollchestra.aperire.domain.library.BookManagementSettings
-import com.dollchestra.aperire.ui.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
 sealed interface BookManagementAction {
     data object RequestAddScanDirectory : BookManagementAction
@@ -266,7 +265,7 @@ fun BookManagementSettingsContent(
                         modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
                     )
 
-                    AdaptiveExtensionGrid(
+                    BookFormatFilterGrid(
                         supportedExtensions = settings.supportedExtensions,
                         onToggleExtension = { onAction(BookManagementAction.ToggleExtension(it)) }
                     )

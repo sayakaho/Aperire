@@ -78,16 +78,16 @@ import com.dollchestra.aperire.domain.reader.PageTurnAnimation
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
-import com.dollchestra.aperire.ui.components.ButtonGroup
-import com.dollchestra.aperire.ui.components.ButtonGroupItem
-import com.dollchestra.aperire.ui.components.SectionHeader
-import com.dollchestra.aperire.ui.components.SegmentedDropdownItem
-import com.dollchestra.aperire.ui.components.SegmentedGroup
-import com.dollchestra.aperire.ui.components.SegmentedSliderItem
-import com.dollchestra.aperire.ui.components.SegmentedSwitchItem
-import com.dollchestra.aperire.ui.theme.AperireTheme
-import com.dollchestra.aperire.ui.theme.CardShape
-import com.dollchestra.aperire.ui.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupItem
+import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.CardShape
+import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlin.math.roundToInt
 
 private val PageTurnAnimationOptions = listOf(

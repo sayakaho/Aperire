@@ -33,9 +33,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import com.dollchestra.aperire.ui.components.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.components.labelRes
-import com.dollchestra.aperire.ui.components.AperireTopAppBar
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTopAppBar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -64,18 +64,18 @@ import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
-import com.dollchestra.aperire.ui.components.ButtonGroup
-import com.dollchestra.aperire.ui.components.ButtonGroupVariant
-import com.dollchestra.aperire.ui.theme.CardShape
-import com.dollchestra.aperire.ui.theme.getSystemDynamicSwatch
-import com.dollchestra.aperire.ui.theme.parseHexColor
-import com.dollchestra.aperire.ui.theme.toMaterialKolorStyle
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
+import com.dollchestra.aperire.ui.designsystem.theme.CardShape
+import com.dollchestra.aperire.ui.designsystem.theme.getSystemDynamicSwatch
+import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
+import com.dollchestra.aperire.ui.designsystem.theme.toMaterialKolorStyle
 import com.materialkolor.MaterialKolors
 import com.materialkolor.ktx.toDynamicScheme
 import com.materialkolor.palettes.TonalPalette
 import com.materialkolor.scheme.DynamicScheme
 import androidx.compose.ui.tooling.preview.Preview
-import com.dollchestra.aperire.ui.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
 /**
  * 调色板与语义色彩角色全景预览界面。

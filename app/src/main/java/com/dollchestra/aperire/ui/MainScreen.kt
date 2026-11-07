@@ -83,15 +83,15 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.domain.system.AppearanceSettings
-import com.dollchestra.aperire.ui.components.DockMetrics
-import com.dollchestra.aperire.ui.components.ExpressiveDockTabItem
-import com.dollchestra.aperire.ui.components.FloatingDockSurface
-import com.dollchestra.aperire.ui.components.SearchBottomSheet
-import com.dollchestra.aperire.ui.components.ThemeModeIconButton
+import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
+import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveDockTabItem
+import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
+import com.dollchestra.aperire.ui.components.book.SearchBottomSheet
+import com.dollchestra.aperire.ui.designsystem.kit.ThemeModeIconButton
 import com.dollchestra.aperire.ui.library.BookshelfScreen
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.library.HistoryScreen
-import com.dollchestra.aperire.ui.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.navigation.MainNavAction
 import com.dollchestra.aperire.ui.navigation.PageLayerTransform
 import com.dollchestra.aperire.ui.navigation.StageScrim
@@ -100,7 +100,7 @@ import com.dollchestra.aperire.ui.navigation.stagePageLayer
 import com.dollchestra.aperire.ui.navigation.windowCornerRadius
 import com.dollchestra.aperire.ui.settings.SettingsCategory
 import com.dollchestra.aperire.ui.settings.SettingsScreen
-import com.dollchestra.aperire.ui.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -301,8 +301,7 @@ fun MainScreen(
                                 },
                                 onNavigateToCategoryManagement = { onAction(MainNavAction.OpenCategoryManagement) },
                                 actions = themeToggleAction,
-                                sharedTransitionScope = sharedTransitionScope,
-                                animatedVisibilityScope = animatedVisibilityScope,
+                                isTopActive = isTopActive && selectedTab == MainNavTab.Bookshelf,
                             )
                             MainNavTab.History -> HistoryScreen(
                                 viewModel = bookshelfViewModel,

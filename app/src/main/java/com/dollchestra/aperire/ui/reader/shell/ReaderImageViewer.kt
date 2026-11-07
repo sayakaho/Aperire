@@ -100,8 +100,8 @@ import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
-import com.dollchestra.aperire.ui.components.icons.MyLocationIcon
-import com.dollchestra.aperire.ui.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.icons.MyLocationIcon
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

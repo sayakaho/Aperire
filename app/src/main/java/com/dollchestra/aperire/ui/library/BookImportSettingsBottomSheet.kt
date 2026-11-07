@@ -1,6 +1,6 @@
 package com.dollchestra.aperire.ui.library
 
-import com.dollchestra.aperire.ui.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
@@ -42,17 +42,17 @@ import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.FileSizeOption
 import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
-import com.dollchestra.aperire.ui.components.AdaptiveExtensionGrid
-import com.dollchestra.aperire.ui.components.ButtonGroup
-import com.dollchestra.aperire.ui.components.ButtonGroupVariant
-import com.dollchestra.aperire.ui.components.DirectoryListSection
-import com.dollchestra.aperire.ui.components.SectionHeader
-import com.dollchestra.aperire.ui.components.SegmentedDropdownItem
-import com.dollchestra.aperire.ui.components.SegmentedGroup
-import com.dollchestra.aperire.ui.components.SegmentedSwitchItem
-import com.dollchestra.aperire.ui.components.SortOptionsSection
-import com.dollchestra.aperire.ui.components.formatFileSizeLabel
-import com.dollchestra.aperire.ui.theme.SheetShape
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
+import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.kit.SortOptionsSection
+import com.dollchestra.aperire.ui.components.import.BookFormatFilterGrid
+import com.dollchestra.aperire.ui.components.import.DirectoryListSection
+import com.dollchestra.aperire.ui.components.import.formatFileSizeLabel
+import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 
 /**
  * 书籍导入设置底部抽屉三大功能 Tab 枚举。
@@ -281,7 +281,7 @@ private fun ImportFilterSettingsTabContent(
         modifier = Modifier.padding(start = 4.dp, top = 4.dp)
     )
 
-    AdaptiveExtensionGrid(
+    BookFormatFilterGrid(
         supportedExtensions = supportedExtensions,
         onToggleExtension = onToggleExtension
     )

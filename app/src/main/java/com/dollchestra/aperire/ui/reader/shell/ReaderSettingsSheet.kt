@@ -25,15 +25,15 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.dollchestra.aperire.ui.components.DockMetrics
+import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.settings.ControlsSettingsSection
 import com.dollchestra.aperire.ui.settings.PageThemeSettingsSection
 import com.dollchestra.aperire.ui.settings.ReaderSettingsCategory
 import com.dollchestra.aperire.ui.settings.ReaderSettingsFloatingDock
 import com.dollchestra.aperire.ui.settings.ReaderSettingsViewModel
 import com.dollchestra.aperire.ui.settings.TypographySettingsSection
-import com.dollchestra.aperire.ui.theme.AperireTheme
-import com.dollchestra.aperire.ui.theme.SheetShape
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 
 /**
  * 阅读器排版与交互设置内容核心容器。

@@ -5,6 +5,7 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
@@ -25,8 +26,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import android.graphics.Bitmap
 import androidx.compose.material3.CircularProgressIndicator
-import com.dollchestra.aperire.ui.components.CoverBlurBackdrop
-import com.dollchestra.aperire.ui.components.CoverBlurScrim
+import com.dollchestra.aperire.ui.components.book.CoverBlurBackdrop
+import com.dollchestra.aperire.ui.components.book.CoverBlurScrim
 import com.dollchestra.aperire.ui.reader.canvas.resolveTapAction
 import com.dollchestra.aperire.ui.reader.shell.DampedPullController
 import androidx.compose.runtime.Composable
@@ -54,7 +55,7 @@ import com.dollchestra.aperire.domain.reader.DampedPullDirection
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
-import com.dollchestra.aperire.ui.theme.bookCoverShape
+import com.dollchestra.aperire.ui.designsystem.theme.bookCoverShape
 
 /**
  * EPUB 原生全屏封面专属画布。
@@ -213,9 +214,9 @@ fun EpubNativeCoverCanvas(
     val backdropAlpha by (transition?.animateFloat(
         transitionSpec = {
             if (targetState == EnterExitState.Visible) {
-                tween(durationMillis = 260, easing = LinearOutSlowInEasing)
+                tween(durationMillis = 240, easing = FastOutSlowInEasing)
             } else {
-                tween(durationMillis = 180, easing = FastOutLinearInEasing)
+                tween(durationMillis = 160, easing = FastOutLinearInEasing)
             }
         },
         label = "cover_backdrop_alpha"

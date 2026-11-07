@@ -59,16 +59,16 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReadingSettings
-import com.dollchestra.aperire.ui.components.DockMetrics
+import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.reader.ReaderStatusBarMetrics
 import com.dollchestra.aperire.ui.reader.shell.ReaderSettingsSheetContent
 import com.dollchestra.aperire.ui.reader.shell.ReaderStatusBarRow
-import com.dollchestra.aperire.ui.theme.PillShape
-import com.dollchestra.aperire.ui.theme.SheetShape
+import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 import com.dollchestra.aperire.ui.reader.resolveColors
 import com.dollchestra.aperire.ui.reader.resolveReaderFontFamily
 import androidx.compose.ui.tooling.preview.Preview
-import com.dollchestra.aperire.ui.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
 /**
  * 悬浮设置面板三档高度档位枚举。

@@ -16,8 +16,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.HistoryEdu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import com.dollchestra.aperire.ui.components.AperireScaffold
-import com.dollchestra.aperire.ui.components.SectionHeader
+import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -38,10 +38,10 @@ import com.dollchestra.aperire.domain.library.ReadingHistorySection
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.domain.library.buildReadingHistorySections
-import com.dollchestra.aperire.ui.components.BookCard
-import com.dollchestra.aperire.ui.components.BookCardStyle
-import com.dollchestra.aperire.ui.components.EmptyStateDecoration
-import com.dollchestra.aperire.ui.components.ExpressiveEmptyState
+import com.dollchestra.aperire.ui.components.book.BookCard
+import com.dollchestra.aperire.ui.components.book.BookCardStyle
+import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
+import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter

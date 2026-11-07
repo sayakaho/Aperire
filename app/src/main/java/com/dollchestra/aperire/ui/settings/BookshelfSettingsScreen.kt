@@ -28,18 +28,18 @@ import kotlin.math.roundToInt
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
-import com.dollchestra.aperire.ui.components.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.components.labelRes
-import com.dollchestra.aperire.ui.components.ButtonGroup
-import com.dollchestra.aperire.ui.components.ButtonGroupItem
-import com.dollchestra.aperire.ui.components.SectionHeader
-import com.dollchestra.aperire.ui.components.SegmentedGroup
-import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
-import com.dollchestra.aperire.ui.components.SegmentedSliderItem
-import com.dollchestra.aperire.ui.components.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupItem
+import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 
 import androidx.compose.ui.tooling.preview.Preview
-import com.dollchestra.aperire.ui.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
 sealed interface BookshelfSettingsAction {
     data class SelectViewMode(val mode: BookshelfViewMode) : BookshelfSettingsAction

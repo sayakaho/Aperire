@@ -34,9 +34,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import com.dollchestra.aperire.ui.components.AperireConfirmDialog
-import com.dollchestra.aperire.ui.components.AperireScaffold
-import com.dollchestra.aperire.ui.components.ExpressiveEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -76,13 +76,13 @@ import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.ui.components.CreateCategoryDialog
-import com.dollchestra.aperire.ui.components.expressiveSegmentedColors
-import com.dollchestra.aperire.ui.components.segmentedListItemShapes
-import com.dollchestra.aperire.ui.components.segmentedShape
+import com.dollchestra.aperire.ui.designsystem.kit.CreateCategoryDialog
+import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedColors
+import com.dollchestra.aperire.ui.designsystem.kit.segmentedListItemShapes
+import com.dollchestra.aperire.ui.designsystem.kit.segmentedShape
 
 import androidx.compose.ui.tooling.preview.Preview
-import com.dollchestra.aperire.ui.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
 sealed interface CategoryManagementAction {
     data class AddCategory(val name: String) : CategoryManagementAction

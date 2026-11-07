@@ -27,9 +27,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Bookmark
-import com.dollchestra.aperire.ui.theme.AperireTheme
-import com.dollchestra.aperire.ui.theme.PillShape
-import com.dollchestra.aperire.ui.theme.SheetShape
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 import kotlinx.coroutines.launch
 
 /**

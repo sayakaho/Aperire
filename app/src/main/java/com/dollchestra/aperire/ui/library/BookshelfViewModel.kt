@@ -22,9 +22,9 @@ import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
 import com.dollchestra.aperire.domain.library.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.book.ReadingProgress
-import com.dollchestra.aperire.ui.components.preloadAvatarBitmap
-import com.dollchestra.aperire.ui.components.preloadBookCovers
-import com.dollchestra.aperire.ui.components.resolveCoverFile
+import com.dollchestra.aperire.ui.designsystem.kit.preloadAvatarBitmap
+import com.dollchestra.aperire.ui.components.book.preloadBookCovers
+import com.dollchestra.aperire.ui.components.book.resolveCoverFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,6 +46,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+data class ActiveGroupKey(
+    val type: BookshelfGroupBy,
+    val name: String
+)
+
 /**
  * 书架视图状态。
  */
@@ -59,7 +64,8 @@ data class BookshelfUiState(
     val roomCategories: List<Category> = emptyList(),
     val settings: BookshelfSettings = BookshelfSettings(),
     val isInitialDataLoaded: Boolean = false,
-    val isRefreshing: Boolean = false
+    val isRefreshing: Boolean = false,
+    val activeGroupKey: ActiveGroupKey? = null
 )
 
 /**
@@ -254,6 +260,13 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
+    private val _activeGroupKey = MutableStateFlow<ActiveGroupKey?>(null)
+    val activeGroupKey: StateFlow<ActiveGroupKey?> = _activeGroupKey.asStateFlow()
+
+    fun setActiveGroup(group: BookGroup?) {
+        _activeGroupKey.value = group?.let { ActiveGroupKey(it.type, it.name) }
+    }
+
     private fun buildDisplayItems(
         books: List<Book>,
         settings: BookshelfSettings
@@ -316,8 +329,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         combine(selectedCategory, allCategories, categoryBookCounts, roomCategories) { sc, ac, cbc, rc ->
             listOf(sc, ac, cbc, rc)
         },
-        combine(settings, isInitialDataLoaded, isRefreshing) { st, init, ref ->
-            listOf(st, init, ref)
+        combine(settings, isInitialDataLoaded, isRefreshing, _activeGroupKey) { st, init, ref, agk ->
+            listOf(st, init, ref, agk)
         }
     ) { p1, p2, p3 ->
         @Suppress("UNCHECKED_CAST")
@@ -331,7 +344,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             roomCategories = p2[3] as List<Category>,
             settings = p3[0] as BookshelfSettings,
             isInitialDataLoaded = p3[1] as Boolean,
-            isRefreshing = p3[2] as Boolean
+            isRefreshing = p3[2] as Boolean,
+            activeGroupKey = p3[3] as ActiveGroupKey?
         )
     }.stateIn(
         scope = viewModelScope,
@@ -437,6 +451,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
      * 切换当前选中的书架分类视图。
      */
     fun selectCategory(category: BookshelfCategory) {
+        _activeGroupKey.value = null
         pendingCategory.value = category
         viewModelScope.launch {
             settingsStore.selectCategory(category)
@@ -447,6 +462,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
      * 更新书架视图分组模式。
      */
     fun setGroupBy(groupBy: BookshelfGroupBy) {
+        _activeGroupKey.value = null
         viewModelScope.launch {
             settingsStore.updateGroupBy(groupBy)
         }

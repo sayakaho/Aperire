@@ -47,10 +47,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.SelectionAnchorMath
-import com.dollchestra.aperire.ui.components.AperireMenuItem
-import com.dollchestra.aperire.ui.components.AperirePopoverMenu
-import com.dollchestra.aperire.ui.components.PopoverAlignment
-import com.dollchestra.aperire.ui.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
+import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
+import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
+import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 
 /**
  * 选中文本时的瞬态悬浮操作工具栏。

@@ -15,8 +15,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import com.dollchestra.aperire.ui.components.ButtonGroup
-import com.dollchestra.aperire.ui.components.SortOptionsSection
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.SortOptionsSection
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -27,7 +27,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
-import com.dollchestra.aperire.ui.theme.SheetShape
+import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 
 /**
  * 书架快速排序与分组底部弹窗，支持分组模式切换、升降序切换与排序依据选择。

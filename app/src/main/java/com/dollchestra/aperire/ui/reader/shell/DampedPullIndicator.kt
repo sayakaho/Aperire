@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.domain.reader.DampedPullDirection
 import com.dollchestra.aperire.domain.reader.DampedPullStep
 import com.dollchestra.aperire.domain.reader.DampedPullTracker
-import com.dollchestra.aperire.ui.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
 /**
  * 阅读器跨画布共享的阻尼拉动切章响应式状态控制器。

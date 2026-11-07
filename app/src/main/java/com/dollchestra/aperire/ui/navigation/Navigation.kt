@@ -16,8 +16,10 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.ExperimentalTransitionApi
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -268,7 +270,10 @@ internal class NavigationState(
         if (route.isOpeningAsCover) {
             isNonCoverReaderOpen = false
             scope.launch {
-                coverTransitionState.animateTo(true)
+                coverTransitionState.animateTo(
+                    targetState = true,
+                    animationSpec = BookCoverTransitionDefaults.StateSpring,
+                )
             }
         } else {
             isNonCoverReaderOpen = true
@@ -292,7 +297,10 @@ internal class NavigationState(
             activeReaderEntry = null
             isNonCoverReaderOpen = false
             scope.launch {
-                coverTransitionState.animateTo(false)
+                coverTransitionState.animateTo(
+                    targetState = false,
+                    animationSpec = BookCoverTransitionDefaults.StateSpring,
+                )
                 cleanupReaderEntry(readerEntry)
             }
         } else {
@@ -413,11 +421,17 @@ internal class NavigationState(
                 }
                 activeReaderEntry = null
                 isNonCoverReaderOpen = false
-                coverTransitionState.animateTo(false)
+                coverTransitionState.animateTo(
+                    targetState = false,
+                    animationSpec = BookCoverTransitionDefaults.StateSpring,
+                )
                 cleanupReaderEntry(readerEntry)
             } catch (e: CancellationException) {
                 withContext(NonCancellable) {
-                    coverTransitionState.animateTo(true)
+                    coverTransitionState.animateTo(
+                        targetState = true,
+                        animationSpec = BookCoverTransitionDefaults.StateSpring,
+                    )
                 }
                 throw e
             } finally {
@@ -631,13 +645,41 @@ fun AperireNavigation(
             // 常规页面舞台
             coverTransition.AnimatedVisibility(
                 visible = { isCoverMode -> !isCoverMode },
-                enter = fadeIn(tween(durationMillis = 180, easing = LinearEasing), initialAlpha = 1f),
-                exit = fadeOut(tween(durationMillis = 260, easing = LinearEasing), targetAlpha = 1f),
+                enter = fadeIn(tween(durationMillis = 220, easing = FastOutSlowInEasing), initialAlpha = 0f),
+                exit = fadeOut(tween(durationMillis = 200, easing = FastOutLinearInEasing), targetAlpha = 0f),
             ) {
                 val coverSharedVisibilityScope = this
+                val isCoverTransitioning = coverTransition.isRunning || coverTransition.currentState || coverTransition.targetState
+                val activeCoverBookId = if (navigator.isCurrentReaderAtCover && isCoverTransitioning) {
+                    (navigator.activeReaderEntry ?: navigator.retainedReaderEntry)?.route?.bookId
+                } else {
+                    null
+                }
+
+                val transitionProgress by coverTransition.animateFloat(
+                    transitionSpec = { BookCoverTransitionDefaults.StateSpring },
+                    label = "cover_transition_progress",
+                ) { isCoverMode ->
+                    if (isCoverMode) 0f else 1f
+                }
+
+                val activeCoverTransition = if (activeCoverBookId != null) {
+                    val p = transitionProgress.coerceIn(0f, 1f)
+                    val baseAlpha = if (p <= 0.70f) {
+                        0f
+                    } else {
+                        val t = (p - 0.70f) / 0.30f
+                        (t * t).coerceIn(0f, 1f)
+                    }
+                    ActiveCoverTransition(bookId = activeCoverBookId, baseAlpha = baseAlpha)
+                } else {
+                    null
+                }
+
                 CompositionLocalProvider(
                     LocalSharedTransitionScope provides sharedTransitionScope,
                     LocalNavAnimatedVisibilityScope provides coverSharedVisibilityScope,
+                    LocalActiveCoverTransition provides activeCoverTransition,
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         val baseEntries = if (navigator.isReaderSuspendedByDetail) {

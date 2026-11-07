@@ -23,9 +23,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.ui.components.ExpressiveDockTabItem
-import com.dollchestra.aperire.ui.components.FloatingDockSurface
-import com.dollchestra.aperire.ui.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveDockTabItem
+import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
 /**
  * 阅读器设置三大核心配置分类枚举。

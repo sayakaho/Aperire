@@ -29,7 +29,7 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import com.dollchestra.aperire.ui.components.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,13 +46,13 @@ import androidx.compose.runtime.remember
 import com.dollchestra.aperire.domain.system.resolveUserProfile
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
-import com.dollchestra.aperire.ui.components.ExpressiveSegmentedListItem
-import com.dollchestra.aperire.ui.components.ExpressiveUserAvatar
-import com.dollchestra.aperire.ui.components.SegmentedGroup
-import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
-import com.dollchestra.aperire.ui.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
+import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveUserAvatar
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
+import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import androidx.compose.ui.tooling.preview.Preview
-import com.dollchestra.aperire.ui.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
 /**
  * 设置主界面顶级导航分类枚举。

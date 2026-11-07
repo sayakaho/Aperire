@@ -3,7 +3,7 @@ package com.dollchestra.aperire.ui.reader
 import androidx.compose.ui.text.font.FontFamily
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.ReadingThemePreset
-import com.dollchestra.aperire.ui.theme.parseHexColor
+import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

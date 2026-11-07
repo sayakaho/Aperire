@@ -42,7 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import com.dollchestra.aperire.ui.components.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.components.labelRes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,7 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import com.dollchestra.aperire.ui.theme.DefaultSeedColorPresets
+import com.dollchestra.aperire.ui.designsystem.theme.DefaultSeedColorPresets
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -69,22 +69,22 @@ import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
-import com.dollchestra.aperire.ui.components.ColorPickerDialog
-import com.dollchestra.aperire.ui.theme.FourZoneColors
-import com.dollchestra.aperire.ui.theme.getSystemDynamicSwatch
-import com.dollchestra.aperire.ui.components.ButtonGroup
-import com.dollchestra.aperire.ui.components.ButtonGroupItem
-import com.dollchestra.aperire.ui.components.SectionHeader
-import com.dollchestra.aperire.ui.components.SegmentedDropdownItem
-import com.dollchestra.aperire.ui.components.SegmentedGroup
-import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
-import com.dollchestra.aperire.ui.components.SegmentedSwitchItem
-import com.dollchestra.aperire.ui.theme.parseHexColor
-import com.dollchestra.aperire.ui.theme.previewColorsForStyle
+import com.dollchestra.aperire.ui.designsystem.kit.ColorPickerDialog
+import com.dollchestra.aperire.ui.designsystem.theme.FourZoneColors
+import com.dollchestra.aperire.ui.designsystem.theme.getSystemDynamicSwatch
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupItem
+import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
+import com.dollchestra.aperire.ui.designsystem.theme.previewColorsForStyle
 
 import androidx.compose.ui.tooling.preview.Preview
 import com.dollchestra.aperire.domain.system.AppearanceSettings
-import com.dollchestra.aperire.ui.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
 sealed interface AppearanceAction {
     data class SelectSeedColor(val hex: String) : AppearanceAction

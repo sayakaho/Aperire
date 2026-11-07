@@ -4,9 +4,6 @@ import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
@@ -16,8 +13,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -89,6 +84,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -125,17 +121,17 @@ import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
-import com.dollchestra.aperire.ui.components.AperireConfirmDialog
-import com.dollchestra.aperire.ui.components.AperireScaffold
-import com.dollchestra.aperire.ui.components.AperireTopAppBar
-import com.dollchestra.aperire.ui.components.BookCard
-import com.dollchestra.aperire.ui.components.BookCardStyle
-import com.dollchestra.aperire.ui.components.BookGroupCard
-import com.dollchestra.aperire.ui.components.CreateCategoryDialog
-import com.dollchestra.aperire.ui.components.DockMetrics
-import com.dollchestra.aperire.ui.components.ExpressiveEmptyState
-import com.dollchestra.aperire.ui.theme.BUNKOBON_ASPECT_RATIO
-import com.dollchestra.aperire.ui.theme.CardShape
+import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTopAppBar
+import com.dollchestra.aperire.ui.components.book.BookCard
+import com.dollchestra.aperire.ui.components.book.BookCardStyle
+import com.dollchestra.aperire.ui.components.book.BookGroupCard
+import com.dollchestra.aperire.ui.designsystem.kit.CreateCategoryDialog
+import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
+import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
+import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
+import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -153,6 +149,7 @@ sealed interface BookshelfAction {
     data class SetSortBy(val sortBy: BookshelfSortBy) : BookshelfAction
     data class SetSortOrder(val order: BookshelfSortOrder) : BookshelfAction
     data class SetGridColumns(val columns: Int) : BookshelfAction
+    data class SetActiveGroup(val group: BookGroup?) : BookshelfAction
     data object NavigateToBookManagement : BookshelfAction
 }
 
@@ -165,7 +162,6 @@ sealed interface BookshelfAction {
  */
 @OptIn(
     ExperimentalMaterial3Api::class,
-    ExperimentalSharedTransitionApi::class,
     ExperimentalMaterial3ExpressiveApi::class
 )
 @Composable
@@ -177,8 +173,7 @@ fun BookshelfScreen(
     onNavigateToBookManagement: () -> Unit = {},
     onNavigateToCategoryManagement: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    isTopActive: Boolean = true
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -250,16 +245,16 @@ fun BookshelfScreen(
                 is BookshelfAction.SetSortBy -> viewModel.setSortBy(action.sortBy)
                 is BookshelfAction.SetSortOrder -> viewModel.setSortOrder(action.order)
                 is BookshelfAction.SetGridColumns -> viewModel.setGridColumns(action.columns)
+                is BookshelfAction.SetActiveGroup -> viewModel.setActiveGroup(action.group)
                 BookshelfAction.NavigateToBookManagement -> onNavigateToBookManagement()
             }
         },
         actions = actions,
+        isTopActive = isTopActive,
         snackbarHostState = snackbarHostState,
         getCategoriesForBook = { viewModel.getCategoriesForBook(it) },
         onNavigateToCategoryManagement = onNavigateToCategoryManagement,
-        onNavigateToImport = onNavigateToImport,
-        sharedTransitionScope = sharedTransitionScope,
-        animatedVisibilityScope = animatedVisibilityScope
+        onNavigateToImport = onNavigateToImport
     )
 }
 
@@ -272,7 +267,6 @@ fun BookshelfScreen(
  */
 @OptIn(
     ExperimentalMaterial3Api::class,
-    ExperimentalSharedTransitionApi::class,
     ExperimentalMaterial3ExpressiveApi::class
 )
 @Composable
@@ -280,13 +274,12 @@ fun BookshelfContent(
     uiState: BookshelfUiState,
     onAction: (BookshelfAction) -> Unit,
     modifier: Modifier = Modifier,
+    isTopActive: Boolean = true,
     onNavigateToImport: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     getCategoriesForBook: (Long) -> Flow<List<Category>> = { emptyFlow() },
-    onNavigateToCategoryManagement: () -> Unit = {},
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    onNavigateToCategoryManagement: () -> Unit = {}
 ) {
     val books = uiState.books
     val readingProgressMap = uiState.readingProgressMap
@@ -317,12 +310,12 @@ fun BookshelfContent(
     var isPinchingGrid by remember { mutableStateOf(false) }
 
     // 钻取目标分组与自愈机制
-    var activeGroup by remember { mutableStateOf<BookGroup?>(null) }
-    val currentActiveGroup = remember(uiState.displayItems, activeGroup) {
-        if (activeGroup == null) null
+    val activeGroupKey = uiState.activeGroupKey
+    val currentActiveGroup = remember(uiState.displayItems, activeGroupKey) {
+        if (activeGroupKey == null) null
         else {
             val found = uiState.displayItems.filterIsInstance<BookshelfDisplayItem.Group>()
-                .find { it.group.type == activeGroup!!.type && it.group.name == activeGroup!!.name }
+                .find { it.group.type == activeGroupKey.type && it.group.name == activeGroupKey.name }
             found?.group
         }
     }
@@ -335,7 +328,7 @@ fun BookshelfContent(
 
     // 多选态手势优先拦截
     var selectionBackProgress by remember { mutableFloatStateOf(0f) }
-    PredictiveBackHandler(enabled = isInSelectionMode) { progress ->
+    PredictiveBackHandler(enabled = isTopActive && isInSelectionMode) { progress ->
         try {
             progress.collect { backEvent ->
                 selectionBackProgress = backEvent.progress
@@ -406,7 +399,7 @@ fun BookshelfContent(
                 onOpenBookDetail = { bookId -> onAction(BookshelfAction.OpenBookDetail(bookId)) },
                 onOpenCategoryAssignment = { showCategoryAssignmentDialog = true },
                 onOpenDeleteConfirm = { showDeleteConfirmDialog = true },
-                onBackFromGroup = { activeGroup = null },
+                onBackFromGroup = { onAction(BookshelfAction.SetActiveGroup(null)) },
                 onOpenSort = { showSortBottomSheet = true },
                 onNavigateToImport = onNavigateToImport,
                 actions = actions
@@ -460,39 +453,15 @@ fun BookshelfContent(
                         )
                     }
 
-                    val categoryDockModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                        with(sharedTransitionScope) {
-                            with(animatedVisibilityScope) {
-                                Modifier
-                                    .fillMaxWidth()
-                                    .align(Alignment.TopStart)
-                                    .renderInSharedTransitionScopeOverlay(zIndexInOverlay = 1f)
-                                    .animateEnterExit(
-                                        enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                                                slideInVertically(
-                                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                                    initialOffsetY = { -it / 3 }
-                                                ),
-                                        exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                                                slideOutVertically(
-                                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                                    targetOffsetY = { -it / 3 }
-                                                )
-                                    )
-                                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                            }
-                        }
-                    } else {
-                        Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.TopStart)
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                    }
+                    val categoryDockModifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopStart)
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
 
                     BookshelfDrillDownContainer(
                         isDetailActive = currentActiveGroup != null,
-                        enabled = !isInSelectionMode,
-                        onDismissRequest = { activeGroup = null },
+                        enabled = isTopActive && !isInSelectionMode,
+                        onDismissRequest = { onAction(BookshelfAction.SetActiveGroup(null)) },
                         onGestureProgressChange = { drillDownGestureProgress = it },
                         modifier = Modifier.fillMaxSize(),
                         masterContent = {
@@ -533,7 +502,7 @@ fun BookshelfContent(
                                             }
                                         },
                                         onBookLongClick = onBookLongClick,
-                                        onGroupClick = { group -> activeGroup = group },
+                                        onGroupClick = { group -> onAction(BookshelfAction.SetActiveGroup(group)) },
                                         onGroupLongClick = onGroupLongClick,
                                         onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
                                         onPinchingChange = { isPinchingGrid = it }
@@ -555,32 +524,34 @@ fun BookshelfContent(
                         detailContent = {
                             val groupToRender = currentActiveGroup ?: cachedDetailGroup
                             if (groupToRender != null) {
-                                BookshelfItemCanvas(
-                                    items = groupToRender.books.map { BookshelfDisplayItem.SingleBook(it) },
-                                    viewMode = settings.viewMode,
-                                    gridColumns = columnCount,
-                                    cardStyle = cardStyle,
-                                    isInitialDataLoaded = isInitialDataLoaded,
-                                    readingProgressMap = readingProgressMap,
-                                    selectedBookIds = selectedBookIds,
-                                    isInSelectionMode = isInSelectionMode,
-                                    directReading = settings.directReading,
-                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = contentBottomPadding),
-                                    onBookClick = { book, lastChapter, isOpeningAsCover ->
-                                        if (isInSelectionMode) {
-                                            toggleBookSelection(book.id)
-                                        } else if (settings.directReading) {
-                                            onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
-                                        } else {
-                                            onAction(BookshelfAction.OpenBookDetail(book.id))
-                                        }
-                                    },
-                                    onBookLongClick = onBookLongClick,
-                                    onGroupClick = null,
-                                    onGroupLongClick = null,
-                                    onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
-                                    onPinchingChange = { isPinchingGrid = it }
-                                )
+                                key(groupToRender.type, groupToRender.name) {
+                                    BookshelfItemCanvas(
+                                        items = groupToRender.books.map { BookshelfDisplayItem.SingleBook(it) },
+                                        viewMode = settings.viewMode,
+                                        gridColumns = columnCount,
+                                        cardStyle = cardStyle,
+                                        isInitialDataLoaded = isInitialDataLoaded,
+                                        readingProgressMap = readingProgressMap,
+                                        selectedBookIds = selectedBookIds,
+                                        isInSelectionMode = isInSelectionMode,
+                                        directReading = settings.directReading,
+                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = contentBottomPadding),
+                                        onBookClick = { book, lastChapter, isOpeningAsCover ->
+                                            if (isInSelectionMode) {
+                                                toggleBookSelection(book.id)
+                                            } else if (settings.directReading) {
+                                                onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
+                                            } else {
+                                                onAction(BookshelfAction.OpenBookDetail(book.id))
+                                            }
+                                        },
+                                        onBookLongClick = onBookLongClick,
+                                        onGroupClick = null,
+                                        onGroupLongClick = null,
+                                        onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
+                                        onPinchingChange = { isPinchingGrid = it }
+                                    )
+                                }
                             }
                         }
                     )

@@ -14,8 +14,8 @@ import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.buildFullTocTree
 import com.dollchestra.aperire.domain.book.formatFileSize
-import com.dollchestra.aperire.ui.components.FlatTocItem
-import com.dollchestra.aperire.ui.components.flattenAllNodes
+import com.dollchestra.aperire.ui.components.book.FlatTocItem
+import com.dollchestra.aperire.ui.components.book.flattenAllNodes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

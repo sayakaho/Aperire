@@ -17,7 +17,7 @@ import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.ReadingThemePreset
-import com.dollchestra.aperire.ui.theme.parseHexColor
+import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
 
 // =============================================================================
 // 阅读器纸张与排版色彩体系 (Reading Colors)

@@ -53,7 +53,7 @@ import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.reader.TimeBatteryVariant
 import com.dollchestra.aperire.ui.reader.ReaderStatusBarMetrics
-import com.dollchestra.aperire.ui.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.reader.LocalReadingColors
 import java.text.SimpleDateFormat
 import java.util.Date

@@ -2,7 +2,7 @@ package com.dollchestra.aperire.ui.settings
 
 import androidx.compose.ui.graphics.Color
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
-import com.dollchestra.aperire.ui.theme.toMaterialKolorStyle
+import com.dollchestra.aperire.ui.designsystem.theme.toMaterialKolorStyle
 import com.materialkolor.MaterialKolors
 import com.materialkolor.ktx.toDynamicScheme
 import org.junit.Assert.assertEquals

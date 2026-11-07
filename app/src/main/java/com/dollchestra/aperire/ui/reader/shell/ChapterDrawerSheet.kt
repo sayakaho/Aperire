@@ -35,14 +35,14 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.TocNode
-import com.dollchestra.aperire.ui.components.FlatTocItem
-import com.dollchestra.aperire.ui.components.TocListPane
-import com.dollchestra.aperire.ui.components.TopNodeRail
-import com.dollchestra.aperire.ui.components.flattenAllNodes
-import com.dollchestra.aperire.ui.components.smoothJumpToItem
-import com.dollchestra.aperire.ui.theme.AperireTheme
-import com.dollchestra.aperire.ui.theme.PillShape
-import com.dollchestra.aperire.ui.theme.SheetShape
+import com.dollchestra.aperire.ui.components.book.FlatTocItem
+import com.dollchestra.aperire.ui.components.book.TocListPane
+import com.dollchestra.aperire.ui.components.book.TopNodeRail
+import com.dollchestra.aperire.ui.components.book.flattenAllNodes
+import com.dollchestra.aperire.ui.components.book.smoothJumpToItem
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 

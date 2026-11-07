@@ -67,9 +67,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.ui.components.ExpressiveSegmentedListItem
-import com.dollchestra.aperire.ui.components.SegmentedGroup
-import com.dollchestra.aperire.ui.components.expressiveSegmentedColors
+import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedColors
 import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -77,7 +77,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 import androidx.compose.ui.tooling.preview.Preview
-import com.dollchestra.aperire.ui.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
 /**
  * 存储细分项数据结构。
