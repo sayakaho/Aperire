@@ -1,0 +1,8 @@
+# Baseline Profile: 阅读器开书与核心排版路径 AOT 预编译规则
+HSPLcom/dollchestra/aperire/ui/reader/ReaderScreenKt;->**
+HSPLcom/dollchestra/aperire/ui/reader/canvas/**;->**
+HSPLcom/dollchestra/aperire/ui/reader/host/**;->**
+HSPLcom/dollchestra/aperire/ui/reader/shell/**;->**
+HSPLcom/dollchestra/aperire/domain/reader/**;->**
+HSPLcom/dollchestra/aperire/data/preferences/ReadingSettingsStore*;->**
+HSPLcom/dollchestra/aperire/ui/library/**;->**

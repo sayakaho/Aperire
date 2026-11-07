@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntSize
-import com.dollchestra.aperire.LocalVolumeKeyDispatcher
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReaderTapZoneMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
@@ -80,7 +79,6 @@ fun ReaderCanvas(
     pageWrapper: @Composable (@Composable () -> Unit) -> Unit = { it() }
 ) {
     val book = state.uiState.book ?: return
-    val volumeDispatcher = LocalVolumeKeyDispatcher.current
     val dampedPullController = remember(book.id) { DampedPullController() }
 
     LaunchedEffect(state.uiState.currentChapterIndex, state.settings.pageMode) {
@@ -129,7 +127,6 @@ fun ReaderCanvas(
                 ReaderWebViewCanvas(
                     state = effectiveWebState,
                     dampedPullController = dampedPullController,
-                    volumeDispatcher = if (isCover) null else volumeDispatcher,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {

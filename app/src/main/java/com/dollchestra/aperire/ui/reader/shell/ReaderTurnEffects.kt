@@ -12,7 +12,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.dollchestra.aperire.VolumeKeyDispatcher
+import com.dollchestra.aperire.ui.reader.LocalVolumeKeyDispatcher
+import com.dollchestra.aperire.ui.reader.VolumeKeyDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -24,9 +25,9 @@ import kotlinx.coroutines.isActive
  */
 @Composable
 fun ReaderVolumeKeyEffect(
-    volumeDispatcher: VolumeKeyDispatcher?,
     enabled: Boolean,
     reverse: Boolean,
+    volumeDispatcher: VolumeKeyDispatcher? = LocalVolumeKeyDispatcher.current,
     onTurnPage: (forward: Boolean) -> Unit
 ) {
     val currentOnTurnPage by rememberUpdatedState(onTurnPage)

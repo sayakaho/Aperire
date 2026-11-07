@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.dollchestra.aperire.R
@@ -416,6 +417,21 @@ fun resolveCoverFile(
     return candidateKeys.firstNotNullOfOrNull { relativePath ->
         val file = java.io.File(context.filesDir, relativePath)
         if (file.exists() && file.length() > 0) file else null
+    }
+}
+
+/**
+ * 预热封面位图至 Coil 内存缓存。
+ */
+fun preloadBookCovers(context: Context, files: List<File>) {
+    if (files.isEmpty()) return
+    val appContext = context.applicationContext
+    val imageLoader = appContext.imageLoader
+    for (file in files) {
+        val request = ImageRequest.Builder(appContext)
+            .data(file)
+            .build()
+        imageLoader.enqueue(request)
     }
 }
 

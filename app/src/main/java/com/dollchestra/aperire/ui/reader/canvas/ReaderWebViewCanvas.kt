@@ -27,7 +27,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.viewinterop.AndroidView
-import com.dollchestra.aperire.VolumeKeyDispatcher
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.ui.reader.canvas.epub.EpubEngineController
 import com.dollchestra.aperire.ui.reader.canvas.epub.EpubHostBridge
@@ -48,7 +47,6 @@ import com.dollchestra.aperire.ui.theme.LocalReadingColors
 fun ReaderWebViewCanvas(
     state: ReaderCanvasState,
     dampedPullController: DampedPullController,
-    volumeDispatcher: VolumeKeyDispatcher? = null,
     modifier: Modifier = Modifier
 ) {
     val book = state.uiState.book ?: return
@@ -227,9 +225,9 @@ fun ReaderWebViewCanvas(
         controller.applyHighlights(state.uiState.currentChapterIndex, dtos)
     }
 
+    val isCover = chapter.isCover || (state.uiState.currentChapterIndex == 0 && book.coverPath != null)
     ReaderVolumeKeyEffect(
-        volumeDispatcher = volumeDispatcher,
-        enabled = settings.volumeKeyTurn && !showControls,
+        enabled = settings.volumeKeyTurn && !showControls && !isCover,
         reverse = settings.reverseVolumeKeys,
         onTurnPage = controller::turnPage
     )

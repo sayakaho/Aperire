@@ -1,55 +1,36 @@
 package com.dollchestra.aperire
 
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.ui.navigation.AperireNavGraph
-import com.dollchestra.aperire.ui.library.BookshelfViewModel
+import com.dollchestra.aperire.ui.reader.LocalVolumeKeyDispatcher
+import com.dollchestra.aperire.ui.reader.VolumeKeyManager
+import com.dollchestra.aperire.ui.reader.host.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.theme.AperireTheme
 
-import android.view.KeyEvent
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
+class MainActivity : ComponentActivity() {
 
-fun interface VolumeKeyDispatcher {
-    fun setListener(listener: ((keyCode: Int, isDown: Boolean) -> Boolean)?)
-}
-
-val LocalVolumeKeyDispatcher = staticCompositionLocalOf<VolumeKeyDispatcher?> { null }
-
-class MainActivity : ComponentActivity(), VolumeKeyDispatcher {
-
-    private val bookshelfViewModel: BookshelfViewModel by viewModels()
-    private var onVolumeKeyIntercept: ((keyCode: Int, isDown: Boolean) -> Boolean)? = null
-
-    override fun setListener(listener: ((keyCode: Int, isDown: Boolean) -> Boolean)?) {
-        onVolumeKeyIntercept = listener
-    }
+    private val volumeKeyManager = VolumeKeyManager()
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            if (onVolumeKeyIntercept?.invoke(keyCode, true) == true) {
-                return true
-            }
+        if (volumeKeyManager.handleKeyEvent(keyCode, isDown = true)) {
+            return true
         }
         return super.onKeyDown(keyCode, event)
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            if (onVolumeKeyIntercept?.invoke(keyCode, false) == true) {
-                return true
-            }
+        if (volumeKeyManager.handleKeyEvent(keyCode, isDown = false)) {
+            return true
         }
         return super.onKeyUp(keyCode, event)
     }
@@ -58,6 +39,7 @@ class MainActivity : ComponentActivity(), VolumeKeyDispatcher {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        window.isNavigationBarContrastEnforced = false
 
         val initialAppearanceSettings = AppearanceSettingsStore.getInitialSettingsSync(applicationContext)
         val appearanceStore = AppDataRegistry.appearanceSettingsStore(applicationContext)
@@ -66,23 +48,12 @@ class MainActivity : ComponentActivity(), VolumeKeyDispatcher {
             val appearanceSettings by appearanceStore.settingsFlow.collectAsState(initial = initialAppearanceSettings)
 
             AperireTheme(appearanceSettings = appearanceSettings) {
-                CompositionLocalProvider(LocalVolumeKeyDispatcher provides this) {
-                    AperireNavGraph(
-                        bookshelfViewModel = bookshelfViewModel,
-                        appearanceSettings = appearanceSettings
-                    )
+                CompositionLocalProvider(LocalVolumeKeyDispatcher provides volumeKeyManager) {
+                    AperireNavGraph(appearanceSettings = appearanceSettings)
                 }
             }
         }
 
-        // 后台异步静默预热阅读器关键类，彻底消除主线程首次开书时的 VerifyClass 停顿与 JIT 锁冲突
-        lifecycleScope.launch(Dispatchers.Default) {
-            runCatching {
-                Class.forName("com.dollchestra.aperire.ui.reader.ReaderScreenKt")
-                Class.forName("com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasKt")
-                Class.forName("com.dollchestra.aperire.ui.reader.canvas.ReaderWebViewCanvasKt")
-                Class.forName("com.dollchestra.aperire.data.preferences.ReadingSettingsStoreKt")
-            }
-        }
+        ReaderEngineWarmup.warmupOnIdle(applicationContext)
     }
 }

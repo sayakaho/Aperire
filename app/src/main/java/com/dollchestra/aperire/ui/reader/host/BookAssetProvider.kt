@@ -55,8 +55,10 @@ class BookAssetProvider(
     private val txtLock = Any()
     private val txtChapterCache = LruCache<Int, String>(64)
 
-    private val cachedThemeCssBytes by lazy { readAssetBytes(context, "reader/reader-theme.css") }
-    private val cachedBridgeJsBytes by lazy { readAssetBytes(context, "reader/reader-bridge.js") }
+    private val cachedThemeCssBytes: ByteArray
+        get() = ReaderAssetCache.getThemeCssBytes(context)
+    private val cachedBridgeJsBytes: ByteArray
+        get() = ReaderAssetCache.getBridgeJsBytes(context)
     private val customCssFile by lazy { context.filesDir.resolve(CUSTOM_CSS_FILE_NAME) }
 
     private val hasCustomCss: Boolean

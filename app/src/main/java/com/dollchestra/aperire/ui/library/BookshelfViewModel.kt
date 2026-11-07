@@ -23,6 +23,8 @@ import com.dollchestra.aperire.domain.library.CloudSyncOutcome
 import com.dollchestra.aperire.domain.library.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.ui.components.preloadAvatarBitmap
+import com.dollchestra.aperire.ui.components.preloadBookCovers
+import com.dollchestra.aperire.ui.components.resolveCoverFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -142,6 +144,11 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 _displayItems.value = displayItems
                 _categoryBookCounts.value = counts
                 _isInitialDataLoaded.value = true
+
+                val topCovers = fullList.take(8).mapNotNull { book ->
+                    resolveCoverFile(getApplication(), book.id, book.coverPath, book.bookUuid)
+                }
+                preloadBookCovers(getApplication(), topCovers)
             }
         }
     }
