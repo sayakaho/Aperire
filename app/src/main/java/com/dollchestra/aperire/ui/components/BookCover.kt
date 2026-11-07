@@ -65,7 +65,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
-import com.dollchestra.aperire.ui.motion.bookCoverSharedBounds
+import com.dollchestra.aperire.ui.navigation.bookCoverSharedBounds
 import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.theme.bookCoverShape

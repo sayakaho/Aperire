@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.icons
+package com.dollchestra.aperire.ui.components.icons
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType

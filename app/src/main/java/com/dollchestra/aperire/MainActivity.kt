@@ -11,7 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
-import com.dollchestra.aperire.ui.navigation.AperireNavGraph
+import com.dollchestra.aperire.ui.navigation.AperireNavigation
 import com.dollchestra.aperire.ui.reader.LocalVolumeKeyDispatcher
 import com.dollchestra.aperire.ui.reader.VolumeKeyManager
 import com.dollchestra.aperire.ui.reader.host.ReaderEngineWarmup
@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
 
             AperireTheme(appearanceSettings = appearanceSettings) {
                 CompositionLocalProvider(LocalVolumeKeyDispatcher provides volumeKeyManager) {
-                    AperireNavGraph(appearanceSettings = appearanceSettings)
+                    AperireNavigation(appearanceSettings = appearanceSettings)
                 }
             }
         }

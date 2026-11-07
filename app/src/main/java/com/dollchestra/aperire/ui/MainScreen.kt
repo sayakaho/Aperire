@@ -1,14 +1,15 @@
 package com.dollchestra.aperire.ui
 
-import android.app.Activity
-import android.content.ContextWrapper
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.AnimatedVisibility
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -21,54 +22,13 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.unit.IntSize
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
-import com.dollchestra.aperire.domain.book.isOpeningAsCover
-import com.dollchestra.aperire.domain.system.AppearanceSettings
-import com.dollchestra.aperire.domain.system.DarkModePreference
-import com.dollchestra.aperire.ui.motion.MotionTokens
-import com.dollchestra.aperire.ui.navigation.PageLayerTransform
-import com.dollchestra.aperire.ui.navigation.StageScrim
-import com.dollchestra.aperire.ui.navigation.rememberAospStageTransitionController
-import com.dollchestra.aperire.ui.navigation.stagePageLayer
-import com.dollchestra.aperire.ui.navigation.windowCornerRadius
-import androidx.annotation.StringRes
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -82,20 +42,47 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.domain.book.isOpeningAsCover
+import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.ui.components.DockMetrics
 import com.dollchestra.aperire.ui.components.ExpressiveDockTabItem
 import com.dollchestra.aperire.ui.components.FloatingDockSurface
@@ -104,87 +91,64 @@ import com.dollchestra.aperire.ui.components.ThemeModeIconButton
 import com.dollchestra.aperire.ui.library.BookshelfScreen
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.library.HistoryScreen
+import com.dollchestra.aperire.ui.theme.MotionTokens
+import com.dollchestra.aperire.ui.navigation.MainNavAction
+import com.dollchestra.aperire.ui.navigation.PageLayerTransform
+import com.dollchestra.aperire.ui.navigation.StageScrim
+import com.dollchestra.aperire.ui.navigation.rememberAospStageTransitionController
+import com.dollchestra.aperire.ui.navigation.stagePageLayer
+import com.dollchestra.aperire.ui.navigation.windowCornerRadius
 import com.dollchestra.aperire.ui.settings.SettingsCategory
 import com.dollchestra.aperire.ui.settings.SettingsScreen
-import androidx.compose.ui.tooling.preview.Preview
 import com.dollchestra.aperire.ui.theme.AperireTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+private const val PEER_TAB_DURATION_MS = 300
+private const val PEER_EXIT_DURATION_MS = 160f
+private const val PEER_ENTER_SHIFT_RATIO = 0.22f
+private const val PEER_EXIT_SHIFT_RATIO = 0.10f
+
+/**
+ * 主界面底部主导航分类项。
+ */
+enum class MainNavTab(
+    @get:StringRes val titleRes: Int,
+    val icon: ImageVector,
+) {
+    Bookshelf(R.string.nav_bookshelf, Icons.AutoMirrored.Filled.MenuBook),
+    History(R.string.nav_history, Icons.Default.History),
+    Settings(R.string.nav_settings, Icons.Default.Settings),
+}
+
 /**
  * 应用主界面（Stateful 容器层）。
  *
- * 托管书架、阅读历史与设置三大主标签页舞台，协调 AOSP 双轨进退场与预测式返回手势，
- * 并驱动底部悬浮导航坞与全局搜索浮层。
+ * 托管书架、阅读历史与设置三大主标签页舞台，协调预测式返回手势与同级微视差切换，
+ * 并通过单向动作流派发导航意图。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun MainScreen(
-    onOpenBook: (Long, Int?, Boolean) -> Unit,
-    onOpenBookDetail: (Long) -> Unit = {},
-    onNavigateToImport: () -> Unit = {},
-    onNavigateToBookManagement: () -> Unit = {},
-    onNavigateToCategoryManagement: () -> Unit = {},
-    onNavigateToAppearance: () -> Unit = {},
-    onNavigateToBookshelfSettings: () -> Unit = {},
-    onNavigateToDataBackup: () -> Unit = {},
-    onNavigateToReaderSettings: () -> Unit = {},
-    onNavigateToAbout: () -> Unit = {},
-    onNavigateToAccounts: () -> Unit = {},
+    onAction: (MainNavAction) -> Unit,
     bookshelfViewModel: BookshelfViewModel = viewModel(),
     appearanceSettings: AppearanceSettings = AppearanceSettings(),
     isTopActive: Boolean = true,
     sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
     val currentView = LocalView.current
-    val window = remember(currentView) {
-        var ctx = currentView.context
-        while (ctx is ContextWrapper) {
-            if (ctx is Activity) return@remember ctx.window
-            ctx = ctx.baseContext
-        }
-        null
-    }
-    val insetsController = remember(window, currentView) {
-        window?.let { WindowCompat.getInsetsController(it, currentView) }
-    }
-
-    DisposableEffect(insetsController, currentView) {
-        insetsController?.apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-            show(WindowInsetsCompat.Type.systemBars())
-        }
-        currentView.requestApplyInsets()
-        onDispose {}
-    }
-
-    if (animatedVisibilityScope != null) {
-        LaunchedEffect(animatedVisibilityScope.transition.targetState) {
-            if (animatedVisibilityScope.transition.targetState == androidx.compose.animation.EnterExitState.Visible) {
-                insetsController?.apply {
-                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-                    show(WindowInsetsCompat.Type.systemBars())
-                }
-                currentView.requestApplyInsets()
-            }
-        }
-    }
-
     var selectedTab by rememberSaveable { mutableStateOf(MainNavTab.Bookshelf) }
-    var showSearchSheet by remember { mutableStateOf(false) }
+    var showSearchSheet by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current.density
-    val systemDark = isSystemInDarkTheme()
-    val isDarkTheme = when (appearanceSettings.darkMode) {
-        DarkModePreference.Light -> false
-        DarkModePreference.Dark -> true
-        DarkModePreference.System -> systemDark
-    }
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val isDarkTheme = appearanceSettings.isDark(isSystemInDarkTheme())
+
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     val windowInfo = LocalWindowInfo.current
     val fallbackSize = remember(windowInfo) {
@@ -196,7 +160,6 @@ fun MainScreen(
     PredictiveBackHandler(enabled = isTopActive && selectedTab != MainNavTab.Bookshelf) { progress ->
         peerTabController.completeNow()
         tabStageController.completePendingCloseNow()
-        if (selectedTab == MainNavTab.Bookshelf) return@PredictiveBackHandler
         val closingTab = selectedTab
         val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else fallbackSize
         tabStageController.collectPredictiveBackGesture(
@@ -218,10 +181,10 @@ fun MainScreen(
     val tabSaveableStateHolder = rememberSaveableStateHolder()
 
     val lastReadBook = remember(books) {
-        books.filter { it.lastReadAt > 0 }.maxByOrNull { it.lastReadAt } ?: books.firstOrNull()
+        books.maxByOrNull { it.lastReadAt }?.takeIf { it.lastReadAt > 0 } ?: books.firstOrNull()
     }
 
-    val appearanceStore = remember { AppearanceSettingsStore(context.applicationContext) }
+    val appearanceStore = remember(context) { AppDataRegistry.appearanceSettingsStore(context.applicationContext) }
     val onToggleTheme: () -> Unit = {
         coroutineScope.launch {
             appearanceStore.updateDarkMode(appearanceSettings.darkMode.next())
@@ -230,7 +193,7 @@ fun MainScreen(
     val themeToggleAction: @Composable RowScope.() -> Unit = {
         ThemeModeIconButton(
             darkMode = appearanceSettings.darkMode,
-            onToggle = onToggleTheme
+            onToggle = onToggleTheme,
         )
     }
 
@@ -252,6 +215,16 @@ fun MainScreen(
         }
     }
 
+    val onResumeClick: (() -> Unit)? = remember(lastReadBook, bookshelfViewModel) {
+        lastReadBook?.let { b ->
+            {
+                val lastChapter = bookshelfViewModel.readingProgressMap.value[b.id]?.resumeChapterIndex ?: 0
+                val isOpeningAsCover = b.isOpeningAsCover(lastChapter)
+                onAction(MainNavAction.OpenBook(b.id, lastChapter, isOpeningAsCover))
+            }
+        }
+    }
+
     MainScreenContent(
         selectedTab = selectedTab,
         onTabSelected = { targetTab ->
@@ -263,119 +236,112 @@ fun MainScreen(
                 peerTabController.startTransition(
                     fromTab = from,
                     toTab = targetTab,
-                    containerWidthPx = effectiveSize.width.toFloat()
+                    containerWidthPx = effectiveSize.width.toFloat(),
+                    isRtl = isRtl,
                 )
             }
         },
         onSearchClick = { showSearchSheet = true },
-        onResumeClick = {
-            lastReadBook?.let { b ->
-                val lastChapter = bookshelfViewModel.readingProgressMap.value[b.id]?.resumeChapterIndex ?: 0
-                val isOpeningAsCover = b.isOpeningAsCover(lastChapter)
-                onOpenBook(b.id, lastChapter, isOpeningAsCover)
-            }
-        },
-        hasLastReadBook = lastReadBook != null,
+        onResumeClick = onResumeClick,
         modifier = Modifier.onSizeChanged { containerSize = it },
-        animatedVisibilityScope = animatedVisibilityScope
+        animatedVisibilityScope = animatedVisibilityScope,
     ) {
-            // 主内容区 Tab 舞台
-            visibleTabs.forEachIndexed { index, tab ->
-                key(tab.name) {
-                    if (tabStageController.isPredictiveActive && index > 0) {
-                        StageScrim(tabStageController)
-                    }
-                    val isExitingPeerTab = peerTabController.isAnimating && tab == peerTabController.animatingFromTab
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(
-                                if (tabStageController.isPredictiveActive) {
-                                    Modifier.stagePageLayer(
-                                        controller = tabStageController,
-                                        pageKey = tab.name,
-                                    )
-                                } else if (peerTabController.isAnimating) {
-                                    Modifier.graphicsLayer {
-                                        val transform = peerTabController.transformFor(tab)
-                                        translationX = transform.translationX
-                                        alpha = transform.alpha
-                                    }
-                                } else {
-                                    Modifier
+        visibleTabs.forEachIndexed { index, tab ->
+            key(tab.name) {
+                if (tabStageController.isPredictiveActive && index > 0) {
+                    StageScrim(tabStageController)
+                }
+                val isExitingPeerTab = peerTabController.isAnimating && tab == peerTabController.animatingFromTab
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (tabStageController.isPredictiveActive) {
+                                Modifier.stagePageLayer(
+                                    controller = tabStageController,
+                                    pageKey = tab.name,
+                                )
+                            } else if (peerTabController.isAnimating) {
+                                Modifier.graphicsLayer {
+                                    val transform = peerTabController.transformFor(tab)
+                                    translationX = transform.translationX
+                                    alpha = transform.alpha
                                 }
-                            )
-                            .then(
-                                if (isExitingPeerTab) {
-                                    Modifier.pointerInput(Unit) {
-                                        awaitPointerEventScope {
-                                            while (true) {
-                                                awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    Modifier
-                                }
-                            )
-                    ) {
-                        tabSaveableStateHolder.SaveableStateProvider(tab.name) {
-                            when (tab) {
-                                MainNavTab.Bookshelf -> BookshelfScreen(
-                                    viewModel = bookshelfViewModel,
-                                    onOpenBook = onOpenBook,
-                                    onOpenBookDetail = onOpenBookDetail,
-                                    onNavigateToImport = onNavigateToImport,
-                                    onNavigateToBookManagement = onNavigateToBookManagement,
-                                    onNavigateToCategoryManagement = onNavigateToCategoryManagement,
-                                    actions = themeToggleAction,
-                                    sharedTransitionScope = sharedTransitionScope,
-                                    animatedVisibilityScope = animatedVisibilityScope
-                                )
-                                MainNavTab.History -> HistoryScreen(
-                                    viewModel = bookshelfViewModel,
-                                    onOpenBook = onOpenBook,
-                                    actions = themeToggleAction,
-                                    sharedTransitionScope = sharedTransitionScope,
-                                    animatedVisibilityScope = animatedVisibilityScope
-                                )
-                                MainNavTab.Settings -> SettingsScreen(
-                                    googleProfile = googleProfile,
-                                    webDavConfig = webDavConfig,
-                                    onNavigateToCategory = { category ->
-                                        when (category) {
-                                            SettingsCategory.BookManagement -> onNavigateToBookManagement()
-                                            SettingsCategory.Appearance -> onNavigateToAppearance()
-                                            SettingsCategory.Bookshelf -> onNavigateToBookshelfSettings()
-                                            SettingsCategory.Reader -> onNavigateToReaderSettings()
-                                            SettingsCategory.DataAndBackup -> onNavigateToDataBackup()
-                                            SettingsCategory.About -> onNavigateToAbout()
-                                        }
-                                    },
-                                    onAccountClick = onNavigateToAccounts,
-                                    actions = themeToggleAction
-                                )
+                            } else {
+                                Modifier
                             }
+                        )
+                        .then(
+                            if (isExitingPeerTab) {
+                                Modifier.pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
+                    tabSaveableStateHolder.SaveableStateProvider(tab.name) {
+                        when (tab) {
+                            MainNavTab.Bookshelf -> BookshelfScreen(
+                                viewModel = bookshelfViewModel,
+                                onOpenBook = { bookId, chapter, cover ->
+                                    onAction(MainNavAction.OpenBook(bookId, chapter, cover))
+                                },
+                                onOpenBookDetail = { bookId ->
+                                    onAction(MainNavAction.OpenBookDetail(bookId))
+                                },
+                                onNavigateToImport = { onAction(MainNavAction.OpenImport) },
+                                onNavigateToBookManagement = {
+                                    onAction(MainNavAction.OpenSettingsCategory(SettingsCategory.BookManagement))
+                                },
+                                onNavigateToCategoryManagement = { onAction(MainNavAction.OpenCategoryManagement) },
+                                actions = themeToggleAction,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                            )
+                            MainNavTab.History -> HistoryScreen(
+                                viewModel = bookshelfViewModel,
+                                onOpenBook = { bookId, chapter, cover ->
+                                    onAction(MainNavAction.OpenBook(bookId, chapter, cover))
+                                },
+                                actions = themeToggleAction,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                            )
+                            MainNavTab.Settings -> SettingsScreen(
+                                googleProfile = googleProfile,
+                                webDavConfig = webDavConfig,
+                                onNavigateToCategory = { category ->
+                                    onAction(MainNavAction.OpenSettingsCategory(category))
+                                },
+                                onAccountClick = { onAction(MainNavAction.OpenAccounts) },
+                                actions = themeToggleAction,
+                            )
                         }
                     }
                 }
             }
-
-            // 搜索面板
-            if (showSearchSheet) {
-                SearchBottomSheet(
-                    books = books,
-                    onSelectBook = { bookId ->
-                        showSearchSheet = false
-                        val b = books.find { it.id == bookId }
-                        val lastChapter = bookshelfViewModel.readingProgressMap.value[bookId]?.resumeChapterIndex ?: 0
-                        val isOpeningAsCover = b?.isOpeningAsCover(lastChapter) ?: false
-                        onOpenBook(bookId, lastChapter, isOpeningAsCover)
-                    },
-                    onDismiss = { showSearchSheet = false }
-                )
-            }
         }
+
+        if (showSearchSheet) {
+            SearchBottomSheet(
+                books = books,
+                onSelectBook = { bookId ->
+                    showSearchSheet = false
+                    val b = books.find { it.id == bookId }
+                    val lastChapter = bookshelfViewModel.readingProgressMap.value[bookId]?.resumeChapterIndex ?: 0
+                    val isOpeningAsCover = b?.isOpeningAsCover(lastChapter) ?: false
+                    onAction(MainNavAction.OpenBook(bookId, lastChapter, isOpeningAsCover))
+                },
+                onDismiss = { showSearchSheet = false },
+            )
+        }
+    }
 }
 
 /**
@@ -388,16 +354,15 @@ fun MainScreenContent(
     selectedTab: MainNavTab,
     onTabSelected: (MainNavTab) -> Unit,
     onSearchClick: () -> Unit,
-    onResumeClick: () -> Unit,
-    hasLastReadBook: Boolean,
+    onResumeClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
-    content: @Composable BoxScope.() -> Unit
+    content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
         content()
 
@@ -407,15 +372,15 @@ fun MainScreenContent(
                     .align(Alignment.BottomCenter)
                     .animateEnterExit(
                         enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                                slideInVertically(
-                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                    initialOffsetY = { it / 3 }
-                                ),
+                            slideInVertically(
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                initialOffsetY = { it / 3 },
+                            ),
                         exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                                slideOutVertically(
-                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                    targetOffsetY = { it / 3 }
-                                )
+                            slideOutVertically(
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                targetOffsetY = { it / 3 },
+                            ),
                     )
             }
         } else {
@@ -427,22 +392,9 @@ fun MainScreenContent(
             onTabSelected = onTabSelected,
             onSearchClick = onSearchClick,
             onResumeClick = onResumeClick,
-            hasLastReadBook = hasLastReadBook,
-            modifier = navBarModifier
+            modifier = navBarModifier,
         )
     }
-}
-
-/**
- * 主界面底部主导航分类项。
- */
-enum class MainNavTab(
-    @get:StringRes val titleRes: Int,
-    val icon: ImageVector
-) {
-    Bookshelf(R.string.nav_bookshelf, Icons.AutoMirrored.Filled.MenuBook),
-    History(R.string.nav_history, Icons.Default.History),
-    Settings(R.string.nav_settings, Icons.Default.Settings)
 }
 
 /**
@@ -451,7 +403,7 @@ enum class MainNavTab(
  * 结构：
  * - 左侧：独立悬浮搜索按钮（带 Caret Tooltip）；
  * - 中间：主浮动药丸容器（包含书架、历史、设置切换项）；
- * - 右侧：独立悬浮继续上次阅读按钮（带 Caret Tooltip）。
+ * - 右侧：独立悬浮继续上次阅读按钮（支持禁用灰阶反馈与 Caret Tooltip）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -459,128 +411,125 @@ fun MainFloatingNavBar(
     selectedTab: MainNavTab,
     onTabSelected: (MainNavTab) -> Unit,
     onSearchClick: () -> Unit,
-    onResumeClick: () -> Unit = {},
-    hasLastReadBook: Boolean = false,
-    visible: Boolean = true,
-    modifier: Modifier = Modifier
+    onResumeClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val mandatoryGesturesBottom = WindowInsets.mandatorySystemGestures.asPaddingValues().calculateBottomPadding()
     val safeBottomInset = if (navBarsBottom > mandatoryGesturesBottom) navBarsBottom else mandatoryGesturesBottom
+    val isResumeEnabled = onResumeClick != null
 
-    AnimatedVisibility(
-        visible = visible,
-        enter = slideInVertically(
-            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
-            initialOffsetY = { it }
-        ) + fadeIn(),
-        exit = slideOutVertically(
-            animationSpec = spring(stiffness = Spring.StiffnessMedium),
-            targetOffsetY = { it }
-        ) + fadeOut(),
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                start = DockMetrics.HorizontalMargin,
+                end = DockMetrics.HorizontalMargin,
+                top = DockMetrics.ContentGap,
+                bottom = safeBottomInset + DockMetrics.BottomMargin,
+            ),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = DockMetrics.HorizontalMargin,
-                    end = DockMetrics.HorizontalMargin,
-                    top = DockMetrics.ContentGap,
-                    bottom = safeBottomInset + DockMetrics.BottomMargin
-                )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.fillMaxWidth()
+            // 1. 左侧独立悬浮搜索按钮 (带 Tooltip with Caret)
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                tooltip = {
+                    PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
+                        Text(stringResource(R.string.nav_search))
+                    }
+                },
+                state = rememberTooltipState(),
             ) {
-                // 1. 左侧独立悬浮搜索按钮 (带 Tooltip with Caret)
-                TooltipBox(
-                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                    tooltip = {
-                        PlainTooltip(
-                            caretShape = TooltipDefaults.caretShape()
-                        ) {
-                            Text(stringResource(R.string.nav_search))
-                        }
-                    },
-                    state = rememberTooltipState()
+                FloatingActionButton(
+                    onClick = onSearchClick,
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 6.dp,
+                        pressedElevation = 10.dp,
+                    ),
+                    modifier = Modifier.size(56.dp),
                 ) {
-                    FloatingActionButton(
-                        onClick = onSearchClick,
-                        shape = CircleShape,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
-                        contentColor = MaterialTheme.colorScheme.primary,
-                        elevation = FloatingActionButtonDefaults.elevation(
-                            defaultElevation = 6.dp,
-                            pressedElevation = 10.dp
-                        ),
-                        modifier = Modifier.size(56.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = stringResource(R.string.nav_search),
-                            modifier = Modifier.size(26.dp)
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = stringResource(R.string.nav_search),
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            // 2. 中间主导航浮动药丸容器 (Floating Dock)
+            FloatingDockSurface {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                ) {
+                    MainNavTab.entries.forEach { tab ->
+                        val isSelected = tab == selectedTab
+                        ExpressiveDockTabItem(
+                            icon = tab.icon,
+                            title = stringResource(tab.titleRes),
+                            isSelected = isSelected,
+                            onClick = { onTabSelected(tab) },
                         )
                     }
                 }
+            }
 
-                Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
-                // 2. 中间主导航浮动药丸容器 (Floating Dock)
-                FloatingDockSurface {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-                    ) {
-                        MainNavTab.entries.forEach { tab ->
-                            val isSelected = tab == selectedTab
-                            ExpressiveDockTabItem(
-                                icon = tab.icon,
-                                title = stringResource(tab.titleRes),
-                                isSelected = isSelected,
-                                onClick = { onTabSelected(tab) }
-                            )
-                        }
+            // 3. 右侧独立悬浮继续阅读按钮 (带 Tooltip with Caret)
+            val resumeTooltipText = stringResource(R.string.nav_resume_reading)
+
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                tooltip = {
+                    PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
+                        Text(resumeTooltipText)
                     }
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                // 3. 右侧独立悬浮继续阅读按钮 (带 Tooltip with Caret)
-                val resumeTooltipText = stringResource(R.string.nav_resume_reading)
-
-                TooltipBox(
-                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                    tooltip = {
-                        PlainTooltip(
-                            caretShape = TooltipDefaults.caretShape()
-                        ) {
-                            Text(resumeTooltipText)
-                        }
+                },
+                state = rememberTooltipState(),
+            ) {
+                FloatingActionButton(
+                    onClick = { onResumeClick?.invoke() },
+                    shape = CircleShape,
+                    containerColor = if (isResumeEnabled) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f)
                     },
-                    state = rememberTooltipState()
-                ) {
-                    FloatingActionButton(
-                        onClick = onResumeClick,
-                        shape = CircleShape,
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        elevation = FloatingActionButtonDefaults.elevation(
+                    contentColor = if (isResumeEnabled) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                    },
+                    elevation = if (isResumeEnabled) {
+                        FloatingActionButtonDefaults.elevation(
                             defaultElevation = 6.dp,
-                            pressedElevation = 10.dp
-                        ),
-                        modifier = Modifier.size(56.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoStories,
-                            contentDescription = resumeTooltipText,
-                            modifier = Modifier.size(26.dp)
+                            pressedElevation = 10.dp,
                         )
-                    }
+                    } else {
+                        FloatingActionButtonDefaults.elevation(
+                            defaultElevation = 0.dp,
+                            pressedElevation = 0.dp,
+                        )
+                    },
+                    modifier = Modifier.size(56.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AutoStories,
+                        contentDescription = resumeTooltipText,
+                        modifier = Modifier.size(26.dp),
+                    )
                 }
             }
         }
@@ -631,12 +580,13 @@ internal class PeerTabTransitionController(
         fromTab: MainNavTab,
         toTab: MainNavTab,
         containerWidthPx: Float,
+        isRtl: Boolean = false,
     ) {
         completeNow()
         val isForward = toTab.ordinal > fromTab.ordinal
-        val direction = if (isForward) 1f else -1f
-        val enterShift = containerWidthPx * 0.22f * direction
-        val exitShift = -containerWidthPx * 0.10f * direction
+        val sign = if (isRtl) (if (isForward) -1f else 1f) else (if (isForward) 1f else -1f)
+        val enterShift = containerWidthPx * PEER_ENTER_SHIFT_RATIO * sign
+        val exitShift = -containerWidthPx * PEER_EXIT_SHIFT_RATIO * sign
 
         animatingFromTab = fromTab
         animatingToTab = toTab
@@ -650,13 +600,13 @@ internal class PeerTabTransitionController(
                     initialValue = 0f,
                     targetValue = 1f,
                     animationSpec = tween(
-                        durationMillis = 300,
-                        easing = { it }
-                    )
+                        durationMillis = PEER_TAB_DURATION_MS,
+                        easing = LinearEasing,
+                    ),
                 ) { rawFraction, _ ->
                     val slideFraction = MotionTokens.M3EmphasizedEasing.transform(rawFraction)
                     val enterAlpha = MotionTokens.M3DecelerateEasing.transform(rawFraction)
-                    val exitFraction = (rawFraction * 300f / 160f).coerceIn(0f, 1f)
+                    val exitFraction = (rawFraction * (PEER_TAB_DURATION_MS.toFloat() / PEER_EXIT_DURATION_MS)).coerceIn(0f, 1f)
                     val exitAlpha = (1f - MotionTokens.M3AccelerateEasing.transform(exitFraction)).coerceIn(0f, 1f)
 
                     fromTransform = PageLayerTransform(
@@ -697,16 +647,15 @@ private fun MainScreenContentPreview() {
             onTabSelected = {},
             onSearchClick = {},
             onResumeClick = {},
-            hasLastReadBook = true
         ) {
             Box(
                 modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = "Bookshelf Preview Placeholder",
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
@@ -721,17 +670,14 @@ private fun MainFloatingNavBarPreview() {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.Center,
         ) {
             MainFloatingNavBar(
                 selectedTab = MainNavTab.Bookshelf,
                 onTabSelected = {},
                 onSearchClick = {},
                 onResumeClick = {},
-                hasLastReadBook = true
             )
         }
     }
 }
-
-

@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.motion
+package com.dollchestra.aperire.ui.theme
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec

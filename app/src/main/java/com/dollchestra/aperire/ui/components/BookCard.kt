@@ -72,7 +72,7 @@ import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
-import com.dollchestra.aperire.ui.motion.MotionTokens
+import com.dollchestra.aperire.ui.theme.MotionTokens
 import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.theme.PillShape

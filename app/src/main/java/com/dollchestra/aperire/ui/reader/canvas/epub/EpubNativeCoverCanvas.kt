@@ -8,7 +8,7 @@ import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
-import com.dollchestra.aperire.ui.motion.epubNativeCoverSharedBounds
+import com.dollchestra.aperire.ui.navigation.epubNativeCoverSharedBounds
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture

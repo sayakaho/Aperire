@@ -1,10 +1,9 @@
 package com.dollchestra.aperire.ui.library
 
-import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.ContextWrapper
+import com.dollchestra.aperire.ui.navigation.findActivity
 import android.os.Build
 import android.util.Patterns
 import android.widget.Toast
@@ -120,7 +119,7 @@ import com.dollchestra.aperire.ui.components.TocListPane
 import com.dollchestra.aperire.ui.components.TopNodeRail
 import com.dollchestra.aperire.ui.components.resolveCoverFile
 import com.dollchestra.aperire.ui.components.smoothJumpToItem
-import com.dollchestra.aperire.ui.motion.MotionTokens
+import com.dollchestra.aperire.ui.theme.MotionTokens
 import com.dollchestra.aperire.ui.theme.CardShape
 import com.dollchestra.aperire.ui.theme.DockShape
 import com.dollchestra.aperire.ui.theme.ElevationTokens
@@ -308,14 +307,7 @@ fun BookDetailContent(
 
         // 动态状态栏图标反色控制：海报展开时为暗色蒙层保持浅色图标，折叠被浅色 Sheet 覆盖时反色为深色图标
         val currentView = LocalView.current
-        val window = remember(currentView) {
-            var ctx = currentView.context
-            while (ctx is ContextWrapper) {
-                if (ctx is Activity) return@remember ctx.window
-                ctx = ctx.baseContext
-            }
-            null
-        }
+        val window = remember(currentView) { currentView.context.findActivity()?.window }
         val insetsController = remember(window, currentView) {
             window?.let { WindowCompat.getInsetsController(it, currentView) }
         }

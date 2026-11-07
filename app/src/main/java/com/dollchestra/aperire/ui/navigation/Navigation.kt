@@ -1,14 +1,19 @@
 package com.dollchestra.aperire.ui.navigation
 
+import android.app.Activity
 import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Bundle
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.ExperimentalTransitionApi
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -24,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -59,15 +65,36 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import com.dollchestra.aperire.domain.system.AppearanceSettings
-import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.MainScreen
+import com.dollchestra.aperire.ui.library.BookDetailScreen
+import com.dollchestra.aperire.ui.library.BookDetailViewModel
+import com.dollchestra.aperire.ui.library.BookImportScreen
+import com.dollchestra.aperire.ui.library.BookImportViewModel
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
-import com.dollchestra.aperire.ui.motion.LocalNavAnimatedVisibilityScope
-import com.dollchestra.aperire.ui.motion.LocalSharedTransitionScope
+import com.dollchestra.aperire.ui.reader.ReaderScreen
+import com.dollchestra.aperire.ui.reader.ReaderViewModel
+import com.dollchestra.aperire.ui.settings.AboutSettingsScreen
+import com.dollchestra.aperire.ui.settings.AccountsSettingsScreen
+import com.dollchestra.aperire.ui.settings.AccountsSettingsViewModel
+import com.dollchestra.aperire.ui.settings.AppearanceSettingsScreen
+import com.dollchestra.aperire.ui.settings.AppearanceSettingsViewModel
+import com.dollchestra.aperire.ui.settings.BookManagementSettingsScreen
+import com.dollchestra.aperire.ui.settings.BookManagementSettingsViewModel
+import com.dollchestra.aperire.ui.settings.BookshelfSettingsScreen
+import com.dollchestra.aperire.ui.settings.BookshelfSettingsViewModel
+import com.dollchestra.aperire.ui.settings.CategoryManagementScreen
+import com.dollchestra.aperire.ui.settings.CustomCssEditorScreen
+import com.dollchestra.aperire.ui.settings.LicensesScreen
+import com.dollchestra.aperire.ui.settings.PalettePreviewScreen
+import com.dollchestra.aperire.ui.settings.ReaderFontSettingsScreen
+import com.dollchestra.aperire.ui.settings.ReaderSettingsScreen
+import com.dollchestra.aperire.ui.settings.StorageSettingsScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -76,17 +103,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 强类型路由条目容器。
- *
- * 职责与业务边界：
- * - 完备实现 [ViewModelStoreOwner]、[HasDefaultViewModelProviderFactory]、[SavedStateRegistryOwner] 与 [LifecycleOwner]；
- * - 为当前路由页面提供完全隔离的生命周期、独立的状态保存与默认 [ViewModelProvider.Factory]。
- *
- * 生命周期与托管约束：
- * - 依附于 [AperireNavigator] 的页面栈与阅读器容器，页面出栈销毁时调用 [clear] 彻底析构 ViewModel 与生命周期。
- *
- * 并发与线程安全模型：
- * - 运行于主线程，状态变更与生命周期事件由 Compose 导航渲染管线同步调度。
+ * 强类型导航条目容器，负责生命周期与状态保存隔离。
  */
 internal class AperireNavEntry<out R : AperireRoute>(
     val key: String,
@@ -119,9 +136,6 @@ internal class AperireNavEntry<out R : AperireRoute>(
             set(VIEW_MODEL_STORE_OWNER_KEY, this@AperireNavEntry)
         }
 
-    /**
-     * 彻底析构当前条目，将生命周期标记为 [Lifecycle.State.DESTROYED] 并清空关联的 [ViewModelStore]。
-     */
     fun clear() {
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         viewModelStore.clear()
@@ -130,22 +144,10 @@ internal class AperireNavEntry<out R : AperireRoute>(
 
 /**
  * 双轨舞台导航状态机与调度中心。
- *
- * 职责与业务边界：
- * - 统筹管理常规页面栈（[regularStack]）与全屏阅读器独立舞台（[activeReaderEntry]）；
- * - 协调 AOSP 原生进退场、封面共享元素转场（[coverTransitionState]）与预测式返回手势的串行生命周期；
- * - 负责管理阅读器挂起态（例如阅读器内打开书籍详情页时挂起阅读器舞台）；
- * - 不负责具体的视图排版或组件渲染（委托给 [AperireNavGraph] 及 [RenderRegularDestination]）。
- *
- * 生命周期与托管约束：
- * - 通过 [remember] 与应用主导航图同生共死，条目出栈时同步通知 [SaveableStateHolder] 清理瞬时状态。
- *
- * 并发与状态流转契约：
- * - 内部状态均由 Compose 快照系统（[mutableStateOf]、[SnapshotStateList]）托管，仅在主线程上执行调度。
  */
 @OptIn(ExperimentalTransitionApi::class)
 @Stable
-private class AperireNavigator(
+internal class NavigationState(
     private val application: Application,
     private val scope: CoroutineScope,
     private val saveableStateHolder: SaveableStateHolder,
@@ -220,9 +222,6 @@ private class AperireNavigator(
         onSaveReaderSuspendedByDetail(value)
     }
 
-    /**
-     * 清理并彻底析构指定阅读器条目，重置阅读器舞台状态并移除关联的瞬时保存状态。
-     */
     fun cleanupReaderEntry(readerEntry: AperireNavEntry<ReaderRoute>) {
         if (activeReaderEntry?.key == readerEntry.key) {
             activeReaderEntry = null
@@ -236,20 +235,12 @@ private class AperireNavigator(
         readerEntry.clear()
     }
 
-    /**
-     * 从常规页面栈中移除指定条目并执行资源彻底清理。
-     */
     fun removeRegularEntryAndCleanup(entry: AperireNavEntry<RegularRoute>) {
         regularStack.remove(entry)
         saveableStateHolder.removeState(entry.key)
         entry.clear()
     }
 
-    /**
-     * 打开全屏阅读器舞台。
-     *
-     * 若为封面模式则触发封面可寻址共享元素转场；若为常规正文阅读则启动 AOSP 前进滑入转场。
-     */
     fun openReader(route: ReaderRoute, density: Float, isRtl: Boolean) {
         stageController.completePendingCloseNow()
         stageController.reset()
@@ -294,9 +285,6 @@ private class AperireNavigator(
         }
     }
 
-    /**
-     * 通过顶部导航栏返回键或手势点击关闭阅读器。
-     */
     fun closeReaderByClick(density: Float, isRtl: Boolean) {
         val readerEntry = activeReaderEntry ?: return
         if (stageController.isClosing || isCoverPredictiveSeeking) return
@@ -319,9 +307,6 @@ private class AperireNavigator(
         }
     }
 
-    /**
-     * 向目标路由导航，根据路由类型自动分发至常规页面栈或阅读器舞台。
-     */
     fun navigateTo(route: AperireRoute, density: Float, isRtl: Boolean) {
         stageController.completePendingCloseNow()
         when (route) {
@@ -351,24 +336,15 @@ private class AperireNavigator(
         }
     }
 
-    /**
-     * 在保留全屏阅读器舞台实例的前提下挂起阅读器，并压栈打开书籍详情页。
-     */
     fun suspendReaderAndNavigateToDetail(bookId: Long, density: Float, isRtl: Boolean) {
         suspendReaderAndNavigate(BookDetailRoute(bookId), density, isRtl)
     }
 
-    /**
-     * 在保留全屏阅读器舞台实例的前提下挂起阅读器，并压栈打开目标常规页面。
-     */
     fun suspendReaderAndNavigate(route: RegularRoute, density: Float, isRtl: Boolean) {
         updateSuspendedByDetail(true)
         navigateTo(route, density, isRtl)
     }
 
-    /**
-     * 普通点击出栈返回，按当前顶层活动舞台执行平滑回退动画。
-     */
     fun popBackStackByClick(density: Float, isRtl: Boolean) {
         if (isReaderSuspendedByDetail && regularStack.size > 1 && !stageController.isClosing) {
             val closingTop = regularStack.last()
@@ -398,9 +374,6 @@ private class AperireNavigator(
         }
     }
 
-    /**
-     * 阅读器内部章节切换时同步更新封面转场状态机。
-     */
     fun onCoverChapterChanged(isCover: Boolean) {
         if (isCurrentReaderAtCover != isCover && activeReaderEntry != null && !isCoverPredictiveSeeking) {
             isCurrentReaderAtCover = isCover
@@ -418,9 +391,6 @@ private class AperireNavigator(
         }
     }
 
-    /**
-     * 处理全屏阅读器舞台的系统级预测式返回手势。
-     */
     suspend fun handleReaderPredictiveBack(
         progressFlow: Flow<BackEventCompat>,
         size: IntSize,
@@ -469,9 +439,6 @@ private class AperireNavigator(
         )
     }
 
-    /**
-     * 处理常规页面栈的系统级预测式返回手势。
-     */
     suspend fun handleRegularPredictiveBack(
         progressFlow: Flow<BackEventCompat>,
         size: IntSize,
@@ -509,9 +476,6 @@ private class AperireNavigator(
         )
     }
 
-    /**
-     * 析构并释放导航器管辖的全部资源，包括转场控制器、页面栈条目与阅读器实例。
-     */
     fun disposeAll() {
         stageController.reset()
         regularStack.forEach { it.clear() }
@@ -520,12 +484,23 @@ private class AperireNavigator(
 }
 
 /**
- * 应用根级导航图，管理常规页面栈与全屏阅读器双舞台架构。
- * 针对封面章节与正文阅读器分别采用可寻址共享元素（[SeekableTransitionState]）与 AOSP 原生双阶段预测式返回。
+ * 递归回溯 ContextWrapper 获取根 Activity 实例。
+ */
+fun Context.findActivity(): Activity? {
+    var ctx: Context? = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}
+
+/**
+ * 应用根级导航与双轨舞台宿主。
  */
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalTransitionApi::class)
 @Composable
-fun AperireNavGraph(
+fun AperireNavigation(
     bookshelfViewModel: BookshelfViewModel = viewModel(),
     appearanceSettings: AppearanceSettings = AppearanceSettings(),
 ) {
@@ -547,7 +522,7 @@ fun AperireNavGraph(
             restore = { savedList ->
                 mutableStateListOf<AperireNavEntry<RegularRoute>>().apply {
                     savedList.forEach { rawItem ->
-                        val parts = (rawItem as? String)?.split("|", limit = 2) ?: return@forEach
+                        val parts = rawItem.split("|", limit = 2)
                         val key = parts.getOrNull(0) ?: return@forEach
                         val routeStr = parts.getOrNull(1) ?: return@forEach
                         add(
@@ -575,7 +550,7 @@ fun AperireNavGraph(
     val coverTransition = rememberTransition(coverTransitionState, label = "CoverReaderSharedTransition")
 
     val navigator = remember(application, scope, saveableStateHolder, stageController, regularStack, coverTransitionState) {
-        AperireNavigator(
+        NavigationState(
             application = application,
             scope = scope,
             saveableStateHolder = saveableStateHolder,
@@ -599,18 +574,12 @@ fun AperireNavGraph(
     val density = LocalDensity.current.density
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val view = LocalView.current
-    val systemDark = isSystemInDarkTheme()
-    val isDarkTheme = when (appearanceSettings.darkMode) {
-        DarkModePreference.Light -> false
-        DarkModePreference.Dark -> true
-        DarkModePreference.System -> systemDark
-    }
+    val isDarkTheme = appearanceSettings.isDark(isSystemInDarkTheme())
 
     DisposableEffect(navigator) {
         onDispose { navigator.disposeAll() }
     }
 
-    // 1. 全屏阅读器预测式返回拦截
     PredictiveBackHandler(
         enabled = navigator.activeReaderEntry != null && !navigator.isReaderSuspendedByDetail
     ) { progressFlow ->
@@ -624,7 +593,6 @@ fun AperireNavGraph(
         )
     }
 
-    // 2. 常规页面栈预测式返回拦截
     PredictiveBackHandler(
         enabled = (navigator.activeReaderEntry == null || navigator.isReaderSuspendedByDetail) && regularStack.size > 1
     ) { progressFlow ->
@@ -660,7 +628,7 @@ fun AperireNavGraph(
                     }
                 }
         ) {
-            // 层级 1：常规页面舞台（由 coverTransition 驱动封面模式下的 SharedBounds 与底栏进退场；非封面模式下恒为 Visible）
+            // 常规页面舞台
             coverTransition.AnimatedVisibility(
                 visible = { isCoverMode -> !isCoverMode },
                 enter = fadeIn(tween(durationMillis = 180, easing = LinearEasing), initialAlpha = 1f),
@@ -715,12 +683,11 @@ fun AperireNavGraph(
                 }
             }
 
-            // 正文阅读器与底层常规页面进行预测式返回时的中间 Scrim 遮罩
             if ((navigator.isReaderOpen || navigator.isReaderSuspendedByDetail) && !navigator.isCurrentReaderAtCover) {
                 StageScrim(stageController)
             }
 
-            // 层级 2：全屏阅读器舞台（与 RegularStage 共享同一个 coverTransition，支持 SeekableTransitionState 实时跟手预演）
+            // 全屏阅读器舞台
             coverTransition.AnimatedVisibility(
                 visible = { isCoverMode -> isCoverMode || navigator.isNonCoverReaderOpen },
                 enter = EnterTransition.None,
@@ -772,7 +739,7 @@ fun AperireNavGraph(
                 }
             }
 
-            // 层级 3：在全屏阅读器之上挂起打开的常规页面（如从阅读器进入的书籍详情页）
+            // 在全屏阅读器之上挂起打开的常规页面
             if (navigator.isReaderSuspendedByDetail) {
                 val topDetailEntry = navigator.visibleRegularEntries.find { it.key == regularStack.lastOrNull()?.key }
                 if (topDetailEntry != null) {
@@ -805,6 +772,204 @@ fun AperireNavGraph(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 渲染常规页面栈中的单个目的地。
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun RenderRegularDestination(
+    entry: AperireNavEntry<RegularRoute>,
+    saveableStateHolder: SaveableStateHolder,
+    application: Application,
+    bookshelfViewModel: BookshelfViewModel,
+    appearanceSettings: AppearanceSettings,
+    isMainScreenTopActive: Boolean,
+    navigateTo: (AperireRoute) -> Unit,
+    popBackStack: () -> Unit,
+    sharedTransitionScope: SharedTransitionScope,
+    coverAnimatedVisibilityScope: AnimatedVisibilityScope? = null,
+) {
+    CompositionLocalProvider(LocalViewModelStoreOwner provides entry) {
+        saveableStateHolder.SaveableStateProvider(key = entry.key) {
+            when (val route = entry.route) {
+                BookshelfRoute -> {
+                    MainScreen(
+                        onAction = { action ->
+                            when (action) {
+                                is MainNavAction.OpenBook -> navigateTo(
+                                    ReaderRoute(action.bookId, action.chapterIndex, action.isOpeningAsCover)
+                                )
+                                is MainNavAction.OpenBookDetail -> navigateTo(BookDetailRoute(action.bookId))
+                                MainNavAction.OpenImport -> navigateTo(BookshelfImportRoute)
+                                MainNavAction.OpenCategoryManagement -> navigateTo(CategoryManagementRoute)
+                                MainNavAction.OpenAccounts -> navigateTo(AccountsSettingsRoute)
+                                is MainNavAction.OpenSettingsCategory -> navigateTo(action.category.toRoute())
+                            }
+                        },
+                        bookshelfViewModel = bookshelfViewModel,
+                        appearanceSettings = appearanceSettings,
+                        isTopActive = isMainScreenTopActive,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = coverAnimatedVisibilityScope,
+                    )
+                }
+
+                BookshelfImportRoute -> {
+                    val importViewModel: BookImportViewModel = viewModel()
+                    BookImportScreen(
+                        viewModel = importViewModel,
+                        onBack = popBackStack,
+                        onNavigateToSettings = { navigateTo(BookManagementSettingsRoute) }
+                    )
+                }
+
+                is BookDetailRoute -> {
+                    val detailViewModel: BookDetailViewModel = viewModel(
+                        key = "BookDetailViewModel_${route.bookId}",
+                        factory = BookDetailViewModel.provideFactory(application, route.bookId),
+                    )
+                    BookDetailScreen(
+                        viewModel = detailViewModel,
+                        onBack = popBackStack,
+                        onOpenReader = { bookId, chapterIndex ->
+                            navigateTo(ReaderRoute(bookId, chapterIndex))
+                        },
+                    )
+                }
+
+                AppearanceSettingsRoute -> {
+                    val appearanceViewModel: AppearanceSettingsViewModel = viewModel()
+                    AppearanceSettingsScreen(
+                        viewModel = appearanceViewModel,
+                        onBack = popBackStack,
+                        onNavigateToPalettePreview = { navigateTo(PalettePreviewRoute) },
+                    )
+                }
+
+                PalettePreviewRoute -> {
+                    val appearanceViewModel: AppearanceSettingsViewModel = viewModel()
+                    val settings by appearanceViewModel.settings.collectAsState()
+                    PalettePreviewScreen(
+                        settings = settings,
+                        onUpdateDarkMode = { mode -> appearanceViewModel.setDarkMode(mode) },
+                        onBack = popBackStack,
+                    )
+                }
+
+                BookshelfSettingsRoute -> {
+                    val bookshelfSettingsViewModel: BookshelfSettingsViewModel = viewModel()
+                    BookshelfSettingsScreen(
+                        viewModel = bookshelfSettingsViewModel,
+                        onBack = popBackStack,
+                        onNavigateToCategoryManagement = { navigateTo(CategoryManagementRoute) },
+                    )
+                }
+
+                CategoryManagementRoute -> {
+                    val bookshelfSettingsViewModel: BookshelfSettingsViewModel = viewModel()
+                    CategoryManagementScreen(
+                        viewModel = bookshelfSettingsViewModel,
+                        onBack = popBackStack,
+                    )
+                }
+
+                StorageSettingsRoute -> {
+                    StorageSettingsScreen(onBack = popBackStack)
+                }
+
+                BookManagementSettingsRoute -> {
+                    val bookManagementViewModel: BookManagementSettingsViewModel = viewModel()
+                    BookManagementSettingsScreen(
+                        viewModel = bookManagementViewModel,
+                        onBack = popBackStack,
+                    )
+                }
+
+                ReaderSettingsRoute -> {
+                    ReaderSettingsScreen(
+                        onBack = popBackStack,
+                        onNavigateToCustomCss = { navigateTo(CustomCssEditorRoute) },
+                        onNavigateToFontSettings = { navigateTo(ReaderFontSettingsRoute) },
+                    )
+                }
+
+                CustomCssEditorRoute -> {
+                    CustomCssEditorScreen(onBack = popBackStack)
+                }
+
+                ReaderFontSettingsRoute -> {
+                    ReaderFontSettingsScreen(onBack = popBackStack)
+                }
+
+                AboutSettingsRoute -> {
+                    AboutSettingsScreen(
+                        onBack = popBackStack,
+                        onNavigateToLicenses = { navigateTo(LicensesRoute) },
+                    )
+                }
+
+                LicensesRoute -> {
+                    LicensesScreen(onBack = popBackStack)
+                }
+
+                AccountsSettingsRoute -> {
+                    val accountsViewModel: AccountsSettingsViewModel = viewModel()
+                    AccountsSettingsScreen(
+                        viewModel = accountsViewModel,
+                        onBack = popBackStack,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 渲染独立全屏阅读器目的地。
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun RenderReaderDestination(
+    readerEntry: AperireNavEntry<ReaderRoute>,
+    saveableStateHolder: SaveableStateHolder,
+    application: Application,
+    isParentTransitioning: Boolean,
+    onBack: () -> Unit,
+    onNavigateToBookDetail: (Long) -> Unit,
+    onNavigateToCustomCss: () -> Unit = {},
+    onNavigateToFontSettings: () -> Unit = {},
+    onCoverChapterChanged: (Boolean) -> Unit,
+    sharedTransitionScope: SharedTransitionScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
+) {
+    CompositionLocalProvider(LocalViewModelStoreOwner provides readerEntry) {
+        saveableStateHolder.SaveableStateProvider(key = readerEntry.key) {
+            val route = readerEntry.route
+            val readerViewModel: ReaderViewModel = viewModel(
+                key = "ReaderViewModel_${route.bookId}_${route.initialChapterIndex}",
+                factory = ReaderViewModel.provideFactory(
+                    application,
+                    route.bookId,
+                    route.initialChapterIndex,
+                ),
+            )
+            ReaderScreen(
+                viewModel = readerViewModel,
+                initialChapterIndex = route.initialChapterIndex,
+                isOpeningAsCover = route.isOpeningAsCover,
+                onBack = onBack,
+                onNavigateToBookDetail = onNavigateToBookDetail,
+                onNavigateToCustomCss = onNavigateToCustomCss,
+                onNavigateToFontSettings = onNavigateToFontSettings,
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                isParentTransitioning = isParentTransitioning,
+                onCoverChapterChanged = onCoverChapterChanged,
+            )
         }
     }
 }

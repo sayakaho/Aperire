@@ -78,6 +78,12 @@ data class AppearanceSettings(
     val paletteStyle: PaletteStylePreference = PaletteStylePreference.TonalSpot,
     val specVersion: ColorSpecVersion = ColorSpecVersion.Spec2025
 ) {
+    fun isDark(systemDark: Boolean): Boolean = when (darkMode) {
+        DarkModePreference.Light -> false
+        DarkModePreference.Dark -> true
+        DarkModePreference.System -> systemDark
+    }
+
     companion object {
         val DEFAULT = AppearanceSettings()
     }

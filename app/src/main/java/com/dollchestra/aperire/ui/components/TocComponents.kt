@@ -65,8 +65,8 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.book.TocNode
-import com.dollchestra.aperire.ui.icons.MyLocationIcon
-import com.dollchestra.aperire.ui.motion.MotionTokens
+import com.dollchestra.aperire.ui.components.icons.MyLocationIcon
+import com.dollchestra.aperire.ui.theme.MotionTokens
 import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.PillShape
 import kotlinx.coroutines.Job

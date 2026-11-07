@@ -2,6 +2,8 @@ package com.dollchestra.aperire.ui.library
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
@@ -99,6 +101,15 @@ class BookDetailViewModel(
     private val bookRepository = AppDataRegistry.bookRepository(application)
     private val annotationRepository = AppDataRegistry.annotationRepository(application)
     private val bookLibraryService = AppDataRegistry.bookLibraryService(application)
+
+    companion object {
+        fun provideFactory(application: Application, bookId: Long): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    BookDetailViewModel(application = application, bookId = bookId) as T
+            }
+    }
 
     private val _uiState = MutableStateFlow(
         run {

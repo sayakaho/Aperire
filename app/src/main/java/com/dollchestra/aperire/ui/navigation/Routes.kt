@@ -1,6 +1,24 @@
 package com.dollchestra.aperire.ui.navigation
 
+import com.dollchestra.aperire.ui.settings.SettingsCategory
 import kotlinx.serialization.Serializable
+
+/**
+ * 主界面对外触发的统一导航意图动作密封契约。
+ */
+sealed interface MainNavAction {
+    data class OpenBook(
+        val bookId: Long,
+        val chapterIndex: Int? = null,
+        val isOpeningAsCover: Boolean = false,
+    ) : MainNavAction
+
+    data class OpenBookDetail(val bookId: Long) : MainNavAction
+    data object OpenImport : MainNavAction
+    data object OpenCategoryManagement : MainNavAction
+    data object OpenAccounts : MainNavAction
+    data class OpenSettingsCategory(val category: SettingsCategory) : MainNavAction
+}
 
 /**
  * 全局导航路由顶层密封契约。
@@ -113,6 +131,18 @@ data object AboutSettingsRoute : RegularRoute
 
 @Serializable
 data object LicensesRoute : RegularRoute
+
+/**
+ * 将设置一级导航分类映射至对应全局常规路由。
+ */
+fun SettingsCategory.toRoute(): RegularRoute = when (this) {
+    SettingsCategory.Appearance -> AppearanceSettingsRoute
+    SettingsCategory.BookManagement -> BookManagementSettingsRoute
+    SettingsCategory.Bookshelf -> BookshelfSettingsRoute
+    SettingsCategory.Reader -> ReaderSettingsRoute
+    SettingsCategory.DataAndBackup -> StorageSettingsRoute
+    SettingsCategory.About -> AboutSettingsRoute
+}
 
 /**
  * 将路由实体序列化为紧凑字符串，用于导航状态持久化与快照保存。

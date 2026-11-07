@@ -76,7 +76,7 @@ import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.ui.components.EmptyStateDecoration
 import com.dollchestra.aperire.ui.components.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.components.segmentedShape
-import com.dollchestra.aperire.ui.motion.MotionTokens
+import com.dollchestra.aperire.ui.theme.MotionTokens
 import com.dollchestra.aperire.ui.theme.AperireTheme
 import com.dollchestra.aperire.ui.theme.PillShape
 import kotlinx.coroutines.launch
