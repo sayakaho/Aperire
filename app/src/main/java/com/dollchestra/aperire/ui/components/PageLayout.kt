@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
@@ -55,9 +58,9 @@ object AperireScaffoldDefaults {
     val containerColor: Color
         @Composable get() = MaterialTheme.colorScheme.surfaceContainer
 
-    /** 默认内容安全内边距 WindowInsets。 */
+    /** 默认内容安全内边距 WindowInsets（仅管理顶栏状态栏避让，绝不预留底部死板导航栏，保障全沉浸舞台通底）。 */
     val contentWindowInsets: WindowInsets
-        @Composable get() = ScaffoldDefaults.contentWindowInsets
+        @Composable get() = WindowInsets.statusBars
 
     /** 标准页面水平边距。 */
     val ContentHorizontalPadding: Dp = 16.dp
@@ -161,17 +164,19 @@ fun AperireScaffold(
         contentColor = contentColor,
         contentWindowInsets = contentWindowInsets,
         content = { innerPadding ->
+            val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val pageContentPadding = remember(
                 innerPadding,
                 contentHorizontalPadding,
                 contentTopSpacing,
-                contentBottomSpacing
+                contentBottomSpacing,
+                navBarsBottom
             ) {
                 PaddingValues(
                     start = contentHorizontalPadding,
                     end = contentHorizontalPadding,
                     top = innerPadding.calculateTopPadding() + contentTopSpacing,
-                    bottom = innerPadding.calculateBottomPadding() + contentBottomSpacing
+                    bottom = navBarsBottom + contentBottomSpacing
                 )
             }
             content(pageContentPadding)

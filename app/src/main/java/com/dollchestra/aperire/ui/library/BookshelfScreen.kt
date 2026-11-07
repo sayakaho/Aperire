@@ -1,31 +1,26 @@
 package com.dollchestra.aperire.ui.library
 
-import android.content.Context
-import com.dollchestra.aperire.domain.book.isOpeningAsCover
-import com.dollchestra.aperire.ui.components.BookCard
-import com.dollchestra.aperire.ui.components.BookCardStyle
-import com.dollchestra.aperire.ui.theme.BUNKOBON_ASPECT_RATIO
+import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,31 +29,25 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.zIndex
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import com.dollchestra.aperire.domain.library.BookshelfViewMode
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -72,14 +61,8 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import kotlinx.coroutines.launch
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -88,11 +71,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
-import com.dollchestra.aperire.ui.components.AperireConfirmDialog
-import com.dollchestra.aperire.ui.components.AperireScaffold
-import com.dollchestra.aperire.ui.components.AperireTopAppBar
-import com.dollchestra.aperire.ui.components.CreateCategoryDialog
-import com.dollchestra.aperire.ui.components.ExpressiveEmptyState
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -100,6 +80,7 @@ import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -109,36 +90,56 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
+import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
+import com.dollchestra.aperire.ui.components.AperireConfirmDialog
+import com.dollchestra.aperire.ui.components.AperireScaffold
+import com.dollchestra.aperire.ui.components.AperireTopAppBar
+import com.dollchestra.aperire.ui.components.BookCard
+import com.dollchestra.aperire.ui.components.BookCardStyle
 import com.dollchestra.aperire.ui.components.BookGroupCard
-import com.dollchestra.aperire.ui.theme.CardShape
+import com.dollchestra.aperire.ui.components.CreateCategoryDialog
 import com.dollchestra.aperire.ui.components.DockMetrics
-import com.dollchestra.aperire.ui.theme.PillShape
+import com.dollchestra.aperire.ui.components.ExpressiveEmptyState
+import com.dollchestra.aperire.ui.theme.BUNKOBON_ASPECT_RATIO
+import com.dollchestra.aperire.ui.theme.CardShape
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 
 sealed interface BookshelfAction {
     data class OpenBook(val bookId: Long, val chapterIndex: Int?, val isCover: Boolean) : BookshelfAction
@@ -155,8 +156,12 @@ sealed interface BookshelfAction {
     data object NavigateToBookManagement : BookshelfAction
 }
 
+// ============================================================================
+// 1. 入口调度层 (BookshelfScreen)
+// ============================================================================
+
 /**
- * 书架主界面，负责状态流绑定与交互事件分发。
+ * 书架主界面，负责 ViewModel 状态订阅、Snackbar 提示与业务事件路由。
  */
 @OptIn(
     ExperimentalMaterial3Api::class,
@@ -258,8 +263,12 @@ fun BookshelfScreen(
     )
 }
 
+// ============================================================================
+// 2. 主装配中枢 (BookshelfContent)
+// ============================================================================
+
 /**
- * 书架页面展示内容，包含顶部栏、分类坞、书籍网格/列表与导入交互。
+ * 书架主体内容，协调脚手架、顶栏、物理钻取容器、悬浮分类坞与对话框。
  */
 @OptIn(
     ExperimentalMaterial3Api::class,
@@ -289,21 +298,25 @@ fun BookshelfContent(
     val isInitialDataLoaded = uiState.isInitialDataLoaded
     val isRefreshing = uiState.isRefreshing
 
-    val context = LocalContext.current
     val pullRefreshState = rememberPullToRefreshState()
 
     val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val mandatoryGesturesBottom = WindowInsets.mandatorySystemGestures.asPaddingValues().calculateBottomPadding()
-    val safeBottomInset = if (navBarsBottom > mandatoryGesturesBottom) navBarsBottom else mandatoryGesturesBottom
+    val safeBottomInset = maxOf(navBarsBottom, mandatoryGesturesBottom)
+    val contentBottomPadding = remember(safeBottomInset) {
+        safeBottomInset + DockMetrics.Height + DockMetrics.BottomMargin + DockMetrics.ContentGap + 16.dp
+    }
 
     var selectedBookIds by remember { mutableStateOf(emptySet<Long>()) }
     val isInSelectionMode = selectedBookIds.isNotEmpty()
+
     var showCategoryAssignmentDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showAddCategoryDialog by remember { mutableStateOf(false) }
     var showSortBottomSheet by remember { mutableStateOf(false) }
     var isPinchingGrid by remember { mutableStateOf(false) }
 
+    // 钻取目标分组与自愈机制
     var activeGroup by remember { mutableStateOf<BookGroup?>(null) }
     val currentActiveGroup = remember(uiState.displayItems, activeGroup) {
         if (activeGroup == null) null
@@ -314,8 +327,13 @@ fun BookshelfContent(
         }
     }
 
-    val haptic = LocalHapticFeedback.current
+    // 缓存最后一次激活的分组，确保退出动画期间内容不闪白
+    var cachedDetailGroup by remember { mutableStateOf<BookGroup?>(null) }
+    if (currentActiveGroup != null) {
+        cachedDetailGroup = currentActiveGroup
+    }
 
+    // 多选态手势优先拦截
     var selectionBackProgress by remember { mutableFloatStateOf(0f) }
     PredictiveBackHandler(enabled = isInSelectionMode) { progress ->
         try {
@@ -328,18 +346,7 @@ fun BookshelfContent(
         }
     }
 
-    var groupBackProgress by remember { mutableFloatStateOf(0f) }
-    PredictiveBackHandler(enabled = !isInSelectionMode && currentActiveGroup != null) { progress ->
-        try {
-            progress.collect { backEvent ->
-                groupBackProgress = backEvent.progress
-            }
-            activeGroup = null
-        } finally {
-            groupBackProgress = 0f
-        }
-    }
-
+    val haptic = LocalHapticFeedback.current
     val currentSelectedBookIds by rememberUpdatedState(selectedBookIds)
 
     val toggleBookSelection: (Long) -> Unit = remember {
@@ -379,311 +386,30 @@ fun BookshelfContent(
     }
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    var drillDownGestureProgress by remember { mutableFloatStateOf(0f) }
 
     AperireScaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            AperireTopAppBar(
-                navigationIcon = {
-                    if (isInSelectionMode) {
-                        AnimatedVisibility(
-                            visible = true,
-                            enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                                    scaleIn(
-                                        initialScale = 0.6f,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    ),
-                            exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                                   scaleOut(
-                                       targetScale = 0.6f,
-                                       animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                                   )
-                        ) {
-                            IconButton(
-                                onClick = { selectedBookIds = emptySet() },
-                                modifier = Modifier.graphicsLayer {
-                                    if (selectionBackProgress > 0f) {
-                                        val s = 1f - selectionBackProgress * 0.25f
-                                        scaleX = s
-                                        scaleY = s
-                                        alpha = (1f - selectionBackProgress * 0.85f).coerceIn(0f, 1f)
-                                    }
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = stringResource(R.string.bookshelf_action_close_selection)
-                                )
-                            }
-                        }
-                    } else if (currentActiveGroup != null) {
-                        IconButton(
-                            onClick = { activeGroup = null },
-                            modifier = Modifier.graphicsLayer {
-                                if (groupBackProgress > 0f) {
-                                    val s = 1f - groupBackProgress * 0.25f
-                                    scaleX = s
-                                    scaleY = s
-                                    alpha = (1f - groupBackProgress * 0.85f).coerceIn(0f, 1f)
-                                }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.action_back)
-                            )
-                        }
-                    }
+            BookshelfTopBar(
+                isInSelectionMode = isInSelectionMode,
+                selectedBookIds = selectedBookIds,
+                activeGroup = currentActiveGroup,
+                drillDownGestureProgress = drillDownGestureProgress,
+                selectionBackProgress = selectionBackProgress,
+                scrollBehavior = scrollBehavior,
+                targetSelectableBooks = currentActiveGroup?.books ?: books,
+                onCloseSelection = { selectedBookIds = emptySet() },
+                onSelectAllToggle = { allSelected, targetBooks ->
+                    selectedBookIds = if (allSelected) emptySet() else targetBooks.map { it.id }.toSet()
                 },
-                title = {
-                    AnimatedContent(
-                        targetState = when {
-                            isInSelectionMode -> 1
-                            currentActiveGroup != null -> 2
-                            else -> 0
-                        },
-                        transitionSpec = {
-                            fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
-                                .togetherWith(
-                                    fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
-                                )
-                        },
-                        label = "bookshelf_title_anim"
-                    ) { mode ->
-                        when (mode) {
-                            1 -> {
-                                Text(
-                                    text = stringResource(R.string.bookshelf_selection_count, selectedBookIds.size),
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.graphicsLayer {
-                                        if (selectionBackProgress > 0f) {
-                                            alpha = (1f - selectionBackProgress * 0.75f).coerceIn(0f, 1f)
-                                            translationX = -selectionBackProgress * 16.dp.toPx()
-                                        }
-                                    }
-                                )
-                            }
-                            2 -> {
-                                currentActiveGroup?.let { grp ->
-                                    Column(
-                                        modifier = Modifier.graphicsLayer {
-                                            if (groupBackProgress > 0f) {
-                                                alpha = (1f - groupBackProgress * 0.75f).coerceIn(0f, 1f)
-                                                translationX = -groupBackProgress * 16.dp.toPx()
-                                            }
-                                        }
-                                    ) {
-                                        Text(
-                                            text = grp.name,
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.bookshelf_group_book_count, grp.bookCount),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                            else -> {
-                                Text(
-                                    text = stringResource(R.string.bookshelf_title),
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                },
-                actions = {
-                    AnimatedContent(
-                        targetState = isInSelectionMode,
-                        transitionSpec = {
-                            (fadeIn(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)) +
-                             scaleIn(
-                                 initialScale = 0.72f,
-                                 animationSpec = spring(
-                                     dampingRatio = Spring.DampingRatioMediumBouncy,
-                                     stiffness = Spring.StiffnessMedium
-                                 )
-                             ))
-                                .togetherWith(
-                                    fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium)) +
-                                    scaleOut(
-                                        targetScale = 0.72f,
-                                        animationSpec = spring(stiffness = Spring.StiffnessMedium)
-                                    )
-                                )
-                        },
-                        label = "bookshelf_top_bar_actions"
-                    ) { inSelection ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = if (inSelection) {
-                                Modifier.graphicsLayer {
-                                    if (selectionBackProgress > 0f) {
-                                        val s = 1f - selectionBackProgress * 0.15f
-                                        scaleX = s
-                                        scaleY = s
-                                        alpha = (1f - selectionBackProgress * 0.85f).coerceIn(0f, 1f)
-                                    }
-                                }
-                            } else {
-                                Modifier
-                            }
-                        ) {
-                            if (inSelection) {
-                                val targetSelectableBooks = currentActiveGroup?.books ?: books
-                                val allSelected = targetSelectableBooks.isNotEmpty() && selectedBookIds.size >= targetSelectableBooks.size
-                                TooltipBox(
-                                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-                                    tooltip = {
-                                        PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
-                                            Text(
-                                                if (allSelected) stringResource(R.string.bookshelf_action_deselect_all)
-                                                else stringResource(R.string.bookshelf_action_select_all)
-                                            )
-                                        }
-                                    },
-                                    state = rememberTooltipState()
-                                ) {
-                                    IconButton(
-                                        onClick = {
-                                            selectedBookIds = if (allSelected) {
-                                                emptySet()
-                                            } else {
-                                                targetSelectableBooks.map { it.id }.toSet()
-                                            }
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = if (allSelected) Icons.Default.Deselect else Icons.Default.SelectAll,
-                                            contentDescription = if (allSelected) stringResource(R.string.bookshelf_action_deselect_all)
-                                            else stringResource(R.string.bookshelf_action_select_all)
-                                        )
-                                    }
-                                }
-
-                                if (selectedBookIds.size == 1) {
-                                    val singleBookId = selectedBookIds.first()
-                                    TooltipBox(
-                                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-                                        tooltip = {
-                                            PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
-                                                Text(stringResource(R.string.bookshelf_action_detail))
-                                            }
-                                        },
-                                        state = rememberTooltipState()
-                                    ) {
-                                        IconButton(
-                                            onClick = {
-                                                onAction(BookshelfAction.OpenBookDetail(singleBookId))
-                                            }
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Info,
-                                                contentDescription = stringResource(R.string.bookshelf_action_detail)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                TooltipBox(
-                                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-                                    tooltip = {
-                                        PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
-                                            Text(stringResource(R.string.bookshelf_book_action_set_category))
-                                        }
-                                    },
-                                    state = rememberTooltipState()
-                                ) {
-                                    IconButton(
-                                        onClick = { showCategoryAssignmentDialog = true },
-                                        enabled = selectedBookIds.isNotEmpty()
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Category,
-                                            contentDescription = stringResource(R.string.bookshelf_book_action_set_category),
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-
-                                TooltipBox(
-                                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-                                    tooltip = {
-                                        PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
-                                            Text(stringResource(R.string.bookshelf_book_action_delete))
-                                        }
-                                    },
-                                    state = rememberTooltipState()
-                                ) {
-                                    IconButton(
-                                        onClick = { showDeleteConfirmDialog = true },
-                                        enabled = selectedBookIds.isNotEmpty()
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = stringResource(R.string.bookshelf_book_action_delete),
-                                            tint = MaterialTheme.colorScheme.error
-                                        )
-                                    }
-                                }
-                            } else {
-                                TooltipBox(
-                                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-                                    tooltip = {
-                                        PlainTooltip(
-                                            caretShape = TooltipDefaults.caretShape()
-                                        ) {
-                                            Text(stringResource(R.string.bookshelf_action_sort))
-                                        }
-                                    },
-                                    state = rememberTooltipState()
-                                ) {
-                                    IconButton(
-                                        onClick = { showSortBottomSheet = true }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.Sort,
-                                            contentDescription = stringResource(R.string.bookshelf_action_sort)
-                                        )
-                                    }
-                                }
-
-                                TooltipBox(
-                                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-                                    tooltip = {
-                                        PlainTooltip(
-                                            caretShape = TooltipDefaults.caretShape()
-                                        ) {
-                                            Text(stringResource(R.string.bookshelf_import_cd))
-                                        }
-                                    },
-                                    state = rememberTooltipState()
-                                ) {
-                                    IconButton(
-                                        onClick = onNavigateToImport
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Add,
-                                            contentDescription = stringResource(R.string.bookshelf_import_cd)
-                                        )
-                                    }
-                                }
-                                actions()
-                            }
-                        }
-                    }
-                },
-                scrollBehavior = scrollBehavior
+                onOpenBookDetail = { bookId -> onAction(BookshelfAction.OpenBookDetail(bookId)) },
+                onOpenCategoryAssignment = { showCategoryAssignmentDialog = true },
+                onOpenDeleteConfirm = { showDeleteConfirmDialog = true },
+                onBackFromGroup = { activeGroup = null },
+                onOpenSort = { showSortBottomSheet = true },
+                onNavigateToImport = onNavigateToImport,
+                actions = actions
             )
         }
     ) { innerPadding ->
@@ -702,299 +428,162 @@ fun BookshelfContent(
                 },
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(top = innerPadding.calculateTopPadding())
             ) {
-                val currentDisplayItems = if (currentActiveGroup != null) {
-                    currentActiveGroup.books.map { BookshelfDisplayItem.SingleBook(it) }
-                } else {
-                    uiState.displayItems
-                }
-                val isContentEmpty = isInitialDataLoaded && (if (currentActiveGroup != null) currentActiveGroup.books.isEmpty() else books.isEmpty())
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val availableWidth = maxWidth
+                    val adaptiveColumns = when {
+                        availableWidth < 600.dp -> 3
+                        availableWidth < 840.dp -> 4
+                        availableWidth < 1200.dp -> 6
+                        else -> 8
+                    }
+                    val columnCount = if (settings.gridColumns in 2..8) {
+                        settings.gridColumns
+                    } else {
+                        adaptiveColumns
+                    }
 
-                if (isContentEmpty) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
-                        contentAlignment = Alignment.Center
+                    val cardStyle = remember(
+                        settings.skeuomorphicCover,
+                        settings.showProgressIndicator,
+                        settings.showCardShadow,
+                        settings.twoLineTitle,
+                        settings.coverOnly
                     ) {
-                        ExpressiveEmptyState(
-                            icon = Icons.Default.Explore,
-                            title = stringResource(R.string.bookshelf_empty_title),
-                            description = stringResource(R.string.bookshelf_empty_desc)
+                        BookCardStyle(
+                            skeuomorphicCover = settings.skeuomorphicCover,
+                            showProgressIndicator = settings.showProgressIndicator,
+                            showCardShadow = settings.showCardShadow,
+                            twoLineTitle = settings.twoLineTitle,
+                            coverOnly = settings.coverOnly
                         )
                     }
-                } else {
-                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                        val availableWidth = maxWidth
-                        val adaptiveColumns = when {
-                            availableWidth < 600.dp -> 3 // 竖屏标准手机默认 3 列排版
-                            availableWidth < 840.dp -> 4 // 折叠屏 / 小平板 4 列
-                            availableWidth < 1200.dp -> 6 // 平板 6 列
-                            else -> 8 // 超大屏 8 列
-                        }
-                        val columnCount = if (settings.gridColumns in 2..8) {
-                            settings.gridColumns
-                        } else {
-                            adaptiveColumns
-                        }
 
-                        val cardStyle = remember(
-                            settings.skeuomorphicCover,
-                            settings.showProgressIndicator,
-                            settings.showCardShadow,
-                            settings.twoLineTitle,
-                            settings.coverOnly
-                        ) {
-                            BookCardStyle(
-                                skeuomorphicCover = settings.skeuomorphicCover,
-                                showProgressIndicator = settings.showProgressIndicator,
-                                showCardShadow = settings.showCardShadow,
-                                twoLineTitle = settings.twoLineTitle,
-                                coverOnly = settings.coverOnly
-                            )
-                        }
-
-                        val currentColumnCount by rememberUpdatedState(columnCount)
-                        val currentAvailableWidth by rememberUpdatedState(availableWidth)
-                        val currentOnAction by rememberUpdatedState(onAction)
-
-                        val pinchToZoomModifier = Modifier.pointerInput(Unit) {
-                            var zoomAccumulator = 1f
-                            detectTransformGestures { _, _, zoom, _ ->
-                                zoomAccumulator *= zoom
-                                if (zoomAccumulator > 1.28f) {
-                                    val cols = currentColumnCount
-                                    if (cols > 2) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        currentOnAction(BookshelfAction.SetGridColumns(cols - 1))
-                                        zoomAccumulator = 1f
-                                    }
-                                } else if (zoomAccumulator < 0.78f) {
-                                    val cols = currentColumnCount
-                                    val maxAllowed = if (currentAvailableWidth >= 840.dp) 8 else 5
-                                    if (cols < maxAllowed) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        currentOnAction(BookshelfAction.SetGridColumns(cols + 1))
-                                        zoomAccumulator = 1f
-                                    }
-                                }
+                    val categoryDockModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+                        with(sharedTransitionScope) {
+                            with(animatedVisibilityScope) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.TopStart)
+                                    .renderInSharedTransitionScopeOverlay(zIndexInOverlay = 1f)
+                                    .animateEnterExit(
+                                        enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
+                                                slideInVertically(
+                                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                                    initialOffsetY = { -it / 3 }
+                                                ),
+                                        exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
+                                                slideOutVertically(
+                                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                                    targetOffsetY = { -it / 3 }
+                                                )
+                                    )
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
                             }
                         }
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopStart)
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    }
 
-                        val listTopPadding = if (currentActiveGroup != null) 12.dp else 50.dp
-
-                        if (!isInitialDataLoaded) {
-                            if (settings.viewMode == BookshelfViewMode.Grid) {
-                                LazyVerticalGrid(
-                                    columns = GridCells.Fixed(columnCount),
-                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = listTopPadding, bottom = 108.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    BookshelfDrillDownContainer(
+                        isDetailActive = currentActiveGroup != null,
+                        enabled = !isInSelectionMode,
+                        onDismissRequest = { activeGroup = null },
+                        onGestureProgressChange = { drillDownGestureProgress = it },
+                        modifier = Modifier.fillMaxSize(),
+                        masterContent = {
+                            val isContentEmpty = isInitialDataLoaded && books.isEmpty()
+                            if (isContentEmpty) {
+                                Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .then(pinchToZoomModifier)
+                                        .verticalScroll(rememberScrollState()),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    items(columnCount * 2) {
-                                        GridSkeletonCard(coverOnly = cardStyle.coverOnly)
-                                    }
+                                    ExpressiveEmptyState(
+                                        icon = Icons.Default.Explore,
+                                        title = stringResource(R.string.bookshelf_empty_title),
+                                        description = stringResource(R.string.bookshelf_empty_desc)
+                                    )
                                 }
                             } else {
-                                LazyColumn(
-                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = listTopPadding, bottom = 108.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    items(6) {
-                                        ListSkeletonCard()
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    BookshelfItemCanvas(
+                                        items = uiState.displayItems,
+                                        viewMode = settings.viewMode,
+                                        gridColumns = columnCount,
+                                        cardStyle = cardStyle,
+                                        isInitialDataLoaded = isInitialDataLoaded,
+                                        readingProgressMap = readingProgressMap,
+                                        selectedBookIds = selectedBookIds,
+                                        isInSelectionMode = isInSelectionMode,
+                                        directReading = settings.directReading,
+                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 50.dp, bottom = contentBottomPadding),
+                                        onBookClick = { book, lastChapter, isOpeningAsCover ->
+                                            if (isInSelectionMode) {
+                                                toggleBookSelection(book.id)
+                                            } else if (settings.directReading) {
+                                                onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
+                                            } else {
+                                                onAction(BookshelfAction.OpenBookDetail(book.id))
+                                            }
+                                        },
+                                        onBookLongClick = onBookLongClick,
+                                        onGroupClick = { group -> activeGroup = group },
+                                        onGroupLongClick = onGroupLongClick,
+                                        onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
+                                        onPinchingChange = { isPinchingGrid = it }
+                                    )
+
+                                    Box(modifier = categoryDockModifier) {
+                                        BookshelfCategoryFloatingDock(
+                                            categories = allCategories,
+                                            selectedCategory = selectedCategory,
+                                            onCategorySelect = { onAction(BookshelfAction.SelectCategory(it)) },
+                                            onAddCategoryClick = { showAddCategoryDialog = true },
+                                            onManageCategoriesClick = onNavigateToCategoryManagement,
+                                            counts = if (settings.showCategoryCount) categoryBookCounts else emptyMap()
+                                        )
                                     }
                                 }
                             }
-                        } else if (settings.viewMode == BookshelfViewMode.Grid) {
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(columnCount),
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = listTopPadding, bottom = 108.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .then(pinchToZoomModifier)
-                            ) {
-                                items(
-                                    items = currentDisplayItems,
-                                    key = { it.id },
-                                    contentType = { if (it is BookshelfDisplayItem.SingleBook) "single_book" else "group" }
-                                ) { item ->
-                                    when (item) {
-                                        is BookshelfDisplayItem.SingleBook -> {
-                                            val book = item.book
-                                            val lastChapter = readingProgressMap[book.id]?.resumeChapterIndex ?: 0
-                                            val isOpeningAsCover = book.isOpeningAsCover(lastChapter)
-                                            val progress = readingProgressMap[book.id]?.readProgressPercent ?: 0f
-                                            val isSelected = book.id in selectedBookIds
-                                            BookCard(
-                                                book = book,
-                                                onClick = {
-                                                    if (isInSelectionMode) {
-                                                        toggleBookSelection(book.id)
-                                                    } else if (settings.directReading) {
-                                                        onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
-                                                    } else {
-                                                        onAction(BookshelfAction.OpenBookDetail(book.id))
-                                                    }
-                                                },
-                                                onLongClick = { onBookLongClick(book.id) },
-                                                viewMode = BookshelfViewMode.Grid,
-                                                style = cardStyle,
-                                                progressPercent = progress,
-                                                isOpeningAsCover = isOpeningAsCover,
-                                                isSelected = isSelected,
-                                                isInSelectionMode = isInSelectionMode,
-                                                modifier = Modifier.animateItem()
-                                            )
+                        },
+                        detailContent = {
+                            val groupToRender = currentActiveGroup ?: cachedDetailGroup
+                            if (groupToRender != null) {
+                                BookshelfItemCanvas(
+                                    items = groupToRender.books.map { BookshelfDisplayItem.SingleBook(it) },
+                                    viewMode = settings.viewMode,
+                                    gridColumns = columnCount,
+                                    cardStyle = cardStyle,
+                                    isInitialDataLoaded = isInitialDataLoaded,
+                                    readingProgressMap = readingProgressMap,
+                                    selectedBookIds = selectedBookIds,
+                                    isInSelectionMode = isInSelectionMode,
+                                    directReading = settings.directReading,
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = contentBottomPadding),
+                                    onBookClick = { book, lastChapter, isOpeningAsCover ->
+                                        if (isInSelectionMode) {
+                                            toggleBookSelection(book.id)
+                                        } else if (settings.directReading) {
+                                            onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
+                                        } else {
+                                            onAction(BookshelfAction.OpenBookDetail(book.id))
                                         }
-                                        is BookshelfDisplayItem.Group -> {
-                                            BookGroupCard(
-                                                group = item.group,
-                                                onClick = {
-                                                    if (isInSelectionMode) {
-                                                        toggleGroupSelection(item.group)
-                                                    } else {
-                                                        activeGroup = item.group
-                                                    }
-                                                },
-                                                onLongClick = { onGroupLongClick(item.group) },
-                                                selectedBookIds = selectedBookIds,
-                                                isInSelectionMode = isInSelectionMode,
-                                                viewMode = BookshelfViewMode.Grid,
-                                                style = cardStyle,
-                                                modifier = Modifier.animateItem()
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            LazyColumn(
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = listTopPadding, bottom = 108.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                items(
-                                    items = currentDisplayItems,
-                                    key = { it.id },
-                                    contentType = { if (it is BookshelfDisplayItem.SingleBook) "single_book" else "group" }
-                                ) { item ->
-                                    when (item) {
-                                        is BookshelfDisplayItem.SingleBook -> {
-                                            val book = item.book
-                                            val lastChapter = readingProgressMap[book.id]?.resumeChapterIndex ?: 0
-                                            val isOpeningAsCover = book.isOpeningAsCover(lastChapter)
-                                            val progress = readingProgressMap[book.id]?.readProgressPercent ?: 0f
-                                            val isSelected = book.id in selectedBookIds
-                                            BookCard(
-                                                book = book,
-                                                onClick = {
-                                                    if (isInSelectionMode) {
-                                                        toggleBookSelection(book.id)
-                                                    } else if (settings.directReading) {
-                                                        onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
-                                                    } else {
-                                                        onAction(BookshelfAction.OpenBookDetail(book.id))
-                                                    }
-                                                },
-                                                onLongClick = { onBookLongClick(book.id) },
-                                                viewMode = BookshelfViewMode.List,
-                                                style = cardStyle,
-                                                progressPercent = progress,
-                                                isOpeningAsCover = isOpeningAsCover,
-                                                isSelected = isSelected,
-                                                isInSelectionMode = isInSelectionMode
-                                            )
-                                        }
-                                        is BookshelfDisplayItem.Group -> {
-                                            BookGroupCard(
-                                                group = item.group,
-                                                onClick = {
-                                                    if (isInSelectionMode) {
-                                                        toggleGroupSelection(item.group)
-                                                    } else {
-                                                        activeGroup = item.group
-                                                    }
-                                                },
-                                                onLongClick = { onGroupLongClick(item.group) },
-                                                onBookClick = { clickedBook ->
-                                                    if (isInSelectionMode) {
-                                                        toggleBookSelection(clickedBook.id)
-                                                    } else if (settings.directReading) {
-                                                        val lastChapter = readingProgressMap[clickedBook.id]?.resumeChapterIndex ?: 0
-                                                        val isOpeningAsCover = clickedBook.isOpeningAsCover(lastChapter)
-                                                        onAction(BookshelfAction.OpenBook(clickedBook.id, lastChapter, isOpeningAsCover))
-                                                    } else {
-                                                        onAction(BookshelfAction.OpenBookDetail(clickedBook.id))
-                                                    }
-                                                },
-                                                onBookLongClick = { clickedBook ->
-                                                    onBookLongClick(clickedBook.id)
-                                                },
-                                                selectedBookIds = selectedBookIds,
-                                                isInSelectionMode = isInSelectionMode,
-                                                viewMode = BookshelfViewMode.List,
-                                                style = cardStyle
-                                            )
-                                        }
-                                    }
-                                }
+                                    },
+                                    onBookLongClick = onBookLongClick,
+                                    onGroupClick = null,
+                                    onGroupLongClick = null,
+                                    onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
+                                    onPinchingChange = { isPinchingGrid = it }
+                                )
                             }
                         }
-                    }
-                }
-
-                val categoryDockModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                    with(sharedTransitionScope) {
-                        with(animatedVisibilityScope) {
-                            Modifier
-                                .fillMaxWidth()
-                                .align(Alignment.TopStart)
-                                .renderInSharedTransitionScopeOverlay(
-                                    zIndexInOverlay = 1f
-                                )
-                                .animateEnterExit(
-                                    enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                                            slideInVertically(
-                                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                                initialOffsetY = { -it / 3 }
-                                            ),
-                                    exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                                            slideOutVertically(
-                                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                                targetOffsetY = { -it / 3 }
-                                            )
-                                )
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
-                        }
-                    }
-                } else {
-                    Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopStart)
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                }
-
-                // 悬浮分类坞：置于上层，书架内容向上滚动时在其背后若隐若现透出（钻取到具体作者/系列次级界面时隐藏）
-                if (currentActiveGroup == null) {
-                    Box(
-                        modifier = categoryDockModifier
-                    ) {
-                        BookshelfCategoryFloatingDock(
-                            categories = allCategories,
-                            selectedCategory = selectedCategory,
-                            onCategorySelect = { onAction(BookshelfAction.SelectCategory(it)) },
-                            onAddCategoryClick = { showAddCategoryDialog = true },
-                            onManageCategoriesClick = onNavigateToCategoryManagement,
-                            counts = if (settings.showCategoryCount) categoryBookCounts else emptyMap()
-                        )
-                    }
+                    )
                 }
             }
 
@@ -1011,115 +600,24 @@ fun BookshelfContent(
     if (showAddCategoryDialog) {
         CreateCategoryDialog(
             onDismiss = { showAddCategoryDialog = false },
-            onConfirm = { name ->
-                onAction(BookshelfAction.AddCategory(name))
-            }
+            onConfirm = { name -> onAction(BookshelfAction.AddCategory(name)) }
         )
     }
 
     if (showCategoryAssignmentDialog && selectedBookIds.isNotEmpty()) {
-        val singleBookId = if (selectedBookIds.size == 1) selectedBookIds.first() else null
-        val singleBookCategories by if (singleBookId != null) {
-            getCategoriesForBook(singleBookId).collectAsState(initial = emptyList())
-        } else {
-            remember { mutableStateOf<List<Category>>(emptyList()) }
-        }
-
-        var selectedCategoryIds by remember(singleBookCategories) {
-            mutableStateOf(singleBookCategories.map { it.id }.toSet())
-        }
-
-        AlertDialog(
+        CategoryAssignmentDialog(
+            selectedBookIds = selectedBookIds,
+            roomCategories = roomCategories,
+            getCategoriesForBook = getCategoriesForBook,
             onDismissRequest = { showCategoryAssignmentDialog = false },
-            icon = { Icon(Icons.Default.Category, contentDescription = null) },
-            title = { Text(stringResource(R.string.bookshelf_set_category_title)) },
-            text = {
-                if (roomCategories.isEmpty()) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.bookshelf_no_custom_categories),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        FilledTonalButton(
-                            onClick = {
-                                showCategoryAssignmentDialog = false
-                                showAddCategoryDialog = true
-                            }
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.bookshelf_category_add))
-                        }
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        roomCategories.forEach { cat ->
-                            val isChecked = cat.id in selectedCategoryIds
-                            Surface(
-                                onClick = {
-                                    selectedCategoryIds = if (isChecked) {
-                                        selectedCategoryIds - cat.id
-                                    } else {
-                                        selectedCategoryIds + cat.id
-                                    }
-                                },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isChecked) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else Color.Transparent,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
-                                ) {
-                                    Checkbox(
-                                        checked = isChecked,
-                                        onCheckedChange = { checked ->
-                                            selectedCategoryIds = if (checked) {
-                                                selectedCategoryIds + cat.id
-                                            } else {
-                                                selectedCategoryIds - cat.id
-                                            }
-                                        }
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = cat.name,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+            onAddNewCategory = {
+                showCategoryAssignmentDialog = false
+                showAddCategoryDialog = true
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onAction(BookshelfAction.SetBooksCategories(selectedBookIds, selectedCategoryIds.toList()))
-                        selectedBookIds = emptySet()
-                        showCategoryAssignmentDialog = false
-                    }
-                ) {
-                    Text(stringResource(R.string.action_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCategoryAssignmentDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+            onConfirm = { bookIds, categoryIds ->
+                onAction(BookshelfAction.SetBooksCategories(bookIds, categoryIds))
+                selectedBookIds = emptySet()
+                showCategoryAssignmentDialog = false
             }
         )
     }
@@ -1140,8 +638,7 @@ fun BookshelfContent(
             isDestructive = true,
             confirmText = stringResource(R.string.action_delete),
             onConfirm = {
-                val idsToDelete = selectedBookIds
-                onAction(BookshelfAction.DeleteBooks(idsToDelete))
+                onAction(BookshelfAction.DeleteBooks(selectedBookIds))
                 selectedBookIds = emptySet()
                 showDeleteConfirmDialog = false
             },
@@ -1154,18 +651,779 @@ fun BookshelfContent(
             groupBy = settings.groupBy,
             sortBy = settings.sortBy,
             sortOrder = settings.sortOrder,
-            onGroupByChange = { newGroupBy ->
-                onAction(BookshelfAction.SetGroupBy(newGroupBy))
-            },
-            onSortByChange = { newSortBy ->
-                onAction(BookshelfAction.SetSortBy(newSortBy))
-            },
-            onSortOrderChange = { newSortOrder ->
-                onAction(BookshelfAction.SetSortOrder(newSortOrder))
-            },
+            onGroupByChange = { newGroupBy -> onAction(BookshelfAction.SetGroupBy(newGroupBy)) },
+            onSortByChange = { newSortBy -> onAction(BookshelfAction.SetSortBy(newSortBy)) },
+            onSortOrderChange = { newSortOrder -> onAction(BookshelfAction.SetSortOrder(newSortOrder)) },
             onDismissRequest = { showSortBottomSheet = false }
         )
     }
+}
+
+// ============================================================================
+// 3. 顶栏私有组件 (BookshelfTopBar)
+// ============================================================================
+
+/**
+ * 书架顶栏组件，收敛常态、选择态、分组态三种模式的图标、平滑标题 Crossfade 及操作菜单。
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun BookshelfTopBar(
+    isInSelectionMode: Boolean,
+    selectedBookIds: Set<Long>,
+    activeGroup: BookGroup?,
+    drillDownGestureProgress: Float,
+    selectionBackProgress: Float,
+    scrollBehavior: TopAppBarScrollBehavior,
+    targetSelectableBooks: List<Book>,
+    onCloseSelection: () -> Unit,
+    onSelectAllToggle: (allSelected: Boolean, targetBooks: List<Book>) -> Unit,
+    onOpenBookDetail: (Long) -> Unit,
+    onOpenCategoryAssignment: () -> Unit,
+    onOpenDeleteConfirm: () -> Unit,
+    onBackFromGroup: () -> Unit,
+    onOpenSort: () -> Unit,
+    onNavigateToImport: () -> Unit,
+    actions: @Composable RowScope.() -> Unit
+) {
+    AperireTopAppBar(
+        navigationIcon = {
+            if (isInSelectionMode) {
+                AnimatedVisibility(
+                    visible = true,
+                    enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
+                            scaleIn(
+                                initialScale = 0.6f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ),
+                    exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
+                            scaleOut(
+                                targetScale = 0.6f,
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                            )
+                ) {
+                    IconButton(
+                        onClick = onCloseSelection,
+                        modifier = Modifier.graphicsLayer {
+                            if (selectionBackProgress > 0f) {
+                                val s = 1f - selectionBackProgress * 0.25f
+                                scaleX = s
+                                scaleY = s
+                                alpha = (1f - selectionBackProgress * 0.85f).coerceIn(0f, 1f)
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.bookshelf_action_close_selection)
+                        )
+                    }
+                }
+            } else if (activeGroup != null) {
+                IconButton(
+                    onClick = onBackFromGroup,
+                    modifier = Modifier.graphicsLayer {
+                        if (drillDownGestureProgress > 0f) {
+                            val s = 1f - drillDownGestureProgress * 0.25f
+                            scaleX = s
+                            scaleY = s
+                            alpha = (1f - drillDownGestureProgress * 0.85f).coerceIn(0f, 1f)
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.action_back)
+                    )
+                }
+            }
+        },
+        title = {
+            AnimatedContent(
+                targetState = when {
+                    isInSelectionMode -> 1
+                    activeGroup != null -> 2
+                    else -> 0
+                },
+                transitionSpec = {
+                    fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+                        .togetherWith(
+                            fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+                        )
+                },
+                label = "bookshelf_title_anim"
+            ) { mode ->
+                when (mode) {
+                    1 -> {
+                        Text(
+                            text = stringResource(R.string.bookshelf_selection_count, selectedBookIds.size),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.graphicsLayer {
+                                if (selectionBackProgress > 0f) {
+                                    alpha = (1f - selectionBackProgress * 0.75f).coerceIn(0f, 1f)
+                                    translationX = -selectionBackProgress * 16.dp.toPx()
+                                }
+                            }
+                        )
+                    }
+                    2 -> {
+                        activeGroup?.let { grp ->
+                            Column(
+                                modifier = Modifier.graphicsLayer {
+                                    if (drillDownGestureProgress > 0f) {
+                                        alpha = (1f - drillDownGestureProgress * 0.75f).coerceIn(0f, 1f)
+                                        translationX = -drillDownGestureProgress * 16.dp.toPx()
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    text = grp.name,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = stringResource(R.string.bookshelf_group_book_count, grp.bookCount),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        Text(
+                            text = stringResource(R.string.bookshelf_title),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        },
+        actions = {
+            AnimatedContent(
+                targetState = isInSelectionMode,
+                transitionSpec = {
+                    (fadeIn(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)) +
+                            scaleIn(
+                                initialScale = 0.72f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                )
+                            ))
+                        .togetherWith(
+                            fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium)) +
+                                    scaleOut(
+                                        targetScale = 0.72f,
+                                        animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                                    )
+                        )
+                },
+                label = "bookshelf_top_bar_actions"
+            ) { inSelection ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = if (inSelection) {
+                        Modifier.graphicsLayer {
+                            if (selectionBackProgress > 0f) {
+                                val s = 1f - selectionBackProgress * 0.15f
+                                scaleX = s
+                                scaleY = s
+                                alpha = (1f - selectionBackProgress * 0.85f).coerceIn(0f, 1f)
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                ) {
+                    if (inSelection) {
+                        val allSelected = targetSelectableBooks.isNotEmpty() && selectedBookIds.size >= targetSelectableBooks.size
+                        TooltipBox(
+                            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                            tooltip = {
+                                PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
+                                    Text(
+                                        if (allSelected) stringResource(R.string.bookshelf_action_deselect_all)
+                                        else stringResource(R.string.bookshelf_action_select_all)
+                                    )
+                                }
+                            },
+                            state = rememberTooltipState()
+                        ) {
+                            IconButton(onClick = { onSelectAllToggle(allSelected, targetSelectableBooks) }) {
+                                Icon(
+                                    imageVector = if (allSelected) Icons.Default.Deselect else Icons.Default.SelectAll,
+                                    contentDescription = if (allSelected) stringResource(R.string.bookshelf_action_deselect_all)
+                                    else stringResource(R.string.bookshelf_action_select_all)
+                                )
+                            }
+                        }
+
+                        if (selectedBookIds.size == 1) {
+                            val singleBookId = selectedBookIds.first()
+                            TooltipBox(
+                                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                                tooltip = {
+                                    PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
+                                        Text(stringResource(R.string.bookshelf_action_detail))
+                                    }
+                                },
+                                state = rememberTooltipState()
+                            ) {
+                                IconButton(onClick = { onOpenBookDetail(singleBookId) }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Info,
+                                        contentDescription = stringResource(R.string.bookshelf_action_detail)
+                                    )
+                                }
+                            }
+                        }
+
+                        TooltipBox(
+                            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                            tooltip = {
+                                PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
+                                    Text(stringResource(R.string.bookshelf_book_action_set_category))
+                                }
+                            },
+                            state = rememberTooltipState()
+                        ) {
+                            IconButton(
+                                onClick = onOpenCategoryAssignment,
+                                enabled = selectedBookIds.isNotEmpty()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Category,
+                                    contentDescription = stringResource(R.string.bookshelf_book_action_set_category),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        TooltipBox(
+                            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                            tooltip = {
+                                PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
+                                    Text(stringResource(R.string.bookshelf_book_action_delete))
+                                }
+                            },
+                            state = rememberTooltipState()
+                        ) {
+                            IconButton(
+                                onClick = onOpenDeleteConfirm,
+                                enabled = selectedBookIds.isNotEmpty()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = stringResource(R.string.bookshelf_book_action_delete),
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    } else {
+                        TooltipBox(
+                            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                            tooltip = {
+                                PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
+                                    Text(stringResource(R.string.bookshelf_action_sort))
+                                }
+                            },
+                            state = rememberTooltipState()
+                        ) {
+                            IconButton(onClick = onOpenSort) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Sort,
+                                    contentDescription = stringResource(R.string.bookshelf_action_sort)
+                                )
+                            }
+                        }
+
+                        TooltipBox(
+                            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                            tooltip = {
+                                PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
+                                    Text(stringResource(R.string.bookshelf_import_cd))
+                                }
+                            },
+                            state = rememberTooltipState()
+                        ) {
+                            IconButton(onClick = onNavigateToImport) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = stringResource(R.string.bookshelf_import_cd)
+                                )
+                            }
+                        }
+                        actions()
+                    }
+                }
+            }
+        },
+        scrollBehavior = scrollBehavior
+    )
+}
+
+// ============================================================================
+// 4. 下钻与物理手势容器 (BookshelfDrillDownContainer)
+// ============================================================================
+
+/**
+ * 书架双层原位钻取容器，采用 Material 3 Expressive Shared Axis Z（景深缩放与下潜）空间模型，
+ * 支持进出场同轴景深聚焦，与 Android 系统级自适应预测式返回手势（微阻尼牵引、平滑大圆角与背景浮现）。
+ */
+@Composable
+private fun BookshelfDrillDownContainer(
+    isDetailActive: Boolean,
+    onDismissRequest: () -> Unit,
+    onGestureProgressChange: (Float) -> Unit,
+    masterContent: @Composable () -> Unit,
+    detailContent: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val fractionAnimatable = remember { Animatable(if (isDetailActive) 1f else 0f) }
+    var isGesturing by remember { mutableStateOf(false) }
+    var gestureProgress by remember { mutableFloatStateOf(0f) }
+    var swipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+
+    LaunchedEffect(isDetailActive) {
+        if (!isGesturing) {
+            val target = if (isDetailActive) 1f else 0f
+            if (fractionAnimatable.value != target) {
+                val spec = if (target == 1f) {
+                    spring<Float>(
+                        dampingRatio = Spring.DampingRatioLowBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                } else {
+                    spring<Float>(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                }
+                fractionAnimatable.animateTo(target, spec)
+            }
+        }
+    }
+
+    PredictiveBackHandler(enabled = enabled && isDetailActive) { progressFlow ->
+        isGesturing = true
+        try {
+            progressFlow.collect { backEvent ->
+                swipeEdge = backEvent.swipeEdge
+                gestureProgress = backEvent.progress.coerceIn(0f, 1f)
+                onGestureProgressChange(gestureProgress)
+            }
+            // 用户松手确认退出：从当前手势深度平滑收敛归零
+            isGesturing = false
+            onGestureProgressChange(0f)
+            fractionAnimatable.snapTo((1f - gestureProgress).coerceIn(0f, 1f))
+            fractionAnimatable.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+            onDismissRequest()
+        } catch (_: CancellationException) {
+            // 用户取消手势：弹性回弹至 Detail 视口
+            isGesturing = false
+            onGestureProgressChange(0f)
+            fractionAnimatable.snapTo((1f - gestureProgress).coerceIn(0f, 1f))
+            fractionAnimatable.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        } finally {
+            isGesturing = false
+            gestureProgress = 0f
+            onGestureProgressChange(0f)
+        }
+    }
+
+    val currentFraction = if (isGesturing) {
+        (1f - gestureProgress).coerceIn(0f, 1f)
+    } else {
+        fractionAnimatable.value.coerceIn(0f, 1f)
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        // 1. 底层 (Master Layer): 当 Detail 激活时平稳下沉至 0.93f 并渐隐，返回时自深处前推浮现至 1.0f
+        val masterScale = 0.93f + 0.07f * (1f - currentFraction)
+        val masterAlpha = (1f - currentFraction).coerceIn(0f, 1f)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = masterScale
+                    scaleY = masterScale
+                    alpha = masterAlpha
+                }
+        ) {
+            masterContent()
+        }
+
+        // 2. 景深遮罩层 (Scrim): 随下钻淡入微弱暗色遮罩，增加 Z 轴纵深反差
+        if (currentFraction > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.22f * currentFraction))
+            )
+        }
+
+        // 3. 顶层 (Detail Layer): 同轴前景落位与阻尼收缩
+        if (currentFraction > 0.001f) {
+            val detailScale = 0.90f + 0.10f * currentFraction
+            val cornerRadius = (20.dp * (1f - currentFraction)).coerceAtLeast(0.dp)
+            val elevation = (10.dp * (1f - currentFraction)).coerceAtLeast(0.dp)
+            val detailAlpha = currentFraction.coerceIn(0f, 1f)
+
+            // 侧滑手势时，沿手势拖拽方向提供极微弱的弹性牵引（最大 24dp，严禁大幅甩卡片）
+            val tensionOffset = if (isGesturing) {
+                val dir = if (swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+                with(LocalDensity.current) { 24.dp.toPx() } * gestureProgress * dir
+            } else {
+                0f
+            }
+
+            Surface(
+                shape = RoundedCornerShape(cornerRadius),
+                shadowElevation = elevation,
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationX = tensionOffset
+                        scaleX = detailScale
+                        scaleY = detailScale
+                        alpha = detailAlpha
+                    }
+            ) {
+                detailContent()
+            }
+        }
+    }
+}
+
+// ============================================================================
+// 5. 统一图书陈列画布 (BookshelfItemCanvas)
+// ============================================================================
+
+/**
+ * 纯粹的图书陈列画布，合并网格/列表渲染管线、双指捏合缩放（Pinch-to-zoom）与骨架屏，供 Master 与 Detail 双层复用。
+ */
+@Composable
+private fun BookshelfItemCanvas(
+    items: List<BookshelfDisplayItem>,
+    viewMode: BookshelfViewMode,
+    gridColumns: Int,
+    cardStyle: BookCardStyle,
+    isInitialDataLoaded: Boolean,
+    readingProgressMap: Map<Long, ReadingProgress>,
+    selectedBookIds: Set<Long>,
+    isInSelectionMode: Boolean,
+    directReading: Boolean,
+    contentPadding: PaddingValues,
+    onBookClick: (Book, lastChapter: Int, isOpeningAsCover: Boolean) -> Unit,
+    onBookLongClick: (Long) -> Unit,
+    onGroupClick: ((BookGroup) -> Unit)? = null,
+    onGroupLongClick: ((BookGroup) -> Unit)? = null,
+    onColumnsChange: (Int) -> Unit,
+    onPinchingChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val currentColumnCount by rememberUpdatedState(gridColumns)
+    val currentOnColumnsChange by rememberUpdatedState(onColumnsChange)
+    val currentOnPinchingChange by rememberUpdatedState(onPinchingChange)
+
+    val pinchToZoomModifier = Modifier.pointerInput(Unit) {
+        var zoomAccumulator = 1f
+        detectTransformGestures { _, _, zoom, _ ->
+            if (zoom != 1f) {
+                currentOnPinchingChange(true)
+            }
+            zoomAccumulator *= zoom
+            if (zoomAccumulator > 1.28f) {
+                val cols = currentColumnCount
+                if (cols > 2) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    currentOnColumnsChange(cols - 1)
+                    zoomAccumulator = 1f
+                }
+            } else if (zoomAccumulator < 0.78f) {
+                val cols = currentColumnCount
+                if (cols < 8) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    currentOnColumnsChange(cols + 1)
+                    zoomAccumulator = 1f
+                }
+            }
+        }
+    }
+
+    if (!isInitialDataLoaded) {
+        if (viewMode == BookshelfViewMode.Grid) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(gridColumns),
+                contentPadding = contentPadding,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = modifier
+                    .fillMaxSize()
+                    .then(pinchToZoomModifier)
+            ) {
+                items(gridColumns * 2) {
+                    GridSkeletonCard(coverOnly = cardStyle.coverOnly)
+                }
+            }
+        } else {
+            LazyColumn(
+                contentPadding = contentPadding,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = modifier.fillMaxSize()
+            ) {
+                items(6) {
+                    ListSkeletonCard()
+                }
+            }
+        }
+    } else if (viewMode == BookshelfViewMode.Grid) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(gridColumns),
+            contentPadding = contentPadding,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = modifier
+                .fillMaxSize()
+                .then(pinchToZoomModifier)
+        ) {
+            items(
+                items = items,
+                key = { it.id },
+                contentType = { if (it is BookshelfDisplayItem.SingleBook) "single_book" else "group" }
+            ) { item ->
+                when (item) {
+                    is BookshelfDisplayItem.SingleBook -> {
+                        val book = item.book
+                        val lastChapter = readingProgressMap[book.id]?.resumeChapterIndex ?: 0
+                        val isOpeningAsCover = book.isOpeningAsCover(lastChapter)
+                        val progress = readingProgressMap[book.id]?.readProgressPercent ?: 0f
+                        val isSelected = book.id in selectedBookIds
+                        BookCard(
+                            book = book,
+                            onClick = { onBookClick(book, lastChapter, isOpeningAsCover) },
+                            onLongClick = { onBookLongClick(book.id) },
+                            viewMode = BookshelfViewMode.Grid,
+                            style = cardStyle,
+                            progressPercent = progress,
+                            isOpeningAsCover = isOpeningAsCover,
+                            isSelected = isSelected,
+                            isInSelectionMode = isInSelectionMode,
+                            modifier = Modifier.animateItem()
+                        )
+                    }
+                    is BookshelfDisplayItem.Group -> {
+                        BookGroupCard(
+                            group = item.group,
+                            onClick = {
+                                if (isInSelectionMode) {
+                                    onGroupLongClick?.invoke(item.group)
+                                } else {
+                                    onGroupClick?.invoke(item.group)
+                                }
+                            },
+                            onLongClick = { onGroupLongClick?.invoke(item.group) },
+                            selectedBookIds = selectedBookIds,
+                            isInSelectionMode = isInSelectionMode,
+                            viewMode = BookshelfViewMode.Grid,
+                            style = cardStyle,
+                            modifier = Modifier.animateItem()
+                        )
+                    }
+                }
+            }
+        }
+    } else {
+        LazyColumn(
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = modifier.fillMaxSize()
+        ) {
+            items(
+                items = items,
+                key = { it.id },
+                contentType = { if (it is BookshelfDisplayItem.SingleBook) "single_book" else "group" }
+            ) { item ->
+                when (item) {
+                    is BookshelfDisplayItem.SingleBook -> {
+                        val book = item.book
+                        val lastChapter = readingProgressMap[book.id]?.resumeChapterIndex ?: 0
+                        val isOpeningAsCover = book.isOpeningAsCover(lastChapter)
+                        val progress = readingProgressMap[book.id]?.readProgressPercent ?: 0f
+                        val isSelected = book.id in selectedBookIds
+                        BookCard(
+                            book = book,
+                            onClick = { onBookClick(book, lastChapter, isOpeningAsCover) },
+                            onLongClick = { onBookLongClick(book.id) },
+                            viewMode = BookshelfViewMode.List,
+                            style = cardStyle,
+                            progressPercent = progress,
+                            isOpeningAsCover = isOpeningAsCover,
+                            isSelected = isSelected,
+                            isInSelectionMode = isInSelectionMode
+                        )
+                    }
+                    is BookshelfDisplayItem.Group -> {
+                        BookGroupCard(
+                            group = item.group,
+                            onClick = {
+                                if (isInSelectionMode) {
+                                    onGroupLongClick?.invoke(item.group)
+                                } else {
+                                    onGroupClick?.invoke(item.group)
+                                }
+                            },
+                            onLongClick = { onGroupLongClick?.invoke(item.group) },
+                            onBookClick = { clickedBook ->
+                                val lastChapter = readingProgressMap[clickedBook.id]?.resumeChapterIndex ?: 0
+                                val isOpeningAsCover = clickedBook.isOpeningAsCover(lastChapter)
+                                onBookClick(clickedBook, lastChapter, isOpeningAsCover)
+                            },
+                            onBookLongClick = { clickedBook -> onBookLongClick(clickedBook.id) },
+                            selectedBookIds = selectedBookIds,
+                            isInSelectionMode = isInSelectionMode,
+                            viewMode = BookshelfViewMode.List,
+                            style = cardStyle
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================
+// 6. 对话框与辅助组件 (BookshelfDialogs)
+// ============================================================================
+
+/**
+ * 书籍分类分配对话框，封装多选与分类状态维护。
+ */
+@Composable
+private fun CategoryAssignmentDialog(
+    selectedBookIds: Set<Long>,
+    roomCategories: List<Category>,
+    getCategoriesForBook: (Long) -> Flow<List<Category>>,
+    onDismissRequest: () -> Unit,
+    onAddNewCategory: () -> Unit,
+    onConfirm: (Set<Long>, List<Long>) -> Unit
+) {
+    val singleBookId = if (selectedBookIds.size == 1) selectedBookIds.first() else null
+    val singleBookCategories by if (singleBookId != null) {
+        getCategoriesForBook(singleBookId).collectAsState(initial = emptyList())
+    } else {
+        remember { mutableStateOf<List<Category>>(emptyList()) }
+    }
+
+    var selectedCategoryIds by remember(singleBookCategories) {
+        mutableStateOf(singleBookCategories.map { it.id }.toSet())
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        icon = { Icon(Icons.Default.Category, contentDescription = null) },
+        title = { Text(stringResource(R.string.bookshelf_set_category_title)) },
+        text = {
+            if (roomCategories.isEmpty()) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.bookshelf_no_custom_categories),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FilledTonalButton(onClick = onAddNewCategory) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.bookshelf_category_add))
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    roomCategories.forEach { cat ->
+                        val isChecked = cat.id in selectedCategoryIds
+                        Surface(
+                            onClick = {
+                                selectedCategoryIds = if (isChecked) {
+                                    selectedCategoryIds - cat.id
+                                } else {
+                                    selectedCategoryIds + cat.id
+                                }
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isChecked) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else Color.Transparent,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                            ) {
+                                Checkbox(
+                                    checked = isChecked,
+                                    onCheckedChange = { checked ->
+                                        selectedCategoryIds = if (checked) {
+                                            selectedCategoryIds + cat.id
+                                        } else {
+                                            selectedCategoryIds - cat.id
+                                        }
+                                    }
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = cat.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(selectedBookIds, selectedCategoryIds.toList()) }) {
+                Text(stringResource(R.string.action_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        }
+    )
 }
 
 @Composable
@@ -1200,7 +1458,7 @@ private fun GridSkeletonCard(coverOnly: Boolean) {
 }
 
 @Composable
-private fun ListSkeletonCard(cardHeight: androidx.compose.ui.unit.Dp = 140.dp) {
+private fun ListSkeletonCard(cardHeight: Dp = 140.dp) {
     ElevatedCard(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.elevatedCardColors(
@@ -1272,6 +1530,3 @@ private fun ListSkeletonCard(cardHeight: androidx.compose.ui.unit.Dp = 140.dp) {
         }
     }
 }
-
-
-

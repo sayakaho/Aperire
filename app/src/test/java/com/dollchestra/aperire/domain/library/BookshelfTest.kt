@@ -2,7 +2,7 @@ package com.dollchestra.aperire.domain.library
 
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
-import com.dollchestra.aperire.ui.settings.labelRes
+import com.dollchestra.aperire.ui.components.labelRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

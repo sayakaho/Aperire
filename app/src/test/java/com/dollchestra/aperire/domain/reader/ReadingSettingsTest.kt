@@ -1,8 +1,8 @@
 package com.dollchestra.aperire.domain.reader
 
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.ui.settings.descRes
-import com.dollchestra.aperire.ui.settings.titleRes
+import com.dollchestra.aperire.ui.components.descRes
+import com.dollchestra.aperire.ui.components.titleRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

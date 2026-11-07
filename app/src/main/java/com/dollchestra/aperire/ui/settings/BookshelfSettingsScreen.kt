@@ -29,6 +29,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.ui.components.AperireScaffold
+import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.components.ButtonGroup
 import com.dollchestra.aperire.ui.components.ButtonGroupItem
 import com.dollchestra.aperire.ui.components.SectionHeader

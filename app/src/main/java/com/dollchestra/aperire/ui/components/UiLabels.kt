@@ -1,24 +1,20 @@
-/**
- * 设置中心各偏好枚举项的本地化展示文案映射。
- */
-
-package com.dollchestra.aperire.ui.settings
+package com.dollchestra.aperire.ui.components
 
 import androidx.annotation.StringRes
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
+import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
+import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
 import com.dollchestra.aperire.domain.system.AppLanguage
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 
 /* =========================================================================
- * 外观与主题偏好展示映射 (Appearance & Theme Presentation)
+ * 1. 外观与主题偏好 (Appearance & Theme)
  * ========================================================================= */
 
-/** 界面语言偏好对应的本地化文本资源 ID。 */
 @get:StringRes
 val AppLanguage.labelRes: Int
     get() = when (this) {
@@ -28,7 +24,6 @@ val AppLanguage.labelRes: Int
         AppLanguage.Japanese -> R.string.appearance_language_ja
     }
 
-/** 暗色模式偏好对应的本地化文本资源 ID。 */
 @get:StringRes
 val DarkModePreference.labelRes: Int
     get() = when (this) {
@@ -37,7 +32,6 @@ val DarkModePreference.labelRes: Int
         DarkModePreference.Dark -> R.string.appearance_theme_mode_dark
     }
 
-/** 动态调色板风格对应的本地化文本资源 ID。 */
 @get:StringRes
 val PaletteStylePreference.labelRes: Int
     get() = when (this) {
@@ -53,10 +47,9 @@ val PaletteStylePreference.labelRes: Int
     }
 
 /* =========================================================================
- * 书架布局与排序偏好展示映射 (Bookshelf Settings Presentation)
+ * 2. 书架偏好与陈列维度 (Bookshelf & Library)
  * ========================================================================= */
 
-/** 书架视图模式（网格/列表）对应的本地化文本资源 ID。 */
 @get:StringRes
 val BookshelfViewMode.labelRes: Int
     get() = when (this) {
@@ -64,7 +57,14 @@ val BookshelfViewMode.labelRes: Int
         BookshelfViewMode.List -> R.string.bookshelf_settings_view_list
     }
 
-/** 书架排序依据维度对应的本地化文本资源 ID。 */
+@get:StringRes
+val BookshelfGroupBy.labelRes: Int
+    get() = when (this) {
+        BookshelfGroupBy.None -> R.string.bookshelf_group_by_none
+        BookshelfGroupBy.Author -> R.string.bookshelf_group_by_author
+        BookshelfGroupBy.Series -> R.string.bookshelf_group_by_series
+    }
+
 @get:StringRes
 val BookshelfSortBy.labelRes: Int
     get() = when (this) {
@@ -75,7 +75,6 @@ val BookshelfSortBy.labelRes: Int
         BookshelfSortBy.PublishDate -> R.string.bookshelf_settings_sort_publish_date
     }
 
-/** 书架排序顺序（降序/升序）对应的本地化文本资源 ID。 */
 @get:StringRes
 val BookshelfSortOrder.labelRes: Int
     get() = when (this) {
@@ -84,10 +83,9 @@ val BookshelfSortOrder.labelRes: Int
     }
 
 /* =========================================================================
- * 排版与 CSS 样式过滤展示映射 (Typography & CSS Filter Presentation)
+ * 3. 阅读器排版与样式过滤 (Reader & Typography)
  * ========================================================================= */
 
-/** 书籍 CSS 样式过滤器选项标题对应的本地化文本资源 ID。 */
 @get:StringRes
 val BookCssStyleFilter.titleRes: Int
     get() = when (this) {
@@ -99,7 +97,6 @@ val BookCssStyleFilter.titleRes: Int
         BookCssStyleFilter.Decorations -> R.string.reader_settings_disable_css_opt_decorations
     }
 
-/** 书籍 CSS 样式过滤器选项详细说明对应的本地化文本资源 ID。 */
 @get:StringRes
 val BookCssStyleFilter.descRes: Int
     get() = when (this) {

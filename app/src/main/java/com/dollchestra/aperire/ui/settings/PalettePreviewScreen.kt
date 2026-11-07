@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.dollchestra.aperire.ui.components.AperireScaffold
+import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.components.AperireTopAppBar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text

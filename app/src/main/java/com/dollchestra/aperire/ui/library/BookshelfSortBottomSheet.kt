@@ -20,7 +20,7 @@ import com.dollchestra.aperire.ui.components.SortOptionsSection
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import com.dollchestra.aperire.ui.settings.labelRes
+import com.dollchestra.aperire.ui.components.labelRes
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R

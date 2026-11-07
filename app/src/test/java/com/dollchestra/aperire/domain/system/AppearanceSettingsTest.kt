@@ -1,7 +1,7 @@
 package com.dollchestra.aperire.domain.system
 
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.ui.settings.labelRes
+import com.dollchestra.aperire.ui.components.labelRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test

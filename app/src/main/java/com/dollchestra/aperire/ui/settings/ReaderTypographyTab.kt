@@ -31,6 +31,8 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.components.SectionHeader
+import com.dollchestra.aperire.ui.components.titleRes
+import com.dollchestra.aperire.ui.components.descRes
 import com.dollchestra.aperire.ui.components.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.components.SegmentedGroup
 import com.dollchestra.aperire.ui.components.SegmentedNavigationItem
