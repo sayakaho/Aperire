@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.settings
+package com.dollchestra.aperire.ui.components.readersettings
 
 import android.app.Application
 import android.net.Uri

@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.settings
+package com.dollchestra.aperire.ui.components.readersettings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,7 +39,6 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
-import com.dollchestra.aperire.ui.reader.DefaultReaderFontOptions
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -61,11 +60,13 @@ sealed interface TypographyAction {
     data object CommitTypographyChanges : TypographyAction
 }
 
+
 @Composable
-internal fun TypographySettingsSection(
+fun ReaderTypographySettings(
     viewModel: ReaderSettingsViewModel = viewModel(),
     onNavigateToCustomCss: () -> Unit = {},
-    onNavigateToFontSettings: () -> Unit = {}
+    onNavigateToFontSettings: () -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
     val settings by viewModel.settings.collectAsState()
 
@@ -73,9 +74,17 @@ internal fun TypographySettingsSection(
         settings = settings,
         onAction = viewModel::onTypographyAction,
         onNavigateToCustomCss = onNavigateToCustomCss,
-        onNavigateToFontSettings = onNavigateToFontSettings
+        onNavigateToFontSettings = onNavigateToFontSettings,
+        modifier = modifier
     )
 }
+
+@Composable
+fun TypographySettingsSection(
+    viewModel: ReaderSettingsViewModel = viewModel(),
+    onNavigateToCustomCss: () -> Unit = {},
+    onNavigateToFontSettings: () -> Unit = {}
+) = ReaderTypographySettings(viewModel, onNavigateToCustomCss, onNavigateToFontSettings)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.settings
+package com.dollchestra.aperire.ui.components.readersettings
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -90,13 +90,10 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
-import com.dollchestra.aperire.ui.reader.shell.MicroBatteryIcon
-import com.dollchestra.aperire.ui.reader.shell.getFormattedTime
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
-import com.dollchestra.aperire.ui.reader.rememberBuiltInReaderThemes
 import com.dollchestra.aperire.ui.designsystem.theme.toHex
 import kotlin.math.roundToInt
 
@@ -146,17 +143,25 @@ sealed interface PageThemeAction {
     data object CommitStatusBarChanges : PageThemeAction
 }
 
+
 @Composable
-internal fun PageThemeSettingsSection(
-    viewModel: ReaderSettingsViewModel = viewModel()
+fun ReaderPageThemeSettings(
+    viewModel: ReaderSettingsViewModel = viewModel(),
+    modifier: Modifier = Modifier
 ) {
     val settings by viewModel.settings.collectAsState()
 
     PageThemeSettingsContent(
         settings = settings,
-        onAction = viewModel::onPageThemeAction
+        onAction = viewModel::onPageThemeAction,
+        modifier = modifier
     )
 }
+
+@Composable
+fun PageThemeSettingsSection(
+    viewModel: ReaderSettingsViewModel = viewModel()
+) = ReaderPageThemeSettings(viewModel)
 
 @Composable
 internal fun PageThemeSettingsContent(

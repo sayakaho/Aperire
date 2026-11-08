@@ -92,6 +92,11 @@ import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
 import com.dollchestra.aperire.ui.reader.canvas.epub.EpubEngineController
 import com.dollchestra.aperire.ui.reader.shell.BookmarkSheet
 import com.dollchestra.aperire.ui.reader.shell.ChapterDrawerSheet
+import com.dollchestra.aperire.ui.components.readersettings.LocalReadingColors
+import com.dollchestra.aperire.ui.components.readersettings.ReadingThemeProvider
+import com.dollchestra.aperire.ui.components.readersettings.resolveColors
+import com.dollchestra.aperire.ui.reader.shell.ReaderStatusBarMetrics
+import com.dollchestra.aperire.ui.reader.shell.ReaderStatusBarOverlay
 import com.dollchestra.aperire.ui.reader.shell.DockActionItem
 import com.dollchestra.aperire.ui.reader.shell.FloatingReaderDock
 import com.dollchestra.aperire.ui.reader.shell.FloatingReaderTopBar
@@ -100,7 +105,6 @@ import com.dollchestra.aperire.ui.reader.shell.ProcessTextHelper
 import com.dollchestra.aperire.ui.reader.shell.ReaderImagePreview
 import com.dollchestra.aperire.ui.reader.shell.ReaderImageViewer
 import com.dollchestra.aperire.ui.reader.shell.ReaderSettingsSheet
-import com.dollchestra.aperire.ui.reader.shell.ReaderStatusBarOverlay
 
 /**
  * 阅读器主屏全屏宿主容器。

@@ -7,7 +7,6 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,11 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -52,14 +46,29 @@ import com.dollchestra.aperire.domain.reader.ProgressVariant
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.reader.TimeBatteryVariant
-import com.dollchestra.aperire.ui.reader.ReaderStatusBarMetrics
+import com.dollchestra.aperire.ui.components.readersettings.LocalReadingColors
+import com.dollchestra.aperire.ui.components.readersettings.MicroBatteryIcon
+import com.dollchestra.aperire.ui.components.readersettings.getFormattedTime
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
-import com.dollchestra.aperire.ui.reader.LocalReadingColors
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
+/**
+ * 阅读状态栏插槽数据模型。
+ */
+data class ReaderStatusBarMetrics(
+    val chapterTitle: String,
+    val chapterNumber: Int,
+    val totalChapters: Int,
+    val currentPage: Int,
+    val totalPages: Int,
+    val progressPercent: Float,
+    val chapterProgress: Float = 0f,
+    val currentStandardPage: Int,
+    val totalStandardPages: Int
+) {
+    companion object
+}
 
 private data class SystemBarState(
     val time: String,
@@ -89,13 +98,6 @@ internal fun parseBatteryState(intent: Intent?): BatteryState {
 
 /**
  * 阅读器原生 Compose 页面版芯与页眉页脚骨架遮罩层。
- *
- * 承担职责：
- * 1. 物理安全区隔离：外层自动规避屏幕摄像头挖孔安全区（[displayCutoutPadding]）；
- * 2. 边距与槽位布局：依据 [ReadingSettings.pagePaddingTopDp] 与 [ReadingSettings.pagePaddingBottomDp]
- *    在顶部与底部占用页眉和页脚渲染区，承载章节标题、阅读进度与时间电量等插槽组件；
- * 3. 内部版芯承载：中间区域扣除左右页边距后留出内部版芯空间供 [content] 铺满；
- * 4. 动画淡入淡出：呼出外部菜单时仅对页眉页脚做透明度淡出，保持版芯物理占位高度恒定以杜绝排版重排。
  */
 @Composable
 fun ReaderStatusBarOverlay(
@@ -268,7 +270,7 @@ internal fun ReaderStatusBarContent(
 }
 
 /**
- * 通用状态栏行组件，供阅读器主界面状态栏遮罩与设置页仿真阅读画布统一复用。
+ * 通用状态栏行组件，专供阅读器主界面状态栏遮罩渲染。
  */
 @Composable
 fun ReaderStatusBarRow(
@@ -310,13 +312,6 @@ fun ReaderStatusBarRow(
 // 现代全面屏圆角与边角防裁切安全间距
 private val STATUS_BAR_CORNER_SAFETY_PADDING = 10.dp
 
-/**
- * 状态栏行内容布局：
- * 1. 严格遵守槽位语义：左靠左 (Start)、中居中 (Center)、右靠右 (End)；
- * 2. 时间电量、章节进度的容器宽度严格由内部内容撑起 (wrapContentWidth)；
- * 3. 章节标题存在时以 weight(1f) 占据整行剩余弹性空间，文字过长时自然省略号；
- * 4. 空槽位完全不占空间。
- */
 @Composable
 private fun RowScope.StatusBarRowContent(
     leftComponent: StatusBarComponent?,
@@ -357,7 +352,6 @@ private fun RowScope.StatusBarRowContent(
     }
 
     if (hasChapterTitle) {
-        // 有章节标题时：标题用 weight(1f) 弹性吸收全部剩余空间，时间电量和进度严格 wrapContentWidth
         RenderBox(
             component = leftComponent,
             slotAlignment = Alignment.CenterStart,
@@ -377,7 +371,6 @@ private fun RowScope.StatusBarRowContent(
             modifier = if (rightComponent == StatusBarComponent.ChapterTitle) Modifier.weight(1f) else Modifier.wrapContentWidth()
         )
     } else {
-        // 无章节标题时：所有非空组件的容器宽度严格由内容撑起 (wrapContentWidth)，中间通过弹性 Spacer 推开
         if (leftComponent != null) {
             RenderBox(
                 component = leftComponent,
@@ -407,9 +400,6 @@ private fun RowScope.StatusBarRowContent(
     }
 }
 
-/**
- * 槽位单项渲染器
- */
 @Composable
 private fun RenderSlotComponent(
     component: StatusBarComponent?,
@@ -494,65 +484,6 @@ private fun RenderSlotComponent(
     }
 }
 
-
-/**
- * 状态栏原生微缩电池图符组件。
- */
-@Composable
-internal fun MicroBatteryIcon(
-    level: Int,
-    isCharging: Boolean,
-    color: Color,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier.size(width = 18.dp, height = 9.dp)) {
-        val strokeWidthPx = 1.dp.toPx()
-        val cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
-        val bodyWidth = size.width - 2.5.dp.toPx()
-        val bodyHeight = size.height
-
-        // 电池外壳
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(0f, 0f),
-            size = Size(bodyWidth, bodyHeight),
-            cornerRadius = cornerRadius,
-            style = Stroke(width = strokeWidthPx)
-        )
-
-        // 正极触点凸起
-        val capWidth = 1.5.dp.toPx()
-        val capHeight = bodyHeight * 0.45f
-        val capTop = (bodyHeight - capHeight) / 2f
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(bodyWidth + 0.5.dp.toPx(), capTop),
-            size = Size(capWidth, capHeight),
-            cornerRadius = CornerRadius(0.8.dp.toPx(), 0.8.dp.toPx())
-        )
-
-        // 内部填充电量
-        val fillPadding = 1.5.dp.toPx()
-        val maxFillWidth = (bodyWidth - fillPadding * 2f).coerceAtLeast(0f)
-        val fillWidth = (maxFillWidth * (level / 100f)).coerceIn(0f, maxFillWidth)
-        val fillHeight = (bodyHeight - fillPadding * 2f).coerceAtLeast(0f)
-
-        if (fillWidth > 0f && fillHeight > 0f) {
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(fillPadding, fillPadding),
-                size = Size(fillWidth, fillHeight),
-                cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
-            )
-        }
-    }
-}
-
-internal fun getFormattedTime(): String {
-    val formatter = SimpleDateFormat("HH:mm", Locale.getDefault())
-    return formatter.format(Date())
-}
-
 @Preview(showBackground = true)
 @Composable
 private fun ReaderStatusBarOverlayPreview() {
@@ -581,21 +512,6 @@ private fun ReaderStatusBarOverlayPreview() {
             ) {
                 Text(text = "正文阅读版芯区域")
             }
-        }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun MicroBatteryIconPreview() {
-    AperireTheme {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            MicroBatteryIcon(level = 100, isCharging = false, color = Color.Black)
-            MicroBatteryIcon(level = 50, isCharging = false, color = Color.Black)
-            MicroBatteryIcon(level = 15, isCharging = true, color = Color.Black)
         }
     }
 }

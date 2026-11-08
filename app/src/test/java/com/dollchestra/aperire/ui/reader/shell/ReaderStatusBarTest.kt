@@ -1,10 +1,11 @@
-package com.dollchestra.aperire.ui.reader
+package com.dollchestra.aperire.ui.reader.shell
 
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
-import com.dollchestra.aperire.ui.reader.shell.parseBatteryState
+import com.dollchestra.aperire.ui.reader.ReaderUiState
+import com.dollchestra.aperire.ui.reader.from
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test

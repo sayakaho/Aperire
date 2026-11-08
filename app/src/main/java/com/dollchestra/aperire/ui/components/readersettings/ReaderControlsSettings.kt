@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.settings
+package com.dollchestra.aperire.ui.components.readersettings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -125,8 +125,9 @@ sealed interface ControlsAction {
     data object CommitControlsChanges : ControlsAction
 }
 
+
 @Composable
-internal fun ControlsSettingsSection(
+fun ReaderControlsSettings(
     viewModel: ReaderSettingsViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
@@ -138,6 +139,12 @@ internal fun ControlsSettingsSection(
         modifier = modifier
     )
 }
+
+@Composable
+fun ControlsSettingsSection(
+    viewModel: ReaderSettingsViewModel = viewModel(),
+    modifier: Modifier = Modifier
+) = ReaderControlsSettings(viewModel, modifier)
 
 @Composable
 internal fun ControlsSettingsContent(

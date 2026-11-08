@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.settings
+package com.dollchestra.aperire.ui.components.readersettings
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
@@ -27,9 +27,6 @@ import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveDockTabItem
 import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
-/**
- * 阅读器设置三大核心配置分类枚举。
- */
 enum class ReaderSettingsCategory(
     @get:StringRes val titleRes: Int,
     val icon: ImageVector
@@ -39,11 +36,8 @@ enum class ReaderSettingsCategory(
     Controls(R.string.reader_settings_cat_controls, Icons.Default.TouchApp)
 }
 
-/**
- * 阅读器设置悬浮切换坞。
- */
 @Composable
-fun ReaderSettingsFloatingDock(
+fun ReaderSettingsDock(
     selectedCategory: ReaderSettingsCategory,
     onCategorySelected: (ReaderSettingsCategory) -> Unit,
     visible: Boolean = true,
@@ -81,11 +75,20 @@ fun ReaderSettingsFloatingDock(
     }
 }
 
-@Preview(name = "Reader Settings Floating Dock Preview", showBackground = true)
+/** 兼容旧调用的别名 */
 @Composable
-private fun ReaderSettingsFloatingDockPreview() {
+fun ReaderSettingsFloatingDock(
+    selectedCategory: ReaderSettingsCategory,
+    onCategorySelected: (ReaderSettingsCategory) -> Unit,
+    visible: Boolean = true,
+    modifier: Modifier = Modifier
+) = ReaderSettingsDock(selectedCategory, onCategorySelected, visible, modifier)
+
+@Preview(name = "Reader Settings Dock Preview", showBackground = true)
+@Composable
+private fun ReaderSettingsDockPreview() {
     AperireTheme {
-        ReaderSettingsFloatingDock(
+        ReaderSettingsDock(
             selectedCategory = ReaderSettingsCategory.Typography,
             onCategorySelected = {}
         )

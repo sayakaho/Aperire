@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader
+package com.dollchestra.aperire.ui.components.readersettings
 
 import android.content.Context
 import android.graphics.Typeface

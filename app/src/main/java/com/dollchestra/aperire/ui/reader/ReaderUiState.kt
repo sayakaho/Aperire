@@ -6,6 +6,7 @@ import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.reader.PhysicalPageTable
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.ui.reader.shell.ReaderStatusBarMetrics
 
 /**
  * 阅读器主界面不可变 UI 状态载体。
@@ -98,54 +99,40 @@ data class ReaderUiState(
 /**
  * 阅读界面顶部与底部状态栏的业务度量数据快照。
  */
-data class ReaderStatusBarMetrics(
-    val chapterTitle: String,
-    val chapterNumber: Int,
-    val totalChapters: Int,
-    val currentPage: Int,
-    val totalPages: Int,
-    val progressPercent: Float,
-    val chapterProgress: Float = 0f,
-    val currentStandardPage: Int,
-    val totalStandardPages: Int
-) {
-    companion object {
-        fun from(
-            uiState: ReaderUiState,
-            pageTable: PhysicalPageTable,
-            standardPageCharCount: Int = ReadingSettings.DEFAULT.standardPageCharCount
-        ): ReaderStatusBarMetrics {
-            val totalChapters = uiState.chapters.size.coerceAtLeast(1)
-            val currentChapterTitle = uiState.chapters.getOrNull(uiState.currentChapterIndex)?.title ?: ""
-            val currentProgressPercent = uiState.currentProgressPercent
-            val currentChapterProgress = uiState.currentChapterProgress
-            val chapterNumber = (uiState.currentChapterIndex + 1).coerceIn(1, totalChapters)
+fun ReaderStatusBarMetrics.Companion.from(
+    uiState: ReaderUiState,
+    pageTable: PhysicalPageTable,
+    standardPageCharCount: Int = ReadingSettings.DEFAULT.standardPageCharCount
+): ReaderStatusBarMetrics {
+    val totalChapters = uiState.chapters.size.coerceAtLeast(1)
+    val currentChapterTitle = uiState.chapters.getOrNull(uiState.currentChapterIndex)?.title ?: ""
+    val currentProgressPercent = uiState.currentProgressPercent
+    val currentChapterProgress = uiState.currentChapterProgress
+    val chapterNumber = (uiState.currentChapterIndex + 1).coerceIn(1, totalChapters)
 
-            val totalChars = if ((uiState.book?.wordCount ?: 0L) > 0L) {
-                uiState.book!!.wordCount
-            } else if (uiState.totalBytes > 1L) {
-                uiState.totalBytes / 2L
-            } else {
-                pageTable.totalPhysicalPages.toLong() * standardPageCharCount
-            }.coerceAtLeast(1L)
+    val totalChars = if ((uiState.book?.wordCount ?: 0L) > 0L) {
+        uiState.book!!.wordCount
+    } else if (uiState.totalBytes > 1L) {
+        uiState.totalBytes / 2L
+    } else {
+        pageTable.totalPhysicalPages.toLong() * standardPageCharCount
+    }.coerceAtLeast(1L)
 
-            val safeCharsPerPage = standardPageCharCount.coerceAtLeast(100)
-            val totalStandardPages = ((totalChars + safeCharsPerPage - 1) / safeCharsPerPage).toInt().coerceAtLeast(1)
-            val currentReadChars = (totalChars.toDouble() * currentProgressPercent.toDouble()).toLong()
-            val currentStandardPage = ((currentReadChars / safeCharsPerPage).toInt() + 1).coerceIn(1, totalStandardPages)
+    val safeCharsPerPage = standardPageCharCount.coerceAtLeast(100)
+    val totalStandardPages = ((totalChars + safeCharsPerPage - 1) / safeCharsPerPage).toInt().coerceAtLeast(1)
+    val currentReadChars = (totalChars.toDouble() * currentProgressPercent.toDouble()).toLong()
+    val currentStandardPage = ((currentReadChars / safeCharsPerPage).toInt() + 1).coerceIn(1, totalStandardPages)
 
-            return ReaderStatusBarMetrics(
-                chapterTitle = currentChapterTitle,
-                chapterNumber = chapterNumber,
-                totalChapters = totalChapters,
-                currentPage = uiState.currentPage,
-                totalPages = uiState.totalPages,
-                progressPercent = currentProgressPercent,
-                chapterProgress = currentChapterProgress,
-                currentStandardPage = currentStandardPage,
-                totalStandardPages = totalStandardPages
-            )
-        }
-    }
+    return ReaderStatusBarMetrics(
+        chapterTitle = currentChapterTitle,
+        chapterNumber = chapterNumber,
+        totalChapters = totalChapters,
+        currentPage = uiState.currentPage,
+        totalPages = uiState.totalPages,
+        progressPercent = currentProgressPercent,
+        chapterProgress = currentChapterProgress,
+        currentStandardPage = currentStandardPage,
+        totalStandardPages = totalStandardPages
+    )
 }
 

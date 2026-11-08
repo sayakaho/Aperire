@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader
+package com.dollchestra.aperire.ui.components.readersettings
 
 import androidx.compose.ui.text.font.FontFamily
 import com.dollchestra.aperire.domain.reader.ReadingSettings
