@@ -34,9 +34,9 @@ import com.dollchestra.aperire.ui.reader.host.BookAssetProvider
 import com.dollchestra.aperire.ui.reader.host.BookRenderParams
 import com.dollchestra.aperire.ui.reader.host.BookWebViewClient
 import com.dollchestra.aperire.ui.reader.host.ReaderWebView
-import com.dollchestra.aperire.ui.reader.shell.DampedPullController
-import com.dollchestra.aperire.ui.reader.shell.ReaderAutoTurnEffect
-import com.dollchestra.aperire.ui.reader.shell.ReaderVolumeKeyEffect
+import com.dollchestra.aperire.ui.reader.chrome.DampedPullController
+import com.dollchestra.aperire.ui.reader.ReaderAutoTurnEffect
+import com.dollchestra.aperire.ui.reader.ReaderVolumeKeyEffect
 import com.dollchestra.aperire.ui.components.readersettings.LocalReadingColors
 
 /**

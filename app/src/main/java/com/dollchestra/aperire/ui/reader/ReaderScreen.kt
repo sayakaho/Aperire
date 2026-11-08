@@ -90,21 +90,21 @@ import com.dollchestra.aperire.ui.designsystem.theme.bookCoverShape
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvas
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
 import com.dollchestra.aperire.ui.reader.canvas.epub.EpubEngineController
-import com.dollchestra.aperire.ui.reader.shell.ReaderNavigationSheet
-import com.dollchestra.aperire.ui.reader.shell.ReaderNavigationTab
+import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationSheet
+import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationTab
 import com.dollchestra.aperire.ui.components.readersettings.LocalReadingColors
 import com.dollchestra.aperire.ui.components.readersettings.ReadingThemeProvider
 import com.dollchestra.aperire.ui.components.readersettings.resolveColors
-import com.dollchestra.aperire.ui.reader.shell.ReaderStatusBarMetrics
-import com.dollchestra.aperire.ui.reader.shell.ReaderStatusBarOverlay
-import com.dollchestra.aperire.ui.reader.shell.DockActionItem
-import com.dollchestra.aperire.ui.reader.shell.FloatingReaderDock
-import com.dollchestra.aperire.ui.reader.shell.FloatingReaderTopBar
-import com.dollchestra.aperire.ui.reader.shell.FloatingSelectionToolbar
-import com.dollchestra.aperire.ui.reader.shell.ProcessTextHelper
-import com.dollchestra.aperire.ui.reader.shell.ReaderImagePreview
-import com.dollchestra.aperire.ui.reader.shell.ReaderImageViewer
-import com.dollchestra.aperire.ui.reader.shell.ReaderSettingsSheet
+import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarMetrics
+import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarOverlay
+import com.dollchestra.aperire.ui.reader.chrome.DockActionItem
+import com.dollchestra.aperire.ui.reader.chrome.FloatingReaderDock
+import com.dollchestra.aperire.ui.reader.chrome.FloatingReaderTopBar
+import com.dollchestra.aperire.ui.reader.chrome.FloatingSelectionToolbar
+import com.dollchestra.aperire.ui.reader.chrome.ProcessTextHelper
+import com.dollchestra.aperire.ui.reader.chrome.ReaderImagePreview
+import com.dollchestra.aperire.ui.reader.chrome.ReaderImageViewer
+import com.dollchestra.aperire.ui.reader.chrome.ReaderSettingsSheet
 
 /**
  * 阅读器主屏全屏宿主容器。

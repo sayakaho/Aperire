@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader.shell
+package com.dollchestra.aperire.ui.reader
 
 import android.view.KeyEvent
 import androidx.compose.runtime.Composable

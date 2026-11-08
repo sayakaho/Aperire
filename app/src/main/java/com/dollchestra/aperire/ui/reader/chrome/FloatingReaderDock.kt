@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader.shell
+package com.dollchestra.aperire.ui.reader.chrome
 
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import androidx.compose.animation.AnimatedContent
@@ -157,80 +157,6 @@ internal fun DockActionItem.displayIcon(): ImageVector = when (this) {
 internal fun DockActionItem.isItemActive(): Boolean = when (this) {
     is DockActionItem.SheetLauncher -> isSheetOpen
     is DockActionItem.ToggleShortcut -> isActive
-}
-
-/**
- * 阅读器顶部悬浮导航与操作条。
- *
- * 采用胶囊药丸造型悬浮于屏幕顶部，支持入场/退场垂直推拉弹簧动效，
- * 提供返回上一页及快速打开图书详情面板的入口。
- */
-@Composable
-fun FloatingReaderTopBar(
-    visible: Boolean,
-    title: String,
-    onBack: () -> Unit,
-    onOpenDetail: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
-) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = slideInVertically(
-            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-            initialOffsetY = { -it }
-        ) + fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
-        exit = slideOutVertically(
-            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-            targetOffsetY = { -it }
-        ) + fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
-        modifier = modifier
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .displayCutoutPadding()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Surface(
-                shape = PillShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
-                shadowElevation = 8.dp,
-                modifier = Modifier
-                    .widthIn(max = 640.dp)
-                    .fillMaxWidth()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.reader_back)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (onOpenDetail != null) {
-                        IconButton(onClick = onOpenDetail) {
-                            Icon(
-                                imageVector = Icons.Outlined.Info,
-                                contentDescription = stringResource(R.string.book_detail_title)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 /**
@@ -1413,19 +1339,6 @@ private fun ReorderSlot(
         ) {
             content()
         }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun FloatingReaderTopBarPreview() {
-    AperireTheme {
-        FloatingReaderTopBar(
-            visible = true,
-            title = "魔女之夜 第一章 序幕",
-            onBack = {},
-            onOpenDetail = {}
-        )
     }
 }
 

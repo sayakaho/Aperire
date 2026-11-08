@@ -6,7 +6,7 @@ import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.reader.PhysicalPageTable
 import com.dollchestra.aperire.domain.reader.ReadingSettings
-import com.dollchestra.aperire.ui.reader.shell.ReaderStatusBarMetrics
+import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarMetrics
 
 /**
  * 阅读器主界面不可变 UI 状态载体。

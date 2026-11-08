@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader.shell
+package com.dollchestra.aperire.ui.reader.chrome
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight

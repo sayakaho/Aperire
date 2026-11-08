@@ -26,8 +26,8 @@ import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReaderTapZoneMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.reader.canvas.epub.EpubNativeCoverCanvas
-import com.dollchestra.aperire.ui.reader.shell.DampedPullController
-import com.dollchestra.aperire.ui.reader.shell.DampedPullOverlay
+import com.dollchestra.aperire.ui.reader.chrome.DampedPullController
+import com.dollchestra.aperire.ui.reader.chrome.DampedPullOverlay
 
 /**
  * 根据点击坐标与视口尺寸解析点击手势动作。

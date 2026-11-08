@@ -5,8 +5,8 @@ import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.findAncestorsForChapter
 import com.dollchestra.aperire.ui.reader.host.BookAssetProvider
-import com.dollchestra.aperire.ui.reader.shell.ReaderImagePreview
-import com.dollchestra.aperire.ui.reader.shell.resolveGalleryItems
+import com.dollchestra.aperire.ui.reader.chrome.ReaderImagePreview
+import com.dollchestra.aperire.ui.reader.chrome.resolveGalleryItems
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 import org.junit.Assert.assertEquals

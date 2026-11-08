@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader.shell
+package com.dollchestra.aperire.ui.reader.chrome
 
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Chapter

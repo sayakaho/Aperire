@@ -29,7 +29,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import com.dollchestra.aperire.ui.components.book.CoverBlurBackdrop
 import com.dollchestra.aperire.ui.components.book.CoverBlurScrim
 import com.dollchestra.aperire.ui.reader.canvas.resolveTapAction
-import com.dollchestra.aperire.ui.reader.shell.DampedPullController
+import com.dollchestra.aperire.ui.reader.chrome.DampedPullController
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf

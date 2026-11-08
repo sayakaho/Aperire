@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader.shell
+package com.dollchestra.aperire.ui.reader.chrome
 
 import android.content.ContentValues
 import android.content.Context

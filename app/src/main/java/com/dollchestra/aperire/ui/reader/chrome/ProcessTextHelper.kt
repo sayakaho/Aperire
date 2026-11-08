@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader.shell
+package com.dollchestra.aperire.ui.reader.chrome
 
 import android.app.SearchManager
 import android.content.ComponentName
