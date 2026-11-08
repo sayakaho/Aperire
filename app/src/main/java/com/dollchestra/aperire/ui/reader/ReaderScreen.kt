@@ -90,8 +90,8 @@ import com.dollchestra.aperire.ui.designsystem.theme.bookCoverShape
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvas
 import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
 import com.dollchestra.aperire.ui.reader.canvas.epub.EpubEngineController
-import com.dollchestra.aperire.ui.reader.shell.BookmarkSheet
-import com.dollchestra.aperire.ui.reader.shell.ChapterDrawerSheet
+import com.dollchestra.aperire.ui.reader.shell.ReaderNavigationSheet
+import com.dollchestra.aperire.ui.reader.shell.ReaderNavigationTab
 import com.dollchestra.aperire.ui.components.readersettings.LocalReadingColors
 import com.dollchestra.aperire.ui.components.readersettings.ReadingThemeProvider
 import com.dollchestra.aperire.ui.components.readersettings.resolveColors
@@ -111,7 +111,7 @@ import com.dollchestra.aperire.ui.reader.shell.ReaderSettingsSheet
  *
  * 统筹原生 Compose 交互悬浮镀铬件（[FloatingReaderTopBar]、[FloatingReaderDock]）、
  * 格式自适应排版画布（[ReaderCanvas]）、全屏插图大图查看器（[ReaderImageViewer]）、
- * 状态栏渲染覆盖层（[ReaderStatusBarOverlay]）、以及二级抽屉与设置面板（[ChapterDrawerSheet]、[ReaderSettingsSheet]）。
+ * 状态栏渲染覆盖层（[ReaderStatusBarOverlay]）、以及二级抽屉与设置面板（[ReaderNavigationSheet]、[ReaderSettingsSheet]）。
  * 支持共享元素入场转场、二阶段预测式返回手势与沉浸式系统栏生命周期协同。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -147,8 +147,7 @@ fun ReaderScreen(
     var showControls by rememberSaveable { mutableStateOf(false) }
     var showMoreActionsMenu by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
-    var showChapterSheet by rememberSaveable { mutableStateOf(false) }
-    var showBookmarkSheet by rememberSaveable { mutableStateOf(false) }
+    var activeNavigationSheetTab by rememberSaveable { mutableStateOf<ReaderNavigationTab?>(null) }
     var engineController by remember { mutableStateOf<EpubEngineController?>(null) }
     var activeImagePreview by remember { mutableStateOf<ReaderImagePreview?>(null) }
     var activeSelectionEvent by remember { mutableStateOf<ReaderOutboundEvent.TextSelectionChanged?>(null) }
@@ -174,8 +173,7 @@ fun ReaderScreen(
     val currentReadingIsDark = LocalReadingColors.current.isDark
     val dockActions = remember(
         isActionsReady,
-        showChapterSheet,
-        showBookmarkSheet,
+        activeNavigationSheetTab,
         activeImagePreview,
         showSettingsSheet,
         settings.autoTurnEnabled,
@@ -200,10 +198,10 @@ fun ReaderScreen(
                     action = ReaderDockAction.Toc,
                     icon = Icons.AutoMirrored.Filled.Toc,
                     contentDescription = tocDesc,
-                    isSheetOpen = showChapterSheet,
+                    isSheetOpen = activeNavigationSheetTab == ReaderNavigationTab.Toc,
                     onClick = {
                         showControls = false
-                        showChapterSheet = true
+                        activeNavigationSheetTab = ReaderNavigationTab.Toc
                     }
                 ),
                 ReaderDockAction.Gallery to DockActionItem.SheetLauncher(
@@ -264,10 +262,10 @@ fun ReaderScreen(
                     action = ReaderDockAction.BookmarkList,
                     icon = Icons.AutoMirrored.Filled.MenuBook,
                     contentDescription = bookmarkListDesc,
-                    isSheetOpen = showBookmarkSheet,
+                    isSheetOpen = activeNavigationSheetTab == ReaderNavigationTab.Bookmarks,
                     onClick = {
                         showControls = false
-                        showBookmarkSheet = true
+                        activeNavigationSheetTab = ReaderNavigationTab.Bookmarks
                     }
                 )
             )
@@ -395,7 +393,7 @@ fun ReaderScreen(
     }
 
     // 更多工具气泡打开时优先收起气泡，未展开时再由预测式返回手势收起控制栏
-    val handleControlsBack = showControls && !showSettingsSheet && !showChapterSheet && activeImagePreview == null && !isParentTransitioning
+    val handleControlsBack = showControls && !showSettingsSheet && activeNavigationSheetTab == null && activeImagePreview == null && !isParentTransitioning
     var controlsBackProgress by remember { mutableFloatStateOf(0f) }
     PredictiveBackHandler(enabled = handleControlsBack) { progress ->
         try {
@@ -415,8 +413,8 @@ fun ReaderScreen(
     LaunchedEffect(showControls) {
         if (!showControls) showMoreActionsMenu = false
     }
-    LaunchedEffect(showSettingsSheet, showChapterSheet, showBookmarkSheet, activeImagePreview) {
-        if (showSettingsSheet || showChapterSheet || showBookmarkSheet || activeImagePreview != null) {
+    LaunchedEffect(showSettingsSheet, activeNavigationSheetTab, activeImagePreview) {
+        if (showSettingsSheet || activeNavigationSheetTab != null || activeImagePreview != null) {
             showMoreActionsMenu = false
         }
     }
@@ -778,25 +776,20 @@ fun ReaderScreen(
                 )
             }
 
-            // 目录抽屉弹窗
-            if (showChapterSheet) {
-                ChapterDrawerSheet(
+            // 全书导航抽屉（目录与书签统一双大标题排版式切换）
+            val navSheetTab = activeNavigationSheetTab
+            if (navSheetTab != null) {
+                ReaderNavigationSheet(
+                    initialTab = navSheetTab,
                     tocTree = uiState.tocTree,
                     currentChapterIndex = uiState.currentChapterIndex,
+                    bookmarks = bookmarks,
+                    chapterByteOffsets = uiState.chapterByteOffsets,
+                    totalBytes = uiState.totalBytes,
                     onSelectChapter = { index ->
                         viewModel.switchChapter(index)
                         showControls = false
                     },
-                    onDismiss = { showChapterSheet = false }
-                )
-            }
-
-            // 独立书签管理底部弹窗
-            if (showBookmarkSheet) {
-                BookmarkSheet(
-                    bookmarks = bookmarks,
-                    chapterByteOffsets = uiState.chapterByteOffsets,
-                    totalBytes = uiState.totalBytes,
                     onSelectBookmark = { bookmark ->
                         viewModel.jumpToBookmark(bookmark)
                         showControls = false
@@ -804,7 +797,7 @@ fun ReaderScreen(
                     onDeleteBookmark = { bookmarkId ->
                         viewModel.deleteBookmark(bookmarkId)
                     },
-                    onDismiss = { showBookmarkSheet = false }
+                    onDismiss = { activeNavigationSheetTab = null }
                 )
             }
 

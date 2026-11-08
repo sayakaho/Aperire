@@ -115,7 +115,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.components.book.FlatTocItem
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
-import com.dollchestra.aperire.ui.components.book.TocListPane
+import com.dollchestra.aperire.ui.components.book.TocPane
 import com.dollchestra.aperire.ui.components.book.TopNodeRail
 import com.dollchestra.aperire.ui.components.book.resolveCoverFile
 import com.dollchestra.aperire.ui.components.book.smoothJumpToItem
@@ -890,7 +890,7 @@ private fun BookDetailSheet(
                                 .clip(CardShape)
                                 .background(MaterialTheme.colorScheme.surfaceBright)
                         ) {
-                            TocListPane(
+                            TocPane(
                                 flatItems = flatItems,
                                 currentChapterIndex = currentChapterIndex,
                                 onSelectChapter = onSelectChapter,

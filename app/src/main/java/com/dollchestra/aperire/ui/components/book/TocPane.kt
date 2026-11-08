@@ -227,11 +227,11 @@ fun TopNodeRail(
 }
 
 /**
- * 树状目录滚动面板。
+ * 树状目录面板。
  * 展示层级缩进引线、大卷分割线、当前阅读章节高亮聚焦胶囊与悬浮快速定位按钮。
  */
 @Composable
-fun TocListPane(
+fun TocPane(
     flatItems: List<FlatTocItem>,
     currentChapterIndex: Int,
     onSelectChapter: (Int) -> Unit,
@@ -505,7 +505,7 @@ private fun TocComponentsPreview() {
                 .background(MaterialTheme.colorScheme.surface)
                 .padding(16.dp)
         ) {
-            TocListPane(
+            TocPane(
                 flatItems = flatItems,
                 currentChapterIndex = 1,
                 onSelectChapter = {},
@@ -518,9 +518,9 @@ private fun TocComponentsPreview() {
     }
 }
 
-@Preview(name = "TOC Components - Dark", showBackground = true, widthDp = 360, heightDp = 480, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "TOC Pane - Dark", showBackground = true, widthDp = 360, heightDp = 480, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun TocComponentsDarkPreview() {
+private fun TocPaneDarkPreview() {
     AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
         val flatItems = remember { flattenAllNodes(previewMockTocNodes) }
         Box(
@@ -528,7 +528,7 @@ private fun TocComponentsDarkPreview() {
                 .background(MaterialTheme.colorScheme.surface)
                 .padding(16.dp)
         ) {
-            TocListPane(
+            TocPane(
                 flatItems = flatItems,
                 currentChapterIndex = 2,
                 onSelectChapter = {},

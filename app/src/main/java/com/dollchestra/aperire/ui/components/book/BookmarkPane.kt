@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader.shell
+package com.dollchestra.aperire.ui.components.book
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -92,12 +92,12 @@ private const val DRAG_DISMISS_THRESHOLD_DP = 140f
 private const val DRAG_VELOCITY_THRESHOLD_PX = 1000f
 
 /**
- * 阅读器书签列表面板。
+ * 阅读器书签面板。
  * 遵循 Material 3 Expressive 分段列表规范，呈现章节、进度、摘录与时间戳；
  * 支持三段式张力手势滑动删除、长按管理菜单与空状态展示。
  */
 @Composable
-fun BookmarkListPane(
+fun BookmarkPane(
     bookmarks: List<Bookmark>,
     chapterByteOffsets: LongArray,
     totalBytes: Long,
@@ -473,11 +473,11 @@ private fun formatBookmarkTimestamp(timestamp: Long): String {
     }
 }
 
-@Preview(name = "Bookmark List Pane - Normal", showBackground = true)
+@Preview(name = "Bookmark Pane - Normal", showBackground = true)
 @Composable
-private fun BookmarkListPanePreview() {
+private fun BookmarkPanePreview() {
     AperireTheme {
-        BookmarkListPane(
+        BookmarkPane(
             bookmarks = listOf(
                 Bookmark(
                     id = 1L,
@@ -506,11 +506,11 @@ private fun BookmarkListPanePreview() {
     }
 }
 
-@Preview(name = "Bookmark List Pane - Empty", showBackground = true)
+@Preview(name = "Bookmark Pane - Empty", showBackground = true)
 @Composable
-private fun BookmarkListPaneEmptyPreview() {
+private fun BookmarkPaneEmptyPreview() {
     AperireTheme {
-        BookmarkListPane(
+        BookmarkPane(
             bookmarks = emptyList(),
             chapterByteOffsets = longArrayOf(),
             totalBytes = 1L,
