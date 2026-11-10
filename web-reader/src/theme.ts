@@ -8,35 +8,43 @@ import { readerStore } from './store';
 import { purgeInitialTheme, getViewportWidth, getViewportHeight } from './utils';
 
 export function applyPaletteToDom(palette: PaletteState): void {
+    if (typeof document === 'undefined' || !document.documentElement) return;
     const root = document.documentElement;
-    root.style.setProperty('--reader-bg', palette.bgHex, 'important');
-    root.style.setProperty('--reader-fg', palette.fgHex, 'important');
-    root.style.setProperty('--reader-img-brightness', `${palette.imgBrightness ?? 1.0}`, 'important');
+    if (typeof root.style?.setProperty === 'function') {
+        root.style.setProperty('--reader-bg', palette.bgHex, 'important');
+        root.style.setProperty('--reader-fg', palette.fgHex, 'important');
+        root.style.setProperty('--reader-img-brightness', `${palette.imgBrightness ?? 1.0}`, 'important');
+    }
 
     const isDark = Boolean(palette.isDark ?? (palette.imgBrightness < 0.9));
-    root.classList.toggle('dark-mode', isDark);
+    root.classList?.toggle?.('dark-mode', isDark);
 
     if (document.body) {
-        document.body.classList.toggle('dark-mode', isDark);
-        document.body.style.setProperty('background-color', palette.bgHex, 'important');
-        document.body.style.setProperty('color', palette.fgHex, 'important');
+        document.body.classList?.toggle?.('dark-mode', isDark);
+        if (typeof document.body.style?.setProperty === 'function') {
+            document.body.style.setProperty('background-color', palette.bgHex, 'important');
+            document.body.style.setProperty('color', palette.fgHex, 'important');
+        }
     }
 }
 
 export function applyTypographyToDom(typography: TypographyState): void {
+    if (typeof document === 'undefined' || !document.documentElement) return;
     updateViewportVars();
     const root = document.documentElement;
-    root.style.setProperty('--reader-font-size', `${typography.fontSizePx}px`, 'important');
-    root.style.setProperty('--reader-line-height', typography.lineHeight.toString(), 'important');
-    root.style.setProperty('--reader-para-spacing', `${typography.paraSpacingPx}px`, 'important');
+    if (typeof root.style?.setProperty === 'function') {
+        root.style.setProperty('--reader-font-size', `${typography.fontSizePx}px`, 'important');
+        root.style.setProperty('--reader-line-height', typography.lineHeight.toString(), 'important');
+        root.style.setProperty('--reader-para-spacing', `${typography.paraSpacingPx}px`, 'important');
 
-    if (typography.fontFamily) root.style.setProperty('--reader-font-family', typography.fontFamily, 'important');
-    if (typography.fontWeight !== undefined) root.style.setProperty('--reader-font-weight', `${typography.fontWeight}`, 'important');
-    if (typography.letterSpacingPx !== undefined) root.style.setProperty('--reader-letter-spacing', `${typography.letterSpacingPx}px`, 'important');
-    if (typography.wordSpacingPx !== undefined) root.style.setProperty('--reader-word-spacing', `${typography.wordSpacingPx}px`, 'important');
-    if (typography.indentEm !== undefined) root.style.setProperty('--reader-indent', `${typography.indentEm}em`, 'important');
-    if (typography.textAlign) root.style.setProperty('--reader-text-align', typography.textAlign, 'important');
-    if (typography.hyphens) root.style.setProperty('--reader-hyphens', typography.hyphens, 'important');
+        if (typography.fontFamily) root.style.setProperty('--reader-font-family', typography.fontFamily, 'important');
+        if (typography.fontWeight !== undefined) root.style.setProperty('--reader-font-weight', `${typography.fontWeight}`, 'important');
+        if (typography.letterSpacingPx !== undefined) root.style.setProperty('--reader-letter-spacing', `${typography.letterSpacingPx}px`, 'important');
+        if (typography.wordSpacingPx !== undefined) root.style.setProperty('--reader-word-spacing', `${typography.wordSpacingPx}px`, 'important');
+        if (typography.indentEm !== undefined) root.style.setProperty('--reader-indent', `${typography.indentEm}em`, 'important');
+        if (typography.textAlign) root.style.setProperty('--reader-text-align', typography.textAlign, 'important');
+        if (typography.hyphens) root.style.setProperty('--reader-hyphens', typography.hyphens, 'important');
+    }
 
     if (typography.styleClasses) {
         setStyleClasses(typography.styleClasses);
@@ -48,8 +56,8 @@ export function applyTypographyToDom(typography: TypographyState): void {
 }
 
 export function applyCustomFontsToDom(fonts?: CustomFontDto[]): void {
-    if (typeof document === 'undefined') return;
-    let styleEl = document.getElementById('mr-custom-fonts') as HTMLStyleElement | null;
+    if (typeof document === 'undefined' || !document.head) return;
+    let styleEl = document.getElementById?.('mr-custom-fonts') as HTMLStyleElement | null;
     if (!fonts || fonts.length === 0) {
         if (styleEl) styleEl.textContent = '';
         return;
@@ -74,8 +82,8 @@ export function applyCustomFontsToDom(fonts?: CustomFontDto[]): void {
 }
 
 export function applyCustomCssToDom(cssText: string): void {
-    if (typeof document === 'undefined') return;
-    let styleEl = document.getElementById('mr-custom-css') as HTMLStyleElement | null;
+    if (typeof document === 'undefined' || !document.head) return;
+    let styleEl = document.getElementById?.('mr-custom-css') as HTMLStyleElement | null;
     if (!styleEl) {
         styleEl = document.createElement('style');
         styleEl.id = 'mr-custom-css';
@@ -85,38 +93,40 @@ export function applyCustomCssToDom(cssText: string): void {
 }
 
 export function applyLayoutClassesToDom(isPaged: boolean): void {
+    if (typeof document === 'undefined' || !document.documentElement) return;
     const html = document.documentElement;
     const body = document.body;
 
     if (isPaged) {
-        html.classList.remove('vertical-mode');
-        html.classList.add('paged-mode');
-        html.style.touchAction = '';
+        html.classList?.remove?.('vertical-mode');
+        html.classList?.add?.('paged-mode');
+        if (html.style) html.style.touchAction = '';
         if (body) {
-            body.classList.remove('vertical-mode');
-            body.classList.add('paged-mode');
-            body.style.touchAction = '';
+            body.classList?.remove?.('vertical-mode');
+            body.classList?.add?.('paged-mode');
+            if (body.style) body.style.touchAction = '';
         }
     } else {
-        html.classList.remove('paged-mode');
-        html.classList.add('vertical-mode');
-        html.style.touchAction = 'pan-y';
+        html.classList?.remove?.('paged-mode');
+        html.classList?.add?.('vertical-mode');
+        if (html.style) html.style.touchAction = 'pan-y';
         if (body) {
-            body.classList.remove('paged-mode');
-            body.classList.add('vertical-mode');
-            body.style.touchAction = 'pan-y';
+            body.classList?.remove?.('paged-mode');
+            body.classList?.add?.('vertical-mode');
+            if (body.style) body.style.touchAction = 'pan-y';
         }
     }
 }
 
 export function setStyleClasses(classes: string[]): void {
+    if (typeof document === 'undefined' || !document.body || !Array.isArray(classes)) return;
     const body = document.body;
-    if (!body || !Array.isArray(classes)) return;
+    if (!body.classList) return;
     for (const cls of THEME_MANAGED_CLASSES) {
-        body.classList.remove(cls);
+        body.classList.remove?.(cls);
     }
     for (let i = 0; i < classes.length; i++) {
-        if (classes[i]) body.classList.add(classes[i]);
+        if (classes[i]) body.classList.add?.(classes[i]);
     }
 }
 
@@ -124,6 +134,7 @@ export function setStyleClasses(classes: string[]): void {
  * 在 DOM 就绪时全量同步当前 Store 的全部主题与布局类名至 DOM
  */
 export function syncAllThemeToDom(): void {
+    if (typeof document === 'undefined') return;
     purgeInitialTheme();
     const state = readerStore.getState();
     applyPaletteToDom(state.palette);
@@ -147,13 +158,15 @@ let lastViewportW = 0;
 let lastViewportH = 0;
 
 export const updateViewportVars = (): void => {
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    const root = document.documentElement;
+    if (typeof root.style?.setProperty !== 'function') return;
     const w = getViewportWidth();
     const h = getViewportHeight();
     if (w <= 0 || h <= 0) return;
     if (w === lastViewportW && h === lastViewportH) return;
     lastViewportW = w;
     lastViewportH = h;
-    const root = document.documentElement;
     root.style.setProperty('--reader-viewport-height', `${h}px`);
     root.style.setProperty('--reader-viewport-width', `${w}px`);
 };
@@ -162,7 +175,14 @@ let viewportObserverInitialized = false;
 
 export function initViewportVars(): () => void {
     updateViewportVars();
-    if (viewportObserverInitialized) return () => {};
+    if (
+        viewportObserverInitialized ||
+        typeof window === 'undefined' ||
+        typeof document === 'undefined' ||
+        !document.documentElement
+    ) {
+        return () => {};
+    }
     viewportObserverInitialized = true;
 
     const handleResize = () => updateViewportVars();

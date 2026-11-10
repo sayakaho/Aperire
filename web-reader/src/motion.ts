@@ -55,35 +55,49 @@ export function ensureAnimationLayers(): { scrim: HTMLElement; shadow: HTMLEleme
     return { scrim, shadow };
 }
 
+const stageMotionGenerations = new WeakMap<HTMLElement, number>();
+
+function getStageGeneration(stage?: HTMLElement | null): number {
+    if (!stage) return 0;
+    return stageMotionGenerations.get(stage) ?? 0;
+}
+
+function bumpStageGeneration(stage?: HTMLElement | null): number {
+    if (!stage) return 0;
+    const next = getStageGeneration(stage) + 1;
+    stageMotionGenerations.set(stage, next);
+    return next;
+}
+
+export function cancelActiveAnimations(el?: HTMLElement | null): void {
+    if (!el || typeof el.getAnimations !== 'function') return;
+    const anims = el.getAnimations();
+    if (anims.length === 0) return;
+    for (const anim of Array.from(anims)) {
+        anim.cancel();
+    }
+}
+
 export function resetAnimationLayers(stage?: HTMLElement | null, baseTranslateX?: number): void {
     if (stage) {
-        if (typeof stage.getAnimations === 'function') {
-            for (const anim of stage.getAnimations()) {
-                anim.cancel();
+        bumpStageGeneration(stage);
+        cancelActiveAnimations(stage);
+        if (stage.style) {
+            if (typeof baseTranslateX === 'number') {
+                stage.style.transform = baseTranslateX === 0 ? 'translate3d(0px, 0, 0)' : `translate3d(${baseTranslateX}px, 0, 0)`;
             }
+            stage.style.opacity = '1';
         }
-        if (typeof baseTranslateX === 'number') {
-            stage.style.transform = baseTranslateX === 0 ? 'translate3d(0px, 0, 0)' : `translate3d(${baseTranslateX}px, 0, 0)`;
-        }
-        stage.style.opacity = '1';
     }
-    const shadow = document.getElementById('mr-cover-shadow');
+    const shadow = typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById('mr-cover-shadow') : null;
     if (shadow) {
-        if (typeof shadow.getAnimations === 'function') {
-            for (const anim of shadow.getAnimations()) {
-                anim.cancel();
-            }
-        }
+        cancelActiveAnimations(shadow);
         shadow.style.opacity = '0';
         shadow.style.transform = 'translate3d(-9999px, 0, 0)';
     }
-    const scrim = document.getElementById('mr-page-scrim');
+    const scrim = typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById('mr-page-scrim') : null;
     if (scrim) {
-        if (typeof scrim.getAnimations === 'function') {
-            for (const anim of scrim.getAnimations()) {
-                anim.cancel();
-            }
-        }
+        cancelActiveAnimations(scrim);
         scrim.style.opacity = '0';
     }
 }
@@ -95,13 +109,12 @@ const DEFAULT_CHAPTER_TRANSITION: Readonly<Required<TransitionOptions>> = {
 };
 
 /**
- * 包装 WAAPI 动画结束 Promise。
- * 忽略用户后续手势打断引发的 DOMException [AbortError]，其余非预期异常原生向上抛出。
+ * 包装 WAAPI 动画结束 Promise；正常结束返回 true，被取消（AbortError）返回 false。
  */
-function handleAnimationFinished(anim: Animation): Promise<void> {
-    return anim.finished.then(() => {}).catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') {
-            return;
+function handleAnimationFinished(anim: Animation): Promise<boolean> {
+    return anim.finished.then(() => true).catch((err: unknown) => {
+        if ((err instanceof DOMException || err instanceof Error) && err.name === 'AbortError') {
+            return false;
         }
         throw err;
     });
@@ -110,11 +123,15 @@ function handleAnimationFinished(anim: Animation): Promise<void> {
 export function applyDragFollow(stage: HTMLElement, baseTranslateX: number, dx: number, animType: string): void {
     if (animType === 'none') return;
 
+    bumpStageGeneration(stage);
+    cancelActiveAnimations(stage);
     const currentTranslateX = baseTranslateX + dx;
     if (animType === 'slide') {
         stage.style.transform = `translate3d(${currentTranslateX}px, 0, 0)`;
     } else if (animType === 'cover') {
         const { shadow, scrim } = ensureAnimationLayers();
+        cancelActiveAnimations(shadow);
+        cancelActiveAnimations(scrim);
         stage.style.transform = `translate3d(${currentTranslateX}px, 0, 0)`;
         shadow.style.opacity = '1';
         const absDx = Math.abs(dx);
@@ -170,7 +187,7 @@ export function animateChapterTransition(
         fill: 'none',
     });
 
-    return handleAnimationFinished(animation);
+    return handleAnimationFinished(animation).then(() => {});
 }
 
 export function animateSlideTransition(
@@ -191,7 +208,7 @@ export function animateSlideTransition(
         easing: PageMotionTokens.EmphasizedDecelerate,
         fill: 'none',
     });
-    return handleAnimationFinished(anim);
+    return handleAnimationFinished(anim).then(() => {});
 }
 
 export function animateCoverTransition(
@@ -209,7 +226,7 @@ export function animateCoverTransition(
     const shadowFromX = direction === 'next' ? (distance + dragDx) : dragDx;
     const shadowToX = direction === 'next' ? 0 : distance;
 
-    const anims: Promise<void>[] = [];
+    const anims: Promise<boolean>[] = [];
     if (typeof stage.animate === 'function') {
         const stageAnim = stage.animate([
             { transform: `translate3d(${fromTranslateX}px, 0, 0)` },
@@ -254,7 +271,7 @@ export function animateSpringBack(
     duration = 160
 ): Promise<void> {
     stage.style.transform = toTranslateX === 0 ? 'translate3d(0px, 0, 0)' : `translate3d(${toTranslateX}px, 0, 0)`;
-    const anims: Promise<void>[] = [];
+    const anims: Promise<boolean>[] = [];
     if (typeof stage.animate === 'function') {
         const stageAnim = stage.animate([
             { transform: `translate3d(${fromTranslateX}px, 0, 0)` },
@@ -299,8 +316,18 @@ export function animateFadeTransition(
     stage: HTMLElement,
     toTranslateX: number,
     onMidpoint?: () => void,
-    duration = PageMotionTokens.FadeDuration
+    duration = PageMotionTokens.FadeDuration,
+    isCurrentGeneration?: () => boolean
 ): Promise<void> {
+    const entryStageGen = getStageGeneration(stage);
+    const isCurrent = () =>
+        getStageGeneration(stage) === entryStageGen &&
+        (isCurrentGeneration ? isCurrentGeneration() : true);
+
+    if (!isCurrent()) {
+        return Promise.resolve();
+    }
+
     const applyTransform = () => {
         stage.style.transform = toTranslateX === 0 ? 'translate3d(0px, 0, 0)' : `translate3d(${toTranslateX}px, 0, 0)`;
         onMidpoint?.();
@@ -319,8 +346,14 @@ export function animateFadeTransition(
         easing: 'ease-in',
         fill: 'none',
     });
-    return handleAnimationFinished(fadeOut).then(() => {
+    return handleAnimationFinished(fadeOut).then((completed) => {
+        if (!completed || !isCurrent()) {
+            return;
+        }
         applyTransform();
+        if (!isCurrent()) {
+            return;
+        }
         const fadeIn = stage.animate([
             { opacity: 0 },
             { opacity: 1 }
@@ -329,7 +362,7 @@ export function animateFadeTransition(
             easing: 'ease-out',
             fill: 'none',
         });
-        return handleAnimationFinished(fadeIn);
+        return handleAnimationFinished(fadeIn).then(() => {});
     });
 }
 
@@ -345,6 +378,7 @@ export interface PageTurnOptions {
     onCommitTarget?: (targetOffsetX: number) => void;
     onStartAnimation?: () => void;
     onEndAnimation?: () => void;
+    isCurrentGeneration?: () => boolean;
 }
 
 export function executePageTurnTransition(options: PageTurnOptions): Promise<void> {
@@ -359,8 +393,13 @@ export function executePageTurnTransition(options: PageTurnOptions): Promise<voi
         duration: explicitDuration,
         onCommitTarget,
         onStartAnimation,
-        onEndAnimation
+        onEndAnimation,
+        isCurrentGeneration
     } = options;
+
+    if (isCurrentGeneration && !isCurrentGeneration()) {
+        return Promise.resolve();
+    }
 
     const fromTranslateX = -fromOffsetX + dragDx;
     const toTranslateX = -toOffsetX;
@@ -371,7 +410,16 @@ export function executePageTurnTransition(options: PageTurnOptions): Promise<voi
         return Promise.resolve();
     }
 
+    const motionGen = bumpStageGeneration(stage);
+    const isCurrent = () =>
+        getStageGeneration(stage) === motionGen &&
+        (isCurrentGeneration ? isCurrentGeneration() : true);
+
+    cancelActiveAnimations(stage);
     onStartAnimation?.();
+    if (!isCurrent()) {
+        return Promise.resolve();
+    }
 
     const distance = Math.abs(toOffsetX - fromOffsetX) > 0
         ? Math.abs(toOffsetX - fromOffsetX)
@@ -381,12 +429,25 @@ export function executePageTurnTransition(options: PageTurnOptions): Promise<voi
 
     let animationPromise: Promise<void>;
     if (animType === 'fade') {
-        animationPromise = animateFadeTransition(stage, toTranslateX, () => {
-            onCommitTarget?.(toOffsetX);
-        }, dur);
+        animationPromise = animateFadeTransition(
+            stage,
+            toTranslateX,
+            () => {
+                if (isCurrent()) {
+                    onCommitTarget?.(toOffsetX);
+                }
+            },
+            dur,
+            isCurrent
+        );
     } else if (animType === 'cover') {
         const { shadow, scrim } = ensureAnimationLayers();
+        cancelActiveAnimations(shadow);
+        cancelActiveAnimations(scrim);
         onCommitTarget?.(toOffsetX);
+        if (!isCurrent()) {
+            return Promise.resolve();
+        }
         animationPromise = animateCoverTransition(
             stage,
             shadow,
@@ -400,6 +461,9 @@ export function executePageTurnTransition(options: PageTurnOptions): Promise<voi
         );
     } else {
         onCommitTarget?.(toOffsetX);
+        if (!isCurrent()) {
+            return Promise.resolve();
+        }
         animationPromise = animateSlideTransition(
             stage,
             fromTranslateX,
@@ -408,21 +472,56 @@ export function executePageTurnTransition(options: PageTurnOptions): Promise<voi
         );
     }
 
+    // 已被后续操作覆写的动画在 .finished 异步微任务中必须为严格空操作，防止回弹覆盖新变换或提前释放动画锁
     return animationPromise.finally(() => {
+        if (!isCurrent()) {
+            return;
+        }
         resetAnimationLayers(stage, toTranslateX);
         onEndAnimation?.();
     });
 }
 
-export function executeSpringBackTransition(
-    stage: HTMLElement,
-    baseTranslateX: number,
-    dragDx: number,
-    animType: 'slide' | 'cover' | 'fade' | 'none',
-    onStartAnimation?: () => void,
-    onEndAnimation?: () => void
-): Promise<void> {
+export interface SpringBackOptions {
+    stage: HTMLElement;
+    baseTranslateX: number;
+    dragDx: number;
+    animType: 'slide' | 'cover' | 'fade' | 'none';
+    onStartAnimation?: () => void;
+    onEndAnimation?: () => void;
+    isCurrentGeneration?: () => boolean;
+}
+
+export function executeSpringBackTransition(options: SpringBackOptions): Promise<void> {
+    const {
+        stage,
+        baseTranslateX,
+        dragDx,
+        animType,
+        onStartAnimation,
+        onEndAnimation,
+        isCurrentGeneration
+    } = options;
+
+    if (isCurrentGeneration && !isCurrentGeneration()) {
+        return Promise.resolve();
+    }
+
+    if (animType === 'none') {
+        resetAnimationLayers(stage, baseTranslateX);
+        return Promise.resolve();
+    }
+
+    const motionGen = bumpStageGeneration(stage);
+    const isCurrent = () =>
+        getStageGeneration(stage) === motionGen &&
+        (isCurrentGeneration ? isCurrentGeneration() : true);
+
+    cancelActiveAnimations(stage);
     onStartAnimation?.();
+    if (!isCurrent()) {
+        return Promise.resolve();
+    }
 
     const fromTranslateX = baseTranslateX + dragDx;
     let animPromise: Promise<void>;
@@ -435,14 +534,19 @@ export function executeSpringBackTransition(
                 duration: 120,
                 easing: PageMotionTokens.SpringBack,
                 fill: 'none'
-            }))
+            })).then(() => {})
             : Promise.resolve();
     } else {
         const { shadow, scrim } = ensureAnimationLayers();
+        cancelActiveAnimations(shadow);
+        cancelActiveAnimations(scrim);
         animPromise = animateSpringBack(stage, shadow, scrim, fromTranslateX, baseTranslateX);
     }
 
     return animPromise.finally(() => {
+        if (!isCurrent()) {
+            return;
+        }
         resetAnimationLayers(stage, baseTranslateX);
         onEndAnimation?.();
     });

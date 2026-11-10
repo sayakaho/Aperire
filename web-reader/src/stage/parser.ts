@@ -41,7 +41,7 @@ export function applyChapterStyles(cssText: string): void {
  * 清空专属章节样式
  */
 export function removeChapterStyles(_chapterIndex?: number): void {
-    if (typeof document === 'undefined') return;
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
     const styleEl = document.getElementById('mr-chapter-style');
     if (styleEl) {
         styleEl.textContent = '';

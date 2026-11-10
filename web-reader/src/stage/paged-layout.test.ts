@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { PagedLayout, computePagedPagination } from './paged-layout';
 import type { StageEntry } from './types';
+import { DEFAULT_READER_STATE, readerStore } from '../store';
 
 describe('PagedLayout Pagination Math Specifications', () => {
     describe('computePagedPagination', () => {
@@ -24,10 +25,15 @@ describe('PagedLayout Pagination Math Specifications', () => {
 describe('PagedLayout Isolation & Zero-Scroll Transform Engine', () => {
     let pagedLayout: PagedLayout;
     let headElements: { getAttribute: (attr: string) => string | null; remove: () => void }[] = [];
+    let origDocument: any;
+    let origWindow: any;
 
     beforeEach(() => {
+        origDocument = (globalThis as any).document;
+        origWindow = (globalThis as any).window;
         pagedLayout = new PagedLayout();
         headElements = [];
+        readerStore.update('layout', { ...DEFAULT_READER_STATE.layout });
 
         (globalThis as any).document = {
             head: {
@@ -81,6 +87,12 @@ describe('PagedLayout Isolation & Zero-Scroll Transform Engine', () => {
             innerHeight: 800,
             scrollTo: () => {}
         };
+    });
+
+    afterEach(() => {
+        readerStore.update('layout', { ...DEFAULT_READER_STATE.layout });
+        (globalThis as any).document = origDocument;
+        (globalThis as any).window = origWindow;
     });
 
     it('should strip head styles belonging to other chapters upon mount', () => {
@@ -218,5 +230,476 @@ describe('PagedLayout Isolation & Zero-Scroll Transform Engine', () => {
         pagedLayout.scrollToBlock(2);
         expect(pagedLayout.getCurrentOffsetX()).toBe(832);
         expect(dummySection.style.transform).toBe('translate3d(-832px, 0, 0)');
+    });
+});
+
+interface WaapiAnimHandle {
+    animation: Animation;
+    resolve: () => void;
+    cancelled: boolean;
+}
+
+interface WaapiMockSection {
+    section: HTMLElement;
+    activeAnimations: WaapiAnimHandle[];
+    allAnimations: WaapiAnimHandle[];
+    animateCalls: Array<{ keyframes: Keyframe[]; options: KeyframeAnimationOptions }>;
+    resolveAll: () => void;
+}
+
+function createWaapiSection(chapterIndex = 1, scrollWidth = 1232): WaapiMockSection {
+    const activeAnimations: WaapiAnimHandle[] = [];
+    const allAnimations: WaapiAnimHandle[] = [];
+    const animateCalls: Array<{ keyframes: Keyframe[]; options: KeyframeAnimationOptions }> = [];
+
+    const section = {
+        scrollWidth,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        getAttribute: (attr: string) => attr === 'data-chapter-index' ? String(chapterIndex) : null,
+        getAnimations: () => activeAnimations.map((h) => h.animation),
+        animate: (keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
+            animateCalls.push({ keyframes, options });
+            let resolveFn!: () => void;
+            let rejectFn!: (reason?: unknown) => void;
+            const finished = new Promise<void>((res, rej) => {
+                resolveFn = res;
+                rejectFn = rej;
+            });
+
+            const removeFromActive = () => {
+                const idx = activeAnimations.indexOf(handle);
+                if (idx >= 0) {
+                    activeAnimations.splice(idx, 1);
+                }
+            };
+
+            const animation = {
+                finished,
+                cancel: () => {
+                    if (handle.cancelled) return;
+                    handle.cancelled = true;
+                    removeFromActive();
+                    rejectFn(new DOMException('Animation cancelled', 'AbortError'));
+                },
+            } as unknown as Animation;
+
+            const handle: WaapiAnimHandle = {
+                animation,
+                resolve: () => {
+                    removeFromActive();
+                    resolveFn();
+                },
+                cancelled: false,
+            };
+
+            activeAnimations.push(handle);
+            allAnimations.push(handle);
+            return animation;
+        },
+        style: { transform: '', opacity: '1' },
+    } as unknown as HTMLElement;
+
+    return {
+        section,
+        activeAnimations,
+        allAnimations,
+        animateCalls,
+        resolveAll: () => {
+            for (const handle of [...activeAnimations]) {
+                handle.resolve();
+            }
+        },
+    };
+}
+
+function createLayerEl(id: string): { el: HTMLElement; activeAnimations: WaapiAnimHandle[]; allAnimations: WaapiAnimHandle[]; resolveAll: () => void } {
+    const activeAnimations: WaapiAnimHandle[] = [];
+    const allAnimations: WaapiAnimHandle[] = [];
+    const el = {
+        id,
+        style: { transform: '', opacity: '0' },
+        getAnimations: () => activeAnimations.map((h) => h.animation),
+        animate: () => {
+            let resolveFn!: () => void;
+            let rejectFn!: (reason?: unknown) => void;
+            const finished = new Promise<void>((res, rej) => {
+                resolveFn = res;
+                rejectFn = rej;
+            });
+            const removeFromActive = () => {
+                const idx = activeAnimations.indexOf(handle);
+                if (idx >= 0) activeAnimations.splice(idx, 1);
+            };
+            const animation = {
+                finished,
+                cancel: () => {
+                    if (handle.cancelled) return;
+                    handle.cancelled = true;
+                    removeFromActive();
+                    rejectFn(new DOMException('Animation cancelled', 'AbortError'));
+                },
+            } as unknown as Animation;
+            const handle: WaapiAnimHandle = {
+                animation,
+                resolve: () => {
+                    removeFromActive();
+                    resolveFn();
+                },
+                cancelled: false,
+            };
+            activeAnimations.push(handle);
+            allAnimations.push(handle);
+            return animation;
+        },
+    } as unknown as HTMLElement;
+
+    return {
+        el,
+        activeAnimations,
+        allAnimations,
+        resolveAll: () => {
+            for (const handle of [...activeAnimations]) {
+                handle.resolve();
+            }
+        },
+    };
+}
+
+async function flushMicrotasks(turns = 12): Promise<void> {
+    for (let i = 0; i < turns; i++) {
+        await Promise.resolve();
+    }
+}
+
+describe('PagedLayout Animation Generation Guard & Interruption Invariants', () => {
+    let pagedLayout: PagedLayout;
+    let shadowLayer: ReturnType<typeof createLayerEl>;
+    let scrimLayer: ReturnType<typeof createLayerEl>;
+    let origDocument: any;
+    let origWindow: any;
+
+    beforeEach(() => {
+        origDocument = (globalThis as any).document;
+        origWindow = (globalThis as any).window;
+        pagedLayout = new PagedLayout();
+        shadowLayer = createLayerEl('mr-cover-shadow');
+        scrimLayer = createLayerEl('mr-page-scrim');
+        readerStore.update('layout', { ...DEFAULT_READER_STATE.layout, mode: 'paged', animation: 'slide' });
+
+        (globalThis as any).document = {
+            head: {
+                querySelectorAll: () => [],
+            },
+            getElementById: (id: string) => {
+                if (id === 'mr-cover-shadow') return shadowLayer.el;
+                if (id === 'mr-page-scrim') return scrimLayer.el;
+                return null;
+            },
+            createElement: (tag: string) => createLayerEl(tag).el,
+            querySelector: () => null,
+            documentElement: { scrollWidth: 1232 },
+            body: {
+                style: {},
+                scrollWidth: 1232,
+                className: '',
+                classList: {
+                    value: '',
+                    contains: () => false,
+                    remove: () => {},
+                    add: () => {},
+                    [Symbol.iterator]: function* () {},
+                },
+                appendChild: () => {},
+            },
+        };
+
+        (globalThis as any).window = {
+            innerWidth: 400,
+            innerHeight: 800,
+            scrollTo: () => {},
+        };
+    });
+
+    afterEach(() => {
+        readerStore.update('layout', { ...DEFAULT_READER_STATE.layout });
+        (globalThis as any).document = origDocument;
+        (globalThis as any).window = origWindow;
+    });
+
+    it('should not let cancelled first turnNextPage snap transform back or clear isAnimating during rapid second turnNextPage', async () => {
+        const mock = createWaapiSection(1, 1232);
+        pagedLayout.mount({ chapterIndex: 1, section: mock.section, newBodyClasses: [] });
+        pagedLayout.setCallbacks({ onProgress: () => {}, onBoundary: () => {} });
+
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        expect(pagedLayout.getCurrentOffsetX()).toBe(416);
+        expect(mock.section.style.transform).toBe('translate3d(-416px, 0, 0)');
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+        const genA = pagedLayout.getAnimationGeneration();
+
+        // 在动画 A 尚未结束时立即触发第二次翻页 B
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        expect(pagedLayout.getCurrentOffsetX()).toBe(832);
+        expect(mock.section.style.transform).toBe('translate3d(-832px, 0, 0)');
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+        expect(pagedLayout.getAnimationGeneration()).toBeGreaterThan(genA);
+        expect(mock.allAnimations[0].cancelled).toBe(true);
+        expect(mock.allAnimations[1].cancelled).toBe(false);
+
+        // 冲刷微任务队列，使被取消动画 A 的 AbortError .finally() 执行
+        await flushMicrotasks();
+
+        // A 的过期 .finally() 必须是严格空操作：不可把 transform 回滚到 -416px，也不可提前清空 isAnimating
+        expect(pagedLayout.getCurrentOffsetX()).toBe(832);
+        expect(mock.section.style.transform).toBe('translate3d(-832px, 0, 0)');
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+        expect(mock.allAnimations[1].cancelled).toBe(false);
+
+        // 动画 B 正常结束后才退出 animating 状态
+        mock.resolveAll();
+        await flushMicrotasks();
+        expect(pagedLayout.getIsAnimating()).toBe(false);
+        expect(mock.section.style.transform).toBe('translate3d(-832px, 0, 0)');
+    });
+
+    it('should cancel all cover layers and guard stale finally across rapid turnPrevPage interruptions', async () => {
+        readerStore.update('layout', { animation: 'cover' });
+        const mock = createWaapiSection(1, 1232);
+        pagedLayout.mount({ chapterIndex: 1, section: mock.section, newBodyClasses: [] });
+        pagedLayout.setCallbacks({ onProgress: () => {}, onBoundary: () => {} });
+
+        pagedLayout.scrollToOffset(832);
+        expect(pagedLayout.getCurrentOffsetX()).toBe(832);
+
+        pagedLayout.turnPrevPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        expect(pagedLayout.getCurrentOffsetX()).toBe(416);
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+        expect(shadowLayer.allAnimations.length).toBe(1);
+        expect(scrimLayer.allAnimations.length).toBe(1);
+
+        // 连续快速上翻打断前一动画
+        pagedLayout.turnPrevPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        expect(pagedLayout.getCurrentOffsetX()).toBe(0);
+        expect(mock.section.style.transform).toBe('translate3d(0px, 0, 0)');
+        expect(mock.allAnimations[0].cancelled).toBe(true);
+        expect(shadowLayer.allAnimations[0].cancelled).toBe(true);
+        expect(scrimLayer.allAnimations[0].cancelled).toBe(true);
+
+        await flushMicrotasks();
+        expect(mock.section.style.transform).toBe('translate3d(0px, 0, 0)');
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+
+        mock.resolveAll();
+        shadowLayer.resolveAll();
+        scrimLayer.resolveAll();
+        await flushMicrotasks();
+        expect(pagedLayout.getIsAnimating()).toBe(false);
+        expect(mock.section.style.transform).toBe('translate3d(0px, 0, 0)');
+    });
+
+    it('should invalidate mid-fadeOut turnNextPage on rapid second turnNextPage without committing stale page or spawning stale fadeIn', async () => {
+        readerStore.update('layout', { animation: 'fade' });
+        const mock = createWaapiSection(1, 1232);
+        const reportedPages: number[] = [];
+        pagedLayout.mount({ chapterIndex: 1, section: mock.section, newBodyClasses: [] });
+        pagedLayout.setCallbacks({
+            onProgress: (info) => { reportedPages.push(info.currentPage); },
+            onBoundary: () => {},
+        });
+
+        // 第一次淡出翻页（目标第 2 页 -416px），在 fadeOut 未完成时尚未提交进度与 transform
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        expect(mock.animateCalls.length).toBe(1);
+        expect(reportedPages).toEqual([]);
+        expect(mock.section.style.transform).toBe('translate3d(0px, 0, 0)');
+
+        // 在 fadeOut 阶段立刻触发第二次翻页（目标第 3 页 -832px）
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        expect(mock.allAnimations[0].cancelled).toBe(true);
+        // 第 1 次的 fadeOut 被取消，未派生第 1 次的 fadeIn；第 2 次启动了自己的 fadeOut（共 2 次 animate 调用）
+        expect(mock.animateCalls.length).toBe(2);
+
+        await flushMicrotasks();
+        // A 被取消的 fadeOut 不得调用 onMidpoint/applyTransform 或派生 fadeIn
+        expect(reportedPages).toEqual([]);
+        expect(mock.animateCalls.length).toBe(2);
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+
+        // 完成 B 的 fadeOut -> 触发 B 的 midpoint 与 fadeIn
+        mock.allAnimations[1].resolve();
+        await flushMicrotasks();
+        expect(mock.section.style.transform).toBe('translate3d(-832px, 0, 0)');
+        expect(reportedPages).toEqual([3]);
+        expect(mock.animateCalls.length).toBe(3);
+
+        // 完成 B 的 fadeIn
+        mock.allAnimations[2].resolve();
+        await flushMicrotasks();
+        expect(pagedLayout.getIsAnimating()).toBe(false);
+        expect(mock.section.style.transform).toBe('translate3d(-832px, 0, 0)');
+    });
+
+    it('should invalidate active turnNextPage when interrupted by dragFollow, cancelDrag, applyStageOffset, restoreProgress, scrollToEnd, or mount', async () => {
+        // 1. dragFollow 打断 turnNextPage
+        const mock1 = createWaapiSection(1, 1232);
+        pagedLayout.mount({ chapterIndex: 1, section: mock1.section, newBodyClasses: [] });
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+
+        pagedLayout.dragFollow(-30);
+        expect(pagedLayout.getIsAnimating()).toBe(false);
+        expect(mock1.allAnimations[0].cancelled).toBe(true);
+        expect(mock1.section.style.transform).toBe('translate3d(-446px, 0, 0)');
+        await flushMicrotasks();
+        expect(mock1.section.style.transform).toBe('translate3d(-446px, 0, 0)');
+
+        // 2. cancelDrag 打断 springBack
+        pagedLayout.springBack(-30);
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+        pagedLayout.cancelDrag();
+        expect(pagedLayout.getIsAnimating()).toBe(false);
+        expect(mock1.allAnimations[1].cancelled).toBe(true);
+        await flushMicrotasks();
+        expect(mock1.section.style.transform).toBe('translate3d(-416px, 0, 0)');
+
+        // 3. applyStageOffset (scrollToOffset) 打断 turnNextPage
+        pagedLayout.turnPrevPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        expect(pagedLayout.getCurrentOffsetX()).toBe(0);
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+        pagedLayout.scrollToOffset(832);
+        expect(pagedLayout.getIsAnimating()).toBe(false);
+        expect(mock1.section.style.transform).toBe('translate3d(-832px, 0, 0)');
+        await flushMicrotasks();
+        expect(mock1.section.style.transform).toBe('translate3d(-832px, 0, 0)');
+
+        // 4. restoreProgress 打断 turnPrevPage
+        pagedLayout.turnPrevPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+        pagedLayout.restoreProgress(0.95, undefined, 1);
+        expect(pagedLayout.getIsAnimating()).toBe(false);
+        expect(mock1.section.style.transform).toBe('translate3d(-832px, 0, 0)');
+        await flushMicrotasks();
+        expect(mock1.section.style.transform).toBe('translate3d(-832px, 0, 0)');
+
+        // 5. scrollToEnd 打断 turnPrevPage
+        pagedLayout.scrollToOffset(0);
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+        pagedLayout.scrollToEnd();
+        expect(pagedLayout.getIsAnimating()).toBe(false);
+        expect(mock1.section.style.transform).toBe('translate3d(-832px, 0, 0)');
+        await flushMicrotasks();
+        expect(mock1.section.style.transform).toBe('translate3d(-832px, 0, 0)');
+
+        // 6. mount 新章节 section 打断旧 section 动画
+        pagedLayout.scrollToOffset(0);
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+        const prevAnimCount = mock1.allAnimations.length;
+        const mock2 = createWaapiSection(2, 1232);
+        pagedLayout.mount({ chapterIndex: 2, section: mock2.section, newBodyClasses: [] });
+        expect(mock1.allAnimations[prevAnimCount - 1].cancelled).toBe(true);
+        expect(pagedLayout.getCurrentOffsetX()).toBe(0);
+        expect(pagedLayout.getIsAnimating()).toBe(false);
+        expect(mock2.section.style.transform).toBe('translate3d(0px, 0, 0)');
+        await flushMicrotasks();
+        expect(mock2.section.style.transform).toBe('translate3d(0px, 0, 0)');
+        expect(pagedLayout.getIsAnimating()).toBe(false);
+    });
+
+    it('should not let cancelled springBack finally revert a superseding turnNextPage', async () => {
+        const mock = createWaapiSection(1, 1232);
+        pagedLayout.mount({ chapterIndex: 1, section: mock.section, newBodyClasses: [] });
+        pagedLayout.setCallbacks({ onProgress: () => {}, onBoundary: () => {} });
+
+        pagedLayout.springBack(-80);
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        expect(mock.allAnimations[0].cancelled).toBe(true);
+        expect(pagedLayout.getCurrentOffsetX()).toBe(416);
+        expect(mock.section.style.transform).toBe('translate3d(-416px, 0, 0)');
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+
+        await flushMicrotasks();
+        expect(mock.section.style.transform).toBe('translate3d(-416px, 0, 0)');
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+
+        mock.resolveAll();
+        await flushMicrotasks();
+        expect(pagedLayout.getIsAnimating()).toBe(false);
+    });
+
+    it('should maintain AnimationPhase and setIsAnimating generation invariants across none and manual overrides', async () => {
+        const mock = createWaapiSection(1, 1232);
+        pagedLayout.mount({ chapterIndex: 1, section: mock.section, newBodyClasses: [] });
+
+        // animType = 'none' 不应卡在 animating 状态
+        readerStore.update('layout', { animation: 'none' });
+        const genBeforeNone = pagedLayout.getAnimationGeneration();
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        expect(pagedLayout.getAnimationPhase().kind).toBe('idle');
+        expect(pagedLayout.getIsAnimating()).toBe(false);
+        expect(pagedLayout.getAnimationGeneration()).toBeGreaterThan(genBeforeNone);
+        expect(mock.animateCalls.length).toBe(0);
+
+        // 外部 setIsAnimating 覆写必须作废先前的 .finally()
+        readerStore.update('layout', { animation: 'slide' });
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+
+        pagedLayout.setIsAnimating(false);
+        expect(pagedLayout.getIsAnimating()).toBe(false);
+        pagedLayout.setIsAnimating(true);
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+
+        mock.resolveAll();
+        await flushMicrotasks();
+        // 先前那次 turnNextPage 的过期 .finally() 不得清掉后续 setIsAnimating(true)
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+    });
+
+    it('should trigger onBoundary(prev) at page 1 of chapter 1 even when minChapterIndex is 1, and block it at chapter 0', async () => {
+        const boundaries: Array<'prev' | 'next'> = [];
+        const mockCh1 = createWaapiSection(1, 1232);
+        pagedLayout.mount({ chapterIndex: 1, section: mockCh1.section, newBodyClasses: [] });
+        pagedLayout.setCallbacks({
+            onProgress: () => {},
+            onBoundary: (dir) => { boundaries.push(dir); },
+        });
+
+        pagedLayout.turnPrevPage({
+            currentChapterIndex: 1,
+            totalChapters: 5,
+            minChapterIndex: 1,
+            scrollOverlapPx: 0,
+        });
+        expect(boundaries).toEqual(['prev']);
+
+        // 第 0 章处于第 1 页向前回翻不可触发 onBoundary('prev')，带拖拽偏移时仅执行回弹
+        const mockCh0 = createWaapiSection(0, 1232);
+        pagedLayout.mount({ chapterIndex: 0, section: mockCh0.section, newBodyClasses: [] });
+        pagedLayout.turnPrevPage({
+            currentChapterIndex: 0,
+            totalChapters: 5,
+            minChapterIndex: 0,
+            scrollOverlapPx: 0,
+        });
+        expect(boundaries).toEqual(['prev']);
+
+        pagedLayout.turnPrevPage({
+            currentChapterIndex: 0,
+            totalChapters: 5,
+            minChapterIndex: 0,
+            scrollOverlapPx: 0,
+            fromX: 80,
+        });
+        expect(boundaries).toEqual(['prev']);
+        expect(pagedLayout.getIsAnimating()).toBe(true);
+
+        mockCh0.resolveAll();
+        await flushMicrotasks();
+        expect(pagedLayout.getIsAnimating()).toBe(false);
     });
 });

@@ -5,6 +5,29 @@ import { getScrollY, getViewportWidth, getViewportHeight } from './utils';
 import { stageManager } from './stage';
 import { isSelectionActive, clearSelection } from './selection';
 
+declare global {
+    interface Window {
+        __MR_DRAG_SLOP_CSS_PX__?: number;
+    }
+}
+
+export const DEFAULT_DRAG_SLOP_CSS_PX = 10;
+const MIN_DRAG_SLOP_CSS_PX = 8;
+const BOUNDARY_SCROLL_TOLERANCE_PX = 8;
+
+/**
+ * 读取 Native 同步的水平/垂直拖拽激活阈值（CSS px），未注入时回退至默认值以兼容无头单测。
+ */
+export function getDragSlopCssPx(): number {
+    if (typeof window !== 'undefined') {
+        const raw = window.__MR_DRAG_SLOP_CSS_PX__;
+        if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+            return Math.max(MIN_DRAG_SLOP_CSS_PX, raw);
+        }
+    }
+    return DEFAULT_DRAG_SLOP_CSS_PX;
+}
+
 function isInteractiveElement(target: EventTarget | null): boolean {
     if (!target || !(target instanceof Element)) return false;
     return Boolean(target.closest('a, button, [role="button"], input, select, textarea'));
@@ -163,6 +186,8 @@ export interface TouchState {
     startScrollX: number;
     startScrollY: number;
     gestureMode: GestureMode;
+    boundarySide?: 'left' | 'right';
+    boundaryExtremeX?: number;
     consumed: boolean;
 }
 
@@ -181,6 +206,53 @@ function createTouchState(touch: Touch): TouchState {
     };
 }
 
+interface BoundaryState {
+    isAtLeftBoundary: boolean;
+    isAtRightBoundary: boolean;
+    canPullPrev: boolean;
+    canPullNext: boolean;
+}
+
+function resolveBoundaryState(state: TouchState): BoundaryState {
+    // 从 PagedLayout 纯内存度量缓存直接读取，零 DOM 查询，彻底杜绝 touchmove 关键路径上的强制同步重排
+    const metrics = stageManager.pagedLayout.getMetrics();
+    const maxScroll = metrics.maxScroll;
+    const currentChapterIdx = stageManager.getCurrentChapterIndex();
+    const { totalChapters } = getMetadata();
+
+    const isAtLeftBoundary = state.startScrollX <= BOUNDARY_SCROLL_TOLERANCE_PX;
+    const isAtRightBoundary = state.startScrollX >= maxScroll - BOUNDARY_SCROLL_TOLERANCE_PX;
+    const canPullPrev = currentChapterIdx > 0;
+    const canPullNext = totalChapters === 0 || currentChapterIdx < totalChapters - 1;
+
+    return {
+        isAtLeftBoundary,
+        isAtRightBoundary,
+        canPullPrev,
+        canPullNext,
+    };
+}
+
+function enterBoundaryMode(
+    state: TouchState,
+    side: 'left' | 'right',
+    currentX: number
+): void {
+    state.gestureMode = 'boundary';
+    state.boundarySide = side;
+    state.boundaryExtremeX = currentX;
+    stageManager.cancelDrag();
+}
+
+function exitBoundaryToDrag(state: TouchState, resetStartToX?: number): void {
+    if (resetStartToX !== undefined) {
+        state.startX = resetStartToX;
+    }
+    state.gestureMode = 'drag';
+    state.boundarySide = undefined;
+    state.boundaryExtremeX = undefined;
+}
+
 function handlePagedMove(
     state: TouchState,
     dx: number,
@@ -191,32 +263,76 @@ function handlePagedMove(
         return;
     }
 
-    state.lastX = state.startX + dx;
+    const currentX = state.startX + dx;
+    state.lastX = currentX;
+    const dragSlop = getDragSlopCssPx();
 
     if (state.gestureMode === 'undecided') {
-        if (absDx < 10 || absDx <= absDy) return;
+        if (absDx < dragSlop || absDx <= absDy) return;
 
-        // 从 PagedLayout 纯内存度量缓存直接读取，零 DOM 查询，彻底杜绝 touchmove 关键路径上的强制同步重排
-        const metrics = stageManager.pagedLayout.getMetrics();
-        const maxScroll = metrics.maxScroll;
-        const currentChapterIdx = stageManager.getCurrentChapterIndex();
-        const { totalChapters, minChapterIndex } = getMetadata();
-
-        const isAtLeftBoundary = state.startScrollX <= 5;
-        const isAtRightBoundary = state.startScrollX >= maxScroll - 5;
-
-        const isBoundaryPullRight = isAtLeftBoundary && dx > 0 && currentChapterIdx > 0;
-        const isBoundaryPullLeft = isAtRightBoundary && dx < 0 && (totalChapters === 0 || currentChapterIdx < totalChapters - 1);
+        const { isAtLeftBoundary, isAtRightBoundary, canPullPrev, canPullNext } = resolveBoundaryState(state);
+        const isBoundaryPullRight = isAtLeftBoundary && dx > 0 && canPullPrev;
+        const isBoundaryPullLeft = isAtRightBoundary && dx < 0 && canPullNext;
 
         if (isBoundaryPullRight || isBoundaryPullLeft) {
-            state.gestureMode = 'boundary';
-            stageManager.cancelDrag();
+            enterBoundaryMode(state, isBoundaryPullRight ? 'left' : 'right', currentX);
             return;
         }
         state.gestureMode = 'drag';
+    } else if (state.gestureMode === 'boundary') {
+        const { isAtLeftBoundary, isAtRightBoundary, canPullPrev, canPullNext } = resolveBoundaryState(state);
+
+        if (state.boundarySide === 'left') {
+            const extremeX = state.boundaryExtremeX ?? currentX;
+            if (currentX >= extremeX) {
+                state.boundaryExtremeX = currentX;
+                return;
+            }
+            const canDragLeft = !isAtRightBoundary || !canPullNext;
+            if (!canDragLeft) {
+                return;
+            }
+            if (dx < 0) {
+                exitBoundaryToDrag(state);
+            } else if (extremeX - currentX >= dragSlop) {
+                exitBoundaryToDrag(state, currentX);
+                dx = 0;
+            } else {
+                return;
+            }
+        } else if (state.boundarySide === 'right') {
+            const extremeX = state.boundaryExtremeX ?? currentX;
+            if (currentX <= extremeX) {
+                state.boundaryExtremeX = currentX;
+                return;
+            }
+            const canDragRight = !isAtLeftBoundary || !canPullPrev;
+            if (!canDragRight) {
+                return;
+            }
+            if (dx > 0) {
+                exitBoundaryToDrag(state);
+            } else if (currentX - extremeX >= dragSlop) {
+                exitBoundaryToDrag(state, currentX);
+                dx = 0;
+            } else {
+                return;
+            }
+        } else {
+            return;
+        }
     }
 
     if (state.gestureMode === 'drag') {
+        const { isAtLeftBoundary, isAtRightBoundary, canPullPrev, canPullNext } = resolveBoundaryState(state);
+        if (isAtLeftBoundary && dx > 0 && canPullPrev) {
+            enterBoundaryMode(state, 'left', currentX);
+            return;
+        }
+        if (isAtRightBoundary && dx < 0 && canPullNext) {
+            enterBoundaryMode(state, 'right', currentX);
+            return;
+        }
         stageManager.dragFollow(dx);
     }
 }
@@ -250,7 +366,8 @@ function tryDispatchTap(
     dy: number,
     duration: number
 ): boolean {
-    if (duration < 350 && Math.abs(dx) < 15 && Math.abs(dy) < 15) {
+    const tapSlop = Math.max(15, getDragSlopCssPx());
+    if (duration < 350 && Math.abs(dx) < tapSlop && Math.abs(dy) < tapSlop) {
         if (isSelectionActive()) {
             clearSelection();
             resetDoubleTapState();
@@ -350,16 +467,38 @@ function handleVerticalEnd(
     tryDispatchTap(clientX, clientY, dx, dy, duration);
 }
 
-export function initGestures(): void {
+let activeGestureCleanup: (() => void) | null = null;
+
+export function destroyGestures(): void {
+    if (activeGestureCleanup) {
+        const cleanup = activeGestureCleanup;
+        activeGestureCleanup = null;
+        cleanup();
+    }
+}
+
+export function isGesturesMounted(): boolean {
+    return activeGestureCleanup !== null;
+}
+
+export function initGestures(): () => void {
+    destroyGestures();
+    if (typeof document === 'undefined') {
+        return () => {};
+    }
+
     let touchState: TouchState | null = null;
     let holdTimer: ReturnType<typeof setTimeout> | null = null;
     let imageLongPressTimer: ReturnType<typeof setTimeout> | null = null;
     let didHoldBrake = false;
     let isMultiTouchLocked = false;
 
-    document.addEventListener('contextmenu', (e) => {
+    const onContextMenu = (e: Event) => {
         e.preventDefault();
-    });
+    };
+    if (typeof document.addEventListener === 'function') {
+        document.addEventListener('contextmenu', onContextMenu);
+    }
 
     const resetMultiTouchDefense = () => {
         resetDoubleTapState();
@@ -379,7 +518,7 @@ export function initGestures(): void {
         }
     };
 
-    document.addEventListener('touchstart', (e) => {
+    const onTouchStart = (e: TouchEvent) => {
         didHoldBrake = false;
         if (holdTimer !== null) {
             clearTimeout(holdTimer);
@@ -432,10 +571,13 @@ export function initGestures(): void {
                 }
             }, 500);
         }
-    }, { passive: true });
+    };
+    if (typeof document.addEventListener === 'function') {
+        document.addEventListener('touchstart', onTouchStart, { passive: true });
+    }
 
     // 全局通用被动 touchmove 监听器：零阻塞滚动线程，专用于取消定时器与停止垂直惯性
-    document.addEventListener('touchmove', (e) => {
+    const onTouchMovePassive = (e: TouchEvent) => {
         if (e.touches.length > 1) {
             isMultiTouchLocked = true;
             resetMultiTouchDefense();
@@ -456,8 +598,9 @@ export function initGestures(): void {
         const dx = currentX - touchState.startX;
         const absDx = Math.abs(dx);
         const absDy = Math.abs(targetTouch.clientY - touchState.startY);
+        const slop = getDragSlopCssPx();
 
-        if (absDx > 10 || absDy > 10) {
+        if (absDx > slop || absDy > slop) {
             resetDoubleTapState();
             if (imageLongPressTimer !== null) {
                 clearTimeout(imageLongPressTimer);
@@ -465,14 +608,17 @@ export function initGestures(): void {
             }
         }
 
-        if (!isPaged() && (absDx > 10 || absDy > 10)) {
+        if (!isPaged() && (absDx > slop || absDy > slop)) {
             if (holdTimer !== null) {
                 clearTimeout(holdTimer);
                 holdTimer = null;
             }
             stageManager.stopScroll();
         }
-    }, { passive: true });
+    };
+    if (typeof document.addEventListener === 'function') {
+        document.addEventListener('touchmove', onTouchMovePassive, { passive: true });
+    }
 
     // 水平分页模式专用的非被动 touchmove 监听器：垂直模式下完全不挂载，彻底释放硬件滚动合成器
     const onPagedTouchMove = (e: TouchEvent) => {
@@ -507,23 +653,27 @@ export function initGestures(): void {
     const syncTouchMoveListener = (paged: boolean) => {
         if (paged) {
             if (!pagedMoveAttached) {
-                document.addEventListener('touchmove', onPagedTouchMove, { passive: false });
+                if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+                    document.addEventListener('touchmove', onPagedTouchMove, { passive: false });
+                }
                 pagedMoveAttached = true;
             }
         } else {
             if (pagedMoveAttached) {
-                document.removeEventListener('touchmove', onPagedTouchMove);
+                if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+                    document.removeEventListener('touchmove', onPagedTouchMove);
+                }
                 pagedMoveAttached = false;
             }
         }
     };
 
     syncTouchMoveListener(isPaged());
-    readerStore.subscribeKey('layout', (curr) => {
+    const unsubscribeLayout = readerStore.subscribeKey('layout', (curr) => {
         syncTouchMoveListener(curr.mode === 'paged');
     });
 
-    document.addEventListener('touchcancel', (e) => {
+    const onTouchCancel = (e: TouchEvent) => {
         resetDoubleTapState();
         if (holdTimer !== null) {
             clearTimeout(holdTimer);
@@ -545,9 +695,12 @@ export function initGestures(): void {
         } finally {
             touchState = null;
         }
-    }, { passive: true });
+    };
+    if (typeof document.addEventListener === 'function') {
+        document.addEventListener('touchcancel', onTouchCancel, { passive: true });
+    }
 
-    document.addEventListener('touchend', (e) => {
+    const onTouchEnd = (e: TouchEvent) => {
         if (holdTimer !== null) {
             clearTimeout(holdTimer);
             holdTimer = null;
@@ -597,11 +750,40 @@ export function initGestures(): void {
             touchState = null;
             didHoldBrake = false;
             // 段落基线对齐低频执行：仅在用户手势抬起 touchend 停止滚动后触发一次
-            requestAnimationFrame(() => {
-                if (stageManager.isStageInitialized()) {
-                    stageManager.getVisibleBlockIndex();
-                }
-            });
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(() => {
+                    if (stageManager.isStageInitialized()) {
+                        stageManager.getVisibleBlockIndex();
+                    }
+                });
+            }
         }
-    }, { passive: true });
+    };
+    if (typeof document.addEventListener === 'function') {
+        document.addEventListener('touchend', onTouchEnd, { passive: true });
+    }
+
+    let isDisposed = false;
+    const cleanup = () => {
+        if (isDisposed) return;
+        isDisposed = true;
+        if (activeGestureCleanup === cleanup) {
+            activeGestureCleanup = null;
+        }
+        unsubscribeLayout();
+        if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+            document.removeEventListener('contextmenu', onContextMenu);
+            document.removeEventListener('touchstart', onTouchStart);
+            document.removeEventListener('touchmove', onTouchMovePassive);
+            syncTouchMoveListener(false);
+            document.removeEventListener('touchcancel', onTouchCancel);
+            document.removeEventListener('touchend', onTouchEnd);
+        }
+        resetMultiTouchDefense();
+        didHoldBrake = false;
+        isMultiTouchLocked = false;
+    };
+
+    activeGestureCleanup = cleanup;
+    return cleanup;
 }

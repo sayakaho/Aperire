@@ -312,7 +312,26 @@ export type CommandDispatcher = (cmd: ReaderInboundCommand) => void;
 
 let commandDispatcher: CommandDispatcher | null = null;
 let isClientReady = false;
+let isReplaying = false;
 const pendingCommands: ReaderInboundCommand[] = [];
+
+function drainPendingCommands(): void {
+    if (isReplaying || !isClientReady || !commandDispatcher) return;
+    isReplaying = true;
+    try {
+        while (pendingCommands.length > 0) {
+            const cmd = pendingCommands.shift()!;
+            try {
+                commandDispatcher(cmd);
+            } catch (err: any) {
+                console.error('[WebReader] Failed to replay pending command:', cmd, err);
+                Bridge.reportError(err?.message || String(err), err?.stack);
+            }
+        }
+    } finally {
+        isReplaying = false;
+    }
+}
 
 /**
  * 校验入站指令关键字段结构合法性 (Boundary Validation)
@@ -350,17 +369,7 @@ export function validateInboundCommand(cmd: any): boolean {
  */
 export function setupInboundBridge(dispatcher: CommandDispatcher): void {
     commandDispatcher = dispatcher;
-    if (isClientReady) {
-        while (pendingCommands.length > 0) {
-            const cmd = pendingCommands.shift()!;
-            try {
-                commandDispatcher(cmd);
-            } catch (err: any) {
-                console.error('[WebReader] Failed to replay pending command:', cmd, err);
-                Bridge.reportError(err?.message || String(err), err?.stack);
-            }
-        }
-    }
+    drainPendingCommands();
 }
 
 /**
@@ -368,21 +377,13 @@ export function setupInboundBridge(dispatcher: CommandDispatcher): void {
  */
 export function markInboundReady(): void {
     isClientReady = true;
-    if (!commandDispatcher) return;
-    while (pendingCommands.length > 0) {
-        const cmd = pendingCommands.shift()!;
-        try {
-            commandDispatcher(cmd);
-        } catch (err: any) {
-            console.error('[WebReader] Failed to replay pending command:', cmd, err);
-            Bridge.reportError(err?.message || String(err), err?.stack);
-        }
-    }
+    drainPendingCommands();
 }
 
 export function _resetInboundBridgeForTesting(): void {
     commandDispatcher = null;
     isClientReady = false;
+    isReplaying = false;
     pendingCommands.length = 0;
     if (progressRafId !== null) {
         if (typeof cancelAnimationFrame === 'function') {
@@ -419,10 +420,11 @@ export function handleReaderCommand(cmd: string | ReaderInboundCommand): void {
             throw new Error(`Invalid ReaderInboundCommand payload: ${JSON.stringify(parsedCmd)}`);
         }
 
-        if (commandDispatcher && isClientReady) {
+        if (commandDispatcher && isClientReady && !isReplaying && pendingCommands.length === 0) {
             commandDispatcher(parsedCmd);
         } else {
             pendingCommands.push(parsedCmd);
+            drainPendingCommands();
         }
     } catch (err: any) {
         console.error('[WebReader] onReaderCommand failed:', err);

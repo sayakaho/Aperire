@@ -73,6 +73,16 @@ export class ScrollLayout implements LayoutEngine {
         this.stopSmoothScroll();
     }
 
+    destroy(): void {
+        this.stopSmoothScroll();
+        this.cachedBlocks = [];
+        this.currentSection = null;
+    }
+
+    isScrolling(): boolean {
+        return this.scrollRafId !== 0;
+    }
+
     private stopSmoothScroll(): void {
         if (this.scrollRafId) {
             cancelAnimationFrame(this.scrollRafId);
@@ -83,37 +93,85 @@ export class ScrollLayout implements LayoutEngine {
     }
 
     private triggerSmoothScroll(targetY: number): void {
-        this.virtualTargetY = targetY;
+        const { maxScroll } = this.getMetrics();
+        const clampedTarget = Math.max(0, Math.min(maxScroll, Math.round(targetY)));
+        this.virtualTargetY = clampedTarget;
+
         if (this.scrollRafId) {
-            // 动力学循环运行中：保留现有瞬时速度 currentVelocity，自然累加冲刺！
             return;
         }
 
-        let lastTime = performance.now();
+        const nowYInitial = window.scrollY || document.documentElement?.scrollTop || 0;
+        if (Math.abs(clampedTarget - nowYInitial) < SpringPhysicsTokens.RestDistanceThreshold) {
+            window.scrollTo(0, clampedTarget);
+            this.stopSmoothScroll();
+            return;
+        }
+
+        let lastTime = (typeof performance !== 'undefined' && typeof performance.now === 'function')
+            ? performance.now()
+            : Date.now();
+        let lastY = nowYInitial;
+        let stagnantFrames = 0;
+
         const tick = (now: number) => {
-            const dt = Math.min(0.064, (now - lastTime) / 1000);
-            lastTime = now;
-
-            const nowY = window.scrollY || document.documentElement.scrollTop || 0;
             if (this.virtualTargetY === null) {
-                this.scrollRafId = 0;
-                this.currentVelocity = 0;
+                this.stopSmoothScroll();
                 return;
             }
 
-            const dist = this.virtualTargetY - nowY;
+            const currentNow = typeof now === 'number' && Number.isFinite(now)
+                ? now
+                : ((typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now());
+            const rawDt = (currentNow - lastTime) / 1000;
+            const dt = Math.min(0.064, Math.max(0.001, Number.isFinite(rawDt) && rawDt > 0 ? rawDt : 0.016));
+            lastTime = currentNow;
+
+            const nowY = window.scrollY || document.documentElement?.scrollTop || 0;
+            const targetY = this.virtualTargetY;
+            const dist = targetY - nowY;
+            const absDist = Math.abs(dist);
+            const absVel = Math.abs(this.currentVelocity);
+            const { maxScroll: currentMaxScroll } = this.getMetrics();
+
+            // 1. 触顶 / 触底确定性收敛门限
+            const isAtTopBoundary = nowY <= 0 && dist <= 0;
+            const isAtBottomBoundary = nowY >= currentMaxScroll && dist >= 0;
+            if (isAtTopBoundary || isAtBottomBoundary) {
+                window.scrollTo(0, isAtTopBoundary ? 0 : currentMaxScroll);
+                this.stopSmoothScroll();
+                return;
+            }
+
+            // 2. 标称微位移/速度残差收敛门限
             if (
-                Math.abs(dist) < SpringPhysicsTokens.RestDistanceThreshold &&
-                Math.abs(this.currentVelocity) < SpringPhysicsTokens.RestVelocityThreshold
+                (absDist < SpringPhysicsTokens.RestDistanceThreshold && absVel < SpringPhysicsTokens.RestVelocityThreshold) ||
+                (absDist < 2.0 && absVel < 5.0)
             ) {
-                window.scrollTo(0, this.virtualTargetY);
-                this.virtualTargetY = null;
-                this.currentVelocity = 0;
-                this.scrollRafId = 0;
+                window.scrollTo(0, targetY);
+                this.stopSmoothScroll();
                 return;
             }
 
-            // 临界阻尼弹簧物理算法：保持速度矢量连续，连击无缝提速
+            // 3. 位移停滞连续判定（物理不可滚动或子像素阻塞）
+            const deltaY = Math.abs(nowY - lastY);
+            lastY = nowY;
+            if (deltaY < 0.5) {
+                stagnantFrames++;
+                if (stagnantFrames >= 2 && (absDist < 5.0 || absVel < SpringPhysicsTokens.RestVelocityThreshold)) {
+                    window.scrollTo(0, targetY);
+                    this.stopSmoothScroll();
+                    return;
+                }
+                if (stagnantFrames >= 4) {
+                    this.stopSmoothScroll();
+                    return;
+                }
+            } else {
+                stagnantFrames = 0;
+            }
+
+            // 4. 临界阻尼弹簧数值积分
             const force = SpringPhysicsTokens.Stiffness * dist - SpringPhysicsTokens.Damping * this.currentVelocity;
             this.currentVelocity += force * dt;
 
@@ -121,8 +179,15 @@ export class ScrollLayout implements LayoutEngine {
             this.currentVelocity = Math.max(-maxSpeed, Math.min(maxSpeed, this.currentVelocity));
 
             const newY = nowY + this.currentVelocity * dt;
-            window.scrollTo(0, newY);
 
+            // 5. 跨越目标点微位移收敛（无反弹判定）
+            if ((targetY - nowY) * (targetY - newY) <= 0 && Math.abs(this.currentVelocity) < SpringPhysicsTokens.RestVelocityThreshold) {
+                window.scrollTo(0, targetY);
+                this.stopSmoothScroll();
+                return;
+            }
+
+            window.scrollTo(0, newY);
             this.scrollRafId = requestAnimationFrame(tick);
         };
 
@@ -199,6 +264,7 @@ export class ScrollLayout implements LayoutEngine {
     }
 
     scrollToBlock(blockIndex: number): void {
+        this.stopSmoothScroll();
         const { maxScroll } = this.getMetrics();
         if (blockIndex < 0 || (this.cachedBlocks.length > 0 && blockIndex >= this.cachedBlocks.length)) {
             return;
@@ -226,6 +292,7 @@ export class ScrollLayout implements LayoutEngine {
         initialBlockIndex?: number,
         targetImagePath?: string
     ): void {
+        this.stopSmoothScroll();
         const { maxScroll } = this.measureMetrics(section);
         if (toEnd) {
             this.scrollToEnd();
@@ -252,6 +319,7 @@ export class ScrollLayout implements LayoutEngine {
         currentChapterIndex?: number,
         targetImagePath?: string
     ): void {
+        this.stopSmoothScroll();
         const { maxScroll } = this.getMetrics();
         const maxScrollY = maxScroll;
         const targetIdx = currentChapterIndex ?? -1;

@@ -1,0 +1,1256 @@
+import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
+import { StageManager, normalizeDocumentHeadStyles } from './index';
+import { _resetInboundBridgeForTesting, handleReaderCommand, hasPendingNavigation } from '../bridge';
+import { DEFAULT_READER_STATE, readerStore, setMetadata } from '../store';
+import { clearSelection, isSelectionActive, syncSelectionCoordinates } from '../selection';
+
+interface PendingImageHandle {
+    src: string;
+    resolveLoad: () => void;
+    resolveError: () => void;
+}
+
+interface MockElement {
+    tagName: string;
+    id: string;
+    className: string;
+    attributes: Record<string, string>;
+    style: Record<string, string>;
+    children: MockElement[];
+    parentNode: MockElement | null;
+    scrollWidth: number;
+    offsetHeight: number;
+    textContent: string;
+    _innerHTML: string;
+    classList: {
+        add: (...tokens: string[]) => void;
+        remove: (...tokens: string[]) => void;
+        contains: (token: string) => boolean;
+        toggle: (token: string, force?: boolean) => boolean;
+        [Symbol.iterator]: () => IterableIterator<string>;
+    };
+    getAttribute: (name: string) => string | null;
+    setAttribute: (name: string, val: string) => void;
+    appendChild: (child: MockElement) => MockElement;
+    remove: () => void;
+    replaceWith: (replacement: MockElement) => void;
+    querySelector: (selector: string) => MockElement | null;
+    querySelectorAll: (selector: string) => MockElement[];
+    getAnimations: () => never[];
+    getBoundingClientRect: () => { left: number; right: number; top: number; bottom: number; width: number; height: number };
+    addEventListener: (type: string, cb: () => void) => void;
+    removeEventListener: (type: string, cb: () => void) => void;
+    src?: string;
+    complete?: boolean;
+    naturalHeight?: number;
+    firstElementChild?: MockElement | null;
+    innerHTML: string;
+}
+
+class TestStageHarness {
+    readonly outboundEvents: Array<{ type: string; data: any }> = [];
+    readonly historyCalls: string[] = [];
+    readonly cancelledRafIds: number[] = [];
+    readonly pendingImages = new Map<string, PendingImageHandle>();
+    readonly sections: MockElement[] = [];
+    readonly headElements: MockElement[] = [];
+    readonly rafQueue = new Map<number, FrameRequestCallback>();
+    readonly windowListeners = new Map<string, Set<() => void>>();
+
+    currentHref = 'https://book.epub.local/init.xhtml';
+    scrollX = 0;
+    scrollY = 0;
+    selectionText = '';
+    selectionCollapsed = true;
+    selectionRangeCount = 0;
+    removeAllRangesCalls = 0;
+    private nextRafId = 1;
+    private bodyEl!: MockElement;
+    private headEl!: MockElement;
+    private docEl!: MockElement;
+
+    install(): void {
+        const self = this;
+
+        const createClassList = (el: MockElement) => {
+            const getSet = () => new Set(el.className.split(/\s+/).filter(Boolean));
+            const save = (set: Set<string>) => {
+                el.className = Array.from(set).join(' ');
+            };
+            return {
+                add: (...tokens: string[]) => {
+                    const set = getSet();
+                    tokens.forEach((t) => t && set.add(t));
+                    save(set);
+                },
+                remove: (...tokens: string[]) => {
+                    const set = getSet();
+                    tokens.forEach((t) => set.delete(t));
+                    save(set);
+                },
+                contains: (token: string) => getSet().has(token),
+                toggle: (token: string, force?: boolean) => {
+                    const set = getSet();
+                    const next = force !== undefined ? force : !set.has(token);
+                    if (next) set.add(token);
+                    else set.delete(token);
+                    save(set);
+                    return next;
+                },
+                [Symbol.iterator]: function* () {
+                    yield* getSet();
+                }
+            };
+        };
+
+        const matchesSelector = (el: MockElement, selector: string): boolean => {
+            if (selector === 'section.mr-chapter') {
+                return el.tagName === 'SECTION' && el.classList.contains('mr-chapter');
+            }
+            const chMatch = /^section\.mr-chapter\[data-chapter-index="(\d+)"\]$/.exec(selector);
+            if (chMatch) {
+                return el.tagName === 'SECTION'
+                    && el.classList.contains('mr-chapter')
+                    && el.getAttribute('data-chapter-index') === chMatch[1];
+            }
+            if (selector === 'img') {
+                return el.tagName === 'IMG';
+            }
+            if (selector === 'image') {
+                return el.tagName === 'IMAGE';
+            }
+            if (selector.includes('p, h1')) {
+                return el.tagName === 'P';
+            }
+            if (selector === 'style[data-chapter-index], link[data-chapter-index]') {
+                return (el.tagName === 'STYLE' || el.tagName === 'LINK') && el.getAttribute('data-chapter-index') !== null;
+            }
+            if (selector.includes('data-chapter-index')) {
+                return el.getAttribute('data-chapter-index') !== null;
+            }
+            if (selector.includes('link[rel="stylesheet"]')) {
+                const isStylesheet = el.tagName === 'LINK' && el.getAttribute('rel') === 'stylesheet';
+                if (!isStylesheet) return false;
+                if (selector.includes(':not([href*="__aperire"])')) {
+                    return !(el.getAttribute('href') || '').includes('__aperire');
+                }
+                return true;
+            }
+            if (selector.includes('style:not')) {
+                return el.tagName === 'STYLE' && !['mr-initial-theme', 'mr-chapter-style', 'mr-custom-fonts', 'mr-custom-css'].includes(el.id);
+            }
+            return false;
+        };
+
+        const makeElement = (tagName: string): MockElement => {
+            const listeners = new Map<string, Set<() => void>>();
+            const el: MockElement = {
+                tagName: tagName.toUpperCase(),
+                id: '',
+                className: '',
+                attributes: {},
+                style: {},
+                children: [],
+                parentNode: null,
+                scrollWidth: 1200,
+                offsetHeight: 2400,
+                textContent: '',
+                _innerHTML: '',
+                classList: null as any,
+                getAttribute(name: string) {
+                    if (name === 'id') return el.id || null;
+                    if (name === 'class') return el.className || null;
+                    return el.attributes[name] ?? null;
+                },
+                setAttribute(name: string, val: string) {
+                    if (name === 'id') el.id = val;
+                    else if (name === 'class') el.className = val;
+                    else el.attributes[name] = val;
+                },
+                appendChild(child: MockElement) {
+                    child.parentNode = el;
+                    el.children.push(child);
+                    if (el === self.bodyEl && child.tagName === 'SECTION' && child.classList.contains('mr-chapter')) {
+                        self.sections.push(child);
+                    }
+                    if (el === self.headEl) {
+                        self.headElements.push(child);
+                    }
+                    return child;
+                },
+                remove() {
+                    if (el.parentNode) {
+                        el.parentNode.children = el.parentNode.children.filter((c) => c !== el);
+                        el.parentNode = null;
+                    }
+                    const secIdx = self.sections.indexOf(el);
+                    if (secIdx >= 0) self.sections.splice(secIdx, 1);
+                    const headIdx = self.headElements.indexOf(el);
+                    if (headIdx >= 0) self.headElements.splice(headIdx, 1);
+                },
+                replaceWith(replacement: MockElement) {
+                    replacement.parentNode = el.parentNode;
+                    if (el.parentNode) {
+                        const idx = el.parentNode.children.indexOf(el);
+                        if (idx >= 0) el.parentNode.children[idx] = replacement;
+                    }
+                    const secIdx = self.sections.indexOf(el);
+                    if (secIdx >= 0) {
+                        self.sections[secIdx] = replacement;
+                    } else if (replacement.tagName === 'SECTION' && replacement.classList.contains('mr-chapter')) {
+                        self.sections.push(replacement);
+                    }
+                    el.parentNode = null;
+                },
+                querySelector(selector: string) {
+                    return el.querySelectorAll(selector)[0] ?? null;
+                },
+                querySelectorAll(selector: string) {
+                    const out: MockElement[] = [];
+                    const walk = (node: MockElement) => {
+                        for (const child of node.children) {
+                            if (matchesSelector(child, selector)) {
+                                out.push(child);
+                            }
+                            walk(child);
+                        }
+                    };
+                    walk(el);
+                    return out;
+                },
+                getAnimations: () => [],
+                getBoundingClientRect: () => ({ left: 0, right: 400, top: 0, bottom: 100, width: 400, height: 100 }),
+                addEventListener(type: string, cb: () => void) {
+                    let set = listeners.get(type);
+                    if (!set) {
+                        set = new Set();
+                        listeners.set(type, set);
+                    }
+                    set.add(cb);
+                },
+                removeEventListener(type: string, cb: () => void) {
+                    listeners.get(type)?.delete(cb);
+                },
+                get firstElementChild() {
+                    return el.children[0] ?? null;
+                },
+                get innerHTML() {
+                    return el._innerHTML;
+                },
+                set innerHTML(html: string) {
+                    el._innerHTML = html;
+                    el.children = [];
+                    const secMatch = /<section\b([^>]*)>([\s\S]*?)<\/section>/i.exec(html);
+                    if (!secMatch) return;
+                    const sec = makeElement('section');
+                    const attrs = secMatch[1];
+                    const idMatch = /\bid=["']([^"']*)["']/.exec(attrs);
+                    const classMatch = /\bclass=["']([^"']*)["']/.exec(attrs);
+                    const idxMatch = /\bdata-chapter-index=["']([^"']*)["']/.exec(attrs);
+                    if (idMatch) sec.id = idMatch[1];
+                    if (classMatch) sec.className = classMatch[1];
+                    if (idxMatch) sec.setAttribute('data-chapter-index', idxMatch[1]);
+
+                    const inner = secMatch[2];
+                    const pRegex = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
+                    let pMatch: RegExpExecArray | null;
+                    let pIndex = 0;
+                    while ((pMatch = pRegex.exec(inner)) !== null) {
+                        const p = makeElement('p');
+                        const left = pIndex * 220;
+                        p.textContent = pMatch[1];
+                        p.getBoundingClientRect = () => ({
+                            left,
+                            right: left + 200,
+                            top: pIndex * 80,
+                            bottom: (pIndex + 1) * 80,
+                            width: 200,
+                            height: 80
+                        });
+                        pIndex++;
+                        sec.appendChild(p);
+                    }
+                    const imgRegex = /<img\b([^>]*)>/gi;
+                    let imgMatch: RegExpExecArray | null;
+                    while ((imgMatch = imgRegex.exec(inner)) !== null) {
+                        const imgAttrs = imgMatch[1];
+                        const srcMatch = /\bsrc=["']([^"']*)["']/.exec(imgAttrs);
+                        const isSlow = /\bdata-slow=["']true["']/.test(imgAttrs);
+                        const img = makeElement('img');
+                        const src = srcMatch?.[1] ?? '';
+                        img.src = src;
+                        img.setAttribute('src', src);
+                        img.complete = !isSlow;
+                        img.naturalHeight = isSlow ? 0 : 600;
+                        if (isSlow && src) {
+                            self.pendingImages.set(src, {
+                                src,
+                                resolveLoad: () => {
+                                    img.complete = true;
+                                    img.naturalHeight = 600;
+                                    const cbs = Array.from(imgListeners(img, 'load'));
+                                    cbs.forEach((cb) => cb());
+                                },
+                                resolveError: () => {
+                                    img.complete = true;
+                                    img.naturalHeight = 0;
+                                    const cbs = Array.from(imgListeners(img, 'error'));
+                                    cbs.forEach((cb) => cb());
+                                }
+                            });
+                        }
+                        sec.appendChild(img);
+                    }
+                    el.appendChild(sec);
+                }
+            };
+            const imgListeners = (node: MockElement, type: string): Set<() => void> => {
+                return (node as any).__getListeners(type);
+            };
+            (el as any).__getListeners = (type: string) => listeners.get(type) ?? new Set<() => void>();
+            el.classList = createClassList(el);
+            return el;
+        };
+
+        this.headEl = makeElement('head');
+        this.bodyEl = makeElement('body');
+        this.docEl = makeElement('html');
+        this.docEl.appendChild(this.headEl);
+        this.docEl.appendChild(this.bodyEl);
+
+        (globalThis as any).Element = class Element {};
+        (globalThis as any).HTMLImageElement = class HTMLImageElement extends (globalThis as any).Element {};
+        (globalThis as any).SVGImageElement = class SVGImageElement extends (globalThis as any).Element {};
+
+        (globalThis as any).document = {
+            head: this.headEl,
+            body: this.bodyEl,
+            documentElement: this.docEl,
+            createElement: (tag: string) => makeElement(tag),
+            getElementById: (id: string) => {
+                const search = (node: MockElement): MockElement | null => {
+                    if (node.id === id) return node;
+                    for (const child of node.children) {
+                        const found = search(child);
+                        if (found) return found;
+                    }
+                    return null;
+                };
+                return search(this.docEl);
+            },
+            querySelector: (selector: string) => this.docEl.querySelector(selector),
+            querySelectorAll: (selector: string) => this.docEl.querySelectorAll(selector)
+        };
+
+        (globalThis as any).window = {
+            innerWidth: 400,
+            innerHeight: 800,
+            devicePixelRatio: 1,
+            get scrollX() { return self.scrollX; },
+            get scrollY() { return self.scrollY; },
+            getSelection: () => ({
+                get isCollapsed() { return self.selectionCollapsed; },
+                get rangeCount() { return self.selectionRangeCount; },
+                toString: () => self.selectionText,
+                getRangeAt: () => ({
+                    startContainer: { parentElement: self.sections[0]?.querySelector('p') ?? self.bodyEl },
+                    startOffset: 0,
+                    endOffset: self.selectionText.length,
+                    getBoundingClientRect: () => ({ left: 10, top: 20, right: 110, bottom: 40, width: 100, height: 20 }),
+                    getClientRects: () => [{ left: 10, top: 20, right: 110, bottom: 40, width: 100, height: 20 }]
+                }),
+                removeAllRanges: () => {
+                    self.removeAllRangesCalls += 1;
+                    self.selectionCollapsed = true;
+                    self.selectionRangeCount = 0;
+                    self.selectionText = '';
+                }
+            }),
+            location: {
+                get href() { return self.currentHref; }
+            },
+            history: {
+                replaceState: (_state: any, _title: string, url?: string | URL | null) => {
+                    const nextUrl = String(url ?? '');
+                    self.historyCalls.push(nextUrl);
+                    self.currentHref = nextUrl;
+                }
+            },
+            scrollTo: (optsOrX: any, y?: number) => {
+                if (typeof optsOrX === 'object' && optsOrX !== null) {
+                    if (typeof optsOrX.left === 'number') self.scrollX = optsOrX.left;
+                    if (typeof optsOrX.top === 'number') self.scrollY = optsOrX.top;
+                } else {
+                    self.scrollX = Number(optsOrX) || 0;
+                    self.scrollY = Number(y) || 0;
+                }
+            },
+            addEventListener: (type: string, cb: () => void) => {
+                let set = self.windowListeners.get(type);
+                if (!set) {
+                    set = new Set();
+                    self.windowListeners.set(type, set);
+                }
+                set.add(cb);
+            },
+            removeEventListener: (type: string, cb: () => void) => {
+                self.windowListeners.get(type)?.delete(cb);
+            },
+            ReaderBridge: {
+                onNativeEvent: (type: string, payloadJson: string) => {
+                    const data = payloadJson ? JSON.parse(payloadJson) : {};
+                    self.outboundEvents.push({ type, data });
+                }
+            }
+        };
+
+        (globalThis as any).requestAnimationFrame = (cb: FrameRequestCallback): number => {
+            const id = self.nextRafId++;
+            self.rafQueue.set(id, cb);
+            return id;
+        };
+
+        (globalThis as any).cancelAnimationFrame = (id: number): void => {
+            if (self.rafQueue.delete(id)) {
+                self.cancelledRafIds.push(id);
+            }
+        };
+    }
+
+    mountInitialSection(chapterIndex: number, options?: { slowImgSrc?: string; blocks?: number; scrollWidth?: number }): MockElement {
+        const blocksCount = options?.blocks ?? 5;
+        const paragraphs = Array.from({ length: blocksCount }, (_, idx) => `<p>Block ${idx}</p>`).join('');
+        const imgTag = options?.slowImgSrc ? `<img data-slow="true" src="${options.slowImgSrc}"/>` : '';
+        const container = (globalThis as any).document.createElement('div') as MockElement;
+        container.innerHTML = `<section id="chapter-${chapterIndex}" class="mr-chapter" data-chapter-index="${chapterIndex}">${paragraphs}${imgTag}</section>`;
+        const sec = container.firstElementChild!;
+        if (options?.scrollWidth !== undefined) {
+            sec.scrollWidth = options.scrollWidth;
+        }
+        this.bodyEl.appendChild(sec);
+        return sec;
+    }
+
+    dispatchWindowEvent(type: string): void {
+        const set = this.windowListeners.get(type);
+        if (!set) return;
+        for (const cb of Array.from(set)) {
+            cb();
+        }
+    }
+
+    activateSelection(text = 'Selected passage'): void {
+        this.selectionText = text;
+        this.selectionCollapsed = false;
+        this.selectionRangeCount = 1;
+        syncSelectionCoordinates(false);
+    }
+
+    async flushMicrotasks(turns = 20): Promise<void> {
+        for (let i = 0; i < turns; i++) {
+            await Promise.resolve();
+        }
+    }
+
+    async flushNextRaf(): Promise<boolean> {
+        await this.flushMicrotasks();
+        const first = this.rafQueue.entries().next();
+        if (first.done) return false;
+        const [id, cb] = first.value;
+        this.rafQueue.delete(id);
+        cb(16);
+        await this.flushMicrotasks();
+        return true;
+    }
+
+    async flushAllRafs(maxSteps = 20): Promise<number> {
+        let count = 0;
+        while (count < maxSteps) {
+            const ran = await this.flushNextRaf();
+            if (!ran) break;
+            count++;
+        }
+        return count;
+    }
+}
+
+function buildChapterHtml(chapterIndex: number, options?: { slowImgSrc?: string; blocks?: number }): string {
+    const blocksCount = options?.blocks ?? 5;
+    const paragraphs = Array.from({ length: blocksCount }, (_, idx) => `<p>Chapter ${chapterIndex} block ${idx}</p>`).join('');
+    const imgTag = options?.slowImgSrc ? `<img data-slow="true" src="${options.slowImgSrc}"/>` : '';
+    return `<html><body><section id="chapter-${chapterIndex}" class="mr-chapter" data-chapter-index="${chapterIndex}">${paragraphs}${imgTag}</section></body></html>`;
+}
+
+describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimination', () => {
+    let harness: TestStageHarness;
+    let manager: StageManager;
+
+    let origWindow: any;
+    let origDocument: any;
+    let origRaf: any;
+    let origCancelRaf: any;
+    let origFetch: any;
+    let origElement: any;
+    let origHtmlImg: any;
+    let origSvgImg: any;
+
+    beforeEach(() => {
+        origWindow = (globalThis as any).window;
+        origDocument = (globalThis as any).document;
+        origRaf = (globalThis as any).requestAnimationFrame;
+        origCancelRaf = (globalThis as any).cancelAnimationFrame;
+        origFetch = (globalThis as any).fetch;
+        origElement = (globalThis as any).Element;
+        origHtmlImg = (globalThis as any).HTMLImageElement;
+        origSvgImg = (globalThis as any).SVGImageElement;
+
+        _resetInboundBridgeForTesting();
+        harness = new TestStageHarness();
+        harness.install();
+
+        (globalThis as any).fetch = () => Promise.resolve({
+            ok: false,
+            status: 404,
+            text: async () => ''
+        });
+
+        readerStore.update('layout', { mode: 'paged', animation: 'none', scrollOverlapPx: 40 });
+        setMetadata({
+            totalChapters: 5,
+            minChapterIndex: 0,
+            chapterUrls: [
+                'https://book.epub.local/ch0.xhtml',
+                'https://book.epub.local/ch1.xhtml',
+                'https://book.epub.local/ch2.xhtml',
+                'https://book.epub.local/ch3.xhtml',
+                'https://book.epub.local/ch4.xhtml',
+            ]
+        });
+
+        manager = new StageManager();
+    });
+
+    afterEach(() => {
+        manager.destroy();
+        clearSelection();
+        _resetInboundBridgeForTesting();
+        readerStore.update('layout', { ...DEFAULT_READER_STATE.layout });
+        setMetadata({ ...DEFAULT_READER_STATE.metadata });
+        (globalThis as any).window = origWindow;
+        (globalThis as any).document = origDocument;
+        (globalThis as any).requestAnimationFrame = origRaf;
+        (globalThis as any).cancelAnimationFrame = origCancelRaf;
+        (globalThis as any).fetch = origFetch;
+        (globalThis as any).Element = origElement;
+        (globalThis as any).HTMLImageElement = origHtmlImg;
+        (globalThis as any).SVGImageElement = origSvgImg;
+    });
+
+    it('should invalidate delayed initFirstChapter continuation when navigate supersedes it', async () => {
+        const slowCh0Img = 'https://book.epub.local/slow-ch0.jpg';
+        harness.mountInitialSection(0, { slowImgSrc: slowCh0Img });
+        manager.cache.setRawHtml(1, buildChapterHtml(1));
+
+        manager.initFirstChapter(0, 0.25, 2, 1);
+
+        expect(manager.isTransitioning()).toBe(true);
+        expect(manager.isStageInitialized()).toBe(false);
+        expect(manager.getStageEpoch()).toBe(1);
+
+        const navPromise = manager.navigate({
+            requestId: 2,
+            chapterIndex: 1,
+            url: 'https://book.epub.local/ch1.xhtml',
+            initialProgress: 0.75
+        });
+
+        await harness.flushAllRafs();
+        await navPromise;
+
+        expect(manager.getCurrentChapterIndex()).toBe(1);
+        expect(manager.isStageInitialized()).toBe(true);
+        expect(manager.isTransitioning()).toBe(false);
+        const offsetAfterNav = manager.pagedLayout.getCurrentOffsetX();
+        expect(offsetAfterNav).toBeGreaterThan(0);
+
+        harness.pendingImages.get(slowCh0Img)!.resolveLoad();
+        await harness.flushAllRafs();
+
+        expect(manager.getCurrentChapterIndex()).toBe(1);
+        expect(manager.pagedLayout.getCurrentOffsetX()).toBe(offsetAfterNav);
+        expect(manager.isTransitioning()).toBe(false);
+
+        const ackEvents = harness.outboundEvents.filter((e) => e.type === 'NAV_ACK');
+        expect(ackEvents).toEqual([
+            { type: 'NAV_ACK', data: { requestId: 2, chapterIndex: 1, success: true } }
+        ]);
+        const progressChapters = harness.outboundEvents
+            .filter((e) => e.type === 'PROGRESS_CHANGED')
+            .map((e) => e.data.chapterIndex);
+        expect(progressChapters.every((idx) => idx === 1)).toBe(true);
+    });
+
+    it('should not set isStageInitialized or history.replaceState before loadChapterHtml completes, and roll back cleanly on failure', async () => {
+        let rejectFetch!: (err: Error) => void;
+        (globalThis as any).fetch = () => new Promise((_res, rej) => {
+            rejectFetch = rej;
+        });
+
+        const navPromise = manager.navigate({
+            requestId: 10,
+            chapterIndex: 2,
+            url: 'https://book.epub.local/ch2.xhtml'
+        });
+
+        expect(manager.isTransitioning()).toBe(true);
+        expect(manager.isStageInitialized()).toBe(false);
+        expect(harness.historyCalls.length).toBe(0);
+
+        rejectFetch(new Error('Network down'));
+
+        await expect(navPromise).rejects.toThrow('Network down');
+        expect(harness.historyCalls.length).toBe(0);
+        expect(manager.isStageInitialized()).toBe(false);
+        expect(manager.isTransitioning()).toBe(false);
+        expect(manager.getStagePhase()).toEqual({ kind: 'uninitialized' });
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'NAV_ACK',
+            data: { requestId: 10, chapterIndex: 2, success: false, error: 'Network down' }
+        });
+    });
+
+    it('should roll back cleanly when loadChapterHtml returns null on uninitialized stage', async () => {
+        const loadSpy = spyOn(manager.cache, 'loadChapterHtml').mockResolvedValueOnce(null);
+
+        await manager.navigate({
+            requestId: 11,
+            chapterIndex: 2
+        });
+
+        expect(harness.historyCalls.length).toBe(0);
+        expect(manager.isStageInitialized()).toBe(false);
+        expect(manager.isTransitioning()).toBe(false);
+        expect(manager.getStagePhase()).toEqual({ kind: 'uninitialized' });
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'NAV_ACK',
+            data: { requestId: 11, chapterIndex: 2, success: false, error: 'Chapter HTML load failed' }
+        });
+        loadSpy.mockRestore();
+    });
+
+    it('should preserve previously settled chapter when subsequent navigate fails during loadChapterHtml', async () => {
+        harness.mountInitialSection(0);
+        manager.initFirstChapter(0, 0, undefined, 1);
+        await harness.flushAllRafs();
+        expect(manager.isStageInitialized()).toBe(true);
+        expect(manager.getCurrentChapterIndex()).toBe(0);
+
+        (globalThis as any).fetch = () => Promise.reject(new Error('404 Not Found'));
+
+        await expect(manager.navigate({
+            requestId: 12,
+            chapterIndex: 3,
+            url: 'https://book.epub.local/ch3.xhtml'
+        })).rejects.toThrow('404 Not Found');
+
+        expect(manager.getCurrentChapterIndex()).toBe(0);
+        expect(manager.isStageInitialized()).toBe(true);
+        expect(manager.isTransitioning()).toBe(false);
+        expect(harness.historyCalls).toEqual([]);
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'NAV_ACK',
+            data: { requestId: 12, chapterIndex: 3, success: false, error: '404 Not Found' }
+        });
+    });
+
+    it('should defer history.replaceState and settled state until loadChapterHtml + mount + rAF complete', async () => {
+        let resolveFetch!: (val: { ok: boolean; status: number; text: () => Promise<string> }) => void;
+        (globalThis as any).fetch = () => new Promise((res) => {
+            resolveFetch = res;
+        });
+
+        const slowCh2Img = 'https://book.epub.local/slow-ch2.jpg';
+        const navPromise = manager.navigate({
+            requestId: 15,
+            chapterIndex: 2,
+            url: 'https://book.epub.local/ch2.xhtml',
+            initialProgress: 0.5
+        });
+
+        expect(harness.historyCalls).toEqual([]);
+        expect(manager.isStageInitialized()).toBe(false);
+        expect(manager.isTransitioning()).toBe(true);
+
+        resolveFetch({
+            ok: true,
+            status: 200,
+            text: async () => buildChapterHtml(2, { slowImgSrc: slowCh2Img })
+        });
+        await harness.flushMicrotasks();
+
+        expect(harness.historyCalls).toEqual(['https://book.epub.local/ch2.xhtml']);
+        expect(manager.isTransitioning()).toBe(true);
+        expect(manager.isStageInitialized()).toBe(false);
+
+        harness.pendingImages.get(slowCh2Img)!.resolveLoad();
+        await harness.flushAllRafs();
+        await navPromise;
+
+        expect(manager.isTransitioning()).toBe(false);
+        expect(manager.isStageInitialized()).toBe(true);
+        expect(manager.getCurrentChapterIndex()).toBe(2);
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'NAV_ACK',
+            data: { requestId: 15, chapterIndex: 2, success: true }
+        });
+    });
+
+    it('should hold transition lock during restoreProgress image wait + rAF and block unpositioned 0% progress leaks', async () => {
+        const slowCh0Img = 'https://book.epub.local/slow-restore.jpg';
+        harness.mountInitialSection(0, { slowImgSrc: slowCh0Img });
+        manager.initFirstChapter(0, 0, undefined, 1);
+        harness.pendingImages.get(slowCh0Img)!.resolveLoad();
+        await harness.flushAllRafs();
+        harness.outboundEvents.length = 0;
+
+        harness.sections[0].remove();
+        harness.mountInitialSection(0, { slowImgSrc: slowCh0Img });
+
+        const restorePromise = manager.restoreProgress(0.65, 3, 20, 0);
+
+        expect(manager.isTransitioning()).toBe(true);
+
+        harness.dispatchWindowEvent('scroll');
+        harness.dispatchWindowEvent('resize');
+        await harness.flushAllRafs();
+
+        expect(manager.isTransitioning()).toBe(true);
+        expect(harness.outboundEvents.filter((e) => e.type === 'PROGRESS_CHANGED')).toEqual([]);
+
+        harness.pendingImages.get(slowCh0Img)!.resolveLoad();
+        await harness.flushMicrotasks();
+        expect(manager.isTransitioning()).toBe(true);
+
+        harness.dispatchWindowEvent('scroll');
+        await harness.flushAllRafs();
+        await restorePromise;
+
+        expect(manager.isTransitioning()).toBe(false);
+        expect(manager.isStageInitialized()).toBe(true);
+
+        const progressEvents = harness.outboundEvents.filter((e) => e.type === 'PROGRESS_CHANGED');
+        expect(progressEvents.length).toBeGreaterThanOrEqual(1);
+        expect(progressEvents[0].data.epoch).toBe(20);
+        expect(progressEvents[0].data.progress).toBeGreaterThan(0);
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'NAV_ACK',
+            data: { requestId: 20, chapterIndex: 0, success: true }
+        });
+    });
+
+    it('should release transition lock cleanly if restoreProgress throws inside layout engine', async () => {
+        harness.mountInitialSection(0);
+        manager.initFirstChapter(0, 0, undefined, 1);
+        await harness.flushAllRafs();
+        harness.outboundEvents.length = 0;
+
+        const spy = spyOn(manager.pagedLayout, 'restoreProgress').mockImplementationOnce(() => {
+            throw new Error('Layout explode');
+        });
+
+        const restorePromise = manager.restoreProgress(0.5, 2, 25, 0);
+        await harness.flushAllRafs();
+
+        await expect(restorePromise).rejects.toThrow('Layout explode');
+        expect(manager.isTransitioning()).toBe(false);
+        expect(manager.isStageInitialized()).toBe(true);
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'NAV_ACK',
+            data: { requestId: 25, chapterIndex: 0, success: false, error: 'Layout explode' }
+        });
+
+        spy.mockRestore();
+    });
+
+    it('should cancel pending transition rAFs when a new stageEpoch begins', async () => {
+        manager.cache.setRawHtml(1, buildChapterHtml(1));
+        manager.cache.setRawHtml(2, buildChapterHtml(2));
+
+        const nav1 = manager.navigate({ requestId: 30, chapterIndex: 1, url: 'https://book.epub.local/ch1.xhtml' });
+        await harness.flushMicrotasks();
+
+        const pendingBeforeCancel = Array.from(harness.rafQueue.keys());
+        expect(pendingBeforeCancel.length).toBeGreaterThan(0);
+
+        const nav2 = manager.navigate({ requestId: 31, chapterIndex: 2, url: 'https://book.epub.local/ch2.xhtml' });
+        await harness.flushAllRafs();
+
+        await Promise.all([nav1, nav2]);
+
+        expect(harness.cancelledRafIds.some((id) => pendingBeforeCancel.includes(id))).toBe(true);
+        expect(manager.getCurrentChapterIndex()).toBe(2);
+        const acks = harness.outboundEvents.filter((e) => e.type === 'NAV_ACK');
+        expect(acks).toEqual([
+            { type: 'NAV_ACK', data: { requestId: 31, chapterIndex: 2, success: true } }
+        ]);
+    });
+
+    it('should delegate same-chapter navigate during initFirstChapter image wait to restoreProgress without re-fetching chapter 0', async () => {
+        const slowCh0Img = 'https://book.epub.local/slow-same-ch.jpg';
+        harness.mountInitialSection(0, { slowImgSrc: slowCh0Img });
+        const fetchedUrls: string[] = [];
+        (globalThis as any).fetch = (url: string) => {
+            fetchedUrls.push(String(url));
+            return Promise.resolve({ ok: false, status: 404, text: async () => '' });
+        };
+
+        manager.initFirstChapter(0, 0, undefined, 1);
+        expect(manager.isTransitioning()).toBe(true);
+
+        const sameChapterSeek = manager.navigate({
+            requestId: 2,
+            chapterIndex: 0,
+            initialProgress: 0.5
+        });
+
+        expect(fetchedUrls.some((u) => u.includes('ch0'))).toBe(false);
+        expect(manager.getStageEpoch()).toBe(2);
+
+        harness.pendingImages.get(slowCh0Img)!.resolveLoad();
+        await harness.flushAllRafs();
+        await sameChapterSeek;
+
+        expect(manager.isTransitioning()).toBe(false);
+        expect(manager.isStageInitialized()).toBe(true);
+        expect(manager.pagedLayout.getCurrentOffsetX()).toBeGreaterThan(0);
+        const acks = harness.outboundEvents.filter((e) => e.type === 'NAV_ACK');
+        expect(acks).toEqual([
+            { type: 'NAV_ACK', data: { requestId: 2, chapterIndex: 0, success: true } }
+        ]);
+    });
+
+    it('should invalidate pending async continuations and cancel all rAFs on destroy()', async () => {
+        let resolveFetch!: (val: { ok: boolean; status: number; text: () => Promise<string> }) => void;
+        (globalThis as any).fetch = () => new Promise((res) => {
+            resolveFetch = res;
+        });
+
+        const navPromise = manager.navigate({
+            requestId: 50,
+            chapterIndex: 1,
+            url: 'https://book.epub.local/ch1.xhtml'
+        });
+
+        manager.destroy();
+
+        resolveFetch({
+            ok: true,
+            status: 200,
+            text: async () => buildChapterHtml(1)
+        });
+        await harness.flushAllRafs();
+        await navPromise;
+
+        expect(manager.isStageInitialized()).toBe(false);
+        expect(manager.isTransitioning()).toBe(false);
+        expect(harness.historyCalls).toEqual([]);
+        expect(harness.outboundEvents).toEqual([]);
+    });
+
+    it('should invalidate stale navigate whose loadChapterHtml resolves or rejects after a newer epoch begins', async () => {
+        let rejectCh1!: (err: Error) => void;
+        let resolveCh2!: (val: { ok: boolean; status: number; text: () => Promise<string> }) => void;
+
+        (globalThis as any).fetch = (url: string) => {
+            if (url.includes('ch1')) {
+                return new Promise((_res, rej) => { rejectCh1 = rej; });
+            }
+            if (url.includes('ch2')) {
+                return new Promise((res) => { resolveCh2 = res; });
+            }
+            return Promise.resolve({ ok: false, status: 404, text: async () => '' });
+        };
+
+        const nav1 = manager.navigate({ requestId: 60, chapterIndex: 1, url: 'https://book.epub.local/ch1.xhtml' });
+        const nav2 = manager.navigate({ requestId: 61, chapterIndex: 2, url: 'https://book.epub.local/ch2.xhtml' });
+
+        // Old fetch rejects after nav2 has incremented stageEpoch
+        rejectCh1(new Error('Stale ch1 timeout'));
+        await expect(nav1).resolves.toBeUndefined();
+        expect(manager.isTransitioning()).toBe(true);
+        expect(harness.historyCalls).toEqual([]);
+
+        resolveCh2({
+            ok: true,
+            status: 200,
+            text: async () => buildChapterHtml(2)
+        });
+        await harness.flushAllRafs();
+        await nav2;
+
+        expect(manager.getCurrentChapterIndex()).toBe(2);
+        expect(manager.isTransitioning()).toBe(false);
+        expect(manager.isStageInitialized()).toBe(true);
+        expect(harness.historyCalls).toEqual(['https://book.epub.local/ch2.xhtml']);
+        expect(harness.outboundEvents.filter((e) => e.type === 'NAV_ACK')).toEqual([
+            { type: 'NAV_ACK', data: { requestId: 61, chapterIndex: 2, success: true } }
+        ]);
+    });
+
+    it('should abort stale restoreProgress without unlocking or corrupting a superseding navigate', async () => {
+        const slowCh0Img = 'https://book.epub.local/slow-restore-race.jpg';
+        harness.mountInitialSection(0, { slowImgSrc: slowCh0Img });
+        manager.initFirstChapter(0, 0, undefined, 1);
+        harness.pendingImages.get(slowCh0Img)!.resolveLoad();
+        await harness.flushAllRafs();
+        harness.outboundEvents.length = 0;
+
+        harness.sections[0].remove();
+        harness.mountInitialSection(0, { slowImgSrc: slowCh0Img });
+        manager.cache.setRawHtml(1, buildChapterHtml(1));
+
+        const staleRestore = manager.restoreProgress(0.8, undefined, 70, 0);
+        expect(manager.isTransitioning()).toBe(true);
+
+        const navCh1 = manager.navigate({
+            requestId: 71,
+            chapterIndex: 1,
+            url: 'https://book.epub.local/ch1.xhtml',
+            initialProgress: 0.25
+        });
+
+        await harness.flushAllRafs();
+        await navCh1;
+
+        harness.pendingImages.get(slowCh0Img)!.resolveLoad();
+        await harness.flushAllRafs();
+        await staleRestore;
+
+        expect(manager.getCurrentChapterIndex()).toBe(1);
+        expect(manager.isTransitioning()).toBe(false);
+        expect(harness.outboundEvents.filter((e) => e.type === 'NAV_ACK')).toEqual([
+            { type: 'NAV_ACK', data: { requestId: 71, chapterIndex: 1, success: true } }
+        ]);
+    });
+
+    it('should throw cleanly without wedging lock when initFirstChapter cannot find terminal section', () => {
+        expect(() => manager.initFirstChapter(0)).toThrow('[StageManager] Missing terminal stage section for chapter 0');
+        expect(manager.isStageInitialized()).toBe(false);
+        expect(manager.isTransitioning()).toBe(false);
+        expect(manager.getStagePhase()).toEqual({ kind: 'uninitialized' });
+    });
+
+    it('should converge chapter 0 head styles into #mr-chapter-style idempotently without clearing on repeated calls', async () => {
+        harness.mountInitialSection(0);
+        const doc = (globalThis as any).document;
+
+        const platformLink = doc.createElement('link');
+        platformLink.setAttribute('rel', 'stylesheet');
+        platformLink.setAttribute('href', 'https://book.epub.local/__aperire_theme.css');
+        doc.head.appendChild(platformLink);
+
+        const chapterLink = doc.createElement('link');
+        chapterLink.setAttribute('rel', 'stylesheet');
+        chapterLink.setAttribute('href', 'https://book.epub.local/styles/ch0-base.css');
+        doc.head.appendChild(chapterLink);
+
+        const initialThemeStyle = doc.createElement('style');
+        initialThemeStyle.id = 'mr-initial-theme';
+        initialThemeStyle.textContent = 'html { background: #fff !important; }';
+        doc.head.appendChild(initialThemeStyle);
+
+        const chapterStyle = doc.createElement('style');
+        chapterStyle.textContent = '@charset "utf-8";\n.ch0-title { color: crimson; }';
+        doc.head.appendChild(chapterStyle);
+
+        const customFontsStyle = doc.createElement('style');
+        customFontsStyle.id = 'mr-custom-fonts';
+        customFontsStyle.textContent = '@font-face { font-family: "Custom"; }';
+        doc.head.appendChild(customFontsStyle);
+
+        const customCssStyle = doc.createElement('style');
+        customCssStyle.id = 'mr-custom-css';
+        customCssStyle.textContent = '.user-override { opacity: 0.9; }';
+        doc.head.appendChild(customCssStyle);
+
+        expect(hasPendingNavigation(0)).toBe(false);
+
+        normalizeDocumentHeadStyles(true);
+
+        const expectedCss = '@import url("https://book.epub.local/styles/ch0-base.css");\n.ch0-title { color: crimson; }';
+        expect(harness.headElements).not.toContain(chapterLink);
+        expect(harness.headElements).not.toContain(chapterStyle);
+        expect(harness.headElements).toContain(platformLink);
+        expect(harness.headElements).toContain(customFontsStyle);
+        expect(harness.headElements).toContain(customCssStyle);
+        expect(doc.getElementById('mr-chapter-style')?.textContent).toBe(expectedCss);
+
+        normalizeDocumentHeadStyles(true);
+        manager.initFirstChapter(0, 0, undefined, 1);
+        await harness.flushAllRafs();
+
+        expect(manager.isStageInitialized()).toBe(true);
+        expect(manager.getCurrentChapterIndex()).toBe(0);
+        expect(doc.getElementById('mr-initial-theme')).toBeNull();
+        expect(doc.getElementById('mr-chapter-style')?.textContent).toBe(expectedCss);
+    });
+
+    it('should purge chapter 0 head styles and clear #mr-chapter-style when skipping initFirstChapter due to pending NAVIGATE', async () => {
+        harness.mountInitialSection(0);
+        const doc = (globalThis as any).document;
+
+        const platformLink = doc.createElement('link');
+        platformLink.setAttribute('rel', 'stylesheet');
+        platformLink.setAttribute('href', 'https://book.epub.local/__aperire_theme.css');
+        doc.head.appendChild(platformLink);
+
+        const chapterLink = doc.createElement('link');
+        chapterLink.setAttribute('rel', 'stylesheet');
+        chapterLink.setAttribute('href', 'https://book.epub.local/styles/ch0-leak.css');
+        doc.head.appendChild(chapterLink);
+
+        const chapterInlineStyle = doc.createElement('style');
+        chapterInlineStyle.textContent = '.ch0-leak { background: yellow !important; }';
+        doc.head.appendChild(chapterInlineStyle);
+
+        const chapterAttrStyle = doc.createElement('style');
+        chapterAttrStyle.setAttribute('data-chapter-index', '0');
+        chapterAttrStyle.textContent = '.ch0-attr-leak { font-weight: bold; }';
+        doc.head.appendChild(chapterAttrStyle);
+
+        const existingChapterStyle = doc.createElement('style');
+        existingChapterStyle.id = 'mr-chapter-style';
+        existingChapterStyle.textContent = '.stale-ch0 { color: pink; }';
+        doc.head.appendChild(existingChapterStyle);
+
+        const customCssStyle = doc.createElement('style');
+        customCssStyle.id = 'mr-custom-css';
+        customCssStyle.textContent = '.user-override { opacity: 0.9; }';
+        doc.head.appendChild(customCssStyle);
+
+        handleReaderCommand(JSON.stringify({
+            type: 'NAVIGATE',
+            requestId: 88,
+            chapterIndex: 2,
+            url: 'https://book.epub.local/ch2.xhtml'
+        }));
+        expect(hasPendingNavigation(0)).toBe(true);
+
+        normalizeDocumentHeadStyles(false);
+
+        expect(harness.headElements).not.toContain(chapterLink);
+        expect(harness.headElements).not.toContain(chapterInlineStyle);
+        expect(harness.headElements).not.toContain(chapterAttrStyle);
+        expect(harness.headElements).toContain(platformLink);
+        expect(harness.headElements).toContain(customCssStyle);
+        expect(doc.getElementById('mr-chapter-style')?.textContent).toBe('');
+
+        manager.cache.setRawHtml(
+            2,
+            '<html><head><style>.ch2-only { color: green; }</style></head><body><section id="chapter-2" class="mr-chapter" data-chapter-index="2"><p>Chapter 2</p></section></body></html>'
+        );
+        const navPromise = manager.navigate({
+            requestId: 88,
+            chapterIndex: 2,
+            url: 'https://book.epub.local/ch2.xhtml'
+        });
+        await harness.flushAllRafs();
+        await navPromise;
+
+        expect(manager.getCurrentChapterIndex()).toBe(2);
+        expect(harness.headElements).not.toContain(chapterLink);
+        expect(harness.headElements).not.toContain(chapterInlineStyle);
+        expect(harness.headElements).not.toContain(chapterAttrStyle);
+        expect(doc.getElementById('mr-chapter-style')?.textContent).toBe('.ch2-only { color: green; }');
+    });
+
+    it('should force clear active selection at initFirstChapter entry including missing-section reset', async () => {
+        harness.mountInitialSection(0);
+        harness.activateSelection('Chapter 0 selection');
+        expect(isSelectionActive()).toBe(true);
+        harness.outboundEvents.length = 0;
+
+        manager.initFirstChapter(0, 0, undefined, 1);
+
+        expect(isSelectionActive()).toBe(false);
+        expect(harness.selectionCollapsed).toBe(true);
+        expect(harness.removeAllRangesCalls).toBe(1);
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'TEXT_SELECTION_CHANGED',
+            data: { active: false }
+        });
+
+        await harness.flushAllRafs();
+
+        // Missing section reset path must also clear any active selection before throwing
+        harness.sections[0].remove();
+        harness.activateSelection('Orphan selection');
+        expect(isSelectionActive()).toBe(true);
+        harness.outboundEvents.length = 0;
+
+        expect(() => manager.initFirstChapter(4)).toThrow('[StageManager] Missing terminal stage section for chapter 4');
+        expect(isSelectionActive()).toBe(false);
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'TEXT_SELECTION_CHANGED',
+            data: { active: false }
+        });
+    });
+
+    it('should force clear active selection before async load and before mount on cross-chapter navigate()', async () => {
+        harness.mountInitialSection(0);
+        manager.initFirstChapter(0, 0, undefined, 1);
+        await harness.flushAllRafs();
+
+        let resolveFetch!: (val: { ok: boolean; status: number; text: () => Promise<string> }) => void;
+        (globalThis as any).fetch = () => new Promise((res) => {
+            resolveFetch = res;
+        });
+
+        harness.activateSelection('Cross chapter selection');
+        expect(isSelectionActive()).toBe(true);
+        harness.outboundEvents.length = 0;
+
+        const navPromise = manager.navigate({
+            requestId: 100,
+            chapterIndex: 1,
+            url: 'https://book.epub.local/ch1.xhtml'
+        });
+
+        // Must clear immediately at navigate entry before fetch settles
+        expect(isSelectionActive()).toBe(false);
+        expect(harness.selectionCollapsed).toBe(true);
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'TEXT_SELECTION_CHANGED',
+            data: { active: false }
+        });
+
+        // Simulate user selecting text again while chapter 1 HTML is still loading
+        harness.activateSelection('Mid-flight selection');
+        expect(isSelectionActive()).toBe(true);
+        harness.outboundEvents.length = 0;
+
+        resolveFetch({
+            ok: true,
+            status: 200,
+            text: async () => buildChapterHtml(1)
+        });
+        await harness.flushAllRafs();
+        await navPromise;
+
+        expect(manager.getCurrentChapterIndex()).toBe(1);
+        expect(isSelectionActive()).toBe(false);
+        expect(harness.selectionCollapsed).toBe(true);
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'TEXT_SELECTION_CHANGED',
+            data: { active: false }
+        });
+    });
+
+    it('should force clear active selection on same-chapter navigate() and direct restoreProgress()', async () => {
+        harness.mountInitialSection(0);
+        manager.initFirstChapter(0, 0, undefined, 1);
+        await harness.flushAllRafs();
+
+        harness.activateSelection('Same chapter jump selection');
+        expect(isSelectionActive()).toBe(true);
+        harness.outboundEvents.length = 0;
+
+        const sameChapterPromise = manager.navigate({
+            requestId: 101,
+            chapterIndex: 0,
+            initialProgress: 0.5
+        });
+
+        expect(isSelectionActive()).toBe(false);
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'TEXT_SELECTION_CHANGED',
+            data: { active: false }
+        });
+
+        await harness.flushAllRafs();
+        await sameChapterPromise;
+
+        harness.activateSelection('Direct restore selection');
+        expect(isSelectionActive()).toBe(true);
+        harness.outboundEvents.length = 0;
+
+        const restorePromise = manager.restoreProgress(0.75, 2, 102, 0);
+        expect(isSelectionActive()).toBe(false);
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'TEXT_SELECTION_CHANGED',
+            data: { active: false }
+        });
+
+        await harness.flushAllRafs();
+        await restorePromise;
+    });
+
+    it('should force clear active selection on onPageModeChanged() before re-mounting layout engine', async () => {
+        harness.mountInitialSection(0);
+        manager.initFirstChapter(0, 0, undefined, 1);
+        await harness.flushAllRafs();
+
+        // 1. Paged -> Scroll transition
+        harness.activateSelection('Before scroll switch');
+        expect(isSelectionActive()).toBe(true);
+        harness.outboundEvents.length = 0;
+
+        let activeDuringMount: boolean | null = null;
+        const mountSpy = spyOn(manager.scrollLayout, 'mount').mockImplementation(() => {
+            activeDuringMount = isSelectionActive();
+        });
+        const restoreSpy = spyOn(manager.scrollLayout, 'restoreProgress').mockImplementation(() => {});
+
+        readerStore.update('layout', { mode: 'scroll', animation: 'none', scrollOverlapPx: 40 });
+        manager.onPageModeChanged(true);
+
+        expect(activeDuringMount).toBe(false);
+        expect(isSelectionActive()).toBe(false);
+        expect(harness.selectionCollapsed).toBe(true);
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'TEXT_SELECTION_CHANGED',
+            data: { active: false }
+        });
+
+        mountSpy.mockRestore();
+        restoreSpy.mockRestore();
+
+        // 2. Scroll -> Paged transition
+        const visibleSpy = spyOn(manager.scrollLayout, 'getVisibleBlockIndex').mockReturnValueOnce(1);
+        harness.activateSelection('Before paged switch');
+        expect(isSelectionActive()).toBe(true);
+        harness.outboundEvents.length = 0;
+
+        readerStore.update('layout', { mode: 'paged', animation: 'none', scrollOverlapPx: 40 });
+        manager.onPageModeChanged(false);
+
+        expect(isSelectionActive()).toBe(false);
+        expect(harness.selectionCollapsed).toBe(true);
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'TEXT_SELECTION_CHANGED',
+            data: { active: false }
+        });
+
+        visibleSpy.mockRestore();
+    });
+
+    it('should force clear active selection on destroy()', async () => {
+        harness.mountInitialSection(0);
+        manager.initFirstChapter(0, 0, undefined, 1);
+        await harness.flushAllRafs();
+
+        harness.activateSelection('Selection at destroy');
+        expect(isSelectionActive()).toBe(true);
+        harness.outboundEvents.length = 0;
+
+        manager.destroy();
+
+        expect(isSelectionActive()).toBe(false);
+        expect(harness.selectionCollapsed).toBe(true);
+        expect(harness.removeAllRangesCalls).toBeGreaterThanOrEqual(1);
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'TEXT_SELECTION_CHANGED',
+            data: { active: false }
+        });
+    });
+});

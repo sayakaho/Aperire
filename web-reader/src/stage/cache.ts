@@ -62,22 +62,31 @@ export class ChapterCache {
         if (!url) return null;
 
         // 3. 发起受去重保护的首次 fetch，获取后注入 rawHtmlCache
-        const promise: Promise<string | null> = fetch(url)
-            .then((res) => {
-                if (!res.ok) {
-                    throw new Error(`Failed to load chapter ${chapterIndex} from ${url}: HTTP ${res.status}`);
-                }
-                return res.text();
-            })
-            .then((htmlText) => {
-                this.rawHtmlCache.set(chapterIndex, htmlText);
-                return htmlText;
-            })
-            .finally(() => {
-                this.loadingPromises.delete(chapterIndex);
-            });
-
-        this.loadingPromises.set(chapterIndex, promise);
+        let promise: Promise<string | null>;
+        try {
+            promise = fetch(url)
+                .then((res) => {
+                    if (!res.ok) {
+                        throw new Error(`Failed to load chapter ${chapterIndex} from ${url}: HTTP ${res.status}`);
+                    }
+                    return res.text();
+                })
+                .then((htmlText) => {
+                    this.rawHtmlCache.set(chapterIndex, htmlText);
+                    return htmlText;
+                })
+                .catch((err) => {
+                    this.loadingPromises.delete(chapterIndex);
+                    throw err;
+                })
+                .finally(() => {
+                    this.loadingPromises.delete(chapterIndex);
+                });
+            this.loadingPromises.set(chapterIndex, promise);
+        } catch (err) {
+            this.loadingPromises.delete(chapterIndex);
+            return Promise.reject(err);
+        }
         return promise;
     }
 
