@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BatteryFull
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
@@ -78,6 +79,8 @@ import com.dollchestra.aperire.domain.reader.ChapterTitleVariant
 import com.dollchestra.aperire.domain.reader.ProgressVariant
 import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.reader.StatusBarSlot
 import com.dollchestra.aperire.domain.reader.TimeBatteryVariant
@@ -123,8 +126,7 @@ sealed interface PageThemeAction {
         val darkBg: String,
         val darkText: String
     ) : PageThemeAction
-    data class ToggleThemeFollowSystem(val follow: Boolean) : PageThemeAction
-    data class SetThemeManualDarkMode(val isDark: Boolean) : PageThemeAction
+    data class SelectThemeMode(val mode: DarkModePreference) : PageThemeAction
 
     data class SetMarginTopDp(val margin: Float) : PageThemeAction
     data class SetMarginBottomDp(val margin: Float) : PageThemeAction
@@ -297,8 +299,8 @@ private fun ReaderThemeSection(
 
                 allThemes.forEach { theme ->
                     val isSelected = theme.id.equals(settings.selectedThemeId, ignoreCase = true)
-                    val lightBg = remember(theme.lightBgHex) { parseHexColor(theme.lightBgHex) }
-                    val lightText = remember(theme.lightTextHex) { parseHexColor(theme.lightTextHex) }
+                    val lightBg = remember(theme.id, theme.lightBgHex) { parseHexColor(theme.lightBgHex) }
+                    val lightText = remember(theme.id, theme.lightTextHex) { parseHexColor(theme.lightTextHex) }
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -426,6 +428,7 @@ private fun ReaderThemeSection(
             item(key = "lightBg") {
                 ColorSettingSegmentedItem(
                     title = stringResource(R.string.reader_settings_color_light_bg),
+                    themeId = currentTheme.id,
                     hexColor = currentTheme.lightBgHex,
                     onHexColorChange = { updateThemeColors(it, currentTheme.lightTextHex, currentTheme.darkBgHex, currentTheme.darkTextHex) },
                     enabled = !isBuiltIn
@@ -435,6 +438,7 @@ private fun ReaderThemeSection(
             item(key = "lightText") {
                 ColorSettingSegmentedItem(
                     title = stringResource(R.string.reader_settings_color_light_text),
+                    themeId = currentTheme.id,
                     hexColor = currentTheme.lightTextHex,
                     onHexColorChange = { updateThemeColors(currentTheme.lightBgHex, it, currentTheme.darkBgHex, currentTheme.darkTextHex) },
                     enabled = !isBuiltIn
@@ -444,6 +448,7 @@ private fun ReaderThemeSection(
             item(key = "darkBg") {
                 ColorSettingSegmentedItem(
                     title = stringResource(R.string.reader_settings_color_dark_bg),
+                    themeId = currentTheme.id,
                     hexColor = currentTheme.darkBgHex,
                     onHexColorChange = { updateThemeColors(currentTheme.lightBgHex, currentTheme.lightTextHex, it, currentTheme.darkTextHex) },
                     enabled = !isBuiltIn
@@ -453,70 +458,113 @@ private fun ReaderThemeSection(
             item(key = "darkText") {
                 ColorSettingSegmentedItem(
                     title = stringResource(R.string.reader_settings_color_dark_text),
+                    themeId = currentTheme.id,
                     hexColor = currentTheme.darkTextHex,
                     onHexColorChange = { updateThemeColors(currentTheme.lightBgHex, currentTheme.lightTextHex, currentTheme.darkBgHex, it) },
                     enabled = !isBuiltIn
                 )
             }
-
-            item(key = "themeFollowSystem") {
-                SegmentedSwitchItem(
-                    title = stringResource(R.string.reader_settings_theme_follow_system),
-                    subtitle = stringResource(R.string.reader_settings_theme_follow_system_desc),
-                    checked = settings.themeFollowSystem,
-                    onCheckedChange = { onAction(PageThemeAction.ToggleThemeFollowSystem(it)) }
-                )
-            }
         }
 
-        AnimatedVisibility(
-            visible = !settings.themeFollowSystem,
-            enter = expandVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
+        val modes = remember { DarkModePreference.entries }
+        ButtonGroup(
+            items = modes.map { mode ->
+                ButtonGroupItem(
+                    label = stringResource(mode.labelRes),
+                    icon = when (mode) {
+                        DarkModePreference.System -> Icons.Default.BrightnessAuto
+                        DarkModePreference.Light -> Icons.Default.LightMode
+                        DarkModePreference.Dark -> Icons.Default.DarkMode
+                    }
                 )
-            ) + fadeIn(),
-            exit = shrinkVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ) + fadeOut()
-        ) {
-            val lightLabel = stringResource(R.string.appearance_theme_mode_light)
-            val darkLabel = stringResource(R.string.appearance_theme_mode_dark)
-            val modeItems = remember(lightLabel, darkLabel) {
-                listOf(
-                    ButtonGroupItem(label = lightLabel, icon = Icons.Default.LightMode),
-                    ButtonGroupItem(label = darkLabel, icon = Icons.Default.DarkMode)
-                )
+            },
+            selectedIndex = modes.indexOf(settings.themeMode),
+            onSelectIndex = { onAction(PageThemeAction.SelectThemeMode(modes[it])) },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+internal fun isValidHexColor(text: String): Boolean {
+    val clean = text.trim().removePrefix("#")
+    return clean.length == 6 && clean.toLongOrNull(16) != null
+}
+
+internal class ColorSettingStateMachine(
+    initialThemeId: String,
+    initialHexColor: String
+) {
+    var themeId: String = initialThemeId
+        private set
+    var hexColor: String = initialHexColor
+        private set
+    var color: Color = parseHexColor(initialHexColor)
+        private set
+    var textInput: String = initialHexColor
+        private set
+    var isPickerOpen: Boolean = false
+        private set
+
+    val isHexValid: Boolean
+        get() = isValidHexColor(textInput)
+
+    fun onThemeOrColorChanged(newThemeId: String, newHexColor: String) {
+        val themeChanged = themeId != newThemeId
+        val colorChanged = hexColor != newHexColor
+        if (themeChanged || colorChanged) {
+            themeId = newThemeId
+            hexColor = newHexColor
+            color = parseHexColor(newHexColor)
+            textInput = newHexColor
+            if (themeChanged) {
+                isPickerOpen = false
             }
-            ButtonGroup(
-                items = modeItems,
-                selectedIndex = if (settings.themeManualDarkMode) 1 else 0,
-                onSelectIndex = { onAction(PageThemeAction.SetThemeManualDarkMode(it == 1)) }
-            )
         }
+    }
+
+    fun onTextInput(newText: String, onValidColor: ((String) -> Unit)? = null) {
+        val filtered = newText.take(7).uppercase()
+        textInput = filtered
+        if (isValidHexColor(filtered)) {
+            val parsed = parseHexColor(filtered.removePrefix("#"))
+            color = parsed
+            onValidColor?.invoke(parsed.toHex())
+        }
+    }
+
+    fun openPicker() {
+        isPickerOpen = true
+    }
+
+    fun dismissPicker() {
+        isPickerOpen = false
+    }
+
+    fun confirmPicker(newHex: String, onValidColor: ((String) -> Unit)? = null) {
+        isPickerOpen = false
+        hexColor = newHex
+        textInput = newHex
+        color = parseHexColor(newHex)
+        onValidColor?.invoke(newHex)
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ColorSettingSegmentedItem(
+internal fun ColorSettingSegmentedItem(
     title: String,
+    themeId: String,
     hexColor: String,
     onHexColorChange: (String) -> Unit,
     enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val color = remember(hexColor) { parseHexColor(hexColor) }
-    var isPickerOpen by remember { mutableStateOf(false) }
-    var textInput by remember(hexColor) { mutableStateOf(hexColor) }
+    val color = remember(themeId, hexColor) { parseHexColor(hexColor) }
+    var isPickerOpen by remember(themeId) { mutableStateOf(false) }
+    var textInput by remember(themeId, hexColor) { mutableStateOf(hexColor) }
 
     val isHexValid = remember(textInput) {
-        val clean = textInput.trim().removePrefix("#")
-        clean.length == 6 && clean.toLongOrNull(16) != null
+        isValidHexColor(textInput)
     }
 
     ExpressiveSegmentedListItem(
@@ -565,9 +613,8 @@ private fun ColorSettingSegmentedItem(
                                 if (enabled) {
                                     val filtered = newText.take(7).uppercase()
                                     textInput = filtered
-                                    val clean = filtered.removePrefix("#")
-                                    if (clean.length == 6 && clean.toLongOrNull(16) != null) {
-                                        val parsed = parseHexColor(clean)
+                                    if (isValidHexColor(filtered)) {
+                                        val parsed = parseHexColor(filtered.removePrefix("#"))
                                         onHexColorChange(parsed.toHex())
                                     }
                                 }

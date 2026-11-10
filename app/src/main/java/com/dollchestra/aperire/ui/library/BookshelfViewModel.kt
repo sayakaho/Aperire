@@ -26,11 +26,11 @@ import com.dollchestra.aperire.ui.designsystem.kit.preloadAvatarBitmap
 import com.dollchestra.aperire.ui.components.book.preloadBookCovers
 import com.dollchestra.aperire.ui.components.book.resolveCoverFile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,12 +44,93 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class ActiveGroupKey(
     val type: BookshelfGroupBy,
     val name: String
 )
+
+internal data class PendingCategorySelection(
+    val category: BookshelfCategory,
+    val epoch: Long
+)
+
+/**
+ * 以单调代际与超时屏障协调分类切换的乐观覆盖态，防止存储层延迟或规范化差异导致状态永久劫持。
+ */
+internal class CategorySelectionCoordinator(
+    private val scope: CoroutineScope,
+    private val storedCategoryFlow: Flow<BookshelfCategory>,
+    private val persistCategory: suspend (BookshelfCategory) -> Unit,
+    private val confirmTimeoutMs: Long
+) {
+    private var epoch = 0L
+    private var activeJob: Job? = null
+    private val _pendingSelection = MutableStateFlow<PendingCategorySelection?>(null)
+    val pendingSelection: StateFlow<PendingCategorySelection?> = _pendingSelection.asStateFlow()
+
+    val selectedCategory: Flow<BookshelfCategory> =
+        combine(storedCategoryFlow, _pendingSelection) { stored, pending ->
+            pending?.category ?: stored
+        }
+
+    fun select(category: BookshelfCategory): Job {
+        val nextEpoch = ++epoch
+        _pendingSelection.value = PendingCategorySelection(category, nextEpoch)
+        activeJob?.cancel()
+        val job = scope.launch {
+            try {
+                persistCategory(category)
+                withTimeoutOrNull(confirmTimeoutMs) {
+                    storedCategoryFlow.first { it == category }
+                }
+            } finally {
+                clearIfCurrentEpoch(nextEpoch)
+            }
+        }
+        activeJob = job
+        return job
+    }
+
+    fun addAndSelect(
+        initialCategory: BookshelfCategory,
+        createOrGet: suspend () -> BookshelfCategory
+    ): Job {
+        val nextEpoch = ++epoch
+        _pendingSelection.value = PendingCategorySelection(initialCategory, nextEpoch)
+        activeJob?.cancel()
+        val job = scope.launch {
+            try {
+                val createdCategory = createOrGet()
+                ensureActive()
+                _pendingSelection.update { current ->
+                    if (current?.epoch == nextEpoch) {
+                        PendingCategorySelection(createdCategory, nextEpoch)
+                    } else {
+                        current
+                    }
+                }
+                persistCategory(createdCategory)
+                withTimeoutOrNull(confirmTimeoutMs) {
+                    storedCategoryFlow.first { it == createdCategory }
+                }
+            } finally {
+                clearIfCurrentEpoch(nextEpoch)
+            }
+        }
+        activeJob = job
+        return job
+    }
+
+    private fun clearIfCurrentEpoch(targetEpoch: Long) {
+        _pendingSelection.update { current ->
+            if (current?.epoch == targetEpoch) null else current
+        }
+    }
+}
 
 /**
  * 书架视图状态。
@@ -106,15 +187,15 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val _categoryBookCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
     val categoryBookCounts: StateFlow<Map<String, Int>> = _categoryBookCounts.asStateFlow()
 
-    /** 点击瞬间即生效的分类选择，待 DataStore 回写并读回一致值后清除 */
-    private val pendingCategory = MutableStateFlow<BookshelfCategory?>(null)
+    private val categorySelectionCoordinator = CategorySelectionCoordinator(
+        scope = viewModelScope,
+        storedCategoryFlow = settingsStore.selectedCategoryFlow,
+        persistCategory = { settingsStore.selectCategory(it) },
+        confirmTimeoutMs = CATEGORY_CONFIRM_TIMEOUT_MS
+    )
 
     val selectedCategory: StateFlow<BookshelfCategory> =
-        combine(settingsStore.selectedCategoryFlow, pendingCategory) { stored, pending ->
-            // 在同一收集器内清理，保证 pending 的移除与 stored 的观测来自同一次发射
-            if (pending != null && pending == stored) pendingCategory.value = null
-            pending ?: stored
-        }.stateIn(
+        categorySelectionCoordinator.selectedCategory.stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
             initialValue = BookshelfCategory.All
@@ -124,12 +205,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             googleProfile.collect { profile ->
                 preloadAvatarBitmap(getApplication(), profile.profilePictureUri)
-            }
-        }
-        viewModelScope.launch {
-            // 同步 DataStore 自定义分类到 Room 数据库
-            settingsStore.customCategoriesFlow.collect { customCats ->
-                categoryRepository.syncCategoriesFromDataStore(customCats.map { it.name })
             }
         }
         viewModelScope.launch {
@@ -143,7 +218,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             ) { allBooks, categories, categoryBookMap, selectedCat, currentSettings ->
                 val fullList = filterAndSortBooks(allBooks, categories, categoryBookMap, selectedCat, currentSettings)
                 val displayItems = buildDisplayItems(fullList, currentSettings)
-                val counts = calculateCategoryBookCounts(allBooks, categories, categoryBookMap, currentSettings.customCategories)
+                val counts = calculateCategoryBookCounts(allBooks, categories, categoryBookMap)
                 Triple(fullList, displayItems, counts)
             }.flowOn(Dispatchers.Default).collect { (fullList, displayItems, counts) ->
                 _books.value = fullList
@@ -165,19 +240,21 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         initialValue = BookshelfSettings()
     )
 
-    val customCategories: StateFlow<List<BookshelfCategory.Custom>> = settingsStore.customCategoriesFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = emptyList()
-    )
+    val customCategories: StateFlow<List<BookshelfCategory.Custom>> = categoryRepository.getAllCategories()
+        .map { categories -> categories.map { BookshelfCategory.Custom(it.name) } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList()
+        )
 
-    val allCategories: StateFlow<List<BookshelfCategory>> = settingsStore.customCategoriesFlow.map { custom ->
-        BookshelfCategory.BUILT_IN + custom
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = BookshelfCategory.BUILT_IN
-    )
+    val allCategories: StateFlow<List<BookshelfCategory>> = categoryRepository.getAllCategories()
+        .map { categories -> BookshelfCategory.BUILT_IN + categories.map { BookshelfCategory.Custom(it.name) } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = BookshelfCategory.BUILT_IN
+        )
 
     val roomCategories: StateFlow<List<Category>> = categoryRepository.getAllCategories().stateIn(
         scope = viewModelScope,
@@ -234,19 +311,14 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private fun calculateCategoryBookCounts(
         allBooks: List<Book>,
         categories: List<Category>,
-        categoryBookMap: Map<Long, Set<Long>>,
-        customCategories: List<String>
+        categoryBookMap: Map<Long, Set<Long>>
     ): Map<String, Int> {
         val counts = mutableMapOf(
             BookshelfCategory.All.key to allBooks.size
         )
-        val categoryIdByName = categories.associate { it.name to it.id }
-        for (customName in customCategories) {
-            val trimmed = customName.trim()
-            if (trimmed.isEmpty()) continue
-            val key = BookshelfCategory.Custom(trimmed).key
-            val categoryId = categoryIdByName[trimmed]
-            counts[key] = if (categoryId != null) categoryBookMap[categoryId]?.size ?: 0 else 0
+        for (category in categories) {
+            val key = BookshelfCategory.Custom(category.name).key
+            counts[key] = categoryBookMap[category.id]?.size ?: 0
         }
         return counts
     }
@@ -359,12 +431,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private var refreshJob: Job? = null
 
     /**
-     * 下拉刷新总调度入口
-     *
-     * 协调执行三级任务管道：
-     * T1: 存量图书物理探针巡检与原位自愈（基础必选）
-     * T2: 配置目录增量扫描与新书自动入库（可选项，由 refreshAutoScan 控制）
-     * T3: 云端同步拉取快照并合并阅读进度（可选项，由 refreshCloudSync 控制）
+     * 下拉刷新总调度入口，严格执行两阶段串行屏障：
+     * 阶段一顺序完成本地存量巡检与增量扫描入库，确保本地 fileHash 与书籍集合处于权威一致态；
+     * 阶段二再拉取并合并云端快照，消除 SQLite 写锁竞争与脏基线合并风险。
      */
     fun refreshBookshelf() {
         if (_isRefreshing.value || refreshJob?.isActive == true) return
@@ -376,50 +445,52 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 val currentBookshelfSettings = settingsStore.settingsFlow.first()
                 val currentMgmtSettings = bookManagementStore.settingsFlow.first()
 
-                val summary = coroutineScope {
-                    // 并发调度 T3（网络 I/O 与本地磁盘探针并发执行，大幅缩减总挂起耗时）
-                    val cloudDeferred = async {
-                        try {
-                            if (currentBookshelfSettings.refreshCloudSync) {
-                                val syncResult = cloudSyncRepository.pullActive()
-                                syncResult.fold(
-                                    onSuccess = { content ->
-                                        if (content.isNullOrBlank()) CloudSyncOutcome.Skipped else CloudSyncOutcome.Success
-                                    },
-                                    onFailure = { error -> CloudSyncOutcome.Failed(error.message) }
-                                )
-                            } else {
-                                CloudSyncOutcome.Skipped
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            CloudSyncOutcome.Failed(e.message)
-                        }
-                    }
-
-                    // ===== T1: 基础必选（存量图书物理探针巡检与原位自愈） =====
-                    val inspection = runCatching {
-                        bookLibraryService.inspectAndHealAllBooks()
-                    }.getOrDefault(BookshelfInspectionResult())
-
-                    // ===== T2: 可选项（配置目录增量扫描与新书自动入库） =====
-                    var importedCount = 0
-                    if (currentBookshelfSettings.refreshAutoScan && currentMgmtSettings.scanDirectories.isNotEmpty()) {
-                        runCatching {
-                            importedCount = bookLibraryService.scanAndImport(currentMgmtSettings)
-                            if (importedCount > 0) {
-                                bookManagementStore.updateLastScanTimestamp(System.currentTimeMillis())
-                            }
-                        }
-                    }
-
-                    BookshelfRefreshSummary(
-                        inspection = inspection,
-                        importedCount = importedCount,
-                        cloudSyncOutcome = cloudDeferred.await()
-                    )
+                // 阶段一：本地存量巡检与增量扫描入库
+                val inspection = try {
+                    bookLibraryService.inspectAndHealAllBooks()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    BookshelfInspectionResult()
                 }
+
+                var importedCount = 0
+                if (currentBookshelfSettings.refreshAutoScan && currentMgmtSettings.scanDirectories.isNotEmpty()) {
+                    try {
+                        importedCount = bookLibraryService.scanAndImport(currentMgmtSettings)
+                        if (importedCount > 0) {
+                            bookManagementStore.updateLastScanTimestamp(System.currentTimeMillis())
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    }
+                }
+
+                // 阶段二：基于一致的本地书籍基线执行云端拉取与合并
+                val cloudSyncOutcome = try {
+                    if (currentBookshelfSettings.refreshCloudSync) {
+                        val syncResult = cloudSyncRepository.pullActive()
+                        syncResult.fold(
+                            onSuccess = { content ->
+                                if (content.isNullOrBlank()) CloudSyncOutcome.Skipped else CloudSyncOutcome.Success
+                            },
+                            onFailure = { error -> CloudSyncOutcome.Failed(error.message) }
+                        )
+                    } else {
+                        CloudSyncOutcome.Skipped
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    CloudSyncOutcome.Failed(e.message)
+                }
+
+                val summary = BookshelfRefreshSummary(
+                    inspection = inspection,
+                    importedCount = importedCount,
+                    cloudSyncOutcome = cloudSyncOutcome
+                )
 
                 awaitMinimumRefreshVisible(startedAt)
                 _refreshSummary.emit(summary)
@@ -452,10 +523,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
      */
     fun selectCategory(category: BookshelfCategory) {
         _activeGroupKey.value = null
-        pendingCategory.value = category
-        viewModelScope.launch {
-            settingsStore.selectCategory(category)
-        }
+        categorySelectionCoordinator.select(category)
     }
 
     /**
@@ -498,12 +566,20 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     /**
      * 新增自定义书架分类。
      */
-    fun addCategory(categoryName: String) {
-        val trimmed = categoryName.trim()
-        if (trimmed.isEmpty()) return
-        viewModelScope.launch {
-            categoryRepository.getOrCreateCategory(trimmed)
-            settingsStore.addCategory(trimmed)
+    fun addCategory(categoryName: String, selectAfterCreate: Boolean = true) {
+        val sanitized = categoryName.replace("\n", "").replace("\r", "").trim()
+        if (sanitized.isEmpty()) return
+        if (!selectAfterCreate) {
+            viewModelScope.launch {
+                categoryRepository.getOrCreateCategory(sanitized)
+            }
+            return
+        }
+        _activeGroupKey.value = null
+        val newCategory = BookshelfCategory.Custom(sanitized)
+        categorySelectionCoordinator.addAndSelect(initialCategory = newCategory) {
+            val created = categoryRepository.getOrCreateCategory(sanitized)
+            BookshelfCategory.Custom(created.name)
         }
     }
 
@@ -554,5 +630,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
     private companion object {
         const val REFRESH_MIN_VISIBLE_MS = 600L
+        const val CATEGORY_CONFIRM_TIMEOUT_MS = 1500L
     }
 }

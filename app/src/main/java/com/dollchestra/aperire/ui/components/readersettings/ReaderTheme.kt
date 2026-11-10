@@ -16,7 +16,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 import com.dollchestra.aperire.domain.reader.ReadingSettings
-import com.dollchestra.aperire.domain.reader.ReadingThemePreset
+import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
 
 // =============================================================================
@@ -97,11 +97,14 @@ data class BuiltInReaderTheme(
  */
 val BuiltInReaderThemes: List<BuiltInReaderTheme> = listOf(
     BuiltInReaderTheme("paper", R.string.theme_paper, "#F9F9FA", "#18191B", "#000000", "#ADADAD"),
-    BuiltInReaderTheme("wheat", R.string.theme_wheat, "#F5EEDC", "#382B1E", "#181512", "#C8BEB0"),
+    BuiltInReaderTheme(ReadingSettings.DEFAULT_THEME_ID, R.string.theme_wheat, "#F5EEDC", "#382B1E", "#181512", "#C8BEB0"),
     BuiltInReaderTheme("grass", R.string.theme_grass, "#EBF3EA", "#1E2D20", "#121913", "#B8C7B9"),
     BuiltInReaderTheme("deep_sea", R.string.theme_deep_sea, "#EEF3F8", "#1B2735", "#0E1724", "#96A9BC"),
     BuiltInReaderTheme("sunset", R.string.theme_sunset, "#FBF0E6", "#3D2618", "#1B1410", "#D1BAA8")
 )
+
+private fun defaultBuiltInTheme(): BuiltInReaderTheme =
+    BuiltInReaderThemes.firstOrNull { it.id == ReadingSettings.DEFAULT_THEME_ID } ?: BuiltInReaderThemes[1]
 
 /**
  * 供 Compose UI 快速获取带当前语言本地化名称的内置主题列表。
@@ -156,29 +159,25 @@ fun ReaderThemeItem.toReadingColors(isDark: Boolean): ReadingColors {
 }
 
 /**
- * 将预设枚举转换为 [ReadingColors] 运行时模型（以 [BuiltInReaderThemes] 为单一事实源）。
- */
-fun ReadingThemePreset.toColors(isDark: Boolean = false): ReadingColors {
-    val theme = BuiltInReaderThemes.find { it.id == this.id } ?: BuiltInReaderThemes[1]
-    return theme.toReadingColors(isDark)
-}
-
-/**
  * 从阅读器偏好与系统深色模式状态中解析当前应生效的 [ReadingColors]。
  */
 fun ReadingSettings.resolveColors(isSystemInDark: Boolean): ReadingColors {
-    val isDark = if (themeFollowSystem) isSystemInDark else themeManualDarkMode
+    val isDark = when (themeMode) {
+        DarkModePreference.System -> isSystemInDark
+        DarkModePreference.Light -> false
+        DarkModePreference.Dark -> true
+    }
     val customTheme = customThemes.find { it.id.equals(selectedThemeId, ignoreCase = true) }
     if (customTheme != null) {
         return customTheme.toReadingColors(isDark)
     }
     val builtIn = BuiltInReaderThemes.find { it.id.equals(selectedThemeId, ignoreCase = true) }
-        ?: (BuiltInReaderThemes.find { it.id == themePreset.id } ?: BuiltInReaderThemes[1])
+        ?: defaultBuiltInTheme()
     return builtIn.toReadingColors(isDark)
 }
 
 /** 全局阅读色彩方案 CompositionLocal，默认使用麦芒小麦色（Wheat）。 */
-val LocalReadingColors = staticCompositionLocalOf { ReadingThemePreset.Wheat.toColors(isDark = false) }
+val LocalReadingColors = staticCompositionLocalOf { defaultBuiltInTheme().toReadingColors(isDark = false) }
 
 /**
  * 阅读器专属色彩上下文提供器（基于阅读设置动态解析）。

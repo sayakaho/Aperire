@@ -64,6 +64,7 @@ import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.ui.navigation.LocalActiveCoverTransition
 import com.dollchestra.aperire.ui.navigation.bookCoverSharedBounds
@@ -410,18 +411,17 @@ private fun rememberLiteraryCoverPalette(title: String): LiteraryCoverPalette {
  */
 fun resolveCoverFile(
     context: Context,
-    bookId: Long?,
+    @Suppress("UNUSED_PARAMETER") bookId: Long?,
     coverPath: String?,
     bookUuid: String? = null
 ): java.io.File? {
     val candidateKeys = listOfNotNull(
-        coverPath?.takeIf { it.isNotEmpty() },
-        bookId?.let { "covers/$it.jpg" },
-        bookUuid?.takeIf { it.isNotEmpty() }?.let { "covers/$it.jpg" }
-    )
+        coverPath?.takeIf { it.isNotBlank() },
+        bookUuid?.takeIf { it.isNotBlank() }?.let { BookStorageHelper.resolveCoverRelativePath(it) }
+    ).distinct()
     return candidateKeys.firstNotNullOfOrNull { relativePath ->
         val file = java.io.File(context.filesDir, relativePath)
-        if (file.exists() && file.length() > 0) file else null
+        if (file.isFile && file.length() > 0L) file else null
     }
 }
 

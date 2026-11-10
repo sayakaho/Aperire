@@ -16,58 +16,92 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.StorageBreakdown
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val BYTES_PER_MIB = 1024L * 1024L
+
+private val BooksCategoryColor = Color(0xFF6B9B62)
+private val CoversCategoryColor = Color(0xFF5A8E94)
+private val RecordsCategoryColor = Color(0xFF546F52)
+private val AppDataCategoryColor = Color(0xFF7A8673)
+
+private const val CATEGORY_ID_BOOKS = "books"
+private const val CATEGORY_ID_COVERS = "covers"
+private const val CATEGORY_ID_RECORDS = "records"
+private const val CATEGORY_ID_APP_DATA = "app_data"
+
+/**
+ * 存储设置页面的互斥操作阶段状态机，同一时刻仅允许处于单一业务阶段。
+ */
+sealed interface StorageOperationState {
+    data object Idle : StorageOperationState
+    data object CalculatingStorage : StorageOperationState
+    data object PreparingRestore : StorageOperationState
+    data class AwaitingRestoreConfirmation(
+        val json: String,
+        val summary: BackupSnapshotSummary,
+        val scope: DataScopeOptions = DataScopeOptions.ALL
+    ) : StorageOperationState
+    data object Exporting : StorageOperationState
+    data class Restoring(
+        val json: String,
+        val summary: BackupSnapshotSummary,
+        val scope: DataScopeOptions
+    ) : StorageOperationState
+    data object CleaningCache : StorageOperationState
+    data object CleaningCovers : StorageOperationState
+}
 
 data class StorageSettingsUiState(
     val storageBreakdown: StorageBreakdown = StorageBreakdown(),
     val storageCategories: List<StorageCategoryItem> = defaultStorageCategories(),
-    val isCalculatingStorage: Boolean = false,
-    val isExporting: Boolean = false,
-    val isRestoring: Boolean = false,
-    val isCleaningCache: Boolean = false,
-    val isCleaningCovers: Boolean = false,
+    val operation: StorageOperationState = StorageOperationState.Idle,
     val exportScope: DataScopeOptions = DataScopeOptions.ALL,
-    val pendingRestoreJson: String? = null,
-    val pendingRestoreSummary: BackupSnapshotSummary? = null,
-    val restoreScope: DataScopeOptions = DataScopeOptions.ALL,
     val userMessage: UiMessage? = null
+) {
+    val isIdle: Boolean
+        get() = operation is StorageOperationState.Idle
+}
+
+internal data class PreparedBackupSnapshot(
+    val json: String,
+    val summary: BackupSnapshotSummary
 )
 
 /**
- * 本地物理存储分析与数据备份恢复状态机。
+ * 协调存储统计、备份导出、快照恢复与空间治理的原子互斥状态机。
  */
-class StorageSettingsViewModel(
-    application: Application
-) : AndroidViewModel(application) {
-
-    private val storageInspector = AppDataRegistry.storageInspector(application)
-    private val syncCoordinator = AppDataRegistry.syncCoordinator(application)
-    private val bookRepository = AppDataRegistry.bookRepository(application)
-
+internal class StorageSettingsCoordinator(
+    private val scope: CoroutineScope,
+    private val queryStorageBreakdown: suspend () -> StorageBreakdown,
+    private val restoreSnapshot: suspend (json: String, scope: DataScopeOptions) -> Unit,
+    private val clearTemporaryCache: suspend () -> Long,
+    private val cleanOrphanCoversTask: suspend () -> Int
+) {
     private val _uiState = MutableStateFlow(StorageSettingsUiState())
     val uiState: StateFlow<StorageSettingsUiState> = _uiState.asStateFlow()
 
-    init {
-        refreshStorage()
-    }
-
-    fun refreshStorage() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isCalculatingStorage = true) }
-            val breakdown = storageInspector.queryStorageBreakdown()
-            _uiState.update {
-                it.copy(
-                    storageBreakdown = breakdown,
-                    storageCategories = breakdown.toStorageCategories(),
-                    isCalculatingStorage = false
-                )
+    fun refreshStorage(): Job? {
+        tryTransitionFromIdle(StorageOperationState.CalculatingStorage) ?: return null
+        val job = scope.launch {
+            executeStorageCalculation()
+        }
+        job.invokeOnCompletion { cause ->
+            if (cause != null) {
+                resetCalculatingToIdle()
             }
         }
+        return job
     }
 
     fun updateExportScope(scope: DataScopeOptions) {
@@ -75,173 +109,467 @@ class StorageSettingsViewModel(
     }
 
     fun updateRestoreScope(scope: DataScopeOptions) {
-        _uiState.update { it.copy(restoreScope = scope) }
+        _uiState.update { current ->
+            val op = current.operation
+            if (op is StorageOperationState.AwaitingRestoreConfirmation) {
+                current.copy(operation = op.copy(scope = scope))
+            } else {
+                current
+            }
+        }
     }
 
-    fun exportBackup(uri: Uri, context: Context) {
-        if (_uiState.value.isExporting) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isExporting = true) }
-            runCatching {
-                val payload = syncCoordinator.buildSnapshotPayload(_uiState.value.exportScope)
-                context.contentResolver.openOutputStream(uri)?.use { stream ->
-                    stream.write(payload.toByteArray(Charsets.UTF_8))
-                } ?: error("Failed to open output stream")
-            }.onSuccess {
-                _uiState.update {
-                    it.copy(
-                        isExporting = false,
+    fun exportBackup(exportAction: suspend (DataScopeOptions) -> Unit): Job? {
+        val startState = tryTransitionFromIdle(StorageOperationState.Exporting) ?: return null
+        val job = scope.launch {
+            try {
+                exportAction(startState.exportScope)
+                _uiState.update { current ->
+                    current.copy(
+                        operation = if (current.operation is StorageOperationState.Exporting) {
+                            StorageOperationState.Idle
+                        } else {
+                            current.operation
+                        },
                         userMessage = UiMessage(R.string.data_backup_export_success)
                     )
                 }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        isExporting = false,
-                        userMessage = UiMessage(R.string.data_backup_export_failed, err.localizedMessage)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                _uiState.update { current ->
+                    current.copy(
+                        operation = if (current.operation is StorageOperationState.Exporting) {
+                            StorageOperationState.Idle
+                        } else {
+                            current.operation
+                        },
+                        userMessage = UiMessage(R.string.data_backup_export_failed, err.describe())
                     )
+                }
+            } finally {
+                _uiState.update { current ->
+                    if (current.operation is StorageOperationState.Exporting) {
+                        current.copy(operation = StorageOperationState.Idle)
+                    } else {
+                        current
+                    }
                 }
             }
         }
-    }
-
-    fun prepareRestore(uri: Uri, context: Context) {
-        viewModelScope.launch {
-            val jsonContent = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-            }.getOrNull()
-
-            if (jsonContent.isNullOrBlank()) {
-                _uiState.update { it.copy(userMessage = UiMessage(R.string.data_backup_invalid_file)) }
-                return@launch
-            }
-
-            val summary = runCatching {
-                syncCoordinator.parseSnapshotSummary(jsonContent)
-            }.getOrNull()
-
-            if (summary == null) {
-                _uiState.update { it.copy(userMessage = UiMessage(R.string.data_backup_invalid_file)) }
-            } else {
-                _uiState.update {
-                    it.copy(
-                        pendingRestoreJson = jsonContent,
-                        pendingRestoreSummary = summary,
-                        restoreScope = DataScopeOptions.ALL
-                    )
+        job.invokeOnCompletion { cause ->
+            if (cause != null) {
+                _uiState.update { current ->
+                    if (current.operation is StorageOperationState.Exporting) {
+                        current.copy(operation = StorageOperationState.Idle)
+                    } else {
+                        current
+                    }
                 }
             }
         }
+        return job
     }
 
-    fun confirmRestore() {
-        val json = _uiState.value.pendingRestoreJson ?: return
-        val scope = _uiState.value.restoreScope
-        if (_uiState.value.isRestoring) return
+    fun prepareRestore(loadSnapshot: suspend () -> PreparedBackupSnapshot?): Job? {
+        tryTransitionFromIdle(StorageOperationState.PreparingRestore) ?: return null
+        val job = scope.launch {
+            try {
+                val prepared = loadSnapshot()
+                if (prepared == null) {
+                    _uiState.update { current ->
+                        current.copy(
+                            operation = if (current.operation is StorageOperationState.PreparingRestore) {
+                                StorageOperationState.Idle
+                            } else {
+                                current.operation
+                            },
+                            userMessage = UiMessage(R.string.data_backup_invalid_file)
+                        )
+                    }
+                } else {
+                    _uiState.update { current ->
+                        current.copy(
+                            operation = StorageOperationState.AwaitingRestoreConfirmation(
+                                json = prepared.json,
+                                summary = prepared.summary,
+                                scope = DataScopeOptions.ALL
+                            )
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { current ->
+                    current.copy(
+                        operation = if (current.operation is StorageOperationState.PreparingRestore) {
+                            StorageOperationState.Idle
+                        } else {
+                            current.operation
+                        },
+                        userMessage = UiMessage(R.string.data_backup_invalid_file)
+                    )
+                }
+            } finally {
+                _uiState.update { current ->
+                    if (current.operation is StorageOperationState.PreparingRestore) {
+                        current.copy(operation = StorageOperationState.Idle)
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+        job.invokeOnCompletion { cause ->
+            if (cause != null) {
+                _uiState.update { current ->
+                    if (current.operation is StorageOperationState.PreparingRestore) {
+                        current.copy(operation = StorageOperationState.Idle)
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+        return job
+    }
 
-        viewModelScope.launch {
-            _uiState.update { it.copy(isRestoring = true) }
-            runCatching {
-                syncCoordinator.restoreLocalSnapshot(json, scope)
-            }.onSuccess {
-                _uiState.update {
-                    it.copy(
-                        isRestoring = false,
-                        pendingRestoreJson = null,
-                        pendingRestoreSummary = null,
+    fun confirmRestore(): Job? {
+        val awaiting = tryStartRestore() ?: return null
+        val job = scope.launch {
+            var restoreSucceeded = false
+            try {
+                restoreSnapshot(awaiting.json, awaiting.scope)
+                _uiState.update { current ->
+                    current.copy(
+                        operation = StorageOperationState.CalculatingStorage,
                         userMessage = UiMessage(R.string.data_backup_restore_success)
                     )
                 }
-                refreshStorage()
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        isRestoring = false,
-                        userMessage = UiMessage(R.string.data_backup_restore_failed, err.localizedMessage)
+                restoreSucceeded = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                _uiState.update { current ->
+                    current.copy(
+                        operation = awaiting,
+                        userMessage = UiMessage(R.string.data_backup_restore_failed, err.describe())
                     )
+                }
+            } finally {
+                if (!restoreSucceeded) {
+                    _uiState.update { current ->
+                        if (current.operation is StorageOperationState.Restoring) {
+                            current.copy(operation = awaiting)
+                        } else {
+                            current
+                        }
+                    }
+                }
+            }
+            if (restoreSucceeded) {
+                executeStorageCalculation()
+            }
+        }
+        job.invokeOnCompletion { cause ->
+            if (cause != null) {
+                _uiState.update { current ->
+                    when (current.operation) {
+                        is StorageOperationState.Restoring -> current.copy(operation = awaiting)
+                        is StorageOperationState.CalculatingStorage -> current.copy(operation = StorageOperationState.Idle)
+                        else -> current
+                    }
                 }
             }
         }
+        return job
     }
 
     fun cancelRestore() {
-        _uiState.update {
-            it.copy(
-                pendingRestoreJson = null,
-                pendingRestoreSummary = null
-            )
-        }
-    }
-
-    fun clearCache() {
-        if (_uiState.value.isCleaningCache) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isCleaningCache = true) }
-            val freedBytes = storageInspector.clearTemporaryCache()
-            val freedMb = (freedBytes / (1024 * 1024)).coerceAtLeast(0)
-            _uiState.update {
-                it.copy(
-                    isCleaningCache = false,
-                    userMessage = UiMessage(R.string.data_backup_cache_cleared, "${freedMb}MB")
-                )
-            }
-            refreshStorage()
-        }
-    }
-
-    fun cleanOrphanCovers() {
-        if (_uiState.value.isCleaningCovers) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isCleaningCovers = true) }
-            val activeUuids = bookRepository.getAllBooks().first().map { it.bookUuid }.toSet()
-            val deletedCount = storageInspector.cleanOrphanCovers(activeUuids)
-            val msg = if (deletedCount > 0) {
-                UiMessage(R.string.data_backup_orphan_covers_cleaned, deletedCount.toString())
+        _uiState.update { current ->
+            if (current.operation is StorageOperationState.AwaitingRestoreConfirmation) {
+                current.copy(operation = StorageOperationState.Idle)
             } else {
-                UiMessage(R.string.data_backup_no_orphan_covers)
+                current
             }
-            _uiState.update {
-                it.copy(
-                    isCleaningCovers = false,
-                    userMessage = msg
-                )
-            }
-            refreshStorage()
         }
+    }
+
+    fun clearCache(): Job? {
+        tryTransitionFromIdle(StorageOperationState.CleaningCache) ?: return null
+        val job = scope.launch {
+            var cleared = false
+            try {
+                val freedBytes = clearTemporaryCache()
+                val freedMb = (freedBytes / BYTES_PER_MIB).coerceAtLeast(0L)
+                _uiState.update { current ->
+                    current.copy(
+                        operation = StorageOperationState.CalculatingStorage,
+                        userMessage = UiMessage(R.string.data_backup_cache_cleared, "${freedMb}MB")
+                    )
+                }
+                cleared = true
+            } finally {
+                if (!cleared) {
+                    _uiState.update { current ->
+                        if (current.operation is StorageOperationState.CleaningCache) {
+                            current.copy(operation = StorageOperationState.Idle)
+                        } else {
+                            current
+                        }
+                    }
+                }
+            }
+            if (cleared) {
+                executeStorageCalculation()
+            }
+        }
+        job.invokeOnCompletion { cause ->
+            if (cause != null) {
+                _uiState.update { current ->
+                    when (current.operation) {
+                        is StorageOperationState.CleaningCache,
+                        is StorageOperationState.CalculatingStorage -> current.copy(operation = StorageOperationState.Idle)
+                        else -> current
+                    }
+                }
+            }
+        }
+        return job
+    }
+
+    fun cleanOrphanCovers(): Job? {
+        tryTransitionFromIdle(StorageOperationState.CleaningCovers) ?: return null
+        val job = scope.launch {
+            var cleaned = false
+            try {
+                val deletedCount = cleanOrphanCoversTask()
+                val msg = if (deletedCount > 0) {
+                    UiMessage(R.string.data_backup_orphan_covers_cleaned, deletedCount.toString())
+                } else {
+                    UiMessage(R.string.data_backup_no_orphan_covers)
+                }
+                _uiState.update { current ->
+                    current.copy(
+                        operation = StorageOperationState.CalculatingStorage,
+                        userMessage = msg
+                    )
+                }
+                cleaned = true
+            } finally {
+                if (!cleaned) {
+                    _uiState.update { current ->
+                        if (current.operation is StorageOperationState.CleaningCovers) {
+                            current.copy(operation = StorageOperationState.Idle)
+                        } else {
+                            current
+                        }
+                    }
+                }
+            }
+            if (cleaned) {
+                executeStorageCalculation()
+            }
+        }
+        job.invokeOnCompletion { cause ->
+            if (cause != null) {
+                _uiState.update { current ->
+                    when (current.operation) {
+                        is StorageOperationState.CleaningCovers,
+                        is StorageOperationState.CalculatingStorage -> current.copy(operation = StorageOperationState.Idle)
+                        else -> current
+                    }
+                }
+            }
+        }
+        return job
     }
 
     fun clearUserMessage() {
         _uiState.update { it.copy(userMessage = null) }
     }
 
-    private fun StorageBreakdown.toStorageCategories(): List<StorageCategoryItem> = listOf(
-        StorageCategoryItem(
-            id = "books",
-            nameRes = R.string.storage_category_books,
-            bytes = bookBytes,
-            color = Color(0xFF6B9B62),
-            icon = Icons.AutoMirrored.Filled.MenuBook
-        ),
-        StorageCategoryItem(
-            id = "covers",
-            nameRes = R.string.storage_category_covers,
-            bytes = coverBytes,
-            color = Color(0xFF5A8E94),
-            icon = Icons.Default.Image
-        ),
-        StorageCategoryItem(
-            id = "records",
-            nameRes = R.string.storage_category_records,
-            bytes = databaseBytes,
-            color = Color(0xFF546F52),
-            icon = Icons.Default.Bookmark
-        ),
-        StorageCategoryItem(
-            id = "app_data",
-            nameRes = R.string.storage_category_app_data,
-            bytes = cacheBytes,
-            color = Color(0xFF7A8673),
-            icon = Icons.Default.Settings
-        )
-    )
+    private suspend fun executeStorageCalculation() {
+        try {
+            val breakdown = queryStorageBreakdown()
+            _uiState.update { current ->
+                current.copy(
+                    storageBreakdown = breakdown,
+                    storageCategories = breakdown.toStorageCategories(),
+                    operation = if (current.operation is StorageOperationState.CalculatingStorage) {
+                        StorageOperationState.Idle
+                    } else {
+                        current.operation
+                    }
+                )
+            }
+        } finally {
+            resetCalculatingToIdle()
+        }
+    }
+
+    private fun resetCalculatingToIdle() {
+        _uiState.update { current ->
+            if (current.operation is StorageOperationState.CalculatingStorage) {
+                current.copy(operation = StorageOperationState.Idle)
+            } else {
+                current
+            }
+        }
+    }
+
+    private fun tryTransitionFromIdle(target: StorageOperationState): StorageSettingsUiState? {
+        while (true) {
+            val current = _uiState.value
+            if (current.operation !is StorageOperationState.Idle) return null
+            val next = current.copy(operation = target)
+            if (_uiState.compareAndSet(current, next)) return current
+        }
+    }
+
+    private fun tryStartRestore(): StorageOperationState.AwaitingRestoreConfirmation? {
+        while (true) {
+            val current = _uiState.value
+            val awaiting = current.operation as? StorageOperationState.AwaitingRestoreConfirmation ?: return null
+            val next = current.copy(
+                operation = StorageOperationState.Restoring(
+                    json = awaiting.json,
+                    summary = awaiting.summary,
+                    scope = awaiting.scope
+                )
+            )
+            if (_uiState.compareAndSet(current, next)) return awaiting
+        }
+    }
 }
+
+/**
+ * 本地物理存储分析与数据备份恢复 ViewModel。
+ */
+class StorageSettingsViewModel(
+    application: Application
+) : AndroidViewModel(application) {
+
+    private val storageInspector = AppDataRegistry.storageInspector(application)
+    private val cloudSyncRepository = AppDataRegistry.cloudSyncRepository(application)
+    private val bookRepository = AppDataRegistry.bookRepository(application)
+
+    private val coordinator = StorageSettingsCoordinator(
+        scope = viewModelScope,
+        queryStorageBreakdown = storageInspector::queryStorageBreakdown,
+        restoreSnapshot = cloudSyncRepository::restoreLocalSnapshot,
+        clearTemporaryCache = storageInspector::clearTemporaryCache,
+        cleanOrphanCoversTask = {
+            val books = bookRepository.getAllBooks().first()
+            val activeUuids = books.mapNotNull { it.bookUuid.takeIf(String::isNotBlank) }.toSet()
+            val activeCoverFileNames = books.mapNotNull {
+                it.coverPath?.substringAfterLast('/')?.takeIf(String::isNotEmpty)
+            }.toSet()
+            storageInspector.cleanOrphanCovers(activeUuids, activeCoverFileNames)
+        }
+    )
+
+    val uiState: StateFlow<StorageSettingsUiState> = coordinator.uiState
+
+    init {
+        refreshStorage()
+    }
+
+    fun refreshStorage() {
+        coordinator.refreshStorage()
+    }
+
+    fun updateExportScope(scope: DataScopeOptions) {
+        coordinator.updateExportScope(scope)
+    }
+
+    fun updateRestoreScope(scope: DataScopeOptions) {
+        coordinator.updateRestoreScope(scope)
+    }
+
+    fun exportBackup(uri: Uri, context: Context) {
+        val contentResolver = (context.applicationContext ?: context).contentResolver
+        coordinator.exportBackup { exportScope ->
+            val payload = cloudSyncRepository.buildLocalSnapshotPayload(exportScope)
+            withContext(Dispatchers.IO) {
+                contentResolver.openOutputStream(uri)?.use { stream ->
+                    stream.write(payload.toByteArray(Charsets.UTF_8))
+                } ?: error("Failed to open output stream")
+            }
+        }
+    }
+
+    fun prepareRestore(uri: Uri, context: Context) {
+        val contentResolver = (context.applicationContext ?: context).contentResolver
+        coordinator.prepareRestore {
+            withContext(Dispatchers.IO) {
+                val jsonContent = contentResolver.openInputStream(uri)
+                    ?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+                if (jsonContent.isNullOrBlank()) {
+                    null
+                } else {
+                    val summary = cloudSyncRepository.parseSnapshotSummary(jsonContent)
+                    PreparedBackupSnapshot(json = jsonContent, summary = summary)
+                }
+            }
+        }
+    }
+
+    fun confirmRestore() {
+        coordinator.confirmRestore()
+    }
+
+    fun cancelRestore() {
+        coordinator.cancelRestore()
+    }
+
+    fun clearCache() {
+        coordinator.clearCache()
+    }
+
+    fun cleanOrphanCovers() {
+        coordinator.cleanOrphanCovers()
+    }
+
+    fun clearUserMessage() {
+        coordinator.clearUserMessage()
+    }
+}
+
+private fun Throwable.describe(): String =
+    localizedMessage?.takeIf { it.isNotBlank() }
+        ?: message?.takeIf { it.isNotBlank() }
+        ?: javaClass.simpleName
+
+private fun StorageBreakdown.toStorageCategories(): List<StorageCategoryItem> = listOf(
+    StorageCategoryItem(
+        id = CATEGORY_ID_BOOKS,
+        nameRes = R.string.storage_category_books,
+        bytes = bookBytes,
+        color = BooksCategoryColor,
+        icon = Icons.AutoMirrored.Filled.MenuBook
+    ),
+    StorageCategoryItem(
+        id = CATEGORY_ID_COVERS,
+        nameRes = R.string.storage_category_covers,
+        bytes = coverBytes,
+        color = CoversCategoryColor,
+        icon = Icons.Default.Image
+    ),
+    StorageCategoryItem(
+        id = CATEGORY_ID_RECORDS,
+        nameRes = R.string.storage_category_records,
+        bytes = databaseBytes,
+        color = RecordsCategoryColor,
+        icon = Icons.Default.Bookmark
+    ),
+    StorageCategoryItem(
+        id = CATEGORY_ID_APP_DATA,
+        nameRes = R.string.storage_category_app_data,
+        bytes = cacheBytes,
+        color = AppDataCategoryColor,
+        icon = Icons.Default.Settings
+    )
+)

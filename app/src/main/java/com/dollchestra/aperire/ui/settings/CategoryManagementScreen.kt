@@ -41,11 +41,12 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +75,11 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.designsystem.kit.CreateCategoryDialog
@@ -92,6 +98,268 @@ sealed interface CategoryManagementAction {
     data object NavigateBack : CategoryManagementAction
 }
 
+private sealed interface CategoryManagementDialog {
+    data object Add : CategoryManagementDialog
+    data class Rename(val category: String, val input: String) : CategoryManagementDialog
+    data class Delete(val category: String) : CategoryManagementDialog
+}
+
+sealed interface CategoryDragState {
+    data object Idle : CategoryDragState
+
+    data class Dragging(
+        val category: String,
+        val initialIndex: Int,
+        val currentIndex: Int,
+        val initialTopY: Float,
+        val dragOffsetY: Float = 0f
+    ) : CategoryDragState {
+        val currentFloatingY: Float
+            get() = initialTopY + dragOffsetY
+    }
+
+    data class Settling(
+        val category: String,
+        val initialIndex: Int,
+        val targetIndex: Int,
+        val initialTopY: Float,
+        val targetTopY: Float
+    ) : CategoryDragState
+
+    val activeCategory: String?
+        get() = when (this) {
+            is Dragging -> category
+            is Settling -> category
+            Idle -> null
+        }
+
+    val isActive: Boolean
+        get() = this !is Idle
+
+    val isSettling: Boolean
+        get() = this is Settling
+}
+
+@Stable
+class CategoryReorderState(
+    initialCategories: List<String>,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+) {
+    var localCategories by mutableStateOf(initialCategories)
+        internal set
+
+    var dragState by mutableStateOf<CategoryDragState>(CategoryDragState.Idle)
+        internal set
+
+    var animationJob: Job? = null
+        internal set
+
+    val isDragging: Boolean
+        get() = dragState is CategoryDragState.Dragging
+
+    val isSettling: Boolean
+        get() = dragState is CategoryDragState.Settling
+
+    val isActive: Boolean
+        get() = dragState !is CategoryDragState.Idle
+
+    val activeCategory: String?
+        get() = dragState.activeCategory
+
+    fun syncExternalCategories(categories: List<String>) {
+        if (!isActive) {
+            localCategories = categories
+        }
+    }
+
+    fun startDrag(
+        category: String,
+        startY: Float,
+        onAnimateLift: (suspend CoroutineScope.() -> Unit)? = null
+    ): Boolean {
+        if (isActive) return false
+        val index = localCategories.indexOf(category)
+        if (index == -1) return false
+
+        animationJob?.cancel()
+        dragState = CategoryDragState.Dragging(
+            category = category,
+            initialIndex = index,
+            currentIndex = index,
+            initialTopY = startY,
+            dragOffsetY = 0f
+        )
+
+        if (onAnimateLift != null) {
+            val liftJob = scope.launch {
+                try {
+                    onAnimateLift(this)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    cancelDrag()
+                } finally {
+                    if (animationJob === coroutineContext[Job]) {
+                        animationJob = null
+                    }
+                }
+            }
+            if (liftJob.isActive) {
+                animationJob = liftJob
+            }
+        }
+        return true
+    }
+
+    fun onDragDelta(dragAmountY: Float, totalSlotHeightPx: Float): Boolean {
+        val current = dragState as? CategoryDragState.Dragging ?: return false
+        val newOffsetY = current.dragOffsetY + dragAmountY
+
+        val slotDelta = if (totalSlotHeightPx > 0f) {
+            (newOffsetY / totalSlotHeightPx).roundToInt()
+        } else {
+            0
+        }
+        val newTarget = (current.initialIndex + slotDelta).coerceIn(0, localCategories.size - 1)
+        val slotChanged = newTarget != current.currentIndex
+
+        if (slotChanged) {
+            val updated = localCategories.toMutableList()
+            val itemIdx = updated.indexOf(current.category)
+            if (itemIdx != -1 && itemIdx != newTarget) {
+                val item = updated.removeAt(itemIdx)
+                updated.add(newTarget, item)
+                localCategories = updated
+            }
+        }
+
+        dragState = current.copy(
+            dragOffsetY = newOffsetY,
+            currentIndex = newTarget
+        )
+        return slotChanged
+    }
+
+    fun onDragEnd(
+        targetTopY: Float,
+        onMove: (fromIndex: Int, toIndex: Int) -> Unit,
+        onAnimateSettle: (suspend CoroutineScope.() -> Unit)? = null
+    ) {
+        val current = dragState as? CategoryDragState.Dragging ?: run {
+            cancelDrag()
+            return
+        }
+
+        animationJob?.cancel()
+        val settling = CategoryDragState.Settling(
+            category = current.category,
+            initialIndex = current.initialIndex,
+            targetIndex = current.currentIndex,
+            initialTopY = current.initialTopY,
+            targetTopY = targetTopY
+        )
+        dragState = settling
+
+        val fromIndex = current.initialIndex
+        val toIndex = current.currentIndex
+
+        val job = scope.launch {
+            try {
+                onAnimateSettle?.invoke(this)
+                if (fromIndex != toIndex) {
+                    onMove(fromIndex, toIndex)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                if (dragState === settling) {
+                    dragState = CategoryDragState.Idle
+                }
+                if (animationJob === coroutineContext[Job]) {
+                    animationJob = null
+                }
+            }
+        }
+        if (job.isActive) {
+            animationJob = job
+        }
+    }
+
+    fun cancelDrag(onResetVisuals: (() -> Unit)? = null) {
+        val current = dragState
+        val job = animationJob
+        animationJob = null
+        job?.cancel()
+
+        when (current) {
+            is CategoryDragState.Dragging -> {
+                if (current.currentIndex != current.initialIndex) {
+                    revertCategoryPosition(current.category, current.initialIndex)
+                }
+            }
+            is CategoryDragState.Settling -> {
+                if (current.targetIndex != current.initialIndex) {
+                    revertCategoryPosition(current.category, current.initialIndex)
+                }
+            }
+            CategoryDragState.Idle -> Unit
+        }
+
+        dragState = CategoryDragState.Idle
+        onResetVisuals?.invoke()
+    }
+
+    fun cancelAndReset() {
+        cancelDrag()
+    }
+
+    private fun revertCategoryPosition(category: String, originalIndex: Int) {
+        val updated = localCategories.toMutableList()
+        val currentIdx = updated.indexOf(category)
+        if (currentIdx != -1 && currentIdx != originalIndex) {
+            val item = updated.removeAt(currentIdx)
+            val safeOriginal = originalIndex.coerceIn(0, updated.size)
+            updated.add(safeOriginal, item)
+            localCategories = updated
+        }
+    }
+
+    fun addLocalCategory(name: String) {
+        if (name !in localCategories) {
+            localCategories = localCategories + name
+        }
+    }
+
+    fun renameLocalCategory(oldName: String, newName: String) {
+        localCategories = if (newName in localCategories) {
+            localCategories.filter { it != oldName }
+        } else {
+            localCategories.map { if (it == oldName) newName else it }
+        }
+    }
+
+    fun deleteLocalCategory(name: String) {
+        localCategories = localCategories.filter { it != name }
+    }
+}
+
+@Composable
+fun rememberCategoryReorderState(
+    categories: List<String>,
+    scope: CoroutineScope = rememberCoroutineScope()
+): CategoryReorderState {
+    val state = remember(scope) {
+        CategoryReorderState(
+            initialCategories = categories,
+            scope = scope
+        )
+    }
+    LaunchedEffect(categories) {
+        state.syncExternalCategories(categories)
+    }
+    return state
+}
+
 /**
  * 自定义图书分类管理全屏界面。
  */
@@ -100,10 +368,10 @@ fun CategoryManagementScreen(
     viewModel: BookshelfSettingsViewModel,
     onBack: () -> Unit
 ) {
-    val settings by viewModel.settings.collectAsState()
+    val categories by viewModel.categories.collectAsState()
 
     CategoryManagementContent(
-        categories = settings.customCategories,
+        categories = categories,
         onAction = { action ->
             when (action) {
                 CategoryManagementAction.NavigateBack -> onBack()
@@ -127,29 +395,22 @@ fun CategoryManagementContent(
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
 
-    // 对话框状态
-    var showAddCategoryDialog by remember { mutableStateOf(false) }
-    var categoryToRename by remember { mutableStateOf<String?>(null) }
-    var renameInput by remember { mutableStateOf("") }
-    var categoryToDelete by remember { mutableStateOf<String?>(null) }
+    // 互斥对话框状态
+    var activeDialog by remember { mutableStateOf<CategoryManagementDialog?>(null) }
 
-    // 本地乐观分类列表：与 PixelPlayer 对齐，避免 DataStore 异步写入时的闪现与跳变
-    var localCategories by remember { mutableStateOf(categories) }
-    var isDraggingOrDropping by remember { mutableStateOf(false) }
+    val reorderState = rememberCategoryReorderState(categories = categories, scope = coroutineScope)
 
-    LaunchedEffect(categories) {
-        if (!isDraggingOrDropping) {
-            localCategories = categories
+    LaunchedEffect(activeDialog) {
+        if (activeDialog != null) {
+            reorderState.cancelAndReset()
         }
     }
 
-    // 拖拽与落点核心状态
-    var draggedCategory by remember { mutableStateOf<String?>(null) }
-    var initialDragIndex by remember { mutableIntStateOf(-1) }
-    var targetDropIndex by remember { mutableIntStateOf(-1) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    var initialItemTopY by remember { mutableFloatStateOf(0f) }
-    var isLanding by remember { mutableStateOf(false) }
+    DisposableEffect(reorderState) {
+        onDispose {
+            reorderState.cancelAndReset()
+        }
+    }
 
     // 统一的起落物理进度：0f 贴合列表槽位，1f 完整悬浮（统一驱动形变、高度、阴影、色彩与淡入淡出）
     val liftProgress = remember { Animatable(0f) }
@@ -171,7 +432,7 @@ fun CategoryManagementContent(
         contentBottomSpacing = 88.dp,
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = { showAddCategoryDialog = true },
+                onClick = { activeDialog = CategoryManagementDialog.Add },
                 icon = {
                     Icon(
                         imageVector = Icons.Default.Add,
@@ -184,7 +445,7 @@ fun CategoryManagementContent(
             )
         }
     ) { contentPadding ->
-        if (localCategories.isEmpty()) {
+        if (reorderState.localCategories.isEmpty()) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -209,24 +470,45 @@ fun CategoryManagementContent(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     itemsIndexed(
-                        items = localCategories,
+                        items = reorderState.localCategories,
                         key = { _, category -> category }
                     ) { index, category ->
-                        val isBeingDragged = category == draggedCategory
-                        val slotBaseShape = segmentedShape(index = index, count = localCategories.size)
-                        val slotListItemShapes = segmentedListItemShapes(index = index, count = localCategories.size)
+                        val activeCategory = reorderState.activeCategory
+                        val isBeingDragged = category == activeCategory
+                        val slotBaseShape = segmentedShape(index = index, count = reorderState.localCategories.size)
+                        val slotListItemShapes = segmentedListItemShapes(index = index, count = reorderState.localCategories.size)
 
                         // 严密相邻粘滞模型计算（仅影响紧邻的上方 item 与下方 item，范围收窄至约半身位）
-                        val currentSlotIndex = localCategories.indexOf(draggedCategory)
-                        val isNeighborAbove = draggedCategory != null && !isBeingDragged && currentSlotIndex != -1 && index == currentSlotIndex - 1
-                        val isNeighborBelow = draggedCategory != null && !isBeingDragged && currentSlotIndex != -1 && index == currentSlotIndex + 1
+                        val currentSlotIndex = if (activeCategory != null) reorderState.localCategories.indexOf(activeCategory) else -1
+                        val isNeighborAbove = activeCategory != null && !isBeingDragged && currentSlotIndex != -1 && index == currentSlotIndex - 1
+                        val isNeighborBelow = activeCategory != null && !isBeingDragged && currentSlotIndex != -1 && index == currentSlotIndex + 1
 
-                        val currentSlotY = itemRelativeTopPositions[draggedCategory]
-                            ?: (initialItemTopY + (currentSlotIndex - initialDragIndex) * totalSlotHeightPx)
+                        val initialDragIndex = when (val s = reorderState.dragState) {
+                            is CategoryDragState.Dragging -> s.initialIndex
+                            is CategoryDragState.Settling -> s.initialIndex
+                            CategoryDragState.Idle -> -1
+                        }
+                        val initialItemTopY = when (val s = reorderState.dragState) {
+                            is CategoryDragState.Dragging -> s.initialTopY
+                            is CategoryDragState.Settling -> s.initialTopY
+                            CategoryDragState.Idle -> 0f
+                        }
+                        val currentFloatingY = when (val s = reorderState.dragState) {
+                            is CategoryDragState.Dragging -> s.currentFloatingY
+                            is CategoryDragState.Settling -> floatingYAnim.value
+                            CategoryDragState.Idle -> 0f
+                        }
+
+                        val currentSlotY = if (activeCategory != null) {
+                            itemRelativeTopPositions[activeCategory]
+                                ?: (initialItemTopY + (currentSlotIndex - initialDragIndex) * totalSlotHeightPx)
+                        } else {
+                            0f
+                        }
 
                         // relativeFingerY: 悬浮卡片相对于当前占位插槽中心的相对垂直偏差
-                        val relativeFingerY = if (draggedCategory != null && initialDragIndex != -1) {
-                            floatingYAnim.value - currentSlotY
+                        val relativeFingerY = if (reorderState.isActive && initialDragIndex != -1) {
+                            currentFloatingY - currentSlotY
                         } else {
                             0f
                         }
@@ -364,66 +646,56 @@ fun CategoryManagementContent(
                                             .pointerInput(category) {
                                                 detectDragGesturesAfterLongPress(
                                                     onDragStart = {
+                                                        if (reorderState.isActive) return@detectDragGesturesAfterLongPress
+                                                        val startIdx = reorderState.localCategories.indexOf(category)
+                                                        if (startIdx == -1) return@detectDragGesturesAfterLongPress
                                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        val startIdx = localCategories.indexOf(category)
                                                         val startY = itemRelativeTopPositions[category]
                                                             ?: (listTopPaddingPx + startIdx * totalSlotHeightPx)
 
-                                                        isDraggingOrDropping = true
-                                                        isLanding = false
-                                                        draggedCategory = category
-                                                        initialDragIndex = startIdx
-                                                        targetDropIndex = startIdx
-                                                        initialItemTopY = startY
-                                                        dragOffsetY = 0f
-
-                                                        coroutineScope.launch {
-                                                            floatingYAnim.snapTo(startY)
-                                                            liftProgress.snapTo(0f)
-                                                            liftProgress.animateTo(
-                                                                targetValue = 1f,
-                                                                animationSpec = spring(
-                                                                    dampingRatio = 0.68f,
-                                                                    stiffness = Spring.StiffnessMediumLow
+                                                        reorderState.startDrag(
+                                                            category = category,
+                                                            startY = startY,
+                                                            onAnimateLift = {
+                                                                floatingYAnim.snapTo(startY)
+                                                                liftProgress.snapTo(0f)
+                                                                liftProgress.animateTo(
+                                                                    targetValue = 1f,
+                                                                    animationSpec = spring(
+                                                                        dampingRatio = 0.68f,
+                                                                        stiffness = Spring.StiffnessMediumLow
+                                                                    )
                                                                 )
-                                                            )
-                                                        }
+                                                            }
+                                                        )
                                                     },
                                                     onDrag = { change, dragAmount ->
+                                                        if (reorderState.dragState.activeCategory != category) return@detectDragGesturesAfterLongPress
                                                         change.consume()
-                                                        dragOffsetY += dragAmount.y
-                                                        coroutineScope.launch {
-                                                            floatingYAnim.snapTo(initialItemTopY + dragOffsetY)
-                                                        }
-
-                                                        val slotDelta = (dragOffsetY / totalSlotHeightPx).roundToInt()
-                                                        val newTarget = (initialDragIndex + slotDelta).coerceIn(0, localCategories.size - 1)
-                                                        if (newTarget != targetDropIndex) {
-                                                            val fromSlot = targetDropIndex
-                                                            targetDropIndex = newTarget
+                                                        val slotChanged = reorderState.onDragDelta(dragAmount.y, totalSlotHeightPx)
+                                                        if (slotChanged) {
                                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            if (draggedCategory != null && fromSlot != -1 && fromSlot != newTarget) {
-                                                                val updated = localCategories.toMutableList()
-                                                                val itemIdx = updated.indexOf(draggedCategory)
-                                                                if (itemIdx != -1 && itemIdx != newTarget) {
-                                                                    val item = updated.removeAt(itemIdx)
-                                                                    updated.add(newTarget, item)
-                                                                    localCategories = updated
-                                                                }
-                                                            }
                                                         }
                                                     },
                                                     onDragEnd = {
-                                                        if (draggedCategory != null && initialDragIndex != -1) {
-                                                            val activeCategory = draggedCategory!!
-                                                            val originalIndex = initialDragIndex
-                                                            val finalTargetIndex = targetDropIndex
+                                                        if (reorderState.dragState.activeCategory != category) return@detectDragGesturesAfterLongPress
+                                                        val dragging = reorderState.dragState as? CategoryDragState.Dragging ?: run {
+                                                            reorderState.cancelDrag {
+                                                                coroutineScope.launch { liftProgress.snapTo(0f) }
+                                                            }
+                                                            return@detectDragGesturesAfterLongPress
+                                                        }
 
-                                                            coroutineScope.launch {
-                                                                val targetY = itemRelativeTopPositions[activeCategory]
-                                                                    ?: (initialItemTopY + (finalTargetIndex - originalIndex) * totalSlotHeightPx)
-                                                                isLanding = true
+                                                        val targetY = itemRelativeTopPositions[dragging.category]
+                                                            ?: (dragging.initialTopY + (dragging.currentIndex - dragging.initialIndex) * totalSlotHeightPx)
 
+                                                        reorderState.onDragEnd(
+                                                            targetTopY = targetY,
+                                                            onMove = { fromIndex, toIndex ->
+                                                                onAction(CategoryManagementAction.MoveCategory(fromIndex, toIndex))
+                                                            },
+                                                            onAnimateSettle = {
+                                                                floatingYAnim.snapTo(dragging.currentFloatingY)
                                                                 launch {
                                                                     liftProgress.animateTo(
                                                                         targetValue = 0f,
@@ -440,75 +712,19 @@ fun CategoryManagementContent(
                                                                         stiffness = Spring.StiffnessMediumLow
                                                                     )
                                                                 )
-
-                                                                if (originalIndex != finalTargetIndex) {
-                                                                    onAction(CategoryManagementAction.MoveCategory(originalIndex, finalTargetIndex))
-                                                                }
                                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-
-                                                                draggedCategory = null
-                                                                initialDragIndex = -1
-                                                                targetDropIndex = -1
-                                                                dragOffsetY = 0f
-                                                                isLanding = false
-                                                                isDraggingOrDropping = false
                                                             }
-                                                        } else {
-                                                            draggedCategory = null
-                                                            initialDragIndex = -1
-                                                            targetDropIndex = -1
-                                                            dragOffsetY = 0f
-                                                            isLanding = false
-                                                            isDraggingOrDropping = false
-                                                        }
+                                                        )
                                                     },
                                                     onDragCancel = {
-                                                        if (draggedCategory != null && initialDragIndex != -1) {
-                                                            val activeCategory = draggedCategory!!
-                                                            val originalIndex = initialDragIndex
-
-                                                            coroutineScope.launch {
-                                                                val currentIdx = localCategories.indexOf(activeCategory)
-                                                                if (currentIdx != -1 && currentIdx != originalIndex) {
-                                                                    val updated = localCategories.toMutableList()
-                                                                    val item = updated.removeAt(currentIdx)
-                                                                    updated.add(originalIndex, item)
-                                                                    localCategories = updated
+                                                        if (reorderState.dragState.activeCategory != category) return@detectDragGesturesAfterLongPress
+                                                        reorderState.cancelDrag(
+                                                            onResetVisuals = {
+                                                                coroutineScope.launch {
+                                                                    liftProgress.snapTo(0f)
                                                                 }
-
-                                                                val targetY = itemRelativeTopPositions[activeCategory] ?: initialItemTopY
-                                                                isLanding = false
-
-                                                                launch {
-                                                                    liftProgress.animateTo(
-                                                                        targetValue = 0f,
-                                                                        animationSpec = spring(
-                                                                            dampingRatio = 0.75f,
-                                                                            stiffness = Spring.StiffnessMediumLow
-                                                                        )
-                                                                    )
-                                                                }
-                                                                floatingYAnim.animateTo(
-                                                                    targetValue = targetY,
-                                                                    animationSpec = spring(
-                                                                        dampingRatio = 0.75f,
-                                                                        stiffness = Spring.StiffnessMediumLow
-                                                                    )
-                                                                )
-
-                                                                draggedCategory = null
-                                                                initialDragIndex = -1
-                                                                targetDropIndex = -1
-                                                                dragOffsetY = 0f
-                                                                isDraggingOrDropping = false
                                                             }
-                                                        } else {
-                                                            draggedCategory = null
-                                                            initialDragIndex = -1
-                                                            targetDropIndex = -1
-                                                            dragOffsetY = 0f
-                                                            isDraggingOrDropping = false
-                                                        }
+                                                        )
                                                     }
                                                 )
                                             }
@@ -531,8 +747,7 @@ fun CategoryManagementContent(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         IconButton(
                                             onClick = {
-                                                categoryToRename = category
-                                                renameInput = category
+                                                activeDialog = CategoryManagementDialog.Rename(category, category)
                                             },
                                             modifier = Modifier.size(40.dp)
                                         ) {
@@ -544,7 +759,7 @@ fun CategoryManagementContent(
                                             )
                                         }
                                         IconButton(
-                                            onClick = { categoryToDelete = category },
+                                            onClick = { activeDialog = CategoryManagementDialog.Delete(category) },
                                             modifier = Modifier.size(40.dp)
                                         ) {
                                             Icon(
@@ -571,12 +786,28 @@ fun CategoryManagementContent(
                 }
 
                 // 2. 顶层独立悬浮卡片（Floating Overlay）：无强调色边框，纯净阴影与表面材质
-                if (draggedCategory != null) {
-                    val activeCategory = draggedCategory!!
+                val activeCategory = reorderState.activeCategory
+                if (activeCategory != null) {
                     val p = liftProgress.value.coerceIn(0f, 1f)
 
+                    val targetCount = reorderState.localCategories.size
+                    val targetDropIndex = when (val s = reorderState.dragState) {
+                        is CategoryDragState.Dragging -> s.currentIndex
+                        is CategoryDragState.Settling -> s.targetIndex
+                        CategoryDragState.Idle -> -1
+                    }
+                    val initialDragIndex = when (val s = reorderState.dragState) {
+                        is CategoryDragState.Dragging -> s.initialIndex
+                        is CategoryDragState.Settling -> s.initialIndex
+                        CategoryDragState.Idle -> -1
+                    }
+                    val currentFloatingY = when (val s = reorderState.dragState) {
+                        is CategoryDragState.Dragging -> s.currentFloatingY
+                        is CategoryDragState.Settling -> floatingYAnim.value
+                        CategoryDragState.Idle -> 0f
+                    }
+
                     // 落位目标插槽与起始插槽的形状规范（在起飞与落位飞行时动态 Morph）
-                    val targetCount = localCategories.size
                     val targetIdx = targetDropIndex.coerceIn(0, (targetCount - 1).coerceAtLeast(0))
                     val targetTopCorner = if (targetCount <= 1 || targetIdx == 0) 16.dp else 4.dp
                     val targetBottomCorner = if (targetCount <= 1 || targetIdx == targetCount - 1) 16.dp else 4.dp
@@ -585,8 +816,8 @@ fun CategoryManagementContent(
                     val initialTopCorner = if (targetCount <= 1 || initialIdx == 0) 16.dp else 4.dp
                     val initialBottomCorner = if (targetCount <= 1 || initialIdx == targetCount - 1) 16.dp else 4.dp
 
-                    val activeTopCorner = if (isLanding) targetTopCorner else initialTopCorner
-                    val activeBottomCorner = if (isLanding) targetBottomCorner else initialBottomCorner
+                    val activeTopCorner = if (reorderState.isSettling) targetTopCorner else initialTopCorner
+                    val activeBottomCorner = if (reorderState.isSettling) targetBottomCorner else initialBottomCorner
 
                     // 四角圆角随起落动画同频 Morph：从插槽规格(4dp/16dp)平滑过渡至独立浮空胶囊(16dp)或反向恢复
                     val currentTopStart = lerp(activeTopCorner, 16.dp, p)
@@ -678,7 +909,7 @@ fun CategoryManagementContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
-                            .offset { IntOffset(0, floatingYAnim.value.roundToInt()) }
+                            .offset { IntOffset(0, currentFloatingY.roundToInt()) }
                             .scale(currentScale)
                             .shadow(
                                 elevation = currentElevation,
@@ -691,71 +922,73 @@ fun CategoryManagementContent(
         }
     }
 
-    // 新增分类对话框
-    if (showAddCategoryDialog) {
-        CreateCategoryDialog(
-            onDismiss = { showAddCategoryDialog = false },
-            onConfirm = { trimmed ->
-                onAction(CategoryManagementAction.AddCategory(trimmed))
-                if (trimmed !in localCategories) {
-                    localCategories = localCategories + trimmed
+    // 互斥对话框展示
+    when (val dialog = activeDialog) {
+        CategoryManagementDialog.Add -> {
+            CreateCategoryDialog(
+                onDismiss = { activeDialog = null },
+                onConfirm = { raw ->
+                    val trimmed = raw.replace("\n", "").replace("\r", "").trim()
+                    if (trimmed.isNotEmpty()) {
+                        onAction(CategoryManagementAction.AddCategory(trimmed))
+                        reorderState.addLocalCategory(trimmed)
+                    }
+                    activeDialog = null
                 }
-            }
-        )
-    }
-
-    // 重命名分类对话框
-    categoryToRename?.let { target ->
-        AlertDialog(
-            onDismissRequest = { categoryToRename = null },
-            title = { Text(stringResource(R.string.bookshelf_settings_category_rename_title)) },
-            text = {
-                OutlinedTextField(
-                    value = renameInput,
-                    onValueChange = { renameInput = it },
-                    label = { Text(stringResource(R.string.bookshelf_add_category_hint)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val trimmed = renameInput.trim()
-                        if (trimmed.isNotEmpty()) {
-                            onAction(CategoryManagementAction.RenameCategory(target, trimmed))
-                            localCategories = localCategories.map { if (it == target) trimmed else it }
-                        }
-                        categoryToRename = null
-                    },
-                    enabled = renameInput.isNotBlank()
-                ) {
-                    Text(stringResource(R.string.action_confirm))
+            )
+        }
+        is CategoryManagementDialog.Rename -> {
+            var renameText by remember(dialog.category) { mutableStateOf(dialog.input) }
+            AlertDialog(
+                onDismissRequest = { activeDialog = null },
+                title = { Text(stringResource(R.string.bookshelf_settings_category_rename_title)) },
+                text = {
+                    OutlinedTextField(
+                        value = renameText,
+                        onValueChange = { renameText = it },
+                        label = { Text(stringResource(R.string.bookshelf_add_category_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val trimmed = renameText.replace("\n", "").replace("\r", "").trim()
+                            if (trimmed.isNotEmpty() && trimmed != dialog.category) {
+                                onAction(CategoryManagementAction.RenameCategory(dialog.category, trimmed))
+                                reorderState.renameLocalCategory(dialog.category, trimmed)
+                            }
+                            activeDialog = null
+                        },
+                        enabled = renameText.replace("\n", "").replace("\r", "").isNotBlank()
+                    ) {
+                        Text(stringResource(R.string.action_confirm))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { activeDialog = null }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { categoryToRename = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-        )
-    }
-
-    // 删除分类确认对话框
-    categoryToDelete?.let { target ->
-        AperireConfirmDialog(
-            title = stringResource(R.string.bookshelf_settings_category_delete_title),
-            message = stringResource(R.string.bookshelf_settings_category_delete_confirm, target),
-            icon = Icons.Default.Delete,
-            isDestructive = true,
-            confirmText = stringResource(R.string.action_delete),
-            onConfirm = {
-                onAction(CategoryManagementAction.DeleteCategory(target))
-                localCategories = localCategories.filter { it != target }
-                categoryToDelete = null
-            },
-            onDismiss = { categoryToDelete = null }
-        )
+            )
+        }
+        is CategoryManagementDialog.Delete -> {
+            AperireConfirmDialog(
+                title = stringResource(R.string.bookshelf_settings_category_delete_title),
+                message = stringResource(R.string.bookshelf_settings_category_delete_confirm, dialog.category),
+                icon = Icons.Default.Delete,
+                isDestructive = true,
+                confirmText = stringResource(R.string.action_delete),
+                onConfirm = {
+                    onAction(CategoryManagementAction.DeleteCategory(dialog.category))
+                    reorderState.deleteLocalCategory(dialog.category)
+                    activeDialog = null
+                },
+                onDismiss = { activeDialog = null }
+            )
+        }
+        null -> Unit
     }
 }
 

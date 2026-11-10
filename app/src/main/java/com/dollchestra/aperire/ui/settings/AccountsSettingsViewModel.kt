@@ -5,9 +5,13 @@ import android.app.PendingIntent
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.preferences.GoogleAccountStore
+import com.dollchestra.aperire.data.preferences.SyncSettingsStore
+import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.RemoteHttpException
 import com.dollchestra.aperire.data.remote.RemoteSyncException
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
@@ -21,6 +25,7 @@ import com.dollchestra.aperire.domain.system.UserProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.system.copyFromDataScope
 import com.dollchestra.aperire.domain.system.resolveUserProfile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,79 +33,118 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
 
-/**
- * WebDAV 连接探活与同步状态密封接口。
- */
-sealed interface WebDavConnectionState {
-    data object Disconnected : WebDavConnectionState
-    data object Connecting : WebDavConnectionState
-    data class Connected(val lastVerifiedTime: Long = System.currentTimeMillis()) : WebDavConnectionState
-    data class Error(val message: String, val timestamp: Long = System.currentTimeMillis()) : WebDavConnectionState
+sealed interface SyncServiceState {
+    data object Disconnected : SyncServiceState
+    data object Connecting : SyncServiceState
+    data class Connected(val lastVerifiedTime: Long = System.currentTimeMillis()) : SyncServiceState
+    data class Error(val message: String, val timestamp: Long = System.currentTimeMillis()) : SyncServiceState
 }
 
-/**
- * 面向用户展示的一次性 UI 提示消息模型。
- */
 data class UiMessage(
     @param:StringRes val resId: Int,
     val arg: String? = null
 )
 
-/**
- * 云端同步与账号设置界面的 UI 状态契约。
- */
+sealed interface AccountTaskState {
+    data object Idle : AccountTaskState
+    data object TestingConnection : AccountTaskState
+    data object Uploading : AccountTaskState
+    data object Syncing : AccountTaskState
+    data object GoogleSigningIn : AccountTaskState
+}
+
 data class AccountsUiState(
     val userProfile: UserProfile = UserProfile(),
     val selectedService: CloudServiceType = CloudServiceType.WebDAV,
-    val config: WebDavConfig = WebDavConfig(),
+    val draftConfig: WebDavConfig = WebDavConfig(),
     val savedConfig: WebDavConfig = WebDavConfig(),
     val googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
     val syncSettings: SyncSettings = SyncSettings(),
-    val connectionState: WebDavConnectionState = WebDavConnectionState.Disconnected,
+    val webDavState: SyncServiceState = SyncServiceState.Disconnected,
+    val googleDriveState: SyncServiceState = SyncServiceState.Disconnected,
     val lastUploadTime: Long = 0L,
     val lastSyncTime: Long = 0L,
-    val isTesting: Boolean = false,
-    val isUploading: Boolean = false,
-    val isSyncing: Boolean = false,
-    val isGoogleSigningIn: Boolean = false,
+    val taskState: AccountTaskState = AccountTaskState.Idle,
     val userMessage: UiMessage? = null,
     val pendingAuthIntent: PendingIntent? = null
-)
+) {
+    val config: WebDavConfig get() = draftConfig
+    val connectionState: SyncServiceState get() = webDavState
 
-/**
- * 云端账号认证与多端数据同步设置的 ViewModel。
- */
+    val currentServiceState: SyncServiceState
+        get() = when (selectedService) {
+            CloudServiceType.WebDAV -> webDavState
+            CloudServiceType.GoogleDrive -> googleDriveState
+        }
+}
+
 class AccountsSettingsViewModel(
     application: Application,
-    private val repository: CloudSyncRepository
+    private val savedStateHandle: SavedStateHandle,
+    private val repository: CloudSyncRepository,
+    private val webDavConfigStore: WebDavConfigStore = AppDataRegistry.webDavConfigStore(application),
+    private val googleAccountStore: GoogleAccountStore = AppDataRegistry.googleAccountStore(application),
+    private val syncSettingsStore: SyncSettingsStore = AppDataRegistry.syncSettingsStore(application),
+    private val googleAuthManager: GoogleAuthManager = AppDataRegistry.googleAuthManager(application)
 ) : AndroidViewModel(application) {
 
-    constructor(application: Application) : this(
+    constructor(
+        application: Application,
+        savedStateHandle: SavedStateHandle
+    ) : this(
         application = application,
+        savedStateHandle = savedStateHandle,
         repository = AppDataRegistry.cloudSyncRepository(application)
     )
 
-    private val webDavConfigStore = AppDataRegistry.webDavConfigStore(application)
-    private val googleAccountStore = AppDataRegistry.googleAccountStore(application)
-    private val syncSettingsStore = AppDataRegistry.syncSettingsStore(application)
-    private val googleAuthManager = AppDataRegistry.googleAuthManager(application)
+    internal val webDavMutex = Mutex()
+    internal val googleMutex = Mutex()
+
+    private val stateJson = Json { ignoreUnknownKeys = true }
 
     private val _selectedService = MutableStateFlow(CloudServiceType.WebDAV)
-    private val _uiConfig = MutableStateFlow(WebDavConfig())
-    private val _isTesting = MutableStateFlow(false)
-    private val _isUploading = MutableStateFlow(false)
-    private val _isSyncing = MutableStateFlow(false)
-    private val _isGoogleSigningIn = MutableStateFlow(false)
+    private val _draftConfig = MutableStateFlow(WebDavConfig())
+    private val _taskState = MutableStateFlow<AccountTaskState>(AccountTaskState.Idle)
     private val _userMessage = MutableStateFlow<UiMessage?>(null)
-    private val _connectionState = MutableStateFlow<WebDavConnectionState>(WebDavConnectionState.Disconnected)
+    private val _webDavState = MutableStateFlow<SyncServiceState>(SyncServiceState.Disconnected)
+    private val _googleDriveState = MutableStateFlow<SyncServiceState>(SyncServiceState.Disconnected)
     private val _pendingAuthIntent = MutableStateFlow<PendingIntent?>(null)
-    private var pendingGoogleProfile: GoogleAccountProfile? = null
+    private var isDraftInitialized = false
+
+    private var pendingGoogleProfile: GoogleAccountProfile?
+        get() = savedStateHandle.get<String>(KEY_PENDING_GOOGLE_PROFILE)?.let { raw ->
+            runCatching { stateJson.decodeFromString(GoogleAccountProfile.serializer(), raw) }.getOrNull()
+        }
+        set(value) {
+            if (value == null) {
+                savedStateHandle.remove<String>(KEY_PENDING_GOOGLE_PROFILE)
+            } else {
+                savedStateHandle[KEY_PENDING_GOOGLE_PROFILE] =
+                    stateJson.encodeToString(GoogleAccountProfile.serializer(), value)
+            }
+        }
 
     init {
         viewModelScope.launch {
             webDavConfigStore.configFlow.collect { saved ->
-                _uiConfig.value = saved
+                if (!isDraftInitialized) {
+                    _draftConfig.value = saved
+                    isDraftInitialized = true
+                }
+                if (_webDavState.value !is SyncServiceState.Error && _webDavState.value !is SyncServiceState.Connecting) {
+                    _webDavState.value = if (saved.isValid) SyncServiceState.Connected() else SyncServiceState.Disconnected
+                }
+            }
+        }
+        viewModelScope.launch {
+            googleAccountStore.profileFlow.collect { profile ->
+                if (_googleDriveState.value !is SyncServiceState.Error && _googleDriveState.value !is SyncServiceState.Connecting) {
+                    _googleDriveState.value = if (profile.isConfigured) SyncServiceState.Connected() else SyncServiceState.Disconnected
+                }
             }
         }
     }
@@ -108,12 +152,17 @@ class AccountsSettingsViewModel(
     val uiState: StateFlow<AccountsUiState> = combine(
         combine(
             _selectedService,
-            _uiConfig,
-            _connectionState,
+            _draftConfig,
+            _webDavState,
+        ) { service, draft, davState ->
+            Triple(service, draft, davState)
+        },
+        combine(
+            _googleDriveState,
             googleAccountStore.profileFlow,
             webDavConfigStore.configFlow
-        ) { service, config, conn, google, savedConfig ->
-            Tuple5(service, config, conn, google, savedConfig)
+        ) { gState, google, savedConfig ->
+            Triple(gState, google, savedConfig)
         },
         combine(
             webDavConfigStore.lastUploadTimeFlow,
@@ -124,34 +173,30 @@ class AccountsSettingsViewModel(
             Tuple4(webDavUp, webDavSync, googleUp, googleSync)
         },
         combine(
-            _isTesting,
-            _isUploading,
-            _isSyncing,
+            _taskState,
             _userMessage,
-            combine(_isGoogleSigningIn, _pendingAuthIntent) { signingIn, authIntent -> signingIn to authIntent }
-        ) { testing, uploading, syncing, msg, (signingIn, authIntent) ->
-            Tuple6(testing, uploading, syncing, signingIn, msg, authIntent)
-        },
-        syncSettingsStore.settingsFlow
-    ) { baseState, times, tuple, syncSettings ->
-        val profile = resolveUserProfile(baseState.d, baseState.e)
-        val isGoogleSelected = baseState.a == CloudServiceType.GoogleDrive
+            _pendingAuthIntent,
+            syncSettingsStore.settingsFlow
+        ) { taskState, msg, authIntent, syncSettings ->
+            Tuple4(taskState, msg, authIntent, syncSettings)
+        }
+    ) { (service, draft, davState), (gState, google, savedConfig), times, (taskState, msg, authIntent, syncSettings) ->
+        val profile = resolveUserProfile(google, savedConfig)
+        val isGoogleSelected = service == CloudServiceType.GoogleDrive
         AccountsUiState(
             userProfile = profile,
-            selectedService = baseState.a,
-            config = baseState.b,
-            savedConfig = baseState.e,
-            googleProfile = baseState.d,
+            selectedService = service,
+            draftConfig = draft,
+            savedConfig = savedConfig,
+            googleProfile = google,
             syncSettings = syncSettings,
-            connectionState = baseState.c,
+            webDavState = davState,
+            googleDriveState = gState,
             lastUploadTime = if (isGoogleSelected) times.c else times.a,
             lastSyncTime = if (isGoogleSelected) times.d else times.b,
-            isTesting = tuple.a,
-            isUploading = tuple.b,
-            isSyncing = tuple.c,
-            isGoogleSigningIn = tuple.d,
-            userMessage = tuple.e,
-            pendingAuthIntent = tuple.f
+            taskState = taskState,
+            userMessage = msg,
+            pendingAuthIntent = authIntent
         )
     }.stateIn(
         scope = viewModelScope,
@@ -164,19 +209,23 @@ class AccountsSettingsViewModel(
     }
 
     fun onServerUrlChange(url: String) {
-        _uiConfig.value = _uiConfig.value.copy(serverUrl = url)
+        isDraftInitialized = true
+        _draftConfig.value = _draftConfig.value.copy(serverUrl = url)
     }
 
     fun onUsernameChange(username: String) {
-        _uiConfig.value = _uiConfig.value.copy(username = username)
+        isDraftInitialized = true
+        _draftConfig.value = _draftConfig.value.copy(username = username)
     }
 
     fun onPasswordChange(password: String) {
-        _uiConfig.value = _uiConfig.value.copy(password = password)
+        isDraftInitialized = true
+        _draftConfig.value = _draftConfig.value.copy(password = password)
     }
 
     fun onRootDirChange(dir: String) {
-        _uiConfig.value = _uiConfig.value.copy(rootDirectory = dir)
+        isDraftInitialized = true
+        _draftConfig.value = _draftConfig.value.copy(rootDirectory = dir)
     }
 
     fun updateSyncScope(scope: DataScopeOptions) {
@@ -200,71 +249,101 @@ class AccountsSettingsViewModel(
 
     fun saveConfig() {
         viewModelScope.launch {
-            webDavConfigStore.updateConfig(_uiConfig.value)
-            _userMessage.value = UiMessage(R.string.accounts_msg_config_saved)
+            webDavMutex.withLock {
+                val draft = _draftConfig.value
+                webDavConfigStore.updateConfig(draft)
+                _webDavState.value = SyncServiceState.Connected()
+                _userMessage.value = UiMessage(R.string.accounts_msg_config_saved)
+            }
         }
     }
 
     fun clearConfig() {
         viewModelScope.launch {
-            webDavConfigStore.clearConfig()
-            _uiConfig.value = WebDavConfig()
-            _connectionState.value = WebDavConnectionState.Disconnected
-            _userMessage.value = UiMessage(R.string.accounts_msg_config_cleared)
+            webDavMutex.withLock {
+                webDavConfigStore.clearConfig()
+                _draftConfig.value = WebDavConfig()
+                _webDavState.value = SyncServiceState.Disconnected
+                _userMessage.value = UiMessage(R.string.accounts_msg_config_cleared)
+            }
         }
     }
 
-    /**
-     * 执行 WebDAV 连通性测试握手，测试成功时自动保存配置。
-     */
     fun testConnection() {
-        if (_isTesting.value) return
-        val config = _uiConfig.value
-        if (!config.isValid) {
+        if (_taskState.value != AccountTaskState.Idle) return
+        val draft = _draftConfig.value
+        if (!draft.isValid) {
             _userMessage.value = UiMessage(R.string.accounts_msg_config_incomplete)
             return
         }
+        if (!_taskState.compareAndSet(AccountTaskState.Idle, AccountTaskState.TestingConnection)) return
 
         viewModelScope.launch {
-            _isTesting.value = true
-            _connectionState.value = WebDavConnectionState.Connecting
-            val result = repository.testWebDavConnection(config)
-            _isTesting.value = false
-
-            result.onSuccess {
-                _connectionState.value = WebDavConnectionState.Connected()
-                _userMessage.value = UiMessage(R.string.accounts_msg_connection_ok)
-                webDavConfigStore.updateConfig(config)
-            }.onFailure { err ->
-                val errorMsg = err.localizedMessage ?: err.message ?: "未知错误"
-                _connectionState.value = WebDavConnectionState.Error(errorMsg)
-                _userMessage.value = UiMessage(R.string.accounts_msg_connection_failed, errorMsg)
+            webDavMutex.withLock {
+                val currentDraft = _draftConfig.value
+                if (!currentDraft.isValid) {
+                    _taskState.value = AccountTaskState.Idle
+                    _userMessage.value = UiMessage(R.string.accounts_msg_config_incomplete)
+                    return@withLock
+                }
+                _webDavState.value = SyncServiceState.Connecting
+                try {
+                    val result = repository.testWebDavConnection(currentDraft)
+                    result.onSuccess {
+                        _webDavState.value = SyncServiceState.Connected()
+                        _userMessage.value = UiMessage(R.string.accounts_msg_connection_ok)
+                        webDavConfigStore.updateConfig(currentDraft)
+                    }.onFailure { err ->
+                        if (err is CancellationException) throw err
+                        val errorMsg = err.localizedMessage ?: err.message ?: "未知错误"
+                        _webDavState.value = SyncServiceState.Error(errorMsg)
+                        _userMessage.value = UiMessage(R.string.accounts_msg_connection_failed, errorMsg)
+                    }
+                } catch (e: CancellationException) {
+                    _webDavState.value = SyncServiceState.Disconnected
+                    throw e
+                } finally {
+                    _taskState.value = AccountTaskState.Idle
+                }
             }
         }
     }
 
     fun signInGoogle(activityContext: Context) {
-        if (_isGoogleSigningIn.value) return
+        if (!_taskState.compareAndSet(AccountTaskState.Idle, AccountTaskState.GoogleSigningIn)) return
         viewModelScope.launch {
-            _isGoogleSigningIn.value = true
-            val result = googleAuthManager.signIn(activityContext)
-            _isGoogleSigningIn.value = false
-
-            result.onSuccess { signInResult ->
-                when (signInResult) {
-                    is GoogleSignInResult.Success -> {
-                        googleAccountStore.saveProfile(signInResult.profile)
-                        _userMessage.value = UiMessage(R.string.accounts_msg_google_signed_in)
+            googleMutex.withLock {
+                _googleDriveState.value = SyncServiceState.Connecting
+                try {
+                    val result = googleAuthManager.signIn(activityContext)
+                    result.onSuccess { signInResult ->
+                        when (signInResult) {
+                            is GoogleSignInResult.Success -> {
+                                pendingGoogleProfile = null
+                                googleAccountStore.saveProfile(signInResult.profile)
+                                _googleDriveState.value = SyncServiceState.Connected()
+                                _userMessage.value = UiMessage(R.string.accounts_msg_google_signed_in)
+                            }
+                            is GoogleSignInResult.NeedsResolution -> {
+                                pendingGoogleProfile = signInResult.profile
+                                _pendingAuthIntent.value = signInResult.pendingIntent
+                            }
+                        }
+                    }.onFailure { err ->
+                        if (err is CancellationException) throw err
+                        if (err !is androidx.credentials.exceptions.GetCredentialCancellationException) {
+                            val errorMsg = err.localizedMessage ?: err.message ?: "未知错误"
+                            _googleDriveState.value = SyncServiceState.Error(errorMsg)
+                            _userMessage.value = UiMessage(R.string.accounts_msg_google_sign_in_failed, errorMsg)
+                        } else {
+                            _googleDriveState.value = SyncServiceState.Disconnected
+                        }
                     }
-                    is GoogleSignInResult.NeedsResolution -> {
-                        pendingGoogleProfile = signInResult.profile
-                        _pendingAuthIntent.value = signInResult.pendingIntent
-                    }
-                }
-            }.onFailure { err ->
-                if (err !is androidx.credentials.exceptions.GetCredentialCancellationException) {
-                    val errorMsg = err.localizedMessage ?: err.message ?: "未知错误"
-                    _userMessage.value = UiMessage(R.string.accounts_msg_google_sign_in_failed, errorMsg)
+                } catch (e: CancellationException) {
+                    _googleDriveState.value = SyncServiceState.Disconnected
+                    throw e
+                } finally {
+                    _taskState.value = AccountTaskState.Idle
                 }
             }
         }
@@ -274,15 +353,20 @@ class AccountsSettingsViewModel(
         val profile = pendingGoogleProfile
         pendingGoogleProfile = null
         _pendingAuthIntent.value = null
-        if (profile == null) return
+        if (isSuccess && profile == null) return
 
-        if (isSuccess) {
-            viewModelScope.launch {
-                googleAccountStore.saveProfile(profile)
-                _userMessage.value = UiMessage(R.string.accounts_msg_google_signed_in)
+        viewModelScope.launch {
+            googleMutex.withLock {
+                if (isSuccess && profile != null) {
+                    googleAccountStore.saveProfile(profile)
+                    _googleDriveState.value = SyncServiceState.Connected()
+                    _userMessage.value = UiMessage(R.string.accounts_msg_google_signed_in)
+                } else {
+                    val errorMsg = "Google Drive 授权未完成"
+                    _googleDriveState.value = SyncServiceState.Error(errorMsg)
+                    _userMessage.value = UiMessage(R.string.accounts_msg_google_sign_in_failed, errorMsg)
+                }
             }
-        } else {
-            _userMessage.value = UiMessage(R.string.accounts_msg_google_sign_in_failed, "Google Drive 授权未完成")
         }
     }
 
@@ -291,66 +375,80 @@ class AccountsSettingsViewModel(
     }
 
     fun signOutGoogle() {
+        pendingGoogleProfile = null
         viewModelScope.launch {
-            googleAuthManager.signOut()
-            googleAccountStore.clearProfile()
-            _userMessage.value = UiMessage(R.string.accounts_msg_google_signed_out)
+            googleMutex.withLock {
+                googleAuthManager.signOut()
+                googleAccountStore.clearProfile()
+                _googleDriveState.value = SyncServiceState.Disconnected
+                _userMessage.value = UiMessage(R.string.accounts_msg_google_signed_out)
+            }
         }
     }
 
     fun uploadSnapshot() {
-        if (_isUploading.value) return
+        if (!_taskState.compareAndSet(AccountTaskState.Idle, AccountTaskState.Uploading)) return
         viewModelScope.launch {
-            val service = _selectedService.value
-            if (service == CloudServiceType.GoogleDrive && !googleAccountStore.profileFlow.first().isConfigured) {
-                _userMessage.value = UiMessage(R.string.accounts_msg_google_required)
-                return@launch
-            }
-            _isUploading.value = true
-            val result = repository.upload(service)
-            _isUploading.value = false
-            result.onSuccess {
-                val messageRes = if (service == CloudServiceType.GoogleDrive) {
-                    R.string.accounts_msg_upload_google_ok
-                } else {
-                    R.string.accounts_msg_upload_ok
+            try {
+                val service = _selectedService.value
+                if (service == CloudServiceType.GoogleDrive && !googleAccountStore.profileFlow.first().isConfigured) {
+                    _userMessage.value = UiMessage(R.string.accounts_msg_google_required)
+                    return@launch
                 }
-                _userMessage.value = UiMessage(messageRes)
-            }.onFailure { err ->
-                _userMessage.value = UiMessage(R.string.accounts_msg_upload_failed, err.describe())
+                val result = repository.upload(service)
+                result.onSuccess {
+                    val messageRes = if (service == CloudServiceType.GoogleDrive) {
+                        R.string.accounts_msg_upload_google_ok
+                    } else {
+                        R.string.accounts_msg_upload_ok
+                    }
+                    _userMessage.value = UiMessage(messageRes)
+                }.onFailure { err ->
+                    if (err is CancellationException) throw err
+                    _userMessage.value = UiMessage(R.string.accounts_msg_upload_failed, err.describe())
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                _taskState.value = AccountTaskState.Idle
             }
         }
     }
 
     fun syncSnapshot() {
-        if (_isSyncing.value) return
+        if (!_taskState.compareAndSet(AccountTaskState.Idle, AccountTaskState.Syncing)) return
         viewModelScope.launch {
-            val service = _selectedService.value
-            if (service == CloudServiceType.GoogleDrive && !googleAccountStore.profileFlow.first().isConfigured) {
-                _userMessage.value = UiMessage(R.string.accounts_msg_google_required)
-                return@launch
-            }
-            _isSyncing.value = true
-            val result = repository.pull(service)
-            _isSyncing.value = false
-            result.onSuccess { content ->
-                val messageRes = if (service == CloudServiceType.GoogleDrive) {
-                    if (content.isNullOrBlank()) {
-                        R.string.accounts_msg_sync_google_empty
+            try {
+                val service = _selectedService.value
+                if (service == CloudServiceType.GoogleDrive && !googleAccountStore.profileFlow.first().isConfigured) {
+                    _userMessage.value = UiMessage(R.string.accounts_msg_google_required)
+                    return@launch
+                }
+                val result = repository.pull(service)
+                result.onSuccess { content ->
+                    val messageRes = if (service == CloudServiceType.GoogleDrive) {
+                        if (content.isNullOrBlank()) {
+                            R.string.accounts_msg_sync_google_empty
+                        } else {
+                            R.string.accounts_msg_sync_google_ok
+                        }
                     } else {
-                        R.string.accounts_msg_sync_google_ok
+                        R.string.accounts_msg_sync_ok
                     }
-                } else {
-                    R.string.accounts_msg_sync_ok
+                    _userMessage.value = UiMessage(messageRes)
+                }.onFailure { err ->
+                    if (err is CancellationException) throw err
+                    val messageRes = if (service == CloudServiceType.GoogleDrive) {
+                        R.string.accounts_msg_sync_google_failed
+                    } else {
+                        R.string.accounts_msg_sync_failed
+                    }
+                    _userMessage.value = UiMessage(messageRes, err.describe())
                 }
-                _userMessage.value = UiMessage(messageRes)
-            }.onFailure { err ->
-                val messageRes = if (service == CloudServiceType.GoogleDrive) {
-                    R.string.accounts_msg_sync_google_failed
-                } else {
-                    R.string.accounts_msg_sync_failed
-                }
-                _userMessage.value = UiMessage(messageRes, err.describe())
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                _taskState.value = AccountTaskState.Idle
             }
         }
     }
@@ -358,13 +456,12 @@ class AccountsSettingsViewModel(
     fun clearUserMessage() {
         _userMessage.value = null
     }
+
+    private companion object {
+        const val KEY_PENDING_GOOGLE_PROFILE = "pending_google_profile"
+    }
 }
 
-/**
- * 将结构化远端异常转换为展示所需的简短技术描述（非本地化文案）。
- *
- * HTTP 类故障显式携带状态码，便于用户区分认证失败与服务端错误。
- */
 private fun Throwable.describe(): String = when (this) {
     is RemoteHttpException -> "HTTP $statusCode ${statusMessage.ifBlank { message ?: "" }}".trim()
     is RemoteSyncException -> message ?: javaClass.simpleName
@@ -372,5 +469,3 @@ private fun Throwable.describe(): String = when (this) {
 }
 
 private data class Tuple4<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
-private data class Tuple5<A, B, C, D, E>(val a: A, val b: B, val c: C, val d: D, val e: E)
-private data class Tuple6<A, B, C, D, E, F>(val a: A, val b: B, val c: C, val d: D, val e: E, val f: F)

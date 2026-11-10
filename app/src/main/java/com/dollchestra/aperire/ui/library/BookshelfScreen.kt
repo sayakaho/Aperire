@@ -15,7 +15,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -142,7 +144,7 @@ sealed interface BookshelfAction {
     data class OpenBookDetail(val bookId: Long) : BookshelfAction
     data object Refresh : BookshelfAction
     data class SelectCategory(val category: BookshelfCategory) : BookshelfAction
-    data class AddCategory(val name: String) : BookshelfAction
+    data class AddCategory(val name: String, val selectAfterCreate: Boolean = true) : BookshelfAction
     data class SetBooksCategories(val bookIds: Set<Long>, val categoryIds: List<Long>) : BookshelfAction
     data class DeleteBooks(val bookIds: Set<Long>) : BookshelfAction
     data class SetGroupBy(val groupBy: BookshelfGroupBy) : BookshelfAction
@@ -152,6 +154,210 @@ sealed interface BookshelfAction {
     data class SetActiveGroup(val group: BookGroup?) : BookshelfAction
     data object NavigateToBookManagement : BookshelfAction
 }
+
+internal sealed interface BookshelfModal {
+    data object None : BookshelfModal
+    data object SortBottomSheet : BookshelfModal
+
+    data class AddCategoryDialog(val returnToSelectionIds: Set<Long>? = null) : BookshelfModal {
+        init {
+            require(returnToSelectionIds == null || returnToSelectionIds.isNotEmpty()) {
+                "returnToSelectionIds must be null or non-empty"
+            }
+        }
+    }
+
+    data class CategoryAssignment(val bookIds: Set<Long>) : BookshelfModal {
+        init {
+            require(bookIds.isNotEmpty()) {
+                "CategoryAssignment requires non-empty bookIds"
+            }
+        }
+    }
+
+    data class DeleteConfirm(val bookIds: Set<Long>) : BookshelfModal {
+        init {
+            require(bookIds.isNotEmpty()) {
+                "DeleteConfirm requires non-empty bookIds"
+            }
+        }
+    }
+}
+
+internal data class BookshelfInteractionState(
+    val selectedBookIds: Set<Long> = emptySet(),
+    val activeModal: BookshelfModal = BookshelfModal.None
+) {
+    val isInSelectionMode: Boolean get() = selectedBookIds.isNotEmpty()
+}
+
+internal fun BookshelfInteractionState.reconcile(
+    validBookIds: Set<Long>
+): BookshelfInteractionState {
+    val prunedSelection = selectedBookIds.intersect(validBookIds)
+    val reconciledModal = when (val modal = activeModal) {
+        BookshelfModal.None -> BookshelfModal.None
+        BookshelfModal.SortBottomSheet -> {
+            if (prunedSelection.isNotEmpty()) BookshelfModal.None else BookshelfModal.SortBottomSheet
+        }
+        is BookshelfModal.AddCategoryDialog -> {
+            val returnIds = modal.returnToSelectionIds
+            if (returnIds == null) {
+                modal
+            } else if (prunedSelection.isEmpty()) {
+                BookshelfModal.None
+            } else {
+                val validReturnIds = returnIds.intersect(validBookIds).intersect(prunedSelection)
+                if (validReturnIds.isEmpty()) BookshelfModal.None
+                else BookshelfModal.AddCategoryDialog(validReturnIds)
+            }
+        }
+        is BookshelfModal.CategoryAssignment -> {
+            if (prunedSelection.isEmpty()) {
+                BookshelfModal.None
+            } else {
+                val validModalIds = modal.bookIds.intersect(validBookIds).intersect(prunedSelection)
+                if (validModalIds.isEmpty()) BookshelfModal.None
+                else BookshelfModal.CategoryAssignment(validModalIds)
+            }
+        }
+        is BookshelfModal.DeleteConfirm -> {
+            if (prunedSelection.isEmpty()) {
+                BookshelfModal.None
+            } else {
+                val validModalIds = modal.bookIds.intersect(validBookIds).intersect(prunedSelection)
+                if (validModalIds.isEmpty()) BookshelfModal.None
+                else BookshelfModal.DeleteConfirm(validModalIds)
+            }
+        }
+    }
+    return BookshelfInteractionState(
+        selectedBookIds = prunedSelection,
+        activeModal = reconciledModal
+    )
+}
+
+private fun BookshelfInteractionState.withUpdatedSelection(
+    nextSelected: Set<Long>
+): BookshelfInteractionState {
+    val nextModal = when (val modal = activeModal) {
+        BookshelfModal.None -> BookshelfModal.None
+        BookshelfModal.SortBottomSheet -> BookshelfModal.None
+        is BookshelfModal.AddCategoryDialog -> {
+            if (modal.returnToSelectionIds == null) modal else BookshelfModal.None
+        }
+        is BookshelfModal.CategoryAssignment,
+        is BookshelfModal.DeleteConfirm -> BookshelfModal.None
+    }
+    return BookshelfInteractionState(
+        selectedBookIds = nextSelected,
+        activeModal = nextModal
+    )
+}
+
+internal fun BookshelfInteractionState.toggleBookSelection(bookId: Long): BookshelfInteractionState {
+    val nextSelected = if (bookId in selectedBookIds) {
+        selectedBookIds - bookId
+    } else {
+        selectedBookIds + bookId
+    }
+    return withUpdatedSelection(nextSelected)
+}
+
+internal fun BookshelfInteractionState.toggleGroupSelection(group: BookGroup): BookshelfInteractionState {
+    val groupBookIds = group.books.map { it.id }.toSet()
+    if (groupBookIds.isEmpty()) return this
+    val allInGroupSelected = groupBookIds.all { it in selectedBookIds }
+    val nextSelected = if (allInGroupSelected) {
+        selectedBookIds - groupBookIds
+    } else {
+        selectedBookIds + groupBookIds
+    }
+    return withUpdatedSelection(nextSelected)
+}
+
+internal fun BookshelfInteractionState.toggleSelectAll(targetBooks: List<Book>): BookshelfInteractionState {
+    val targetIds = targetBooks.map { it.id }.toSet()
+    if (targetIds.isEmpty()) return clearSelection()
+    val allSelected = targetIds.all { it in selectedBookIds }
+    val nextSelected = if (allSelected) emptySet() else targetIds
+    return withUpdatedSelection(nextSelected)
+}
+
+internal fun BookshelfInteractionState.clearSelection(): BookshelfInteractionState =
+    withUpdatedSelection(emptySet())
+
+internal fun BookshelfInteractionState.openSortBottomSheet(): BookshelfInteractionState {
+    if (isInSelectionMode) return this
+    return copy(activeModal = BookshelfModal.SortBottomSheet)
+}
+
+internal fun BookshelfInteractionState.openAddCategoryDialog(): BookshelfInteractionState {
+    return copy(activeModal = BookshelfModal.AddCategoryDialog(returnToSelectionIds = null))
+}
+
+internal fun BookshelfInteractionState.openCategoryAssignment(
+    validBookIds: Set<Long>? = null
+): BookshelfInteractionState {
+    val snapshot = if (validBookIds != null) {
+        selectedBookIds.intersect(validBookIds)
+    } else {
+        selectedBookIds
+    }
+    if (snapshot.isEmpty()) return clearSelection()
+    return BookshelfInteractionState(
+        selectedBookIds = snapshot,
+        activeModal = BookshelfModal.CategoryAssignment(snapshot)
+    )
+}
+
+internal fun BookshelfInteractionState.openDeleteConfirm(
+    validBookIds: Set<Long>? = null
+): BookshelfInteractionState {
+    val snapshot = if (validBookIds != null) {
+        selectedBookIds.intersect(validBookIds)
+    } else {
+        selectedBookIds
+    }
+    if (snapshot.isEmpty()) return clearSelection()
+    return BookshelfInteractionState(
+        selectedBookIds = snapshot,
+        activeModal = BookshelfModal.DeleteConfirm(snapshot)
+    )
+}
+
+internal fun BookshelfInteractionState.openAddCategoryFromAssignment(): BookshelfInteractionState {
+    val assignment = activeModal as? BookshelfModal.CategoryAssignment ?: return this
+    val returnIds = assignment.bookIds.intersect(selectedBookIds)
+    if (returnIds.isEmpty()) return clearSelection()
+    return copy(activeModal = BookshelfModal.AddCategoryDialog(returnToSelectionIds = returnIds))
+}
+
+internal fun BookshelfInteractionState.dismissModal(
+    validBookIds: Set<Long>? = null
+): BookshelfInteractionState {
+    val modal = activeModal
+    if (modal is BookshelfModal.AddCategoryDialog && modal.returnToSelectionIds != null) {
+        val candidateIds = modal.returnToSelectionIds.intersect(selectedBookIds)
+        val validReturnIds = if (validBookIds != null) {
+            candidateIds.intersect(validBookIds)
+        } else {
+            candidateIds
+        }
+        return if (validReturnIds.isNotEmpty()) {
+            copy(
+                selectedBookIds = if (validBookIds != null) selectedBookIds.intersect(validBookIds) else selectedBookIds,
+                activeModal = BookshelfModal.CategoryAssignment(validReturnIds)
+            )
+        } else {
+            copy(activeModal = BookshelfModal.None)
+        }
+    }
+    return copy(activeModal = BookshelfModal.None)
+}
+
+internal fun BookshelfInteractionState.completeModalAction(): BookshelfInteractionState =
+    BookshelfInteractionState()
 
 // ============================================================================
 // 1. 入口调度层 (BookshelfScreen)
@@ -220,7 +426,7 @@ fun BookshelfScreen(
                 is BookshelfAction.OpenBookDetail -> onOpenBookDetail(action.bookId)
                 BookshelfAction.Refresh -> viewModel.refreshBookshelf()
                 is BookshelfAction.SelectCategory -> viewModel.selectCategory(action.category)
-                is BookshelfAction.AddCategory -> viewModel.addCategory(action.name)
+                is BookshelfAction.AddCategory -> viewModel.addCategory(action.name, action.selectAfterCreate)
                 is BookshelfAction.SetBooksCategories -> {
                     val count = action.bookIds.size
                     viewModel.setBooksCategories(action.bookIds, action.categoryIds)
@@ -300,13 +506,7 @@ fun BookshelfContent(
         safeBottomInset + DockMetrics.Height + DockMetrics.BottomMargin + DockMetrics.ContentGap + 16.dp
     }
 
-    var selectedBookIds by remember { mutableStateOf(emptySet<Long>()) }
-    val isInSelectionMode = selectedBookIds.isNotEmpty()
-
-    var showCategoryAssignmentDialog by remember { mutableStateOf(false) }
-    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
-    var showAddCategoryDialog by remember { mutableStateOf(false) }
-    var showSortBottomSheet by remember { mutableStateOf(false) }
+    var interactionState by remember { mutableStateOf(BookshelfInteractionState()) }
     var isPinchingGrid by remember { mutableStateOf(false) }
 
     // 钻取目标分组与自愈机制
@@ -320,47 +520,57 @@ fun BookshelfContent(
         }
     }
 
+    val targetSelectableBooks = currentActiveGroup?.books ?: books
+    val validBookIds = remember(targetSelectableBooks) {
+        targetSelectableBooks.map { it.id }.toSet()
+    }
+    val reconciledState = remember(interactionState, validBookIds) {
+        interactionState.reconcile(validBookIds)
+    }
+    LaunchedEffect(reconciledState) {
+        if (interactionState != reconciledState) {
+            interactionState = reconciledState
+        }
+    }
+
+    val selectedBookIds = reconciledState.selectedBookIds
+    val isInSelectionMode = reconciledState.isInSelectionMode
+    val activeModal = reconciledState.activeModal
+
     // 缓存最后一次激活的分组，确保退出动画期间内容不闪白
     var cachedDetailGroup by remember { mutableStateOf<BookGroup?>(null) }
     if (currentActiveGroup != null) {
         cachedDetailGroup = currentActiveGroup
     }
 
+    val haptic = LocalHapticFeedback.current
+    val currentInteractionState by rememberUpdatedState(reconciledState)
+    val currentValidBookIds by rememberUpdatedState(validBookIds)
+
     // 多选态手势优先拦截
     var selectionBackProgress by remember { mutableFloatStateOf(0f) }
-    PredictiveBackHandler(enabled = isTopActive && isInSelectionMode) { progress ->
+    PredictiveBackHandler(
+        enabled = isTopActive && isInSelectionMode && activeModal == BookshelfModal.None
+    ) { progress ->
         try {
             progress.collect { backEvent ->
                 selectionBackProgress = backEvent.progress
             }
-            selectedBookIds = emptySet()
+            interactionState = currentInteractionState.clearSelection()
         } finally {
             selectionBackProgress = 0f
         }
     }
 
-    val haptic = LocalHapticFeedback.current
-    val currentSelectedBookIds by rememberUpdatedState(selectedBookIds)
-
     val toggleBookSelection: (Long) -> Unit = remember {
         { bookId ->
-            selectedBookIds = if (bookId in currentSelectedBookIds) {
-                currentSelectedBookIds - bookId
-            } else {
-                currentSelectedBookIds + bookId
-            }
+            interactionState = currentInteractionState.toggleBookSelection(bookId)
         }
     }
 
     val toggleGroupSelection: (BookGroup) -> Unit = remember {
         { group ->
-            val groupBookIds = group.books.map { it.id }.toSet()
-            val allInGroupSelected = groupBookIds.isNotEmpty() && groupBookIds.all { it in currentSelectedBookIds }
-            selectedBookIds = if (allInGroupSelected) {
-                currentSelectedBookIds - groupBookIds
-            } else {
-                currentSelectedBookIds + groupBookIds
-            }
+            interactionState = currentInteractionState.toggleGroupSelection(group)
         }
     }
 
@@ -391,16 +601,20 @@ fun BookshelfContent(
                 drillDownGestureProgress = drillDownGestureProgress,
                 selectionBackProgress = selectionBackProgress,
                 scrollBehavior = scrollBehavior,
-                targetSelectableBooks = currentActiveGroup?.books ?: books,
-                onCloseSelection = { selectedBookIds = emptySet() },
-                onSelectAllToggle = { allSelected, targetBooks ->
-                    selectedBookIds = if (allSelected) emptySet() else targetBooks.map { it.id }.toSet()
+                targetSelectableBooks = targetSelectableBooks,
+                onCloseSelection = { interactionState = currentInteractionState.clearSelection() },
+                onSelectAllToggle = { targetBooks ->
+                    interactionState = currentInteractionState.toggleSelectAll(targetBooks)
                 },
                 onOpenBookDetail = { bookId -> onAction(BookshelfAction.OpenBookDetail(bookId)) },
-                onOpenCategoryAssignment = { showCategoryAssignmentDialog = true },
-                onOpenDeleteConfirm = { showDeleteConfirmDialog = true },
+                onOpenCategoryAssignment = {
+                    interactionState = currentInteractionState.openCategoryAssignment(currentValidBookIds)
+                },
+                onOpenDeleteConfirm = {
+                    interactionState = currentInteractionState.openDeleteConfirm(currentValidBookIds)
+                },
                 onBackFromGroup = { onAction(BookshelfAction.SetActiveGroup(null)) },
-                onOpenSort = { showSortBottomSheet = true },
+                onOpenSort = { interactionState = currentInteractionState.openSortBottomSheet() },
                 onNavigateToImport = onNavigateToImport,
                 actions = actions
             )
@@ -411,7 +625,7 @@ fun BookshelfContent(
                 isRefreshing = isRefreshing,
                 onRefresh = { onAction(BookshelfAction.Refresh) },
                 state = pullRefreshState,
-                enabled = !isInSelectionMode && !showSortBottomSheet && !isPinchingGrid,
+                enabled = !isInSelectionMode && activeModal == BookshelfModal.None && !isPinchingGrid,
                 indicator = {
                     PullToRefreshDefaults.LoadingIndicator(
                         state = pullRefreshState,
@@ -460,7 +674,7 @@ fun BookshelfContent(
 
                     BookshelfDrillDownContainer(
                         isDetailActive = currentActiveGroup != null,
-                        enabled = isTopActive && !isInSelectionMode,
+                        enabled = isTopActive && !isInSelectionMode && activeModal == BookshelfModal.None,
                         onDismissRequest = { onAction(BookshelfAction.SetActiveGroup(null)) },
                         onGestureProgressChange = { drillDownGestureProgress = it },
                         modifier = Modifier.fillMaxSize(),
@@ -513,7 +727,9 @@ fun BookshelfContent(
                                             categories = allCategories,
                                             selectedCategory = selectedCategory,
                                             onCategorySelect = { onAction(BookshelfAction.SelectCategory(it)) },
-                                            onAddCategoryClick = { showAddCategoryDialog = true },
+                                            onAddCategoryClick = {
+                                                interactionState = currentInteractionState.openAddCategoryDialog()
+                                            },
                                             onManageCategoriesClick = onNavigateToCategoryManagement,
                                             counts = if (settings.showCategoryCount) categoryBookCounts else emptyMap()
                                         )
@@ -568,65 +784,77 @@ fun BookshelfContent(
         }
     }
 
-    if (showAddCategoryDialog) {
-        CreateCategoryDialog(
-            onDismiss = { showAddCategoryDialog = false },
-            onConfirm = { name -> onAction(BookshelfAction.AddCategory(name)) }
-        )
-    }
-
-    if (showCategoryAssignmentDialog && selectedBookIds.isNotEmpty()) {
-        CategoryAssignmentDialog(
-            selectedBookIds = selectedBookIds,
-            roomCategories = roomCategories,
-            getCategoriesForBook = getCategoriesForBook,
-            onDismissRequest = { showCategoryAssignmentDialog = false },
-            onAddNewCategory = {
-                showCategoryAssignmentDialog = false
-                showAddCategoryDialog = true
-            },
-            onConfirm = { bookIds, categoryIds ->
-                onAction(BookshelfAction.SetBooksCategories(bookIds, categoryIds))
-                selectedBookIds = emptySet()
-                showCategoryAssignmentDialog = false
-            }
-        )
-    }
-
-    if (showDeleteConfirmDialog && selectedBookIds.isNotEmpty()) {
-        val count = selectedBookIds.size
-        val confirmMessage = if (count == 1) {
-            val singleBook = books.firstOrNull { it.id in selectedBookIds }
-            stringResource(R.string.bookshelf_delete_confirm, singleBook?.title ?: "")
-        } else {
-            stringResource(R.string.bookshelf_delete_multiple_confirm, count)
+    when (val modal = activeModal) {
+        BookshelfModal.None -> Unit
+        is BookshelfModal.AddCategoryDialog -> {
+            CreateCategoryDialog(
+                onDismiss = {
+                    interactionState = currentInteractionState.dismissModal(currentValidBookIds)
+                },
+                onConfirm = { name ->
+                    onAction(
+                        BookshelfAction.AddCategory(
+                            name = name,
+                            selectAfterCreate = modal.returnToSelectionIds == null
+                        )
+                    )
+                }
+            )
         }
+        is BookshelfModal.CategoryAssignment -> {
+            CategoryAssignmentDialog(
+                selectedBookIds = modal.bookIds,
+                roomCategories = roomCategories,
+                getCategoriesForBook = getCategoriesForBook,
+                onDismissRequest = {
+                    interactionState = currentInteractionState.dismissModal(currentValidBookIds)
+                },
+                onAddNewCategory = {
+                    interactionState = currentInteractionState.openAddCategoryFromAssignment()
+                },
+                onConfirm = { bookIds, categoryIds ->
+                    onAction(BookshelfAction.SetBooksCategories(bookIds, categoryIds))
+                    interactionState = currentInteractionState.completeModalAction()
+                }
+            )
+        }
+        is BookshelfModal.DeleteConfirm -> {
+            val count = modal.bookIds.size
+            val confirmMessage = if (count == 1) {
+                val singleBook = books.firstOrNull { it.id in modal.bookIds }
+                stringResource(R.string.bookshelf_delete_confirm, singleBook?.title ?: "")
+            } else {
+                stringResource(R.string.bookshelf_delete_multiple_confirm, count)
+            }
 
-        AperireConfirmDialog(
-            title = stringResource(R.string.bookshelf_delete_title),
-            message = confirmMessage,
-            icon = Icons.Default.Delete,
-            isDestructive = true,
-            confirmText = stringResource(R.string.action_delete),
-            onConfirm = {
-                onAction(BookshelfAction.DeleteBooks(selectedBookIds))
-                selectedBookIds = emptySet()
-                showDeleteConfirmDialog = false
-            },
-            onDismiss = { showDeleteConfirmDialog = false }
-        )
-    }
-
-    if (showSortBottomSheet) {
-        BookshelfSortBottomSheet(
-            groupBy = settings.groupBy,
-            sortBy = settings.sortBy,
-            sortOrder = settings.sortOrder,
-            onGroupByChange = { newGroupBy -> onAction(BookshelfAction.SetGroupBy(newGroupBy)) },
-            onSortByChange = { newSortBy -> onAction(BookshelfAction.SetSortBy(newSortBy)) },
-            onSortOrderChange = { newSortOrder -> onAction(BookshelfAction.SetSortOrder(newSortOrder)) },
-            onDismissRequest = { showSortBottomSheet = false }
-        )
+            AperireConfirmDialog(
+                title = stringResource(R.string.bookshelf_delete_title),
+                message = confirmMessage,
+                icon = Icons.Default.Delete,
+                isDestructive = true,
+                confirmText = stringResource(R.string.action_delete),
+                onConfirm = {
+                    onAction(BookshelfAction.DeleteBooks(modal.bookIds))
+                    interactionState = currentInteractionState.completeModalAction()
+                },
+                onDismiss = {
+                    interactionState = currentInteractionState.dismissModal(currentValidBookIds)
+                }
+            )
+        }
+        BookshelfModal.SortBottomSheet -> {
+            BookshelfSortBottomSheet(
+                groupBy = settings.groupBy,
+                sortBy = settings.sortBy,
+                sortOrder = settings.sortOrder,
+                onGroupByChange = { newGroupBy -> onAction(BookshelfAction.SetGroupBy(newGroupBy)) },
+                onSortByChange = { newSortBy -> onAction(BookshelfAction.SetSortBy(newSortBy)) },
+                onSortOrderChange = { newSortOrder -> onAction(BookshelfAction.SetSortOrder(newSortOrder)) },
+                onDismissRequest = {
+                    interactionState = currentInteractionState.dismissModal(currentValidBookIds)
+                }
+            )
+        }
     }
 }
 
@@ -648,7 +876,7 @@ private fun BookshelfTopBar(
     scrollBehavior: TopAppBarScrollBehavior,
     targetSelectableBooks: List<Book>,
     onCloseSelection: () -> Unit,
-    onSelectAllToggle: (allSelected: Boolean, targetBooks: List<Book>) -> Unit,
+    onSelectAllToggle: (targetBooks: List<Book>) -> Unit,
     onOpenBookDetail: (Long) -> Unit,
     onOpenCategoryAssignment: () -> Unit,
     onOpenDeleteConfirm: () -> Unit,
@@ -814,7 +1042,7 @@ private fun BookshelfTopBar(
                     }
                 ) {
                     if (inSelection) {
-                        val allSelected = targetSelectableBooks.isNotEmpty() && selectedBookIds.size >= targetSelectableBooks.size
+                        val allSelected = targetSelectableBooks.isNotEmpty() && targetSelectableBooks.all { it.id in selectedBookIds }
                         TooltipBox(
                             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
                             tooltip = {
@@ -827,7 +1055,7 @@ private fun BookshelfTopBar(
                             },
                             state = rememberTooltipState()
                         ) {
-                            IconButton(onClick = { onSelectAllToggle(allSelected, targetSelectableBooks) }) {
+                            IconButton(onClick = { onSelectAllToggle(targetSelectableBooks) }) {
                                 Icon(
                                     imageVector = if (allSelected) Icons.Default.Deselect else Icons.Default.SelectAll,
                                     contentDescription = if (allSelected) stringResource(R.string.bookshelf_action_deselect_all)
@@ -1121,25 +1349,47 @@ private fun BookshelfItemCanvas(
     val currentOnPinchingChange by rememberUpdatedState(onPinchingChange)
 
     val pinchToZoomModifier = Modifier.pointerInput(Unit) {
-        var zoomAccumulator = 1f
-        detectTransformGestures { _, _, zoom, _ ->
-            if (zoom != 1f) {
-                currentOnPinchingChange(true)
-            }
-            zoomAccumulator *= zoom
-            if (zoomAccumulator > 1.28f) {
-                val cols = currentColumnCount
-                if (cols > 2) {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    currentOnColumnsChange(cols - 1)
-                    zoomAccumulator = 1f
-                }
-            } else if (zoomAccumulator < 0.78f) {
-                val cols = currentColumnCount
-                if (cols < 8) {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    currentOnColumnsChange(cols + 1)
-                    zoomAccumulator = 1f
+        awaitEachGesture {
+            var zoomAccumulator = 1f
+            var isPinching = false
+            try {
+                awaitFirstDown(requireUnconsumed = false)
+                do {
+                    val event = awaitPointerEvent()
+                    val canceled = event.changes.any { it.isConsumed }
+                    if (canceled) break
+
+                    val pressedCount = event.changes.count { it.pressed }
+                    if (pressedCount >= 2) {
+                        val zoom = event.calculateZoom()
+                        if (zoom != 1f) {
+                            if (!isPinching) {
+                                isPinching = true
+                                currentOnPinchingChange(true)
+                            }
+                            zoomAccumulator *= zoom
+                            if (zoomAccumulator > 1.28f) {
+                                val cols = currentColumnCount
+                                if (cols > 2) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    currentOnColumnsChange(cols - 1)
+                                    zoomAccumulator = 1f
+                                }
+                            } else if (zoomAccumulator < 0.78f) {
+                                val cols = currentColumnCount
+                                if (cols < 8) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    currentOnColumnsChange(cols + 1)
+                                    zoomAccumulator = 1f
+                                }
+                            }
+                            event.changes.forEach { it.consume() }
+                        }
+                    }
+                } while (event.changes.any { it.pressed })
+            } finally {
+                if (isPinching) {
+                    currentOnPinchingChange(false)
                 }
             }
         }

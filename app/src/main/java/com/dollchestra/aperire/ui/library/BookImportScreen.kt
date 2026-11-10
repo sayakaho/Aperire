@@ -143,6 +143,29 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+internal sealed interface BookImportModal {
+    data object None : BookImportModal
+    data class Settings(
+        val initialTab: BookImportSettingsTab = BookImportSettingsTab.Sort
+    ) : BookImportModal
+    data object CreateCategory : BookImportModal
+}
+
+internal fun resolveBookImportModalOnStage(
+    current: BookImportModal,
+    stage: ImportWorkspaceStage
+): BookImportModal = if (stage is ImportWorkspaceStage.Importing) BookImportModal.None else current
+
+internal fun openBookImportModal(
+    current: BookImportModal,
+    target: BookImportModal,
+    stage: ImportWorkspaceStage
+): BookImportModal {
+    if (stage is ImportWorkspaceStage.Importing) return BookImportModal.None
+    if (target == BookImportModal.None) return BookImportModal.None
+    return if (current == BookImportModal.None) target else current
+}
+
 /**
  * 书籍导入与目录同步全屏工作台界面。
  */
@@ -252,9 +275,14 @@ fun BookImportContent(
 ) {
     val haptic = LocalHapticFeedback.current
     var collapsedGroupKeys by remember { mutableStateOf(emptySet<String>()) }
-    var showCreateCategoryDialog by remember { mutableStateOf(false) }
-    var showSettingsSheet by remember { mutableStateOf(false) }
-    var sheetInitialTab by remember { mutableStateOf(BookImportSettingsTab.Sort) }
+    var activeModal by remember { mutableStateOf<BookImportModal>(BookImportModal.None) }
+    val isImporting = state.stage is ImportWorkspaceStage.Importing
+    LaunchedEffect(isImporting) {
+        if (isImporting) {
+            activeModal = BookImportModal.None
+        }
+    }
+    val effectiveModal = resolveBookImportModalOnStage(activeModal, state.stage)
 
     AperireScaffold(
         title = stringResource(R.string.bookshelf_import_cd),
@@ -300,10 +328,16 @@ fun BookImportContent(
                 )
             }
 
-            IconButton(onClick = {
-                sheetInitialTab = BookImportSettingsTab.Sort
-                showSettingsSheet = true
-            }) {
+            IconButton(
+                onClick = {
+                    activeModal = openBookImportModal(
+                        current = activeModal,
+                        target = BookImportModal.Settings(BookImportSettingsTab.Sort),
+                        stage = state.stage
+                    )
+                },
+                enabled = !isImporting
+            ) {
                 Icon(
                     imageVector = Icons.Default.Tune,
                     contentDescription = stringResource(R.string.bookshelf_import_settings_title),
@@ -327,7 +361,7 @@ fun BookImportContent(
                 ) {
                     TextButton(
                         onClick = onBack,
-                        enabled = !state.isImporting
+                        enabled = !isImporting
                     ) {
                         Text(stringResource(R.string.action_cancel))
                     }
@@ -338,7 +372,13 @@ fun BookImportContent(
                         categories = allCategories,
                         selectedCategoryIds = state.selectedCategoryIds,
                         onToggleCategory = onToggleCategory,
-                        onAddCategoryClick = { showCreateCategoryDialog = true },
+                        onAddCategoryClick = {
+                            activeModal = openBookImportModal(
+                                current = activeModal,
+                                target = BookImportModal.CreateCategory,
+                                stage = state.stage
+                            )
+                        },
                         onConfirmImport = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onConfirmImport()
@@ -446,8 +486,11 @@ fun BookImportContent(
                                     ) {
                                         Button(
                                             onClick = {
-                                                sheetInitialTab = BookImportSettingsTab.Directories
-                                                showSettingsSheet = true
+                                                activeModal = openBookImportModal(
+                                                    current = activeModal,
+                                                    target = BookImportModal.Settings(BookImportSettingsTab.Directories),
+                                                    stage = state.stage
+                                                )
                                             },
                                             shape = PillShape,
                                             modifier = Modifier.fillMaxWidth(),
@@ -515,8 +558,11 @@ fun BookImportContent(
                                     ) {
                                         Button(
                                             onClick = {
-                                                sheetInitialTab = BookImportSettingsTab.Filter
-                                                showSettingsSheet = true
+                                                activeModal = openBookImportModal(
+                                                    current = activeModal,
+                                                    target = BookImportModal.Settings(BookImportSettingsTab.Filter),
+                                                    stage = state.stage
+                                                )
                                             },
                                             shape = PillShape,
                                             modifier = Modifier.fillMaxWidth(),
@@ -674,45 +720,48 @@ fun BookImportContent(
         }
     }
 
-    if (showCreateCategoryDialog) {
-        CreateCategoryDialog(
-            onDismiss = { showCreateCategoryDialog = false },
-            onConfirm = { name ->
-                onCreateCategory(name) { _ -> }
-            }
-        )
-    }
-
-    if (showSettingsSheet) {
-        val sheetContext = LocalContext.current
-        val resolvedPersistedUris = remember(sheetContext, mgmtSettings.scanDirectories, persistedUris) {
-            if (persistedUris.isNotEmpty()) {
-                persistedUris
-            } else {
-                runCatching {
-                    sheetContext.contentResolver.persistedUriPermissions
-                        .filter { it.isReadPermission }
-                        .map { it.uri.toString() }
-                        .toSet()
-                }.getOrNull() ?: emptySet()
-            }
+    when (val modal = effectiveModal) {
+        BookImportModal.None -> Unit
+        BookImportModal.CreateCategory -> {
+            CreateCategoryDialog(
+                onDismiss = { activeModal = BookImportModal.None },
+                onConfirm = { name ->
+                    onCreateCategory(name) { _ -> }
+                    activeModal = BookImportModal.None
+                }
+            )
         }
-        BookImportSettingsBottomSheet(
-            settings = mgmtSettings,
-            initialTab = sheetInitialTab,
-            persistedUris = resolvedPersistedUris,
-            onImportGroupByDirectoryChange = onUpdateImportGroupByDirectory,
-            onImportSortByChange = onUpdateImportSortBy,
-            onImportSortOrderChange = onUpdateImportSortOrder,
-            onHideImportedBooksChange = onUpdateHideImportedBooks,
-            onToggleExtension = onToggleExtension,
-            onMinFileSizeKbChange = onMinFileSizeKbChange,
-            onRequestAddScanDirectory = onRequestAddScanDirectory,
-            onRemoveScanDirectory = onRemoveScanDirectory,
-            onRequestAddExcludedDirectory = onRequestAddExcludedDirectory,
-            onRemoveExcludedDirectory = onRemoveExcludedDirectory,
-            onDismissRequest = { showSettingsSheet = false }
-        )
+        is BookImportModal.Settings -> {
+            val sheetContext = LocalContext.current
+            val resolvedPersistedUris = remember(sheetContext, mgmtSettings.scanDirectories, persistedUris) {
+                if (persistedUris.isNotEmpty()) {
+                    persistedUris
+                } else {
+                    runCatching {
+                        sheetContext.contentResolver.persistedUriPermissions
+                            .filter { it.isReadPermission }
+                            .map { it.uri.toString() }
+                            .toSet()
+                    }.getOrNull() ?: emptySet()
+                }
+            }
+            BookImportSettingsBottomSheet(
+                settings = mgmtSettings,
+                initialTab = modal.initialTab,
+                persistedUris = resolvedPersistedUris,
+                onImportGroupByDirectoryChange = onUpdateImportGroupByDirectory,
+                onImportSortByChange = onUpdateImportSortBy,
+                onImportSortOrderChange = onUpdateImportSortOrder,
+                onHideImportedBooksChange = onUpdateHideImportedBooks,
+                onToggleExtension = onToggleExtension,
+                onMinFileSizeKbChange = onMinFileSizeKbChange,
+                onRequestAddScanDirectory = onRequestAddScanDirectory,
+                onRemoveScanDirectory = onRemoveScanDirectory,
+                onRequestAddExcludedDirectory = onRequestAddExcludedDirectory,
+                onRemoveExcludedDirectory = onRemoveExcludedDirectory,
+                onDismissRequest = { activeModal = BookImportModal.None }
+            )
+        }
     }
 }
 
@@ -788,10 +837,14 @@ private fun WorkspaceLoadingIndicator(
             color = MaterialTheme.colorScheme.onSurface
         )
 
-        val scannedCount = (stage as? ImportWorkspaceStage.Scanning)?.scannedCount ?: 0
+        val showCountPill = when (stage) {
+            is ImportWorkspaceStage.Scanning -> stage.scannedCount > 0
+            is ImportWorkspaceStage.Importing -> stage.totalCount > 0
+            else -> false
+        }
 
         AnimatedVisibility(
-            visible = scannedCount > 0,
+            visible = showCountPill,
             enter = fadeIn(animationSpec = MotionTokens.smoothPlacement()) +
                 scaleIn(
                     initialScale = 0.8f,
@@ -814,24 +867,42 @@ private fun WorkspaceLoadingIndicator(
                     horizontalArrangement = Arrangement.Center,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.bookshelf_sync_scanned_count_prefix),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    NumberTickerText(
-                        count = scannedCount,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        label = "workspace_scanning_number_ticker"
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.bookshelf_sync_scanned_count_suffix),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium
-                    )
+                    when (stage) {
+                        is ImportWorkspaceStage.Scanning -> {
+                            Text(
+                                text = stringResource(R.string.bookshelf_sync_scanned_count_prefix),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            NumberTickerText(
+                                count = stage.scannedCount,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                label = "workspace_scanning_number_ticker"
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.bookshelf_sync_scanned_count_suffix),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        is ImportWorkspaceStage.Importing -> {
+                            NumberTickerText(
+                                count = stage.processedCount,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                label = "workspace_importing_number_ticker"
+                            )
+                            Text(
+                                text = " / ${stage.totalCount}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        else -> Unit
+                    }
                 }
             }
         }

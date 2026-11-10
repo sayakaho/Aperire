@@ -114,15 +114,17 @@ fun BookManagementSettingsScreen(
     val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        viewModel.scanMessageEvent.collect { event ->
-            if (event.startsWith("SCAN_COMPLETED:")) {
-                val count = event.substringAfter("SCAN_COMPLETED:").toIntOrNull() ?: 0
-                val msg = if (count > 0) scanResultTemplate.format(count) else scanNoneMsg
-                snackbarHostState.currentSnackbarData?.dismiss()
-                snackbarHostState.showSnackbar(msg)
-            } else if (event.startsWith("SCAN_PERMISSION_REVOKED")) {
-                snackbarHostState.currentSnackbarData?.dismiss()
-                snackbarHostState.showSnackbar(permissionRevokedMsg)
+        viewModel.scanEvent.collect { event ->
+            when (event) {
+                is DirectoryScanEvent.Completed -> {
+                    val msg = if (event.count > 0) scanResultTemplate.format(event.count) else scanNoneMsg
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(msg)
+                }
+                DirectoryScanEvent.PermissionRevoked -> {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(permissionRevokedMsg)
+                }
             }
         }
     }

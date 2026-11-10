@@ -89,11 +89,11 @@ fun BookshelfCategoryFloatingDock(
 ) {
     // 当前选中项，供测量回调判断是否需要更新指示器目标（避免回调闭包持有旧值）
     val currentSelection by rememberUpdatedState(selectedCategory)
-    val measuredBounds = remember(categories) { mutableMapOf<BookshelfCategory, Rect>() }
+    val measuredBounds = remember { mutableMapOf<BookshelfCategory, Rect>() }
     var indicatorTarget by remember { mutableStateOf<Rect?>(null) }
 
-    // 切换选中项时直接取已测量矩形：位置未变的条目不会再次收到布局回调
-    LaunchedEffect(selectedCategory) {
+    // 切换选中项或分类列表刷新时直接取已测量矩形，确保指示器即时跟踪
+    LaunchedEffect(selectedCategory, categories) {
         measuredBounds[selectedCategory]?.let { indicatorTarget = it }
     }
 
@@ -110,7 +110,7 @@ fun BookshelfCategoryFloatingDock(
         label = "cat_dock_indicator_alpha"
     )
 
-    LaunchedEffect(indicatorTarget) {
+    LaunchedEffect(indicatorTarget, viewportWidth) {
         val target = indicatorTarget ?: return@LaunchedEffect
         if (hasPositionedIndicator) {
             coroutineScope {

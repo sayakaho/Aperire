@@ -1,0 +1,379 @@
+package com.dollchestra.aperire.ui.settings
+
+import android.content.Context
+import android.os.Looper
+import androidx.lifecycle.SavedStateHandle
+import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.preferences.FakeAndroidKeyStoreProvider
+import com.dollchestra.aperire.data.preferences.GoogleAccountStore
+import com.dollchestra.aperire.data.preferences.ShadowKeyGenParameterSpec
+import com.dollchestra.aperire.data.preferences.ShadowKeyGenParameterSpecBuilder
+import com.dollchestra.aperire.data.preferences.SyncSettingsStore
+import com.dollchestra.aperire.data.preferences.WebDavConfigStore
+import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
+import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
+import com.dollchestra.aperire.data.remote.sync.RemoteAssetSynchronizer
+import com.dollchestra.aperire.data.remote.webdav.WebDavClient
+import com.dollchestra.aperire.domain.system.CloudServiceType
+import com.dollchestra.aperire.domain.system.GoogleAccountProfile
+import com.dollchestra.aperire.domain.system.WebDavConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.BeforeClass
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import java.security.Security
+
+@RunWith(RobolectricTestRunner::class)
+@Config(shadows = [ShadowKeyGenParameterSpec::class, ShadowKeyGenParameterSpecBuilder::class])
+class AccountsSettingsViewModelTest {
+
+    companion object {
+        @BeforeClass
+        @JvmStatic
+        fun setUpSecurityProvider() {
+            if (Security.getProvider("AndroidKeyStore") == null) {
+                Security.addProvider(FakeAndroidKeyStoreProvider())
+            }
+        }
+    }
+
+    private lateinit var context: Context
+    private lateinit var webDavConfigStore: WebDavConfigStore
+    private lateinit var googleAccountStore: GoogleAccountStore
+    private lateinit var syncSettingsStore: SyncSettingsStore
+
+    private var mockWebDavCode = 200
+
+    @Before
+    fun setUp() {
+        context = RuntimeEnvironment.getApplication()
+        webDavConfigStore = WebDavConfigStore(context)
+        googleAccountStore = GoogleAccountStore(context)
+        syncSettingsStore = SyncSettingsStore(context)
+        runBlocking {
+            webDavConfigStore.clearConfig()
+            googleAccountStore.clearProfile()
+        }
+        mockWebDavCode = 200
+    }
+
+    @After
+    fun tearDown() {
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun createRepository(): CloudSyncRepository {
+        val okHttpClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(mockWebDavCode)
+                    .message(if (mockWebDavCode == 200) "OK" else "Unauthorized")
+                    .body("{}".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        return CloudSyncRepository(
+            googleAccountStore = googleAccountStore,
+            webDavConfigStore = webDavConfigStore,
+            syncCoordinator = AppDataRegistry.syncCoordinator(context),
+            assetSynchronizer = RemoteAssetSynchronizer(
+                context = context,
+                bookRepository = AppDataRegistry.bookRepository(context),
+                bookLibraryService = AppDataRegistry.bookLibraryService(context),
+                syncSettingsStore = syncSettingsStore
+            ),
+            googleAuthManager = GoogleAuthManager(context),
+            webDavClient = WebDavClient(okHttpClient)
+        )
+    }
+
+    private fun createViewModel(
+        repository: CloudSyncRepository = createRepository()
+    ): AccountsSettingsViewModel {
+        return AccountsSettingsViewModel(
+            application = RuntimeEnvironment.getApplication(),
+            savedStateHandle = SavedStateHandle(),
+            repository = repository,
+            webDavConfigStore = webDavConfigStore,
+            googleAccountStore = googleAccountStore,
+            syncSettingsStore = syncSettingsStore,
+            googleAuthManager = GoogleAuthManager(context)
+        )
+    }
+
+    private fun drainMain(rounds: Int = 10) {
+        repeat(rounds) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+    }
+
+    @Test
+    fun draftConfig_isolatedFromSavedConfig_untilExplicitlySaved() = runBlocking {
+        val viewModel = createViewModel()
+        val collectJob = launch(Dispatchers.Unconfined) {
+            viewModel.uiState.collect {}
+        }
+        drainMain()
+
+        assertEquals("", viewModel.uiState.value.draftConfig.serverUrl)
+        assertEquals("", viewModel.uiState.value.savedConfig.serverUrl)
+
+        viewModel.onServerUrlChange("https://dav.test.com")
+        viewModel.onUsernameChange("testuser")
+        viewModel.onPasswordChange("testpass")
+        viewModel.onRootDirChange("/library")
+        drainMain()
+
+        assertEquals("https://dav.test.com", viewModel.uiState.value.draftConfig.serverUrl)
+        assertEquals("testuser", viewModel.uiState.value.draftConfig.username)
+        assertEquals("testpass", viewModel.uiState.value.draftConfig.password)
+        assertEquals("/library", viewModel.uiState.value.draftConfig.rootDirectory)
+
+        assertEquals("", viewModel.uiState.value.savedConfig.serverUrl)
+        assertEquals("", webDavConfigStore.configFlow.first().serverUrl)
+
+        viewModel.saveConfig()
+        drainMain()
+
+        assertEquals("https://dav.test.com", viewModel.uiState.value.savedConfig.serverUrl)
+        assertEquals("https://dav.test.com", webDavConfigStore.configFlow.first().serverUrl)
+
+        viewModel.onServerUrlChange("https://uncommitted.test.com")
+        drainMain()
+
+        assertEquals("https://uncommitted.test.com", viewModel.uiState.value.draftConfig.serverUrl)
+        assertEquals("https://dav.test.com", viewModel.uiState.value.savedConfig.serverUrl)
+        assertEquals("https://dav.test.com", webDavConfigStore.configFlow.first().serverUrl)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun failedTestConnection_doesNotPolluteSavedConfig() = runBlocking {
+        mockWebDavCode = 401
+        val viewModel = createViewModel()
+        val collectJob = launch(Dispatchers.Unconfined) {
+            viewModel.uiState.collect {}
+        }
+        drainMain()
+
+        viewModel.onServerUrlChange("https://failing-dav.test.com")
+        viewModel.onUsernameChange("failuser")
+        viewModel.onPasswordChange("wrongpass")
+        drainMain()
+
+        viewModel.testConnection()
+        drainMain(20)
+
+        assertTrue(viewModel.uiState.value.webDavState is SyncServiceState.Error)
+        assertEquals("", viewModel.uiState.value.savedConfig.serverUrl)
+        assertEquals("", webDavConfigStore.configFlow.first().serverUrl)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun clearConfig_clearsBothDraftAndSavedConfig() = runBlocking {
+        val viewModel = createViewModel()
+        val collectJob = launch(Dispatchers.Unconfined) {
+            viewModel.uiState.collect {}
+        }
+        drainMain()
+
+        viewModel.onServerUrlChange("https://dav.test.com")
+        viewModel.onUsernameChange("testuser")
+        viewModel.onPasswordChange("testpass")
+        viewModel.saveConfig()
+        drainMain()
+
+        assertEquals("https://dav.test.com", viewModel.uiState.value.savedConfig.serverUrl)
+
+        viewModel.clearConfig()
+        drainMain()
+
+        assertEquals("", viewModel.uiState.value.draftConfig.serverUrl)
+        assertEquals("", viewModel.uiState.value.savedConfig.serverUrl)
+        assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.webDavState)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun errorState_strictlyIsolatedBetweenWebDavAndGoogleDrive() = runBlocking {
+        mockWebDavCode = 401
+        val viewModel = createViewModel()
+        val collectJob = launch(Dispatchers.Unconfined) {
+            viewModel.uiState.collect {}
+        }
+        drainMain()
+
+        viewModel.onServerUrlChange("https://dav.test.com")
+        viewModel.onUsernameChange("testuser")
+        viewModel.onPasswordChange("testpass")
+        viewModel.testConnection()
+        drainMain(20)
+
+        assertTrue(viewModel.uiState.value.webDavState is SyncServiceState.Error)
+        assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.googleDriveState)
+        assertTrue(viewModel.uiState.value.currentServiceState is SyncServiceState.Error)
+
+        viewModel.onSelectCloudService(CloudServiceType.GoogleDrive)
+        drainMain()
+
+        assertEquals(CloudServiceType.GoogleDrive, viewModel.uiState.value.selectedService)
+        assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.currentServiceState)
+        assertTrue(viewModel.uiState.value.webDavState is SyncServiceState.Error)
+
+        viewModel.onDriveAuthorizationResult(false)
+        drainMain()
+
+        assertTrue(viewModel.uiState.value.googleDriveState is SyncServiceState.Error)
+        assertTrue(viewModel.uiState.value.currentServiceState is SyncServiceState.Error)
+
+        viewModel.onSelectCloudService(CloudServiceType.WebDAV)
+        drainMain()
+
+        assertTrue(viewModel.uiState.value.currentServiceState is SyncServiceState.Error)
+        val webDavErrorMsg = (viewModel.uiState.value.currentServiceState as SyncServiceState.Error).message
+
+        viewModel.onSelectCloudService(CloudServiceType.GoogleDrive)
+        drainMain()
+
+        assertTrue(viewModel.uiState.value.currentServiceState is SyncServiceState.Error)
+        val googleErrorMsg = (viewModel.uiState.value.currentServiceState as SyncServiceState.Error).message
+
+        assertFalse(webDavErrorMsg == googleErrorMsg)
+
+        viewModel.clearConfig()
+        drainMain()
+
+        assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.webDavState)
+        assertTrue(viewModel.uiState.value.googleDriveState is SyncServiceState.Error)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun webDavMutex_protectsConcurrentClearConfigAndPreventsRace() = runBlocking {
+        val viewModel = createViewModel()
+        val collectJob = launch(Dispatchers.Unconfined) {
+            viewModel.uiState.collect {}
+        }
+        drainMain()
+
+        assertFalse(viewModel.webDavMutex.isLocked)
+
+        viewModel.webDavMutex.lock()
+        assertTrue(viewModel.webDavMutex.isLocked)
+
+        val clearJob = launch {
+            viewModel.clearConfig()
+        }
+
+        drainMain(5)
+        assertTrue(viewModel.webDavMutex.isLocked)
+
+        viewModel.webDavMutex.unlock()
+        clearJob.join()
+        drainMain()
+
+        assertFalse(viewModel.webDavMutex.isLocked)
+        assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.webDavState)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun googleMutex_protectsConcurrentSignOutAndPreventsRace() = runBlocking {
+        val viewModel = createViewModel()
+        val collectJob = launch(Dispatchers.Unconfined) {
+            viewModel.uiState.collect {}
+        }
+        drainMain()
+
+        assertFalse(viewModel.googleMutex.isLocked)
+
+        viewModel.googleMutex.lock()
+        assertTrue(viewModel.googleMutex.isLocked)
+
+        val signOutJob = launch {
+            viewModel.signOutGoogle()
+        }
+
+        drainMain(5)
+        assertTrue(viewModel.googleMutex.isLocked)
+
+        viewModel.googleMutex.unlock()
+        signOutJob.join()
+        drainMain()
+
+        assertFalse(viewModel.googleMutex.isLocked)
+        assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.googleDriveState)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun rapidConsecutiveSignOut_executesCleanlyWithoutCorruption() = runBlocking {
+        googleAccountStore.saveProfile(
+            GoogleAccountProfile(
+                email = "user@gmail.com",
+                displayName = "Test User",
+                isConnected = true
+            )
+        )
+        val viewModel = createViewModel()
+        val collectJob = launch(Dispatchers.Unconfined) {
+            viewModel.uiState.collect {}
+        }
+        drainMain()
+
+        val jobs = (1..5).map {
+            launch {
+                viewModel.signOutGoogle()
+            }
+        }
+        jobs.joinAll()
+
+        val deadline = System.nanoTime() + 3_000_000_000L
+        while (System.nanoTime() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (!viewModel.googleMutex.isLocked &&
+                viewModel.uiState.value.googleDriveState == SyncServiceState.Disconnected &&
+                !viewModel.uiState.value.googleProfile.isConfigured
+            ) {
+                break
+            }
+            Thread.sleep(10)
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        assertFalse(viewModel.googleMutex.isLocked)
+        assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.googleDriveState)
+        assertFalse(viewModel.uiState.value.googleProfile.isConfigured)
+
+        collectJob.cancel()
+    }
+}

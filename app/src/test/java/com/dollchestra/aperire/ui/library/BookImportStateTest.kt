@@ -1,0 +1,344 @@
+package com.dollchestra.aperire.ui.library
+
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BookImportStateTest {
+
+    private fun testScanConfig(minSizeKb: Int = 0) = ScanConfig(
+        scanDirectories = listOf("content://tree/books"),
+        excludedDirectories = emptyList(),
+        supportedExtensions = setOf("epub", "txt"),
+        minFileSizeKb = minSizeKb
+    )
+
+    private fun candidate(
+        uri: String,
+        name: String = "$uri.epub",
+        alreadyImported: Boolean = false
+    ) = ImportCandidateBook(
+        uriString = uri,
+        name = name,
+        size = 1024L,
+        isAlreadyInBookshelf = alreadyImported
+    )
+
+    @Test
+    fun collectGatedScans_canScanTransitionTrueFalseTrue_cancelsInFlightAndResumesPipeline() = runBlocking {
+        val scanConfigFlow = MutableStateFlow(testScanConfig())
+        val refreshTrigger = MutableStateFlow(0L)
+        val canScanFlow = MutableStateFlow(true)
+
+        val scan1Started = CompletableDeferred<Unit>()
+        val scan1Cancelled = CompletableDeferred<Unit>()
+        val scan2Started = CompletableDeferred<ScanConfig>()
+        val scan3Started = CompletableDeferred<ScanConfig>()
+        val invocationCount = AtomicInteger(0)
+
+        val collectorJob = launch {
+            collectGatedScans(
+                scanConfigFlow = scanConfigFlow,
+                refreshTrigger = refreshTrigger,
+                canScanFlow = canScanFlow
+            ) { config ->
+                when (invocationCount.incrementAndGet()) {
+                    1 -> {
+                        scan1Started.complete(Unit)
+                        try {
+                            CompletableDeferred<Unit>().await()
+                        } finally {
+                            scan1Cancelled.complete(Unit)
+                        }
+                    }
+                    2 -> scan2Started.complete(config)
+                    3 -> scan3Started.complete(config)
+                }
+            }
+        }
+
+        try {
+            withTimeout(2_000L) { scan1Started.await() }
+
+            canScanFlow.value = false
+            withTimeout(2_000L) { scan1Cancelled.await() }
+
+            refreshTrigger.value = 1L
+            scanConfigFlow.value = testScanConfig(minSizeKb = 128)
+            repeat(8) { yield() }
+            assertEquals(1, invocationCount.get())
+
+            canScanFlow.value = true
+            val resumedConfig = withTimeout(2_000L) { scan2Started.await() }
+            assertEquals(128, resumedConfig.minFileSizeKb)
+
+            refreshTrigger.value = 2L
+            val refreshedConfig = withTimeout(2_000L) { scan3Started.await() }
+            assertEquals(128, refreshedConfig.minFileSizeKb)
+            assertEquals(3, invocationCount.get())
+        } finally {
+            collectorJob.cancel()
+            collectorJob.join()
+        }
+    }
+
+    @Test
+    fun collectGatedScans_identicalConfigEmission_suppressesDuplicateScan() = runBlocking {
+        val outerSettingsFlow = MutableStateFlow("Name" to 10)
+        val refreshTrigger = MutableStateFlow(0L)
+        val canScanFlow = MutableStateFlow(true)
+
+        val firstScan = CompletableDeferred<Unit>()
+        val secondScan = CompletableDeferred<Int>()
+        val invocationCount = AtomicInteger(0)
+
+        val collectorJob = launch {
+            collectGatedScans(
+                scanConfigFlow = outerSettingsFlow.map { (_, minSizeKb) ->
+                    testScanConfig(minSizeKb = minSizeKb)
+                },
+                refreshTrigger = refreshTrigger,
+                canScanFlow = canScanFlow
+            ) { config ->
+                when (invocationCount.incrementAndGet()) {
+                    1 -> firstScan.complete(Unit)
+                    2 -> secondScan.complete(config.minFileSizeKb)
+                }
+            }
+        }
+
+        try {
+            withTimeout(2_000L) { firstScan.await() }
+            outerSettingsFlow.value = "Date" to 10
+            repeat(8) { yield() }
+            assertEquals(1, invocationCount.get())
+
+            outerSettingsFlow.value = "Date" to 64
+            assertEquals(64, withTimeout(2_000L) { secondScan.await() })
+        } finally {
+            collectorJob.cancel()
+            collectorJob.join()
+        }
+    }
+
+    @Test
+    fun coordinator_interleavedManualPickAndScan_preservesSelectionsAndUserUnchecks() {
+        val coordinator = BookImportSelectionCoordinator()
+
+        coordinator.applyDirectoryScanResult(
+            DirectoryScanInternalStage.Ready(
+                standaloneBooks = listOf(candidate("dir://1"), candidate("dir://2")),
+                groups = emptyList()
+            )
+        )
+        assertEquals(setOf("dir://1", "dir://2"), coordinator.snapshot.value.selectedUris)
+
+        coordinator.toggleBook("dir://2", checked = false)
+        assertEquals(setOf("dir://1"), coordinator.snapshot.value.selectedUris)
+
+        coordinator.markScanningStarted()
+        coordinator.appendManualBooks(
+            listOf(
+                candidate("manual://1"),
+                candidate("manual://existing", alreadyImported = true)
+            )
+        )
+        assertEquals(setOf("dir://1", "manual://1"), coordinator.snapshot.value.selectedUris)
+
+        coordinator.applyDirectoryScanResult(
+            DirectoryScanInternalStage.Ready(
+                standaloneBooks = listOf(candidate("dir://1"), candidate("dir://2")),
+                groups = listOf(
+                    ImportCandidateGroup(
+                        directoryName = "sub",
+                        books = listOf(candidate("dir://3"))
+                    )
+                )
+            )
+        )
+
+        val snapshot = coordinator.snapshot.value
+        assertEquals(setOf("dir://1", "manual://1", "dir://3"), snapshot.selectedUris)
+        assertEquals(
+            setOf("manual://1", "dir://1", "dir://3"),
+            coordinator.snapshotSelectedBooks().map { it.uriString }.toSet()
+        )
+    }
+
+    @Test
+    fun coordinator_reScanPrunesImportedAndRemovedItems_whileKeepingManualPicks() {
+        val coordinator = BookImportSelectionCoordinator()
+
+        coordinator.appendManualBooks(listOf(candidate("manual://1")))
+        assertEquals(setOf("manual://1"), coordinator.snapshot.value.selectedUris)
+
+        coordinator.applyDirectoryScanResult(
+            DirectoryScanInternalStage.Ready(
+                standaloneBooks = listOf(candidate("dir://1"), candidate("dir://2")),
+                groups = emptyList()
+            )
+        )
+        assertEquals(setOf("manual://1", "dir://1", "dir://2"), coordinator.snapshot.value.selectedUris)
+
+        coordinator.applyDirectoryScanResult(
+            DirectoryScanInternalStage.Ready(
+                standaloneBooks = listOf(
+                    candidate("dir://1", alreadyImported = true),
+                    candidate("dir://3")
+                ),
+                groups = emptyList()
+            )
+        )
+        assertEquals(setOf("manual://1", "dir://3"), coordinator.snapshot.value.selectedUris)
+    }
+
+    @Test
+    fun coordinator_concurrentManualPicksAndDirectoryScans_doNotDropUris() = runBlocking {
+        val coordinator = BookImportSelectionCoordinator()
+        val totalPerSource = 60
+        val startGate = CountDownLatch(1)
+
+        val manualJob = launch(Dispatchers.Default) {
+            assertTrue(startGate.await(2, TimeUnit.SECONDS))
+            for (i in 0 until totalPerSource) {
+                coordinator.appendManualBooks(listOf(candidate("manual://$i")))
+            }
+        }
+
+        val scanJob = launch(Dispatchers.Default) {
+            assertTrue(startGate.await(2, TimeUnit.SECONDS))
+            for (i in 0 until totalPerSource) {
+                val books = (0..i).map { candidate("dir://$it") }
+                coordinator.applyDirectoryScanResult(
+                    DirectoryScanInternalStage.Ready(
+                        standaloneBooks = books,
+                        groups = emptyList()
+                    )
+                )
+            }
+        }
+
+        startGate.countDown()
+        manualJob.join()
+        scanJob.join()
+
+        val expectedManual = (0 until totalPerSource).map { "manual://$it" }.toSet()
+        val expectedDir = (0 until totalPerSource).map { "dir://$it" }.toSet()
+        val expectedAll = expectedManual + expectedDir
+
+        val snapshot = coordinator.snapshot.value
+        assertEquals(totalPerSource, snapshot.manualBooks.size)
+        assertEquals(expectedAll, snapshot.allSelectableBooks.map { it.uriString }.toSet())
+        assertEquals(expectedAll, snapshot.selectedUris)
+        assertEquals(expectedAll, coordinator.snapshotSelectedBooks().map { it.uriString }.toSet())
+    }
+
+    @Test
+    fun coordinator_bulkSelectionAndToggleGroup_respectSelectableBoundaries() {
+        val coordinator = BookImportSelectionCoordinator()
+        coordinator.applyDirectoryScanResult(
+            DirectoryScanInternalStage.Ready(
+                standaloneBooks = listOf(candidate("dir://1"), candidate("dir://2")),
+                groups = listOf(
+                    ImportCandidateGroup(
+                        directoryName = "group",
+                        books = listOf(
+                            candidate("dir://3"),
+                            candidate("dir://imported", alreadyImported = true)
+                        )
+                    )
+                )
+            )
+        )
+
+        coordinator.clearSelection()
+        assertTrue(coordinator.snapshot.value.selectedUris.isEmpty())
+
+        coordinator.toggleGroup(setOf("dir://3", "dir://imported", "dir://missing"), selectAll = true)
+        assertEquals(setOf("dir://3"), coordinator.snapshot.value.selectedUris)
+
+        coordinator.invertSelection()
+        assertEquals(setOf("dir://1", "dir://2"), coordinator.snapshot.value.selectedUris)
+
+        coordinator.toggleBook("dir://imported", checked = true)
+        assertFalse("dir://imported" in coordinator.snapshot.value.selectedUris)
+
+        coordinator.selectAll()
+        assertEquals(setOf("dir://1", "dir://2", "dir://3"), coordinator.snapshot.value.selectedUris)
+    }
+
+    @Test
+    fun modal_mutualExclusionAndImportingGuard_enforceSingleActiveModal() {
+        val readyStage = ImportWorkspaceStage.Empty
+
+        val settings = openBookImportModal(
+            current = BookImportModal.None,
+            target = BookImportModal.Settings(BookImportSettingsTab.Sort),
+            stage = readyStage
+        )
+        assertEquals(BookImportModal.Settings(BookImportSettingsTab.Sort), settings)
+
+        val blockedCategory = openBookImportModal(
+            current = settings,
+            target = BookImportModal.CreateCategory,
+            stage = readyStage
+        )
+        assertEquals(settings, blockedCategory)
+
+        val category = openBookImportModal(
+            current = BookImportModal.None,
+            target = BookImportModal.CreateCategory,
+            stage = readyStage
+        )
+        assertEquals(BookImportModal.CreateCategory, category)
+
+        val blockedSettings = openBookImportModal(
+            current = category,
+            target = BookImportModal.Settings(BookImportSettingsTab.Filter),
+            stage = readyStage
+        )
+        assertEquals(BookImportModal.CreateCategory, blockedSettings)
+
+        val importingStage = ImportWorkspaceStage.Importing(processedCount = 1, totalCount = 3)
+        assertEquals(
+            BookImportModal.None,
+            openBookImportModal(
+                current = BookImportModal.None,
+                target = BookImportModal.Settings(BookImportSettingsTab.Directories),
+                stage = importingStage
+            )
+        )
+        assertEquals(
+            BookImportModal.None,
+            openBookImportModal(
+                current = BookImportModal.None,
+                target = BookImportModal.CreateCategory,
+                stage = importingStage
+            )
+        )
+        assertEquals(
+            BookImportModal.None,
+            resolveBookImportModalOnStage(settings, importingStage)
+        )
+        assertEquals(
+            BookImportModal.None,
+            resolveBookImportModalOnStage(BookImportModal.CreateCategory, importingStage)
+        )
+        assertEquals(
+            settings,
+            resolveBookImportModalOnStage(settings, ImportWorkspaceStage.Scanning(scannedCount = 12))
+        )
+    }
+}

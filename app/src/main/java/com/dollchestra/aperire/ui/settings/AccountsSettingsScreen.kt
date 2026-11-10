@@ -282,8 +282,7 @@ fun AccountsSettingsContent(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionHeader(title = stringResource(R.string.accounts_section_actions))
                     CloudActionsGroup(
-                        isUploading = uiState.isUploading,
-                        isSyncing = uiState.isSyncing,
+                        taskState = uiState.taskState,
                         onUploadSnapshot = { showUploadScopeSheet = true },
                         onSyncSnapshot = { showRestoreScopeSheet = true }
                     )
@@ -376,44 +375,59 @@ private fun AccountProfileHero(
     val haptic = LocalHapticFeedback.current
     var isManualHeartbeat by remember { mutableStateOf(false) }
 
-    val isSystemBusy = uiState.isTesting || uiState.isGoogleSigningIn || uiState.isUploading || uiState.isSyncing
-    val isHeartbeating = isSystemBusy || isManualHeartbeat
+    val isSystemBusy = uiState.taskState != AccountTaskState.Idle
+    val isHeartbeating = when (uiState.taskState) {
+        AccountTaskState.Idle -> isManualHeartbeat
+        AccountTaskState.TestingConnection,
+        AccountTaskState.Uploading,
+        AccountTaskState.Syncing,
+        AccountTaskState.GoogleSigningIn -> true
+    }
+
+    val currentServiceState = uiState.currentServiceState
+    val isCurrentServiceConfigured = when (uiState.selectedService) {
+        CloudServiceType.WebDAV -> uiState.savedConfig.isValid
+        CloudServiceType.GoogleDrive -> uiState.googleProfile.isConfigured
+    }
 
     val badge = when {
-        uiState.isTesting -> AccountStatusBadge(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-            text = stringResource(R.string.accounts_status_connecting),
-            icon = Icons.Default.Dns
-        )
-        uiState.isGoogleSigningIn -> AccountStatusBadge(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-            text = stringResource(R.string.accounts_google_signing_in)
-        )
-        uiState.isUploading -> AccountStatusBadge(
+        uiState.taskState == AccountTaskState.Uploading -> AccountStatusBadge(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             text = stringResource(R.string.accounts_uploading),
             icon = Icons.Default.CloudUpload
         )
-        uiState.isSyncing -> AccountStatusBadge(
+        uiState.taskState == AccountTaskState.Syncing -> AccountStatusBadge(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             text = stringResource(R.string.accounts_syncing),
             icon = Icons.Default.CloudDownload
         )
-        uiState.connectionState is WebDavConnectionState.Error -> AccountStatusBadge(
-            containerColor = MaterialTheme.colorScheme.errorContainer,
-            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-            text = (uiState.connectionState as WebDavConnectionState.Error).message,
+        uiState.taskState == AccountTaskState.TestingConnection && uiState.selectedService == CloudServiceType.WebDAV -> AccountStatusBadge(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            text = stringResource(R.string.accounts_status_connecting),
             icon = Icons.Default.Dns
         )
-        !uiState.userProfile.isConfigured -> AccountStatusBadge(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            text = stringResource(R.string.accounts_no_service_connected)
+        uiState.taskState == AccountTaskState.GoogleSigningIn && uiState.selectedService == CloudServiceType.GoogleDrive -> AccountStatusBadge(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            text = stringResource(R.string.accounts_google_signing_in)
         )
+        uiState.taskState == AccountTaskState.Idle -> when {
+            currentServiceState is SyncServiceState.Error -> AccountStatusBadge(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                text = currentServiceState.message,
+                icon = if (uiState.selectedService == CloudServiceType.WebDAV) Icons.Default.Dns else null
+            )
+            !isCurrentServiceConfigured -> AccountStatusBadge(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = stringResource(R.string.accounts_no_service_connected)
+            )
+            else -> null
+        }
         else -> null
     }
 
@@ -602,7 +616,7 @@ private fun WebDavConfigurationContent(
     if (showClearConfirmDialog) {
         AperireConfirmDialog(
             title = stringResource(R.string.accounts_clear_config),
-            message = uiState.config.serverUrl.ifBlank { stringResource(R.string.accounts_service_webdav) },
+            message = uiState.draftConfig.serverUrl.ifBlank { stringResource(R.string.accounts_service_webdav) },
             isDestructive = true,
             confirmText = stringResource(R.string.action_confirm),
             dismissText = stringResource(R.string.action_cancel),
@@ -624,7 +638,7 @@ private fun WebDavConfigurationContent(
     ) {
         // 服务器地址
         OutlinedTextField(
-            value = uiState.config.serverUrl,
+            value = uiState.draftConfig.serverUrl,
             onValueChange = onServerUrlChange,
             label = { Text(stringResource(R.string.accounts_server_url)) },
             placeholder = { Text(stringResource(R.string.accounts_server_url_hint)) },
@@ -636,7 +650,7 @@ private fun WebDavConfigurationContent(
 
         // 账号/用户名
         OutlinedTextField(
-            value = uiState.config.username,
+            value = uiState.draftConfig.username,
             onValueChange = onUsernameChange,
             label = { Text(stringResource(R.string.accounts_username)) },
             placeholder = { Text(stringResource(R.string.accounts_username_hint)) },
@@ -647,7 +661,7 @@ private fun WebDavConfigurationContent(
 
         // 密码
         OutlinedTextField(
-            value = uiState.config.password,
+            value = uiState.draftConfig.password,
             onValueChange = onPasswordChange,
             label = { Text(stringResource(R.string.accounts_password)) },
             placeholder = { Text(stringResource(R.string.accounts_password_hint)) },
@@ -668,13 +682,21 @@ private fun WebDavConfigurationContent(
 
         // 远端工作目录
         OutlinedTextField(
-            value = uiState.config.rootDirectory,
+            value = uiState.draftConfig.rootDirectory,
             onValueChange = onRootDirChange,
             label = { Text(stringResource(R.string.accounts_root_dir)) },
             leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
+
+        if (uiState.webDavState is SyncServiceState.Error) {
+            Text(
+                text = uiState.webDavState.message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
 
         Spacer(modifier = Modifier.height(4.dp))
 
@@ -686,22 +708,25 @@ private fun WebDavConfigurationContent(
         ) {
             OutlinedButton(
                 onClick = onTestConnection,
-                enabled = !uiState.isTesting && uiState.config.isValid,
+                enabled = uiState.taskState == AccountTaskState.Idle && uiState.draftConfig.isValid,
                 shape = PillShape
             ) {
-                if (uiState.isTesting) {
-                    CircularProgressIndicator(
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(16.dp),
-                        trackColor = Color.Transparent,
-                        strokeCap = StrokeCap.Round
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                when (uiState.taskState) {
+                    AccountTaskState.TestingConnection -> {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp),
+                            trackColor = Color.Transparent,
+                            strokeCap = StrokeCap.Round
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    else -> Unit
                 }
                 Text(stringResource(R.string.accounts_test_connection))
             }
 
-            val isSavedAndMatching = uiState.savedConfig.isValid && uiState.config == uiState.savedConfig
+            val isSavedAndMatching = uiState.savedConfig.isValid && uiState.draftConfig == uiState.savedConfig
 
             Button(
                 onClick = {
@@ -711,7 +736,7 @@ private fun WebDavConfigurationContent(
                         onSaveConfig()
                     }
                 },
-                enabled = if (isSavedAndMatching) true else uiState.config.isValid,
+                enabled = if (isSavedAndMatching) true else uiState.draftConfig.isValid,
                 shape = PillShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (isSavedAndMatching) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
@@ -801,34 +826,45 @@ private fun GoogleDriveConfigurationContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
+            if (uiState.googleDriveState is SyncServiceState.Error) {
+                Text(
+                    text = uiState.googleDriveState.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
             Row(
                 horizontalArrangement = Arrangement.End,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Button(
                     onClick = onSignIn,
-                    enabled = !uiState.isGoogleSigningIn,
+                    enabled = uiState.taskState == AccountTaskState.Idle,
                     shape = PillShape
                 ) {
-                    if (uiState.isGoogleSigningIn) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            trackColor = Color.Transparent,
-                            strokeCap = StrokeCap.Round
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.accounts_google_signing_in))
-                    } else {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_google),
-                            contentDescription = null,
-                            tint = Color.Unspecified,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.accounts_google_sign_in))
+                    when (uiState.taskState) {
+                        AccountTaskState.GoogleSigningIn -> {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                trackColor = Color.Transparent,
+                                strokeCap = StrokeCap.Round
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.accounts_google_signing_in))
+                        }
+                        else -> {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_google),
+                                contentDescription = null,
+                                tint = Color.Unspecified,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.accounts_google_sign_in))
+                        }
                     }
                 }
             }
@@ -838,11 +874,11 @@ private fun GoogleDriveConfigurationContent(
 
 @Composable
 private fun CloudActionsGroup(
-    isUploading: Boolean,
-    isSyncing: Boolean,
+    taskState: AccountTaskState,
     onUploadSnapshot: () -> Unit,
     onSyncSnapshot: () -> Unit
 ) {
+    val actionsEnabled = taskState == AccountTaskState.Idle
     SegmentedGroup(
         outerCorner = 22.dp,
         modifier = Modifier.fillMaxWidth()
@@ -853,7 +889,7 @@ private fun CloudActionsGroup(
                 title = stringResource(R.string.accounts_action_upload_title),
                 subtitle = stringResource(R.string.accounts_action_upload_desc),
                 icon = Icons.Default.CloudUpload,
-                enabled = !isUploading && !isSyncing,
+                enabled = actionsEnabled,
                 onClick = onUploadSnapshot
             )
         }
@@ -864,7 +900,7 @@ private fun CloudActionsGroup(
                 title = stringResource(R.string.accounts_action_sync_title),
                 subtitle = stringResource(R.string.accounts_action_sync_desc),
                 icon = Icons.Default.CloudDownload,
-                enabled = !isUploading && !isSyncing,
+                enabled = actionsEnabled,
                 onClick = onSyncSnapshot
             )
         }

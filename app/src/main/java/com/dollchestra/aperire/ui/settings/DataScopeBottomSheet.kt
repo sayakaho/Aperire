@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Category
@@ -15,15 +17,22 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -45,12 +54,21 @@ fun DataScopeBottomSheet(
     onDismissRequest: () -> Unit,
     title: String = stringResource(R.string.backup_scope_title),
     confirmText: String? = null,
-    onConfirm: (() -> Unit)? = null
+    onConfirm: (() -> Unit)? = null,
+    isBusy: Boolean = false
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val currentIsBusy by rememberUpdatedState(isBusy)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { targetValue -> !currentIsBusy || targetValue != SheetValue.Hidden }
+    )
 
     ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = {
+            if (!currentIsBusy) {
+                onDismissRequest()
+            }
+        },
         sheetState = sheetState,
         shape = SheetShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -81,7 +99,8 @@ fun DataScopeBottomSheet(
                         } else {
                             onScopeChange(DataScopeOptions.ALL)
                         }
-                    }
+                    },
+                    enabled = !isBusy
                 ) {
                     Text(
                         text = stringResource(
@@ -105,6 +124,7 @@ fun DataScopeBottomSheet(
                         subtitle = stringResource(R.string.accounts_sync_progress_desc),
                         icon = Icons.Default.QueryStats,
                         checked = scope.readingProgress,
+                        enabled = !isBusy,
                         onCheckedChange = { onScopeChange(scope.copy(readingProgress = it)) }
                     )
                 }
@@ -115,6 +135,7 @@ fun DataScopeBottomSheet(
                         subtitle = stringResource(R.string.accounts_sync_annotations_desc),
                         icon = Icons.Default.Bookmark,
                         checked = scope.annotations,
+                        enabled = !isBusy,
                         onCheckedChange = { onScopeChange(scope.copy(annotations = it)) }
                     )
                 }
@@ -125,6 +146,7 @@ fun DataScopeBottomSheet(
                         subtitle = stringResource(R.string.accounts_sync_categories_desc),
                         icon = Icons.Default.Category,
                         checked = scope.categories,
+                        enabled = !isBusy,
                         onCheckedChange = { onScopeChange(scope.copy(categories = it)) }
                     )
                 }
@@ -135,6 +157,7 @@ fun DataScopeBottomSheet(
                         subtitle = stringResource(R.string.accounts_sync_history_desc),
                         icon = Icons.Default.History,
                         checked = scope.readingHistory,
+                        enabled = !isBusy,
                         onCheckedChange = { onScopeChange(scope.copy(readingHistory = it)) }
                     )
                 }
@@ -145,6 +168,7 @@ fun DataScopeBottomSheet(
                         subtitle = stringResource(R.string.accounts_sync_settings_desc),
                         icon = Icons.Default.Tune,
                         checked = scope.settings,
+                        enabled = !isBusy,
                         onCheckedChange = { onScopeChange(scope.copy(settings = it)) }
                     )
                 }
@@ -154,10 +178,20 @@ fun DataScopeBottomSheet(
                 Spacer(modifier = Modifier.height(16.dp))
                 Button(
                     onClick = onConfirm,
-                    enabled = scope.hasAnySelected,
+                    enabled = !isBusy && scope.hasAnySelected,
                     shape = PillShape,
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    if (isBusy) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            color = LocalContentColor.current,
+                            trackColor = Color.Transparent,
+                            strokeCap = StrokeCap.Round,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
                     Text(text = confirmText)
                 }
             }

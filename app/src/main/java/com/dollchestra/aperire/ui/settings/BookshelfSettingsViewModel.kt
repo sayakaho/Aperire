@@ -4,11 +4,11 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
-import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -25,6 +25,14 @@ class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(ap
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = BookshelfSettings()
     )
+
+    val categories: StateFlow<List<String>> = categoryRepository.getAllCategories()
+        .map { list -> list.map { it.name } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
     fun setViewMode(mode: BookshelfViewMode) {
         viewModelScope.launch {
@@ -93,31 +101,35 @@ class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(ap
     }
 
     fun renameCategory(oldName: String, newName: String) {
+        val sanitizedOld = oldName.replace("\n", "").replace("\r", "").trim()
+        val sanitizedNew = newName.replace("\n", "").replace("\r", "").trim()
+        if (sanitizedOld.isEmpty() || sanitizedNew.isEmpty() || sanitizedOld == sanitizedNew) return
         viewModelScope.launch {
-            categoryRepository.renameCategory(oldName, newName)
-            settingsStore.renameCategory(oldName, newName)
+            categoryRepository.renameCategory(sanitizedOld, sanitizedNew)
+            settingsStore.syncSelectedCategoryOnRename(sanitizedOld, sanitizedNew)
         }
     }
 
     fun deleteCategory(categoryName: String) {
+        val sanitized = categoryName.replace("\n", "").replace("\r", "").trim()
+        if (sanitized.isEmpty()) return
         viewModelScope.launch {
-            categoryRepository.deleteCategoryByName(categoryName)
-            settingsStore.deleteCategory(categoryName)
+            categoryRepository.deleteCategoryByName(sanitized)
+            settingsStore.clearSelectedCategoryIfDeleted(sanitized)
         }
     }
 
     fun moveCategory(fromIndex: Int, toIndex: Int) {
         viewModelScope.launch {
-            settingsStore.moveCategory(fromIndex, toIndex)
+            categoryRepository.moveCategory(fromIndex, toIndex)
         }
     }
 
     fun addCategory(categoryName: String) {
-        val trimmed = categoryName.trim()
-        if (trimmed.isEmpty()) return
+        val sanitized = categoryName.replace("\n", "").replace("\r", "").trim()
+        if (sanitized.isEmpty()) return
         viewModelScope.launch {
-            categoryRepository.getOrCreateCategory(trimmed)
-            settingsStore.addCategory(trimmed)
+            categoryRepository.getOrCreateCategory(sanitized)
         }
     }
 }

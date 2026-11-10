@@ -1,0 +1,287 @@
+package com.dollchestra.aperire.ui.library
+
+import android.app.Application
+import android.os.Looper
+import com.dollchestra.aperire.data.db.AppDatabase
+import com.dollchestra.aperire.data.db.BookEntity
+import com.dollchestra.aperire.data.db.ChapterEntity
+import com.dollchestra.aperire.data.db.ReadingProgressEntity
+import com.dollchestra.aperire.data.repository.AnnotationRepository
+import com.dollchestra.aperire.data.repository.BookLibraryService
+import com.dollchestra.aperire.data.repository.BookRepository
+import com.dollchestra.aperire.data.repository.CategoryRepository
+import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.Bookmark
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
+import java.util.UUID
+
+@RunWith(RobolectricTestRunner::class)
+class BookDetailViewModelTest {
+
+    private lateinit var application: Application
+    private lateinit var database: AppDatabase
+    private lateinit var bookRepository: BookRepository
+    private lateinit var annotationRepository: AnnotationRepository
+    private lateinit var bookLibraryService: BookLibraryService
+
+    @Before
+    fun setUp() {
+        application = RuntimeEnvironment.getApplication()
+        database = AppDatabase.getInstance(application)
+        runBlocking(Dispatchers.IO) {
+            database.clearAllTables()
+        }
+        val categoryRepository = CategoryRepository(application)
+        bookRepository = BookRepository(application)
+        annotationRepository = AnnotationRepository(application)
+        bookLibraryService = BookLibraryService(
+            context = application,
+            categoryRepository = categoryRepository,
+            bookRepository = bookRepository
+        )
+    }
+
+    @After
+    fun tearDown() {
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun seedBook(
+        title: String = "测试书名",
+        format: String = "epub",
+        totalChapters: Int = 3
+    ): Long = runBlocking(Dispatchers.IO) {
+        val uuid = UUID.randomUUID().toString()
+        val bookId = database.bookDao().insertBook(
+            BookEntity(
+                bookUuid = uuid,
+                title = title,
+                author = "测试作者",
+                publisher = "测试出版社",
+                originalFileName = "$title.$format",
+                fileUri = "/sandbox/$uuid.$format",
+                fileSize = 4096L,
+                format = format,
+                charset = "UTF-8",
+                totalChapters = totalChapters
+            )
+        )
+        val chapters = (0 until totalChapters).map { index ->
+            ChapterEntity(
+                bookId = bookId,
+                index = index,
+                title = "第 ${index + 1} 章",
+                startByteOffset = index * 1000L,
+                byteLength = 1000L,
+                resourcePath = "text/ch$index.xhtml",
+                charCount = 500L
+            )
+        }
+        database.bookDao().insertChapters(chapters)
+        bookId
+    }
+
+    private fun drainUntil(timeoutMs: Long = 3000L, predicate: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (!predicate() && System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        if (!predicate()) {
+            throw AssertionError("Condition was not satisfied within ${timeoutMs}ms")
+        }
+    }
+
+    @Test
+    fun initialState_startsInLoadingState_whenNotCached() {
+        val viewModel = BookDetailViewModel(
+            application = application,
+            bookId = 12345L,
+            bookRepository = bookRepository,
+            annotationRepository = annotationRepository,
+            bookLibraryService = bookLibraryService
+        )
+
+        assertFalse(viewModel.uiState.value.isDescriptionExpanded)
+        assertTrue(viewModel.uiState.value.loadState is BookDetailLoadState.Loading)
+    }
+
+    @Test
+    fun initialState_startsInReadyState_whenInitialBookProvided() {
+        val initialBook = Book(
+            id = 42L,
+            title = "预置书籍",
+            author = "预置作者",
+            format = "txt",
+            totalChapters = 1,
+            fileUri = "/sandbox/preloaded.txt",
+            fileSize = 1024L,
+            charset = "UTF-8"
+        )
+        val viewModel = BookDetailViewModel(
+            application = application,
+            bookId = 42L,
+            initialBook = initialBook,
+            bookRepository = bookRepository,
+            annotationRepository = annotationRepository,
+            bookLibraryService = bookLibraryService
+        )
+
+        val state = viewModel.uiState.value.loadState
+        assertTrue(state is BookDetailLoadState.Ready)
+        val ready = state as BookDetailLoadState.Ready
+        assertEquals(42L, ready.book.id)
+        assertEquals("预置书籍", ready.book.title)
+        assertFalse(viewModel.uiState.value.isDescriptionExpanded)
+    }
+
+    @Test
+    fun loadData_whenBookExists_transitionsToReadyState() {
+        val bookId = seedBook(title = "银河铁道之夜", totalChapters = 3)
+        runBlocking(Dispatchers.IO) {
+            database.bookDao().upsertProgress(
+                ReadingProgressEntity(
+                    bookId = bookId,
+                    resumeChapterIndex = 1,
+                    resumeCharOffset = 50,
+                    resumeProgressPercent = 0.33f
+                )
+            )
+            annotationRepository.insertBookmarks(
+                listOf(
+                    Bookmark(
+                        bookId = bookId,
+                        chapterIndex = 0,
+                        charOffset = 10,
+                        title = "书签1"
+                    )
+                )
+            )
+        }
+
+        val viewModel = BookDetailViewModel(
+            application = application,
+            bookId = bookId,
+            bookRepository = bookRepository,
+            annotationRepository = annotationRepository,
+            bookLibraryService = bookLibraryService
+        )
+
+        drainUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Ready }
+
+        val ready = viewModel.uiState.value.loadState as BookDetailLoadState.Ready
+        assertEquals(bookId, ready.book.id)
+        assertEquals("银河铁道之夜", ready.book.title)
+        assertEquals(3, ready.chapters.size)
+        assertEquals(3, ready.totalChapters)
+        assertEquals(1, ready.bookmarkCount)
+        assertNotNull(ready.progress)
+        assertEquals(1, ready.progress?.resumeChapterIndex)
+        assertTrue(ready.metadataItems.isNotEmpty())
+        assertTrue(ready.fileItems.isNotEmpty())
+    }
+
+    @Test
+    fun loadData_whenBookNotFound_transitionsToErrorState() {
+        val viewModel = BookDetailViewModel(
+            application = application,
+            bookId = 999999L,
+            bookRepository = bookRepository,
+            annotationRepository = annotationRepository,
+            bookLibraryService = bookLibraryService
+        )
+
+        drainUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Error }
+
+        val error = viewModel.uiState.value.loadState as BookDetailLoadState.Error
+        assertEquals("Book not found", error.message)
+    }
+
+    @Test
+    fun loadData_whenServiceThrowsException_transitionsToErrorState() {
+        val viewModel = BookDetailViewModel(
+            application = application,
+            bookId = 1L,
+            bookRepository = bookRepository,
+            annotationRepository = annotationRepository,
+            bookLibraryService = bookLibraryService,
+            ensureMetadata = { throw IllegalStateException("IO read failure") }
+        )
+
+        drainUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Error }
+
+        val error = viewModel.uiState.value.loadState as BookDetailLoadState.Error
+        assertEquals("IO read failure", error.message)
+    }
+
+    @Test
+    fun toggleDescriptionExpanded_togglesUiState() {
+        val viewModel = BookDetailViewModel(
+            application = application,
+            bookId = 1L,
+            bookRepository = bookRepository,
+            annotationRepository = annotationRepository,
+            bookLibraryService = bookLibraryService
+        )
+
+        assertFalse(viewModel.uiState.value.isDescriptionExpanded)
+        viewModel.toggleDescriptionExpanded()
+        assertTrue(viewModel.uiState.value.isDescriptionExpanded)
+        viewModel.toggleDescriptionExpanded()
+        assertFalse(viewModel.uiState.value.isDescriptionExpanded)
+    }
+
+    @Test
+    fun resetProgress_resetsReadingProgressInReadyState() {
+        val bookId = seedBook(title = "进度测试书")
+        runBlocking(Dispatchers.IO) {
+            database.bookDao().upsertProgress(
+                ReadingProgressEntity(
+                    bookId = bookId,
+                    resumeChapterIndex = 2,
+                    resumeCharOffset = 100,
+                    resumeProgressPercent = 0.66f,
+                    readChapterIndex = 2,
+                    readProgressPercent = 0.66f
+                )
+            )
+        }
+
+        val viewModel = BookDetailViewModel(
+            application = application,
+            bookId = bookId,
+            bookRepository = bookRepository,
+            annotationRepository = annotationRepository,
+            bookLibraryService = bookLibraryService
+        )
+
+        drainUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Ready }
+
+        val readyBefore = viewModel.uiState.value.loadState as BookDetailLoadState.Ready
+        assertEquals(2, readyBefore.progress?.resumeChapterIndex)
+
+        viewModel.resetProgress()
+
+        drainUntil {
+            val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
+            state?.progress?.readProgressPercent == 0f && state.progress.resumeChapterIndex == 0
+        }
+
+        val readyAfter = viewModel.uiState.value.loadState as BookDetailLoadState.Ready
+        assertEquals(0, readyAfter.progress?.resumeChapterIndex)
+        assertEquals(0f, readyAfter.progress?.readProgressPercent ?: 1f, 0.001f)
+    }
+}

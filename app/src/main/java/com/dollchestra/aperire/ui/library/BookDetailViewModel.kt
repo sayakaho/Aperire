@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.repository.AnnotationRepository
+import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Chapter
@@ -16,6 +18,7 @@ import com.dollchestra.aperire.domain.book.buildFullTocTree
 import com.dollchestra.aperire.domain.book.formatFileSize
 import com.dollchestra.aperire.ui.components.book.FlatTocItem
 import com.dollchestra.aperire.ui.components.book.flattenAllNodes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,9 +30,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/**
- * 图书元数据项展示多态模型，划分纯文本项与标签胶囊流项。
- */
 sealed interface BookDetailMetadataItem {
     val labelRes: Int
 
@@ -45,29 +45,32 @@ sealed interface BookDetailMetadataItem {
     ) : BookDetailMetadataItem
 }
 
-/**
- * 本地文件系统属性与应用沙箱存储信息展示项。
- */
 data class BookDetailFileItem(
     val labelRes: Int,
     val value: String,
     val displayValue: String = value
 )
 
-/**
- * 图书详情页 UI 视图状态。
- */
+sealed interface BookDetailLoadState {
+    data object Loading : BookDetailLoadState
+
+    data class Ready(
+        val book: Book,
+        val metadataItems: List<BookDetailMetadataItem> = emptyList(),
+        val fileItems: List<BookDetailFileItem> = emptyList(),
+        val chapters: List<Chapter> = emptyList(),
+        val tocTree: List<TocNode> = emptyList(),
+        val flatItems: List<FlatTocItem> = emptyList(),
+        val totalChapters: Int = 0,
+        val progress: ReadingProgress? = null,
+        val bookmarkCount: Int = 0
+    ) : BookDetailLoadState
+
+    data class Error(val message: String) : BookDetailLoadState
+}
+
 data class BookDetailUiState(
-    val isLoading: Boolean = true,
-    val book: Book? = null,
-    val metadataItems: List<BookDetailMetadataItem> = emptyList(),
-    val fileItems: List<BookDetailFileItem> = emptyList(),
-    val chapters: List<Chapter> = emptyList(),
-    val tocTree: List<TocNode> = emptyList(),
-    val flatItems: List<FlatTocItem> = emptyList(),
-    val totalChapters: Int = 0,
-    val progress: ReadingProgress? = null,
-    val bookmarkCount: Int = 0,
+    val loadState: BookDetailLoadState = BookDetailLoadState.Loading,
     val isDescriptionExpanded: Boolean = false
 )
 
@@ -86,19 +89,16 @@ private data class ProcessedDetailData(
     val totalChapters: Int
 )
 
-/**
- * 图书详情页状态与交互 ViewModel，负责加载图书元数据、目录树与阅读进度。
- */
 class BookDetailViewModel(
     application: Application,
     val bookId: Long,
     initialBook: Book? = null,
-    initialProgress: ReadingProgress? = null
+    initialProgress: ReadingProgress? = null,
+    private val bookRepository: BookRepository = AppDataRegistry.bookRepository(application),
+    private val annotationRepository: AnnotationRepository = AppDataRegistry.annotationRepository(application),
+    private val bookLibraryService: BookLibraryService = AppDataRegistry.bookLibraryService(application),
+    private val ensureMetadata: suspend (Long) -> Book? = bookLibraryService::ensureBookMetadata
 ) : AndroidViewModel(application) {
-
-    private val bookRepository = AppDataRegistry.bookRepository(application)
-    private val annotationRepository = AppDataRegistry.annotationRepository(application)
-    private val bookLibraryService = AppDataRegistry.bookLibraryService(application)
 
     companion object {
         fun provideFactory(application: Application, bookId: Long): ViewModelProvider.Factory =
@@ -126,16 +126,24 @@ class BookDetailViewModel(
             } else {
                 book?.totalChapters ?: 0
             }
+            val initialLoadState = if (book != null) {
+                BookDetailLoadState.Ready(
+                    book = book,
+                    metadataItems = buildMetadataItems(book),
+                    fileItems = buildFileItems(application, book),
+                    chapters = cachedChapters,
+                    tocTree = initialTree,
+                    flatItems = initialFlats,
+                    totalChapters = initialTotal,
+                    progress = progress,
+                    bookmarkCount = 0
+                )
+            } else {
+                BookDetailLoadState.Loading
+            }
             BookDetailUiState(
-                isLoading = book == null,
-                book = book,
-                metadataItems = book?.let { buildMetadataItems(it) }.orEmpty(),
-                fileItems = book?.let { buildFileItems(application, it) }.orEmpty(),
-                chapters = cachedChapters,
-                tocTree = initialTree,
-                flatItems = initialFlats,
-                totalChapters = initialTotal,
-                progress = progress
+                loadState = initialLoadState,
+                isDescriptionExpanded = false
             )
         }
     )
@@ -145,103 +153,106 @@ class BookDetailViewModel(
         loadData()
     }
 
-    /**
-     * 触发异步加载书籍详情全量数据（元数据自愈保证、章节、阅读进度、书签与划线统计）。
-     */
     fun loadData() {
         viewModelScope.launch {
-            val current = _uiState.value
-            if (current.book == null) {
-                _uiState.value = current.copy(isLoading = true)
+            val currentLoadState = _uiState.value.loadState
+            if (currentLoadState !is BookDetailLoadState.Ready) {
+                _uiState.value = _uiState.value.copy(loadState = BookDetailLoadState.Loading)
             }
 
             val app = getApplication<Application>()
-            val (book, chapters, progress, bookmarkCount) = withContext(Dispatchers.IO) {
-                val loadedBook = bookLibraryService.ensureBookMetadata(bookId)
-                val loadedChapters = bookRepository.getChapters(bookId)
-                val loadedProgress = bookRepository.getProgress(bookId)
-                val bCount = annotationRepository.getBookmarkCount(bookId)
-                IoLoadedDetailData(loadedBook, loadedChapters, loadedProgress, bCount)
-            }
+            try {
+                val (book, chapters, progress, bookmarkCount) = withContext(Dispatchers.IO) {
+                    val loadedBook = ensureMetadata(bookId)
+                    val loadedChapters = bookRepository.getChapters(bookId)
+                    val loadedProgress = bookRepository.getProgress(bookId)
+                    val bCount = annotationRepository.getBookmarkCount(bookId)
+                    IoLoadedDetailData(loadedBook, loadedChapters, loadedProgress, bCount)
+                }
 
-            val processed = withContext(Dispatchers.Default) {
-                val stateSnapshot = _uiState.value
-                val reuseMetaAndFiles = stateSnapshot.book === book &&
-                    stateSnapshot.metadataItems.isNotEmpty() &&
-                    stateSnapshot.fileItems.isNotEmpty()
-                val meta = if (reuseMetaAndFiles) {
-                    stateSnapshot.metadataItems
-                } else {
-                    book?.let { buildMetadataItems(it) }.orEmpty()
+                if (book == null) {
+                    _uiState.value = _uiState.value.copy(
+                        loadState = BookDetailLoadState.Error("Book not found")
+                    )
+                    return@launch
                 }
-                val files = if (reuseMetaAndFiles) {
-                    stateSnapshot.fileItems
-                } else {
-                    book?.let { buildFileItems(app, it) }.orEmpty()
-                }
-                val reuseToc = stateSnapshot.book === book &&
-                    stateSnapshot.chapters === chapters &&
-                    stateSnapshot.flatItems.isNotEmpty()
-                val tree = if (reuseToc) {
-                    stateSnapshot.tocTree
-                } else {
-                    book?.let { buildFullTocTree(it.tocTree, chapters) }.orEmpty()
-                }
-                val flats = if (reuseToc) {
-                    stateSnapshot.flatItems
-                } else {
-                    flattenAllNodes(tree)
-                }
-                val total = if (reuseToc) {
-                    stateSnapshot.totalChapters
-                } else {
-                    val navigableCount = flats.count { it.node.targetChapterIndex != null }
-                    if (navigableCount > 0) navigableCount else flats.size
-                }
-                ProcessedDetailData(meta, files, tree, flats, total)
-            }
 
-            _uiState.value = _uiState.value.copy(
-                isLoading = false,
-                book = book,
-                metadataItems = processed.metadataItems,
-                fileItems = processed.fileItems,
-                chapters = chapters,
-                tocTree = processed.tocTree,
-                flatItems = processed.flatItems,
-                totalChapters = processed.totalChapters,
-                progress = progress,
-                bookmarkCount = bookmarkCount
-            )
+                val processed = withContext(Dispatchers.Default) {
+                    val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready
+                    val reuseMetaAndFiles = currentReady?.book === book &&
+                        currentReady.metadataItems.isNotEmpty() &&
+                        currentReady.fileItems.isNotEmpty()
+                    val meta = if (reuseMetaAndFiles && currentReady != null) {
+                        currentReady.metadataItems
+                    } else {
+                        buildMetadataItems(book)
+                    }
+                    val files = if (reuseMetaAndFiles && currentReady != null) {
+                        currentReady.fileItems
+                    } else {
+                        buildFileItems(app, book)
+                    }
+                    val reuseToc = currentReady?.book === book &&
+                        currentReady.chapters === chapters &&
+                        currentReady.flatItems.isNotEmpty()
+                    val tree = if (reuseToc && currentReady != null) {
+                        currentReady.tocTree
+                    } else {
+                        buildFullTocTree(book.tocTree, chapters)
+                    }
+                    val flats = if (reuseToc && currentReady != null) {
+                        currentReady.flatItems
+                    } else {
+                        flattenAllNodes(tree)
+                    }
+                    val total = if (reuseToc && currentReady != null) {
+                        currentReady.totalChapters
+                    } else {
+                        val navigableCount = flats.count { it.node.targetChapterIndex != null }
+                        if (navigableCount > 0) navigableCount else flats.size
+                    }
+                    ProcessedDetailData(meta, files, tree, flats, total)
+                }
+
+                _uiState.value = _uiState.value.copy(
+                    loadState = BookDetailLoadState.Ready(
+                        book = book,
+                        metadataItems = processed.metadataItems,
+                        fileItems = processed.fileItems,
+                        chapters = chapters,
+                        tocTree = processed.tocTree,
+                        flatItems = processed.flatItems,
+                        totalChapters = processed.totalChapters,
+                        progress = progress,
+                        bookmarkCount = bookmarkCount
+                    )
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    loadState = BookDetailLoadState.Error(e.message ?: "Failed to load book")
+                )
+            }
         }
     }
 
-    /**
-     * 切换书籍简介正文的全文展开与收起状态。
-     */
     fun toggleDescriptionExpanded() {
         _uiState.value = _uiState.value.copy(isDescriptionExpanded = !_uiState.value.isDescriptionExpanded)
     }
 
-    /**
-     * 重置当前书籍的阅读进度与位置记录至未读状态。
-     */
     fun resetProgress() {
         viewModelScope.launch {
             bookRepository.resetProgress(bookId)
             val progress = bookRepository.getProgress(bookId)
-            _uiState.value = _uiState.value.copy(progress = progress)
+            val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return@launch
+            _uiState.value = _uiState.value.copy(
+                loadState = currentReady.copy(progress = progress)
+            )
         }
     }
 }
 
-// =============================================================================
-// 数据清洗与格式化纯函数（UI State 生产逻辑）
-// =============================================================================
-
-/**
- * 解析并构建图书元信息结构化条目列表。
- */
 private fun buildMetadataItems(book: Book): List<BookDetailMetadataItem> {
     return buildList {
         if (!book.publisher.isNullOrBlank()) {
@@ -274,12 +285,6 @@ private fun buildMetadataItems(book: Book): List<BookDetailMetadataItem> {
     }
 }
 
-/**
- * 依据当前系统 Locale 动态解析语言代码的本地化显示名称（自适应全球语言）。
- *
- * 针对电子书中常见的双段式中文标签（zh-cn / zh-tw 等），预先补齐 BCP 47 标准中的 Script 维度（Hans / Hant），
- * 确保能够正确解析出“简体中文 / 繁体中文”的完整语言环境名称。
- */
 private fun formatLanguageDisplayName(languageCode: String): String {
     val cleanCode = languageCode.trim().replace('_', '-')
     val normalizedTag = when (cleanCode.lowercase()) {
@@ -302,10 +307,6 @@ private fun formatLanguageDisplayName(languageCode: String): String {
     }
 }
 
-/**
- * 将字数格式化为友好的本地化显示文本。
- * 中日文环境以“万字”为单位，英文环境以“k words”为单位。
- */
 private fun formatWordCount(application: Application, count: Long): String {
     return when {
         count >= 10000 -> {
@@ -325,9 +326,6 @@ private fun formatWordCount(application: Application, count: Long): String {
 private val importDateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
     .withZone(ZoneId.systemDefault())
 
-/**
- * 构建图书文件属性与沙箱存储相关的条目列表。
- */
 private fun buildFileItems(application: Application, book: Book): List<BookDetailFileItem> {
     val formattedSize = book.fileSize.formatFileSize()
     val formattedWordCount = formatWordCount(application, book.wordCount)

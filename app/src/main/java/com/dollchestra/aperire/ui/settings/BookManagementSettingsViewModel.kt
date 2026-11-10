@@ -16,6 +16,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+sealed interface DirectoryScanEvent {
+    data class Completed(val count: Int) : DirectoryScanEvent
+    data object PermissionRevoked : DirectoryScanEvent
+}
+
 /**
  * 书籍管理与存储设置页面的 ViewModel。
  */
@@ -33,8 +38,8 @@ class BookManagementSettingsViewModel(application: Application) : AndroidViewMod
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
-    private val _scanMessageEvent = MutableSharedFlow<String>()
-    val scanMessageEvent: SharedFlow<String> = _scanMessageEvent.asSharedFlow()
+    private val _scanEvent = MutableSharedFlow<DirectoryScanEvent>()
+    val scanEvent: SharedFlow<DirectoryScanEvent> = _scanEvent.asSharedFlow()
 
     fun addScanDirectory(path: String) {
         viewModelScope.launch {
@@ -96,9 +101,9 @@ class BookManagementSettingsViewModel(application: Application) : AndroidViewMod
                 val count = bookLibraryService.scanAndImport(currentSettings)
                 val now = System.currentTimeMillis()
                 settingsStore.updateLastScanTimestamp(now)
-                _scanMessageEvent.emit("SCAN_COMPLETED:$count")
+                _scanEvent.emit(DirectoryScanEvent.Completed(count))
             } catch (_: SecurityException) {
-                _scanMessageEvent.emit("SCAN_PERMISSION_REVOKED")
+                _scanEvent.emit(DirectoryScanEvent.PermissionRevoked)
             } finally {
                 _isScanning.value = false
             }
