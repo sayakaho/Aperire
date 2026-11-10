@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -17,6 +18,7 @@ class BookWebViewClient(
     private val assetProvider: BookAssetProvider,
     var onSelectChapter: ((Int) -> Unit)? = null,
     var onPageFinished: ((view: WebView?, url: String?) -> Unit)? = null,
+    var onMainFrameError: ((url: String?) -> Unit)? = null,
     var onRenderProcessCrashed: ((didCrash: Boolean) -> Unit)? = null
 ) : WebViewClient() {
 
@@ -63,5 +65,27 @@ class BookWebViewClient(
     override fun onPageFinished(view: WebView?, url: String?) {
         super.onPageFinished(view, url)
         onPageFinished?.invoke(view, url)
+    }
+
+    override fun onReceivedError(
+        view: WebView?,
+        request: WebResourceRequest?,
+        error: WebResourceError?
+    ) {
+        super.onReceivedError(view, request, error)
+        if (request?.isForMainFrame == true) {
+            onMainFrameError?.invoke(request.url?.toString())
+        }
+    }
+
+    override fun onReceivedHttpError(
+        view: WebView?,
+        request: WebResourceRequest?,
+        errorResponse: WebResourceResponse?
+    ) {
+        super.onReceivedHttpError(view, request, errorResponse)
+        if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) {
+            onMainFrameError?.invoke(request.url?.toString())
+        }
     }
 }

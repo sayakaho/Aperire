@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -28,8 +31,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.viewinterop.AndroidView
 import com.dollchestra.aperire.domain.reader.PageMode
+import com.dollchestra.aperire.domain.reader.ReaderSeekMath
+import com.dollchestra.aperire.ui.reader.ReaderNavigationPhase
 import com.dollchestra.aperire.ui.reader.canvas.epub.EpubEngineController
 import com.dollchestra.aperire.ui.reader.canvas.epub.EpubHostBridge
+import com.dollchestra.aperire.ui.reader.canvas.epub.WebEnginePhase
 import com.dollchestra.aperire.ui.reader.host.BookAssetProvider
 import com.dollchestra.aperire.ui.reader.host.BookRenderParams
 import com.dollchestra.aperire.ui.reader.host.BookWebViewClient
@@ -56,8 +62,15 @@ fun ReaderWebViewCanvas(
     val initialCharOffset = state.uiState.initialCharOffset
     val initialChapterProgress = state.uiState.initialChapterProgress
     val targetImagePath = state.uiState.targetImagePath
+    val navigationPhase = state.uiState.navigationPhase
     val seekRequestId = state.uiState.seekRequestId
     val showControls = state.showControls
+    val isCover = state.uiState.isCurrentChapterCover
+    val warmupChapter = if (isCover && seekRequestId == 0L) {
+        chapters.getOrNull(ReaderSeekMath.resolveMinChapterIndex(chapters)) ?: chapter
+    } else {
+        chapter
+    }
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val readingColors = LocalReadingColors.current
@@ -72,6 +85,11 @@ fun ReaderWebViewCanvas(
     val virtualDomain = remember(book.bookUuid) {
         BookAssetProvider.getVirtualDomain(book.bookUuid)
     }
+
+    val latestState by rememberUpdatedState(state)
+    val latestBgHex by rememberUpdatedState(bgHex)
+    val latestFgHex by rememberUpdatedState(fgHex)
+    val latestIsDark by rememberUpdatedState(readingColors.isDark)
 
     var webViewRecreateEpoch by remember { mutableIntStateOf(0) }
 
@@ -122,20 +140,32 @@ fun ReaderWebViewCanvas(
         BookAssetProvider(
             context = context,
             book = book,
-            chaptersProvider = { state.uiState.chapters },
+            chaptersProvider = { latestState.uiState.chapters },
             paramsProvider = {
-                val isExplicitSeek = state.uiState.seekRequestId > 0L
-                val (latestOffset, latestProgress) = state.onResolveCurrentProgress?.invoke()
-                    ?: (state.uiState.currentCharOffset to state.uiState.currentChapterProgress)
+                val currentState = latestState
+                val isExplicitSeek = currentState.uiState.seekRequestId > 0L
+                val isWarmupOnCover = currentState.uiState.isCurrentChapterCover && !isExplicitSeek
+                val (latestOffset, latestProgress) = if (isWarmupOnCover) {
+                    0 to 0f
+                } else {
+                    currentState.onResolveCurrentProgress?.invoke()
+                        ?: (currentState.uiState.currentCharOffset to currentState.uiState.currentChapterProgress)
+                }
+                val activeChapter = if (isWarmupOnCover) {
+                    val minIdx = ReaderSeekMath.resolveMinChapterIndex(currentState.uiState.chapters)
+                    currentState.uiState.chapters.getOrNull(minIdx) ?: chapter
+                } else {
+                    currentState.uiState.chapters.getOrNull(currentState.uiState.currentChapterIndex) ?: chapter
+                }
                 BookRenderParams(
-                    settings = state.settings,
-                    chapter = state.uiState.chapters.getOrNull(state.uiState.currentChapterIndex) ?: chapter,
-                    bgHex = bgHex,
-                    fgHex = fgHex,
-                    isDark = readingColors.isDark,
-                    initialChapterProgress = if (isExplicitSeek) state.uiState.initialChapterProgress else latestProgress,
-                    initialCharOffset = if (isExplicitSeek) state.uiState.initialCharOffset else latestOffset,
-                    seekRequestId = state.uiState.seekRequestId
+                    settings = currentState.settings,
+                    chapter = activeChapter,
+                    bgHex = latestBgHex,
+                    fgHex = latestFgHex,
+                    isDark = latestIsDark,
+                    initialChapterProgress = if (isExplicitSeek) currentState.uiState.initialChapterProgress else latestProgress,
+                    initialCharOffset = if (isExplicitSeek) currentState.uiState.initialCharOffset else latestOffset,
+                    seekRequestId = currentState.uiState.seekRequestId
                 )
             }
         )
@@ -165,27 +195,47 @@ fun ReaderWebViewCanvas(
         )
     }
 
+    var lastDispatchedSeekId by remember(controller) { mutableLongStateOf(0L) }
+    val enginePhase by controller.phase.collectAsState()
+
     LaunchedEffect(webViewRecreateEpoch, controller) {
-        if (!controller.isInitialPageLoaded) {
+        if (!controller.isReady) {
             val isExplicitSeek = seekRequestId > 0L
-            val (latestOffset, latestProgress) = state.onResolveCurrentProgress?.invoke()
-                ?: (state.uiState.currentCharOffset to state.uiState.currentChapterProgress)
+            val isWarmupOnCover = isCover && !isExplicitSeek
+            val (latestOffset, latestProgress) = if (isWarmupOnCover) {
+                0 to 0f
+            } else {
+                state.onResolveCurrentProgress?.invoke()
+                    ?: (state.uiState.currentCharOffset to state.uiState.currentChapterProgress)
+            }
             val targetProgress = if (isExplicitSeek) initialChapterProgress else latestProgress
             val targetOffset = if (isExplicitSeek) initialCharOffset else latestOffset
+            val seekingPhase = navigationPhase as? ReaderNavigationPhase.Seeking
+            if (seekingPhase?.isResync == true) {
+                controller.recoverFromFailure(seekingPhase.confirmedChapterIndex)
+            }
+            if (isExplicitSeek) {
+                lastDispatchedSeekId = seekRequestId
+            }
             controller.onChapterChanged(
-                chapter = chapter,
+                chapter = warmupChapter,
                 chapters = chapters,
                 virtualDomain = virtualDomain,
                 seekRequestId = seekRequestId,
                 initialProgress = targetProgress,
                 initialCharOffset = targetOffset,
-                targetImagePath = targetImagePath
+                targetImagePath = if (isWarmupOnCover) null else targetImagePath
             )
         }
     }
 
     LaunchedEffect(seekRequestId) {
-        if (seekRequestId > 0L) {
+        if (seekRequestId > 0L && seekRequestId != lastDispatchedSeekId) {
+            lastDispatchedSeekId = seekRequestId
+            val seekingPhase = navigationPhase as? ReaderNavigationPhase.Seeking
+            if (seekingPhase?.isResync == true) {
+                controller.recoverFromFailure(seekingPhase.confirmedChapterIndex)
+            }
             controller.performSeek(
                 chapter = chapter,
                 chapters = chapters,
@@ -198,15 +248,14 @@ fun ReaderWebViewCanvas(
         }
     }
 
-    LaunchedEffect(assetProvider, chapter.index) {
+    LaunchedEffect(assetProvider, warmupChapter.index) {
         assetProvider.preloadChaptersAsync(
             scope = this,
-            centerChapterIndex = chapter.index,
+            centerChapterIndex = warmupChapter.index,
             onHarvestComplete = state.onChaptersHarvested
         )
     }
 
-    val isCover = chapter.isCover || (state.uiState.currentChapterIndex == 0 && book.coverPath != null)
     ReaderVolumeKeyEffect(
         enabled = settings.volumeKeyTurn && !showControls && !isCover,
         reverse = settings.reverseVolumeKeys,
@@ -216,7 +265,7 @@ fun ReaderWebViewCanvas(
     ReaderAutoTurnEffect(
         enabled = settings.autoTurnEnabled,
         intervalSeconds = settings.autoTurnIntervalSeconds,
-        paused = showControls || !controller.isInitialPageLoaded || controller.isSelectionActive,
+        paused = showControls || isCover || enginePhase !is WebEnginePhase.Ready || controller.isSelectionActive,
         onTurnPage = {
             controller.turnPage(forward = true)
         }
@@ -259,7 +308,7 @@ fun ReaderWebViewCanvas(
                                 pullDirection = dir,
                                 thresholdPx = thresholdPx,
                                 onBoundaryHaptic = {
-                                    if (state.settings.boundaryHapticFeedback) {
+                                    if (latestState.settings.boundaryHapticFeedback) {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     }
                                 }
@@ -272,12 +321,12 @@ fun ReaderWebViewCanvas(
                         onOverscrollRelease = {
                             dampedPullController.onRelease(
                                 onTurnHaptic = {
-                                    if (state.settings.hapticFeedback) {
+                                    if (latestState.settings.hapticFeedback) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                 },
-                                onPrevChapter = state.onPrevChapter,
-                                onNextChapter = state.onNextChapter
+                                onPrevChapter = latestState.onPrevChapter,
+                                onNextChapter = latestState.onNextChapter
                             )
                         }
                         onOverscrollReset = {
@@ -295,16 +344,23 @@ fun ReaderWebViewCanvas(
 
                         webViewClient = BookWebViewClient(
                             virtualDomain = virtualDomain,
-                            chaptersProvider = { state.uiState.chapters },
+                            chaptersProvider = { latestState.uiState.chapters },
                             assetProvider = assetProvider,
                             onSelectChapter = { index ->
-                                state.onSelectChapter?.invoke(index)
+                                latestState.onSelectChapter?.invoke(index)
                             },
-                            onPageFinished = { _, url ->
+                            onPageFinished = { view, url ->
+                                if (url != null && url.startsWith(virtualDomain)) {
+                                    (view as? ReaderWebView)?.syncTouchSlopToWeb()
+                                }
                                 controller.onPageFinished(url, virtualDomain)
                             },
+                            onMainFrameError = { url ->
+                                controller.onMainFrameError(url)
+                            },
                             onRenderProcessCrashed = {
-                                controller.recoverFromFailure()
+                                controller.bridgeHandler.deactivate()
+                                controller.recoverFromFailure(forceReload = true)
                                 webViewRecreateEpoch++
                             }
                         )
@@ -314,10 +370,8 @@ fun ReaderWebViewCanvas(
                     controller.attachWebView(webView)
                     webView.isVerticalMode = !isPaged
                     webView.pullThresholdDp = settings.dampedPullSensitivity.thresholdDp
-                    webView.canPullPrev = chapter.index > 0
-                    webView.canPullNext = chapters.isEmpty() || chapter.index < chapters.size - 1
-                    webView.isAtFirstPageInChapter = state.uiState.currentPage <= 1
-                    webView.isAtLastPageInChapter = state.uiState.totalPages > 0 && state.uiState.currentPage >= state.uiState.totalPages
+                    webView.canPullPrev = warmupChapter.index > 0
+                    webView.canPullNext = chapters.isEmpty() || warmupChapter.index < chapters.size - 1
                 },
                 onRelease = { webView ->
                     controller.bridgeHandler.deactivate()

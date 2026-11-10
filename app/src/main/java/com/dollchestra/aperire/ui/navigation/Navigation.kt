@@ -61,6 +61,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.SAVED_STATE_REGISTRY_OWNER_KEY
+import androidx.lifecycle.SavedStateViewModelFactory
 import androidx.lifecycle.VIEW_MODEL_STORE_OWNER_KEY
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -99,10 +100,10 @@ import com.dollchestra.aperire.ui.settings.ReaderSettingsScreen
 import com.dollchestra.aperire.ui.settings.StorageSettingsScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * 强类型导航条目容器，负责生命周期与状态保存隔离。
@@ -128,8 +129,9 @@ internal class AperireNavEntry<out R : AperireRoute>(
     override val savedStateRegistry: SavedStateRegistry
         get() = savedStateRegistryController.savedStateRegistry
 
-    override val defaultViewModelProviderFactory: ViewModelProvider.Factory
-        get() = ViewModelProvider.AndroidViewModelFactory.getInstance(application)
+    override val defaultViewModelProviderFactory: ViewModelProvider.Factory by lazy {
+        SavedStateViewModelFactory(application, this)
+    }
 
     override val defaultViewModelCreationExtras: CreationExtras
         get() = MutableCreationExtras().apply {
@@ -138,11 +140,61 @@ internal class AperireNavEntry<out R : AperireRoute>(
             set(VIEW_MODEL_STORE_OWNER_KEY, this@AperireNavEntry)
         }
 
+    fun saveState(): Bundle = Bundle().apply {
+        savedStateRegistryController.performSave(this)
+    }
+
     fun clear() {
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         viewModelStore.clear()
     }
 }
+
+/**
+ * 阅读器独立舞台生命周期状态机（Single Source of Truth）。
+ *
+ * 将阅读器条目所有权、封面/正文呈现模式、常规页挂起态、封面预测式返回及退场阶段收敛为互斥状态，
+ * 避免多布尔标记与异步协程竞态导致状态撕裂。
+ */
+internal sealed interface ReaderStageState {
+    data object Closed : ReaderStageState
+
+    sealed interface Attached : ReaderStageState {
+        val entry: AperireNavEntry<ReaderRoute>
+    }
+
+    data class OpeningCover(
+        override val entry: AperireNavEntry<ReaderRoute>,
+    ) : Attached
+
+    data class ActiveCover(
+        override val entry: AperireNavEntry<ReaderRoute>,
+    ) : Attached
+
+    data class ActiveContent(
+        override val entry: AperireNavEntry<ReaderRoute>,
+    ) : Attached
+
+    data class SuspendedUnderRegular(
+        override val entry: AperireNavEntry<ReaderRoute>,
+        val isCover: Boolean,
+    ) : Attached
+
+    data class CoverPredictiveBack(
+        override val entry: AperireNavEntry<ReaderRoute>,
+    ) : Attached
+
+    data class ClosingCover(
+        override val entry: AperireNavEntry<ReaderRoute>,
+    ) : Attached
+
+    data class ClosingContent(
+        override val entry: AperireNavEntry<ReaderRoute>,
+    ) : Attached
+}
+
+internal fun resolveInitialReaderRoute(raw: String?): ReaderRoute? =
+    raw?.let { deserializeRoute(it) as? ReaderRoute }
 
 /**
  * 双轨舞台导航状态机与调度中心。
@@ -162,50 +214,134 @@ internal class NavigationState(
     private val onSaveReaderRouteString: (String?) -> Unit,
     private val onSaveReaderSuspendedByDetail: (Boolean) -> Unit,
 ) {
-    var activeReaderEntry by mutableStateOf(
-        initialReaderRouteString?.let { raw ->
-            (deserializeRoute(raw) as? ReaderRoute)?.let { r ->
-                AperireNavEntry(
-                    key = "reader_restored_${r.bookId}",
-                    route = r,
-                    application = application,
+    private var coverTransitionJob: Job? = null
+
+    var readerStageState: ReaderStageState by mutableStateOf(ReaderStageState.Closed)
+        private set
+
+    init {
+        val restoredRoute = resolveInitialReaderRoute(initialReaderRouteString)
+        if (restoredRoute == null) {
+            if (initialReaderRouteString != null) {
+                onSaveReaderRouteString(null)
+            }
+            if (initialReaderSuspendedByDetail) {
+                onSaveReaderSuspendedByDetail(false)
+            }
+            if (coverTransitionState.currentState) {
+                launchCoverTransition { coverTransitionState.snapTo(false) }
+            }
+        } else {
+            val restoredEntry = AperireNavEntry(
+                key = "reader_restored_${restoredRoute.bookId}",
+                route = restoredRoute,
+                application = application,
+            )
+            val isCover = restoredRoute.isOpeningAsCover
+            readerStageState = when {
+                initialReaderSuspendedByDetail -> ReaderStageState.SuspendedUnderRegular(
+                    entry = restoredEntry,
+                    isCover = isCover,
                 )
+                isCover -> ReaderStageState.ActiveCover(restoredEntry)
+                else -> ReaderStageState.ActiveContent(restoredEntry)
+            }
+            if (coverTransitionState.currentState != isCover) {
+                launchCoverTransition { coverTransitionState.snapTo(isCover) }
             }
         }
-    )
-        private set
+    }
 
-    var retainedReaderEntry by mutableStateOf(activeReaderEntry)
-        private set
+    val activeEntry: AperireNavEntry<ReaderRoute>?
+        get() = when (val state = readerStageState) {
+            is ReaderStageState.OpeningCover,
+            is ReaderStageState.ActiveCover,
+            is ReaderStageState.ActiveContent,
+            is ReaderStageState.SuspendedUnderRegular,
+            is ReaderStageState.CoverPredictiveBack -> state.entry
+            is ReaderStageState.Closed,
+            is ReaderStageState.ClosingCover,
+            is ReaderStageState.ClosingContent -> null
+        }
 
-    var isReaderSuspendedByDetail by mutableStateOf(initialReaderSuspendedByDetail)
-        private set
-
-    var isCurrentReaderAtCover by mutableStateOf(false)
-        private set
-
-    var isNonCoverReaderOpen by mutableStateOf(activeReaderEntry != null)
-        private set
-
-    var isCoverPredictiveSeeking by mutableStateOf(false)
-        private set
+    val visibleEntry: AperireNavEntry<ReaderRoute>?
+        get() = (readerStageState as? ReaderStageState.Attached)?.entry
 
     val isReaderOpen: Boolean
-        get() = activeReaderEntry != null || retainedReaderEntry != null
+        get() = readerStageState !is ReaderStageState.Closed
+
+    val isCoverPresentation: Boolean
+        get() = when (val state = readerStageState) {
+            is ReaderStageState.OpeningCover,
+            is ReaderStageState.ActiveCover,
+            is ReaderStageState.CoverPredictiveBack,
+            is ReaderStageState.ClosingCover -> true
+            is ReaderStageState.SuspendedUnderRegular -> state.isCover
+            is ReaderStageState.Closed,
+            is ReaderStageState.ActiveContent,
+            is ReaderStageState.ClosingContent -> false
+        }
+
+    val isNonCoverReaderOpen: Boolean
+        get() = when (val state = readerStageState) {
+            is ReaderStageState.ActiveContent,
+            is ReaderStageState.ClosingContent -> true
+            is ReaderStageState.SuspendedUnderRegular -> !state.isCover
+            is ReaderStageState.Closed,
+            is ReaderStageState.OpeningCover,
+            is ReaderStageState.ActiveCover,
+            is ReaderStageState.CoverPredictiveBack,
+            is ReaderStageState.ClosingCover -> false
+        }
+
+    val isSuspendedUnderRegular: Boolean
+        get() = readerStageState is ReaderStageState.SuspendedUnderRegular
+
+    val isCoverPredictiveSeeking: Boolean
+        get() = readerStageState is ReaderStageState.CoverPredictiveBack
+
+    val isReaderInteractive: Boolean
+        get() = when (readerStageState) {
+            is ReaderStageState.OpeningCover,
+            is ReaderStageState.ActiveCover,
+            is ReaderStageState.ActiveContent -> true
+            is ReaderStageState.Closed,
+            is ReaderStageState.SuspendedUnderRegular,
+            is ReaderStageState.CoverPredictiveBack,
+            is ReaderStageState.ClosingCover,
+            is ReaderStageState.ClosingContent -> false
+        }
+
+    val isReaderTransitioningOut: Boolean
+        get() = when (val state = readerStageState) {
+            is ReaderStageState.Closed -> false
+            is ReaderStageState.SuspendedUnderRegular,
+            is ReaderStageState.CoverPredictiveBack,
+            is ReaderStageState.ClosingCover,
+            is ReaderStageState.ClosingContent -> true
+            is ReaderStageState.OpeningCover,
+            is ReaderStageState.ActiveCover,
+            is ReaderStageState.ActiveContent -> {
+                stageController.isExiting(state.entry.key)
+            }
+        }
 
     val isMainScreenTopActive: Boolean
-        get() = regularStack.size == 1 && activeReaderEntry == null && !isCoverPredictiveSeeking
+        get() = regularStack.size == 1 && (
+            readerStageState is ReaderStageState.Closed ||
+                readerStageState is ReaderStageState.ClosingCover
+            )
 
     val visibleRegularEntries: List<AperireNavEntry<RegularRoute>> by derivedStateOf {
         val stack = regularStack.toList()
-        val reader = activeReaderEntry
+        val currentVisibleReader = visibleEntry
         val bKey = stageController.bottomKey
         val tKey = stageController.topKey
         when {
-            reader != null && !isReaderSuspendedByDetail && stageController.isActive && bKey != null -> {
+            currentVisibleReader != null && !isSuspendedUnderRegular && stageController.isActive && bKey != null -> {
                 listOfNotNull(stack.find { it.key == bKey } ?: stack.lastOrNull())
             }
-            reader != null && !isReaderSuspendedByDetail && !isCurrentReaderAtCover && !stageController.isActive -> {
+            currentVisibleReader != null && !isSuspendedUnderRegular && !isCoverPresentation && !stageController.isActive -> {
                 emptyList()
             }
             stageController.isActive && bKey != null && tKey != null -> {
@@ -219,20 +355,44 @@ internal class NavigationState(
         }
     }
 
-    private fun updateSuspendedByDetail(value: Boolean) {
-        isReaderSuspendedByDetail = value
-        onSaveReaderSuspendedByDetail(value)
+    private fun cancelCoverTransitionJob() {
+        coverTransitionJob?.cancel()
+        coverTransitionJob = null
+    }
+
+    // LAZY 启动确保 coverTransitionJob 在协程体执行 finally 前已完成赋值（兼容 Unconfined 调度器）
+    private fun launchCoverTransition(block: suspend () -> Unit): Job {
+        cancelCoverTransitionJob()
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val self = coroutineContext[Job]
+            try {
+                block()
+            } finally {
+                if (coverTransitionJob === self) {
+                    coverTransitionJob = null
+                }
+            }
+        }
+        coverTransitionJob = job
+        job.start()
+        return job
+    }
+
+    private fun resumeSuspendedReader() {
+        val current = readerStageState as? ReaderStageState.SuspendedUnderRegular ?: return
+        readerStageState = if (current.isCover) {
+            ReaderStageState.ActiveCover(current.entry)
+        } else {
+            ReaderStageState.ActiveContent(current.entry)
+        }
+        onSaveReaderSuspendedByDetail(false)
     }
 
     fun cleanupReaderEntry(readerEntry: AperireNavEntry<ReaderRoute>) {
-        if (activeReaderEntry?.key == readerEntry.key) {
-            activeReaderEntry = null
-        }
-        if (retainedReaderEntry?.key == readerEntry.key) {
-            retainedReaderEntry = null
-        }
+        if (visibleEntry?.key != readerEntry.key) return
+        readerStageState = ReaderStageState.Closed
         onSaveReaderRouteString(null)
-        isNonCoverReaderOpen = false
+        onSaveReaderSuspendedByDetail(false)
         saveableStateHolder.removeState(readerEntry.key)
         readerEntry.clear()
     }
@@ -244,18 +404,14 @@ internal class NavigationState(
     }
 
     fun openReader(route: ReaderRoute, density: Float, isRtl: Boolean) {
+        cancelCoverTransitionJob()
         stageController.completePendingCloseNow()
         stageController.reset()
-        if (isReaderSuspendedByDetail) {
-            updateSuspendedByDetail(false)
+        if (isSuspendedUnderRegular) {
             regularStack.find { it.route is BookDetailRoute }?.let(::removeRegularEntryAndCleanup)
         }
-        retainedReaderEntry?.let { old ->
-            if (activeReaderEntry?.key != old.key) {
-                saveableStateHolder.removeState(old.key)
-                old.clear()
-            }
-        }
+        visibleEntry?.let(::cleanupReaderEntry)
+
         val id = onNextEntryId()
         val entry = AperireNavEntry(
             key = "reader_${id}_${route.bookId}",
@@ -263,21 +419,22 @@ internal class NavigationState(
             application = application,
         )
         onSaveReaderRouteString(route.serialize())
-        isCurrentReaderAtCover = route.isOpeningAsCover
-        retainedReaderEntry = entry
-        activeReaderEntry = entry
+        onSaveReaderSuspendedByDetail(false)
 
         if (route.isOpeningAsCover) {
-            isNonCoverReaderOpen = false
-            scope.launch {
+            readerStageState = ReaderStageState.OpeningCover(entry)
+            launchCoverTransition {
                 coverTransitionState.animateTo(
                     targetState = true,
                     animationSpec = BookCoverTransitionDefaults.StateSpring,
                 )
+                if (readerStageState == ReaderStageState.OpeningCover(entry)) {
+                    readerStageState = ReaderStageState.ActiveCover(entry)
+                }
             }
         } else {
-            isNonCoverReaderOpen = true
-            scope.launch {
+            readerStageState = ReaderStageState.ActiveContent(entry)
+            launchCoverTransition {
                 coverTransitionState.snapTo(false)
             }
             val previousTop = regularStack.last()
@@ -291,27 +448,45 @@ internal class NavigationState(
     }
 
     fun closeReaderByClick(density: Float, isRtl: Boolean) {
-        val readerEntry = activeReaderEntry ?: return
-        if (stageController.isClosing || isCoverPredictiveSeeking) return
-        if (isCurrentReaderAtCover) {
-            activeReaderEntry = null
-            isNonCoverReaderOpen = false
-            scope.launch {
-                coverTransitionState.animateTo(
-                    targetState = false,
-                    animationSpec = BookCoverTransitionDefaults.StateSpring,
-                )
-                cleanupReaderEntry(readerEntry)
+        if (stageController.isClosing) return
+        when (val current = readerStageState) {
+            is ReaderStageState.Closed,
+            is ReaderStageState.SuspendedUnderRegular,
+            is ReaderStageState.CoverPredictiveBack,
+            is ReaderStageState.ClosingCover,
+            is ReaderStageState.ClosingContent -> return
+
+            is ReaderStageState.OpeningCover,
+            is ReaderStageState.ActiveCover -> {
+                val readerEntry = current.entry
+                readerStageState = ReaderStageState.ClosingCover(readerEntry)
+                launchCoverTransition {
+                    coverTransitionState.animateTo(
+                        targetState = false,
+                        animationSpec = BookCoverTransitionDefaults.StateSpring,
+                    )
+                    if (readerStageState == ReaderStageState.ClosingCover(readerEntry)) {
+                        cleanupReaderEntry(readerEntry)
+                    }
+                }
             }
-        } else {
-            val enteringBottom = regularStack.last()
-            stageController.startBackwardClose(
-                enteringBottomKey = enteringBottom.key,
-                exitingTopKey = readerEntry.key,
-                density = density,
-                isRtl = isRtl,
-                onFinished = { cleanupReaderEntry(readerEntry) },
-            )
+
+            is ReaderStageState.ActiveContent -> {
+                val readerEntry = current.entry
+                val enteringBottom = regularStack.lastOrNull() ?: return
+                readerStageState = ReaderStageState.ClosingContent(readerEntry)
+                stageController.startBackwardClose(
+                    enteringBottomKey = enteringBottom.key,
+                    exitingTopKey = readerEntry.key,
+                    density = density,
+                    isRtl = isRtl,
+                    onFinished = {
+                        if (readerStageState == ReaderStageState.ClosingContent(readerEntry)) {
+                            cleanupReaderEntry(readerEntry)
+                        }
+                    },
+                )
+            }
         }
     }
 
@@ -329,11 +504,8 @@ internal class NavigationState(
                     application = application,
                 )
                 regularStack.add(newEntry)
-                val exitingKey = if (isReaderSuspendedByDetail && activeReaderEntry != null) {
-                    activeReaderEntry!!.key
-                } else {
-                    previousTop.key
-                }
+                val suspendedState = readerStageState as? ReaderStageState.SuspendedUnderRegular
+                val exitingKey = suspendedState?.entry?.key ?: previousTop.key
                 stageController.startForwardOpen(
                     exitingBottomKey = exitingKey,
                     enteringTopKey = newEntry.key,
@@ -349,53 +521,89 @@ internal class NavigationState(
     }
 
     fun suspendReaderAndNavigate(route: RegularRoute, density: Float, isRtl: Boolean) {
-        updateSuspendedByDetail(true)
+        when (val current = readerStageState) {
+            is ReaderStageState.OpeningCover,
+            is ReaderStageState.ActiveCover -> {
+                readerStageState = ReaderStageState.SuspendedUnderRegular(current.entry, isCover = true)
+                onSaveReaderSuspendedByDetail(true)
+            }
+            is ReaderStageState.ActiveContent -> {
+                readerStageState = ReaderStageState.SuspendedUnderRegular(current.entry, isCover = false)
+                onSaveReaderSuspendedByDetail(true)
+            }
+            is ReaderStageState.SuspendedUnderRegular -> Unit
+            is ReaderStageState.CoverPredictiveBack -> return
+            is ReaderStageState.Closed,
+            is ReaderStageState.ClosingCover,
+            is ReaderStageState.ClosingContent -> Unit
+        }
         navigateTo(route, density, isRtl)
     }
 
     fun popBackStackByClick(density: Float, isRtl: Boolean) {
-        if (isReaderSuspendedByDetail && regularStack.size > 1 && !stageController.isClosing) {
-            val closingTop = regularStack.last()
-            val enteringKey = activeReaderEntry?.key ?: regularStack[regularStack.lastIndex - 1].key
-            stageController.startBackwardClose(
-                enteringBottomKey = enteringKey,
-                exitingTopKey = closingTop.key,
-                density = density,
-                isRtl = isRtl,
-                onFinished = {
-                    removeRegularEntryAndCleanup(closingTop)
-                    updateSuspendedByDetail(false)
-                },
-            )
-        } else if (activeReaderEntry != null && !isReaderSuspendedByDetail) {
-            closeReaderByClick(density, isRtl)
-        } else if (regularStack.size > 1 && !stageController.isClosing) {
-            val closingTop = regularStack.last()
-            val enteringBottom = regularStack[regularStack.lastIndex - 1]
-            stageController.startBackwardClose(
-                enteringBottomKey = enteringBottom.key,
-                exitingTopKey = closingTop.key,
-                density = density,
-                isRtl = isRtl,
-                onFinished = { removeRegularEntryAndCleanup(closingTop) },
-            )
+        if (stageController.isClosing) return
+        when (val current = readerStageState) {
+            is ReaderStageState.SuspendedUnderRegular -> {
+                if (regularStack.size <= 1) return
+                val closingTop = regularStack.last()
+                stageController.startBackwardClose(
+                    enteringBottomKey = current.entry.key,
+                    exitingTopKey = closingTop.key,
+                    density = density,
+                    isRtl = isRtl,
+                    onFinished = {
+                        removeRegularEntryAndCleanup(closingTop)
+                        resumeSuspendedReader()
+                    },
+                )
+            }
+            is ReaderStageState.OpeningCover,
+            is ReaderStageState.ActiveCover,
+            is ReaderStageState.ActiveContent -> {
+                closeReaderByClick(density, isRtl)
+            }
+            is ReaderStageState.CoverPredictiveBack,
+            is ReaderStageState.ClosingCover,
+            is ReaderStageState.ClosingContent -> Unit
+            is ReaderStageState.Closed -> {
+                if (regularStack.size <= 1) return
+                val closingTop = regularStack.last()
+                val enteringBottom = regularStack[regularStack.lastIndex - 1]
+                stageController.startBackwardClose(
+                    enteringBottomKey = enteringBottom.key,
+                    exitingTopKey = closingTop.key,
+                    density = density,
+                    isRtl = isRtl,
+                    onFinished = { removeRegularEntryAndCleanup(closingTop) },
+                )
+            }
         }
     }
 
     fun onCoverChapterChanged(isCover: Boolean) {
-        if (isCurrentReaderAtCover != isCover && activeReaderEntry != null && !isCoverPredictiveSeeking) {
-            isCurrentReaderAtCover = isCover
-            if (isCover) {
-                scope.launch {
-                    coverTransitionState.snapTo(true)
-                    isNonCoverReaderOpen = false
-                }
-            } else {
-                isNonCoverReaderOpen = true
-                scope.launch {
-                    coverTransitionState.snapTo(false)
+        when (val current = readerStageState) {
+            is ReaderStageState.OpeningCover,
+            is ReaderStageState.ActiveCover -> {
+                if (!isCover) {
+                    readerStageState = ReaderStageState.ActiveContent(current.entry)
+                    launchCoverTransition {
+                        coverTransitionState.snapTo(false)
+                    }
                 }
             }
+            is ReaderStageState.ActiveContent -> {
+                if (isCover) {
+                    readerStageState = ReaderStageState.ActiveCover(current.entry)
+                    launchCoverTransition {
+                        coverTransitionState.snapTo(true)
+                    }
+                }
+            }
+            is ReaderStageState.Closed,
+            is ReaderStageState.SuspendedUnderRegular,
+            is ReaderStageState.CoverPredictiveBack,
+            is ReaderStageState.ClosingCover,
+            is ReaderStageState.ClosingContent -> Unit
         }
     }
 
@@ -408,49 +616,75 @@ internal class NavigationState(
         darkTheme: Boolean,
     ) {
         stageController.completePendingCloseNow()
-        val readerEntry = activeReaderEntry ?: return
         val enteringBottom = regularStack.lastOrNull() ?: return
-        if (isCurrentReaderAtCover) {
-            isCoverPredictiveSeeking = true
-            try {
-                progressFlow.collect { backEvent ->
-                    coverTransitionState.seekTo(
-                        fraction = backEvent.progress.coerceIn(0f, 1f),
-                        targetState = false,
-                    )
-                }
-                activeReaderEntry = null
-                isNonCoverReaderOpen = false
-                coverTransitionState.animateTo(
-                    targetState = false,
-                    animationSpec = BookCoverTransitionDefaults.StateSpring,
-                )
-                cleanupReaderEntry(readerEntry)
-            } catch (e: CancellationException) {
-                withContext(NonCancellable) {
-                    coverTransitionState.animateTo(
-                        targetState = true,
-                        animationSpec = BookCoverTransitionDefaults.StateSpring,
-                    )
-                }
-                throw e
-            } finally {
-                isCoverPredictiveSeeking = false
-            }
-            return
-        }
+        when (val current = readerStageState) {
+            is ReaderStageState.Closed,
+            is ReaderStageState.SuspendedUnderRegular,
+            is ReaderStageState.CoverPredictiveBack,
+            is ReaderStageState.ClosingCover,
+            is ReaderStageState.ClosingContent -> return
 
-        stageController.collectPredictiveBackGesture(
-            progressFlow = progressFlow,
-            enteringBottomKey = enteringBottom.key,
-            closingTopKey = readerEntry.key,
-            size = size,
-            density = density,
-            cornerRadius = cornerRadius,
-            darkTheme = darkTheme,
-            onCommitted = { cleanupReaderEntry(readerEntry) },
-            onClickFallback = { closeReaderByClick(density, isRtl) },
-        )
+            is ReaderStageState.OpeningCover,
+            is ReaderStageState.ActiveCover -> {
+                val readerEntry = current.entry
+                cancelCoverTransitionJob()
+                readerStageState = ReaderStageState.CoverPredictiveBack(readerEntry)
+                try {
+                    progressFlow.collect { backEvent ->
+                        coverTransitionState.seekTo(
+                            fraction = backEvent.progress.coerceIn(0f, 1f),
+                            targetState = false,
+                        )
+                    }
+                    if (readerStageState != ReaderStageState.CoverPredictiveBack(readerEntry)) {
+                        return
+                    }
+                    readerStageState = ReaderStageState.ClosingCover(readerEntry)
+                    launchCoverTransition {
+                        coverTransitionState.animateTo(
+                            targetState = false,
+                            animationSpec = BookCoverTransitionDefaults.StateSpring,
+                        )
+                        if (readerStageState == ReaderStageState.ClosingCover(readerEntry)) {
+                            cleanupReaderEntry(readerEntry)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    if (readerStageState == ReaderStageState.CoverPredictiveBack(readerEntry)) {
+                        readerStageState = ReaderStageState.ActiveCover(readerEntry)
+                        launchCoverTransition {
+                            coverTransitionState.animateTo(
+                                targetState = true,
+                                animationSpec = BookCoverTransitionDefaults.StateSpring,
+                            )
+                        }
+                    }
+                    throw e
+                }
+            }
+
+            is ReaderStageState.ActiveContent -> {
+                val readerEntry = current.entry
+                stageController.collectPredictiveBackGesture(
+                    progressFlow = progressFlow,
+                    enteringBottomKey = enteringBottom.key,
+                    closingTopKey = readerEntry.key,
+                    size = size,
+                    density = density,
+                    cornerRadius = cornerRadius,
+                    darkTheme = darkTheme,
+                    onCommitted = {
+                        if (visibleEntry?.key == readerEntry.key) {
+                            cleanupReaderEntry(readerEntry)
+                        }
+                    },
+                    onClickFallback = { closeReaderByClick(density, isRtl) },
+                )
+                if (readerStageState == ReaderStageState.ActiveContent(readerEntry) && stageController.isClosing) {
+                    readerStageState = ReaderStageState.ClosingContent(readerEntry)
+                }
+            }
+        }
     }
 
     suspend fun handleRegularPredictiveBack(
@@ -465,12 +699,8 @@ internal class NavigationState(
         val stackSnapshot = regularStack.toList()
         if (stackSnapshot.size <= 1) return
         val closingEntry = stackSnapshot.last()
-        val reader = activeReaderEntry
-        val enteringBottomKey = if (isReaderSuspendedByDetail && stackSnapshot.size == 2 && reader != null) {
-            reader.key
-        } else {
-            stackSnapshot[stackSnapshot.lastIndex - 1].key
-        }
+        val suspendedState = readerStageState as? ReaderStageState.SuspendedUnderRegular
+        val enteringBottomKey = suspendedState?.entry?.key ?: stackSnapshot[stackSnapshot.lastIndex - 1].key
 
         stageController.collectPredictiveBackGesture(
             progressFlow = progressFlow,
@@ -482,8 +712,8 @@ internal class NavigationState(
             darkTheme = darkTheme,
             onCommitted = {
                 removeRegularEntryAndCleanup(closingEntry)
-                if (isReaderSuspendedByDetail) {
-                    updateSuspendedByDetail(false)
+                if (readerStageState is ReaderStageState.SuspendedUnderRegular) {
+                    resumeSuspendedReader()
                 }
             },
             onClickFallback = { popBackStackByClick(density, isRtl) },
@@ -491,9 +721,11 @@ internal class NavigationState(
     }
 
     fun disposeAll() {
+        cancelCoverTransitionJob()
         stageController.reset()
         regularStack.forEach { it.clear() }
-        retainedReaderEntry?.clear()
+        visibleEntry?.clear()
+        readerStageState = ReaderStageState.Closed
     }
 }
 
@@ -531,19 +763,25 @@ fun AperireNavigation(
     val regularStack = rememberSaveable(
         saver = Saver(
             save = { stack ->
-                ArrayList(stack.map { "${it.key}|${it.route.serialize()}" })
+                ArrayList(stack.map { entry ->
+                    Bundle().apply {
+                        putString("key", entry.key)
+                        putString("route", entry.route.serialize())
+                        putBundle("state", entry.saveState())
+                    }
+                })
             },
             restore = { savedList ->
                 mutableStateListOf<AperireNavEntry<RegularRoute>>().apply {
-                    savedList.forEach { rawItem ->
-                        val parts = rawItem.split("|", limit = 2)
-                        val key = parts.getOrNull(0) ?: return@forEach
-                        val routeStr = parts.getOrNull(1) ?: return@forEach
+                    savedList.forEach { bundle ->
+                        val key = bundle.getString("key") ?: return@forEach
+                        val routeStr = bundle.getString("route") ?: return@forEach
                         add(
                             AperireNavEntry(
                                 key = key,
                                 route = deserializeRegularRoute(routeStr),
                                 application = application,
+                                restoredState = bundle.getBundle("state"),
                             )
                         )
                     }
@@ -560,7 +798,10 @@ fun AperireNavigation(
         )
     }
 
-    val coverTransitionState = remember { SeekableTransitionState(false) }
+    val initialReaderRoute = remember { resolveInitialReaderRoute(savedReaderRouteString) }
+    val coverTransitionState = remember {
+        SeekableTransitionState(initialReaderRoute?.isOpeningAsCover == true)
+    }
     val coverTransition = rememberTransition(coverTransitionState, label = "CoverReaderSharedTransition")
 
     val navigator = remember(application, scope, saveableStateHolder, stageController, regularStack, coverTransitionState) {
@@ -595,7 +836,7 @@ fun AperireNavigation(
     }
 
     PredictiveBackHandler(
-        enabled = navigator.activeReaderEntry != null && !navigator.isReaderSuspendedByDetail
+        enabled = navigator.activeEntry != null && !navigator.isSuspendedUnderRegular
     ) { progressFlow ->
         navigator.handleReaderPredictiveBack(
             progressFlow = progressFlow,
@@ -608,7 +849,7 @@ fun AperireNavigation(
     }
 
     PredictiveBackHandler(
-        enabled = (navigator.activeReaderEntry == null || navigator.isReaderSuspendedByDetail) && regularStack.size > 1
+        enabled = (navigator.activeEntry == null || navigator.isSuspendedUnderRegular) && regularStack.size > 1
     ) { progressFlow ->
         navigator.handleRegularPredictiveBack(
             progressFlow = progressFlow,
@@ -635,9 +876,7 @@ fun AperireNavigation(
                 .fillMaxSize()
                 .clipToBounds()
                 .onSizeChanged {
-                    if (stageSize != it && stageSize != IntSize.Zero && !stageController.isActive) {
-                        stageSize = it
-                    } else if (stageSize == IntSize.Zero) {
+                    if (stageSize != it) {
                         stageSize = it
                     }
                 }
@@ -650,8 +889,8 @@ fun AperireNavigation(
             ) {
                 val coverSharedVisibilityScope = this
                 val isCoverTransitioning = coverTransition.isRunning || coverTransition.currentState || coverTransition.targetState
-                val activeCoverBookId = if (navigator.isCurrentReaderAtCover && isCoverTransitioning) {
-                    (navigator.activeReaderEntry ?: navigator.retainedReaderEntry)?.route?.bookId
+                val activeCoverBookId = if (navigator.isCoverPresentation && isCoverTransitioning) {
+                    navigator.visibleEntry?.route?.bookId
                 } else {
                     null
                 }
@@ -682,7 +921,7 @@ fun AperireNavigation(
                     LocalActiveCoverTransition provides activeCoverTransition,
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        val baseEntries = if (navigator.isReaderSuspendedByDetail) {
+                        val baseEntries = if (navigator.isSuspendedUnderRegular) {
                             navigator.visibleRegularEntries.filter { it.key != regularStack.lastOrNull()?.key }
                         } else {
                             navigator.visibleRegularEntries
@@ -692,7 +931,7 @@ fun AperireNavigation(
                                 if (index > 0) {
                                     StageScrim(stageController)
                                 }
-                                val isInteractive = navigator.activeReaderEntry == null &&
+                                val isInteractive = navigator.activeEntry == null &&
                                     !stageController.isClosing &&
                                     !navigator.isCoverPredictiveSeeking &&
                                     entry.key == regularStack.lastOrNull()?.key
@@ -725,7 +964,7 @@ fun AperireNavigation(
                 }
             }
 
-            if ((navigator.isReaderOpen || navigator.isReaderSuspendedByDetail) && !navigator.isCurrentReaderAtCover) {
+            if (navigator.isNonCoverReaderOpen) {
                 StageScrim(stageController)
             }
 
@@ -733,20 +972,15 @@ fun AperireNavigation(
             coverTransition.AnimatedVisibility(
                 visible = { isCoverMode -> isCoverMode || navigator.isNonCoverReaderOpen },
                 enter = EnterTransition.None,
-                exit = if (navigator.isCurrentReaderAtCover) {
+                exit = if (navigator.isCoverPresentation) {
                     fadeOut(tween(durationMillis = 180, easing = FastOutLinearInEasing))
                 } else {
                     ExitTransition.None
                 },
             ) {
                 val readerVisibilityScope = this
-                val currentReader = navigator.activeReaderEntry ?: navigator.retainedReaderEntry
+                val currentReader = navigator.visibleEntry
                 if (currentReader != null) {
-                    val isReaderTransitioningOut = (stageController.isActive && stageController.topKey == currentReader.key) ||
-                        navigator.isCoverPredictiveSeeking ||
-                        navigator.activeReaderEntry == null ||
-                        navigator.isReaderSuspendedByDetail
-
                     key(currentReader.key) {
                         Box(
                             modifier = Modifier
@@ -754,14 +988,14 @@ fun AperireNavigation(
                                 .stagePageLayer(
                                     controller = stageController,
                                     pageKey = currentReader.key,
-                                    isInteractive = !navigator.isReaderSuspendedByDetail,
+                                    isInteractive = navigator.isReaderInteractive,
                                 )
                         ) {
                             RenderReaderDestination(
                                 readerEntry = currentReader,
                                 saveableStateHolder = saveableStateHolder,
                                 application = application,
-                                isParentTransitioning = isReaderTransitioningOut,
+                                isParentTransitioning = navigator.isReaderTransitioningOut,
                                 onBack = { navigator.closeReaderByClick(density, isRtl) },
                                 onNavigateToBookDetail = { bookId ->
                                     navigator.suspendReaderAndNavigateToDetail(bookId, density, isRtl)
@@ -782,7 +1016,7 @@ fun AperireNavigation(
             }
 
             // 在全屏阅读器之上挂起打开的常规页面
-            if (navigator.isReaderSuspendedByDetail) {
+            if (navigator.isSuspendedUnderRegular) {
                 val topDetailEntry = navigator.visibleRegularEntries.find { it.key == regularStack.lastOrNull()?.key }
                 if (topDetailEntry != null) {
                     key(topDetailEntry.key) {

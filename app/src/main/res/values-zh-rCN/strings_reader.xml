@@ -6,12 +6,14 @@
     <string name="reader_toc">目录</string>
     <string name="reader_toc_current_reading">在读</string>
     <string name="reader_settings">阅读设置</string>
-    <string name="reader_cycle_theme">切换主题</string>
     <string name="reader_action_bookmark">书签</string>
     <string name="reader_action_auto_turn">自动翻页</string>
     <string name="reader_action_gallery">插图</string>
     <string name="reader_no_illustrations">本书暂无插图</string>
     <string name="reader_empty_chapter">本章暂无内容</string>
+    <string name="reader_empty_book">本书暂无可读章节</string>
+    <string name="reader_book_not_found">书籍不存在</string>
+    <string name="reader_book_load_failed">书籍加载失败</string>
     <string name="reader_end_of_book">已读完全书</string>
 
     <!-- 阅读器大图查看器 (Reader Image Viewer) -->

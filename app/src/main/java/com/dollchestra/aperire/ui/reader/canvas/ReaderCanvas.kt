@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.IntSize
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReaderTapZoneMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.ui.reader.BookContentState
 import com.dollchestra.aperire.ui.reader.canvas.epub.EpubNativeCoverCanvas
 import com.dollchestra.aperire.ui.reader.chrome.DampedPullController
 import com.dollchestra.aperire.ui.reader.chrome.DampedPullOverlay
@@ -78,33 +79,22 @@ fun ReaderCanvas(
     modifier: Modifier = Modifier,
     pageWrapper: @Composable (@Composable () -> Unit) -> Unit = { it() }
 ) {
+    val contentState = state.uiState.contentState
+    if (contentState is BookContentState.Empty || contentState is BookContentState.Error) return
     val book = state.uiState.book ?: return
-    val dampedPullController = remember(book.id) { DampedPullController() }
+    if (state.uiState.chapters.isEmpty()) return
+    val isCover = state.uiState.isCurrentChapterCover
+    val isLoading = contentState is BookContentState.Loading
+    if (isLoading && !isCover) return
 
-    LaunchedEffect(state.uiState.currentChapterIndex, state.settings.pageMode) {
-        dampedPullController.reset()
-    }
+    val coverDampedPullController = remember(book.id) { DampedPullController() }
+    val webDampedPullController = remember(book.id) { DampedPullController() }
 
-    val currentChapter = state.uiState.chapters.getOrNull(state.uiState.currentChapterIndex)
-    val isCover = currentChapter?.isCover == true || (state.uiState.currentChapterIndex == 0 && book.coverPath != null)
+    val activeDampedPullController = if (isCover) coverDampedPullController else webDampedPullController
 
-    val effectiveWebState = remember(state, isCover) {
-        if (isCover) {
-            val firstTextChapterIndex = state.uiState.chapters.indexOfFirst { !it.isCover }.takeIf { it >= 0 } ?: 0
-            state.copy(
-                uiState = state.uiState.copy(
-                    currentChapterIndex = firstTextChapterIndex,
-                    initialCharOffset = 0,
-                    initialChapterProgress = 0f,
-                    seekRequestId = 0L
-                ),
-                settings = state.settings.copy(autoTurnEnabled = false),
-                onProgressUpdate = { _, _, _, _, _, _ -> },
-                onImageLongPress = null
-            )
-        } else {
-            state
-        }
+    LaunchedEffect(state.uiState.currentChapterIndex, state.settings.pageMode, isCover) {
+        coverDampedPullController.reset()
+        webDampedPullController.reset()
     }
 
     val webViewAlpha by animateFloatAsState(
@@ -113,11 +103,15 @@ fun ReaderCanvas(
         label = "reader_web_alpha"
     )
 
-    var isWebWarmupReady by remember { mutableStateOf(!isCover) }
-    LaunchedEffect(isCover) {
-        if (isCover && !isWebWarmupReady) {
-            withFrameNanos { }
-            isWebWarmupReady = true
+    var isWebWarmupReady by remember(book.id) { mutableStateOf(!isCover) }
+    LaunchedEffect(book.id, isLoading, isCover) {
+        if (!isWebWarmupReady) {
+            if (!isCover) {
+                isWebWarmupReady = true
+            } else if (!isLoading) {
+                withFrameNanos { }
+                isWebWarmupReady = true
+            }
         }
     }
 
@@ -125,8 +119,8 @@ fun ReaderCanvas(
         pageWrapper {
             if (isWebWarmupReady) {
                 ReaderWebViewCanvas(
-                    state = effectiveWebState,
-                    dampedPullController = dampedPullController,
+                    state = state,
+                    dampedPullController = webDampedPullController,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -144,8 +138,9 @@ fun ReaderCanvas(
             EpubNativeCoverCanvas(
                 book = book,
                 settings = state.settings,
-                dampedPullController = dampedPullController,
+                dampedPullController = coverDampedPullController,
                 isSkeuomorphicCover = state.uiState.isSkeuomorphicCover,
+                isInteractive = isCover,
                 onResolveCoverBitmap = state.onResolveCoverBitmap,
                 onToggleControls = state.onToggleControls,
                 onDoubleTap = state.onDoubleTap,
@@ -158,6 +153,6 @@ fun ReaderCanvas(
             )
         }
 
-        DampedPullOverlay(controller = dampedPullController)
+        DampedPullOverlay(controller = activeDampedPullController)
     }
 }

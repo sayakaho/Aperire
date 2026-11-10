@@ -124,6 +124,69 @@ enum class MainNavTab(
 }
 
 /**
+ * 主界面返回导航动作目标。
+ */
+enum class MainBackAction {
+    CloseSearch,
+    NavigateToBookshelf,
+    PassThrough,
+}
+
+/**
+ * 主界面返回优先级与舞台调度策略状态机。
+ */
+data class MainBackNavigationPolicy(
+    val selectedTab: MainNavTab = MainNavTab.Bookshelf,
+    val isSearchOpen: Boolean = false,
+    val isTopActive: Boolean = true,
+    val gestureOffset: Float = 0f,
+    val isPredictiveCancelPending: Boolean = false,
+) {
+    val isSearchBackEnabled: Boolean
+        get() = isTopActive && isSearchOpen
+
+    val isTabBackEnabled: Boolean
+        get() = isTopActive && !isSearchOpen && selectedTab != MainNavTab.Bookshelf
+
+    fun resolveBackAction(): MainBackAction = when {
+        !isTopActive -> MainBackAction.PassThrough
+        isSearchOpen -> MainBackAction.CloseSearch
+        selectedTab != MainNavTab.Bookshelf -> MainBackAction.NavigateToBookshelf
+        else -> MainBackAction.PassThrough
+    }
+
+    fun handleBack(): MainBackNavigationPolicy = when (resolveBackAction()) {
+        MainBackAction.CloseSearch -> copy(isSearchOpen = false)
+        MainBackAction.NavigateToBookshelf -> copy(
+            selectedTab = MainNavTab.Bookshelf,
+            gestureOffset = 0f,
+            isPredictiveCancelPending = false,
+        )
+        MainBackAction.PassThrough -> this
+    }
+
+    fun onTabSelected(targetTab: MainNavTab): MainBackNavigationPolicy = copy(
+        selectedTab = targetTab,
+        gestureOffset = 0f,
+        isPredictiveCancelPending = false,
+    )
+
+    fun onGestureProgress(offset: Float): MainBackNavigationPolicy = copy(
+        gestureOffset = offset,
+        isPredictiveCancelPending = false,
+    )
+
+    fun onGestureCancel(): MainBackNavigationPolicy = copy(
+        isPredictiveCancelPending = true,
+    )
+
+    fun resetGestureOffset(): MainBackNavigationPolicy = copy(
+        gestureOffset = 0f,
+        isPredictiveCancelPending = false,
+    )
+}
+
+/**
  * 应用主界面（Stateful 容器层）。
  *
  * 托管书架、阅读历史与设置三大主标签页舞台，协调预测式返回手势与同级微视差切换，
@@ -157,9 +220,31 @@ fun MainScreen(
     val tabStageController = rememberAospStageTransitionController()
     val peerTabController = rememberPeerTabTransitionController()
 
-    PredictiveBackHandler(enabled = isTopActive && selectedTab != MainNavTab.Bookshelf) { progress ->
+    val backPolicy by remember(selectedTab, showSearchSheet, isTopActive) {
+        derivedStateOf {
+            MainBackNavigationPolicy(
+                selectedTab = selectedTab,
+                isSearchOpen = showSearchSheet,
+                isTopActive = isTopActive,
+            )
+        }
+    }
+
+    PredictiveBackHandler(enabled = backPolicy.isSearchBackEnabled) { progress ->
+        try {
+            progress.collect { /* 消耗返回手势进度，优先让权给搜索组件关闭 */ }
+            showSearchSheet = false
+        } catch (e: CancellationException) {
+            // 用户取消返回手势，维持搜索抽屉开启
+        }
+    }
+
+    PredictiveBackHandler(enabled = backPolicy.isTabBackEnabled) { progress ->
         peerTabController.completeNow()
         tabStageController.completePendingCloseNow()
+        if (tabStageController.isPredictiveActive) {
+            tabStageController.reset()
+        }
         val closingTab = selectedTab
         val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else fallbackSize
         tabStageController.collectPredictiveBackGesture(
@@ -229,6 +314,13 @@ fun MainScreen(
         selectedTab = selectedTab,
         onTabSelected = { targetTab ->
             tabStageController.completePendingCloseNow()
+            if (tabStageController.isPredictiveActive) {
+                tabStageController.reset()
+            }
+            peerTabController.completeNow()
+            if (showSearchSheet) {
+                showSearchSheet = false
+            }
             if (!tabStageController.isActive && selectedTab != targetTab) {
                 val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else fallbackSize
                 val from = selectedTab

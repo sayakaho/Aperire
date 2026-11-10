@@ -12,9 +12,17 @@ class ContinuousReadingTrackerTest {
     @Test
     fun `no commit before continuous window elapses`() {
         val tracker = ContinuousReadingTracker()
-        tracker.restartContinuousWindow(now = 0L)
 
-        assertFalse(tracker.tryCommit(minMs - 1, 1, 100, 0.5f, 0.2f))
+        assertFalse(
+            tracker.tryCommit(
+                continuousWindowStartedAt = 0L,
+                now = minMs - 1,
+                chapterIndex = 1,
+                charOffset = 100,
+                chapterProgress = 0.5f,
+                progressPercent = 0.2f
+            )
+        )
         assertEquals(0, tracker.readChapterIndex)
         assertEquals(0f, tracker.readProgressPercent, 0.0001f)
     }
@@ -22,9 +30,17 @@ class ContinuousReadingTrackerTest {
     @Test
     fun `commit after continuous window elapses`() {
         val tracker = ContinuousReadingTracker()
-        tracker.restartContinuousWindow(now = 0L)
 
-        assertTrue(tracker.tryCommit(minMs, 1, 100, 0.5f, 0.2f))
+        assertTrue(
+            tracker.tryCommit(
+                continuousWindowStartedAt = 0L,
+                now = minMs,
+                chapterIndex = 1,
+                charOffset = 100,
+                chapterProgress = 0.5f,
+                progressPercent = 0.2f
+            )
+        )
         assertEquals(1, tracker.readChapterIndex)
         assertEquals(100, tracker.readCharOffset)
         assertEquals(0.5f, tracker.readChapterProgress, 0.0001f)
@@ -32,41 +48,96 @@ class ContinuousReadingTrackerTest {
     }
 
     @Test
-    fun `jump resets continuous window so landing does not commit`() {
+    fun `null continuous window never commits`() {
         val tracker = ContinuousReadingTracker()
-        tracker.restartContinuousWindow(now = 0L)
-        assertTrue(tracker.tryCommit(minMs, 1, 100, 0.5f, 0.2f))
+        assertTrue(
+            tracker.tryCommit(
+                continuousWindowStartedAt = 0L,
+                now = minMs,
+                chapterIndex = 1,
+                charOffset = 100,
+                chapterProgress = 0.5f,
+                progressPercent = 0.2f
+            )
+        )
 
-        // 目录跳到第 200 章，连续阅读计时清零
-        tracker.restartContinuousWindow(now = minMs)
-        assertFalse(tracker.tryCommit(minMs + 1_000, 200, 0, 0f, 0.9f))
+        assertFalse(tracker.isContinuousReadingQualified(continuousWindowStartedAt = null, now = minMs * 2))
+        assertFalse(
+            tracker.tryCommit(
+                continuousWindowStartedAt = null,
+                now = minMs * 2,
+                chapterIndex = 200,
+                charOffset = 0,
+                chapterProgress = 0f,
+                progressPercent = 0.9f
+            )
+        )
         assertEquals(1, tracker.readChapterIndex)
-
-        // 在跳转点持续阅读达标后才推进
-        assertTrue(tracker.tryCommit(minMs * 2, 200, 500, 0.1f, 0.9f))
-        assertEquals(200, tracker.readChapterIndex)
     }
 
     @Test
-    fun `jumping then leaving before window never commits`() {
+    fun `restarting continuous window start delays commit until new threshold elapses`() {
         val tracker = ContinuousReadingTracker()
-        tracker.restartContinuousWindow(now = 0L)
-        assertTrue(tracker.tryCommit(minMs, 1, 100, 0.5f, 0.2f))
+        assertTrue(
+            tracker.tryCommit(
+                continuousWindowStartedAt = 0L,
+                now = minMs,
+                chapterIndex = 1,
+                charOffset = 100,
+                chapterProgress = 0.5f,
+                progressPercent = 0.2f
+            )
+        )
 
-        tracker.restartContinuousWindow(now = minMs)
-        tracker.restartContinuousWindow(now = minMs + 5_000, active = false)
-
-        assertFalse(tracker.tryCommit(minMs + 20_000, 200, 0, 0f, 0.9f))
+        assertFalse(
+            tracker.tryCommit(
+                continuousWindowStartedAt = minMs,
+                now = minMs + 1_000,
+                chapterIndex = 200,
+                charOffset = 0,
+                chapterProgress = 0f,
+                progressPercent = 0.9f
+            )
+        )
         assertEquals(1, tracker.readChapterIndex)
+
+        assertTrue(
+            tracker.tryCommit(
+                continuousWindowStartedAt = minMs,
+                now = minMs * 2,
+                chapterIndex = 200,
+                charOffset = 500,
+                chapterProgress = 0.1f,
+                progressPercent = 0.9f
+            )
+        )
+        assertEquals(200, tracker.readChapterIndex)
     }
 
     @Test
     fun `backward reading never regresses read position`() {
         val tracker = ContinuousReadingTracker()
-        tracker.restartContinuousWindow(now = 0L)
-        assertTrue(tracker.tryCommit(minMs, 5, 300, 0.6f, 0.5f))
+        assertTrue(
+            tracker.tryCommit(
+                continuousWindowStartedAt = 0L,
+                now = minMs,
+                chapterIndex = 5,
+                charOffset = 300,
+                chapterProgress = 0.6f,
+                progressPercent = 0.5f
+            )
+        )
 
-        assertFalse(tracker.tryCommit(minMs + 1_000, 2, 50, 0.1f, 0.2f))
+        assertFalse(
+            tracker.tryCommit(
+                continuousWindowStartedAt = 0L,
+                now = minMs + 1_000,
+                chapterIndex = 2,
+                charOffset = 50,
+                chapterProgress = 0.1f,
+                progressPercent = 0.2f
+            )
+        )
         assertEquals(5, tracker.readChapterIndex)
         assertEquals(0.5f, tracker.readProgressPercent, 0.0001f)
     }
@@ -75,13 +146,48 @@ class ContinuousReadingTrackerTest {
     fun `restore keeps persisted read position as baseline`() {
         val tracker = ContinuousReadingTracker()
         tracker.restore(chapterIndex = 12, charOffset = 800, chapterProgress = 0.4f, progressPercent = 0.35f)
-        tracker.restartContinuousWindow(now = 0L)
 
-        assertFalse(tracker.tryCommit(minMs, 3, 10, 0.05f, 0.1f))
+        assertFalse(
+            tracker.tryCommit(
+                continuousWindowStartedAt = 0L,
+                now = minMs,
+                chapterIndex = 3,
+                charOffset = 10,
+                chapterProgress = 0.05f,
+                progressPercent = 0.1f
+            )
+        )
         assertEquals(12, tracker.readChapterIndex)
         assertEquals(0.35f, tracker.readProgressPercent, 0.0001f)
 
-        assertTrue(tracker.tryCommit(minMs, 13, 20, 0.1f, 0.4f))
+        assertTrue(
+            tracker.tryCommit(
+                continuousWindowStartedAt = 0L,
+                now = minMs,
+                chapterIndex = 13,
+                charOffset = 20,
+                chapterProgress = 0.1f,
+                progressPercent = 0.4f
+            )
+        )
         assertEquals(13, tracker.readChapterIndex)
+    }
+
+    @Test
+    fun `nan progress never commits`() {
+        val tracker = ContinuousReadingTracker()
+
+        assertFalse(
+            tracker.tryCommit(
+                continuousWindowStartedAt = 0L,
+                now = minMs,
+                chapterIndex = 1,
+                charOffset = 100,
+                chapterProgress = 0.5f,
+                progressPercent = Float.NaN
+            )
+        )
+        assertEquals(0, tracker.readChapterIndex)
+        assertEquals(0f, tracker.readProgressPercent, 0.0001f)
     }
 }

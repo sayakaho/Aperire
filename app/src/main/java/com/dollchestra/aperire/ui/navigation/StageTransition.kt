@@ -107,7 +107,7 @@ internal data class PageLayerTransform(
  * Pixel 系统级双阶段预测式返回（DefaultCrossActivityBackAnimation）的状态控制器。
  *
  * 职责与业务边界：
- * - 负责管理舞台转场状态机的生命周期流转（Idle / ForwardOpen / BackwardClose / PredictiveGesture / PredictiveCommit / PredictiveCancel）；
+ * - 负责管理舞台转场状态机的生命周期流转（Idle / ForwardOpen / ForwardSettleHold / BackwardClose / PredictiveGesture / PredictiveCommit / PredictiveCancel）；
  * - 负责计算 Draw 阶段（graphicsLayer）所需的高帧率几何变换矩阵与 Scrim 遮罩透明度；
  * - 负责精准桥接 Android 系统级 [BackEventCompat] 预测式返回进度流；
  * - 不负责页面栈路由的管理与持久化（由 NavGraph 及 Navigator 负责）。
@@ -126,6 +126,7 @@ internal class AospStageTransitionController(
     private enum class Mode {
         Idle,
         ForwardOpen,
+        ForwardSettleHold,
         BackwardClose,
         PredictiveGesture,
         PredictiveCommit,
@@ -169,13 +170,22 @@ internal class AospStageTransitionController(
     private val linearInterpolator = LinearInterpolator()
 
     val isActive: Boolean
-        get() = mode != Mode.Idle || bottomKey != null
+        get() = mode != Mode.Idle
 
     val isClosing: Boolean
         get() = mode == Mode.BackwardClose || mode == Mode.PredictiveCommit
 
     val isPredictiveActive: Boolean
         get() = mode == Mode.PredictiveGesture || mode == Mode.PredictiveCommit || mode == Mode.PredictiveCancel
+
+    fun isEntering(key: String): Boolean =
+        mode == Mode.ForwardOpen && topKey == key
+
+    fun isExiting(key: String): Boolean =
+        (mode == Mode.BackwardClose ||
+            mode == Mode.PredictiveGesture ||
+            mode == Mode.PredictiveCommit ||
+            mode == Mode.PredictiveCancel) && topKey == key
 
     /**
      * 若当前存在尚未结束的退场动画（[Mode.BackwardClose] 或 [Mode.PredictiveCommit]），
@@ -248,7 +258,7 @@ internal class AospStageTransitionController(
             }
             topTransform = PageLayerTransform.Identity
             bottomTransform = PageLayerTransform(translationX = -shift, alpha = 0f)
-            mode = Mode.Idle
+            mode = Mode.ForwardSettleHold
             // 错峰延迟重置：新页 450ms 完成平滑落位后，延后 200ms 再卸载旧页，消灭同步析构卡顿与掉帧
             delay(200)
             reset()

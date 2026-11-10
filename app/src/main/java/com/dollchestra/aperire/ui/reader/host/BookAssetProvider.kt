@@ -18,6 +18,7 @@ import com.dollchestra.aperire.domain.reader.ReaderJson
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +28,7 @@ import java.io.ByteArrayInputStream
 import java.io.FileInputStream
 import java.nio.channels.FileChannel
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 data class BookRenderParams(
@@ -45,8 +47,12 @@ class BookAssetProvider(
     private val book: Book,
     private val chaptersProvider: () -> List<Chapter>,
     private val paramsProvider: () -> BookRenderParams,
-    private val pipeline: EpubChapterPipeline = EpubChapterPipeline()
+    private val pipeline: EpubChapterPipeline = EpubChapterPipeline(),
+    private val archiveFactory: (() -> EpubArchive)? = null,
+    private val txtChannelFactory: (() -> FileChannel)? = null
 ) : AutoCloseable {
+    private val isClosed = AtomicBoolean(false)
+
     private var internalArchive: EpubArchive? = null
     private val archiveLock = Any()
 
@@ -54,6 +60,13 @@ class BookAssetProvider(
     private var txtChannel: FileChannel? = null
     private val txtLock = Any()
     private val txtChapterCache = LruCache<Int, String>(64)
+
+    val closed: Boolean
+        get() = isClosed.get()
+
+    internal fun hasOpenArchive(): Boolean = synchronized(archiveLock) { internalArchive != null }
+
+    internal fun hasOpenTxtChannel(): Boolean = synchronized(txtLock) { txtChannel != null || txtPfd != null }
 
     private val cachedThemeCssBytes: ByteArray
         get() = ReaderAssetCache.getThemeCssBytes(context)
@@ -84,25 +97,66 @@ class BookAssetProvider(
     }
 
     private fun resolveArchive(): EpubArchive? {
-        return internalArchive ?: synchronized(archiveLock) {
-            internalArchive ?: runCatching {
-                EpubArchive.open(context, book.fileUri)
-            }.getOrNull().also { internalArchive = it }
+        if (isClosed.get()) return null
+        return synchronized(archiveLock) {
+            if (isClosed.get()) {
+                null
+            } else {
+                internalArchive ?: run {
+                    val opened = runCatching {
+                        archiveFactory?.invoke() ?: EpubArchive.open(context, book.fileUri)
+                    }.getOrNull()
+                    if (opened == null) {
+                        null
+                    } else if (isClosed.get()) {
+                        // 关闭请求在打开窗口期到达时立即销毁句柄，禁止挂载到成员字段造成泄漏
+                        runCatching { opened.close() }
+                        null
+                    } else {
+                        internalArchive = opened
+                        opened
+                    }
+                }
+            }
         }
     }
 
     private fun resolveTxtChannel(): FileChannel? {
-        return txtChannel ?: synchronized(txtLock) {
-            txtChannel ?: runCatching {
-                val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
-                if (sandboxFile != null && sandboxFile.exists()) {
-                    FileInputStream(sandboxFile).channel
-                } else {
-                    val pfd = BookStorageHelper.openFileDescriptor(context, book.fileUri)
-                    txtPfd = pfd
-                    FileInputStream(pfd.fileDescriptor).channel
+        if (isClosed.get()) return null
+        return synchronized(txtLock) {
+            if (isClosed.get()) {
+                null
+            } else {
+                txtChannel ?: run {
+                    var openedPfd: ParcelFileDescriptor? = null
+                    var openedChannel: FileChannel? = null
+                    val result = runCatching {
+                        if (txtChannelFactory != null) {
+                            openedChannel = txtChannelFactory.invoke()
+                        } else {
+                            val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
+                            if (sandboxFile != null && sandboxFile.exists()) {
+                                openedChannel = FileInputStream(sandboxFile).channel
+                            } else {
+                                val pfd = BookStorageHelper.openFileDescriptor(context, book.fileUri)
+                                openedPfd = pfd
+                                openedChannel = FileInputStream(pfd.fileDescriptor).channel
+                            }
+                        }
+                        openedChannel
+                    }.getOrNull()
+
+                    if (result == null || isClosed.get()) {
+                        runCatching { openedChannel?.close() }
+                        runCatching { openedPfd?.close() }
+                        null
+                    } else {
+                        txtPfd = openedPfd
+                        txtChannel = result
+                        result
+                    }
                 }
-            }.getOrNull().also { txtChannel = it }
+            }
         }
     }
 
@@ -119,6 +173,7 @@ class BookAssetProvider(
         onHarvestComplete: ((illustrations: List<BookIllustration>, totalWordCount: Long) -> Unit)? = null
     ): Job {
         return scope.launch(Dispatchers.IO) {
+            if (!isActive || isClosed.get()) return@launch
             val chapters = chaptersProvider()
             if (chapters.isEmpty()) return@launch
 
@@ -129,18 +184,20 @@ class BookAssetProvider(
                 val chapterWordCounts = ConcurrentHashMap<Int, Long>()
 
                 for (idx in sortedIndices) {
-                    if (!isActive) break
+                    if (!isActive || isClosed.get()) break
                     val ch = chapters[idx]
-                    val path = ch.primaryResourcePath ?: ch.resourcePath ?: continue
+                    val path = ch.primaryResourcePath
                     try {
                         val (_, harvest) = pipeline.processAndHarvestChapter(archive, book.id, path, chapters, resolvedChapter = ch)
                         chapterIllustrations[idx] = harvest.illustrations
                         chapterWordCounts[idx] = harvest.wordCount
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: Exception) {
                     }
                 }
 
-                if (isActive && onHarvestComplete != null) {
+                if (isActive && !isClosed.get() && onHarvestComplete != null) {
                     val orderedChapterIllustrations = chapters.indices.map { chapterIllustrations[it].orEmpty() }
                     val allIllustrations = EpubChapterPipeline.aggregateBookIllustrations(
                         chapterIllustrations = orderedChapterIllustrations,
@@ -153,20 +210,24 @@ class BookAssetProvider(
                 val channel = resolveTxtChannel() ?: return@launch
                 val sortedIndices = chapters.indices.sortedBy { abs(it - centerChapterIndex) }
                 for (idx in sortedIndices) {
-                    if (!isActive) break
+                    if (!isActive || isClosed.get()) break
                     val ch = chapters[idx]
                     val isCached = synchronized(txtLock) { txtChapterCache.get(ch.index) != null }
                     if (!isCached) {
                         try {
                             val html = TxtParser.loadChapterHtml(channel, book.charset, ch)
                             synchronized(txtLock) {
-                                txtChapterCache.put(ch.index, html)
+                                if (!isClosed.get()) {
+                                    txtChapterCache.put(ch.index, html)
+                                }
                             }
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Exception) {
                         }
                     }
                 }
-                if (isActive && onHarvestComplete != null) {
+                if (isActive && !isClosed.get() && onHarvestComplete != null) {
                     onHarvestComplete(emptyList(), book.wordCount)
                 }
             }
@@ -174,9 +235,9 @@ class BookAssetProvider(
     }
 
     override fun close() {
-        clearCache()
+        isClosed.set(true)
         synchronized(archiveLock) {
-            internalArchive?.close()
+            runCatching { internalArchive?.close() }
             internalArchive = null
         }
         synchronized(txtLock) {
@@ -186,6 +247,7 @@ class BookAssetProvider(
             txtPfd = null
             txtChapterCache.evictAll()
         }
+        pipeline.clearCache()
     }
 
     fun provideAsset(
@@ -195,6 +257,8 @@ class BookAssetProvider(
     ): WebResourceResponse? {
         val reqUrl = url ?: return null
         if (!reqUrl.startsWith(virtualDomain, ignoreCase = true)) return null
+        // 关闭态对虚拟域名必须本地拦截返回 404，返回 null 会让 Chromium 尝试公网 DNS/HTTPS 解析
+        if (isClosed.get()) return createNotFoundResponse()
 
         val rawRelPath = reqUrl.substring(virtualDomain.length).substringBefore('?').substringBefore('#')
         val relPath = Uri.decode(rawRelPath) ?: rawRelPath
@@ -245,18 +309,30 @@ class BookAssetProvider(
                 targetPath.endsWith(".htm", ignoreCase = true)
             ) {
                 if (!archive.hasEntry(targetPath)) return createNotFoundResponse()
-                val cleanHtml = pipeline.processChapterHtml(
-                    archive = archive,
-                    bookId = book.id,
-                    targetPath = targetPath,
-                    chapters = chaptersProvider()
-                )
+                val cleanHtml = try {
+                    pipeline.processChapterHtml(
+                        archive = archive,
+                        bookId = book.id,
+                        targetPath = targetPath,
+                        chapters = chaptersProvider()
+                    )
+                } catch (e: Exception) {
+                    if (isClosed.get()) return createNotFoundResponse()
+                    throw e
+                }
+                if (isClosed.get()) return createNotFoundResponse()
                 return buildHtmlResponse(cleanHtml, isForMainFrame)
             }
 
             if (archive.hasEntry(targetPath)) {
                 val mimeType = getMimeType(targetPath)
-                val bytes = archive.readBytes(targetPath)
+                val bytes = try {
+                    archive.readBytes(targetPath)
+                } catch (e: Exception) {
+                    if (isClosed.get()) return createNotFoundResponse()
+                    throw e
+                }
+                if (isClosed.get()) return createNotFoundResponse()
                 val rangeHeader = requestHeaders?.entries?.firstOrNull { it.key.equals("Range", ignoreCase = true) }?.value
                 if (rangeHeader != null && rangeHeader.startsWith("bytes=") && bytes.isNotEmpty()) {
                     val rangeValue = rangeHeader.removePrefix("bytes=").trim()
@@ -307,16 +383,20 @@ class BookAssetProvider(
 
             val channel = resolveTxtChannel() ?: return createNotFoundResponse()
             val cleanHtml = synchronized(txtLock) {
-                txtChapterCache.get(matchedChapter.index)
+                if (isClosed.get()) null else txtChapterCache.get(matchedChapter.index)
             } ?: run {
+                if (isClosed.get()) return createNotFoundResponse()
                 val decoded = runCatching {
                     TxtParser.loadChapterHtml(channel, book.charset, matchedChapter)
                 }.getOrNull() ?: return createNotFoundResponse()
                 synchronized(txtLock) {
-                    txtChapterCache.put(matchedChapter.index, decoded)
+                    if (!isClosed.get()) {
+                        txtChapterCache.put(matchedChapter.index, decoded)
+                    }
                 }
                 decoded
             }
+            if (isClosed.get()) return createNotFoundResponse()
             return buildHtmlResponse(cleanHtml, isForMainFrame)
         }
 

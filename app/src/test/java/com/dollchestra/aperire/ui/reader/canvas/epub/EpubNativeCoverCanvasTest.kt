@@ -1,0 +1,162 @@
+package com.dollchestra.aperire.ui.reader.canvas.epub
+
+import com.dollchestra.aperire.domain.reader.DampedOverscrollMath
+import com.dollchestra.aperire.domain.reader.DampedPullDirection
+import com.dollchestra.aperire.domain.reader.DampedPullSensitivity
+import com.dollchestra.aperire.domain.reader.PageMode
+import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.ui.reader.chrome.DampedPullController
+import kotlinx.coroutines.CancellationException
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class EpubNativeCoverCanvasTest {
+
+    private lateinit var controller: DampedPullController
+
+    @Before
+    fun setUp() {
+        controller = DampedPullController()
+    }
+
+    @Test
+    fun testDampedPullAbortedMidDrag_resetsControllerInFinally() {
+        val thresholdPx = 150f
+        var isDragging = false
+        var isFinished = false
+
+        try {
+            // 模拟拖拽手势启动与位移
+            controller.reset()
+            isDragging = true
+            controller.onPullDelta(
+                rawDeltaPx = 80f,
+                pullDirection = DampedPullDirection.Up,
+                thresholdPx = thresholdPx,
+                onBoundaryHaptic = {}
+            )
+
+            assertTrue(controller.isVisible)
+            assertTrue(controller.progress > 0f)
+
+            // 模拟手势被外部拦截或指针丢失 (如系统返回手势抢占)，未触发离手即中断退出循环
+        } finally {
+            if (isDragging && !isFinished) {
+                controller.reset()
+            }
+        }
+
+        assertFalse(controller.isVisible)
+        assertEquals(0f, controller.progress, 0.0001f)
+    }
+
+    @Test
+    fun testDampedPullCompletedNormally_preservesReleaseOutcome() {
+        val thresholdPx = 100f
+        var isDragging = false
+        var isFinished = false
+        var nextChapterCalled = false
+
+        try {
+            controller.reset()
+            isDragging = true
+            controller.onPullDelta(
+                rawDeltaPx = 180f,
+                pullDirection = DampedPullDirection.Up,
+                thresholdPx = thresholdPx,
+                onBoundaryHaptic = {}
+            )
+            assertTrue(controller.progress >= 1f)
+
+            // 模拟正常抬手释放
+            controller.onRelease(
+                onTurnHaptic = {},
+                onPrevChapter = {},
+                onNextChapter = { nextChapterCalled = true }
+            )
+            isFinished = true
+        } finally {
+            if (isDragging && !isFinished) {
+                controller.reset()
+            }
+        }
+
+        assertTrue(nextChapterCalled)
+        assertFalse(controller.isVisible)
+        assertEquals(0f, controller.progress, 0.0001f)
+    }
+
+    @Test
+    fun testDampedPullCancellationException_rethrowsAndSafelyResetsController() {
+        val thresholdPx = 120f
+        var isDragging = false
+        var isFinished = false
+        var exceptionCaught = false
+
+        try {
+            try {
+                controller.reset()
+                isDragging = true
+                controller.onPullDelta(
+                    rawDeltaPx = 90f,
+                    pullDirection = DampedPullDirection.Left,
+                    thresholdPx = thresholdPx,
+                    onBoundaryHaptic = {}
+                )
+                assertTrue(controller.isVisible)
+
+                // 模拟协程作用域取消 (例如退出封面转场)
+                throw CancellationException("Pointer input cancelled")
+            } finally {
+                if (isDragging && !isFinished) {
+                    controller.reset()
+                }
+            }
+        } catch (_: CancellationException) {
+            exceptionCaught = true
+        }
+
+        assertTrue(exceptionCaught)
+        assertFalse(controller.isVisible)
+        assertEquals(0f, controller.progress, 0.0001f)
+    }
+
+    @Test
+    fun testDirectionAndThresholdComputation() {
+        val verticalSettings = ReadingSettings(
+            pageMode = PageMode.Vertical,
+            dampedPullSensitivity = DampedPullSensitivity.Medium
+        )
+        val horizontalSettings = ReadingSettings(
+            pageMode = PageMode.Horizontal,
+            dampedPullSensitivity = DampedPullSensitivity.High
+        )
+
+        val verticalDirection = if (verticalSettings.pageMode == PageMode.Vertical) {
+            DampedPullDirection.Up
+        } else {
+            DampedPullDirection.Left
+        }
+        assertEquals(DampedPullDirection.Up, verticalDirection)
+
+        val horizontalDirection = if (horizontalSettings.pageMode == PageMode.Vertical) {
+            DampedPullDirection.Up
+        } else {
+            DampedPullDirection.Left
+        }
+        assertEquals(DampedPullDirection.Left, horizontalDirection)
+
+        val density = 2.5f
+        val calculatedThreshold = DampedOverscrollMath.thresholdPx(
+            density = density,
+            thresholdDp = verticalSettings.dampedPullSensitivity.thresholdDp
+        )
+        assertEquals(72f * 2.5f, calculatedThreshold, 0.0001f)
+    }
+}

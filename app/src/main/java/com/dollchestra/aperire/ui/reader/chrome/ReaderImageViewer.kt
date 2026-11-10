@@ -13,6 +13,7 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.collection.LruCache
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -69,6 +70,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -81,6 +83,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -131,6 +134,222 @@ internal data class GalleryImageItem(
 
 private val thumbnailMemoryCache = LruCache<String, ImageBitmap>(64)
 
+data class GalleryTransformTarget(
+    val scale: Float,
+    val offsetX: Float,
+    val offsetY: Float
+)
+
+@Stable
+class GalleryPageState {
+    var scale by mutableFloatStateOf(DEFAULT_SCALE)
+        internal set
+
+    var offsetX by mutableFloatStateOf(0f)
+        internal set
+
+    var offsetY by mutableFloatStateOf(0f)
+        internal set
+
+    val isZoomed: Boolean
+        get() = scale > ZOOMED_THRESHOLD
+
+    fun reset() {
+        scale = DEFAULT_SCALE
+        offsetX = 0f
+        offsetY = 0f
+    }
+
+    fun setTransform(
+        newScale: Float,
+        newOffsetX: Float,
+        newOffsetY: Float,
+        viewportSize: Size? = null
+    ) {
+        val clampedScale = newScale.coerceIn(MIN_SCALE, MAX_SCALE)
+        if (clampedScale <= ZOOMED_THRESHOLD) {
+            reset()
+            return
+        }
+        scale = clampedScale
+        if (viewportSize != null && viewportSize.width > 0f && viewportSize.height > 0f) {
+            val maxOffsetX = (viewportSize.width * (clampedScale - 1f)) / 2f
+            val maxOffsetY = (viewportSize.height * (clampedScale - 1f)) / 2f
+            offsetX = newOffsetX.coerceIn(-maxOffsetX, maxOffsetX)
+            offsetY = newOffsetY.coerceIn(-maxOffsetY, maxOffsetY)
+        } else {
+            offsetX = newOffsetX
+            offsetY = newOffsetY
+        }
+    }
+
+    suspend fun animateTransformTo(
+        targetScale: Float,
+        targetX: Float,
+        targetY: Float,
+        animationSpec: AnimationSpec<Float> = spring(stiffness = Spring.StiffnessMediumLow)
+    ) {
+        val startScale = scale
+        val startX = offsetX
+        val startY = offsetY
+        val progress = Animatable(0f)
+        progress.animateTo(1f, animationSpec) {
+            val f = value
+            scale = startScale + (targetScale - startScale) * f
+            offsetX = startX + (targetX - startX) * f
+            offsetY = startY + (targetY - startY) * f
+        }
+        scale = targetScale
+        offsetX = targetX
+        offsetY = targetY
+    }
+
+    fun calculateDoubleTapTarget(
+        tapOffset: Offset,
+        viewportSize: Size,
+        targetScale: Float = DOUBLE_TAP_SCALE
+    ): GalleryTransformTarget {
+        if (scale > DOUBLE_TAP_ZOOM_THRESHOLD) {
+            return GalleryTransformTarget(scale = DEFAULT_SCALE, offsetX = 0f, offsetY = 0f)
+        }
+        val clampedScale = targetScale.coerceIn(MIN_SCALE, MAX_SCALE)
+        val centerX = viewportSize.width / 2f
+        val centerY = viewportSize.height / 2f
+        val maxOffsetX = (viewportSize.width * (clampedScale - 1f)) / 2f
+        val maxOffsetY = (viewportSize.height * (clampedScale - 1f)) / 2f
+        val targetOffsetX = ((centerX - tapOffset.x) * (clampedScale - 1f))
+            .coerceIn(-maxOffsetX, maxOffsetX)
+        val targetOffsetY = ((centerY - tapOffset.y) * (clampedScale - 1f))
+            .coerceIn(-maxOffsetY, maxOffsetY)
+        return GalleryTransformTarget(
+            scale = clampedScale,
+            offsetX = targetOffsetX,
+            offsetY = targetOffsetY
+        )
+    }
+
+    fun toggleDoubleTap(
+        tapOffset: Offset,
+        viewportSize: Size,
+        targetScale: Float = DOUBLE_TAP_SCALE
+    ): GalleryTransformTarget {
+        val target = calculateDoubleTapTarget(tapOffset, viewportSize, targetScale)
+        scale = target.scale
+        offsetX = target.offsetX
+        offsetY = target.offsetY
+        return target
+    }
+
+    fun onGestureTransform(
+        zoomChange: Float,
+        panChange: Offset,
+        centroid: Offset,
+        viewportSize: Size
+    ) {
+        val oldScale = scale
+        val newScale = (oldScale * zoomChange).coerceIn(MIN_SCALE, MAX_SCALE)
+        val effectiveZoom = if (oldScale > 0f) newScale / oldScale else 1f
+
+        val center = Offset(viewportSize.width / 2f, viewportSize.height / 2f)
+        val focalX = if (centroid != Offset.Unspecified) centroid.x - center.x else 0f
+        val focalY = if (centroid != Offset.Unspecified) centroid.y - center.y else 0f
+
+        val maxOffsetX = (viewportSize.width * (newScale - 1f)) / 2f
+        val maxOffsetY = (viewportSize.height * (newScale - 1f)) / 2f
+
+        if (newScale > 1.01f) {
+            val rawOffsetX = focalX * (1f - effectiveZoom) + offsetX * effectiveZoom + panChange.x
+            val rawOffsetY = focalY * (1f - effectiveZoom) + offsetY * effectiveZoom + panChange.y
+            offsetX = rawOffsetX.coerceIn(-maxOffsetX, maxOffsetX)
+            offsetY = rawOffsetY.coerceIn(-maxOffsetY, maxOffsetY)
+        } else {
+            offsetX = 0f
+            offsetY = 0f
+        }
+        scale = newScale
+    }
+
+    fun onGestureFinished() {
+        if (scale <= ZOOMED_THRESHOLD) {
+            reset()
+        }
+    }
+
+    companion object {
+        const val DEFAULT_SCALE = 1.0f
+        const val MIN_SCALE = 1.0f
+        const val MAX_SCALE = 5.0f
+        const val DOUBLE_TAP_SCALE = 2.5f
+        const val ZOOMED_THRESHOLD = 1.02f
+        const val DOUBLE_TAP_ZOOM_THRESHOLD = 1.05f
+    }
+}
+
+@Stable
+class GalleryViewerState(
+    initialPage: Int = 0,
+    initialKey: String = ""
+) {
+    var currentPageIndex by mutableIntStateOf(initialPage)
+        internal set
+
+    var currentPageKey by mutableStateOf(initialKey)
+        internal set
+
+    private val pageTransforms = mutableMapOf<String, GalleryPageState>()
+
+    val isCurrentPageZoomed: Boolean
+        get() = if (currentPageKey.isNotEmpty()) {
+            pageTransforms[currentPageKey]?.isZoomed ?: false
+        } else {
+            false
+        }
+
+    val currentPageState: GalleryPageState
+        get() = getPageState(currentPageKey)
+
+    fun getPageState(key: String): GalleryPageState {
+        return pageTransforms.getOrPut(key) { GalleryPageState() }
+    }
+
+    operator fun get(key: String): GalleryPageState = getPageState(key)
+
+    fun selectPage(pageIndex: Int, pageKey: String) {
+        currentPageIndex = pageIndex
+        currentPageKey = pageKey
+        resetOtherPages(keepKey = pageKey)
+    }
+
+    fun resetOtherPages(keepKey: String) {
+        pageTransforms.forEach { (key, state) ->
+            if (key != keepKey) {
+                state.reset()
+            }
+        }
+    }
+
+    fun resetPage(key: String) {
+        pageTransforms[key]?.reset()
+    }
+
+    fun resetAll() {
+        pageTransforms.values.forEach { it.reset() }
+    }
+}
+
+@Composable
+fun rememberGalleryViewerState(
+    initialPage: Int = 0,
+    initialKey: String = ""
+): GalleryViewerState {
+    return remember {
+        GalleryViewerState(
+            initialPage = initialPage,
+            initialKey = initialKey
+        )
+    }
+}
+
 /**
  * 原生全屏大图画廊查看浮层。
  *
@@ -151,7 +370,8 @@ fun ReaderImageViewer(
     onLoadImageBytes: ((path: String) -> ByteArray?)?,
     onJumpToLocation: ((chapterIndex: Int, blockIndex: Int, imagePath: String) -> Unit)? = null,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    viewerState: GalleryViewerState = rememberGalleryViewerState()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -171,6 +391,11 @@ fun ReaderImageViewer(
         }
     }
 
+    val handleDismiss = {
+        viewerState.resetAll()
+        onDismiss()
+    }
+
     AnimatedVisibility(
         visible = preview != null && galleryItems.isNotEmpty(),
         enter = fadeIn(tween(180)),
@@ -188,7 +413,7 @@ fun ReaderImageViewer(
                     predictiveSwipeEdge = backEvent.swipeEdge
                 }
                 dismissed = true
-                onDismiss()
+                handleDismiss()
             } finally {
                 if (!dismissed) {
                     predictiveBackProgress = 0f
@@ -203,20 +428,23 @@ fun ReaderImageViewer(
         val thumbnailListState = rememberLazyListState()
 
         var showHud by remember(preview?.url) { mutableStateOf(true) }
-        var isCurrentPageZoomed by remember { mutableStateOf(false) }
         var hasAlignedFullGallery by remember(preview?.url) { mutableStateOf(false) }
         val dismissDragY = remember { Animatable(0f) }
 
         LaunchedEffect(preview?.url, galleryItems.size, initialIndex) {
-            isCurrentPageZoomed = false
+            viewerState.resetAll()
             dismissDragY.snapTo(0f)
             predictiveBackProgress = 0f
             if (preview != null && galleryItems.isNotEmpty()) {
                 val isFullList = galleryItems.size > 1
                 if (!hasAlignedFullGallery || isFullList) {
                     val targetPage = initialIndex.coerceIn(0, galleryItems.size - 1)
+                    val targetItem = galleryItems.getOrNull(targetPage)
                     if (pagerState.currentPage != targetPage) {
                         pagerState.scrollToPage(targetPage)
+                    }
+                    if (targetItem != null) {
+                        viewerState.selectPage(targetPage, targetItem.key)
                     }
                     if (isFullList) {
                         hasAlignedFullGallery = true
@@ -226,7 +454,10 @@ fun ReaderImageViewer(
         }
 
         LaunchedEffect(pagerState.currentPage, galleryItems.size) {
-            isCurrentPageZoomed = false
+            val currentItem = galleryItems.getOrNull(pagerState.currentPage)
+            if (currentItem != null) {
+                viewerState.selectPage(pagerState.currentPage, currentItem.key)
+            }
             if (galleryItems.size > 1) {
                 val targetIndex = (pagerState.currentPage - 2).coerceAtLeast(0)
                 thumbnailListState.animateScrollToItem(targetIndex)
@@ -251,7 +482,7 @@ fun ReaderImageViewer(
                         do {
                             val event = awaitPointerEvent()
                             val count = event.changes.size
-                            if (count > 1 || isCurrentPageZoomed || pagerState.isScrollInProgress) {
+                            if (count > 1 || viewerState.isCurrentPageZoomed || pagerState.isScrollInProgress) {
                                 if (isDraggingDismiss) {
                                     isDraggingDismiss = false
                                     scope.launch {
@@ -283,7 +514,7 @@ fun ReaderImageViewer(
 
                         if (isDraggingDismiss) {
                             if (dismissDragY.value >= dismissThresholdPx) {
-                                onDismiss()
+                                handleDismiss()
                             } else {
                                 scope.launch {
                                     dismissDragY.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
@@ -296,7 +527,7 @@ fun ReaderImageViewer(
             // 1. 主图横向画廊视口
             HorizontalPager(
                 state = pagerState,
-                userScrollEnabled = !isCurrentPageZoomed && dismissDragY.value <= 2f && predictiveBackProgress <= 0.01f,
+                userScrollEnabled = !viewerState.isCurrentPageZoomed && dismissDragY.value <= 2f && predictiveBackProgress <= 0.01f,
                 beyondViewportPageCount = 1,
                 key = { page -> galleryItems[page].key },
                 modifier = Modifier
@@ -312,20 +543,17 @@ fun ReaderImageViewer(
             ) { pageIndex ->
                 val item = galleryItems[pageIndex]
                 val isSelectedPage = pagerState.currentPage == pageIndex
+                val pageState = viewerState.getPageState(item.key)
                 GalleryZoomablePage(
                     item = item,
                     isSelectedPage = isSelectedPage,
+                    pageState = pageState,
                     onLoadImageBytes = onLoadImageBytes,
-                    onZoomChanged = { zoomed ->
-                        if (isSelectedPage) {
-                            isCurrentPageZoomed = zoomed
-                        }
-                    },
                     onToggleHud = {
                         if (galleryItems.size > 1) {
                             showHud = !showHud
                         } else {
-                            onDismiss()
+                            handleDismiss()
                         }
                     }
                 )
@@ -348,7 +576,7 @@ fun ReaderImageViewer(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilledTonalIconButton(
-                        onClick = onDismiss,
+                        onClick = handleDismiss,
                         shape = CircleShape,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = Color.Black.copy(alpha = 0.55f),
@@ -519,38 +747,17 @@ fun ReaderImageViewer(
 private fun GalleryZoomablePage(
     item: GalleryImageItem,
     isSelectedPage: Boolean,
+    pageState: GalleryPageState,
     onLoadImageBytes: ((path: String) -> ByteArray?)?,
-    onZoomChanged: (Boolean) -> Unit,
     onToggleHud: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var loadedBitmap by remember(item.key) { mutableStateOf<Bitmap?>(null) }
     var isLoading by remember(item.key) { mutableStateOf(true) }
 
-    var scale by remember(item.key) { mutableFloatStateOf(1f) }
-    var offsetX by remember(item.key) { mutableFloatStateOf(0f) }
-    var offsetY by remember(item.key) { mutableFloatStateOf(0f) }
-
-    suspend fun animateTransformTo(targetScale: Float, targetX: Float, targetY: Float) {
-        val startScale = scale
-        val startX = offsetX
-        val startY = offsetY
-        val progress = Animatable(0f)
-        progress.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow)) {
-            val f = value
-            scale = startScale + (targetScale - startScale) * f
-            offsetX = startX + (targetX - startX) * f
-            offsetY = startY + (targetY - startY) * f
-        }
-    }
-
-    // 切离当前页时自动归位缩放比例
     LaunchedEffect(isSelectedPage) {
-        if (!isSelectedPage && scale > 1f) {
-            scale = 1f
-            offsetX = 0f
-            offsetY = 0f
-            onZoomChanged(false)
+        if (!isSelectedPage && pageState.scale > GalleryPageState.DEFAULT_SCALE) {
+            pageState.reset()
         }
     }
 
@@ -579,10 +786,13 @@ private fun GalleryZoomablePage(
             .pointerInput(item.key) {
                 detectTapGestures(
                     onTap = {
-                        if (scale > 1.05f) {
+                        if (pageState.scale > GalleryPageState.DOUBLE_TAP_ZOOM_THRESHOLD) {
                             scope.launch {
-                                animateTransformTo(1f, 0f, 0f)
-                                onZoomChanged(false)
+                                pageState.animateTransformTo(
+                                    targetScale = GalleryPageState.DEFAULT_SCALE,
+                                    targetX = 0f,
+                                    targetY = 0f
+                                )
                             }
                         } else {
                             onToggleHud()
@@ -590,21 +800,22 @@ private fun GalleryZoomablePage(
                     },
                     onDoubleTap = { tapOffset ->
                         scope.launch {
-                            if (scale > 1.05f) {
-                                animateTransformTo(1f, 0f, 0f)
-                                onZoomChanged(false)
+                            if (pageState.scale > GalleryPageState.DOUBLE_TAP_ZOOM_THRESHOLD) {
+                                pageState.animateTransformTo(
+                                    targetScale = GalleryPageState.DEFAULT_SCALE,
+                                    targetX = 0f,
+                                    targetY = 0f
+                                )
                             } else {
-                                val targetScale = 2.5f
-                                val centerX = size.width / 2f
-                                val centerY = size.height / 2f
-                                val maxOffsetX = (size.width * (targetScale - 1f)) / 2f
-                                val maxOffsetY = (size.height * (targetScale - 1f)) / 2f
-                                val targetOffsetX = ((centerX - tapOffset.x) * (targetScale - 1f))
-                                    .coerceIn(-maxOffsetX, maxOffsetX)
-                                val targetOffsetY = ((centerY - tapOffset.y) * (targetScale - 1f))
-                                    .coerceIn(-maxOffsetY, maxOffsetY)
-                                onZoomChanged(true)
-                                animateTransformTo(targetScale, targetOffsetX, targetOffsetY)
+                                val target = pageState.calculateDoubleTapTarget(
+                                    tapOffset = tapOffset,
+                                    viewportSize = Size(size.width.toFloat(), size.height.toFloat())
+                                )
+                                pageState.animateTransformTo(
+                                    targetScale = target.scale,
+                                    targetX = target.offsetX,
+                                    targetY = target.offsetY
+                                )
                             }
                         }
                     }
@@ -617,38 +828,17 @@ private fun GalleryZoomablePage(
                         val event = awaitPointerEvent()
                         val pressedCount = event.changes.count { it.pressed }
 
-                        if (pressedCount >= 2) {
-                            onZoomChanged(true)
-                        }
-
                         val zoomChange = event.calculateZoom()
                         val panChange = event.calculatePan()
 
-                        if (pressedCount >= 2 || scale > 1.02f) {
-                            val oldScale = scale
-                            val newScale = (oldScale * zoomChange).coerceIn(1f, 5f)
-                            val effectiveZoom = if (oldScale > 0f) newScale / oldScale else 1f
-
+                        if (pressedCount >= 2 || pageState.scale > GalleryPageState.ZOOMED_THRESHOLD) {
                             val centroid = event.calculateCentroid(useCurrent = false)
-                            val center = Offset(size.width / 2f, size.height / 2f)
-                            val focalX = if (centroid != Offset.Unspecified) centroid.x - center.x else 0f
-                            val focalY = if (centroid != Offset.Unspecified) centroid.y - center.y else 0f
-
-                            val maxOffsetX = (size.width * (newScale - 1f)) / 2f
-                            val maxOffsetY = (size.height * (newScale - 1f)) / 2f
-
-                            if (newScale > 1.01f) {
-                                val rawOffsetX = focalX * (1f - effectiveZoom) + offsetX * effectiveZoom + panChange.x
-                                val rawOffsetY = focalY * (1f - effectiveZoom) + offsetY * effectiveZoom + panChange.y
-                                offsetX = rawOffsetX.coerceIn(-maxOffsetX, maxOffsetX)
-                                offsetY = rawOffsetY.coerceIn(-maxOffsetY, maxOffsetY)
-                            } else {
-                                offsetX = 0f
-                                offsetY = 0f
-                            }
-
-                            scale = newScale
-                            onZoomChanged(newScale > 1.02f)
+                            pageState.onGestureTransform(
+                                zoomChange = zoomChange,
+                                panChange = panChange,
+                                centroid = centroid,
+                                viewportSize = Size(size.width.toFloat(), size.height.toFloat())
+                            )
 
                             event.changes.forEach { change ->
                                 if (change.positionChanged()) {
@@ -658,12 +848,7 @@ private fun GalleryZoomablePage(
                         }
                     } while (event.changes.any { it.pressed })
 
-                    if (scale <= 1.02f) {
-                        scale = 1f
-                        offsetX = 0f
-                        offsetY = 0f
-                        onZoomChanged(false)
-                    }
+                    pageState.onGestureFinished()
                 }
             }
     ) {
@@ -676,10 +861,10 @@ private fun GalleryZoomablePage(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offsetX
-                        translationY = offsetY
+                        scaleX = pageState.scale
+                        scaleY = pageState.scale
+                        translationX = pageState.offsetX
+                        translationY = pageState.offsetY
                     }
             )
         } else if (isLoading) {

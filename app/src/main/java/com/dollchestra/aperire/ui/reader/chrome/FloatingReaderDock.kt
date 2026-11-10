@@ -7,7 +7,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
@@ -50,7 +49,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,11 +58,11 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,11 +111,17 @@ import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+internal const val PROGRESS_CONVERGENCE_TOLERANCE = 0.025f
+internal const val PENDING_SEEK_WATCHDOG_MS = 1200L
 
 /**
  * 悬浮阅读控制坞动作项密封模型。
@@ -128,6 +132,7 @@ sealed interface DockActionItem {
     val action: ReaderDockAction
     val contentDescription: String
     val label: String
+    val dismissOnInvoke: Boolean get() = this is SheetLauncher
 
     data class SheetLauncher(
         override val action: ReaderDockAction,
@@ -147,16 +152,27 @@ sealed interface DockActionItem {
         val isActive: Boolean,
         val onToggle: () -> Unit
     ) : DockActionItem
+
+    data class CycleShortcut(
+        override val action: ReaderDockAction,
+        val icon: ImageVector,
+        override val contentDescription: String,
+        override val label: String,
+        val isHighlighted: Boolean = false,
+        val onCycle: () -> Unit
+    ) : DockActionItem
 }
 
 internal fun DockActionItem.displayIcon(): ImageVector = when (this) {
     is DockActionItem.SheetLauncher -> icon
     is DockActionItem.ToggleShortcut -> if (isActive) activeIcon else inactiveIcon
+    is DockActionItem.CycleShortcut -> icon
 }
 
 internal fun DockActionItem.isItemActive(): Boolean = when (this) {
     is DockActionItem.SheetLauncher -> isSheetOpen
     is DockActionItem.ToggleShortcut -> isActive
+    is DockActionItem.CycleShortcut -> isHighlighted
 }
 
 /**
@@ -168,6 +184,7 @@ internal fun DockActionItem.isItemActive(): Boolean = when (this) {
 private fun ActionPanelSection(
     overflowActions: List<DockActionItem>,
     reorderState: DockReorderState,
+    reorderEnabled: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -197,7 +214,7 @@ private fun ActionPanelSection(
                             state = reorderState,
                             index = ReaderDockMath.PINNED_SLOT_COUNT + row * 2 + col,
                             action = action.action,
-                            enabled = true,
+                            enabled = reorderEnabled,
                             wellShape = ReorderTokens.CardShape,
                             modifier = Modifier
                                 .weight(1f)
@@ -207,10 +224,13 @@ private fun ActionPanelSection(
                                 action = action,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onDismissRequest()
+                                    if (action.dismissOnInvoke) {
+                                        onDismissRequest()
+                                    }
                                     when (action) {
                                         is DockActionItem.SheetLauncher -> action.onClick()
                                         is DockActionItem.ToggleShortcut -> action.onToggle()
+                                        is DockActionItem.CycleShortcut -> action.onCycle()
                                     }
                                 }
                             )
@@ -258,24 +278,237 @@ private fun ActionPanelCard(
                 .fillMaxWidth()
                 .padding(horizontal = ReorderTokens.CardHorizontalPadding)
         ) {
-            Icon(
-                imageVector = action.displayIcon(),
-                contentDescription = action.contentDescription,
-                tint = contentColor,
-                modifier = Modifier.size(ReorderTokens.IconSize)
-            )
+            AnimatedContent(
+                targetState = action.displayIcon(),
+                transitionSpec = {
+                    (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 0.82f))
+                        .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessMediumLow)) + scaleOut(targetScale = 0.82f))
+                },
+                label = "action_panel_icon_anim_${action.action.name}"
+            ) { iconVector ->
+                Icon(
+                    imageVector = iconVector,
+                    contentDescription = action.contentDescription,
+                    tint = contentColor,
+                    modifier = Modifier.size(ReorderTokens.IconSize)
+                )
+            }
 
             Spacer(modifier = Modifier.width(ReorderTokens.CardIconLabelGap))
 
-            Text(
-                text = action.label,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            AnimatedContent(
+                targetState = action.label,
+                transitionSpec = {
+                    fadeIn(spring(stiffness = Spring.StiffnessMediumLow))
+                        .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessMediumLow)))
+                },
+                label = "action_panel_label_anim_${action.action.name}",
+                modifier = Modifier.weight(1f, fill = false)
+            ) { labelText ->
+                Text(
+                    text = labelText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
+    }
+}
+
+internal data class ExternalSeekSnapshot(
+    val chapterTitle: String,
+    val progressPercent: Float
+)
+
+internal data class SliderDragStepResult(
+    val nextState: SliderSeekState.Dragging,
+    val shouldTriggerSnapHaptic: Boolean
+)
+
+internal data class SliderFinishResult(
+    val nextState: SliderSeekState,
+    val committedProgress: Float?
+)
+
+internal sealed interface SliderSeekState {
+    data object Idle : SliderSeekState
+
+    data class Dragging(
+        val progress: Float,
+        val activeDetent: MagneticDetentResult?,
+        val lastSnappedIndex: Int?
+    ) : SliderSeekState
+
+    data class PendingSeek(
+        val targetProgress: Float,
+        val generation: Long
+    ) : SliderSeekState
+
+    fun displayProgress(currentProgressPercent: Float): Float = when (this) {
+        Idle -> currentProgressPercent
+        is Dragging -> progress
+        is PendingSeek -> targetProgress
+    }
+}
+
+internal fun reduceSliderDrag(
+    currentState: SliderSeekState,
+    rawProgress: Float,
+    breakpoints: FloatArray,
+    chapterCount: Int
+): SliderDragStepResult {
+    val clamped = if (rawProgress.isFinite()) rawProgress.coerceIn(0f, 1f) else 0f
+    val detent = ReaderSeekMath.calculateMagneticDetent(
+        rawProgress = clamped,
+        breakpoints = breakpoints,
+        chapterCount = chapterCount
+    )
+    val previousSnappedIndex = (currentState as? SliderSeekState.Dragging)?.lastSnappedIndex
+    val shouldTriggerSnapHaptic = detent.isDetented &&
+        detent.nearestChapterIndex != null &&
+        detent.nearestChapterIndex != previousSnappedIndex
+    val nextSnappedIndex = when {
+        detent.isDetented && detent.nearestChapterIndex != null -> detent.nearestChapterIndex
+        !detent.isDetented -> null
+        else -> previousSnappedIndex
+    }
+    return SliderDragStepResult(
+        nextState = SliderSeekState.Dragging(
+            progress = detent.magneticProgress,
+            activeDetent = detent,
+            lastSnappedIndex = nextSnappedIndex
+        ),
+        shouldTriggerSnapHaptic = shouldTriggerSnapHaptic
+    )
+}
+
+internal fun finishSliderDrag(
+    currentState: SliderSeekState,
+    nextGeneration: Long
+): SliderFinishResult {
+    if (currentState !is SliderSeekState.Dragging) {
+        return SliderFinishResult(nextState = currentState, committedProgress = null)
+    }
+    val finalProgress = currentState.activeDetent
+        ?.takeIf { it.isDetented && it.nearestBreakpoint != null }
+        ?.nearestBreakpoint
+        ?: currentState.progress
+    return SliderFinishResult(
+        nextState = SliderSeekState.PendingSeek(
+            targetProgress = finalProgress,
+            generation = nextGeneration
+        ),
+        committedProgress = finalProgress
+    )
+}
+
+internal fun resolveSeekConvergence(
+    state: SliderSeekState,
+    previousExternal: ExternalSeekSnapshot,
+    currentExternal: ExternalSeekSnapshot
+): SliderSeekState {
+    if (state !is SliderSeekState.PendingSeek) return state
+    val isConverged = abs(currentExternal.progressPercent - state.targetProgress) <= PROGRESS_CONVERGENCE_TOLERANCE
+    if (isConverged) return SliderSeekState.Idle
+
+    val hasExternalChapterChanged = currentExternal.chapterTitle != previousExternal.chapterTitle
+    val hasExternalProgressChanged = abs(currentExternal.progressPercent - previousExternal.progressPercent) > PROGRESS_CONVERGENCE_TOLERANCE
+    return if (hasExternalChapterChanged || hasExternalProgressChanged) {
+        SliderSeekState.Idle
+    } else {
+        state
+    }
+}
+
+internal fun expirePendingSeek(
+    state: SliderSeekState,
+    expiredGeneration: Long
+): SliderSeekState = if (state is SliderSeekState.PendingSeek && state.generation == expiredGeneration) {
+    SliderSeekState.Idle
+} else {
+    state
+}
+
+@Stable
+internal class SliderSeekController(
+    initialExternal: ExternalSeekSnapshot
+) {
+    var state by mutableStateOf<SliderSeekState>(SliderSeekState.Idle)
+        private set
+
+    private var generation: Long = 0L
+    // PendingSeek 期间保持发车前基线冻结，避免多帧微小步进漂移逃逸外部变更判定。
+    private var baselineExternal: ExternalSeekSnapshot = initialExternal
+
+    fun onDragValueChange(
+        rawProgress: Float,
+        breakpoints: FloatArray,
+        chapterCount: Int,
+        isPanelVisible: Boolean
+    ): Boolean {
+        if (!isPanelVisible) {
+            state = SliderSeekState.Idle
+            return false
+        }
+        val step = reduceSliderDrag(
+            currentState = state,
+            rawProgress = rawProgress,
+            breakpoints = breakpoints,
+            chapterCount = chapterCount
+        )
+        state = step.nextState
+        return step.shouldTriggerSnapHaptic
+    }
+
+    fun onDragFinished(isPanelVisible: Boolean): Float? {
+        if (!isPanelVisible) {
+            state = SliderSeekState.Idle
+            return null
+        }
+        val result = finishSliderDrag(
+            currentState = state,
+            nextGeneration = generation + 1L
+        )
+        if (result.committedProgress != null) {
+            generation += 1L
+            state = result.nextState
+        }
+        return result.committedProgress
+    }
+
+    fun syncExternal(currentExternal: ExternalSeekSnapshot) {
+        val resolved = resolveSeekConvergence(
+            state = state,
+            previousExternal = baselineExternal,
+            currentExternal = currentExternal
+        )
+        if (resolved !is SliderSeekState.PendingSeek) {
+            baselineExternal = currentExternal
+        }
+        if (resolved != state) {
+            state = resolved
+        }
+    }
+
+    fun onVisibilityChanged(isPanelVisible: Boolean) {
+        if (!isPanelVisible) {
+            state = SliderSeekState.Idle
+        }
+    }
+
+    fun resetToIdle() {
+        state = SliderSeekState.Idle
+    }
+
+    fun onChapterStep() {
+        resetToIdle()
+    }
+
+    fun onWatchdogTimeout(expiredGeneration: Long) {
+        state = expirePendingSeek(state, expiredGeneration)
     }
 }
 
@@ -285,6 +518,7 @@ private fun ActionPanelCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReaderProgressPanel(
+    isVisible: Boolean,
     currentChapterTitle: String,
     currentProgressPercent: Float,
     chapters: List<Chapter>,
@@ -298,18 +532,36 @@ private fun ReaderProgressPanel(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val currentExternalSnapshot = ExternalSeekSnapshot(currentChapterTitle, currentProgressPercent)
+    val seekController = remember { SliderSeekController(currentExternalSnapshot) }
+    val latestIsVisible by rememberUpdatedState(isVisible)
 
-    var isDragging by remember { mutableStateOf(false) }
-    var dragProgress by remember { mutableFloatStateOf(0f) }
-    var activeDetent by remember { mutableStateOf<MagneticDetentResult?>(null) }
-    var pendingProgress by remember { mutableStateOf<Float?>(null) }
-    var lastSnappedIndex by remember { mutableStateOf<Int?>(null) }
-
-    LaunchedEffect(currentProgressPercent) {
-        pendingProgress = null
+    LaunchedEffect(isVisible) {
+        seekController.onVisibilityChanged(isVisible)
     }
 
-    val displayProgress = if (isDragging) dragProgress else (pendingProgress ?: currentProgressPercent)
+    DisposableEffect(seekController) {
+        onDispose {
+            seekController.resetToIdle()
+        }
+    }
+
+    LaunchedEffect(seekController.state, currentExternalSnapshot) {
+        seekController.syncExternal(currentExternalSnapshot)
+    }
+
+    val pendingGeneration = (seekController.state as? SliderSeekState.PendingSeek)?.generation
+    LaunchedEffect(pendingGeneration) {
+        if (pendingGeneration != null) {
+            delay(PENDING_SEEK_WATCHDOG_MS)
+            seekController.onWatchdogTimeout(pendingGeneration)
+        }
+    }
+
+    val seekState = seekController.state
+    val isDragging = seekState is SliderSeekState.Dragging
+    val activeDetent = (seekState as? SliderSeekState.Dragging)?.activeDetent
+    val displayProgress = seekState.displayProgress(currentProgressPercent)
 
     val activeChapterIndex = remember(displayProgress, isDragging, activeDetent, chapters, chapterBreakpoints) {
         val snappedIdx = if (isDragging && activeDetent?.isDetented == true) {
@@ -551,6 +803,7 @@ private fun ReaderProgressPanel(
                 onClick = {
                     if (canPrevChapter) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        seekController.onChapterStep()
                         onPrevChapter()
                     }
                 },
@@ -592,38 +845,21 @@ private fun ReaderProgressPanel(
                 Slider(
                     value = displayProgress.coerceIn(0f, 1f),
                     onValueChange = { newVal ->
-                        val clampedNewVal = newVal.coerceIn(0f, 1f)
-                        isDragging = true
-
-                        val detentResult = ReaderSeekMath.calculateMagneticDetent(
-                            rawProgress = clampedNewVal,
+                        val shouldHaptic = seekController.onDragValueChange(
+                            rawProgress = newVal,
                             breakpoints = chapterBreakpoints,
-                            chapterCount = chapters.size
+                            chapterCount = chapters.size,
+                            isPanelVisible = latestIsVisible
                         )
-                        activeDetent = detentResult
-                        dragProgress = detentResult.magneticProgress
-
-                        if (detentResult.isDetented && detentResult.nearestChapterIndex != null && detentResult.nearestChapterIndex != lastSnappedIndex) {
+                        if (shouldHaptic) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            lastSnappedIndex = detentResult.nearestChapterIndex
-                        } else if (!detentResult.isDetented) {
-                            lastSnappedIndex = null
                         }
                     },
                     onValueChangeFinished = {
-                        isDragging = false
-                        val detent = activeDetent
-                        val finalProgress = if (detent != null && detent.isDetented && detent.nearestBreakpoint != null) {
-                            detent.nearestBreakpoint
-                        } else {
-                            dragProgress
+                        val finalProgress = seekController.onDragFinished(isPanelVisible = latestIsVisible)
+                        if (finalProgress != null) {
+                            onProgressChange(finalProgress)
                         }
-
-                        activeDetent = null
-                        dragProgress = finalProgress
-                        pendingProgress = finalProgress
-                        lastSnappedIndex = null
-                        onProgressChange(finalProgress)
                     },
                     track = { sliderState ->
                         val baseDividerColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -675,6 +911,7 @@ private fun ReaderProgressPanel(
                 onClick = {
                     if (canNextChapter) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        seekController.onChapterStep()
                         onNextChapter()
                     }
                 },
@@ -756,7 +993,12 @@ fun FloatingReaderDock(
         }
         LaunchedEffect(actionOrder) { reorderState.syncExternal(actionOrder) }
         LaunchedEffect(isMoreActionsOpen) {
-            if (!isMoreActionsOpen) reorderState.endDrag()
+            if (!isMoreActionsOpen) reorderState.cancelOrFinishDrag()
+        }
+        DisposableEffect(reorderState) {
+            onDispose {
+                reorderState.cancelOrFinishDrag()
+            }
         }
 
         val orderedActions = reorderState.order.mapNotNull(itemsByAction::get)
@@ -798,6 +1040,7 @@ fun FloatingReaderDock(
                         )
                     ) {
                         ReaderProgressPanel(
+                            isVisible = !(hasOverflow && isMoreActionsOpen),
                             currentChapterTitle = currentChapterTitle,
                             currentProgressPercent = currentProgressPercent,
                             chapters = chapters,
@@ -827,6 +1070,7 @@ fun FloatingReaderDock(
                         ActionPanelSection(
                             overflowActions = overflowActions,
                             reorderState = reorderState,
+                            reorderEnabled = hasOverflow && isMoreActionsOpen,
                             onDismissRequest = onToggleMoreActions,
                             modifier = Modifier
                                 .widthIn(max = 480.dp)
@@ -898,6 +1142,7 @@ fun DockActionButton(
     val isHighlighted = when (action) {
         is DockActionItem.SheetLauncher -> action.isSheetOpen
         is DockActionItem.ToggleShortcut -> action.isActive
+        is DockActionItem.CycleShortcut -> action.isHighlighted
     }
 
     val iconColor by animateColorAsState(
@@ -916,6 +1161,7 @@ fun DockActionButton(
             when (action) {
                 is DockActionItem.SheetLauncher -> action.onClick()
                 is DockActionItem.ToggleShortcut -> action.onToggle()
+                is DockActionItem.CycleShortcut -> action.onCycle()
             }
         },
         modifier = modifier.size(48.dp)
@@ -953,6 +1199,23 @@ fun DockActionButton(
                             modifier = Modifier.size(24.dp)
                         )
                     }
+                }
+            }
+            is DockActionItem.CycleShortcut -> {
+                AnimatedContent(
+                    targetState = action.icon,
+                    transitionSpec = {
+                        (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 0.82f))
+                            .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessMediumLow)) + scaleOut(targetScale = 0.82f))
+                    },
+                    label = "dock_cycle_anim_${action.action.name}"
+                ) { iconVector ->
+                    Icon(
+                        imageVector = iconVector,
+                        contentDescription = action.contentDescription,
+                        tint = iconColor,
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
             }
         }
@@ -1096,6 +1359,16 @@ private object ReorderTokens {
     val IconSize = 24.dp
 }
 
+internal sealed interface ReorderPhase {
+    data object Idle : ReorderPhase
+    data class Dragging(val action: ReaderDockAction) : ReorderPhase
+    data class Settling(val action: ReaderDockAction) : ReorderPhase
+
+    val isIdle: Boolean get() = this is Idle
+    val isDragging: Boolean get() = this is Dragging
+    val isSettling: Boolean get() = this is Settling
+}
+
 /**
  * Dock 常驻槽位与更多面板槽位的统一拖拽重排状态机。
  *
@@ -1104,16 +1377,33 @@ private object ReorderTokens {
  * 仍然存活并持续接收指针事件；所有几何均换算到同一个根坐标系 [root]。
  */
 @Stable
-private class DockReorderState internal constructor(
+internal class DockReorderState internal constructor(
     initialOrder: List<ReaderDockAction>,
     private val scope: CoroutineScope
 ) {
     var order by mutableStateOf(initialOrder)
         private set
-    var draggingAction by mutableStateOf<ReaderDockAction?>(null)
+
+    var phase by mutableStateOf<ReorderPhase>(ReorderPhase.Idle)
         private set
+
+    val draggingAction: ReaderDockAction?
+        get() = when (val p = phase) {
+            ReorderPhase.Idle -> null
+            is ReorderPhase.Dragging -> p.action
+            is ReorderPhase.Settling -> p.action
+        }
+
+    val isSettling: Boolean
+        get() = phase is ReorderPhase.Settling
+
+    val isDragging: Boolean
+        get() = phase is ReorderPhase.Dragging
+
+    internal val isSettlingJobActive: Boolean
+        get() = settleJob?.isActive == true
+
     private var pointer by mutableStateOf(Offset.Zero)
-    private var isSettling by mutableStateOf(false)
 
     private val settleCenter = Animatable(Offset.Zero, Offset.VectorConverter)
     internal val morph = Animatable(0f)
@@ -1128,6 +1418,8 @@ private class DockReorderState internal constructor(
         private set
 
     private val slotCoordinates = HashMap<Int, LayoutCoordinates>()
+    internal var boundsProvider: ((Int) -> Rect?)? = null
+
     private var draggingIndex = -1
     private var grabOffset = Offset.Zero
     private var grabSize = Size.Zero
@@ -1142,6 +1434,7 @@ private class DockReorderState internal constructor(
     }
 
     internal fun boundsOf(index: Int): Rect? {
+        boundsProvider?.invoke(index)?.let { return it }
         val r = root ?: return null
         val c = slotCoordinates[index] ?: return null
         if (!r.isAttached || !c.isAttached) return null
@@ -1150,21 +1443,33 @@ private class DockReorderState internal constructor(
 
     fun syncExternal(newOrder: List<ReaderDockAction>) {
         if (draggingAction != null && newOrder.toSet() == order.toSet()) return
-        settleJob?.cancel()
-        isSettling = false
-        draggingIndex = -1
-        draggingAction = null
-        previousSlotOf = emptyMap()
+        cancelOrFinishDrag()
         order = newOrder
+    }
+
+    fun cancelOrFinishDrag() {
+        settleJob?.cancel()
+        settleJob = null
+        if (phase is ReorderPhase.Dragging) {
+            onCommit(order)
+        }
+        phase = ReorderPhase.Idle
+        draggingIndex = -1
+        previousSlotOf = emptyMap()
+        if (scope.isActive) {
+            scope.launch {
+                lift.snapTo(0f)
+            }
+        }
     }
 
     internal fun startDrag(index: Int, localOffset: Offset) {
         if (index !in order.indices) return
         val bounds = boundsOf(index) ?: return
-        settleJob?.cancel()
-        isSettling = false
+        cancelOrFinishDrag()
+        val action = order[index]
         draggingIndex = index
-        draggingAction = order[index]
+        phase = ReorderPhase.Dragging(action)
         previousSlotOf = emptyMap()
         grabSize = bounds.size
         pointer = bounds.topLeft + localOffset
@@ -1175,7 +1480,7 @@ private class DockReorderState internal constructor(
     }
 
     internal fun drag(delta: Offset) {
-        if (draggingIndex < 0 || isSettling) return
+        if (draggingIndex < 0 || phase !is ReorderPhase.Dragging) return
         pointer += delta
 
         val currentBounds = boundsOf(draggingIndex)
@@ -1212,21 +1517,29 @@ private class DockReorderState internal constructor(
     }
 
     internal fun endDrag() {
-        if (draggingIndex < 0) return
+        if (draggingIndex < 0 || phase !is ReorderPhase.Dragging) return
+        val action = draggingAction ?: return
         val target = boundsOf(draggingIndex)
         val start = ghostCenter()
         draggingIndex = -1
-        isSettling = true
+        phase = ReorderPhase.Settling(action)
         onCommit(order)
-        settleJob = scope.launch {
+        val job = scope.launch {
             settleCenter.snapTo(start)
             coroutineScope {
                 if (target != null) launch { settleCenter.animateTo(target.center, MotionTokens.SmoothPlacementOffset) }
                 launch { lift.animateTo(0f, MotionTokens.SmoothPlacementFloat) }
             }
-            draggingAction = null
-            isSettling = false
-            previousSlotOf = emptyMap()
+            if (phase == ReorderPhase.Settling(action)) {
+                phase = ReorderPhase.Idle
+                previousSlotOf = emptyMap()
+            }
+            if (settleJob === coroutineContext[Job]) {
+                settleJob = null
+            }
+        }
+        if (job.isActive) {
+            settleJob = job
         }
     }
 
@@ -1238,7 +1551,7 @@ private class DockReorderState internal constructor(
 
     /** 抓取点相对中心的偏移随浮影尺寸等比收放，保证形变期间指尖始终压在同一相对位置。 */
     internal fun ghostCenter(): Offset {
-        if (isSettling) return settleCenter.value
+        if (phase is ReorderPhase.Settling) return settleCenter.value
         val size = ghostSize()
         val sx = if (grabSize.width > 0f) size.width / grabSize.width else 1f
         val sy = if (grabSize.height > 0f) size.height / grabSize.height else 1f
@@ -1247,7 +1560,7 @@ private class DockReorderState internal constructor(
 }
 
 @Composable
-private fun rememberDockReorderState(initialOrder: List<ReaderDockAction>): DockReorderState {
+internal fun rememberDockReorderState(initialOrder: List<ReaderDockAction>): DockReorderState {
     val scope = rememberCoroutineScope()
     return remember { DockReorderState(initialOrder, scope) }
 }
@@ -1320,7 +1633,7 @@ private fun ReorderSlot(
                         state.drag(delta)
                     },
                     onDragEnd = state::endDrag,
-                    onDragCancel = state::endDrag
+                    onDragCancel = state::cancelOrFinishDrag
                 )
             }
             .then(wellModifier)

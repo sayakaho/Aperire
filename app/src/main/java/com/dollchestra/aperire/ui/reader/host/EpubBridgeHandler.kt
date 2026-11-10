@@ -11,75 +11,97 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Web Reader 出站通信网关（Outbound Bridge Gateway）。
  *
- * 承担职责：
- * 1. 作为注入 Chromium 引擎的 JavascriptInterface 宿主对象（标识符 `"ReaderBridge"`）；
- * 2. 接收来自 Web 排版引擎（`reader-bridge.js`）的 IPC 回调事件，并在主线程调度前完成结构校验；
- * 3. 单帧批处理合流机制 (Per-Frame Conflation)：针对 120Hz 高刷屏高频滑动的 `PROGRESS_CHANGED` 与连续手势拖拽的 `DAMPED_PULL`，
- *    在 JavaBridge 拦截端直接进行单帧快照合流，仅调度与反序列化最新帧，杜绝主线程 Looper 拥塞与过度重组风暴；
- * 4. 离散控制事件（`INIT_READY`, `NAV_ACK`, `DAMPED_RELEASE`, `TAP_CENTER` 等）严格实时保序派发。
+ * 承担 JavascriptInterface 事件接入、高刷帧 `PROGRESS_CHANGED` 单帧合流与主线程安全派发；
+ * 失活瞬间通过 [activeFlag] 与 Looper Token 原子截断一切未决帧与残余主线程回调。
  */
 class EpubBridgeHandler(
     private val onEvent: (ReaderOutboundEvent) -> Unit,
-    private val dispatchToMain: ((() -> Unit) -> Unit) = { task ->
-        mainHandler.post(task)
-    }
+    private val dispatchToMain: ((() -> Unit) -> Unit)? = null
 ) {
 
-    @Volatile
-    var isActive: Boolean = true
-        private set
+    private val activeFlag = AtomicBoolean(true)
+    val isActive: Boolean
+        get() = activeFlag.get()
 
     private val progressLock = Any()
-    @Volatile
     private var pendingProgressPayload: String? = null
     private val isProgressScheduled = AtomicBoolean(false)
+    private val dispatchToken = Any()
+    private val hasPostedToMainHandler = AtomicBoolean(false)
 
     fun deactivate() {
-        isActive = false
         synchronized(progressLock) {
+            activeFlag.set(false)
             pendingProgressPayload = null
             isProgressScheduled.set(false)
         }
+        if (dispatchToMain == null && hasPostedToMainHandler.getAndSet(false)) {
+            runCatching { mainHandler.removeCallbacksAndMessages(dispatchToken) }
+        }
     }
 
-    /**
-     * JavaScript 端出站事件分发入口（在 Chromium JavaBridge 专有 IPC 线程并发回调）。
-     */
     @JavascriptInterface
     fun onNativeEvent(type: String, payloadJson: String?) {
-        if (!isActive) return
+        if (!activeFlag.get()) return
         val rawType = type.trim()
 
-        // 1. 高频阅读进度单帧合流：仅缓存最新帧原始负载，单帧只调度一次主线程反序列化与分发
         if (rawType == EVENT_PROGRESS_CHANGED) {
-            synchronized(progressLock) {
+            val shouldSchedule = synchronized(progressLock) {
+                if (!activeFlag.get()) return
                 pendingProgressPayload = payloadJson
-                if (isProgressScheduled.compareAndSet(false, true)) {
-                    dispatchToMain {
-                        val latestPayload = synchronized(progressLock) {
-                            isProgressScheduled.set(false)
-                            val p = pendingProgressPayload
-                            pendingProgressPayload = null
-                            p
-                        }
-                        if (isActive && latestPayload != null) {
-                            parseAndDispatch(EVENT_PROGRESS_CHANGED, latestPayload)
-                        }
+                isProgressScheduled.compareAndSet(false, true)
+            }
+            if (shouldSchedule) {
+                postToMain {
+                    val latestPayload = synchronized(progressLock) {
+                        isProgressScheduled.set(false)
+                        val payload = pendingProgressPayload
+                        pendingProgressPayload = null
+                        if (activeFlag.get()) payload else null
+                    }
+                    if (activeFlag.get() && latestPayload != null) {
+                        parseAndDispatch(EVENT_PROGRESS_CHANGED, latestPayload)
                     }
                 }
             }
             return
         }
 
-        // 2. 离散语义事件与终态 ACK：立即解析并投递主线程，保证零丢失与绝对保序
-        dispatchToMain {
-            if (isActive) {
+        postToMain {
+            if (activeFlag.get()) {
                 parseAndDispatch(rawType, payloadJson)
             }
         }
     }
 
+    private inline fun postToMain(crossinline block: () -> Unit) {
+        if (!activeFlag.get()) return
+        val customDispatcher = dispatchToMain
+        if (customDispatcher != null) {
+            customDispatcher {
+                if (activeFlag.get()) {
+                    block()
+                }
+            }
+        } else {
+            hasPostedToMainHandler.set(true)
+            val posted = mainHandler.postDelayed(
+                {
+                    if (activeFlag.get()) {
+                        block()
+                    }
+                },
+                dispatchToken,
+                0L
+            )
+            if (!posted) {
+                hasPostedToMainHandler.set(false)
+            }
+        }
+    }
+
     private fun parseAndDispatch(rawType: String, payloadJson: String?) {
+        if (!activeFlag.get()) return
         val event = runCatching { parseEvent(rawType, payloadJson) }
             .getOrElse { e ->
                 runCatching {
@@ -93,7 +115,9 @@ class EpubBridgeHandler(
             }
             return
         }
-        onEvent(event)
+        if (activeFlag.get()) {
+            onEvent(event)
+        }
     }
 
     companion object {

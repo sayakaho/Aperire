@@ -31,6 +31,7 @@ import com.dollchestra.aperire.ui.components.book.CoverBlurScrim
 import com.dollchestra.aperire.ui.reader.canvas.resolveTapAction
 import com.dollchestra.aperire.ui.reader.chrome.DampedPullController
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.produceState
@@ -73,6 +74,7 @@ fun EpubNativeCoverCanvas(
     settings: ReadingSettings,
     dampedPullController: DampedPullController,
     isSkeuomorphicCover: Boolean = true,
+    isInteractive: Boolean = true,
     onResolveCoverBitmap: (suspend (reqWidth: Int, reqHeight: Int) -> Bitmap?)? = null,
     onToggleControls: () -> Unit,
     onDoubleTap: (() -> Unit)? = null,
@@ -136,78 +138,101 @@ fun EpubNativeCoverCanvas(
         )
     }
 
-    val gestureModifier = Modifier.pointerInput(isVertical, edgeSlopPx, pullThresholdPx) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            val screenWidth = size.width
-
-            // 1. Android 双侧系统手势区（左边缘 <= 32dp 或 右边缘 >= screenWidth - 32dp）彻底放行！
-            // Compose 绝不监听、不拦截、不消费任何事件，完整保障系统原生双侧侧滑返回（含 Predictive Back）
-            if (down.position.x <= edgeSlopPx || down.position.x >= (screenWidth - edgeSlopPx)) {
-                return@awaitEachGesture
-            }
-
-            var accumulated = 0f
-            var isDragging = false
-
-            while (true) {
-                val event = awaitPointerEvent()
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) {
-                    if (isDragging) {
-                        handleDragFinish()
-                    }
-                    break
-                }
-
-                // 统一取当前进章主轴位移 (垂直模式取 dy，水平模式取 dx)
-                val primaryDelta = if (isVertical) {
-                    change.position.y - change.previousPosition.y
-                } else {
-                    change.position.x - change.previousPosition.x
-                }
-
-                if (!isDragging) {
-                    // 仅向进章方向滑动 (向上 dy < 0 或 向左 dx < 0) 累加位移
-                    if (primaryDelta > 0f) continue
-                    accumulated += primaryDelta
-                    if (accumulated < -viewConfiguration.touchSlop) {
-                        isDragging = true
-                        handleDragStart()
-                        change.consume()
-                        handleDragDelta(accumulated)
-                    }
-                } else {
-                    // 进入进章阻尼拉动：继续拉动增加进度，回推减少进度
-                    change.consume()
-                    handleDragDelta(primaryDelta)
-                }
-            }
+    LaunchedEffect(isInteractive) {
+        if (!isInteractive) {
+            dampedPullController.reset()
         }
     }
 
-    val tapModifier = Modifier.pointerInput(settings) {
-        detectTapGestures(
-            onDoubleTap = if (settings.doubleTapAction != com.dollchestra.aperire.domain.reader.DoubleTapAction.None) {
-                { onDoubleTap?.invoke() }
-            } else null,
-            onTap = { offset ->
-                when (resolveTapAction(offset, size, settings)) {
-                    ReaderTapAction.PrevPage -> {
-                        if (settings.boundaryHapticFeedback) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    // 退场淡出期不挂载 pointerInput，避免中止后的残余修饰符阻挡底层 WebView 命中测试
+    val gestureModifier = if (isInteractive) {
+        Modifier.pointerInput(isVertical, edgeSlopPx, pullThresholdPx) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val screenWidth = size.width
+
+                // 1. Android 双侧系统手势区（左边缘 <= 32dp 或 右边缘 >= screenWidth - 32dp）彻底放行！
+                // Compose 绝不监听、不拦截、不消费任何事件，完整保障系统原生双侧侧滑返回（含 Predictive Back）
+                if (down.position.x <= edgeSlopPx || down.position.x >= (screenWidth - edgeSlopPx)) {
+                    return@awaitEachGesture
+                }
+
+                var accumulated = 0f
+                var isDragging = false
+                var isFinished = false
+
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (isDragging) {
+                                handleDragFinish()
+                                isFinished = true
+                            }
+                            break
+                        }
+
+                        // 统一取当前进章主轴位移 (垂直模式取 dy，水平模式取 dx)
+                        val primaryDelta = if (isVertical) {
+                            change.position.y - change.previousPosition.y
+                        } else {
+                            change.position.x - change.previousPosition.x
+                        }
+
+                        if (!isDragging) {
+                            // 仅向进章方向滑动 (向上 dy < 0 或 向左 dx < 0) 累加位移
+                            if (primaryDelta > 0f) continue
+                            accumulated += primaryDelta
+                            if (accumulated < -viewConfiguration.touchSlop) {
+                                isDragging = true
+                                handleDragStart()
+                                change.consume()
+                                handleDragDelta(accumulated)
+                            }
+                        } else {
+                            // 进入进章阻尼拉动：继续拉动增加进度，回推减少进度
+                            change.consume()
+                            handleDragDelta(primaryDelta)
                         }
                     }
-                    ReaderTapAction.NextPage -> {
-                        performHaptic(HapticFeedbackType.TextHandleMove)
-                        onNextChapter()
-                    }
-                    ReaderTapAction.ToggleControls -> {
-                        onToggleControls()
+                } finally {
+                    if (isDragging && !isFinished) {
+                        dampedPullController.reset()
                     }
                 }
             }
-        )
+        }
+    } else {
+        Modifier
+    }
+
+    val tapModifier = if (isInteractive) {
+        Modifier.pointerInput(settings) {
+            detectTapGestures(
+                onDoubleTap = if (settings.doubleTapAction != com.dollchestra.aperire.domain.reader.DoubleTapAction.None) {
+                    { onDoubleTap?.invoke() }
+                } else null,
+                onTap = { offset ->
+                    when (resolveTapAction(offset, size, settings)) {
+                        ReaderTapAction.PrevPage -> {
+                            if (settings.boundaryHapticFeedback) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                        }
+                        ReaderTapAction.NextPage -> {
+                            performHaptic(HapticFeedbackType.TextHandleMove)
+                            onNextChapter()
+                        }
+                        ReaderTapAction.ToggleControls -> {
+                            onToggleControls()
+                        }
+                    }
+                }
+            )
+        }
+    } else {
+        Modifier
     }
 
     val transition = animatedVisibilityScope?.transition
