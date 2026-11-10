@@ -14,11 +14,13 @@ import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Bookmark
+import com.dollchestra.aperire.domain.book.CoverProbeState
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.ReadingSession
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.SyncSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -109,6 +111,20 @@ class SyncCoordinator(
         }
     }
 
+    fun extractManifestBookHashes(content: String): Set<String>? {
+        val metadata = try {
+            json.decodeFromString(SyncMetadata.serializer(), content)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "Remote snapshot deserialization failed during manifest extraction", e)
+            return null
+        }
+        return metadata.booksManifest
+            ?.mapNotNull { it.fileHash.takeIf(String::isNotBlank) }
+            ?.toSet()
+            .orEmpty()
+    }
+
     suspend fun mergeRemoteSnapshotToLocal(content: String, gateway: RemoteBinaryGateway) {
         val settings = syncSettingsStore.settingsFlow.first()
         val metadata = try {
@@ -119,8 +135,12 @@ class SyncCoordinator(
         }
 
         val manifests = metadata.booksManifest
-        if (settings.syncBookFiles && !manifests.isNullOrEmpty()) {
-            assetSynchronizer.mergeRemoteBooks(manifests, gateway, settings)
+        if (manifests != null) {
+            if (settings.syncBookFiles) {
+                assetSynchronizer.mergeRemoteBooks(manifests, gateway, settings)
+            } else {
+                assetSynchronizer.recordDeferredRemoteBooks(manifests)
+            }
         }
 
         val booksByHash = bookRepository.getAllBooks().first().mapNotNull { book ->
@@ -187,13 +207,9 @@ class SyncCoordinator(
         } else null
 
         val categoriesRecord = if (settings.syncCategories) {
-            val bookshelfSettings = bookshelfSettingsStore.settingsFlow.first()
             val databaseCategories = categoryRepository.getAllCategories().first()
             val categoryNamesById = databaseCategories.associate { it.id to it.name }
-            val categoryNames = (bookshelfSettings.customCategories + databaseCategories.map { it.name })
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .distinct()
+            val categoryNames = databaseCategories.map { it.name }
             val bindings = categoryRepository.getAllCategoryBindings().mapNotNull { binding ->
                 val categoryName = categoryNamesById[binding.categoryId] ?: return@mapNotNull null
                 val hash = bookIdToHash[binding.bookId] ?: return@mapNotNull null
@@ -230,8 +246,9 @@ class SyncCoordinator(
 
         val booksManifest = if (settings.syncBookFiles) {
             booksWithHash.map { (book, hash) ->
-                val hasCover = !book.coverPath.isNullOrBlank() &&
-                    File(context.filesDir, book.coverPath).exists()
+                val hasCover = book.coverProbeState != CoverProbeState.MISSING &&
+                    book.coverPath != null &&
+                    File(context.filesDir, book.coverPath).let { it.isFile && it.length() > 0L }
                 SyncBookManifestRecord(
                     fileHash = hash,
                     bookUuid = book.bookUuid,
@@ -286,31 +303,50 @@ class SyncCoordinator(
             val localBook = booksByHash[record.fileHash] ?: continue
             val localProgress = progressMap[localBook.id]
             val localLastRead = maxOf(localBook.lastReadAt, localProgress?.updatedAt ?: 0L)
-            if (record.lastReadTime <= localLastRead && localProgress != null) continue
 
-            val useRemoteReadPosition = record.readChapterIndex > (localProgress?.readChapterIndex ?: 0) ||
-                (record.readChapterIndex == (localProgress?.readChapterIndex ?: 0) &&
-                    record.readChapterProgress >= (localProgress?.readChapterProgress ?: 0f))
+            // 跨设备壁钟可能存在数秒至数十秒漂移：若远端时间戳仅略超前（<= 60s）但进度明显落后，拒绝覆写本地最新续读位置
+            val timeDelta = record.lastReadTime - localLastRead
+            val localAnchorPercent = localProgress?.resumeProgressPercent ?: 0f
+            val isWithinClockDriftWindow = localProgress != null &&
+                timeDelta in 1L..CLOCK_DRIFT_WINDOW_MS
+            val isRemoteSignificantlyBehind = localProgress != null &&
+                (localAnchorPercent - record.resumeProgressPercent) >= SIGNIFICANT_PROGRESS_LAG_THRESHOLD
+            val shouldOverwriteResume = localProgress == null ||
+                (record.lastReadTime > localLastRead && !(isWithinClockDriftWindow && isRemoteSignificantlyBehind))
+
+            val useRemoteReadPosition = localProgress == null ||
+                record.readChapterIndex > localProgress.readChapterIndex ||
+                (record.readChapterIndex == localProgress.readChapterIndex &&
+                    (record.readChapterProgress > localProgress.readChapterProgress ||
+                        (record.readChapterProgress == localProgress.readChapterProgress &&
+                            record.readCharOffset > localProgress.readCharOffset)))
+            val localReadPercent = localProgress?.readProgressPercent ?: 0f
+            val mergedReadPercent = if (shouldOverwriteResume) {
+                maxOf(localReadPercent, record.readProgressPercent, record.resumeProgressPercent)
+            } else {
+                maxOf(localReadPercent, record.readProgressPercent)
+            }
+            val shouldAdvanceReadOnly = localProgress != null &&
+                (useRemoteReadPosition || mergedReadPercent > localReadPercent)
+
+            if (!shouldOverwriteResume && !shouldAdvanceReadOnly) continue
+
             bookRepository.saveProgress(
                 ReadingProgress(
                     bookId = localBook.id,
-                    resumeChapterIndex = record.resumeChapterIndex,
-                    resumeCharOffset = record.resumeCharOffset,
-                    resumeChapterProgress = record.resumeChapterProgress,
-                    resumeProgressPercent = record.resumeProgressPercent,
-                    readChapterIndex = if (useRemoteReadPosition) record.readChapterIndex else localProgress?.readChapterIndex ?: 0,
-                    readCharOffset = if (useRemoteReadPosition) record.readCharOffset else localProgress?.readCharOffset ?: 0,
-                    readChapterProgress = if (useRemoteReadPosition) record.readChapterProgress else localProgress?.readChapterProgress ?: 0f,
-                    readProgressPercent = maxOf(
-                        localProgress?.readProgressPercent ?: 0f,
-                        record.readProgressPercent,
-                        record.resumeProgressPercent
-                    ),
-                    updatedAt = record.lastReadTime
+                    resumeChapterIndex = if (shouldOverwriteResume) record.resumeChapterIndex else localProgress.resumeChapterIndex,
+                    resumeCharOffset = if (shouldOverwriteResume) record.resumeCharOffset else localProgress.resumeCharOffset,
+                    resumeChapterProgress = if (shouldOverwriteResume) record.resumeChapterProgress else localProgress.resumeChapterProgress,
+                    resumeProgressPercent = if (shouldOverwriteResume) record.resumeProgressPercent else localProgress.resumeProgressPercent,
+                    readChapterIndex = if (useRemoteReadPosition) record.readChapterIndex else localProgress.readChapterIndex,
+                    readCharOffset = if (useRemoteReadPosition) record.readCharOffset else localProgress.readCharOffset,
+                    readChapterProgress = if (useRemoteReadPosition) record.readChapterProgress else localProgress.readChapterProgress,
+                    readProgressPercent = mergedReadPercent,
+                    updatedAt = if (shouldOverwriteResume) record.lastReadTime else localProgress.updatedAt
                 ),
                 force = true
             )
-            if (record.lastReadTime > localBook.lastReadAt) {
+            if (shouldOverwriteResume && record.lastReadTime > localBook.lastReadAt) {
                 bookRepository.updateLastRead(localBook.id, record.lastReadTime)
             }
         }
@@ -346,20 +382,13 @@ class SyncCoordinator(
         categories: SyncCategoriesRecord,
         booksByHash: Map<String, Book>
     ) {
-        val localCategories = bookshelfSettingsStore.settingsFlow.first().customCategories
-        val mergedCategories = (localCategories + categories.categories)
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-        if (mergedCategories != localCategories) {
-            bookshelfSettingsStore.setCustomCategories(mergedCategories)
-        }
-        categoryRepository.syncCategoriesFromDataStore(mergedCategories)
+        categoryRepository.mergeCategoriesFromSync(categories.categories)
 
         val categoriesByName = categoryRepository.getAllCategories().first().associateBy { it.name }
         for (binding in categories.bookBindings) {
             val book = booksByHash[binding.fileHash] ?: continue
-            val category = categoriesByName[binding.categoryName] ?: continue
+            val sanitizedName = binding.categoryName.replace("\n", "").replace("\r", "").trim()
+            val category = categoriesByName[sanitizedName] ?: continue
             categoryRepository.addBookToCategory(book.id, category.id)
         }
     }
@@ -387,13 +416,13 @@ class SyncCoordinator(
         settings ?: return
         settings.appearanceSettings?.let { appearanceSettingsStore.updateSettings(it) }
         settings.readingSettings?.let { readingSettingsStore.updateSettings(it) }
-        settings.bookshelfSettings?.let {
-            bookshelfSettingsStore.updateSettings(settings = it, overwriteCustomCategories = false)
-        }
+        settings.bookshelfSettings?.let { bookshelfSettingsStore.updateSettings(it) }
         settings.bookManagementSettings?.let { bookManagementSettingsStore.updatePortableSettings(it) }
     }
 
     private companion object {
         const val TAG = "SyncCoordinator"
+        const val CLOCK_DRIFT_WINDOW_MS = 60_000L
+        const val SIGNIFICANT_PROGRESS_LAG_THRESHOLD = 0.05f
     }
 }

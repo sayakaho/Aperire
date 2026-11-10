@@ -80,7 +80,6 @@ class BookshelfTest {
         assertEquals(BookshelfSortBy.DateAdded, defaultSettings.sortBy)
         assertEquals(BookshelfSortOrder.Descending, defaultSettings.sortOrder)
         assertFalse(defaultSettings.showCategoryCount)
-        assertEquals(emptyList<String>(), defaultSettings.customCategories)
         assertFalse(defaultSettings.refreshAutoScan)
         assertFalse(defaultSettings.refreshCloudSync)
     }

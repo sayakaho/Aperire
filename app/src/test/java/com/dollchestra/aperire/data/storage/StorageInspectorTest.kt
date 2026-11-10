@@ -50,6 +50,28 @@ class StorageInspectorTest {
     }
 
     @Test
+    fun cleanOrphanCovers_protectsActiveCoverFileNamesTempFilesAndHiddenFiles() = runBlocking {
+        val coversDir = File(context.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
+        val uuidMatched = File(coversDir, "uuid-local.jpg").apply { writeText("local") }
+        val pathMatched = File(coversDir, "explicit-cover.jpg").apply { writeText("explicit") }
+        val tempStaging = File(coversDir, "in-flight.jpg.tmp").apply { writeText("staging") }
+        val hiddenFile = File(coversDir, ".nomedia").apply { writeText("") }
+        val orphanCover = File(coversDir, "stale-orphan.jpg").apply { writeText("orphan") }
+
+        val deletedCount = storageInspector.cleanOrphanCovers(
+            activeBookUuids = setOf("uuid-local"),
+            activeCoverFileNames = setOf("covers/explicit-cover.jpg")
+        )
+
+        assertEquals(1, deletedCount)
+        assertTrue(uuidMatched.exists())
+        assertTrue(pathMatched.exists())
+        assertTrue(tempStaging.exists())
+        assertTrue(hiddenFile.exists())
+        assertTrue(!orphanCover.exists())
+    }
+
+    @Test
     fun clearTemporaryCache_cleansCacheDirectory() = runBlocking {
         val cacheFile = File(context.cacheDir, "temp.cache").apply { writeText("Temporary data") }
         assertTrue(cacheFile.exists())

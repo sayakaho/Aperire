@@ -12,6 +12,7 @@ import androidx.room.Update
 import androidx.room.Upsert
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.book.CoverProbeState
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import kotlinx.coroutines.flow.Flow
 
@@ -43,6 +44,7 @@ data class BookEntity(
     val series: String? = null,
     val seriesPosition: Float? = null,
     val coverPath: String? = null,
+    val coverProbeState: CoverProbeState = CoverProbeState.UNPROBED,
     val wordCount: Long = 0L,
     val originalTitle: String? = null,
     val subtitle: String? = null,
@@ -78,6 +80,7 @@ data class BookEntity(
         series = series,
         seriesPosition = seriesPosition,
         coverPath = coverPath,
+        coverProbeState = coverProbeState,
         wordCount = wordCount,
         originalTitle = originalTitle,
         subtitle = subtitle,
@@ -117,6 +120,7 @@ data class BookEntity(
             series = book.series,
             seriesPosition = book.seriesPosition,
             coverPath = book.coverPath,
+            coverProbeState = book.coverProbeState,
             wordCount = book.wordCount,
             originalTitle = book.originalTitle,
             subtitle = book.subtitle,
@@ -318,8 +322,8 @@ interface BookDao {
     @Query("UPDATE books SET lastReadAt = :timestamp WHERE id = :id AND lastReadAt < :timestamp")
     suspend fun updateLastReadIfNewer(id: Long, timestamp: Long): Int
 
-    @Query("UPDATE books SET coverPath = :coverPath WHERE id = :id")
-    suspend fun updateCoverPath(id: Long, coverPath: String): Int
+    @Query("UPDATE books SET coverPath = :coverPath, coverProbeState = :coverProbeState WHERE id = :id")
+    suspend fun updateCoverState(id: Long, coverPath: String?, coverProbeState: CoverProbeState): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChapters(chapters: List<ChapterEntity>): List<Long>

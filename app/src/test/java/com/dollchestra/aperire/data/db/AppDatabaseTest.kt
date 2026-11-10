@@ -1,8 +1,9 @@
 package com.dollchestra.aperire.data.db
 
-import com.dollchestra.aperire.domain.book.Bookmark
-import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.Bookmark
+import com.dollchestra.aperire.domain.book.CoverProbeState
+import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.data.repository.ExistingBookFingerprints
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -123,6 +124,7 @@ class AppDatabaseTest {
             series = "地球往事",
             seriesPosition = 1.0f,
             coverPath = "covers/test-uuid-1234.jpg",
+            coverProbeState = CoverProbeState.READY,
             wordCount = 200000L,
             createdAt = 1000L,
             lastReadAt = 2000L
@@ -144,6 +146,27 @@ class AppDatabaseTest {
         val manifest = BookEntity.extractManifest(domain)
         val convertedBack = entity.toDomain(manifest)
         assertEquals(domain, convertedBack)
+    }
+
+    @Test
+    fun testBookEntityCoverProbeStateRoundTrip() {
+        val base = Book(
+            id = 2L,
+            bookUuid = "probe-uuid",
+            title = "无封面测试书",
+            fileUri = "/sandbox/probe-uuid.txt",
+            fileSize = 4096L,
+            format = "txt",
+            charset = "UTF-8",
+            totalChapters = 10,
+            createdAt = 1000L
+        )
+        for (state in CoverProbeState.entries) {
+            val coverPath = if (state == CoverProbeState.READY) "covers/probe-uuid.jpg" else null
+            val domain = base.copy(coverPath = coverPath, coverProbeState = state)
+            val roundTripped = BookEntity.fromDomain(domain).toDomain()
+            assertEquals(domain, roundTripped)
+        }
     }
 
     @Test

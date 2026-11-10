@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.data.preferences
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -12,10 +13,15 @@ import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.IOException
 
 private const val DATA_STORE_NAME = "appearance_settings"
@@ -55,15 +61,20 @@ class AppearanceSettingsStore(context: Context) {
     }
 
     /**
-     * 提交配置变更，并在提交成功后基于已提交快照同步刷新冷启动 SharedPreferences 镜像。
+     * 在互斥临界区内串行提交配置变更并同步刷新冷启动 SharedPreferences 镜像，避免并发写入失序造成首帧闪回。
      */
     private suspend fun editAndMirror(block: suspend (MutablePreferences) -> Boolean) {
-        var changed = false
-        val committed = context.appearanceDataStore.edit { preferences ->
-            changed = block(preferences)
-        }
-        if (changed) {
-            saveSettingsSync(context, committed.toAppearanceSettings())
+        writeMutex.withLock {
+            var changed = false
+            val committed = context.appearanceDataStore.edit { preferences ->
+                changed = false
+                changed = block(preferences)
+            }
+            if (changed) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    saveSettingsSync(context, committed.toAppearanceSettings())
+                }
+            }
         }
     }
 
@@ -129,6 +140,8 @@ class AppearanceSettingsStore(context: Context) {
     }
 
     companion object {
+        private const val TAG = "AppearanceSettingsStore"
+        private val writeMutex = Mutex()
         private const val SYNC_PREFS_NAME = "appearance_settings_sync"
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_AMOLED_DARK = "amoled_dark"
@@ -168,13 +181,16 @@ class AppearanceSettingsStore(context: Context) {
         }
 
         private fun saveSettingsSync(context: Context, settings: AppearanceSettings) {
-            context.getSharedPreferences(SYNC_PREFS_NAME, Context.MODE_PRIVATE).edit().apply {
-                putString(KEY_DARK_MODE, settings.darkMode.name)
-                putBoolean(KEY_AMOLED_DARK, settings.amoledDark)
-                putString(KEY_SEED_COLOR_HEX, settings.seedColorHex)
-                putString(KEY_PALETTE_STYLE, settings.paletteStyle.name)
-                putString(KEY_SPEC_VERSION, settings.specVersion.name)
-                apply()
+            val committed = context.getSharedPreferences(SYNC_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_DARK_MODE, settings.darkMode.name)
+                .putBoolean(KEY_AMOLED_DARK, settings.amoledDark)
+                .putString(KEY_SEED_COLOR_HEX, settings.seedColorHex)
+                .putString(KEY_PALETTE_STYLE, settings.paletteStyle.name)
+                .putString(KEY_SPEC_VERSION, settings.specVersion.name)
+                .commit()
+            if (!committed) {
+                Log.w(TAG, "Failed to commit appearance cold-boot mirror synchronously")
             }
         }
     }

@@ -310,6 +310,12 @@ object TxtParser {
         val wordCount: Long
     )
 
+    private enum class ChapterScanState {
+        SeekingFirstContent,
+        InPrologue,
+        InChapter
+    }
+
     /**
      * 流式扫描文本分章索引，精准计算每行的物理字节边界并统计全书字数。
      */
@@ -320,6 +326,7 @@ object TxtParser {
         val chapters = mutableListOf<Chapter>()
         val lineReader = ByteLineReader(inputStream, charset)
 
+        var state = ChapterScanState.SeekingFirstContent
         var currentTitle = "序言"
         var currentStartOffset = 0L
         var currentBytes = 0L
@@ -334,45 +341,102 @@ object TxtParser {
             val lineWords = WordCounter.countWords(lineContent)
             totalWordCount += lineWords
             val matchedTitle = matchChapterTitle(lineContent)
+            val isBlankLine = lineContent.isBlank()
 
-            if (matchedTitle != null) {
-                if (currentBytes > 0) {
-                    val chIndex = chapterIndex++
-                    chapters.add(
-                        Chapter(
-                            bookId = 0L,
-                            index = chIndex,
-                            title = currentTitle,
-                            startByteOffset = currentStartOffset,
-                            byteLength = currentBytes,
-                            resourcePath = "chapter_${chIndex}.html",
-                            charCount = currentChapterWords
-                        )
-                    )
-                    currentStartOffset = totalBytesRead
-                    currentBytes = 0L
-                    currentChapterWords = 0L
+            when (state) {
+                ChapterScanState.SeekingFirstContent -> {
+                    if (matchedTitle != null) {
+                        currentTitle = matchedTitle
+                        currentStartOffset = 0L
+                        currentBytes = totalBytesRead + lineBytes
+                        currentChapterWords = lineWords
+                        state = ChapterScanState.InChapter
+                    } else if (!isBlankLine) {
+                        currentStartOffset = 0L
+                        currentBytes = totalBytesRead + lineBytes
+                        currentChapterWords = lineWords
+                        state = ChapterScanState.InPrologue
+                    }
                 }
-                currentTitle = matchedTitle
+                ChapterScanState.InPrologue -> {
+                    if (matchedTitle != null) {
+                        val chIndex = chapterIndex++
+                        chapters.add(
+                            Chapter(
+                                bookId = 0L,
+                                index = chIndex,
+                                title = currentTitle,
+                                startByteOffset = currentStartOffset,
+                                byteLength = currentBytes,
+                                resourcePath = "chapter_${chIndex}.html",
+                                charCount = currentChapterWords
+                            )
+                        )
+                        currentTitle = matchedTitle
+                        currentStartOffset = totalBytesRead
+                        currentBytes = lineBytes
+                        currentChapterWords = lineWords
+                        state = ChapterScanState.InChapter
+                    } else {
+                        currentBytes += lineBytes
+                        currentChapterWords += lineWords
+                    }
+                }
+                ChapterScanState.InChapter -> {
+                    if (matchedTitle != null) {
+                        val chIndex = chapterIndex++
+                        chapters.add(
+                            Chapter(
+                                bookId = 0L,
+                                index = chIndex,
+                                title = currentTitle,
+                                startByteOffset = currentStartOffset,
+                                byteLength = currentBytes,
+                                resourcePath = "chapter_${chIndex}.html",
+                                charCount = currentChapterWords
+                            )
+                        )
+                        currentTitle = matchedTitle
+                        currentStartOffset = totalBytesRead
+                        currentBytes = lineBytes
+                        currentChapterWords = lineWords
+                    } else {
+                        currentBytes += lineBytes
+                        currentChapterWords += lineWords
+                    }
+                }
             }
 
-            currentBytes += lineBytes
-            currentChapterWords += lineWords
             totalBytesRead += lineBytes
         }
 
-        if (currentBytes > 0 || chapters.isEmpty()) {
-            chapters.add(
-                Chapter(
-                    bookId = 0L,
-                    index = chapterIndex,
-                    title = currentTitle,
-                    startByteOffset = currentStartOffset,
-                    byteLength = currentBytes,
-                    resourcePath = "chapter_${chapterIndex}.html",
-                    charCount = currentChapterWords
+        when (state) {
+            ChapterScanState.SeekingFirstContent -> {
+                chapters.add(
+                    Chapter(
+                        bookId = 0L,
+                        index = 0,
+                        title = currentTitle,
+                        startByteOffset = 0L,
+                        byteLength = totalBytesRead,
+                        resourcePath = "chapter_0.html",
+                        charCount = totalWordCount
+                    )
                 )
-            )
+            }
+            ChapterScanState.InPrologue, ChapterScanState.InChapter -> {
+                chapters.add(
+                    Chapter(
+                        bookId = 0L,
+                        index = chapterIndex,
+                        title = currentTitle,
+                        startByteOffset = currentStartOffset,
+                        byteLength = currentBytes,
+                        resourcePath = "chapter_${chapterIndex}.html",
+                        charCount = currentChapterWords
+                    )
+                )
+            }
         }
 
         return TxtChaptersResult(chapters, totalWordCount)

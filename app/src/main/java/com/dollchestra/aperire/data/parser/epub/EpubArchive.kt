@@ -10,11 +10,21 @@ import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipFile as CommonsZipFile
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
+
+/**
+ * EPUB 条目文本解码失败领域异常。
+ */
+class EpubEncodingException(
+    val entryPath: String,
+    message: String,
+    cause: Throwable? = null
+) : IOException(message, cause)
 
 /**
  * EPUB 压缩包虚拟文件系统容器。
@@ -39,6 +49,9 @@ class EpubArchive private constructor(
     private val pfdToClose: ParcelFileDescriptor? = null
 ) : AutoCloseable {
 
+    @Volatile
+    private var isClosed = false
+
     private val zipLock = Any()
     private val cacheLock = Any()
     private val smallResourceCache = object : LruCache<String, ByteArray>(DEFAULT_ARCHIVE_CACHE_BYTES) {
@@ -48,6 +61,10 @@ class EpubArchive private constructor(
     private class ArchiveEntry(val path: String, val entry: ZipArchiveEntry)
 
     private val entryIndex: Map<String, ArchiveEntry>
+
+    private fun checkNotClosed() {
+        check(!isClosed) { "EpubArchive is closed" }
+    }
 
     init {
         val map = mutableMapOf<String, ArchiveEntry>()
@@ -137,24 +154,32 @@ class EpubArchive private constructor(
     /**
      * 检查归档内是否存在指定路径的文件条目（大小写不敏感匹配）。
      */
-    fun hasEntry(path: String): Boolean = entryIndex.containsKey(entryKey(path))
+    fun hasEntry(path: String): Boolean {
+        checkNotClosed()
+        return entryIndex.containsKey(entryKey(path))
+    }
 
     /**
      * 根据输入路径查找归档内实际存储的准确大小写路径。
      */
-    fun resolveEntryPath(path: String): String? = entryIndex[entryKey(path)]?.path
+    fun resolveEntryPath(path: String): String? {
+        checkNotClosed()
+        return entryIndex[entryKey(path)]?.path
+    }
 
     /**
      * 安全地打开并消费条目输入流，流在代码块执行完毕后自动关闭。
      * 优先检查内存 LRU 热缓存，命中则零锁零 I/O 直出。
      */
     fun <T> useEntryStream(path: String, block: (InputStream) -> T): T? {
+        checkNotClosed()
         val key = entryKey(path)
         val cached = synchronized(cacheLock) { smallResourceCache.get(key) }
         if (cached != null) {
             return java.io.ByteArrayInputStream(cached).use(block)
         }
         return synchronized(zipLock) {
+            checkNotClosed()
             val doubleCheck = synchronized(cacheLock) { smallResourceCache.get(key) }
             if (doubleCheck != null) {
                 return java.io.ByteArrayInputStream(doubleCheck).use(block)
@@ -168,6 +193,7 @@ class EpubArchive private constructor(
      * 读取指定条目的完整原始字节数组，具备 LRU 热缓存加速与零多余内存拷贝。
      */
     fun readBytes(path: String): ByteArray {
+        checkNotClosed()
         val key = entryKey(path)
         val cached = synchronized(cacheLock) { smallResourceCache.get(key) }
         if (cached != null) return cached
@@ -179,6 +205,7 @@ class EpubArchive private constructor(
         }
 
         return synchronized(zipLock) {
+            checkNotClosed()
             val doubleCheck = synchronized(cacheLock) { smallResourceCache.get(key) }
             if (doubleCheck != null) return doubleCheck
 
@@ -222,6 +249,7 @@ class EpubArchive private constructor(
     }
 
     fun readBytesOrNull(path: String): ByteArray? {
+        checkNotClosed()
         val key = entryKey(path)
         if (!entryIndex.containsKey(key)) return null
         return readBytes(path)
@@ -229,44 +257,68 @@ class EpubArchive private constructor(
 
     /**
      * 读取指定条目并转换为指定编码的文本字符串。
-     * 具备 UTF-8 极速零正则快车道，并在异常时自动降级至探测字符集及 GB18030 / Shift-JIS 自愈解码。
+     * 执行严格确定性瀑布流：UTF-8 严格校验（带 BOM 剥离） -> 多编码 BOM 探测 -> 显式声明字符集 -> GB18030 -> Shift-JIS。
+     * 无法严格解析时快速失败抛出 [EpubEncodingException]。
      */
     fun readText(path: String, charset: Charset = Charsets.UTF_8): String {
         val raw = readBytes(path)
+        if (raw.isEmpty()) return ""
+
         if (charset != Charsets.UTF_8) {
-            return runCatching { decodeStrict(raw, charset) }.getOrElse { decodeLenient(raw, charset) }
-        }
-        return try {
-            decodeStrict(raw, Charsets.UTF_8)
-        } catch (_: CharacterCodingException) {
-            val detectedCharset = detectEncoding(raw)
-            if (detectedCharset != null && detectedCharset != Charsets.UTF_8) {
-                runCatching { decodeStrict(raw, detectedCharset) }.getOrNull()
-            } else {
-                null
-            } ?: try {
-                decodeStrict(raw, CHARSET_GB18030)
-            } catch (_: CharacterCodingException) {
-                try {
-                    decodeStrict(raw, CHARSET_SHIFT_JIS)
-                } catch (_: CharacterCodingException) {
-                    decodeLenient(raw, Charsets.UTF_8)
-                }
+            return try {
+                decodeStrict(raw, charset)
+            } catch (e: CharacterCodingException) {
+                throw EpubEncodingException(path, "Failed to decode entry '$path' with charset $charset", e)
             }
+        }
+
+        try {
+            val decoded = decodeStrict(raw, Charsets.UTF_8)
+            return if (decoded.startsWith('\uFEFF')) decoded.substring(1) else decoded
+        } catch (_: CharacterCodingException) {
+        }
+
+        val bom = detectBom(raw)
+        if (bom != null) {
+            try {
+                return decodeStrict(raw, bom.charset, offset = bom.length)
+            } catch (_: CharacterCodingException) {
+            }
+        }
+
+        val detectedCharset = detectEncoding(raw)
+        if (detectedCharset != null && detectedCharset != Charsets.UTF_8 && detectedCharset != bom?.charset) {
+            try {
+                return decodeStrict(raw, detectedCharset)
+            } catch (_: CharacterCodingException) {
+            }
+        }
+
+        try {
+            return decodeStrict(raw, CHARSET_GB18030)
+        } catch (_: CharacterCodingException) {
+        }
+
+        try {
+            return decodeStrict(raw, CHARSET_SHIFT_JIS)
+        } catch (e: CharacterCodingException) {
+            throw EpubEncodingException(path, "Failed to decode entry '$path' using strict waterfall (UTF-8, BOM, declared, GB18030, Shift-JIS)", e)
         }
     }
 
     fun readTextOrNull(path: String, charset: Charset = Charsets.UTF_8): String? {
+        checkNotClosed()
         val key = entryKey(path)
         if (!entryIndex.containsKey(key)) return null
-        return readText(path, charset)
+        return runCatching { readText(path, charset) }.getOrNull()
     }
 
     /**
      * 读取条目前部有限字节并解码为文本前缀，用于无需全量解压的摘要提取。
-     * 字符集判定与 [readText] 一致：优先 UTF-8，失败后退至探测字符集、GB18030 与 Shift-JIS。
+     * 遵循严格瀑布流解码并在尾部不完整多字节截断处安全回退修剪。
      */
     fun readTextPrefix(path: String, maxBytes: Int = PREFIX_READ_BYTES): String {
+        checkNotClosed()
         val key = entryKey(path)
         val cached = synchronized(cacheLock) { smallResourceCache.get(key) }
         val raw = if (cached != null) {
@@ -276,6 +328,7 @@ class EpubArchive private constructor(
             val entry = entryIndex[key] ?: error("Entry '$path' not found in EPUB archive")
             val limit = minOf(maxBytes.toLong(), entry.entry.size.takeIf { it > 0 } ?: maxBytes.toLong()).toInt()
             synchronized(zipLock) {
+                checkNotClosed()
                 val doubleCheck = synchronized(cacheLock) { smallResourceCache.get(key) }
                 if (doubleCheck != null) {
                     val doubleLimit = minOf(maxBytes, doubleCheck.size)
@@ -297,28 +350,80 @@ class EpubArchive private constructor(
         if (raw.isEmpty()) return ""
         val validUtf8Len = trimIncompleteUtf8TrailingBytes(raw)
         val utf8Bytes = if (validUtf8Len == raw.size) raw else raw.copyOf(validUtf8Len)
-        val utf8 = runCatching { decodeStrict(utf8Bytes, Charsets.UTF_8) }.getOrNull()
+        val utf8 = runCatching {
+            val decoded = decodeStrict(utf8Bytes, Charsets.UTF_8)
+            if (decoded.startsWith('\uFEFF')) decoded.substring(1) else decoded
+        }.getOrNull()
         if (utf8 != null) return utf8
-        val detected = detectEncoding(raw)
-        if (detected != null && detected != Charsets.UTF_8) {
-            runCatching { decodeLenient(raw, detected) }.getOrNull()?.let { return it }
+
+        val bom = detectBom(raw)
+        if (bom != null && raw.size > bom.length) {
+            val bomPayload = raw.copyOfRange(bom.length, raw.size)
+            val decoded = runCatchingStrictWithTrailingTrim(bomPayload, bom.charset)
+            if (decoded != null) return decoded
         }
-        runCatching { decodeLenient(raw, CHARSET_GB18030) }.getOrNull()?.let { return it }
-        return decodeLenient(raw, CHARSET_SHIFT_JIS)
+
+        val detected = detectEncoding(raw)
+        if (detected != null && detected != Charsets.UTF_8 && detected != bom?.charset) {
+            val decoded = runCatchingStrictWithTrailingTrim(raw, detected)
+            if (decoded != null) return decoded
+        }
+
+        val gbDecoded = runCatchingStrictWithTrailingTrim(raw, CHARSET_GB18030)
+        if (gbDecoded != null) return gbDecoded
+
+        val sjisDecoded = runCatchingStrictWithTrailingTrim(raw, CHARSET_SHIFT_JIS)
+        if (sjisDecoded != null) return sjisDecoded
+
+        throw EpubEncodingException(path, "Failed to decode prefix for entry '$path' using strict charset waterfall")
     }
 
-    private fun decodeStrict(raw: ByteArray, charset: Charset): String {
+    private data class BomInfo(val charset: Charset, val length: Int)
+
+    private fun detectBom(bytes: ByteArray): BomInfo? {
+        if (bytes.size >= 4) {
+            if (bytes[0] == 0x00.toByte() && bytes[1] == 0x00.toByte() &&
+                bytes[2] == 0xFE.toByte() && bytes[3] == 0xFF.toByte()
+            ) {
+                return runCatching { BomInfo(Charset.forName("UTF-32BE"), 4) }.getOrNull()
+            }
+            if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() &&
+                bytes[2] == 0x00.toByte() && bytes[3] == 0x00.toByte()
+            ) {
+                return runCatching { BomInfo(Charset.forName("UTF-32LE"), 4) }.getOrNull()
+            }
+        }
+        if (bytes.size >= 3) {
+            if (bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
+                return BomInfo(Charsets.UTF_8, 3)
+            }
+        }
+        if (bytes.size >= 2) {
+            if (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+                return BomInfo(Charsets.UTF_16BE, 2)
+            }
+            if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+                return BomInfo(Charsets.UTF_16LE, 2)
+            }
+        }
+        return null
+    }
+
+    private fun decodeStrict(raw: ByteArray, charset: Charset, offset: Int = 0, length: Int = raw.size - offset): String {
         val decoder = charset.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
-        return decoder.decode(ByteBuffer.wrap(raw)).toString()
+        return decoder.decode(ByteBuffer.wrap(raw, offset, length)).toString()
     }
 
-    private fun decodeLenient(raw: ByteArray, charset: Charset): String {
-        val decoder = charset.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPLACE)
-            .onUnmappableCharacter(CodingErrorAction.REPLACE)
-        return decoder.decode(ByteBuffer.wrap(raw)).toString()
+    private fun runCatchingStrictWithTrailingTrim(bytes: ByteArray, charset: Charset): String? {
+        val maxTrim = minOf(3, bytes.size - 1)
+        for (trim in 0..maxTrim) {
+            val candidate = if (trim == 0) bytes else bytes.copyOf(bytes.size - trim)
+            val decoded = runCatching { decodeStrict(candidate, charset) }.getOrNull()
+            if (decoded != null) return decoded
+        }
+        return null
     }
 
     private fun detectEncoding(bytes: ByteArray): Charset? {
@@ -347,6 +452,7 @@ class EpubArchive private constructor(
      * 根据断言条件查找首个匹配的文件条目规范路径。
      */
     fun findFirstEntry(predicate: (String) -> Boolean): String? {
+        checkNotClosed()
         return entryIndex.values.firstOrNull { predicate(it.path) }?.path
     }
 
@@ -354,6 +460,7 @@ class EpubArchive private constructor(
      * 获取指定条目的未压缩物理字节大小。
      */
     fun getEntrySize(path: String): Long {
+        checkNotClosed()
         val key = normalizePath(path).lowercase()
         val entry = entryIndex[key] ?: return 0L
         return entry.entry.size.coerceAtLeast(0L)
@@ -368,6 +475,7 @@ class EpubArchive private constructor(
      * 将带有锚点的 href 拆解为归档内真实文件路径与锚点名称的二元组。
      */
     fun splitHref(href: String): Pair<String, String?> {
+        checkNotClosed()
         if (href.isEmpty()) return Pair("", null)
         val pathWithoutPipe = href.substringBefore('|')
         val normBase = normalizePath(pathWithoutPipe)
@@ -380,12 +488,14 @@ class EpubArchive private constructor(
             val anchorPart = pathWithoutPipe.substring(filePart.length + 1)
             val normFile = normalizePath(filePart)
             if (entryIndex.containsKey(normFile.lowercase())) {
-                return Pair(normFile, anchorPart)
+                return Pair(normFile, anchorPart.takeIf { it.isNotEmpty() })
             }
             candidate = filePart
         }
         return if (pathWithoutPipe.contains('#')) {
-            Pair(normalizePath(pathWithoutPipe.substringBeforeLast('#')), pathWithoutPipe.substringAfterLast('#'))
+            val filePart = normalizePath(pathWithoutPipe.substringBeforeLast('#'))
+            val anchorPart = pathWithoutPipe.substringAfterLast('#').takeIf { it.isNotEmpty() }
+            Pair(filePart, anchorPart)
         } else {
             Pair(normBase, null)
         }
@@ -395,12 +505,30 @@ class EpubArchive private constructor(
      * 释放归档容器持有的资源，清理内存解压缓存并关闭底层 ZipFile 及 ParcelFileDescriptor。
      */
     override fun close() {
+        synchronized(zipLock) {
+            if (isClosed) return
+            isClosed = true
+        }
         synchronized(cacheLock) {
             smallResourceCache.evictAll()
         }
-        synchronized(zipLock) {
-            zipFile.close()
+        var firstException: Throwable? = null
+        try {
+            synchronized(zipLock) {
+                zipFile.close()
+            }
+        } catch (t: Throwable) {
+            firstException = t
         }
-        pfdToClose?.close()
+        try {
+            pfdToClose?.close()
+        } catch (t: Throwable) {
+            if (firstException == null) {
+                firstException = t
+            } else {
+                firstException.addSuppressed(t)
+            }
+        }
+        firstException?.let { throw it }
     }
 }

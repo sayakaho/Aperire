@@ -9,7 +9,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import java.io.File
+import java.nio.file.Files
 
 @RunWith(RobolectricTestRunner::class)
 class BookStorageHelperTest {
@@ -61,5 +63,48 @@ class BookStorageHelperTest {
         assertNull(BookStorageHelper.decodeSampledBitmap(dummyFile, -10, 100))
         assertNull(BookStorageHelper.decodeSampledBitmap(dummyFile, 100, -10))
         assertNull(BookStorageHelper.decodeSampledBitmap(dummyFile, 0, 0))
+    }
+
+    @Test
+    fun resolveCoverPath_usesUnifiedCoversDirectoryAndUuid() {
+        val context = RuntimeEnvironment.getApplication()
+        assertEquals("covers/book-uuid-1.jpg", BookStorageHelper.resolveCoverRelativePath("book-uuid-1"))
+        val resolved = BookStorageHelper.resolveCoverFile(context, "book-uuid-1")
+        assertEquals(File(context.filesDir, "covers/book-uuid-1.jpg"), resolved)
+    }
+
+    @Test
+    fun commitStagingFile_movesAtomicallyAndOverwritesExistingTarget() {
+        val tempDir = Files.createTempDirectory("staging-commit-test").toFile()
+        try {
+            val staging = File(tempDir, "cover.jpg.tmp").apply { writeText("new-cover-bytes") }
+            val target = File(tempDir, "cover.jpg").apply { writeText("old-cover-bytes") }
+
+            val committed = BookStorageHelper.commitStagingFile(staging, target)
+
+            assertTrue(committed)
+            assertFalse(staging.exists())
+            assertEquals("new-cover-bytes", target.readText())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun commitStagingFile_emptyOrMissingStaging_cleansStagingAndPreservesTarget() {
+        val tempDir = Files.createTempDirectory("staging-invalid-test").toFile()
+        try {
+            val target = File(tempDir, "cover.jpg").apply { writeText("valid-cover") }
+            val missingStaging = File(tempDir, "missing.jpg.tmp")
+            assertFalse(BookStorageHelper.commitStagingFile(missingStaging, target))
+            assertEquals("valid-cover", target.readText())
+
+            val emptyStaging = File(tempDir, "empty.jpg.tmp").apply { writeBytes(ByteArray(0)) }
+            assertFalse(BookStorageHelper.commitStagingFile(emptyStaging, target))
+            assertFalse(emptyStaging.exists())
+            assertEquals("valid-cover", target.readText())
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }

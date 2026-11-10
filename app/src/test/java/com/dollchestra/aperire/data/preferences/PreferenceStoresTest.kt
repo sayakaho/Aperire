@@ -1,20 +1,30 @@
 package com.dollchestra.aperire.data.preferences
 
 import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import org.robolectric.RuntimeEnvironment
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
+import com.dollchestra.aperire.domain.reader.CustomFontItem
+import com.dollchestra.aperire.domain.reader.FontClassification
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.SyncSettings
 import com.dollchestra.aperire.domain.system.WebDavConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,6 +61,40 @@ class PreferenceStoresTest {
     }
 
     @Test
+    fun appearanceStore_concurrentUpdatesKeepMirrorConsistent() = runBlocking {
+        val primaryStore = AppearanceSettingsStore(context)
+        val secondaryStore = AppearanceSettingsStore(context)
+        val modes = listOf(DarkModePreference.Dark, DarkModePreference.Light, DarkModePreference.System)
+        val seeds = listOf("#6200EE", "#03DAC5", "#B00020", "#1E88E5")
+        val styles = listOf(
+            PaletteStylePreference.Expressive,
+            PaletteStylePreference.TonalSpot,
+            PaletteStylePreference.Vibrant
+        )
+
+        coroutineScope {
+            repeat(24) { index ->
+                val store = if (index % 2 == 0) primaryStore else secondaryStore
+                launch(Dispatchers.Default) {
+                    when (index % 5) {
+                        0 -> store.updateDarkMode(modes[index % modes.size])
+                        1 -> store.updateAmoledDark(index % 2 == 0)
+                        2 -> store.updateSeedColor(seeds[index % seeds.size])
+                        3 -> store.updatePaletteStyle(styles[index % styles.size])
+                        else -> store.updateSpecVersion(
+                            if (index % 2 == 0) ColorSpecVersion.Spec2025 else ColorSpecVersion.Spec2021
+                        )
+                    }
+                }
+            }
+        }
+
+        val flowValue = primaryStore.settingsFlow.first()
+        val syncValue = AppearanceSettingsStore.getInitialSettingsSync(context)
+        assertEquals(flowValue, syncValue)
+    }
+
+    @Test
     fun bookManagementStore_directoryManipulation() = runBlocking {
         val store = BookManagementSettingsStore(context)
         val testDir = "content://com.android.externalstorage.documents/tree/primary%3ANovels"
@@ -69,23 +113,22 @@ class PreferenceStoresTest {
     }
 
     @Test
-    fun bookshelfStore_categoryLifecycle() = runBlocking {
+    fun bookshelfStore_selectedCategoryCoherence() = runBlocking {
         val store = BookshelfSettingsStore(context)
 
-        store.addCategory("科幻")
-        var categories = store.customCategoriesFlow.first().map { it.name }
-        assertTrue(categories.contains("科幻"))
+        store.selectCategory(BookshelfCategory.Custom("科幻"))
         assertEquals(BookshelfCategory.Custom("科幻"), store.selectedCategoryFlow.first())
 
-        store.renameCategory("科幻", "硬核科幻")
-        categories = store.customCategoriesFlow.first().map { it.name }
-        assertTrue(categories.contains("硬核科幻"))
-        assertFalse(categories.contains("科幻"))
+        store.syncSelectedCategoryOnRename("其他分类", "奇幻")
+        assertEquals(BookshelfCategory.Custom("科幻"), store.selectedCategoryFlow.first())
+
+        store.syncSelectedCategoryOnRename("科幻", " 硬核科幻\n ")
         assertEquals(BookshelfCategory.Custom("硬核科幻"), store.selectedCategoryFlow.first())
 
-        store.deleteCategory("硬核科幻")
-        categories = store.customCategoriesFlow.first().map { it.name }
-        assertFalse(categories.contains("硬核科幻"))
+        store.clearSelectedCategoryIfDeleted("其他分类")
+        assertEquals(BookshelfCategory.Custom("硬核科幻"), store.selectedCategoryFlow.first())
+
+        store.clearSelectedCategoryIfDeleted(" 硬核科幻 ")
         assertEquals(BookshelfCategory.All, store.selectedCategoryFlow.first())
     }
 
@@ -161,5 +204,55 @@ class PreferenceStoresTest {
         val afterReset = store.settingsFlow.first()
         assertEquals(default.statusBarFontSizeSp, afterReset.statusBarFontSizeSp, 0.01f)
         assertEquals(default.headerLeftComponent, afterReset.headerLeftComponent)
+    }
+
+    @Test
+    fun readingSettingsStore_singleThemeIdAndCustomFontsCorruptionBoundary() = runBlocking {
+        val store = ReadingSettingsStore(context)
+        val fontsKey = stringPreferencesKey("custom_fonts_serialized")
+        val sampleFont = CustomFontItem(
+            id = "custom_font_1",
+            name = "Source Serif",
+            fileName = "source_serif.ttf",
+            fileSize = 2048L,
+            classification = FontClassification.Serif
+        )
+
+        store.updateSelectedThemeId("sunset")
+        assertEquals("sunset", store.settingsFlow.first().selectedThemeId)
+
+        val validJson = store.serializeCustomFonts(listOf(sampleFont))
+        val validParsed = store.parseCustomFontsResult(validJson)
+        assertTrue(validParsed is ReadingSettingsStore.CustomFontsParseResult.Valid)
+        assertEquals(listOf(sampleFont), (validParsed as ReadingSettingsStore.CustomFontsParseResult.Valid).items)
+        assertEquals(listOf(sampleFont), store.cachedFontsForRaw(validJson))
+
+        val corruptedJson = "{corrupted-custom-fonts-json"
+        val corruptedParsed = store.parseCustomFontsResult(corruptedJson)
+        assertTrue(corruptedParsed is ReadingSettingsStore.CustomFontsParseResult.Corrupted)
+        assertNull(store.cachedFontsForRaw(corruptedJson))
+        assertEquals(listOf(sampleFont), store.cachedFontsForRaw(validJson))
+
+        try {
+            context.readingDataStore.edit { prefs ->
+                prefs[fontsKey] = corruptedJson
+            }
+            assertEquals(emptyList<CustomFontItem>(), store.settingsFlow.first().customFonts)
+            assertNull(store.cachedFontsForRaw(corruptedJson))
+
+            try {
+                store.updateCustomFonts(listOf(sampleFont))
+                fail("Expected IllegalStateException when overwriting corrupted custom fonts")
+            } catch (expected: IllegalStateException) {
+                assertNotNull(expected.message)
+            }
+
+            val persistedAfterRejection = context.readingDataStore.data.first()[fontsKey]
+            assertEquals(corruptedJson, persistedAfterRejection)
+        } finally {
+            context.readingDataStore.edit { prefs ->
+                prefs.remove(fontsKey)
+            }
+        }
     }
 }

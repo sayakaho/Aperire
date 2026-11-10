@@ -48,19 +48,30 @@ class StorageInspector(
         (before - after).coerceAtLeast(0L)
     }
 
-    suspend fun cleanOrphanCovers(activeBookUuids: Set<String>): Int = withContext(Dispatchers.IO) {
+    suspend fun cleanOrphanCovers(
+        activeBookUuids: Set<String>,
+        activeCoverFileNames: Set<String> = emptySet()
+    ): Int = withContext(Dispatchers.IO) {
         val coversDir = File(context.filesDir, BookStorageHelper.COVERS_DIR)
         if (!coversDir.exists() || !coversDir.isDirectory) return@withContext 0
 
         val coverFiles = coversDir.listFiles() ?: return@withContext 0
+        val protectedFileNames = activeCoverFileNames
+            .mapNotNull { it.substringAfterLast('/').takeIf { name -> name.isNotEmpty() } }
+            .toSet()
         var deletedCount = 0
 
         for (file in coverFiles) {
-            val uuid = file.nameWithoutExtension
-            if (uuid !in activeBookUuids) {
-                if (file.delete()) {
-                    deletedCount++
-                }
+            if (!file.isFile) continue
+            val fileName = file.name
+            if (fileName.startsWith(".") || fileName.endsWith(BookStorageHelper.TEMP_FILE_SUFFIX, ignoreCase = true)) {
+                continue
+            }
+            if (fileName in protectedFileNames || file.nameWithoutExtension in activeBookUuids) {
+                continue
+            }
+            if (file.delete()) {
+                deletedCount++
             }
         }
         deletedCount

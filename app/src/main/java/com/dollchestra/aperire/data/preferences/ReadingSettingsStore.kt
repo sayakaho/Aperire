@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.data.preferences
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -16,13 +17,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.SerializationException
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation
 import com.dollchestra.aperire.domain.reader.DampedPullSensitivity
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
-import com.dollchestra.aperire.domain.reader.ReadingThemePreset
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.reader.StatusBarSlot
@@ -34,13 +35,14 @@ import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.ReaderDockAction
 import com.dollchestra.aperire.domain.reader.ReaderDockMath
 import com.dollchestra.aperire.domain.reader.ReaderJson
+import com.dollchestra.aperire.domain.system.DarkModePreference
 
 private const val DATA_STORE_NAME = "reading_settings"
 private const val STATUS_BAR_NONE = "NONE"
 private const val TAP_GRID_CELL_COUNT = 9
 private const val CUSTOM_THEME_FIELD_COUNT = 7
 private val DEFAULT_TAP_GRID_ACTIONS_SERIALIZED = ReadingSettings.DEFAULT.customTapGridActions.joinToString(",") { it.name }
-private val Context.readingDataStore by preferencesDataStore(name = DATA_STORE_NAME)
+internal val Context.readingDataStore by preferencesDataStore(name = DATA_STORE_NAME)
 
 /**
  * 阅读器排版要素、翻页动效、触控交互与状态栏槽位偏好持久化数据源。
@@ -56,11 +58,9 @@ class ReadingSettingsStore(context: Context) {
         val PADDING_BOTTOM = floatPreferencesKey("padding_bottom_dp")
         val PADDING_LEFT = floatPreferencesKey("padding_left_dp")
         val PADDING_RIGHT = floatPreferencesKey("padding_right_dp")
-        val THEME_PRESET = stringPreferencesKey("theme_preset")
         val SELECTED_THEME_ID = stringPreferencesKey("selected_theme_id")
         val CUSTOM_THEMES_SERIALIZED = stringPreferencesKey("custom_themes_serialized")
-        val THEME_FOLLOW_SYSTEM = booleanPreferencesKey("theme_follow_system")
-        val THEME_MANUAL_DARK_MODE = booleanPreferencesKey("theme_manual_dark_mode")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
         val PAGE_MODE = stringPreferencesKey("page_mode")
 
         // 翻页模式专属 (公共项)
@@ -176,25 +176,36 @@ class ReadingSettingsStore(context: Context) {
 
     private data class FontsCache(val raw: String, val items: List<CustomFontItem>)
 
+    internal sealed interface CustomFontsParseResult {
+        data class Valid(val items: List<CustomFontItem>) : CustomFontsParseResult
+        data class Corrupted(val raw: String, val cause: Throwable) : CustomFontsParseResult
+    }
+
     @Volatile
     private var fontsCache: FontsCache? = null
 
-    private fun parseCustomFonts(raw: String?): List<CustomFontItem> {
-        if (raw.isNullOrBlank()) return emptyList()
+    internal fun parseCustomFontsResult(raw: String?): CustomFontsParseResult {
+        if (raw.isNullOrBlank()) return CustomFontsParseResult.Valid(emptyList())
         val current = fontsCache
-        if (current != null && current.raw == raw) return current.items
-        val parsed = runCatching {
-            ReaderJson.decodeFromString<List<CustomFontItem>>(raw)
-        }.getOrDefault(emptyList())
-        fontsCache = FontsCache(raw, parsed)
-        return parsed
+        if (current != null && current.raw == raw) return CustomFontsParseResult.Valid(current.items)
+        return try {
+            val parsed = ReaderJson.decodeFromString<List<CustomFontItem>>(raw)
+            fontsCache = FontsCache(raw, parsed)
+            CustomFontsParseResult.Valid(parsed)
+        } catch (e: SerializationException) {
+            Log.e(TAG, "Failed to deserialize custom fonts JSON", e)
+            CustomFontsParseResult.Corrupted(raw, e)
+        } catch (e: IllegalArgumentException) {
+            Log.e(TAG, "Invalid custom fonts JSON payload", e)
+            CustomFontsParseResult.Corrupted(raw, e)
+        }
     }
 
-    private fun serializeCustomFonts(fonts: List<CustomFontItem>): String {
-        return runCatching {
-            ReaderJson.encodeToString(fonts)
-        }.getOrDefault("")
-    }
+    internal fun cachedFontsForRaw(raw: String): List<CustomFontItem>? =
+        fontsCache?.takeIf { it.raw == raw }?.items
+
+    internal fun serializeCustomFonts(fonts: List<CustomFontItem>): String =
+        ReaderJson.encodeToString(fonts)
 
     val settingsFlow: Flow<ReadingSettings> = context.readingDataStore.data
         .catch { exception ->
@@ -211,7 +222,10 @@ class ReadingSettingsStore(context: Context) {
                 default.customTapGridActions
             )
             val customThemes = parseCustomThemes(preferences[Keys.CUSTOM_THEMES_SERIALIZED])
-            val customFonts = parseCustomFonts(preferences[Keys.CUSTOM_FONTS_SERIALIZED])
+            val customFonts = when (val result = parseCustomFontsResult(preferences[Keys.CUSTOM_FONTS_SERIALIZED])) {
+                is CustomFontsParseResult.Valid -> result.items
+                is CustomFontsParseResult.Corrupted -> emptyList()
+            }
 
             ReadingSettings(
                 fontSizeSp = preferences[Keys.FONT_SIZE] ?: default.fontSizeSp,
@@ -221,11 +235,9 @@ class ReadingSettingsStore(context: Context) {
                 pagePaddingBottomDp = preferences[Keys.PADDING_BOTTOM] ?: default.pagePaddingBottomDp,
                 pagePaddingLeftDp = preferences[Keys.PADDING_LEFT] ?: default.pagePaddingLeftDp,
                 pagePaddingRightDp = preferences[Keys.PADDING_RIGHT] ?: default.pagePaddingRightDp,
-                themePreset = preferences[Keys.THEME_PRESET].toEnumOrDefault(default.themePreset),
-                selectedThemeId = preferences[Keys.SELECTED_THEME_ID] ?: default.selectedThemeId,
+                selectedThemeId = preferences[Keys.SELECTED_THEME_ID]?.takeIf { it.isNotBlank() } ?: default.selectedThemeId,
                 customThemes = customThemes,
-                themeFollowSystem = preferences[Keys.THEME_FOLLOW_SYSTEM] ?: default.themeFollowSystem,
-                themeManualDarkMode = preferences[Keys.THEME_MANUAL_DARK_MODE] ?: default.themeManualDarkMode,
+                themeMode = preferences[Keys.THEME_MODE].toEnumOrDefault(default.themeMode),
                 pageMode = preferences[Keys.PAGE_MODE].toEnumOrDefault(default.pageMode),
                 dampedPullSensitivity = preferences[Keys.DAMPED_PULL_SENSITIVITY].toEnumOrDefault(default.dampedPullSensitivity),
                 pageTurnAnimation = preferences[Keys.PAGE_TURN_ANIMATION].toEnumOrDefault(default.pageTurnAnimation),
@@ -290,6 +302,8 @@ class ReadingSettingsStore(context: Context) {
     }
 
     suspend fun updateSettings(settings: ReadingSettings) {
+        val customThemesSerialized = serializeCustomThemes(settings.customThemes)
+        val customFontsSerialized = serializeCustomFonts(settings.customFonts)
         context.readingDataStore.edit { preferences ->
             preferences[Keys.FONT_SIZE] = settings.fontSizeSp
             preferences[Keys.LINE_HEIGHT_MULTIPLIER] = settings.lineHeightMultiplier
@@ -298,11 +312,9 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.PADDING_BOTTOM] = settings.pagePaddingBottomDp
             preferences[Keys.PADDING_LEFT] = settings.pagePaddingLeftDp
             preferences[Keys.PADDING_RIGHT] = settings.pagePaddingRightDp
-            preferences[Keys.THEME_PRESET] = settings.themePreset.name
             preferences[Keys.SELECTED_THEME_ID] = settings.selectedThemeId
-            preferences[Keys.CUSTOM_THEMES_SERIALIZED] = serializeCustomThemes(settings.customThemes)
-            preferences[Keys.THEME_FOLLOW_SYSTEM] = settings.themeFollowSystem
-            preferences[Keys.THEME_MANUAL_DARK_MODE] = settings.themeManualDarkMode
+            preferences[Keys.CUSTOM_THEMES_SERIALIZED] = customThemesSerialized
+            preferences[Keys.THEME_MODE] = settings.themeMode.name
             preferences[Keys.PAGE_MODE] = settings.pageMode.name
             preferences[Keys.DAMPED_PULL_SENSITIVITY] = settings.dampedPullSensitivity.name
             preferences[Keys.PAGE_TURN_ANIMATION] = settings.pageTurnAnimation.name
@@ -328,7 +340,7 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.DOCK_ACTION_ORDER] = settings.dockActionOrder.joinToString(",") { it.name }
             preferences[Keys.OVERRIDE_BOOK_FONT] = settings.overrideBookFont
             preferences[Keys.FONT_PRESET] = settings.fontPreset
-            preferences[Keys.CUSTOM_FONTS_SERIALIZED] = serializeCustomFonts(settings.customFonts)
+            preferences[Keys.CUSTOM_FONTS_SERIALIZED] = customFontsSerialized
             preferences[Keys.CUSTOM_FONT_SPECIMEN_TEXT] = settings.customFontSpecimenText
             preferences[Keys.FONT_WEIGHT] = settings.fontWeight
             preferences[Keys.CUSTOM_CSS_TIMESTAMP] = settings.customCssTimestamp
@@ -436,8 +448,29 @@ class ReadingSettingsStore(context: Context) {
 
     suspend fun updateFontPreset(preset: String) = updateKey(Keys.FONT_PRESET, preset)
 
-    suspend fun updateCustomFonts(fonts: List<CustomFontItem>) =
-        updateKey(Keys.CUSTOM_FONTS_SERIALIZED, serializeCustomFonts(fonts))
+    suspend fun updateCustomFonts(
+        fonts: List<CustomFontItem>,
+        fontPreset: String? = null
+    ) {
+        val serialized = serializeCustomFonts(fonts)
+        val trimmedPreset = fontPreset?.trim()?.takeIf { it.isNotEmpty() }
+        context.readingDataStore.edit { preferences ->
+            val existingRaw = preferences[Keys.CUSTOM_FONTS_SERIALIZED]
+            if (parseCustomFontsResult(existingRaw) is CustomFontsParseResult.Corrupted) {
+                throw IllegalStateException("Refusing to overwrite corrupted custom fonts preferences")
+            }
+            var changed = false
+            if (existingRaw != serialized) {
+                preferences[Keys.CUSTOM_FONTS_SERIALIZED] = serialized
+                changed = true
+            }
+            if (trimmedPreset != null && preferences[Keys.FONT_PRESET] != trimmedPreset) {
+                preferences[Keys.FONT_PRESET] = trimmedPreset
+                changed = true
+            }
+            if (!changed) return@edit
+        }
+    }
 
     suspend fun updateCustomFontSpecimenText(text: String) =
         updateKey(Keys.CUSTOM_FONT_SPECIMEN_TEXT, text)
@@ -577,23 +610,26 @@ class ReadingSettingsStore(context: Context) {
     suspend fun updateSelectedThemeId(themeId: String) {
         val trimmed = themeId.trim()
         if (trimmed.isEmpty()) return
-        context.readingDataStore.edit { preferences ->
-            val presetName = ReadingThemePreset.entries.firstOrNull { it.id == trimmed }?.name
-            if (preferences[Keys.SELECTED_THEME_ID] == trimmed &&
-                (presetName == null || preferences[Keys.THEME_PRESET] == presetName)
-            ) return@edit
-            preferences[Keys.SELECTED_THEME_ID] = trimmed
-            if (presetName != null) {
-                preferences[Keys.THEME_PRESET] = presetName
-            }
-        }
+        updateKey(Keys.SELECTED_THEME_ID, trimmed)
     }
 
-    suspend fun updateCustomThemes(themes: List<ReaderThemeItem>) {
+    suspend fun updateCustomThemes(
+        themes: List<ReaderThemeItem>,
+        selectedThemeId: String? = null
+    ) {
         val serialized = serializeCustomThemes(themes)
+        val trimmedSelectedId = selectedThemeId?.trim()?.takeIf { it.isNotEmpty() }
         context.readingDataStore.edit { preferences ->
-            if (preferences[Keys.CUSTOM_THEMES_SERIALIZED] == serialized) return@edit
-            preferences[Keys.CUSTOM_THEMES_SERIALIZED] = serialized
+            var changed = false
+            if (preferences[Keys.CUSTOM_THEMES_SERIALIZED] != serialized) {
+                preferences[Keys.CUSTOM_THEMES_SERIALIZED] = serialized
+                changed = true
+            }
+            if (trimmedSelectedId != null && preferences[Keys.SELECTED_THEME_ID] != trimmedSelectedId) {
+                preferences[Keys.SELECTED_THEME_ID] = trimmedSelectedId
+                changed = true
+            }
+            if (!changed) return@edit
         }
     }
 
@@ -625,10 +661,7 @@ class ReadingSettingsStore(context: Context) {
         }
     }
 
-    suspend fun updateThemeFollowSystem(follow: Boolean) = updateKey(Keys.THEME_FOLLOW_SYSTEM, follow)
-
-    suspend fun updateThemeManualDarkMode(isDark: Boolean) =
-        updateKey(Keys.THEME_MANUAL_DARK_MODE, isDark)
+    suspend fun updateThemeMode(mode: DarkModePreference) = updateKey(Keys.THEME_MODE, mode.name)
 
     suspend fun updatePageMargins(top: Float, bottom: Float, left: Float, right: Float) {
         context.readingDataStore.edit { preferences ->
@@ -651,4 +684,8 @@ class ReadingSettingsStore(context: Context) {
     suspend fun updateMarginLeftDp(margin: Float) = updateKey(Keys.PADDING_LEFT, margin)
 
     suspend fun updateMarginRightDp(margin: Float) = updateKey(Keys.PADDING_RIGHT, margin)
+
+    private companion object {
+        const val TAG = "ReadingSettingsStore"
+    }
 }

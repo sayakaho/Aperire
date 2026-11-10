@@ -1,0 +1,822 @@
+package com.dollchestra.aperire.data.repository
+
+import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
+import com.dollchestra.aperire.data.db.AppDatabase
+import com.dollchestra.aperire.data.db.BookDao
+import com.dollchestra.aperire.data.db.BookEntity
+import com.dollchestra.aperire.data.db.BookManifestEntity
+import com.dollchestra.aperire.data.db.ChapterEntity
+import com.dollchestra.aperire.data.db.ReadingProgressEntity
+import com.dollchestra.aperire.data.remote.sync.SyncBookManifestRecord
+import com.dollchestra.aperire.data.storage.BookStorageHelper
+import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookIllustration
+import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.book.CoverProbeState
+import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.library.ReadingSession
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+
+@RunWith(RobolectricTestRunner::class)
+class BookRepositoryTest {
+
+    private lateinit var context: Context
+    private lateinit var database: AppDatabase
+
+    @Before
+    fun setUp() {
+        context = RuntimeEnvironment.getApplication()
+        database = AppDatabase.getInstance(context)
+        runBlocking(Dispatchers.IO) {
+            database.clearAllTables()
+        }
+        File(context.filesDir, BookStorageHelper.SANDBOX_BOOKS_DIR).deleteRecursively()
+        File(context.filesDir, BookStorageHelper.COVERS_DIR).deleteRecursively()
+    }
+
+    @After
+    fun tearDown() {
+        File(context.filesDir, BookStorageHelper.SANDBOX_BOOKS_DIR).deleteRecursively()
+        File(context.filesDir, BookStorageHelper.COVERS_DIR).deleteRecursively()
+    }
+
+    @Test
+    fun memoryCache_putBookAndEvict_maintainsAtomicityAndPreservesManifest() {
+        val cache = BookMemoryCache()
+        val bookId = 10L
+        val fullBook = sampleBook(
+            id = bookId,
+            title = "完整书籍",
+            tocJson = """[{"title":"第一章","targetChapterIndex":0}]""",
+            illustrationsJson = """[{"path":"img/1.jpg","chapterIndex":0}]"""
+        )
+        val chapters = listOf(Chapter(bookId = bookId, index = 0, title = "第一章", byteLength = 128L))
+        val progress = sampleProgress(bookId = bookId, chapterIndex = 0, charOffset = 32, percent = 0.2f)
+
+        cache.putBook(fullBook, includesManifest = true)
+        cache.putChapters(bookId, chapters)
+        cache.putProgress(progress)
+        cache.setLastPersistedProgress(bookId, progress, 12_345L)
+
+        // 列表流触发的部分写入不得擦除已加载的伴生清单或丢失 chapters/progress
+        val partialBook = sampleBook(id = bookId, title = "更新后标题", tocJson = null, illustrationsJson = null)
+        cache.putBook(partialBook, includesManifest = false)
+
+        val merged = cache.getBook(bookId)
+        assertNotNull(merged)
+        assertEquals("更新后标题", merged!!.title)
+        assertEquals(fullBook.tocJson, merged.tocJson)
+        assertEquals(fullBook.illustrationsJson, merged.illustrationsJson)
+        assertTrue(cache.isFullyLoaded(bookId))
+        assertEquals(chapters, cache.getChapters(bookId))
+        assertEquals(progress, cache.getProgress(bookId))
+        assertEquals(progress, cache.getLastPersistedProgress(bookId))
+        assertEquals(12_345L, cache.getLastPersistedTime(bookId))
+
+        // evictChaptersAndProgress 仅清理章节与进度，保留图书主体与清单标记
+        cache.evictChaptersAndProgress(bookId)
+        assertEquals(merged, cache.getBook(bookId))
+        assertTrue(cache.isFullyLoaded(bookId))
+        assertNull(cache.getChapters(bookId))
+        assertNull(cache.getProgress(bookId))
+        assertNull(cache.getLastPersistedProgress(bookId))
+        assertEquals(0L, cache.getLastPersistedTime(bookId))
+
+        // 仅含章节/进度的空书条目被 evictChaptersAndProgress 后应彻底移除
+        val orphanBookId = 11L
+        cache.putChapters(orphanBookId, listOf(Chapter(bookId = orphanBookId, index = 0, title = "孤立章", byteLength = 64L)))
+        cache.evictChaptersAndProgress(orphanBookId)
+        assertNull(cache.getChapters(orphanBookId))
+        assertNull(cache.getBook(orphanBookId))
+        assertFalse(cache.isFullyLoaded(orphanBookId))
+
+        cache.evictBook(bookId)
+        assertNull(cache.getBook(bookId))
+        assertFalse(cache.isFullyLoaded(bookId))
+    }
+
+    @Test
+    fun memoryCache_updateBookIfPresent_neverResurrectsEvictedOrBooklessEntries() {
+        val cache = BookMemoryCache()
+        val bookId = 20L
+
+        // 未缓存时不得写入
+        assertNull(cache.updateBookIfPresent(bookId) { it.copy(title = "幽灵") })
+        assertNull(cache.getBook(bookId))
+
+        // 仅缓存章节时不得凭空造书或改写清单标记
+        cache.putChapters(bookId, listOf(Chapter(bookId = bookId, index = 0, title = "第一章", byteLength = 100L)))
+        assertNull(cache.updateBookIfPresent(bookId, forceIncludesManifest = true) { it.copy(title = "幽灵") })
+        assertNull(cache.getBook(bookId))
+        assertFalse(cache.isFullyLoaded(bookId))
+        assertNotNull(cache.getChapters(bookId))
+
+        // 正常就地更新保留清单与附属数据
+        cache.putBook(sampleBook(id = bookId, title = "原书名", tocJson = "[1]"), includesManifest = true)
+        val updated = cache.updateBookIfPresent(bookId) { it.copy(lastReadAt = 999L) }
+        assertEquals(999L, updated?.lastReadAt)
+        assertEquals("[1]", cache.getBook(bookId)?.tocJson)
+        assertTrue(cache.isFullyLoaded(bookId))
+
+        val downgraded = cache.updateBookIfPresent(bookId, forceIncludesManifest = false) { it.copy(title = "降级") }
+        assertEquals("降级", downgraded?.title)
+        assertFalse(cache.isFullyLoaded(bookId))
+
+        // 驱逐后再次原子更新不会复活
+        cache.evictBook(bookId)
+        assertNull(cache.updateBookIfPresent(bookId) { it.copy(lastReadAt = 1000L) })
+        assertNull(cache.getBook(bookId))
+        assertFalse(cache.isFullyLoaded(bookId))
+    }
+
+    @Test
+    fun memoryCache_concurrentPutUpdateAndEvict_neverLosesManifestOrResurrectsAfterFinalEvict() {
+        val cache = BookMemoryCache()
+        val bookId = 30L
+        val expectedToc = """[{"title":"目录"}]"""
+        val expectedIllustrations = """[{"path":"a.jpg","chapterIndex":0}]"""
+        val fullBook = sampleBook(
+            id = bookId,
+            title = "并发书籍",
+            tocJson = expectedToc,
+            illustrationsJson = expectedIllustrations
+        )
+        val partialBook = sampleBook(id = bookId, title = "列表同步标题", tocJson = null, illustrationsJson = null)
+
+        val stop = AtomicBoolean(false)
+        val invariantViolated = AtomicBoolean(false)
+        val executor = Executors.newFixedThreadPool(4)
+
+        try {
+            val futures = listOf(
+                executor.submit {
+                    var step = 0L
+                    while (!stop.get()) {
+                        step++
+                        cache.putBook(fullBook.copy(lastReadAt = step), includesManifest = true)
+                        cache.putBook(partialBook.copy(title = "Partial-$step"), includesManifest = false)
+                    }
+                },
+                executor.submit {
+                    var count = 0L
+                    while (!stop.get()) {
+                        count++
+                        cache.updateBookIfPresent(bookId) { it.copy(wordCount = count) }
+                    }
+                },
+                executor.submit {
+                    while (!stop.get()) {
+                        cache.evictBook(bookId)
+                        Thread.yield()
+                    }
+                },
+                executor.submit {
+                    while (!stop.get()) {
+                        val entry = cache.getEntry(bookId)
+                        if (entry != null && entry.includesManifest) {
+                            val book = entry.book
+                            if (book == null || book.tocJson != expectedToc || book.illustrationsJson != expectedIllustrations) {
+                                invariantViolated.set(true)
+                            }
+                        }
+                    }
+                }
+            )
+
+            Thread.sleep(250)
+            stop.set(true)
+            futures.forEach { it.get(5, TimeUnit.SECONDS) }
+            assertFalse("Concurrent cache invariant violated", invariantViolated.get())
+
+            cache.evictBook(bookId)
+            assertNull(cache.updateBookIfPresent(bookId) { it.copy(title = "复活测试") })
+            assertNull(cache.getBook(bookId))
+            assertFalse(cache.isFullyLoaded(bookId))
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun repositoryMutations_useUpdateBookIfPresentWithoutResurrectingEvictedBooks() = runBlocking {
+        val repository = BookRepository(context)
+        val bookId = seedBook(
+            title = "原位更新验证",
+            tocJson = """[{"title":"目录一"}]"""
+        )
+
+        val loaded = repository.getBook(bookId)
+        assertNotNull(loaded)
+        assertTrue(repository.cache.isFullyLoaded(bookId))
+
+        repository.saveHarvestedMetadata(
+            bookId = bookId,
+            illustrations = listOf(BookIllustration(path = "Images/01.jpg", chapterIndex = 0)),
+            wordCount = 12_000L
+        )
+        val afterHarvest = repository.peekBook(bookId)
+        assertNotNull(afterHarvest)
+        assertEquals(12_000L, afterHarvest!!.wordCount)
+        assertEquals(loaded!!.tocJson, afterHarvest.tocJson)
+        assertTrue(afterHarvest.illustrationsJson?.contains("Images/01.jpg") == true)
+        assertTrue(repository.cache.isFullyLoaded(bookId))
+
+        repository.updateLastRead(bookId, 5_000L)
+        assertEquals(5_000L, repository.peekBook(bookId)?.lastReadAt)
+        assertEquals(loaded.tocJson, repository.peekBook(bookId)?.tocJson)
+
+        repository.recordReadingSession(ReadingSession(bookId, startedAt = 1_000L, endedAt = 7_000L, startChapterIndex = 0, endChapterIndex = 1))
+        assertEquals(7_000L, repository.peekBook(bookId)?.lastReadAt)
+
+        repository.insertReadingSessions(
+            listOf(ReadingSession(bookId, startedAt = 8_000L, endedAt = 9_500L, startChapterIndex = 1, endChapterIndex = 2))
+        )
+        assertEquals(9_500L, repository.peekBook(bookId)?.lastReadAt)
+
+        repository.updateCoverState(bookId, "covers/test.jpg", CoverProbeState.READY)
+        assertEquals("covers/test.jpg", repository.peekBook(bookId)?.coverPath)
+        assertEquals(CoverProbeState.READY, repository.peekBook(bookId)?.coverProbeState)
+        assertTrue(repository.cache.isFullyLoaded(bookId))
+
+        // 驱逐缓存后执行上述所有更新，均不得令已驱逐书籍在内存中复活
+        repository.cache.evictBook(bookId)
+        repository.saveHarvestedMetadata(bookId, listOf(BookIllustration(path = "Images/02.jpg", chapterIndex = 1)), 15_000L)
+        repository.updateLastRead(bookId, 11_000L)
+        repository.recordReadingSession(ReadingSession(bookId, startedAt = 12_000L, endedAt = 13_000L, startChapterIndex = 2, endChapterIndex = 3))
+        repository.insertReadingSessions(listOf(ReadingSession(bookId, startedAt = 14_000L, endedAt = 15_000L, startChapterIndex = 3, endChapterIndex = 4)))
+        repository.updateCoverState(bookId, "covers/new.jpg", CoverProbeState.READY)
+
+        assertNull(repository.peekBook(bookId))
+        val persisted = database.bookDao().getBookById(bookId)!!
+        assertEquals(15_000L, persisted.wordCount)
+        assertEquals(15_000L, persisted.lastReadAt)
+        assertEquals("covers/new.jpg", persisted.coverPath)
+    }
+
+    @Test
+    fun updateBookFromSyncManifest_updatesCacheOnlyAfterTransactionCommits() = runBlocking {
+        val interceptingDao = InterceptingBookDao(database.bookDao())
+        val repository = BookRepository(
+            context = context,
+            db = database,
+            bookDao = interceptingDao
+        )
+        val tocJson = """[{"title":"同步测试目录"}]"""
+        val bookId = seedBook(title = "旧同步书名", author = "旧作者", tocJson = tocJson)
+        repository.getBook(bookId)
+
+        var sawCacheMutatedInsideTx = false
+        interceptingDao.onGetManifest = { id ->
+            sawCacheMutatedInsideTx = repository.peekBook(id)?.title != "旧同步书名"
+            error("Simulated transaction failure before commit")
+        }
+
+        val failedManifest = SyncBookManifestRecord(
+            fileHash = "hash-1",
+            title = "未提交新书名",
+            author = "未提交新作者",
+            format = "epub",
+            remoteFileName = "book.epub"
+        )
+        var thrown: IllegalStateException? = null
+        try {
+            repository.updateBookFromSyncManifest(bookId, failedManifest, "covers/new.jpg")
+        } catch (e: IllegalStateException) {
+            thrown = e
+        }
+
+        assertNotNull(thrown)
+        assertFalse("Cache must not be written before transaction commits", sawCacheMutatedInsideTx)
+        assertEquals("旧同步书名", repository.peekBook(bookId)?.title)
+        assertEquals("旧作者", repository.peekBook(bookId)?.author)
+        assertEquals("旧同步书名", database.bookDao().getBookById(bookId)?.title)
+
+        // 事务成功提交后缓存与清单均应同步刷新
+        interceptingDao.onGetManifest = null
+        repository.updateBookFromSyncManifest(
+            bookId,
+            failedManifest.copy(title = "已提交新书名", author = "已提交新作者"),
+            "covers/committed.jpg"
+        )
+        val cachedAfterCommit = repository.peekBook(bookId)
+        assertEquals("已提交新书名", cachedAfterCommit?.title)
+        assertEquals("已提交新作者", cachedAfterCommit?.author)
+        assertEquals("covers/committed.jpg", cachedAfterCommit?.coverPath)
+        assertEquals(tocJson, cachedAfterCommit?.tocJson)
+        assertTrue(repository.cache.isFullyLoaded(bookId))
+    }
+
+    @Test
+    fun recordReadingSessionAndInsertReadingSessions_updateCacheOnlyAfterTransactionCommits() = runBlocking {
+        val interceptingDao = InterceptingBookDao(database.bookDao())
+        val repository = BookRepository(
+            context = context,
+            db = database,
+            bookDao = interceptingDao
+        )
+        val bookId = seedBook(title = "会话事务验证", lastReadAt = 1_000L)
+        repository.getBook(bookId)
+
+        interceptingDao.onUpdateLastReadIfNewer = { _, _ ->
+            error("Simulated failure inside session transaction")
+        }
+        var singleError: IllegalStateException? = null
+        try {
+            repository.recordReadingSession(
+                ReadingSession(bookId = bookId, startedAt = 2_000L, endedAt = 3_000L, startChapterIndex = 0, endChapterIndex = 1)
+            )
+        } catch (e: IllegalStateException) {
+            singleError = e
+        }
+        assertNotNull(singleError)
+        assertEquals(1_000L, repository.peekBook(bookId)?.lastReadAt)
+        assertEquals(1_000L, database.bookDao().getBookById(bookId)?.lastReadAt)
+        assertTrue(database.readingHistoryDao().getAllHistories().isEmpty())
+
+        // 批量写入遇到无效外键导致整体回滚时，已缓存的合法书籍 lastReadAt 不得被污染
+        interceptingDao.onUpdateLastReadIfNewer = null
+        var batchError: SQLiteConstraintException? = null
+        try {
+            repository.insertReadingSessions(
+                listOf(
+                    ReadingSession(bookId = bookId, startedAt = 2_000L, endedAt = 4_000L, startChapterIndex = 0, endChapterIndex = 1),
+                    ReadingSession(bookId = 999_999L, startedAt = 2_500L, endedAt = 5_000L, startChapterIndex = 0, endChapterIndex = 1)
+                )
+            )
+        } catch (e: SQLiteConstraintException) {
+            batchError = e
+        }
+        assertNotNull(batchError)
+        assertEquals(1_000L, repository.peekBook(bookId)?.lastReadAt)
+        assertTrue(database.readingHistoryDao().getAllHistories().isEmpty())
+
+        // 提交成功后单调刷新缓存
+        repository.insertReadingSessions(
+            listOf(
+                ReadingSession(bookId = bookId, startedAt = 2_000L, endedAt = 6_000L, startChapterIndex = 0, endChapterIndex = 2),
+                ReadingSession(bookId = bookId, startedAt = 3_000L, endedAt = 5_000L, startChapterIndex = 1, endChapterIndex = 2)
+            )
+        )
+        assertEquals(6_000L, repository.peekBook(bookId)?.lastReadAt)
+        assertEquals(6_000L, database.bookDao().getBookById(bookId)?.lastReadAt)
+    }
+
+    @Test
+    fun saveProgress_outOfOrderDispatch_discardsStaleWrites() = runBlocking {
+        val dispatcher = InterceptingIoDispatcher()
+        val repository = BookRepository(
+            context = context,
+            db = database,
+            ioDispatcher = dispatcher
+        )
+        val bookId = seedBook(title = "进度乱序防护")
+
+        val staleProgress = sampleProgress(bookId = bookId, chapterIndex = 1, charOffset = 50, percent = 0.1f)
+        val newerProgress = sampleProgress(bookId = bookId, chapterIndex = 4, charOffset = 300, percent = 0.8f)
+
+        dispatcher.holdNext = true
+        val staleJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            repository.saveProgress(staleProgress, force = true)
+        }
+        assertEquals(1, dispatcher.heldCount())
+
+        repository.saveProgress(newerProgress, force = true)
+        assertEquals(newerProgress, repository.peekProgress(bookId))
+        assertEquals(newerProgress, database.bookDao().getProgress(bookId)?.toDomain())
+
+        dispatcher.releaseAll()
+        withTimeout(5_000L) {
+            staleJob.join()
+        }
+
+        assertEquals(newerProgress, repository.peekProgress(bookId))
+        assertEquals(newerProgress, database.bookDao().getProgress(bookId)?.toDomain())
+    }
+
+    @Test
+    fun resetProgress_blocksLaggedSaveProgressAndResetsCacheAndDb() = runBlocking {
+        val dispatcher = InterceptingIoDispatcher()
+        val repository = BookRepository(
+            context = context,
+            db = database,
+            ioDispatcher = dispatcher
+        )
+        val bookId = seedBook(title = "重置防覆写")
+
+        val initial = sampleProgress(bookId = bookId, chapterIndex = 2, charOffset = 100, percent = 0.4f)
+        repository.saveProgress(initial, force = true)
+
+        val laggedProgress = sampleProgress(bookId = bookId, chapterIndex = 5, charOffset = 400, percent = 0.9f)
+        dispatcher.holdNext = true
+        val laggedJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            repository.saveProgress(laggedProgress, force = true)
+        }
+        assertEquals(1, dispatcher.heldCount())
+
+        repository.resetProgress(bookId)
+        val resetCached = repository.peekProgress(bookId)
+        assertNotNull(resetCached)
+        assertEquals(0, resetCached!!.resumeChapterIndex)
+        assertEquals(0, resetCached.resumeCharOffset)
+        assertEquals(0f, resetCached.resumeProgressPercent)
+
+        dispatcher.releaseAll()
+        withTimeout(5_000L) {
+            laggedJob.join()
+        }
+
+        val finalCached = repository.peekProgress(bookId)!!
+        val finalDb = database.bookDao().getProgress(bookId)!!.toDomain()
+        assertEquals(0, finalCached.resumeChapterIndex)
+        assertEquals(0, finalCached.resumeCharOffset)
+        assertEquals(0f, finalCached.resumeProgressPercent)
+        assertEquals(finalCached, finalDb)
+    }
+
+    @Test
+    fun saveProgress_throttlesSmallInChapterMoves_andFlushProgressLinearizesAndPersists() = runBlocking {
+        val fakeNow = AtomicLong(1_000L)
+        val interceptingDao = InterceptingBookDao(database.bookDao())
+        val upsertCount = AtomicInteger(0)
+        val activeUpserts = AtomicInteger(0)
+        val maxConcurrentUpserts = AtomicInteger(0)
+        interceptingDao.onUpsertProgress = {
+            upsertCount.incrementAndGet()
+            val active = activeUpserts.incrementAndGet()
+            maxConcurrentUpserts.accumulateAndGet(active, ::maxOf)
+            try {
+                interceptingDao.delegateUpsertProgress(it)
+            } finally {
+                activeUpserts.decrementAndGet()
+            }
+        }
+
+        val repository = BookRepository(
+            context = context,
+            db = database,
+            bookDao = interceptingDao,
+            clock = { fakeNow.get() }
+        )
+        val bookId = seedBook(title = "节流与刷盘验证")
+
+        val p1 = sampleProgress(bookId = bookId, chapterIndex = 1, charOffset = 100, chapterProgress = 0.20f, percent = 0.20f)
+        repository.saveProgress(p1, force = false)
+        assertEquals(1, upsertCount.get())
+        assertEquals(p1, database.bookDao().getProgress(bookId)?.toDomain())
+
+        // 5s 窗口内同章微小位移：内存立即可见，跳过 SQLite 写入
+        fakeNow.set(2_000L)
+        val p2 = sampleProgress(bookId = bookId, chapterIndex = 1, charOffset = 112, chapterProgress = 0.21f, percent = 0.21f)
+        repository.saveProgress(p2, force = false)
+        assertEquals(1, upsertCount.get())
+        assertEquals(p2, repository.peekProgress(bookId))
+        assertEquals(p1, repository.cache.getLastPersistedProgress(bookId))
+        assertEquals(p1, database.bookDao().getProgress(bookId)?.toDomain())
+
+        // flushProgress 读取临界区最新内存态并强制落盘
+        fakeNow.set(2_500L)
+        repository.flushProgress(bookId)
+        assertEquals(2, upsertCount.get())
+        assertEquals(p2, repository.cache.getLastPersistedProgress(bookId))
+        assertEquals(2_500L, repository.cache.getLastPersistedTime(bookId))
+        assertEquals(p2, database.bookDao().getProgress(bookId)?.toDomain())
+
+        // 并发 saveProgress / flushProgress / resetProgress 在单书锁下严格互斥执行
+        val jobs = (1..12).map { idx ->
+            async(Dispatchers.IO) {
+                when (idx % 3) {
+                    0 -> repository.flushProgress(bookId)
+                    1 -> repository.saveProgress(
+                        sampleProgress(bookId = bookId, chapterIndex = 2, charOffset = idx * 100, percent = 0.5f),
+                        force = true
+                    )
+                    else -> repository.resetProgress(bookId)
+                }
+            }
+        }
+        withTimeout(10_000L) {
+            jobs.awaitAll()
+        }
+        assertEquals(1, maxConcurrentUpserts.get())
+    }
+
+    @Test
+    fun saveProgress_dbWriteFailure_doesNotPolluteLastPersistedBaseline() = runBlocking {
+        val fakeNow = AtomicLong(1_000L)
+        val interceptingDao = InterceptingBookDao(database.bookDao())
+        val shouldFailUpsert = AtomicBoolean(false)
+        val upsertCount = AtomicInteger(0)
+
+        interceptingDao.onUpsertProgress = { entity ->
+            if (shouldFailUpsert.get()) {
+                error("Simulated SQLite write error")
+            }
+            upsertCount.incrementAndGet()
+            interceptingDao.delegateUpsertProgress(entity)
+        }
+
+        val repository = BookRepository(
+            context = context,
+            db = database,
+            bookDao = interceptingDao,
+            clock = { fakeNow.get() }
+        )
+        val bookId = seedBook(title = "落库失败不污染基线")
+
+        val p1 = sampleProgress(bookId = bookId, chapterIndex = 0, charOffset = 0, chapterProgress = 0.0f, percent = 0.0f)
+        repository.saveProgress(p1, force = false)
+        assertEquals(1, upsertCount.get())
+        assertEquals(p1, repository.cache.getLastPersistedProgress(bookId))
+        assertEquals(1_000L, repository.cache.getLastPersistedTime(bookId))
+
+        // p2 超出位移阈值触发写库但写库抛错，绝不得刷新 lastPersisted
+        fakeNow.set(2_000L)
+        shouldFailUpsert.set(true)
+        val p2 = sampleProgress(bookId = bookId, chapterIndex = 0, charOffset = 100, chapterProgress = 0.1f, percent = 0.1f)
+        var writeError: IllegalStateException? = null
+        try {
+            repository.saveProgress(p2, force = false)
+        } catch (e: IllegalStateException) {
+            writeError = e
+        }
+        assertNotNull(writeError)
+        assertEquals(p1, repository.cache.getLastPersistedProgress(bookId))
+        assertEquals(1_000L, repository.cache.getLastPersistedTime(bookId))
+
+        // p3 与 p2 仅差 10 字符（若被 p2 污染则会被误节流跳过），但相对真实基线 p1 已达 110 字符，恢复正常后必须立即落盘
+        shouldFailUpsert.set(false)
+        fakeNow.set(2_500L)
+        val p3 = sampleProgress(bookId = bookId, chapterIndex = 0, charOffset = 110, chapterProgress = 0.11f, percent = 0.11f)
+        repository.saveProgress(p3, force = false)
+        assertEquals(2, upsertCount.get())
+        assertEquals(p3, repository.cache.getLastPersistedProgress(bookId))
+        assertEquals(2_500L, repository.cache.getLastPersistedTime(bookId))
+        assertEquals(p3, database.bookDao().getProgress(bookId)?.toDomain())
+    }
+
+    @Test
+    fun deleteBooks_deletesDatabaseBeforeEvictingCacheAndDeletingPhysicalFiles() = runBlocking {
+        val bookUuid = UUID.randomUUID().toString()
+        val booksDir = File(context.filesDir, BookStorageHelper.SANDBOX_BOOKS_DIR).apply { mkdirs() }
+        val sandboxFile = File(booksDir, "$bookUuid.epub").apply { writeText("epub-bytes") }
+        val coverRelativePath = BookStorageHelper.resolveCoverRelativePath(bookUuid)
+        val coverFile = File(context.filesDir, coverRelativePath).apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(1, 2, 3, 4))
+        }
+
+        val interceptingDao = InterceptingBookDao(database.bookDao())
+        var sandboxExistedDuringDbDelete = false
+        var coverExistedDuringDbDelete = false
+        var cacheStillPresentDuringDbDelete = false
+
+        val repository = BookRepository(
+            context = context,
+            db = database,
+            bookDao = interceptingDao
+        )
+
+        val bookId = seedBook(
+            bookUuid = bookUuid,
+            title = "先删库后删文件",
+            fileUri = sandboxFile.absolutePath,
+            coverPath = coverRelativePath,
+            coverProbeState = CoverProbeState.READY,
+            tocJson = """[{"title":"第一章"}]"""
+        )
+        repository.getBook(bookId)
+        repository.getChapters(bookId)
+        repository.saveProgress(sampleProgress(bookId = bookId, chapterIndex = 0, charOffset = 50, percent = 0.3f), force = true)
+
+        interceptingDao.onDeleteBooks = { ids ->
+            sandboxExistedDuringDbDelete = sandboxFile.exists()
+            coverExistedDuringDbDelete = coverFile.exists()
+            cacheStillPresentDuringDbDelete = repository.peekBook(bookId) != null
+            interceptingDao.delegateDeleteBooks(ids)
+        }
+
+        repository.deleteBooks(listOf(bookId, bookId))
+
+        assertTrue(sandboxExistedDuringDbDelete)
+        assertTrue(coverExistedDuringDbDelete)
+        assertTrue(cacheStillPresentDuringDbDelete)
+
+        assertNull(database.bookDao().getBookById(bookId))
+        assertTrue(database.bookDao().getChapters(bookId).isEmpty())
+        assertNull(database.bookDao().getProgress(bookId))
+        assertNull(repository.peekBook(bookId))
+        assertNull(repository.peekChapters(bookId))
+        assertNull(repository.peekProgress(bookId))
+        assertNull(repository.cache.getLastPersistedProgress(bookId))
+        assertFalse(sandboxFile.exists())
+        assertFalse(coverFile.exists())
+    }
+
+    @Test
+    fun deleteBooks_whenDbTransactionFails_preservesCacheAndPhysicalFiles() = runBlocking {
+        val bookUuid = UUID.randomUUID().toString()
+        val booksDir = File(context.filesDir, BookStorageHelper.SANDBOX_BOOKS_DIR).apply { mkdirs() }
+        val sandboxFile = File(booksDir, "$bookUuid.txt").apply { writeText("keep-me") }
+        val coverRelativePath = BookStorageHelper.resolveCoverRelativePath(bookUuid)
+        val coverFile = File(context.filesDir, coverRelativePath).apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(7, 8, 9))
+        }
+
+        val interceptingDao = InterceptingBookDao(database.bookDao())
+        interceptingDao.onDeleteBooks = {
+            error("Simulated deleteBooks SQLite failure")
+        }
+
+        val repository = BookRepository(
+            context = context,
+            db = database,
+            bookDao = interceptingDao
+        )
+        val bookId = seedBook(
+            bookUuid = bookUuid,
+            title = "删库失败保留资产",
+            format = "txt",
+            fileUri = sandboxFile.absolutePath,
+            coverPath = coverRelativePath,
+            coverProbeState = CoverProbeState.READY
+        )
+        repository.getBook(bookId)
+
+        var error: IllegalStateException? = null
+        try {
+            repository.deleteBooks(listOf(bookId))
+        } catch (e: IllegalStateException) {
+            error = e
+        }
+
+        assertNotNull(error)
+        assertNotNull(database.bookDao().getBookById(bookId))
+        assertNotNull(repository.peekBook(bookId))
+        assertTrue(sandboxFile.exists())
+        assertTrue(coverFile.exists())
+    }
+
+    private suspend fun seedBook(
+        bookUuid: String = UUID.randomUUID().toString(),
+        title: String,
+        author: String? = null,
+        format: String = "epub",
+        fileUri: String = "/sandbox/$bookUuid.$format",
+        coverPath: String? = null,
+        coverProbeState: CoverProbeState = CoverProbeState.UNPROBED,
+        lastReadAt: Long = 0L,
+        tocJson: String? = null
+    ): Long {
+        val dao = database.bookDao()
+        val bookId = dao.insertBook(
+            BookEntity(
+                bookUuid = bookUuid,
+                title = title,
+                originalFileName = "$title.$format",
+                fileUri = fileUri,
+                fileSize = 2048L,
+                format = format,
+                charset = "UTF-8",
+                totalChapters = 1,
+                author = author,
+                coverPath = coverPath,
+                coverProbeState = coverProbeState,
+                lastReadAt = lastReadAt
+            )
+        )
+        dao.insertChapters(
+            listOf(
+                ChapterEntity(
+                    bookId = bookId,
+                    index = 0,
+                    title = "第一章",
+                    startByteOffset = 0L,
+                    byteLength = 256L,
+                    resourcePath = "Text/ch0.xhtml",
+                    charCount = 128L
+                )
+            )
+        )
+        if (tocJson != null) {
+            dao.upsertManifest(BookManifestEntity(bookId = bookId, tocJson = tocJson, illustrationsJson = null))
+        }
+        return bookId
+    }
+
+    private fun sampleBook(
+        id: Long,
+        title: String,
+        tocJson: String? = null,
+        illustrationsJson: String? = null
+    ): Book = Book(
+        id = id,
+        bookUuid = "uuid-$id",
+        title = title,
+        fileUri = "/sandbox/book-$id.epub",
+        fileSize = 1024L,
+        format = "epub",
+        charset = "UTF-8",
+        totalChapters = 5,
+        tocJson = tocJson,
+        illustrationsJson = illustrationsJson
+    )
+
+    private fun sampleProgress(
+        bookId: Long,
+        chapterIndex: Int,
+        charOffset: Int,
+        chapterProgress: Float = 0.5f,
+        percent: Float
+    ): ReadingProgress = ReadingProgress(
+        bookId = bookId,
+        resumeChapterIndex = chapterIndex,
+        resumeCharOffset = charOffset,
+        resumeChapterProgress = chapterProgress,
+        resumeProgressPercent = percent,
+        readChapterIndex = chapterIndex,
+        readCharOffset = charOffset,
+        readChapterProgress = chapterProgress,
+        readProgressPercent = percent,
+        updatedAt = 100L
+    )
+
+    private class InterceptingIoDispatcher : CoroutineDispatcher() {
+        private val heldBlocks = ArrayDeque<Pair<CoroutineContext, Runnable>>()
+        @Volatile var holdNext = false
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            if (holdNext) {
+                holdNext = false
+                synchronized(heldBlocks) {
+                    heldBlocks.addLast(context to block)
+                }
+            } else {
+                Dispatchers.IO.dispatch(context, block)
+            }
+        }
+
+        fun heldCount(): Int = synchronized(heldBlocks) { heldBlocks.size }
+
+        fun releaseAll() {
+            val snapshot = synchronized(heldBlocks) {
+                heldBlocks.toList().also { heldBlocks.clear() }
+            }
+            for ((ctx, runnable) in snapshot) {
+                Dispatchers.IO.dispatch(ctx, runnable)
+            }
+        }
+    }
+
+    private class InterceptingBookDao(
+        private val delegate: BookDao
+    ) : BookDao by delegate {
+        var onDeleteBooks: (suspend (Collection<Long>) -> Int)? = null
+        var onUpsertProgress: (suspend (ReadingProgressEntity) -> Long)? = null
+        var onGetManifest: (suspend (Long) -> BookManifestEntity?)? = null
+        var onUpdateLastReadIfNewer: (suspend (Long, Long) -> Int)? = null
+
+        suspend fun delegateDeleteBooks(ids: Collection<Long>): Int = delegate.deleteBooks(ids)
+
+        suspend fun delegateUpsertProgress(progress: ReadingProgressEntity): Long = delegate.upsertProgress(progress)
+
+        override suspend fun deleteBooks(ids: Collection<Long>): Int =
+            onDeleteBooks?.invoke(ids) ?: delegate.deleteBooks(ids)
+
+        override suspend fun upsertProgress(progress: ReadingProgressEntity): Long =
+            onUpsertProgress?.invoke(progress) ?: delegate.upsertProgress(progress)
+
+        override suspend fun getManifest(bookId: Long): BookManifestEntity? =
+            onGetManifest?.invoke(bookId) ?: delegate.getManifest(bookId)
+
+        override suspend fun updateLastReadIfNewer(id: Long, timestamp: Long): Int =
+            onUpdateLastReadIfNewer?.invoke(id, timestamp) ?: delegate.updateLastReadIfNewer(id, timestamp)
+    }
+}

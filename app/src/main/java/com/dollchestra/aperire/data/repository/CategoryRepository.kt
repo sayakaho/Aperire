@@ -39,35 +39,63 @@ class CategoryRepository(
     suspend fun getAllCategoryBindings(): List<BookCategoryBinding> =
         categoryDao.getAllBookCategoryCrossRefsSnapshot().map { BookCategoryBinding(it.bookId, it.categoryId) }
 
-    suspend fun getOrCreateCategory(name: String, order: Int = 0): Category {
-        val trimmed = name.trim()
-        val existing = categoryDao.getCategoryByName(trimmed)
-        return if (existing != null) {
-            existing.toDomain()
-        } else {
-            val id = categoryDao.insertCategory(CategoryEntity(name = trimmed, displayOrder = order))
-            categoryDao.getCategoryById(id)?.toDomain() ?: Category(id = id, name = trimmed, displayOrder = order)
+    private fun sanitizeName(name: String): String =
+        name.replace("\n", "").replace("\r", "").trim()
+
+    suspend fun getOrCreateCategory(name: String, order: Int? = null): Category {
+        val sanitized = sanitizeName(name)
+        require(sanitized.isNotEmpty()) { "Category name must not be blank" }
+        return db.withTransaction {
+            val existing = categoryDao.getCategoryByName(sanitized)
+            if (existing != null) {
+                existing.toDomain()
+            } else {
+                val resolvedOrder = order
+                    ?: ((categoryDao.getAllCategories().first().maxOfOrNull { it.displayOrder } ?: -1) + 1)
+                val id = categoryDao.insertCategory(CategoryEntity(name = sanitized, displayOrder = resolvedOrder))
+                categoryDao.getCategoryById(id)?.toDomain()
+                    ?: Category(id = id, name = sanitized, displayOrder = resolvedOrder)
+            }
         }
     }
 
-    suspend fun deleteCategoryByName(name: String): Int =
-        categoryDao.deleteCategoryByName(name.trim())
+    suspend fun deleteCategoryByName(name: String): Int {
+        val sanitized = sanitizeName(name)
+        if (sanitized.isEmpty()) return 0
+        return categoryDao.deleteCategoryByName(sanitized)
+    }
 
     suspend fun renameCategory(oldName: String, newName: String) {
-        val trimmedOld = oldName.trim()
-        val trimmedNew = newName.trim()
-        if (trimmedOld.isEmpty() || trimmedNew.isEmpty() || trimmedOld == trimmedNew) return
+        val sanitizedOld = sanitizeName(oldName)
+        val sanitizedNew = sanitizeName(newName)
+        if (sanitizedOld.isEmpty() || sanitizedNew.isEmpty() || sanitizedOld == sanitizedNew) return
 
         db.withTransaction {
-            val oldEntity = categoryDao.getCategoryByName(trimmedOld) ?: return@withTransaction
-            val targetEntity = categoryDao.getCategoryByName(trimmedNew)
+            val oldEntity = categoryDao.getCategoryByName(sanitizedOld) ?: return@withTransaction
+            val targetEntity = categoryDao.getCategoryByName(sanitizedNew)
             if (targetEntity != null) {
                 if (targetEntity.id != oldEntity.id) {
                     categoryDao.migrateCategoryCrossRefs(oldEntity.id, targetEntity.id)
                     categoryDao.deleteCategory(oldEntity.id)
                 }
             } else {
-                categoryDao.updateCategory(oldEntity.copy(name = trimmedNew))
+                categoryDao.updateCategory(oldEntity.copy(name = sanitizedNew))
+            }
+        }
+    }
+
+    suspend fun moveCategory(fromIndex: Int, toIndex: Int) {
+        if (fromIndex == toIndex || fromIndex < 0 || toIndex < 0) return
+        db.withTransaction {
+            val ordered = categoryDao.getAllCategories().first()
+            if (fromIndex !in ordered.indices || toIndex !in ordered.indices) return@withTransaction
+            val reordered = ordered.toMutableList()
+            val moved = reordered.removeAt(fromIndex)
+            reordered.add(toIndex, moved)
+            reordered.forEachIndexed { index, entity ->
+                if (entity.displayOrder != index) {
+                    categoryDao.updateCategory(entity.copy(displayOrder = index))
+                }
             }
         }
     }
@@ -106,25 +134,21 @@ class CategoryRepository(
     fun getCategoriesForBook(bookId: Long): Flow<List<Category>> =
         categoryDao.getCategoriesForBook(bookId).map { list -> list.map { it.toDomain() } }
 
-    suspend fun syncCategoriesFromDataStore(categoryNames: List<String>) {
-        val orderedNames = categoryNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        val nameSet = orderedNames.toSet()
+    suspend fun mergeCategoriesFromSync(remoteCategoryNames: List<String>) {
+        val normalizedRemote = remoteCategoryNames
+            .map(::sanitizeName)
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (normalizedRemote.isEmpty()) return
 
         db.withTransaction {
-            val existingByName = categoryDao.getAllCategories().first().associateBy { it.name }
+            val existing = categoryDao.getAllCategories().first()
+            val existingNames = existing.map { it.name }.toSet()
+            var nextOrder = (existing.maxOfOrNull { it.displayOrder } ?: -1) + 1
 
-            for (entity in existingByName.values) {
-                if (entity.name !in nameSet) {
-                    categoryDao.deleteCategory(entity.id)
-                }
-            }
-
-            orderedNames.forEachIndexed { index, name ->
-                val existing = existingByName[name]
-                if (existing == null) {
-                    categoryDao.insertCategory(CategoryEntity(name = name, displayOrder = index))
-                } else if (existing.displayOrder != index) {
-                    categoryDao.updateCategory(existing.copy(displayOrder = index))
+            for (name in normalizedRemote) {
+                if (name !in existingNames) {
+                    categoryDao.insertCategory(CategoryEntity(name = name, displayOrder = nextOrder++))
                 }
             }
         }

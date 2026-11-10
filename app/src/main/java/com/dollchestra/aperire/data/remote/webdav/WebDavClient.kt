@@ -32,6 +32,16 @@ class WebDavClient(
     companion object {
         private const val CONNECT_TIMEOUT_SECONDS = 15L
         private const val IO_TIMEOUT_SECONDS = 30L
+        private const val MAX_DIRECTORY_ENSURE_ATTEMPTS = 2
+        private const val MAX_UPLOAD_ATTEMPTS = 2
+        private const val HTTP_CREATED = 201
+        private const val HTTP_NO_CONTENT = 204
+        private const val HTTP_MULTI_STATUS = 207
+        private const val HTTP_UNAUTHORIZED = 401
+        private const val HTTP_FORBIDDEN = 403
+        private const val HTTP_NOT_FOUND = 404
+        private const val HTTP_METHOD_NOT_ALLOWED = 405
+        private const val HTTP_CONFLICT = 409
         private val HREF_REGEX = Regex("""<(?:\w+:)?href[^>]*>(.*?)</(?:\w+:)?href>""", RegexOption.IGNORE_CASE)
         private val JsonMediaType = "application/json; charset=utf-8".toMediaType()
         private val BinaryMediaType = "application/octet-stream".toMediaType()
@@ -66,7 +76,7 @@ class WebDavClient(
                 .build()
 
             okHttpClient.newCall(request).execute().use { response ->
-                if (response.isSuccessful || response.code == 207) {
+                if (response.isSuccessful || response.code == HTTP_MULTI_STATUS) {
                     Result.success(Unit)
                 } else {
                     Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
@@ -90,54 +100,75 @@ class WebDavClient(
         }
 
         val credential = buildBasicAuthHeader(config)
-        var currentUrl = config.normalizedBaseUrl
 
         try {
-            for (segment in segments) {
-                currentUrl = "$currentUrl$segment/"
-                if (verifiedDirectoryUrls.contains(currentUrl)) {
-                    continue
-                }
+            for (attempt in 0 until MAX_DIRECTORY_ENSURE_ATTEMPTS) {
+                var currentUrl = config.normalizedBaseUrl
+                var usedCachedSegment = false
+                var retryAfterInvalidation = false
 
-                val checkRequest = Request.Builder()
-                    .url(currentUrl)
-                    .header("Authorization", credential)
-                    .header("Depth", "0")
-                    .method("PROPFIND", EmptyRequestBody)
-                    .build()
-
-                val exists = okHttpClient.newCall(checkRequest).execute().use { response ->
-                    when {
-                        response.isSuccessful || response.code == 207 -> true
-                        response.code == 401 || response.code == 403 -> {
-                            return@withContext Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
-                        }
-                        else -> false
+                for (segment in segments) {
+                    currentUrl = "$currentUrl$segment/"
+                    if (verifiedDirectoryUrls.contains(currentUrl)) {
+                        usedCachedSegment = true
+                        continue
                     }
-                }
 
-                if (!exists) {
-                    val mkcolRequest = Request.Builder()
+                    val checkRequest = Request.Builder()
                         .url(currentUrl)
                         .header("Authorization", credential)
-                        .method("MKCOL", null)
+                        .header("Depth", "0")
+                        .method("PROPFIND", EmptyRequestBody)
                         .build()
 
-                    val mkcolSuccess = okHttpClient.newCall(mkcolRequest).execute().use { response ->
-                        if (response.isSuccessful || response.code == 201 || response.code == 405) {
-                            true
-                        } else {
-                            return@withContext Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+                    val exists = okHttpClient.newCall(checkRequest).execute().use { response ->
+                        when {
+                            response.isSuccessful || response.code == HTTP_MULTI_STATUS -> true
+                            response.code == HTTP_UNAUTHORIZED || response.code == HTTP_FORBIDDEN -> {
+                                return@withContext Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+                            }
+                            else -> false
                         }
                     }
-                    if (!mkcolSuccess) {
-                        return@withContext Result.failure(RemoteSyncException.fromHttpCode(500, "Failed to create directory: $currentUrl"))
+
+                    if (!exists) {
+                        val mkcolRequest = Request.Builder()
+                            .url(currentUrl)
+                            .header("Authorization", credential)
+                            .method("MKCOL", null)
+                            .build()
+
+                        val mkcolFailure = okHttpClient.newCall(mkcolRequest).execute().use { response ->
+                            when {
+                                response.isSuccessful ||
+                                    response.code == HTTP_CREATED ||
+                                    response.code == HTTP_METHOD_NOT_ALLOWED -> null
+                                (response.code == HTTP_NOT_FOUND || response.code == HTTP_CONFLICT) &&
+                                    usedCachedSegment &&
+                                    attempt == 0 -> {
+                                    invalidateDirectoryCache(
+                                        directoryUrl = currentUrl,
+                                        includeAncestors = true,
+                                        includeDescendants = true
+                                    )
+                                    retryAfterInvalidation = true
+                                    null
+                                }
+                                else -> Result.failure<Unit>(RemoteSyncException.fromHttpCode(response.code, response.message))
+                            }
+                        }
+                        if (mkcolFailure != null) return@withContext mkcolFailure
+                        if (retryAfterInvalidation) break
                     }
+
+                    verifiedDirectoryUrls.add(currentUrl)
                 }
 
-                verifiedDirectoryUrls.add(currentUrl)
+                if (!retryAfterInvalidation) {
+                    return@withContext Result.success(Unit)
+                }
             }
-            Result.success(Unit)
+            Result.failure(RemoteSyncException.fromHttpCode(HTTP_CONFLICT, "Failed to create directory: $dirPath"))
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
@@ -151,40 +182,8 @@ class WebDavClient(
         config: WebDavConfig,
         relativePath: String,
         content: String
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (!config.isValid) {
-            return@withContext Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
-        }
-
-        val fullPath = resolveFullRelativePath(config, relativePath)
-        val parentDirPath = fullPath.substringBeforeLast('/', "")
-        if (parentDirPath.isNotEmpty()) {
-            val ensureResult = ensureDirectory(config, parentDirPath)
-            if (ensureResult.isFailure) return@withContext ensureResult
-        }
-
-        val targetUrl = "${config.normalizedBaseUrl}$fullPath"
-        val credential = buildBasicAuthHeader(config)
-
-        try {
-            val body = content.toByteArray(Charsets.UTF_8).toRequestBody(JsonMediaType)
-            val request = Request.Builder()
-                .url(targetUrl)
-                .header("Authorization", credential)
-                .put(body)
-                .build()
-
-            okHttpClient.newCall(request).execute().use { response ->
-                if (response.isSuccessful || response.code == 201 || response.code == 204) {
-                    Result.success(Unit)
-                } else {
-                    Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
-                }
-            }
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
-        }
+    ): Result<Unit> = executePutWithDirectoryRetry(config, relativePath) {
+        content.toByteArray(Charsets.UTF_8).toRequestBody(JsonMediaType)
     }
 
     /**
@@ -212,7 +211,16 @@ class WebDavClient(
             okHttpClient.newCall(request).execute().use { response ->
                 when {
                     response.isSuccessful -> Result.success(response.body?.string())
-                    response.code == 404 -> Result.success(null)
+                    response.code == HTTP_NOT_FOUND -> {
+                        resolveParentDirUrl(config, fullPath)?.let { parentDirUrl ->
+                            invalidateDirectoryCache(
+                                directoryUrl = parentDirUrl,
+                                includeAncestors = true,
+                                includeDescendants = true
+                            )
+                        }
+                        Result.success(null)
+                    }
                     else -> Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
                 }
             }
@@ -245,10 +253,31 @@ class WebDavClient(
                 .build()
 
             okHttpClient.newCall(request).execute().use { response ->
-                if (response.isSuccessful || response.code == 204 || response.code == 404) {
-                    Result.success(Unit)
-                } else {
-                    Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+                when {
+                    response.isSuccessful || response.code == HTTP_NO_CONTENT -> {
+                        invalidateDirectoryCache(
+                            directoryUrl = targetUrl,
+                            includeAncestors = false,
+                            includeDescendants = true
+                        )
+                        Result.success(Unit)
+                    }
+                    response.code == HTTP_NOT_FOUND -> {
+                        invalidateDirectoryCache(
+                            directoryUrl = targetUrl,
+                            includeAncestors = false,
+                            includeDescendants = true
+                        )
+                        resolveParentDirUrl(config, fullPath)?.let { parentDirUrl ->
+                            invalidateDirectoryCache(
+                                directoryUrl = parentDirUrl,
+                                includeAncestors = true,
+                                includeDescendants = true
+                            )
+                        }
+                        Result.success(Unit)
+                    }
+                    else -> Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
                 }
             }
         } catch (e: Exception) {
@@ -268,7 +297,7 @@ class WebDavClient(
             return@withContext Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
         }
 
-        val fullRelativePath = resolveFullRelativePath(config, relativeDirPath)
+        val fullRelativePath = resolveFullRelativePath(config, relativeDirPath).trimEnd('/')
         val fullPath = if (fullRelativePath.isEmpty()) "" else "$fullRelativePath/"
         val targetUrl = "${config.normalizedBaseUrl}$fullPath"
         val credential = buildBasicAuthHeader(config)
@@ -282,10 +311,15 @@ class WebDavClient(
                 .build()
 
             okHttpClient.newCall(request).execute().use { response ->
-                if (response.code == 404) {
+                if (response.code == HTTP_NOT_FOUND) {
+                    invalidateDirectoryCache(
+                        directoryUrl = targetUrl,
+                        includeAncestors = true,
+                        includeDescendants = true
+                    )
                     return@withContext Result.success(emptyList())
                 }
-                if (!response.isSuccessful && response.code != 207) {
+                if (!response.isSuccessful && response.code != HTTP_MULTI_STATUS) {
                     return@withContext Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
                 }
 
@@ -326,47 +360,15 @@ class WebDavClient(
         relativePath: String,
         contentLength: Long = -1L,
         inputStreamProvider: () -> InputStream
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (!config.isValid) {
-            return@withContext Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
-        }
-
-        val fullPath = resolveFullRelativePath(config, relativePath)
-        val parentDirPath = fullPath.substringBeforeLast('/', "")
-        if (parentDirPath.isNotEmpty()) {
-            val ensureResult = ensureDirectory(config, parentDirPath)
-            if (ensureResult.isFailure) return@withContext ensureResult
-        }
-
-        val targetUrl = "${config.normalizedBaseUrl}$fullPath"
-        val credential = buildBasicAuthHeader(config)
-
-        try {
-            val body = object : RequestBody() {
-                override fun contentType(): MediaType = BinaryMediaType
-                override fun contentLength(): Long = contentLength
-                override fun writeTo(sink: BufferedSink) {
-                    inputStreamProvider().use { input ->
-                        sink.writeAll(input.source())
-                    }
+    ): Result<Unit> = executePutWithDirectoryRetry(config, relativePath) {
+        object : RequestBody() {
+            override fun contentType(): MediaType = BinaryMediaType
+            override fun contentLength(): Long = contentLength
+            override fun writeTo(sink: BufferedSink) {
+                inputStreamProvider().source().use { source ->
+                    sink.writeAll(source)
                 }
             }
-            val request = Request.Builder()
-                .url(targetUrl)
-                .header("Authorization", credential)
-                .put(body)
-                .build()
-
-            okHttpClient.newCall(request).execute().use { response ->
-                if (response.isSuccessful || response.code == 201 || response.code == 204) {
-                    Result.success(Unit)
-                } else {
-                    Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
-                }
-            }
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
     }
 
@@ -410,7 +412,16 @@ class WebDavClient(
                         }
                         Result.success(true)
                     }
-                    response.code == 404 -> Result.success(false)
+                    response.code == HTTP_NOT_FOUND -> {
+                        resolveParentDirUrl(config, fullPath)?.let { parentDirUrl ->
+                            invalidateDirectoryCache(
+                                directoryUrl = parentDirUrl,
+                                includeAncestors = true,
+                                includeDescendants = true
+                            )
+                        }
+                        Result.success(false)
+                    }
                     else -> Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
                 }
             }
@@ -418,6 +429,86 @@ class WebDavClient(
             if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
+    }
+
+    private suspend fun executePutWithDirectoryRetry(
+        config: WebDavConfig,
+        relativePath: String,
+        bodyProvider: () -> RequestBody
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!config.isValid) {
+            return@withContext Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
+        }
+
+        val fullPath = resolveFullRelativePath(config, relativePath)
+        val parentDirPath = fullPath.substringBeforeLast('/', "")
+        val parentDirUrl = resolveParentDirUrl(config, fullPath)
+        val targetUrl = "${config.normalizedBaseUrl}$fullPath"
+        val credential = buildBasicAuthHeader(config)
+
+        try {
+            for (attempt in 0 until MAX_UPLOAD_ATTEMPTS) {
+                if (parentDirPath.isNotEmpty()) {
+                    val ensureResult = ensureDirectory(config, parentDirPath)
+                    if (ensureResult.isFailure) return@withContext ensureResult
+                }
+
+                val request = Request.Builder()
+                    .url(targetUrl)
+                    .header("Authorization", credential)
+                    .put(bodyProvider())
+                    .build()
+
+                val retryNeeded = okHttpClient.newCall(request).execute().use { response ->
+                    when {
+                        response.isSuccessful ||
+                            response.code == HTTP_CREATED ||
+                            response.code == HTTP_NO_CONTENT -> {
+                            return@withContext Result.success(Unit)
+                        }
+                        (response.code == HTTP_NOT_FOUND || response.code == HTTP_CONFLICT) &&
+                            attempt == 0 &&
+                            parentDirUrl != null -> {
+                            invalidateDirectoryCache(
+                                directoryUrl = parentDirUrl,
+                                includeAncestors = true,
+                                includeDescendants = true
+                            )
+                            true
+                        }
+                        else -> {
+                            return@withContext Result.failure(
+                                RemoteSyncException.fromHttpCode(response.code, response.message)
+                            )
+                        }
+                    }
+                }
+                if (!retryNeeded) break
+            }
+            Result.failure(RemoteSyncException.fromHttpCode(HTTP_CONFLICT, "Upload failed after directory refresh"))
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
+        }
+    }
+
+    private fun invalidateDirectoryCache(
+        directoryUrl: String,
+        includeAncestors: Boolean,
+        includeDescendants: Boolean
+    ) {
+        val normalizedDirUrl = if (directoryUrl.endsWith("/")) directoryUrl else "$directoryUrl/"
+        verifiedDirectoryUrls.removeIf { cached ->
+            cached == normalizedDirUrl ||
+                (includeDescendants && cached.startsWith(normalizedDirUrl)) ||
+                (includeAncestors && normalizedDirUrl.startsWith(cached))
+        }
+    }
+
+    private fun resolveParentDirUrl(config: WebDavConfig, fullPath: String): String? {
+        val parentDirPath = fullPath.substringBeforeLast('/', "").trim('/')
+        if (parentDirPath.isEmpty()) return null
+        return "${config.normalizedBaseUrl}$parentDirPath/"
     }
 
     private fun resolveFullRelativePath(config: WebDavConfig, relativePath: String): String {

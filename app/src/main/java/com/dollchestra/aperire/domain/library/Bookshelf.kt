@@ -111,7 +111,6 @@ data class BookshelfSettings(
     val sortBy: BookshelfSortBy = BookshelfSortBy.DateAdded,
     val sortOrder: BookshelfSortOrder = BookshelfSortOrder.Descending,
     val showCategoryCount: Boolean = false,
-    val customCategories: List<String> = emptyList(),
     val refreshAutoScan: Boolean = false,
     val refreshCloudSync: Boolean = false
 ) {

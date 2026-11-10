@@ -121,6 +121,54 @@ class ReaderGestureMathTest {
     }
 
     @Test
+    fun testColdStartReleaseWithSmallTimestampAndCooldown() {
+        val tracker = DampedPullTracker()
+        val thresholdPx = 100f
+
+        tracker.onPullDelta(150f, DampedPullDirection.Down, thresholdPx)
+        assertEquals(DampedPullDirection.Down, tracker.onRelease(nowMs = 120L))
+        assertFalse(tracker.isActive)
+
+        tracker.onPullDelta(150f, DampedPullDirection.Up, thresholdPx)
+        assertNull(tracker.onRelease(nowMs = 400L))
+
+        tracker.onPullDelta(150f, DampedPullDirection.Up, thresholdPx)
+        assertEquals(DampedPullDirection.Up, tracker.onRelease(nowMs = 621L))
+    }
+
+    @Test
+    fun testDampedPullTrackerResetInvariants() {
+        val tracker = DampedPullTracker()
+        val thresholdPx = 100f
+
+        val step = tracker.onPullDelta(150f, DampedPullDirection.Left, thresholdPx)
+        assertTrue(step.shouldTriggerBoundaryHaptic)
+        assertTrue(tracker.isActive)
+        assertEquals(DampedPullDirection.Left, tracker.direction)
+        assertTrue(tracker.rawPullPx > 0f)
+        assertTrue(tracker.dampedOffsetPx > 0f)
+        assertTrue(tracker.progress >= 1.0f)
+        assertTrue(tracker.hapticTriggered)
+
+        tracker.reset()
+        assertFalse(tracker.isActive)
+        assertEquals(DampedPullDirection.Up, tracker.direction)
+        assertEquals(0f, tracker.rawPullPx, 0.0001f)
+        assertEquals(0f, tracker.dampedOffsetPx, 0.0001f)
+        assertEquals(0f, tracker.progress, 0.0001f)
+        assertFalse(tracker.hapticTriggered)
+
+        val rePull = tracker.onPullDelta(150f, DampedPullDirection.Right, thresholdPx)
+        assertTrue(rePull.shouldTriggerBoundaryHaptic)
+        assertEquals(DampedPullDirection.Right, tracker.onRelease(nowMs = 200L))
+
+        tracker.onPullDelta(150f, DampedPullDirection.Left, thresholdPx)
+        tracker.reset()
+        tracker.onPullDelta(150f, DampedPullDirection.Left, thresholdPx)
+        assertNull(tracker.onRelease(nowMs = 500L))
+    }
+
+    @Test
     fun testLeftRightLayout() {
         assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapAction(0.1f, 0.5f, TapZoneLayout.LeftRight))
         assertEquals(ReaderTapAction.ToggleControls, ReaderTapZoneMath.resolveTapAction(0.5f, 0.5f, TapZoneLayout.LeftRight))

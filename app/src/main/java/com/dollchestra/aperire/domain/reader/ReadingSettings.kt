@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.domain.reader
 
+import com.dollchestra.aperire.domain.system.DarkModePreference
 import kotlinx.serialization.Serializable
 
 /**
@@ -87,18 +88,6 @@ enum class BookCssStyleFilter(val cssClassName: String) {
         fun fromNameOrNull(name: String): BookCssStyleFilter? =
             entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
     }
-}
-
-/**
- * 阅读预设主题风格枚举。
- */
-@Serializable
-enum class ReadingThemePreset(val id: String) {
-    Paper("paper"),
-    Wheat("wheat"),
-    Grass("grass"),
-    DeepSea("deep_sea"),
-    Sunset("sunset")
 }
 
 /**
@@ -204,11 +193,9 @@ data class ReadingSettings(
     val pagePaddingBottomDp: Float = 24f,
     val pagePaddingLeftDp: Float = 18f,
     val pagePaddingRightDp: Float = 18f,
-    val themePreset: ReadingThemePreset = ReadingThemePreset.Wheat,
-    val selectedThemeId: String = "wheat",
+    val selectedThemeId: String = DEFAULT_THEME_ID,
     val customThemes: List<ReaderThemeItem> = emptyList(),
-    val themeFollowSystem: Boolean = true,
-    val themeManualDarkMode: Boolean = false,
+    val themeMode: DarkModePreference = DarkModePreference.System,
     val pageMode: PageMode = PageMode.Horizontal,
 
     val dampedPullSensitivity: DampedPullSensitivity = DampedPullSensitivity.Medium,
@@ -303,6 +290,7 @@ data class ReadingSettings(
     }
 
     companion object {
+        const val DEFAULT_THEME_ID = "wheat"
         val DEFAULT = ReadingSettings()
     }
 }

@@ -5,6 +5,8 @@ import com.dollchestra.aperire.data.remote.RemoteNetworkException
 import com.dollchestra.aperire.data.remote.RemoteSyncException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType
@@ -17,6 +19,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okio.BufferedSink
 import okio.source
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -32,6 +35,9 @@ class GoogleDriveClient(
     companion object {
         private const val API_BASE_URL = "https://www.googleapis.com/drive/v3/files"
         private const val UPLOAD_BASE_URL = "https://www.googleapis.com/upload/drive/v3/files"
+        private const val APP_DATA_FOLDER_SPACE = "appDataFolder"
+        private const val LIST_PAGE_SIZE = 1000
+        private const val LIST_FIELDS = "nextPageToken,files(id,name)"
         private const val CONNECT_TIMEOUT_SECONDS = 15L
         private const val READ_WRITE_TIMEOUT_SECONDS = 30L
         private val JsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -53,7 +59,7 @@ class GoogleDriveClient(
         if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
         val escapedName = fileName.replace("\\", "\\\\").replace("'", "\\'")
         val url = API_BASE_URL.toHttpUrl().newBuilder()
-            .addQueryParameter("spaces", "appDataFolder")
+            .addQueryParameter("spaces", APP_DATA_FOLDER_SPACE)
             .addQueryParameter("q", "name='$escapedName' and trashed=false")
             .addQueryParameter("fields", "files(id,name)")
             .build()
@@ -70,7 +76,9 @@ class GoogleDriveClient(
                     val json = JSONObject(bodyString)
                     val files = json.optJSONArray("files")
                     if (files != null && files.length() > 0) {
-                        Result.success(files.getJSONObject(0).optString("id"))
+                        val first = files.getJSONObject(0)
+                        val id = if (first.isNull("id")) null else first.optString("id").takeIf { it.isNotBlank() }
+                        Result.success(id)
                     } else {
                         Result.success(null)
                     }
@@ -78,6 +86,8 @@ class GoogleDriveClient(
                     Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
                 }
             }
+        } catch (e: JSONException) {
+            Result.failure(RemoteBodyException("Invalid Google Drive response JSON: ${e.message}", e))
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
@@ -141,35 +151,61 @@ class GoogleDriveClient(
      */
     suspend fun listFileNames(accessToken: String): Result<Set<String>> = withContext(Dispatchers.IO) {
         if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
-        val url = API_BASE_URL.toHttpUrl().newBuilder()
-            .addQueryParameter("spaces", "appDataFolder")
-            .addQueryParameter("pageSize", "1000")
-            .addQueryParameter("fields", "files(id,name)")
-            .build()
-        val request = Request.Builder()
-            .url(url)
-            .header("Authorization", "Bearer $accessToken")
-            .get()
-            .build()
+
+        val names = mutableSetOf<String>()
+        val seenPageTokens = mutableSetOf<String>()
+        var pageToken: String? = null
 
         try {
-            okHttpClient.newCall(request).execute().use { response ->
-                if (response.isSuccessful) {
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val urlBuilder = API_BASE_URL.toHttpUrl().newBuilder()
+                    .addQueryParameter("spaces", APP_DATA_FOLDER_SPACE)
+                    .addQueryParameter("pageSize", LIST_PAGE_SIZE.toString())
+                    .addQueryParameter("fields", LIST_FIELDS)
+                if (!pageToken.isNullOrBlank()) {
+                    urlBuilder.addQueryParameter("pageToken", pageToken)
+                }
+                val request = Request.Builder()
+                    .url(urlBuilder.build())
+                    .header("Authorization", "Bearer $accessToken")
+                    .get()
+                    .build()
+
+                val nextToken = okHttpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        return@withContext Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+                    }
                     val bodyString = response.body?.string().orEmpty()
                     val json = JSONObject(bodyString)
                     val files = json.optJSONArray("files")
-                    val names = mutableSetOf<String>()
                     if (files != null) {
                         for (i in 0 until files.length()) {
-                            val name = files.getJSONObject(i).optString("name")
-                            if (name.isNotBlank()) names.add(name)
+                            val item = files.getJSONObject(i)
+                            if (!item.isNull("name")) {
+                                val name = item.optString("name")
+                                if (name.isNotBlank()) names.add(name)
+                            }
                         }
                     }
-                    Result.success(names)
-                } else {
-                    Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+                    if (json.isNull("nextPageToken")) {
+                        null
+                    } else {
+                        json.optString("nextPageToken").takeIf { it.isNotBlank() }
+                    }
                 }
+
+                if (nextToken == null) break
+                if (!seenPageTokens.add(nextToken)) {
+                    return@withContext Result.failure(
+                        RemoteBodyException("Duplicate pagination token returned by Google Drive")
+                    )
+                }
+                pageToken = nextToken
             }
+            Result.success(names)
+        } catch (e: JSONException) {
+            Result.failure(RemoteBodyException("Invalid Google Drive response JSON: ${e.message}", e))
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
@@ -319,7 +355,12 @@ class GoogleDriveClient(
      */
     suspend fun deleteFile(accessToken: String, fileName: String): Result<Unit> = withContext(Dispatchers.IO) {
         if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
-        val fileId = findFileId(accessToken, fileName).getOrNull() ?: return@withContext Result.success(Unit)
+        val fileIdResult = findFileId(accessToken, fileName)
+        if (fileIdResult.isFailure) {
+            val error = requireNotNull(fileIdResult.exceptionOrNull()) { "Failure without exception" }
+            return@withContext Result.failure(error)
+        }
+        val fileId = fileIdResult.getOrNull() ?: return@withContext Result.success(Unit)
         val url = "$API_BASE_URL/$fileId".toHttpUrl()
         val request = Request.Builder()
             .url(url)

@@ -15,6 +15,9 @@ import java.io.FileNotFoundException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 /**
@@ -25,6 +28,7 @@ object BookStorageHelper {
     const val SANDBOX_BOOKS_DIR = "books"
     const val COVERS_DIR = "covers"
     const val COVER_IMAGE_EXTENSION = "jpg"
+    const val TEMP_FILE_SUFFIX = ".tmp"
 
     private const val FINGERPRINT_SAMPLE_BYTES = 64 * 1024
     private const val CONTENT_URI_SCHEME_PREFIX = "content://"
@@ -35,6 +39,41 @@ object BookStorageHelper {
     fun resolveCoverFile(context: Context, bookUuid: String): File {
         val dir = File(context.filesDir, COVERS_DIR).apply { if (!exists()) mkdirs() }
         return File(dir, "$bookUuid.$COVER_IMAGE_EXTENSION")
+    }
+
+    /**
+     * 将同目录暂存文件原子提交到终态路径；仅当文件系统不支持 `ATOMIC_MOVE` 时降级同目录 `renameTo`，失败时清理暂存文件。
+     */
+    fun commitStagingFile(stagingFile: File, targetFile: File): Boolean {
+        if (!stagingFile.isFile || stagingFile.length() <= 0L) {
+            stagingFile.delete()
+            return false
+        }
+        targetFile.parentFile?.mkdirs()
+        return try {
+            try {
+                Files.move(
+                    stagingFile.toPath(),
+                    targetFile.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING
+                )
+                true
+            } catch (_: AtomicMoveNotSupportedException) {
+                if (targetFile.exists() && !targetFile.delete()) {
+                    stagingFile.delete()
+                    return false
+                }
+                val renamed = stagingFile.renameTo(targetFile)
+                if (!renamed) {
+                    stagingFile.delete()
+                }
+                renamed
+            }
+        } catch (t: Throwable) {
+            stagingFile.delete()
+            throw t
+        }
     }
 
     fun isSandboxBook(fileUri: String): Boolean = !fileUri.startsWith(CONTENT_URI_SCHEME_PREFIX)

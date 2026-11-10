@@ -243,7 +243,10 @@ internal object EpubTocParser {
 
             fun toChapter(index: Int): Chapter {
                 val path = spinePaths.joinToString("|")
-                val anchorId = path.substringAfter('#', "").takeIf { it.isNotEmpty() }
+                val firstPath = spinePaths.firstOrNull().orEmpty()
+                val anchorId = if (firstPath.contains('#')) {
+                    firstPath.substringAfter('#').takeIf { it.isNotEmpty() }
+                } else null
                 return Chapter(
                     bookId = 0L,
                     index = index,
@@ -347,12 +350,17 @@ internal object EpubTocParser {
         // 回退保障：若解析后章节依然为空且存在扁平 TOC，按 TOC 补全
         if (chapters.isEmpty() && flatToc.isNotEmpty()) {
             for (item in flatToc) {
+                val firstPath = item.href.substringBefore('|')
+                val anchorId = if (firstPath.contains('#')) {
+                    firstPath.substringAfter('#').takeIf { it.isNotEmpty() }
+                } else null
                 chapters.add(
                     Chapter(
                         bookId = 0L,
                         index = chapters.size,
                         title = item.title,
-                        resourcePath = item.href
+                        resourcePath = item.href,
+                        anchorId = anchorId
                     )
                 )
             }
@@ -482,7 +490,12 @@ internal object EpubTocParser {
             } else {
                 null
             }
-            val anchor = if (item.href.contains('#')) item.href.substringAfter('#') else null
+            val explicitAnchor = if (item.href.contains('#')) {
+                item.href.substringAfter('#').takeIf { it.isNotEmpty() }
+            } else null
+            val anchor = explicitAnchor
+                ?: targetChapter?.anchorId
+                ?: targetChapter?.primaryResourcePath?.substringAfter('#', "")?.takeIf { it.isNotEmpty() }
 
             val childNodes = if (item.children.isEmpty()) {
                 emptyList()

@@ -2,13 +2,16 @@ package com.dollchestra.aperire.data.parser.epub
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.charset.Charset
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import com.dollchestra.aperire.domain.book.Chapter
 
 class EpubArchiveTest {
 
@@ -116,5 +119,185 @@ class EpubArchiveTest {
             val prefixFullChar = archive.readTextPrefix("Text/ch1.xhtml", maxBytes = 18)
             assertEquals("<html><body><p>这", prefixFullChar)
         }
+    }
+
+    @Test
+    fun testCloseIsIdempotentAndForbidsSubsequentRead() {
+        val tempZip = File.createTempFile("test_close_idempotent_", ".epub").apply { deleteOnExit() }
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("content.xhtml"))
+            zip.write("<html><body>Test</body></html>".toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+
+        val archive = EpubArchive.open(tempZip)
+        assertTrue(archive.hasEntry("content.xhtml"))
+        assertEquals("<html><body>Test</body></html>", archive.readText("content.xhtml"))
+
+        archive.close()
+        archive.close()
+        archive.close()
+
+        try {
+            archive.readBytes("content.xhtml")
+            fail("关闭后读取字节数组必须抛出 IllegalStateException")
+        } catch (_: IllegalStateException) {
+        }
+
+        try {
+            archive.readText("content.xhtml")
+            fail("关闭后读取文本必须抛出 IllegalStateException")
+        } catch (_: IllegalStateException) {
+        }
+
+        try {
+            archive.hasEntry("content.xhtml")
+            fail("关闭后检查条目必须抛出 IllegalStateException")
+        } catch (_: IllegalStateException) {
+        }
+    }
+
+    @Test
+    fun testStrictCharsetWaterfallBOMDetection() {
+        val tempZip = File.createTempFile("test_bom_detection_", ".epub").apply { deleteOnExit() }
+        val utf8WithBom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "UTF-8 带 BOM 正文".toByteArray(Charsets.UTF_8)
+        val utf16BeWithBom = byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + "UTF-16BE 文本".toByteArray(Charsets.UTF_16BE)
+        val utf16LeWithBom = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + "UTF-16LE 文本".toByteArray(Charsets.UTF_16LE)
+
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("Text/utf8_bom.xhtml"))
+            zip.write(utf8WithBom)
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry("Text/utf16_be.xhtml"))
+            zip.write(utf16BeWithBom)
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry("Text/utf16_le.xhtml"))
+            zip.write(utf16LeWithBom)
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(tempZip).use { archive ->
+            assertEquals("UTF-8 带 BOM 正文", archive.readText("Text/utf8_bom.xhtml"))
+            assertEquals("UTF-16BE 文本", archive.readText("Text/utf16_be.xhtml"))
+            assertEquals("UTF-16LE 文本", archive.readText("Text/utf16_le.xhtml"))
+        }
+    }
+
+    @Test
+    fun testStrictCharsetWaterfallFailsFastOnCorruptedBytes() {
+        val tempZip = File.createTempFile("test_corrupt_bytes_", ".epub").apply { deleteOnExit() }
+        val corruptBytes = byteArrayOf(0x81.toByte(), 0x30.toByte(), 0x81.toByte())
+
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("Text/corrupted.xhtml"))
+            zip.write(corruptBytes)
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(tempZip).use { archive ->
+            try {
+                archive.readText("Text/corrupted.xhtml")
+                fail("无法解码的损坏文本必须抛出 EpubEncodingException，杜绝静默产生乱码")
+            } catch (e: EpubEncodingException) {
+                assertEquals("Text/corrupted.xhtml", e.entryPath)
+            }
+
+            assertNull(archive.readTextOrNull("Text/corrupted.xhtml"))
+        }
+    }
+
+    @Test
+    fun testChapterDraftExtractsAnchorFromFirstSliceOnly() {
+        val tempZip = File.createTempFile("test_first_slice_anchor_", ".epub").apply { deleteOnExit() }
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("content.opf"))
+            zip.write("""
+                <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+                    <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>分卷测试</dc:title></metadata>
+                    <manifest>
+                        <item id="p1" href="part1.xhtml" media-type="application/xhtml+xml"/>
+                        <item id="p2" href="part2.xhtml" media-type="application/xhtml+xml"/>
+                        <item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/>
+                    </manifest>
+                    <spine>
+                        <itemref idref="p1"/>
+                        <itemref idref="p2"/>
+                    </spine>
+                </package>
+            """.trimIndent().toByteArray())
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry("part1.xhtml"))
+            zip.write("<html><body><h2 id='sec_anchor'>第1章</h2></body></html>".toByteArray())
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry("part2.xhtml"))
+            zip.write("<html><body><p>Part 2</p></body></html>".toByteArray())
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry("nav.xhtml"))
+            zip.write("""
+                <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+                <body>
+                    <nav epub:type="toc">
+                        <ol>
+                            <li><a href="part1.xhtml#sec_anchor">第1章</a></li>
+                        </ol>
+                    </nav>
+                </body>
+                </html>
+            """.trimIndent().toByteArray())
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(tempZip).use { archive ->
+            val pkg = EpubMetadataParser.parsePackage(archive, "分卷测试")
+            val result = EpubTocParser.buildChapters(pkg, archive)
+
+            assertEquals(1, result.chapters.size)
+            val chapter = result.chapters[0]
+            assertEquals("第1章", chapter.title)
+            assertEquals("part1.xhtml#sec_anchor|part2.xhtml", chapter.resourcePath)
+            assertEquals("sec_anchor", chapter.anchorId)
+        }
+    }
+
+    @Test
+    fun testBuildTocTreeAssociatesMissingFragmentWithTargetChapterAnchor() {
+        val chapters = listOf(
+            Chapter(
+                bookId = 0L,
+                index = 0,
+                title = "第一章 初始",
+                resourcePath = "part1.xhtml#start_anchor",
+                anchorId = "start_anchor"
+            ),
+            Chapter(
+                bookId = 0L,
+                index = 1,
+                title = "第二章 进发",
+                resourcePath = "part2.xhtml"
+            )
+        )
+
+        val tocItems = listOf(
+            EpubTocItem(title = "第一章 初始", href = "part1.xhtml"),
+            EpubTocItem(title = "第一章 初始（空锚点）", href = "part1.xhtml#"),
+            EpubTocItem(title = "第二章 进发", href = "part2.xhtml")
+        )
+
+        val tocNodes = EpubTocParser.buildTocTree(tocItems, chapters)
+        assertEquals(3, tocNodes.size)
+
+        assertEquals(0, tocNodes[0].targetChapterIndex)
+        assertEquals("start_anchor", tocNodes[0].targetAnchor)
+
+        assertEquals(0, tocNodes[1].targetChapterIndex)
+        assertEquals("start_anchor", tocNodes[1].targetAnchor)
+
+        assertEquals(1, tocNodes[2].targetChapterIndex)
+        assertNull(tocNodes[2].targetAnchor)
     }
 }

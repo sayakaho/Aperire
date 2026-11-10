@@ -38,6 +38,15 @@ data class BookIllustration(
 )
 
 /**
+ * 封面探测状态：与 [Book.coverPath] 协同维护严格不变量——仅 [READY] 持有非空相对路径，[UNPROBED] 与 [MISSING] 下 `coverPath` 恒为 `null`。
+ */
+enum class CoverProbeState {
+    UNPROBED,
+    READY,
+    MISSING
+}
+
+/**
  * 图书领域核心聚合根实体 (Domain Entity)。
  */
 data class Book(
@@ -57,6 +66,7 @@ data class Book(
     val series: String? = null,
     val seriesPosition: Float? = null,
     val coverPath: String? = null,
+    val coverProbeState: CoverProbeState = CoverProbeState.UNPROBED,
     val wordCount: Long = 0L,
     val originalTitle: String? = null,
     val subtitle: String? = null,
@@ -124,8 +134,12 @@ data class ReadingProgress(
 /**
  * 校验在给定的目标章节下，是否应当以封面形式启动阅读（启用封面共享元素转场）。
  */
-fun Book.isOpeningAsCover(chapterIndex: Int): Boolean =
-    chapterIndex == 0 && (format.equals(BookFormat.EPUB.extension, ignoreCase = true) || coverPath != null)
+fun Book.isOpeningAsCover(chapterIndex: Int): Boolean {
+    if (chapterIndex != 0) return false
+    if (coverProbeState == CoverProbeState.MISSING) return false
+    if (coverPath != null) return true
+    return format.equals(BookFormat.EPUB.extension, ignoreCase = true)
+}
 
 /**
  * 将字节数物理换算为人类可读的大小文本（基于标准的二进制 1024 进位制）。

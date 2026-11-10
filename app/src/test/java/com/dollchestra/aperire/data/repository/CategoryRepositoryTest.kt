@@ -1,0 +1,147 @@
+package com.dollchestra.aperire.data.repository
+
+import android.content.Context
+import com.dollchestra.aperire.data.db.AppDatabase
+import com.dollchestra.aperire.data.db.BookEntity
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+
+@RunWith(RobolectricTestRunner::class)
+class CategoryRepositoryTest {
+
+    private lateinit var context: Context
+    private lateinit var database: AppDatabase
+    private lateinit var repository: CategoryRepository
+
+    @Before
+    fun setUp() {
+        context = RuntimeEnvironment.getApplication()
+        database = AppDatabase.getInstance(context)
+        runBlocking(Dispatchers.IO) {
+            database.clearAllTables()
+        }
+        repository = CategoryRepository(context)
+    }
+
+    @Test
+    fun getOrCreateCategory_sanitizesAppendsAndRejectsBlank() = runBlocking {
+        val first = repository.getOrCreateCategory("  科幻\n ")
+        val second = repository.getOrCreateCategory("\r 悬疑 ")
+        val duplicate = repository.getOrCreateCategory("科幻")
+
+        assertEquals("科幻", first.name)
+        assertEquals(0, first.displayOrder)
+        assertEquals("悬疑", second.name)
+        assertEquals(1, second.displayOrder)
+        assertEquals(first.id, duplicate.id)
+
+        repository.deleteCategoryByName("科幻")
+        val third = repository.getOrCreateCategory("轻小说")
+        assertEquals(2, third.displayOrder)
+        assertEquals(listOf("悬疑", "轻小说"), repository.getAllCategories().first().map { it.name })
+
+        try {
+            repository.getOrCreateCategory(" \n\r ")
+            fail("Expected IllegalArgumentException for blank category name")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
+    @Test
+    fun renameCategory_updatesNameAndMergesCrossRefsWithoutLosingBooks() = runBlocking {
+        val book1 = seedBook("Book 1")
+        val book2 = seedBook("Book 2")
+        val book3 = seedBook("Book 3")
+
+        val sciFi = repository.getOrCreateCategory("科幻")
+        val hardSciFi = repository.getOrCreateCategory("硬核科幻")
+        val temporary = repository.getOrCreateCategory("旧名")
+
+        repository.addBookToCategory(book1, sciFi.id)
+        repository.addBookToCategory(book2, sciFi.id)
+        repository.addBookToCategory(book2, hardSciFi.id)
+        repository.addBookToCategory(book3, hardSciFi.id)
+        repository.addBookToCategory(book1, temporary.id)
+
+        repository.renameCategory("旧名", " 新名\n ")
+        val renamed = repository.getAllCategories().first().first { it.id == temporary.id }
+        assertEquals("新名", renamed.name)
+        assertEquals(temporary.displayOrder, renamed.displayOrder)
+        assertEquals(setOf(book1), repository.observeCategoryBookIdMap().first()[renamed.id])
+
+        repository.renameCategory("科幻", "硬核科幻")
+        val categories = repository.getAllCategories().first()
+        assertEquals(listOf("硬核科幻", "新名"), categories.map { it.name })
+        assertEquals(
+            setOf(book1, book2, book3),
+            repository.observeCategoryBookIdMap().first()[hardSciFi.id]
+        )
+    }
+
+    @Test
+    fun moveCategory_reordersAndPersistsDisplayOrder() = runBlocking {
+        repository.getOrCreateCategory("第一")
+        repository.getOrCreateCategory("第二")
+        repository.getOrCreateCategory("第三")
+
+        repository.moveCategory(fromIndex = 2, toIndex = 0)
+        val afterMove = repository.getAllCategories().first()
+        assertEquals(listOf("第三", "第一", "第二"), afterMove.map { it.name })
+        assertEquals(listOf(0, 1, 2), afterMove.map { it.displayOrder })
+
+        repository.moveCategory(fromIndex = -1, toIndex = 1)
+        repository.moveCategory(fromIndex = 0, toIndex = 99)
+        assertEquals(listOf("第三", "第一", "第二"), repository.getAllCategories().first().map { it.name })
+    }
+
+    @Test
+    fun deleteCategoryByName_sanitizesAndDeletesBindings() = runBlocking {
+        val bookId = seedBook("Target Book")
+        val toDelete = repository.getOrCreateCategory("待删")
+        repository.getOrCreateCategory("保留")
+        repository.addBookToCategory(bookId, toDelete.id)
+
+        assertEquals(0, repository.deleteCategoryByName(" \n "))
+        assertEquals(1, repository.deleteCategoryByName("  待删\r "))
+        assertEquals(listOf("保留"), repository.getAllCategories().first().map { it.name })
+        assertTrue(repository.getAllCategoryBindings().isEmpty())
+    }
+
+    @Test
+    fun mergeCategoriesFromSync_preservesLocalOrderAndAppendsMissingRemote() = runBlocking {
+        val bookId = seedBook("Synced Book")
+        val localOne = repository.getOrCreateCategory("本地一")
+        repository.getOrCreateCategory("本地二")
+        repository.addBookToCategory(bookId, localOne.id)
+
+        repository.mergeCategoriesFromSync(
+            listOf("  ", "本地二\n", "远端三", "本地一", "远端四\r", "远端三")
+        )
+
+        val merged = repository.getAllCategories().first()
+        assertEquals(listOf("本地一", "本地二", "远端三", "远端四"), merged.map { it.name })
+        assertEquals(listOf("本地一"), repository.getCategoriesForBook(bookId).first().map { it.name })
+    }
+
+    private suspend fun seedBook(title: String): Long = database.bookDao().insertBook(
+        BookEntity(
+            bookUuid = UUID.randomUUID().toString(),
+            title = title,
+            fileUri = "/sandbox/${UUID.randomUUID()}.txt",
+            fileSize = 100L,
+            format = "txt",
+            charset = "UTF-8",
+            totalChapters = 1
+        )
+    )
+}

@@ -89,19 +89,42 @@ data class DampedPullStep(
  * 0.85f 施密特触发器迟滞震动锁以及 500ms 切章防连跳冷却。
  */
 class DampedPullTracker {
-    var isActive: Boolean = false
-        private set
-    var direction: DampedPullDirection = DampedPullDirection.Up
-        private set
-    var rawPullPx: Float = 0f
-        private set
-    var dampedOffsetPx: Float = 0f
-        private set
-    var progress: Float = 0f
-        private set
-    var hapticTriggered: Boolean = false
-        private set
-    private var lastTurnTimeMs: Long = 0L
+    private sealed interface PullState {
+        val lastTurnAtMs: Long?
+
+        data class Idle(
+            override val lastTurnAtMs: Long? = null
+        ) : PullState
+
+        data class Active(
+            val direction: DampedPullDirection,
+            val rawPullPx: Float,
+            val dampedOffsetPx: Float,
+            val progress: Float,
+            val hapticTriggered: Boolean,
+            override val lastTurnAtMs: Long? = null
+        ) : PullState
+    }
+
+    private var state: PullState = PullState.Idle()
+
+    val isActive: Boolean
+        get() = state is PullState.Active
+
+    val direction: DampedPullDirection
+        get() = (state as? PullState.Active)?.direction ?: DampedPullDirection.Up
+
+    val rawPullPx: Float
+        get() = (state as? PullState.Active)?.rawPullPx ?: 0f
+
+    val dampedOffsetPx: Float
+        get() = (state as? PullState.Active)?.dampedOffsetPx ?: 0f
+
+    val progress: Float
+        get() = (state as? PullState.Active)?.progress ?: 0f
+
+    val hapticTriggered: Boolean
+        get() = (state as? PullState.Active)?.hapticTriggered ?: false
 
     /**
      * 喂入沿拉动方向的手指原始物理像素增量（拉出为正，回推为负）。
@@ -115,18 +138,24 @@ class DampedPullTracker {
             return currentStep(deltaDamped = 0f, triggerHaptic = false)
         }
 
-        if (!isActive || direction != pullDirection) {
-            direction = pullDirection
-            rawPullPx = 0f
-            dampedOffsetPx = 0f
-            progress = 0f
-            hapticTriggered = false
+        val current = state
+        val activeBase = if (current is PullState.Active && current.direction == pullDirection) {
+            current
+        } else {
+            PullState.Active(
+                direction = pullDirection,
+                rawPullPx = 0f,
+                dampedOffsetPx = 0f,
+                progress = 0f,
+                hapticTriggered = false,
+                lastTurnAtMs = current.lastTurnAtMs
+            )
         }
 
-        val nextRaw = rawPullPx + rawDeltaPx
+        val nextRaw = activeBase.rawPullPx + rawDeltaPx
         if (nextRaw <= 0f) {
-            val prevDamped = dampedOffsetPx
-            reset()
+            val prevDamped = activeBase.dampedOffsetPx
+            state = PullState.Idle(lastTurnAtMs = activeBase.lastTurnAtMs)
             return DampedPullStep(
                 isActive = false,
                 direction = pullDirection,
@@ -138,21 +167,31 @@ class DampedPullTracker {
             )
         }
 
-        isActive = true
-        rawPullPx = nextRaw
-        val prevDamped = dampedOffsetPx
-        val newDamped = DampedOverscrollMath.dampedOffset(rawPullPx, thresholdPx)
+        val prevDamped = activeBase.dampedOffsetPx
+        val newDamped = DampedOverscrollMath.dampedOffset(nextRaw, thresholdPx)
         val newProgress = newDamped / thresholdPx
-        dampedOffsetPx = newDamped
-        progress = newProgress
 
-        var triggerHaptic = false
-        if (newProgress >= 1.0f && !hapticTriggered) {
-            hapticTriggered = true
+        val nextHapticTriggered: Boolean
+        val triggerHaptic: Boolean
+        if (newProgress >= TRIGGER_PROGRESS && !activeBase.hapticTriggered) {
+            nextHapticTriggered = true
             triggerHaptic = true
-        } else if (newProgress < DampedOverscrollMath.HAPTIC_RESET_PROGRESS && hapticTriggered) {
-            hapticTriggered = false
+        } else if (newProgress < DampedOverscrollMath.HAPTIC_RESET_PROGRESS && activeBase.hapticTriggered) {
+            nextHapticTriggered = false
+            triggerHaptic = false
+        } else {
+            nextHapticTriggered = activeBase.hapticTriggered
+            triggerHaptic = false
         }
+
+        state = PullState.Active(
+            direction = pullDirection,
+            rawPullPx = nextRaw,
+            dampedOffsetPx = newDamped,
+            progress = newProgress,
+            hapticTriggered = nextHapticTriggered,
+            lastTurnAtMs = activeBase.lastTurnAtMs
+        )
 
         return currentStep(deltaDamped = newDamped - prevDamped, triggerHaptic = triggerHaptic)
     }
@@ -163,21 +202,24 @@ class DampedPullTracker {
      * @return 若确认触发切章则返回对应的切章方向 [DampedPullDirection]，否则返回 null。
      */
     fun onRelease(nowMs: Long = System.currentTimeMillis()): DampedPullDirection? {
-        val triggeredDirection = if (isActive && progress >= 1.0f) direction else null
-        reset()
-        if (triggeredDirection != null && nowMs - lastTurnTimeMs > DampedOverscrollMath.TURN_COOLDOWN_MS) {
-            lastTurnTimeMs = nowMs
+        val current = state
+        val triggeredDirection = if (current is PullState.Active && current.progress >= TRIGGER_PROGRESS) {
+            current.direction
+        } else {
+            null
+        }
+        val lastTurnAtMs = current.lastTurnAtMs
+        val cooldownElapsed = lastTurnAtMs == null || nowMs - lastTurnAtMs > DampedOverscrollMath.TURN_COOLDOWN_MS
+        if (triggeredDirection != null && cooldownElapsed) {
+            state = PullState.Idle(lastTurnAtMs = nowMs)
             return triggeredDirection
         }
+        state = PullState.Idle(lastTurnAtMs = lastTurnAtMs)
         return null
     }
 
     fun reset() {
-        isActive = false
-        rawPullPx = 0f
-        dampedOffsetPx = 0f
-        progress = 0f
-        hapticTriggered = false
+        state = PullState.Idle(lastTurnAtMs = state.lastTurnAtMs)
     }
 
     private fun currentStep(deltaDamped: Float, triggerHaptic: Boolean): DampedPullStep =
@@ -190,6 +232,10 @@ class DampedPullTracker {
             progress = progress,
             shouldTriggerBoundaryHaptic = triggerHaptic
         )
+
+    private companion object {
+        const val TRIGGER_PROGRESS: Float = 1.0f
+    }
 }
 
 /**
@@ -277,7 +323,6 @@ object ReaderTapZoneMath {
             swapTapZones -> when (baseAction) {
                 ReaderTapAction.PrevPage -> ReaderTapAction.NextPage
                 ReaderTapAction.NextPage -> ReaderTapAction.PrevPage
-                else -> baseAction
             }
             else -> baseAction
         }

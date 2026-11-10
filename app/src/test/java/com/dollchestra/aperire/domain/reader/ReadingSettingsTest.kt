@@ -73,8 +73,7 @@ class ReadingSettingsTest {
         assertEquals(18f, settings.pagePaddingRightDp)
         assertEquals("wheat", settings.selectedThemeId)
         assertTrue(settings.customThemes.isEmpty())
-        assertTrue(settings.themeFollowSystem)
-        assertFalse(settings.themeManualDarkMode)
+        assertEquals(com.dollchestra.aperire.domain.system.DarkModePreference.System, settings.themeMode)
     }
 
     @Test
