@@ -35,10 +35,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.components.labelRes
-import com.dollchestra.aperire.ui.designsystem.kit.AperireTopAppBar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,7 +47,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -88,7 +85,6 @@ fun PalettePreviewScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     val currentSeedColor = remember(settings.seedColorHex) {
         if (settings.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX) {
@@ -127,43 +123,35 @@ fun PalettePreviewScreen(
     }
 
     AperireScaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            AperireTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.palette_preview_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                onBack = onBack,
-                actions = {
-                    // 明暗模式切换（真正控制全局 App 的主题模式）
-                    IconButton(
-                        onClick = {
-                            val newMode = if (isAppDark) DarkModePreference.Light else DarkModePreference.Dark
-                            onUpdateDarkMode(newMode)
-                        }
-                    ) {
-                        Icon(
-                            imageVector = if (isAppDark) Icons.Default.DarkMode else Icons.Default.LightMode,
-                            contentDescription = if (isAppDark) {
-                                stringResource(R.string.appearance_theme_mode_dark)
-                            } else {
-                                stringResource(R.string.appearance_theme_mode_light)
-                            },
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                },
-                scrollBehavior = scrollBehavior
-            )
-        }
+        title = stringResource(R.string.palette_preview_title),
+        onBack = onBack,
+        actions = {
+            // 明暗模式切换（真正控制全局 App 的主题模式）
+            IconButton(
+                onClick = {
+                    val newMode = if (isAppDark) DarkModePreference.Light else DarkModePreference.Dark
+                    onUpdateDarkMode(newMode)
+                }
+            ) {
+                Icon(
+                    imageVector = if (isAppDark) Icons.Default.DarkMode else Icons.Default.LightMode,
+                    contentDescription = if (isAppDark) {
+                        stringResource(R.string.appearance_theme_mode_dark)
+                    } else {
+                        stringResource(R.string.appearance_theme_mode_light)
+                    },
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+        },
+        featherBleed = 0.dp,
+        contentHorizontalPadding = 0.dp,
+        contentTopSpacing = 0.dp,
+        contentBottomSpacing = 24.dp,
     ) { innerPadding ->
         LazyColumn(
             contentPadding = PaddingValues(
-                bottom = innerPadding.calculateBottomPadding() + 24.dp
+                bottom = innerPadding.calculateBottomPadding()
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier

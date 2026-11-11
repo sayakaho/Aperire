@@ -18,16 +18,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
-import com.dollchestra.aperire.ui.designsystem.kit.AperireTopAppBar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -93,7 +90,6 @@ em, strong {
 /**
  * 阅读器全局自定义 CSS 样式编辑器页面。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CustomCssEditorScreen(
     onBack: () -> Unit,
@@ -122,54 +118,43 @@ fun CustomCssEditorScreen(
     }
 
     AperireScaffold(
-        modifier = modifier,
-        topBar = {
-            AperireTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.css_editor_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                onBack = onBack,
-                actions = {
-                    IconButton(
-                        onClick = {
-                            editorInstance?.setText(DEFAULT_CSS_TEMPLATE)
-                            if (cssFile.exists()) {
-                                cssFile.delete()
-                            }
-                            viewModel.notifyCustomCssChanged()
-                            Toast.makeText(context, resetToastMessage, Toast.LENGTH_SHORT).show()
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.RestartAlt,
-                            contentDescription = stringResource(R.string.css_editor_reset)
-                        )
+        title = stringResource(R.string.css_editor_title),
+        onBack = onBack,
+        actions = {
+            IconButton(
+                onClick = {
+                    editorInstance?.setText(DEFAULT_CSS_TEMPLATE)
+                    if (cssFile.exists()) {
+                        cssFile.delete()
                     }
-                    FilledTonalButton(
-                        onClick = {
-                            val textToSave = editorInstance?.text?.toString() ?: ""
-                            cssFile.writeText(textToSave)
-                            viewModel.notifyCustomCssChanged()
-                            Toast.makeText(context, savedToastMessage, Toast.LENGTH_SHORT).show()
-                        },
-                        modifier = Modifier.padding(end = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.css_editor_save),
-                            modifier = Modifier.padding(start = 4.dp)
-                        )
-                    }
+                    viewModel.notifyCustomCssChanged()
+                    Toast.makeText(context, resetToastMessage, Toast.LENGTH_SHORT).show()
                 }
-            )
+            ) {
+                Icon(
+                    imageVector = Icons.Default.RestartAlt,
+                    contentDescription = stringResource(R.string.css_editor_reset)
+                )
+            }
+            FilledTonalButton(
+                onClick = {
+                    val textToSave = editorInstance?.text?.toString() ?: ""
+                    cssFile.writeText(textToSave)
+                    viewModel.notifyCustomCssChanged()
+                    Toast.makeText(context, savedToastMessage, Toast.LENGTH_SHORT).show()
+                },
+                modifier = Modifier.padding(end = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = stringResource(R.string.css_editor_save),
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+            }
         },
         bottomBar = {
             // 移动端辅助符号输入条 (Quick Symbol Bar)
@@ -181,7 +166,12 @@ fun CustomCssEditorScreen(
                     }
                 }
             )
-        }
+        },
+        featherEnabled = false,
+        contentHorizontalPadding = 0.dp,
+        contentTopSpacing = 0.dp,
+        contentBottomSpacing = 0.dp,
+        modifier = modifier,
     ) { innerPadding ->
         Column(
             modifier = Modifier

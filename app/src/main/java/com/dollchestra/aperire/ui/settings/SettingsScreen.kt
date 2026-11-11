@@ -2,41 +2,31 @@ package com.dollchestra.aperire.ui.settings
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,7 +99,6 @@ fun SettingsScreen(
     onNavigateToCategory: (SettingsCategory) -> Unit = {},
     onAccountClick: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
-    contentPaddingBottom: PaddingValues = PaddingValues(bottom = 96.dp)
 ) {
     SettingsContent(
         googleProfile = googleProfile,
@@ -121,55 +110,53 @@ fun SettingsScreen(
             }
         },
         actions = actions,
-        contentPaddingBottom = contentPaddingBottom
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsContent(
     googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
     webDavConfig: WebDavConfig = WebDavConfig(),
     onAction: (SettingsAction) -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
-    contentPaddingBottom: PaddingValues = PaddingValues(bottom = 96.dp),
     modifier: Modifier = Modifier
 ) {
     AperireScaffold(
         title = stringResource(R.string.settings_global_title),
+        tier = AperireTopBarTier.Primary,
         actions = actions,
-        contentBottomSpacing = contentPaddingBottom.calculateBottomPadding() + 96.dp,
+        bottomInset = AperireBottomInset.MainFloatingBar,
         modifier = modifier,
     ) { contentPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(contentPadding),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        LazyColumn(
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxSize()
         ) {
-            // 1. 顶部账号项（云端同步）
-            SettingsAccountCard(
-                googleProfile = googleProfile,
-                webDavConfig = webDavConfig,
-                onClick = { onAction(SettingsAction.OpenAccount) }
-            )
+            item(key = "account_card") {
+                SettingsAccountCard(
+                    googleProfile = googleProfile,
+                    webDavConfig = webDavConfig,
+                    onClick = { onAction(SettingsAction.OpenAccount) }
+                )
+            }
 
-            // 2. 分段列表项组（Segmented List Items）
-            SegmentedGroup(
-                outerCorner = 22.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items(
-                    items = SettingsCategory.entries,
-                    key = { it.name }
-                ) { category ->
-                    SegmentedNavigationItem(
-                        title = stringResource(category.titleRes),
-                        subtitle = stringResource(category.descRes),
-                        icon = category.icon,
-                        onClick = { onAction(SettingsAction.NavigateToCategory(category)) }
-                    )
+            item(key = "settings_categories") {
+                SegmentedGroup(
+                    outerCorner = 22.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(
+                        items = SettingsCategory.entries,
+                        key = { it.name }
+                    ) { category ->
+                        SegmentedNavigationItem(
+                            title = stringResource(category.titleRes),
+                            subtitle = stringResource(category.descRes),
+                            icon = category.icon,
+                            onClick = { onAction(SettingsAction.NavigateToCategory(category)) }
+                        )
+                    }
                 }
             }
         }

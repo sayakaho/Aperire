@@ -14,11 +14,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.HistoryEdu
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -26,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
@@ -54,13 +53,12 @@ sealed interface HistoryAction {
 /**
  * 阅读历史屏幕，将历史记录按相对时间与月份划分为分段板块。
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun HistoryScreen(
     viewModel: BookshelfViewModel,
     onOpenBook: (Long, Int?, Boolean) -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
-    contentPaddingBottom: PaddingValues = PaddingValues(bottom = 108.dp),
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
@@ -74,16 +72,12 @@ fun HistoryScreen(
         settings = settings,
         onOpenBook = onOpenBook,
         actions = actions,
-        contentPaddingBottom = contentPaddingBottom,
         sharedTransitionScope = sharedTransitionScope,
         animatedVisibilityScope = animatedVisibilityScope
     )
 }
 
-/**
- * 阅读历史内容展示，支持空状态提示与书籍卡片分段列表。
- */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun HistoryContent(
     history: List<ReadingHistoryEntry>,
@@ -92,7 +86,6 @@ fun HistoryContent(
     onOpenBook: (Long, Int?, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
-    contentPaddingBottom: PaddingValues = PaddingValues(bottom = 108.dp),
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
@@ -128,8 +121,10 @@ fun HistoryContent(
 
     AperireScaffold(
         title = stringResource(R.string.history_title),
+        tier = AperireTopBarTier.Primary,
         actions = actions,
-        contentBottomSpacing = contentPaddingBottom.calculateBottomPadding(),
+        featherEnabled = sections.isNotEmpty(),
+        bottomInset = AperireBottomInset.MainFloatingBar,
         modifier = modifier,
     ) { contentPadding ->
         if (sections.isEmpty()) {
