@@ -26,7 +26,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -115,6 +114,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -696,50 +696,50 @@ fun BookshelfContent(
         modifier = modifier,
     ) { innerPadding ->
         val density = LocalDensity.current
+        val windowInfo = LocalWindowInfo.current
         val topBarBottomDp = innerPadding.calculateTopPadding()
         val topBarHeightPx = with(density) { topBarBottomDp.roundToPx() }
         val contentBottomPadding = innerPadding.calculateBottomPadding()
         val horizontalPadding = AperireScaffoldDefaults.ContentHorizontalPadding
 
         Box(modifier = Modifier.fillMaxSize()) {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val availableWidth = maxWidth
-                val adaptiveColumns = when {
-                    availableWidth < 600.dp -> 3
-                    availableWidth < 840.dp -> 4
-                    availableWidth < 1200.dp -> 6
-                    else -> 8
-                }
-                val columnCount = if (settings.gridColumns in 2..8) {
-                    settings.gridColumns
-                } else {
-                    adaptiveColumns
-                }
+            val availableWidth = with(density) { windowInfo.containerSize.width.toDp() }
+            val adaptiveColumns = when {
+                availableWidth < 600.dp -> 3
+                availableWidth < 840.dp -> 4
+                availableWidth < 1200.dp -> 6
+                else -> 8
+            }
+            val columnCount = if (settings.gridColumns in 2..8) {
+                settings.gridColumns
+            } else {
+                adaptiveColumns
+            }
 
-                val cardStyle = remember(
-                    settings.skeuomorphicCover,
-                    settings.showProgressIndicator,
-                    settings.showCardShadow,
-                    settings.twoLineTitle,
-                    settings.coverOnly
-                ) {
-                    BookCardStyle(
-                        skeuomorphicCover = settings.skeuomorphicCover,
-                        showProgressIndicator = settings.showProgressIndicator,
-                        showCardShadow = settings.showCardShadow,
-                        twoLineTitle = settings.twoLineTitle,
-                        coverOnly = settings.coverOnly
-                    )
-                }
+            val cardStyle = remember(
+                settings.skeuomorphicCover,
+                settings.showProgressIndicator,
+                settings.showCardShadow,
+                settings.twoLineTitle,
+                settings.coverOnly
+            ) {
+                BookCardStyle(
+                    skeuomorphicCover = settings.skeuomorphicCover,
+                    showProgressIndicator = settings.showProgressIndicator,
+                    showCardShadow = settings.showCardShadow,
+                    twoLineTitle = settings.twoLineTitle,
+                    coverOnly = settings.coverOnly
+                )
+            }
 
-                BookshelfDrillDownContainer(
-                    isDetailActive = currentActiveGroup != null,
-                    enabled = !isInSelectionMode && activeModal == BookshelfModal.None,
-                    isTopActiveProvider = currentIsTopActiveProvider,
-                    onDismissRequest = { onAction(BookshelfAction.SetActiveGroup(null)) },
-                    onGestureProgressChange = { drillDownGestureProgress = it },
-                    modifier = Modifier.fillMaxSize(),
-                    masterContent = {
+            BookshelfDrillDownContainer(
+                isDetailActive = currentActiveGroup != null,
+                enabled = !isInSelectionMode && activeModal == BookshelfModal.None,
+                isTopActiveProvider = currentIsTopActiveProvider,
+                onDismissRequest = { onAction(BookshelfAction.SetActiveGroup(null)) },
+                onGestureProgressChange = { drillDownGestureProgress = it },
+                modifier = Modifier.fillMaxSize(),
+                masterContent = {
                         val defaultCategoryDockHeightPx = with(density) { CategoryDockMetrics.SlotHeight.roundToPx() }
                         var categoryDockHeightPx by remember { mutableIntStateOf(defaultCategoryDockHeightPx) }
                         val categoryDockHeightDp = with(density) { categoryDockHeightPx.toDp() }
@@ -929,8 +929,7 @@ fun BookshelfContent(
                             }
                         }
                     }
-                )
-            }
+            )
 
             val snackbarBottom = (contentBottomPadding - AperireScaffoldDefaults.MainTabBottomContentSpacing)
                 .coerceAtLeast(0.dp)

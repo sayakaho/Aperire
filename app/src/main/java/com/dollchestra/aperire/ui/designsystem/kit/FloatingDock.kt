@@ -23,7 +23,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -91,11 +91,12 @@ fun ExpressiveDockTabItem(
     title: String,
     isSelected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPressDown: (() -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
 
-    val selectionProgress by animateFloatAsState(
+    val selectionProgressState = animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "dock_tab_selection"
@@ -107,19 +108,18 @@ fun ExpressiveDockTabItem(
     val activeContent = colors.onSecondaryContainer
     val inactiveContent = colors.onSurfaceVariant
 
-    val contentColor = lerp(inactiveContent, activeContent, selectionProgress)
-
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .height(40.dp)
             .clip(PillShape)
             .drawBehind {
-                if (selectionProgress > 0f) {
-                    val bg = lerp(inactiveBg, activeBg, selectionProgress)
-                    drawRect(bg)
+                val progress = selectionProgressState.value
+                if (progress > 0f) {
+                    drawRect(lerp(inactiveBg, activeBg, progress))
                 }
             }
+            .onPressDownPrewarm(onPressDown)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -132,9 +132,9 @@ fun ExpressiveDockTabItem(
             horizontalArrangement = Arrangement.Center
         ) {
             Icon(
-                imageVector = icon,
+                painter = rememberVectorPainter(icon),
                 contentDescription = title,
-                tint = contentColor,
+                tint = { lerp(inactiveContent, activeContent, selectionProgressState.value) },
                 modifier = Modifier.size(22.dp)
             )
 
@@ -149,7 +149,7 @@ fun ExpressiveDockTabItem(
                         text = title,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = contentColor
+                        color = activeContent
                     )
                 }
             }

@@ -7,9 +7,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -23,7 +21,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.mandatorySystemGestures
@@ -50,6 +47,7 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -62,12 +60,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -79,6 +75,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
@@ -98,6 +95,7 @@ import com.dollchestra.aperire.ui.navigation.MainNavAction
 import com.dollchestra.aperire.ui.navigation.PageLayerTransform
 import com.dollchestra.aperire.ui.navigation.StageScrim
 import com.dollchestra.aperire.ui.navigation.rememberAospStageTransitionController
+import com.dollchestra.aperire.ui.navigation.runStageSlideAnimation
 import com.dollchestra.aperire.ui.navigation.stagePageLayer
 import com.dollchestra.aperire.ui.navigation.toRoute
 import com.dollchestra.aperire.ui.navigation.windowCornerRadius
@@ -206,8 +204,22 @@ fun MainScreen(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
     val currentView = LocalView.current
-    var selectedTab by rememberSaveable { mutableStateOf(MainNavTab.Bookshelf) }
+    val selectedTabState = rememberSaveable { mutableStateOf(MainNavTab.Bookshelf) }
+    var selectedTab by selectedTabState
     var showSearchSheet by rememberSaveable { mutableStateOf(false) }
+    // 冷启动首帧仅挂载当前 Tab；首帧落稳后分帧后台挂载其余 Tab 并常驻组合树，切走仅跳过 place()，彻底消除冷组合与 Lookahead 重建。
+    var mountedTabs by remember { mutableStateOf(setOf(selectedTab)) }
+
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        withFrameNanos { }
+        MainNavTab.entries.forEach { tab ->
+            if (tab !in mountedTabs) {
+                mountedTabs = mountedTabs + tab
+                withFrameNanos { }
+            }
+        }
+    }
 
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -291,24 +303,6 @@ fun MainScreen(
         }
     }
 
-    val visibleTabs by remember {
-        derivedStateOf {
-            if (tabStageController.isPredictiveActive && selectedTab != MainNavTab.Bookshelf) {
-                listOf(MainNavTab.Bookshelf, selectedTab)
-            } else if (peerTabController.isAnimating) {
-                val from = peerTabController.animatingFromTab
-                val to = peerTabController.animatingToTab
-                if (from != null && to != null) {
-                    listOf(from, to)
-                } else {
-                    listOf(selectedTab)
-                }
-            } else {
-                listOf(selectedTab)
-            }
-        }
-    }
-
     val onResumeClick: (() -> Unit)? = remember(lastReadBook, bookshelfViewModel, onAction) {
         lastReadBook?.let { b ->
             {
@@ -321,8 +315,18 @@ fun MainScreen(
 
     val currentIsRtl by rememberUpdatedState(isRtl)
     val currentFallbackSize by rememberUpdatedState(fallbackSize)
+    val onTabPrewarm: (MainNavTab) -> Unit = remember {
+        { tab ->
+            if (tab !in mountedTabs) {
+                mountedTabs = mountedTabs + tab
+            }
+        }
+    }
     val onTabSelected = remember(tabStageController, peerTabController) {
         { targetTab: MainNavTab ->
+            if (targetTab !in mountedTabs) {
+                mountedTabs = mountedTabs + targetTab
+            }
             tabStageController.completePendingCloseNow()
             if (tabStageController.isPredictiveActive) {
                 tabStageController.reset()
@@ -383,79 +387,94 @@ fun MainScreen(
     MainScreenContent(
         selectedTab = selectedTab,
         onTabSelected = onTabSelected,
+        onTabPrewarm = onTabPrewarm,
         onSearchClick = onSearchClick,
         onResumeClick = onResumeClick,
         modifier = Modifier.onSizeChanged { containerSize = it },
         animatedVisibilityScope = animatedVisibilityScope,
     ) {
-        visibleTabs.forEachIndexed { index, tab ->
-            key(tab.name) {
-                if (tabStageController.isPredictiveActive && index > 0) {
-                    StageScrim(tabStageController)
-                }
-                val isExitingPeerTab = peerTabController.isAnimating && tab == peerTabController.animatingFromTab
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            if (tabStageController.isPredictiveActive) {
-                                Modifier.stagePageLayer(
-                                    controller = tabStageController,
-                                    pageKey = tab.name,
+        if (tabStageController.isPredictiveActive) {
+            StageScrim(
+                controller = tabStageController,
+                modifier = Modifier.zIndex(1f),
+            )
+        }
+        MainNavTab.entries.forEach { tab ->
+            if (tab in mountedTabs) {
+                key(tab.name) {
+                    val isVisibleProvider: () -> Boolean = remember(tab, tabStageController, peerTabController) {
+                        {
+                            when {
+                                tabStageController.isPredictiveActive ->
+                                    tab == MainNavTab.Bookshelf || tab == selectedTabState.value
+                                peerTabController.isAnimating ->
+                                    tab == peerTabController.animatingFromTab || tab == peerTabController.animatingToTab
+                                else -> tab == selectedTabState.value
+                            }
+                        }
+                    }
+                    val isInteractiveProvider: () -> Boolean = remember(tab, tabStageController, peerTabController) {
+                        {
+                            !tabStageController.isPredictiveActive &&
+                                !(peerTabController.isAnimating && tab == peerTabController.animatingFromTab) &&
+                                tab == selectedTabState.value
+                        }
+                    }
+                    val transformProvider: () -> PageLayerTransform = remember(tab, tabStageController, peerTabController) {
+                        {
+                            when {
+                                tabStageController.isPredictiveActive -> tabStageController.transformFor(tab.name)
+                                peerTabController.isAnimating -> peerTabController.transformFor(tab)
+                                else -> PageLayerTransform.Identity
+                            }
+                        }
+                    }
+                    val tabZIndex = when {
+                        tabStageController.isPredictiveActive -> if (tab == MainNavTab.Bookshelf) 0f else 2f
+                        peerTabController.isAnimating -> if (tab == peerTabController.animatingToTab) 1f else 0f
+                        else -> 0f
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(tabZIndex)
+                            .stagePageLayer(
+                                transformProvider = transformProvider,
+                                pointerKey = tab.name,
+                                isInteractiveProvider = isInteractiveProvider,
+                                isVisibleProvider = isVisibleProvider,
+                            )
+                    ) {
+                        tabSaveableStateHolder.SaveableStateProvider(tab.name) {
+                            when (tab) {
+                                MainNavTab.Bookshelf -> BookshelfScreen(
+                                    viewModel = bookshelfViewModel,
+                                    onOpenBook = onOpenBook,
+                                    onOpenBookDetail = onOpenBookDetail,
+                                    onNavigateToImport = onNavigateToImport,
+                                    onNavigateToBookManagement = onNavigateToBookManagement,
+                                    onNavigateToCategoryManagement = onNavigateToCategoryManagement,
+                                    actions = themeToggleAction,
+                                    isTopActiveProvider = isBookshelfTopActiveProvider,
                                 )
-                            } else if (peerTabController.isAnimating) {
-                                Modifier.graphicsLayer {
-                                    val transform = peerTabController.transformFor(tab)
-                                    translationX = transform.translationX
-                                    alpha = transform.alpha
-                                }
-                            } else {
-                                Modifier
+                                MainNavTab.History -> HistoryScreen(
+                                    viewModel = bookshelfViewModel,
+                                    onOpenBook = onOpenBook,
+                                    onOpenBookDetail = onOpenBookDetail,
+                                    actions = themeToggleAction,
+                                    sharedTransitionScope = sharedTransitionScope,
+                                    animatedVisibilityScope = animatedVisibilityScope,
+                                )
+                                MainNavTab.Settings -> SettingsScreen(
+                                    googleProfile = googleProfile,
+                                    webDavConfig = webDavConfig,
+                                    onNavigateToCategory = onNavigateToSettingsCategory,
+                                    onPrewarmCategory = onPrewarmSettingsCategory,
+                                    onAccountClick = onAccountClick,
+                                    onPrewarmAccount = onPrewarmAccount,
+                                    actions = themeToggleAction,
+                                )
                             }
-                        )
-                        .then(
-                            if (isExitingPeerTab) {
-                                Modifier.pointerInput(Unit) {
-                                    awaitPointerEventScope {
-                                        while (true) {
-                                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-                                        }
-                                    }
-                                }
-                            } else {
-                                Modifier
-                            }
-                        )
-                ) {
-                    tabSaveableStateHolder.SaveableStateProvider(tab.name) {
-                        when (tab) {
-                            MainNavTab.Bookshelf -> BookshelfScreen(
-                                viewModel = bookshelfViewModel,
-                                onOpenBook = onOpenBook,
-                                onOpenBookDetail = onOpenBookDetail,
-                                onNavigateToImport = onNavigateToImport,
-                                onNavigateToBookManagement = onNavigateToBookManagement,
-                                onNavigateToCategoryManagement = onNavigateToCategoryManagement,
-                                actions = themeToggleAction,
-                                isTopActiveProvider = isBookshelfTopActiveProvider,
-                            )
-                            MainNavTab.History -> HistoryScreen(
-                                viewModel = bookshelfViewModel,
-                                onOpenBook = onOpenBook,
-                                onOpenBookDetail = onOpenBookDetail,
-                                actions = themeToggleAction,
-                                sharedTransitionScope = sharedTransitionScope,
-                                animatedVisibilityScope = animatedVisibilityScope,
-                            )
-                            MainNavTab.Settings -> SettingsScreen(
-                                googleProfile = googleProfile,
-                                webDavConfig = webDavConfig,
-                                onNavigateToCategory = onNavigateToSettingsCategory,
-                                onPrewarmCategory = onPrewarmSettingsCategory,
-                                onAccountClick = onAccountClick,
-                                onPrewarmAccount = onPrewarmAccount,
-                                actions = themeToggleAction,
-                            )
                         }
                     }
                 }
@@ -490,6 +509,7 @@ fun MainScreenContent(
     onSearchClick: () -> Unit,
     onResumeClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    onTabPrewarm: (MainNavTab) -> Unit = {},
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -504,6 +524,7 @@ fun MainScreenContent(
             with(animatedVisibilityScope) {
                 Modifier
                     .align(Alignment.BottomCenter)
+                    .zIndex(10f)
                     .animateEnterExit(
                         enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
                             slideInVertically(
@@ -518,12 +539,15 @@ fun MainScreenContent(
                     )
             }
         } else {
-            Modifier.align(Alignment.BottomCenter)
+            Modifier
+                .align(Alignment.BottomCenter)
+                .zIndex(10f)
         }
 
         MainFloatingNavBar(
             selectedTab = selectedTab,
             onTabSelected = onTabSelected,
+            onTabPrewarm = onTabPrewarm,
             onSearchClick = onSearchClick,
             onResumeClick = onResumeClick,
             modifier = navBarModifier,
@@ -547,10 +571,15 @@ fun MainFloatingNavBar(
     onSearchClick: () -> Unit,
     onResumeClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    onTabPrewarm: (MainNavTab) -> Unit = {},
 ) {
-    val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val mandatoryGesturesBottom = WindowInsets.mandatorySystemGestures.asPaddingValues().calculateBottomPadding()
-    val safeBottomInset = if (navBarsBottom > mandatoryGesturesBottom) navBarsBottom else mandatoryGesturesBottom
+    val density = LocalDensity.current
+    val safeBottomInset = with(density) {
+        maxOf(
+            WindowInsets.navigationBars.getBottom(this),
+            WindowInsets.mandatorySystemGestures.getBottom(this),
+        ).toDp()
+    }
     val isResumeEnabled = onResumeClick != null
 
     Box(
@@ -613,6 +642,7 @@ fun MainFloatingNavBar(
                             icon = tab.icon,
                             title = stringResource(tab.titleRes),
                             isSelected = isSelected,
+                            onPressDown = { onTabPrewarm(tab) },
                             onClick = { onTabSelected(tab) },
                         )
                     }
@@ -730,14 +760,10 @@ internal class PeerTabTransitionController(
 
         animationJob = scope.launch {
             try {
-                animate(
-                    initialValue = 0f,
-                    targetValue = 1f,
-                    animationSpec = tween(
-                        durationMillis = PEER_TAB_DURATION_MS,
-                        easing = LinearEasing,
-                    ),
-                ) { rawFraction, _ ->
+                runStageSlideAnimation(
+                    easing = LinearEasing,
+                    durationMillis = PEER_TAB_DURATION_MS,
+                ) { rawFraction ->
                     val slideFraction = MotionTokens.M3EmphasizedEasing.transform(rawFraction)
                     val enterAlpha = MotionTokens.M3DecelerateEasing.transform(rawFraction)
                     val exitFraction = (rawFraction * (PEER_TAB_DURATION_MS.toFloat() / PEER_EXIT_DURATION_MS)).coerceIn(0f, 1f)

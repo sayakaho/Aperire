@@ -333,36 +333,6 @@ internal class AospStageTransitionController(
         }
     }
 
-    private suspend fun runStageSlideAnimation(
-        easing: Easing,
-        durationMillis: Int,
-        onStep: (slideFraction: Float) -> Unit,
-    ) {
-        val animation = TargetBasedAnimation(
-            animationSpec = tween(
-                durationMillis = durationMillis,
-                easing = easing,
-            ),
-            typeConverter = Float.VectorConverter,
-            initialValue = 0f,
-            targetValue = 1f,
-        )
-        // 首帧跳过后在下一 vsync 直接前置一个帧步长锚定起点，避免 animate() 再额外吐出 1 帧 0f 静止画面。
-        var startTimeNanos = Long.MIN_VALUE
-        while (true) {
-            val finished = withFrameNanos { frameTimeNanos ->
-                if (startTimeNanos == Long.MIN_VALUE) {
-                    startTimeNanos = frameTimeNanos - FIRST_FRAME_STEP_NANOS
-                }
-                val playTimeNanos = (frameTimeNanos - startTimeNanos).coerceAtLeast(0L)
-                val fraction = animation.getValueFromNanos(playTimeNanos).coerceIn(0f, 1f)
-                onStep(fraction)
-                playTimeNanos >= animation.durationNanos
-            }
-            if (finished) break
-        }
-    }
-
     /**
      * 启动 AOSP DefaultCrossActivityBackAnimation 手势预演阶段（Gesture Phase）。
      */
@@ -668,6 +638,36 @@ internal fun rememberAospStageTransitionController(): AospStageTransitionControl
     }
 }
 
+internal suspend fun runStageSlideAnimation(
+    easing: Easing,
+    durationMillis: Int,
+    onStep: (slideFraction: Float) -> Unit,
+) {
+    val animation = TargetBasedAnimation(
+        animationSpec = tween(
+            durationMillis = durationMillis,
+            easing = easing,
+        ),
+        typeConverter = Float.VectorConverter,
+        initialValue = 0f,
+        targetValue = 1f,
+    )
+    // 在下一 vsync 直接前置半帧步长锚定起点，避免 animate() 首帧吐出 0f 造成视觉静止。
+    var startTimeNanos = Long.MIN_VALUE
+    while (true) {
+        val finished = withFrameNanos { frameTimeNanos ->
+            if (startTimeNanos == Long.MIN_VALUE) {
+                startTimeNanos = frameTimeNanos - FIRST_FRAME_STEP_NANOS
+            }
+            val playTimeNanos = (frameTimeNanos - startTimeNanos).coerceAtLeast(0L)
+            val fraction = animation.getValueFromNanos(playTimeNanos).coerceIn(0f, 1f)
+            onStep(fraction)
+            playTimeNanos >= animation.durationNanos
+        }
+        if (finished) break
+    }
+}
+
 /**
  * 舞台页面图层修饰符：在 Draw 阶段应用 [AospStageTransitionController] 的几何变换与动态圆角裁切，
  * 并在非交互态下屏蔽无障碍语义与指针事件。
@@ -675,6 +675,18 @@ internal fun rememberAospStageTransitionController(): AospStageTransitionControl
 internal fun Modifier.stagePageLayer(
     controller: AospStageTransitionController,
     pageKey: String,
+    isInteractiveProvider: () -> Boolean = { true },
+    isVisibleProvider: () -> Boolean = { true },
+): Modifier = stagePageLayer(
+    transformProvider = { controller.transformFor(pageKey) },
+    pointerKey = pageKey,
+    isInteractiveProvider = isInteractiveProvider,
+    isVisibleProvider = isVisibleProvider,
+)
+
+internal fun Modifier.stagePageLayer(
+    transformProvider: () -> PageLayerTransform,
+    pointerKey: Any,
     isInteractiveProvider: () -> Boolean = { true },
     isVisibleProvider: () -> Boolean = { true },
 ): Modifier = this
@@ -687,7 +699,7 @@ internal fun Modifier.stagePageLayer(
         }
     }
     .graphicsLayer {
-        val transform = controller.transformFor(pageKey)
+        val transform = transformProvider()
         transformOrigin = TransformOrigin(0f, 0f)
         scaleX = transform.scale
         scaleY = transform.scale
@@ -697,14 +709,16 @@ internal fun Modifier.stagePageLayer(
         if (transform.cornerRadius > 0.5f) {
             shape = RoundedCornerShape(transform.cornerRadius)
             clip = true
+        } else {
+            clip = false
         }
     }
     .semantics {
-        if (!isInteractiveProvider()) {
+        if (!isVisibleProvider() || !isInteractiveProvider()) {
             hideFromAccessibility()
         }
     }
-    .pointerInput(pageKey) {
+    .pointerInput(pointerKey) {
         awaitPointerEventScope {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -719,9 +733,12 @@ internal fun Modifier.stagePageLayer(
  * 舞台层间预测式返回半透明遮罩（Scrim）。
  */
 @Composable
-internal fun StageScrim(controller: AospStageTransitionController) {
+internal fun StageScrim(
+    controller: AospStageTransitionController,
+    modifier: Modifier = Modifier,
+) {
     Spacer(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .drawBehind {
                 val alpha = controller.scrimAlpha
