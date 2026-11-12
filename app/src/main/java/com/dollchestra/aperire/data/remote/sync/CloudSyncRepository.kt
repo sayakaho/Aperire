@@ -55,13 +55,37 @@ class CloudSyncRepository(
         }
     }
 
+    /** 按当前生效凭据解析优先云渠道；均未配置时返回 null。 */
+    suspend fun resolveActiveService(): CloudServiceType? = when {
+        googleAccountStore.profileFlow.first().isConfigured -> CloudServiceType.GoogleDrive
+        webDavConfigStore.configFlow.first().isValid -> CloudServiceType.WebDAV
+        else -> null
+    }
+
     /** 按当前生效凭据选择渠道拉取；两渠道均未配置时返回 null 内容表示跳过。 */
-    suspend fun pullActive(): Result<String?> = syncMutex.withLock {
-        when {
-            googleAccountStore.profileFlow.first().isConfigured -> pullFromGoogleLocked()
-            webDavConfigStore.configFlow.first().isValid -> pullFromWebDavLocked()
-            else -> Result.success(null)
+    suspend fun pullActive(useAutoSyncScope: Boolean = false): Result<String?> = syncMutex.withLock {
+        when (resolveActiveService()) {
+            CloudServiceType.GoogleDrive -> pullFromGoogleLocked(useAutoSyncScope)
+            CloudServiceType.WebDAV -> pullFromWebDavLocked(useAutoSyncScope)
+            null -> Result.success(null)
         }
+    }
+
+    /** 先拉取合并远端增量，再将当前本地最新快照推送至云端；均未配置时返回 false。 */
+    suspend fun syncActiveBidirectional(useAutoSyncScope: Boolean = true): Result<Boolean> = syncMutex.withLock {
+        val service = resolveActiveService() ?: return@withLock Result.success(false)
+        val pullResult = when (service) {
+            CloudServiceType.GoogleDrive -> pullFromGoogleLocked(useAutoSyncScope)
+            CloudServiceType.WebDAV -> pullFromWebDavLocked(useAutoSyncScope)
+        }
+        if (pullResult.isFailure) {
+            return@withLock Result.failure(pullResult.exceptionOrNull() ?: Exception("Pull failed"))
+        }
+        val uploadResult = when (service) {
+            CloudServiceType.GoogleDrive -> uploadToGoogleLocked(useAutoSyncScope)
+            CloudServiceType.WebDAV -> uploadToWebDavLocked(useAutoSyncScope)
+        }
+        uploadResult.map { true }
     }
 
     fun parseSnapshotSummary(content: String): BackupSnapshotSummary =
@@ -75,41 +99,45 @@ class CloudSyncRepository(
         syncCoordinator.restoreLocalSnapshot(content, scope)
     }
 
-    private suspend fun uploadToGoogleLocked(): Result<Unit> {
+    private suspend fun uploadToGoogleLocked(useAutoSyncScope: Boolean = false): Result<Unit> {
         val token = googleAccessToken().getOrElse { return Result.failure(it) }
         return uploadSnapshotLocked(
             gateway = GoogleDriveGateway(googleDriveClient, token),
             downloadMetadata = { googleDriveClient.downloadText(token, SYNC_METADATA_FILENAME) },
             uploadMetadata = { googleDriveClient.uploadText(token, SYNC_METADATA_FILENAME, it) },
-            recordUpload = googleAccountStore::recordUpload
+            recordUpload = googleAccountStore::recordUpload,
+            useAutoSyncScope = useAutoSyncScope
         )
     }
 
-    private suspend fun pullFromGoogleLocked(): Result<String?> {
+    private suspend fun pullFromGoogleLocked(useAutoSyncScope: Boolean = false): Result<String?> {
         val token = googleAccessToken().getOrElse { return Result.failure(it) }
         return pullSnapshotLocked(
             gateway = GoogleDriveGateway(googleDriveClient, token),
             downloadMetadata = { googleDriveClient.downloadText(token, SYNC_METADATA_FILENAME) },
-            recordSync = googleAccountStore::recordSync
+            recordSync = googleAccountStore::recordSync,
+            useAutoSyncScope = useAutoSyncScope
         )
     }
 
-    private suspend fun uploadToWebDavLocked(): Result<Unit> {
+    private suspend fun uploadToWebDavLocked(useAutoSyncScope: Boolean = false): Result<Unit> {
         val config = webDavConfig().getOrElse { return Result.failure(it) }
         return uploadSnapshotLocked(
             gateway = WebDavGateway(webDavClient, config),
             downloadMetadata = { webDavClient.downloadText(config, SYNC_METADATA_FILENAME) },
             uploadMetadata = { webDavClient.uploadText(config, SYNC_METADATA_FILENAME, it) },
-            recordUpload = webDavConfigStore::recordUpload
+            recordUpload = webDavConfigStore::recordUpload,
+            useAutoSyncScope = useAutoSyncScope
         )
     }
 
-    private suspend fun pullFromWebDavLocked(): Result<String?> {
+    private suspend fun pullFromWebDavLocked(useAutoSyncScope: Boolean = false): Result<String?> {
         val config = webDavConfig().getOrElse { return Result.failure(it) }
         return pullSnapshotLocked(
             gateway = WebDavGateway(webDavClient, config),
             downloadMetadata = { webDavClient.downloadText(config, SYNC_METADATA_FILENAME) },
-            recordSync = webDavConfigStore::recordSync
+            recordSync = webDavConfigStore::recordSync,
+            useAutoSyncScope = useAutoSyncScope
         )
     }
 
@@ -117,7 +145,8 @@ class CloudSyncRepository(
         gateway: RemoteBinaryGateway,
         downloadMetadata: suspend () -> Result<String?>,
         uploadMetadata: suspend (String) -> Result<Unit>,
-        recordUpload: suspend () -> Unit
+        recordUpload: suspend () -> Unit,
+        useAutoSyncScope: Boolean
     ): Result<Unit> {
         val assetUploadResult = assetSynchronizer.uploadLocalAssets(gateway)
         if (assetUploadResult.isFailure) {
@@ -129,7 +158,7 @@ class CloudSyncRepository(
         } else {
             null
         }
-        val payload = syncCoordinator.buildSnapshotPayload()
+        val payload = syncCoordinator.buildSnapshotPayload(useAutoSyncScope = useAutoSyncScope)
         return uploadMetadata(payload).onSuccess {
             recordUpload()
             if (canSyncBinaries && remoteManifestHashes != null) {
@@ -144,13 +173,18 @@ class CloudSyncRepository(
     private suspend fun pullSnapshotLocked(
         gateway: RemoteBinaryGateway,
         downloadMetadata: suspend () -> Result<String?>,
-        recordSync: suspend () -> Unit
+        recordSync: suspend () -> Unit,
+        useAutoSyncScope: Boolean
     ): Result<String?> {
         val result = downloadMetadata()
         val content = result.getOrElse { return Result.failure(it) }
         if (!content.isNullOrBlank()) {
             try {
-                syncCoordinator.mergeRemoteSnapshotToLocal(content, gateway)
+                syncCoordinator.mergeRemoteSnapshotToLocal(
+                    content = content,
+                    gateway = gateway,
+                    useAutoSyncScope = useAutoSyncScope
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -67,6 +67,37 @@ data class StorageBreakdown(
         get() = bookBytes + coverBytes + databaseBytes + cacheBytes
 }
 
+@Serializable
+enum class AutoBackupInterval(val hours: Long) {
+    EVERY_12_HOURS(12L),
+    DAILY(24L),
+    EVERY_3_DAYS(72L),
+    WEEKLY(168L)
+}
+
+/**
+ * 本地定时自动备份策略与目录配置。
+ */
+@Serializable
+data class LocalBackupSettings(
+    val autoBackupEnabled: Boolean = false,
+    val directoryUri: String = "",
+    val directoryDisplayName: String = "",
+    val interval: AutoBackupInterval = AutoBackupInterval.DAILY,
+    val maxRetainedBackups: Int = DEFAULT_MAX_RETAINED_BACKUPS,
+    val scope: DataScopeOptions = DataScopeOptions.ALL,
+    val lastAutoBackupTime: Long = 0L
+) {
+    val hasDirectory: Boolean
+        get() = directoryUri.isNotBlank()
+
+    companion object {
+        const val DEFAULT_MAX_RETAINED_BACKUPS = 5
+        val RETAINED_COUNT_OPTIONS = listOf(3, 5, 10, 20)
+        val DEFAULT = LocalBackupSettings()
+    }
+}
+
 fun SyncSettings.toDataScopeOptions(): DataScopeOptions = DataScopeOptions(
     readingProgress = syncReadingProgress,
     annotations = syncAnnotations,

@@ -78,6 +78,14 @@ fun resolveUserProfile(
     else -> UserProfile()
 }
 
+@Serializable
+enum class AutoSyncInterval(val hours: Long) {
+    EVERY_6_HOURS(6L),
+    EVERY_12_HOURS(12L),
+    DAILY(24L),
+    WEEKLY(168L)
+}
+
 /**
  * 云端同步维度与传输策略配置。
  */
@@ -89,9 +97,30 @@ data class SyncSettings(
     val syncHistory: Boolean = true,
     val syncSettings: Boolean = false,
     val syncBookFiles: Boolean = false,
-    val syncBookFilesWifiOnly: Boolean = true
+    val syncBookFilesWifiOnly: Boolean = true,
+    val autoSyncEnabled: Boolean = false,
+    val autoSyncOnAppStart: Boolean = true,
+    val autoSyncOnExitReader: Boolean = true,
+    val autoSyncWifiOnly: Boolean = true,
+    val autoSyncInterval: AutoSyncInterval = AutoSyncInterval.EVERY_12_HOURS,
+    val autoSyncScope: DataScopeOptions = DEFAULT_AUTO_SYNC_SCOPE
 ) {
+    fun withAutoSyncScope(): SyncSettings = copy(
+        syncReadingProgress = autoSyncScope.readingProgress,
+        syncAnnotations = autoSyncScope.annotations,
+        syncCategories = autoSyncScope.categories,
+        syncHistory = autoSyncScope.readingHistory,
+        syncSettings = autoSyncScope.settings
+    )
+
     companion object {
+        val DEFAULT_AUTO_SYNC_SCOPE = DataScopeOptions(
+            readingProgress = true,
+            annotations = true,
+            categories = true,
+            readingHistory = true,
+            settings = false
+        )
         val DEFAULT = SyncSettings()
     }
 }

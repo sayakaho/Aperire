@@ -49,8 +49,9 @@ class SyncCoordinator(
         encodeDefaults = true
     }
 
-    suspend fun buildSnapshotPayload(): String {
-        val settings = syncSettingsStore.settingsFlow.first()
+    suspend fun buildSnapshotPayload(useAutoSyncScope: Boolean = false): String {
+        val rawSettings = syncSettingsStore.settingsFlow.first()
+        val settings = if (useAutoSyncScope) rawSettings.withAutoSyncScope() else rawSettings
         return json.encodeToString(SyncMetadata.serializer(), buildSnapshotMetadata(settings))
     }
 
@@ -125,8 +126,13 @@ class SyncCoordinator(
             .orEmpty()
     }
 
-    suspend fun mergeRemoteSnapshotToLocal(content: String, gateway: RemoteBinaryGateway) {
-        val settings = syncSettingsStore.settingsFlow.first()
+    suspend fun mergeRemoteSnapshotToLocal(
+        content: String,
+        gateway: RemoteBinaryGateway,
+        useAutoSyncScope: Boolean = false
+    ) {
+        val rawSettings = syncSettingsStore.settingsFlow.first()
+        val settings = if (useAutoSyncScope) rawSettings.withAutoSyncScope() else rawSettings
         val metadata = try {
             json.decodeFromString(SyncMetadata.serializer(), content)
         } catch (e: Exception) {

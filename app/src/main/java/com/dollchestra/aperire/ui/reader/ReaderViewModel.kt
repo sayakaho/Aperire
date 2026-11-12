@@ -67,7 +67,8 @@ class ReaderViewModel(
     private val sessionPauseGraceMs: Long = SESSION_PAUSE_GRACE_MS,
     private val minSessionDurationMs: Long = MIN_READING_SESSION_DURATION_MS,
     private val clockMillis: () -> Long = System::currentTimeMillis,
-    private val ensureBook: suspend (Long) -> Book? = bookLibraryService::ensureFreshBook
+    private val ensureBook: suspend (Long) -> Book? = bookLibraryService::ensureFreshBook,
+    private val onReadingSessionFinished: (() -> Unit)? = null
 ) : ViewModel() {
 
     constructor(
@@ -81,7 +82,10 @@ class ReaderViewModel(
         annotationRepository = AppDataRegistry.annotationRepository(application),
         bookLibraryService = AppDataRegistry.bookLibraryService(application),
         settingsStore = AppDataRegistry.readingSettingsStore(application),
-        bookshelfSettingsStore = AppDataRegistry.bookshelfSettingsStore(application)
+        bookshelfSettingsStore = AppDataRegistry.bookshelfSettingsStore(application),
+        onReadingSessionFinished = {
+            AppDataRegistry.cloudAutoSyncManager(application).requestSyncAfterReading()
+        }
     )
 
     companion object {
@@ -1060,10 +1064,12 @@ class ReaderViewModel(
                         }
                     }
                 } finally {
+                    onReadingSessionFinished?.invoke()
                     backgroundScope.cancel()
                 }
             }
         } else {
+            onReadingSessionFinished?.invoke()
             backgroundScope.cancel()
         }
         synchronized(archiveLock) {

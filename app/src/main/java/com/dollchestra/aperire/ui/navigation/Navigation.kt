@@ -69,6 +69,8 @@ import androidx.lifecycle.VIEW_MODEL_STORE_OWNER_KEY
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.enableSavedStateHandles
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -76,6 +78,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.compose.LocalSavedStateRegistryOwner
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.ui.MainScreen
 import com.dollchestra.aperire.ui.library.BookDetailScreen
@@ -122,7 +125,9 @@ internal class AperireNavEntry<out R : AperireRoute>(
     private val savedStateRegistryController = SavedStateRegistryController.create(this)
 
     init {
+        savedStateRegistryController.performAttach()
         savedStateRegistryController.performRestore(restoredState)
+        enableSavedStateHandles()
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
     }
 
@@ -1131,7 +1136,11 @@ private fun RenderRegularDestination(
     sharedTransitionScope: SharedTransitionScope,
     coverAnimatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
-    CompositionLocalProvider(LocalViewModelStoreOwner provides entry) {
+    CompositionLocalProvider(
+        LocalViewModelStoreOwner provides entry,
+        LocalLifecycleOwner provides entry,
+        LocalSavedStateRegistryOwner provides entry,
+    ) {
         saveableStateHolder.SaveableStateProvider(key = entry.key) {
             when (val route = entry.route) {
                 BookshelfRoute -> {
@@ -1284,7 +1293,11 @@ private fun RenderReaderDestination(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
-    CompositionLocalProvider(LocalViewModelStoreOwner provides readerEntry) {
+    CompositionLocalProvider(
+        LocalViewModelStoreOwner provides readerEntry,
+        LocalLifecycleOwner provides readerEntry,
+        LocalSavedStateRegistryOwner provides readerEntry,
+    ) {
         saveableStateHolder.SaveableStateProvider(key = readerEntry.key) {
             val route = readerEntry.route
             val readerViewModel: ReaderViewModel = viewModel(

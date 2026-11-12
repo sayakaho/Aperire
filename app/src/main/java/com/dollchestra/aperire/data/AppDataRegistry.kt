@@ -5,10 +5,12 @@ import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.data.preferences.BookManagementSettingsStore
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
+import com.dollchestra.aperire.data.preferences.LocalBackupSettingsStore
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
+import com.dollchestra.aperire.data.remote.sync.CloudAutoSyncManager
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
 import com.dollchestra.aperire.data.remote.sync.RemoteAssetSynchronizer
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
@@ -16,6 +18,7 @@ import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
+import com.dollchestra.aperire.data.storage.LocalAutoBackupManager
 import com.dollchestra.aperire.data.storage.StorageInspector
 
 /**
@@ -46,6 +49,7 @@ object AppDataRegistry {
         val webDavConfigStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { WebDavConfigStore(context) }
         val googleAccountStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { GoogleAccountStore(context) }
         val syncSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { SyncSettingsStore(context) }
+        val localBackupSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { LocalBackupSettingsStore(context) }
         val remoteAssetSynchronizer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             RemoteAssetSynchronizer(
                 context = context,
@@ -77,6 +81,20 @@ object AppDataRegistry {
                 syncCoordinator = syncCoordinator,
                 assetSynchronizer = remoteAssetSynchronizer,
                 googleAuthManager = googleAuthManager
+            )
+        }
+        val cloudAutoSyncManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            CloudAutoSyncManager(
+                context = context,
+                syncSettingsStore = syncSettingsStore,
+                cloudSyncRepository = cloudSyncRepository
+            )
+        }
+        val localAutoBackupManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            LocalAutoBackupManager(
+                context = context,
+                settingsStore = localBackupSettingsStore,
+                cloudSyncRepository = cloudSyncRepository
             )
         }
     }
@@ -111,9 +129,15 @@ object AppDataRegistry {
 
     fun syncSettingsStore(context: Context): SyncSettingsStore = holder(context).syncSettingsStore
 
+    fun localBackupSettingsStore(context: Context): LocalBackupSettingsStore = holder(context).localBackupSettingsStore
+
     fun syncCoordinator(context: Context): SyncCoordinator = holder(context).syncCoordinator
 
     fun storageInspector(context: Context): StorageInspector = holder(context).storageInspector
 
     fun cloudSyncRepository(context: Context): CloudSyncRepository = holder(context).cloudSyncRepository
+
+    fun cloudAutoSyncManager(context: Context): CloudAutoSyncManager = holder(context).cloudAutoSyncManager
+
+    fun localAutoBackupManager(context: Context): LocalAutoBackupManager = holder(context).localAutoBackupManager
 }

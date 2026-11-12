@@ -43,6 +43,20 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 
+@Composable
+internal fun formatDataScopeSummary(scope: DataScopeOptions): String {
+    if (scope.isAllSelected) return stringResource(R.string.backup_scope_summary_all)
+    if (!scope.hasAnySelected) return stringResource(R.string.backup_scope_summary_none)
+    val labels = buildList {
+        if (scope.readingProgress) add(stringResource(R.string.accounts_sync_progress))
+        if (scope.annotations) add(stringResource(R.string.accounts_sync_annotations))
+        if (scope.categories) add(stringResource(R.string.accounts_sync_categories))
+        if (scope.readingHistory) add(stringResource(R.string.accounts_sync_history))
+        if (scope.settings) add(stringResource(R.string.accounts_sync_settings))
+    }
+    return labels.joinToString(separator = stringResource(R.string.backup_scope_summary_separator))
+}
+
 /**
  * 数据维度范围选择模态抽屉（支持云端同步与本地数据备份/恢复）。
  */

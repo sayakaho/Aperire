@@ -41,6 +41,8 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QueryStats
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -85,6 +87,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.system.AutoSyncInterval
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.SyncSettings
@@ -93,6 +96,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.settings.DataScopeBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveUserAvatar
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
@@ -124,6 +128,12 @@ sealed interface AccountsAction {
     data class UpdateSyncScope(val scope: DataScopeOptions) : AccountsAction
     data class ToggleSyncBookFiles(val enabled: Boolean) : AccountsAction
     data class ToggleSyncBookFilesWifiOnly(val enabled: Boolean) : AccountsAction
+    data class ToggleAutoSyncEnabled(val enabled: Boolean) : AccountsAction
+    data class UpdateAutoSyncScope(val scope: DataScopeOptions) : AccountsAction
+    data class ToggleAutoSyncOnAppStart(val enabled: Boolean) : AccountsAction
+    data class ToggleAutoSyncOnExitReader(val enabled: Boolean) : AccountsAction
+    data class ToggleAutoSyncWifiOnly(val enabled: Boolean) : AccountsAction
+    data class UpdateAutoSyncInterval(val interval: AutoSyncInterval) : AccountsAction
     data object UploadSnapshot : AccountsAction
     data object SyncSnapshot : AccountsAction
     data object DismissUserMessage : AccountsAction
@@ -161,6 +171,12 @@ fun AccountsSettingsScreen(
                 is AccountsAction.UpdateSyncScope -> viewModel.updateSyncScope(action.scope)
                 is AccountsAction.ToggleSyncBookFiles -> viewModel.setSyncBookFiles(action.enabled)
                 is AccountsAction.ToggleSyncBookFilesWifiOnly -> viewModel.setSyncBookFilesWifiOnly(action.enabled)
+                is AccountsAction.ToggleAutoSyncEnabled -> viewModel.setAutoSyncEnabled(action.enabled)
+                is AccountsAction.UpdateAutoSyncScope -> viewModel.updateAutoSyncScope(action.scope)
+                is AccountsAction.ToggleAutoSyncOnAppStart -> viewModel.setAutoSyncOnAppStart(action.enabled)
+                is AccountsAction.ToggleAutoSyncOnExitReader -> viewModel.setAutoSyncOnExitReader(action.enabled)
+                is AccountsAction.ToggleAutoSyncWifiOnly -> viewModel.setAutoSyncWifiOnly(action.enabled)
+                is AccountsAction.UpdateAutoSyncInterval -> viewModel.setAutoSyncInterval(action.interval)
                 AccountsAction.UploadSnapshot -> viewModel.uploadSnapshot()
                 AccountsAction.SyncSnapshot -> viewModel.syncSnapshot()
                 AccountsAction.DismissUserMessage -> viewModel.clearUserMessage()
@@ -180,6 +196,7 @@ fun AccountsSettingsContent(
     val snackbarHostState = remember { SnackbarHostState() }
     var showUploadScopeSheet by remember { mutableStateOf(false) }
     var showRestoreScopeSheet by remember { mutableStateOf(false) }
+    var showAutoSyncScopeSheet by remember { mutableStateOf(false) }
 
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -289,7 +306,23 @@ fun AccountsSettingsContent(
                 }
             }
 
-            // 5. 书籍大文件同步选项
+            // 5. 自动同步策略（页内平铺，常驻可见并支持提前预配置）
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionHeader(title = stringResource(R.string.accounts_auto_sync_title))
+                    AutoSyncSectionGroup(
+                        syncSettings = uiState.syncSettings,
+                        onToggleEnabled = { onAction(AccountsAction.ToggleAutoSyncEnabled(it)) },
+                        onEditScope = { showAutoSyncScopeSheet = true },
+                        onToggleOnAppStart = { onAction(AccountsAction.ToggleAutoSyncOnAppStart(it)) },
+                        onToggleOnExitReader = { onAction(AccountsAction.ToggleAutoSyncOnExitReader(it)) },
+                        onToggleWifiOnly = { onAction(AccountsAction.ToggleAutoSyncWifiOnly(it)) },
+                        onSelectInterval = { onAction(AccountsAction.UpdateAutoSyncInterval(it)) }
+                    )
+                }
+            }
+
+            // 6. 书籍大文件同步选项
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionHeader(title = stringResource(R.string.accounts_sync_books))
@@ -350,6 +383,15 @@ fun AccountsSettingsContent(
                 showRestoreScopeSheet = false
                 onAction(AccountsAction.SyncSnapshot)
             }
+        )
+    }
+
+    if (showAutoSyncScopeSheet) {
+        DataScopeBottomSheet(
+            scope = uiState.syncSettings.autoSyncScope,
+            onScopeChange = { onAction(AccountsAction.UpdateAutoSyncScope(it)) },
+            onDismissRequest = { showAutoSyncScopeSheet = false },
+            title = stringResource(R.string.accounts_auto_sync_scope)
         )
     }
 }
@@ -868,6 +910,90 @@ private fun GoogleDriveConfigurationContent(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AutoSyncInterval.label(): String = when (this) {
+    AutoSyncInterval.EVERY_6_HOURS -> stringResource(R.string.accounts_auto_sync_interval_6h)
+    AutoSyncInterval.EVERY_12_HOURS -> stringResource(R.string.accounts_auto_sync_interval_12h)
+    AutoSyncInterval.DAILY -> stringResource(R.string.accounts_auto_sync_interval_daily)
+    AutoSyncInterval.WEEKLY -> stringResource(R.string.accounts_auto_sync_interval_weekly)
+}
+
+@Composable
+private fun AutoSyncSectionGroup(
+    syncSettings: SyncSettings,
+    onToggleEnabled: (Boolean) -> Unit,
+    onEditScope: () -> Unit,
+    onToggleOnAppStart: (Boolean) -> Unit,
+    onToggleOnExitReader: (Boolean) -> Unit,
+    onToggleWifiOnly: (Boolean) -> Unit,
+    onSelectInterval: (AutoSyncInterval) -> Unit
+) {
+    SegmentedGroup(
+        outerCorner = 22.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        item(key = "auto_sync_enabled") {
+            SegmentedSwitchItem(
+                title = stringResource(R.string.accounts_auto_sync_switch),
+                subtitle = stringResource(R.string.accounts_auto_sync_switch_desc),
+                icon = Icons.Default.Sync,
+                checked = syncSettings.autoSyncEnabled,
+                onCheckedChange = onToggleEnabled
+            )
+        }
+
+        item(key = "auto_sync_scope") {
+            SegmentedNavigationItem(
+                title = stringResource(R.string.accounts_auto_sync_scope),
+                subtitle = formatDataScopeSummary(syncSettings.autoSyncScope),
+                icon = Icons.Default.Tune,
+                onClick = onEditScope
+            )
+        }
+
+        item(key = "auto_sync_on_start") {
+            SegmentedSwitchItem(
+                title = stringResource(R.string.accounts_auto_sync_on_start),
+                subtitle = stringResource(R.string.accounts_auto_sync_on_start_desc),
+                icon = Icons.Default.CloudDownload,
+                checked = syncSettings.autoSyncOnAppStart,
+                onCheckedChange = onToggleOnAppStart
+            )
+        }
+
+        item(key = "auto_sync_on_exit") {
+            SegmentedSwitchItem(
+                title = stringResource(R.string.accounts_auto_sync_on_exit_reader),
+                subtitle = stringResource(R.string.accounts_auto_sync_on_exit_reader_desc),
+                icon = Icons.Default.CloudUpload,
+                checked = syncSettings.autoSyncOnExitReader,
+                onCheckedChange = onToggleOnExitReader
+            )
+        }
+
+        item(key = "auto_sync_wifi_only") {
+            SegmentedSwitchItem(
+                title = stringResource(R.string.accounts_auto_sync_wifi_only),
+                subtitle = stringResource(R.string.accounts_auto_sync_wifi_only_desc),
+                icon = Icons.Default.Wifi,
+                checked = syncSettings.autoSyncWifiOnly,
+                onCheckedChange = onToggleWifiOnly
+            )
+        }
+
+        item(key = "auto_sync_interval") {
+            SegmentedDropdownItem(
+                title = stringResource(R.string.accounts_auto_sync_interval),
+                selectedValue = syncSettings.autoSyncInterval,
+                options = AutoSyncInterval.entries,
+                onOptionSelected = onSelectInterval,
+                icon = Icons.Default.Schedule,
+                labelProvider = { it.label() }
+            )
         }
     }
 }

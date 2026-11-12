@@ -16,7 +16,9 @@ import com.dollchestra.aperire.data.remote.RemoteHttpException
 import com.dollchestra.aperire.data.remote.RemoteSyncException
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.google.GoogleSignInResult
+import com.dollchestra.aperire.data.remote.sync.CloudAutoSyncManager
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
+import com.dollchestra.aperire.domain.system.AutoSyncInterval
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
@@ -89,7 +91,8 @@ class AccountsSettingsViewModel(
     private val webDavConfigStore: WebDavConfigStore = AppDataRegistry.webDavConfigStore(application),
     private val googleAccountStore: GoogleAccountStore = AppDataRegistry.googleAccountStore(application),
     private val syncSettingsStore: SyncSettingsStore = AppDataRegistry.syncSettingsStore(application),
-    private val googleAuthManager: GoogleAuthManager = AppDataRegistry.googleAuthManager(application)
+    private val googleAuthManager: GoogleAuthManager = AppDataRegistry.googleAuthManager(application),
+    private val cloudAutoSyncManager: CloudAutoSyncManager = AppDataRegistry.cloudAutoSyncManager(application)
 ) : AndroidViewModel(application) {
 
     constructor(
@@ -235,6 +238,12 @@ class AccountsSettingsViewModel(
         }
     }
 
+    fun updateAutoSyncScope(scope: DataScopeOptions) {
+        viewModelScope.launch {
+            syncSettingsStore.updateAutoSyncScope(scope)
+        }
+    }
+
     fun setSyncBookFiles(enabled: Boolean) {
         viewModelScope.launch {
             syncSettingsStore.updateSyncBookFiles(enabled)
@@ -247,6 +256,39 @@ class AccountsSettingsViewModel(
         }
     }
 
+    fun setAutoSyncEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            syncSettingsStore.updateAutoSyncEnabled(enabled)
+            cloudAutoSyncManager.syncWorkSchedule()
+        }
+    }
+
+    fun setAutoSyncOnAppStart(enabled: Boolean) {
+        viewModelScope.launch {
+            syncSettingsStore.updateAutoSyncOnAppStart(enabled)
+        }
+    }
+
+    fun setAutoSyncOnExitReader(enabled: Boolean) {
+        viewModelScope.launch {
+            syncSettingsStore.updateAutoSyncOnExitReader(enabled)
+        }
+    }
+
+    fun setAutoSyncWifiOnly(enabled: Boolean) {
+        viewModelScope.launch {
+            syncSettingsStore.updateAutoSyncWifiOnly(enabled)
+            cloudAutoSyncManager.syncWorkSchedule()
+        }
+    }
+
+    fun setAutoSyncInterval(interval: AutoSyncInterval) {
+        viewModelScope.launch {
+            syncSettingsStore.updateAutoSyncInterval(interval)
+            cloudAutoSyncManager.syncWorkSchedule()
+        }
+    }
+
     fun saveConfig() {
         viewModelScope.launch {
             webDavMutex.withLock {
@@ -254,6 +296,7 @@ class AccountsSettingsViewModel(
                 webDavConfigStore.updateConfig(draft)
                 _webDavState.value = SyncServiceState.Connected()
                 _userMessage.value = UiMessage(R.string.accounts_msg_config_saved)
+                cloudAutoSyncManager.syncWorkSchedule()
             }
         }
     }
@@ -265,6 +308,7 @@ class AccountsSettingsViewModel(
                 _draftConfig.value = WebDavConfig()
                 _webDavState.value = SyncServiceState.Disconnected
                 _userMessage.value = UiMessage(R.string.accounts_msg_config_cleared)
+                cloudAutoSyncManager.syncWorkSchedule()
             }
         }
     }
@@ -323,6 +367,7 @@ class AccountsSettingsViewModel(
                                 googleAccountStore.saveProfile(signInResult.profile)
                                 _googleDriveState.value = SyncServiceState.Connected()
                                 _userMessage.value = UiMessage(R.string.accounts_msg_google_signed_in)
+                                cloudAutoSyncManager.syncWorkSchedule()
                             }
                             is GoogleSignInResult.NeedsResolution -> {
                                 pendingGoogleProfile = signInResult.profile
@@ -361,6 +406,7 @@ class AccountsSettingsViewModel(
                     googleAccountStore.saveProfile(profile)
                     _googleDriveState.value = SyncServiceState.Connected()
                     _userMessage.value = UiMessage(R.string.accounts_msg_google_signed_in)
+                    cloudAutoSyncManager.syncWorkSchedule()
                 } else {
                     val errorMsg = "Google Drive 授权未完成"
                     _googleDriveState.value = SyncServiceState.Error(errorMsg)
@@ -382,6 +428,7 @@ class AccountsSettingsViewModel(
                 googleAccountStore.clearProfile()
                 _googleDriveState.value = SyncServiceState.Disconnected
                 _userMessage.value = UiMessage(R.string.accounts_msg_google_signed_out)
+                cloudAutoSyncManager.syncWorkSchedule()
             }
         }
     }

@@ -16,6 +16,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.lifecycleScope
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.ui.navigation.AperireNavigation
@@ -23,6 +24,8 @@ import com.dollchestra.aperire.ui.reader.LocalVolumeKeyDispatcher
 import com.dollchestra.aperire.ui.reader.VolumeKeyManager
 import com.dollchestra.aperire.ui.reader.host.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -81,5 +84,15 @@ class MainActivity : ComponentActivity() {
         }
 
         ReaderEngineWarmup.warmupOnIdle(applicationContext)
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            AppDataRegistry.cloudAutoSyncManager(applicationContext).syncWorkSchedule()
+            AppDataRegistry.localAutoBackupManager(applicationContext).syncWorkSchedule()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppDataRegistry.cloudAutoSyncManager(applicationContext).requestPullOnForeground()
     }
 }

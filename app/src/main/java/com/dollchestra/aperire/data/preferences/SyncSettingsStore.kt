@@ -5,7 +5,10 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.dollchestra.aperire.domain.system.AutoSyncInterval
+import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.SyncSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -30,6 +33,16 @@ class SyncSettingsStore(context: Context) {
         val SYNC_SETTINGS = booleanPreferencesKey("sync_settings")
         val SYNC_BOOK_FILES = booleanPreferencesKey("sync_book_files")
         val SYNC_BOOK_FILES_WIFI_ONLY = booleanPreferencesKey("sync_book_files_wifi_only")
+        val AUTO_SYNC_ENABLED = booleanPreferencesKey("auto_sync_enabled")
+        val AUTO_SYNC_ON_APP_START = booleanPreferencesKey("auto_sync_on_app_start")
+        val AUTO_SYNC_ON_EXIT_READER = booleanPreferencesKey("auto_sync_on_exit_reader")
+        val AUTO_SYNC_WIFI_ONLY = booleanPreferencesKey("auto_sync_wifi_only")
+        val AUTO_SYNC_INTERVAL = stringPreferencesKey("auto_sync_interval")
+        val AUTO_SYNC_SCOPE_PROGRESS = booleanPreferencesKey("auto_sync_scope_progress")
+        val AUTO_SYNC_SCOPE_ANNOTATIONS = booleanPreferencesKey("auto_sync_scope_annotations")
+        val AUTO_SYNC_SCOPE_CATEGORIES = booleanPreferencesKey("auto_sync_scope_categories")
+        val AUTO_SYNC_SCOPE_HISTORY = booleanPreferencesKey("auto_sync_scope_history")
+        val AUTO_SYNC_SCOPE_SETTINGS = booleanPreferencesKey("auto_sync_scope_settings")
     }
 
     private suspend fun <T> updateKey(key: Preferences.Key<T>, value: T) {
@@ -44,6 +57,14 @@ class SyncSettingsStore(context: Context) {
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
         .map { prefs ->
+            val defaultAutoScope = SyncSettings.DEFAULT_AUTO_SYNC_SCOPE
+            val autoSyncScope = DataScopeOptions(
+                readingProgress = prefs[Keys.AUTO_SYNC_SCOPE_PROGRESS] ?: defaultAutoScope.readingProgress,
+                annotations = prefs[Keys.AUTO_SYNC_SCOPE_ANNOTATIONS] ?: defaultAutoScope.annotations,
+                categories = prefs[Keys.AUTO_SYNC_SCOPE_CATEGORIES] ?: defaultAutoScope.categories,
+                readingHistory = prefs[Keys.AUTO_SYNC_SCOPE_HISTORY] ?: defaultAutoScope.readingHistory,
+                settings = prefs[Keys.AUTO_SYNC_SCOPE_SETTINGS] ?: defaultAutoScope.settings
+            )
             SyncSettings(
                 syncReadingProgress = prefs[Keys.SYNC_READING_PROGRESS] ?: SyncSettings.DEFAULT.syncReadingProgress,
                 syncAnnotations = prefs[Keys.SYNC_ANNOTATIONS] ?: SyncSettings.DEFAULT.syncAnnotations,
@@ -51,7 +72,15 @@ class SyncSettingsStore(context: Context) {
                 syncHistory = prefs[Keys.SYNC_HISTORY] ?: SyncSettings.DEFAULT.syncHistory,
                 syncSettings = prefs[Keys.SYNC_SETTINGS] ?: SyncSettings.DEFAULT.syncSettings,
                 syncBookFiles = prefs[Keys.SYNC_BOOK_FILES] ?: SyncSettings.DEFAULT.syncBookFiles,
-                syncBookFilesWifiOnly = prefs[Keys.SYNC_BOOK_FILES_WIFI_ONLY] ?: SyncSettings.DEFAULT.syncBookFilesWifiOnly
+                syncBookFilesWifiOnly = prefs[Keys.SYNC_BOOK_FILES_WIFI_ONLY] ?: SyncSettings.DEFAULT.syncBookFilesWifiOnly,
+                autoSyncEnabled = prefs[Keys.AUTO_SYNC_ENABLED] ?: SyncSettings.DEFAULT.autoSyncEnabled,
+                autoSyncOnAppStart = prefs[Keys.AUTO_SYNC_ON_APP_START] ?: SyncSettings.DEFAULT.autoSyncOnAppStart,
+                autoSyncOnExitReader = prefs[Keys.AUTO_SYNC_ON_EXIT_READER] ?: SyncSettings.DEFAULT.autoSyncOnExitReader,
+                autoSyncWifiOnly = prefs[Keys.AUTO_SYNC_WIFI_ONLY] ?: SyncSettings.DEFAULT.autoSyncWifiOnly,
+                autoSyncInterval = prefs[Keys.AUTO_SYNC_INTERVAL]?.let { raw ->
+                    runCatching { AutoSyncInterval.valueOf(raw) }.getOrNull()
+                } ?: SyncSettings.DEFAULT.autoSyncInterval,
+                autoSyncScope = autoSyncScope
             )
         }
         .distinctUntilChanged()
@@ -64,7 +93,17 @@ class SyncSettingsStore(context: Context) {
                 prefs[Keys.SYNC_HISTORY] == settings.syncHistory &&
                 prefs[Keys.SYNC_SETTINGS] == settings.syncSettings &&
                 prefs[Keys.SYNC_BOOK_FILES] == settings.syncBookFiles &&
-                prefs[Keys.SYNC_BOOK_FILES_WIFI_ONLY] == settings.syncBookFilesWifiOnly
+                prefs[Keys.SYNC_BOOK_FILES_WIFI_ONLY] == settings.syncBookFilesWifiOnly &&
+                prefs[Keys.AUTO_SYNC_ENABLED] == settings.autoSyncEnabled &&
+                prefs[Keys.AUTO_SYNC_ON_APP_START] == settings.autoSyncOnAppStart &&
+                prefs[Keys.AUTO_SYNC_ON_EXIT_READER] == settings.autoSyncOnExitReader &&
+                prefs[Keys.AUTO_SYNC_WIFI_ONLY] == settings.autoSyncWifiOnly &&
+                prefs[Keys.AUTO_SYNC_INTERVAL] == settings.autoSyncInterval.name &&
+                prefs[Keys.AUTO_SYNC_SCOPE_PROGRESS] == settings.autoSyncScope.readingProgress &&
+                prefs[Keys.AUTO_SYNC_SCOPE_ANNOTATIONS] == settings.autoSyncScope.annotations &&
+                prefs[Keys.AUTO_SYNC_SCOPE_CATEGORIES] == settings.autoSyncScope.categories &&
+                prefs[Keys.AUTO_SYNC_SCOPE_HISTORY] == settings.autoSyncScope.readingHistory &&
+                prefs[Keys.AUTO_SYNC_SCOPE_SETTINGS] == settings.autoSyncScope.settings
             ) {
                 return@edit
             }
@@ -75,10 +114,48 @@ class SyncSettingsStore(context: Context) {
             prefs[Keys.SYNC_SETTINGS] = settings.syncSettings
             prefs[Keys.SYNC_BOOK_FILES] = settings.syncBookFiles
             prefs[Keys.SYNC_BOOK_FILES_WIFI_ONLY] = settings.syncBookFilesWifiOnly
+            prefs[Keys.AUTO_SYNC_ENABLED] = settings.autoSyncEnabled
+            prefs[Keys.AUTO_SYNC_ON_APP_START] = settings.autoSyncOnAppStart
+            prefs[Keys.AUTO_SYNC_ON_EXIT_READER] = settings.autoSyncOnExitReader
+            prefs[Keys.AUTO_SYNC_WIFI_ONLY] = settings.autoSyncWifiOnly
+            prefs[Keys.AUTO_SYNC_INTERVAL] = settings.autoSyncInterval.name
+            prefs[Keys.AUTO_SYNC_SCOPE_PROGRESS] = settings.autoSyncScope.readingProgress
+            prefs[Keys.AUTO_SYNC_SCOPE_ANNOTATIONS] = settings.autoSyncScope.annotations
+            prefs[Keys.AUTO_SYNC_SCOPE_CATEGORIES] = settings.autoSyncScope.categories
+            prefs[Keys.AUTO_SYNC_SCOPE_HISTORY] = settings.autoSyncScope.readingHistory
+            prefs[Keys.AUTO_SYNC_SCOPE_SETTINGS] = settings.autoSyncScope.settings
         }
     }
 
     suspend fun updateSyncBookFiles(enabled: Boolean) = updateKey(Keys.SYNC_BOOK_FILES, enabled)
 
     suspend fun updateSyncBookFilesWifiOnly(enabled: Boolean) = updateKey(Keys.SYNC_BOOK_FILES_WIFI_ONLY, enabled)
+
+    suspend fun updateAutoSyncEnabled(enabled: Boolean) = updateKey(Keys.AUTO_SYNC_ENABLED, enabled)
+
+    suspend fun updateAutoSyncOnAppStart(enabled: Boolean) = updateKey(Keys.AUTO_SYNC_ON_APP_START, enabled)
+
+    suspend fun updateAutoSyncOnExitReader(enabled: Boolean) = updateKey(Keys.AUTO_SYNC_ON_EXIT_READER, enabled)
+
+    suspend fun updateAutoSyncWifiOnly(enabled: Boolean) = updateKey(Keys.AUTO_SYNC_WIFI_ONLY, enabled)
+
+    suspend fun updateAutoSyncInterval(interval: AutoSyncInterval) = updateKey(Keys.AUTO_SYNC_INTERVAL, interval.name)
+
+    suspend fun updateAutoSyncScope(scope: DataScopeOptions) {
+        context.syncSettingsDataStore.edit { prefs ->
+            if (prefs[Keys.AUTO_SYNC_SCOPE_PROGRESS] == scope.readingProgress &&
+                prefs[Keys.AUTO_SYNC_SCOPE_ANNOTATIONS] == scope.annotations &&
+                prefs[Keys.AUTO_SYNC_SCOPE_CATEGORIES] == scope.categories &&
+                prefs[Keys.AUTO_SYNC_SCOPE_HISTORY] == scope.readingHistory &&
+                prefs[Keys.AUTO_SYNC_SCOPE_SETTINGS] == scope.settings
+            ) {
+                return@edit
+            }
+            prefs[Keys.AUTO_SYNC_SCOPE_PROGRESS] = scope.readingProgress
+            prefs[Keys.AUTO_SYNC_SCOPE_ANNOTATIONS] = scope.annotations
+            prefs[Keys.AUTO_SYNC_SCOPE_CATEGORIES] = scope.categories
+            prefs[Keys.AUTO_SYNC_SCOPE_HISTORY] = scope.readingHistory
+            prefs[Keys.AUTO_SYNC_SCOPE_SETTINGS] = scope.settings
+        }
+    }
 }

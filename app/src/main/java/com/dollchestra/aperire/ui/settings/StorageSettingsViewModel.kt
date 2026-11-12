@@ -13,17 +13,21 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.domain.system.AutoBackupInterval
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
 import com.dollchestra.aperire.domain.system.DataScopeOptions
+import com.dollchestra.aperire.domain.system.LocalBackupSettings
 import com.dollchestra.aperire.domain.system.StorageBreakdown
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -454,6 +458,21 @@ class StorageSettingsViewModel(
     private val storageInspector = AppDataRegistry.storageInspector(application)
     private val cloudSyncRepository = AppDataRegistry.cloudSyncRepository(application)
     private val bookRepository = AppDataRegistry.bookRepository(application)
+    private val localBackupSettingsStore = AppDataRegistry.localBackupSettingsStore(application)
+    private val localAutoBackupManager = AppDataRegistry.localAutoBackupManager(application)
+
+    private val _isAutoBackupRunning = MutableStateFlow(false)
+    val isAutoBackupRunning: StateFlow<Boolean> = _isAutoBackupRunning.asStateFlow()
+
+    private val _autoBackupMessage = MutableStateFlow<UiMessage?>(null)
+    val autoBackupMessage: StateFlow<UiMessage?> = _autoBackupMessage.asStateFlow()
+
+    val localBackupSettings: StateFlow<LocalBackupSettings> = localBackupSettingsStore.settingsFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = LocalBackupSettings.DEFAULT
+        )
 
     private val coordinator = StorageSettingsCoordinator(
         scope = viewModelScope,
@@ -535,6 +554,68 @@ class StorageSettingsViewModel(
 
     fun clearUserMessage() {
         coordinator.clearUserMessage()
+    }
+
+    fun clearAutoBackupMessage() {
+        _autoBackupMessage.value = null
+    }
+
+    fun setAutoBackupEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            localBackupSettingsStore.updateAutoBackupEnabled(enabled)
+            localAutoBackupManager.syncWorkSchedule()
+        }
+    }
+
+    fun setAutoBackupDirectory(uri: Uri) {
+        viewModelScope.launch {
+            val displayName = withContext(Dispatchers.IO) {
+                localAutoBackupManager.resolveDirectoryDisplayName(uri)
+            }
+            localBackupSettingsStore.updateDirectory(uri.toString(), displayName)
+            localAutoBackupManager.syncWorkSchedule()
+        }
+    }
+
+    fun onAutoBackupDirectoryPermissionFailed() {
+        _autoBackupMessage.value = UiMessage(R.string.data_backup_auto_folder_permission_error)
+    }
+
+    fun setAutoBackupInterval(interval: AutoBackupInterval) {
+        viewModelScope.launch {
+            localBackupSettingsStore.updateInterval(interval)
+            localAutoBackupManager.syncWorkSchedule()
+        }
+    }
+
+    fun setAutoBackupRetention(count: Int) {
+        viewModelScope.launch {
+            localBackupSettingsStore.updateMaxRetainedBackups(count)
+        }
+    }
+
+    fun setAutoBackupScope(scope: DataScopeOptions) {
+        viewModelScope.launch {
+            localBackupSettingsStore.updateScope(scope)
+        }
+    }
+
+    fun runAutoBackupNow() {
+        if (!_isAutoBackupRunning.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                localAutoBackupManager.runBackupNow()
+                    .onSuccess { fileName ->
+                        _autoBackupMessage.value = UiMessage(R.string.data_backup_auto_run_success, fileName)
+                    }
+                    .onFailure { err ->
+                        if (err is CancellationException) throw err
+                        _autoBackupMessage.value = UiMessage(R.string.data_backup_auto_run_failed, err.describe())
+                    }
+            } finally {
+                _isAutoBackupRunning.value = false
+            }
+        }
     }
 }
 
