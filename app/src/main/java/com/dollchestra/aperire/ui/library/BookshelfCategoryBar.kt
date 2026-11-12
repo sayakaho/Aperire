@@ -64,6 +64,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
@@ -73,6 +74,12 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.DockShape
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+
+object CategoryDockMetrics {
+    val Height: Dp = 38.dp
+    val VerticalPadding: Dp = 4.dp
+    val SlotHeight: Dp = Height + VerticalPadding * 2
+}
 
 /**
  * 书架悬浮分类坞，支持单行惯性滑动切换与平移动态指示器。
@@ -148,7 +155,7 @@ fun BookshelfCategoryFloatingDock(
         shadowElevation = 6.dp,
         modifier = modifier
             .fillMaxWidth()
-            .height(38.dp)
+            .height(CategoryDockMetrics.Height)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

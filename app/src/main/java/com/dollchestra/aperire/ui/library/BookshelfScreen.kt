@@ -1,18 +1,24 @@
 package com.dollchestra.aperire.ui.library
 
+import android.os.SystemClock
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -81,6 +87,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -96,17 +103,25 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
@@ -123,6 +138,7 @@ import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireHeaderFeatherOverlay
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffoldDefaults
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
@@ -133,10 +149,23 @@ import com.dollchestra.aperire.ui.designsystem.kit.CreateCategoryDialog
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
+import com.dollchestra.aperire.ui.navigation.ACTIVITY_OFFSET_DP
+import com.dollchestra.aperire.ui.navigation.ACTIVITY_TRANSITION_MILLIS
+import com.dollchestra.aperire.ui.navigation.computeAospVerticalShift
+import com.dollchestra.aperire.ui.navigation.createAospGestureInterpolator
+import com.dollchestra.aperire.ui.navigation.rememberAospEmphasizedEasing
+import com.dollchestra.aperire.ui.navigation.windowCornerRadius
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlin.math.max
+import kotlin.math.min
+
+private val BOOKSHELF_CONTENT_TOP_SPACING = 6.dp
 
 sealed interface BookshelfAction {
     data class OpenBook(val bookId: Long, val chapterIndex: Int?, val isCover: Boolean) : BookshelfAction
@@ -496,7 +525,7 @@ fun BookshelfContent(
     val isInitialDataLoaded = uiState.isInitialDataLoaded
     val isRefreshing = uiState.isRefreshing
 
-    val pullRefreshState = rememberPullToRefreshState()
+    val masterPullRefreshState = rememberPullToRefreshState()
 
     var interactionState by remember { mutableStateOf(BookshelfInteractionState()) }
     var isPinchingGrid by remember { mutableStateOf(false) }
@@ -589,7 +618,6 @@ fun BookshelfContent(
     var drillDownGestureProgress by remember { mutableFloatStateOf(0f) }
 
     val isContentEmpty = isInitialDataLoaded && books.isEmpty()
-    val showCategoryDock = !isContentEmpty && currentActiveGroup == null
 
     AperireScaffold(
         title = {
@@ -597,6 +625,7 @@ fun BookshelfContent(
                 isInSelectionMode = isInSelectionMode,
                 selectedCount = selectedBookIds.size,
                 activeGroup = currentActiveGroup,
+                cachedGroup = cachedDetailGroup,
                 drillDownGestureProgress = drillDownGestureProgress,
                 selectionBackProgress = selectionBackProgress,
             )
@@ -606,19 +635,15 @@ fun BookshelfContent(
         } else {
             AperireTopBarTier.Primary
         },
-        navigationIcon = if (isInSelectionMode || currentActiveGroup != null) {
-            {
-                BookshelfTopBarNavigationIcon(
-                    isInSelectionMode = isInSelectionMode,
-                    activeGroup = currentActiveGroup,
-                    drillDownGestureProgress = drillDownGestureProgress,
-                    selectionBackProgress = selectionBackProgress,
-                    onCloseSelection = { interactionState = currentInteractionState.clearSelection() },
-                    onBackFromGroup = { onAction(BookshelfAction.SetActiveGroup(null)) },
-                )
-            }
-        } else {
-            null
+        navigationIcon = {
+            BookshelfTopBarNavigationIcon(
+                isInSelectionMode = isInSelectionMode,
+                activeGroup = currentActiveGroup,
+                drillDownGestureProgress = drillDownGestureProgress,
+                selectionBackProgress = selectionBackProgress,
+                onCloseSelection = { interactionState = currentInteractionState.clearSelection() },
+                onBackFromGroup = { onAction(BookshelfAction.SetActiveGroup(null)) },
+            )
         },
         actions = {
             BookshelfTopBarActions(
@@ -641,139 +666,117 @@ fun BookshelfContent(
                 actions = actions,
             )
         },
-        subHeader = {
-            AnimatedVisibility(
-                visible = showCategoryDock,
-                enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                    expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
-                exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium)) +
-                    shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMedium)),
-            ) {
-                BookshelfCategoryFloatingDock(
-                    categories = allCategories,
-                    selectedCategory = selectedCategory,
-                    onCategorySelect = { onAction(BookshelfAction.SelectCategory(it)) },
-                    onAddCategoryClick = {
-                        interactionState = currentInteractionState.openAddCategoryDialog()
-                    },
-                    onManageCategoriesClick = onNavigateToCategoryManagement,
-                    counts = if (settings.showCategoryCount) categoryBookCounts else emptyMap(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                )
-            }
-        },
         scrollBehavior = activeScrollBehavior,
-        featherEnabled = !isContentEmpty,
+        // 外层仅固定纯顶栏，羽化由 Master/Detail 各自绑定自身滚动与扩展头边界绘制，避免跨层高度耦合。
+        featherEnabled = false,
         bottomInset = AperireBottomInset.MainFloatingBar,
-        contentTopSpacing = 6.dp,
+        contentTopSpacing = 0.dp,
         modifier = modifier,
     ) { innerPadding ->
+        val density = LocalDensity.current
+        val topBarBottomDp = innerPadding.calculateTopPadding()
+        val topBarHeightPx = with(density) { topBarBottomDp.roundToPx() }
+        val contentBottomPadding = innerPadding.calculateBottomPadding()
+        val horizontalPadding = AperireScaffoldDefaults.ContentHorizontalPadding
+
         Box(modifier = Modifier.fillMaxSize()) {
-            PullToRefreshBox(
-                isRefreshing = isRefreshing,
-                onRefresh = { onAction(BookshelfAction.Refresh) },
-                state = pullRefreshState,
-                enabled = !isInSelectionMode && activeModal == BookshelfModal.None && !isPinchingGrid,
-                indicator = {
-                    PullToRefreshDefaults.LoadingIndicator(
-                        state = pullRefreshState,
-                        isRefreshing = isRefreshing,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = innerPadding.calculateTopPadding())
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val availableWidth = maxWidth
+                val adaptiveColumns = when {
+                    availableWidth < 600.dp -> 3
+                    availableWidth < 840.dp -> 4
+                    availableWidth < 1200.dp -> 6
+                    else -> 8
+                }
+                val columnCount = if (settings.gridColumns in 2..8) {
+                    settings.gridColumns
+                } else {
+                    adaptiveColumns
+                }
+
+                val cardStyle = remember(
+                    settings.skeuomorphicCover,
+                    settings.showProgressIndicator,
+                    settings.showCardShadow,
+                    settings.twoLineTitle,
+                    settings.coverOnly
+                ) {
+                    BookCardStyle(
+                        skeuomorphicCover = settings.skeuomorphicCover,
+                        showProgressIndicator = settings.showProgressIndicator,
+                        showCardShadow = settings.showCardShadow,
+                        twoLineTitle = settings.twoLineTitle,
+                        coverOnly = settings.coverOnly
                     )
-                },
-                modifier = Modifier.fillMaxSize()
-            ) {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val availableWidth = maxWidth
-                    val adaptiveColumns = when {
-                        availableWidth < 600.dp -> 3
-                        availableWidth < 840.dp -> 4
-                        availableWidth < 1200.dp -> 6
-                        else -> 8
-                    }
-                    val columnCount = if (settings.gridColumns in 2..8) {
-                        settings.gridColumns
-                    } else {
-                        adaptiveColumns
-                    }
+                }
 
-                    val cardStyle = remember(
-                        settings.skeuomorphicCover,
-                        settings.showProgressIndicator,
-                        settings.showCardShadow,
-                        settings.twoLineTitle,
-                        settings.coverOnly
-                    ) {
-                        BookCardStyle(
-                            skeuomorphicCover = settings.skeuomorphicCover,
-                            showProgressIndicator = settings.showProgressIndicator,
-                            showCardShadow = settings.showCardShadow,
-                            twoLineTitle = settings.twoLineTitle,
-                            coverOnly = settings.coverOnly
-                        )
-                    }
+                BookshelfDrillDownContainer(
+                    isDetailActive = currentActiveGroup != null,
+                    enabled = isTopActive && !isInSelectionMode && activeModal == BookshelfModal.None,
+                    onDismissRequest = { onAction(BookshelfAction.SetActiveGroup(null)) },
+                    onGestureProgressChange = { drillDownGestureProgress = it },
+                    modifier = Modifier.fillMaxSize(),
+                    masterContent = {
+                        val defaultCategoryDockHeightPx = with(density) { CategoryDockMetrics.SlotHeight.roundToPx() }
+                        var categoryDockHeightPx by remember { mutableIntStateOf(defaultCategoryDockHeightPx) }
+                        val categoryDockHeightDp = with(density) { categoryDockHeightPx.toDp() }
+                        val masterTopPadding = if (isContentEmpty) {
+                            topBarBottomDp + BOOKSHELF_CONTENT_TOP_SPACING
+                        } else {
+                            topBarBottomDp + categoryDockHeightDp + BOOKSHELF_CONTENT_TOP_SPACING
+                        }
+                        val masterContentPadding = remember(horizontalPadding, masterTopPadding, contentBottomPadding) {
+                            PaddingValues(
+                                start = horizontalPadding,
+                                end = horizontalPadding,
+                                top = masterTopPadding,
+                                bottom = contentBottomPadding
+                            )
+                        }
+                        val masterIndicatorTopPadding = if (isContentEmpty) {
+                            topBarBottomDp
+                        } else {
+                            topBarBottomDp + categoryDockHeightDp
+                        }
 
-                    BookshelfDrillDownContainer(
-                        isDetailActive = currentActiveGroup != null,
-                        enabled = isTopActive && !isInSelectionMode && activeModal == BookshelfModal.None,
-                        onDismissRequest = { onAction(BookshelfAction.SetActiveGroup(null)) },
-                        onGestureProgressChange = { drillDownGestureProgress = it },
-                        modifier = Modifier.fillMaxSize(),
-                        masterContent = {
-                            if (isContentEmpty) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(innerPadding),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    ExpressiveEmptyState(
-                                        icon = Icons.Default.Explore,
-                                        title = stringResource(R.string.bookshelf_empty_title),
-                                        description = stringResource(R.string.bookshelf_empty_desc)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .nestedScroll(masterScrollBehavior.nestedScrollConnection)
+                        ) {
+                            PullToRefreshBox(
+                                isRefreshing = isRefreshing,
+                                onRefresh = { onAction(BookshelfAction.Refresh) },
+                                state = masterPullRefreshState,
+                                enabled = currentActiveGroup == null && !isInSelectionMode && activeModal == BookshelfModal.None && !isPinchingGrid,
+                                indicator = {
+                                    PullToRefreshDefaults.LoadingIndicator(
+                                        state = masterPullRefreshState,
+                                        isRefreshing = isRefreshing,
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .padding(top = masterIndicatorTopPadding)
                                     )
-                                }
-                            } else {
-                                BookshelfItemCanvas(
-                                    items = uiState.displayItems,
-                                    viewMode = settings.viewMode,
-                                    gridColumns = columnCount,
-                                    cardStyle = cardStyle,
-                                    isInitialDataLoaded = isInitialDataLoaded,
-                                    readingProgressMap = readingProgressMap,
-                                    selectedBookIds = selectedBookIds,
-                                    isInSelectionMode = isInSelectionMode,
-                                    directReading = settings.directReading,
-                                    contentPadding = innerPadding,
-                                    onBookClick = { book, lastChapter, isOpeningAsCover ->
-                                        if (isInSelectionMode) {
-                                            toggleBookSelection(book.id)
-                                        } else if (settings.directReading) {
-                                            onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
-                                        } else {
-                                            onAction(BookshelfAction.OpenBookDetail(book.id))
-                                        }
-                                    },
-                                    onBookLongClick = onBookLongClick,
-                                    onGroupClick = { group -> onAction(BookshelfAction.SetActiveGroup(group)) },
-                                    onGroupLongClick = onGroupLongClick,
-                                    onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
-                                    onPinchingChange = { isPinchingGrid = it },
-                                    onScrolledToTop = { masterScrollBehavior.state.contentOffset = 0f }
-                                )
-                            }
-                        },
-                        detailContent = {
-                            val groupToRender = currentActiveGroup ?: cachedDetailGroup
-                            if (groupToRender != null) {
-                                key(groupToRender.type, groupToRender.name) {
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                if (isContentEmpty) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(masterContentPadding),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        ExpressiveEmptyState(
+                                            icon = Icons.Default.Explore,
+                                            title = stringResource(R.string.bookshelf_empty_title),
+                                            description = stringResource(R.string.bookshelf_empty_desc)
+                                        )
+                                    }
+                                } else {
                                     BookshelfItemCanvas(
-                                        items = groupToRender.books.map { BookshelfDisplayItem.SingleBook(it) },
+                                        items = uiState.displayItems,
                                         viewMode = settings.viewMode,
                                         gridColumns = columnCount,
                                         cardStyle = cardStyle,
@@ -782,7 +785,7 @@ fun BookshelfContent(
                                         selectedBookIds = selectedBookIds,
                                         isInSelectionMode = isInSelectionMode,
                                         directReading = settings.directReading,
-                                        contentPadding = innerPadding,
+                                        contentPadding = masterContentPadding,
                                         onBookClick = { book, lastChapter, isOpeningAsCover ->
                                             if (isInSelectionMode) {
                                                 toggleBookSelection(book.id)
@@ -793,20 +796,120 @@ fun BookshelfContent(
                                             }
                                         },
                                         onBookLongClick = onBookLongClick,
-                                        onGroupClick = null,
-                                        onGroupLongClick = null,
+                                        onGroupClick = { group -> onAction(BookshelfAction.SetActiveGroup(group)) },
+                                        onGroupLongClick = onGroupLongClick,
                                         onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
                                         onPinchingChange = { isPinchingGrid = it },
-                                        onScrolledToTop = { detailScrollBehavior.state.contentOffset = 0f }
+                                        onScrolledToTop = { masterScrollBehavior.state.contentOffset = 0f }
+                                    )
+                                }
+                            }
+
+                            if (!isContentEmpty) {
+                                AperireHeaderFeatherOverlay(
+                                    scrollBehavior = masterScrollBehavior,
+                                    headerHeightPx = topBarHeightPx + categoryDockHeightPx,
+                                    topBarHeightPx = topBarHeightPx,
+                                )
+
+                                BookshelfCategoryFloatingDock(
+                                    categories = allCategories,
+                                    selectedCategory = selectedCategory,
+                                    onCategorySelect = { onAction(BookshelfAction.SelectCategory(it)) },
+                                    onAddCategoryClick = {
+                                        interactionState = currentInteractionState.openAddCategoryDialog()
+                                    },
+                                    onManageCategoriesClick = onNavigateToCategoryManagement,
+                                    counts = if (settings.showCategoryCount) categoryBookCounts else emptyMap(),
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .fillMaxWidth()
+                                        .padding(top = topBarBottomDp)
+                                        .onSizeChanged { categoryDockHeightPx = it.height }
+                                        .padding(
+                                            horizontal = horizontalPadding,
+                                            vertical = CategoryDockMetrics.VerticalPadding
+                                        )
+                                )
+                            }
+                        }
+                    },
+                    detailContent = {
+                        val groupToRender = currentActiveGroup ?: cachedDetailGroup
+                        if (groupToRender != null) {
+                            key(groupToRender.type, groupToRender.name) {
+                                val detailPullRefreshState = rememberPullToRefreshState()
+                                val detailContentPadding = remember(horizontalPadding, topBarBottomDp, contentBottomPadding) {
+                                    PaddingValues(
+                                        start = horizontalPadding,
+                                        end = horizontalPadding,
+                                        top = topBarBottomDp + BOOKSHELF_CONTENT_TOP_SPACING,
+                                        bottom = contentBottomPadding
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .nestedScroll(detailScrollBehavior.nestedScrollConnection)
+                                ) {
+                                    PullToRefreshBox(
+                                        isRefreshing = isRefreshing,
+                                        onRefresh = { onAction(BookshelfAction.Refresh) },
+                                        state = detailPullRefreshState,
+                                        enabled = currentActiveGroup != null && !isInSelectionMode && activeModal == BookshelfModal.None && !isPinchingGrid,
+                                        indicator = {
+                                            PullToRefreshDefaults.LoadingIndicator(
+                                                state = detailPullRefreshState,
+                                                isRefreshing = isRefreshing,
+                                                modifier = Modifier
+                                                    .align(Alignment.TopCenter)
+                                                    .padding(top = topBarBottomDp)
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        BookshelfItemCanvas(
+                                            items = groupToRender.books.map { BookshelfDisplayItem.SingleBook(it) },
+                                            viewMode = settings.viewMode,
+                                            gridColumns = columnCount,
+                                            cardStyle = cardStyle,
+                                            isInitialDataLoaded = isInitialDataLoaded,
+                                            readingProgressMap = readingProgressMap,
+                                            selectedBookIds = selectedBookIds,
+                                            isInSelectionMode = isInSelectionMode,
+                                            directReading = settings.directReading,
+                                            contentPadding = detailContentPadding,
+                                            onBookClick = { book, lastChapter, isOpeningAsCover ->
+                                                if (isInSelectionMode) {
+                                                    toggleBookSelection(book.id)
+                                                } else if (settings.directReading) {
+                                                    onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
+                                                } else {
+                                                    onAction(BookshelfAction.OpenBookDetail(book.id))
+                                                }
+                                            },
+                                            onBookLongClick = onBookLongClick,
+                                            onGroupClick = null,
+                                            onGroupLongClick = null,
+                                            onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
+                                            onPinchingChange = { isPinchingGrid = it },
+                                            onScrolledToTop = { detailScrollBehavior.state.contentOffset = 0f }
+                                        )
+                                    }
+
+                                    AperireHeaderFeatherOverlay(
+                                        scrollBehavior = detailScrollBehavior,
+                                        headerHeightPx = topBarHeightPx,
                                     )
                                 }
                             }
                         }
-                    )
-                }
+                    }
+                )
             }
 
-            val snackbarBottom = (innerPadding.calculateBottomPadding() - AperireScaffoldDefaults.MainTabBottomContentSpacing)
+            val snackbarBottom = (contentBottomPadding - AperireScaffoldDefaults.MainTabBottomContentSpacing)
                 .coerceAtLeast(0.dp)
             SnackbarHost(
                 hostState = snackbarHostState,
@@ -905,56 +1008,69 @@ private fun BookshelfTopBarNavigationIcon(
     onCloseSelection: () -> Unit,
     onBackFromGroup: () -> Unit,
 ) {
-    if (isInSelectionMode) {
-        AnimatedVisibility(
-            visible = true,
-            enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                scaleIn(
-                    initialScale = 0.6f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMediumLow
+    AnimatedVisibility(
+        visible = isInSelectionMode || activeGroup != null,
+        enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
+            expandHorizontally(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
+        exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium)) +
+            shrinkHorizontally(animationSpec = spring(stiffness = Spring.StiffnessMedium)),
+    ) {
+        AnimatedContent(
+            targetState = isInSelectionMode,
+            transitionSpec = {
+                (fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
+                    scaleIn(
+                        initialScale = 0.72f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ))
+                    .togetherWith(
+                        fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium)) +
+                            scaleOut(
+                                targetScale = 0.72f,
+                                animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                            )
                     )
-                ),
-            exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                scaleOut(
-                    targetScale = 0.6f,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                )
-        ) {
-            IconButton(
-                onClick = onCloseSelection,
-                modifier = Modifier.graphicsLayer {
-                    if (selectionBackProgress > 0f) {
-                        val s = 1f - selectionBackProgress * 0.25f
-                        scaleX = s
-                        scaleY = s
-                        alpha = (1f - selectionBackProgress * 0.85f).coerceIn(0f, 1f)
+            },
+            label = "bookshelf_nav_icon_mode",
+        ) { inSelection ->
+            if (inSelection) {
+                IconButton(
+                    onClick = onCloseSelection,
+                    modifier = Modifier.graphicsLayer {
+                        if (selectionBackProgress > 0f) {
+                            val s = 1f - selectionBackProgress * 0.25f
+                            scaleX = s
+                            scaleY = s
+                            alpha = (1f - selectionBackProgress * 0.85f).coerceIn(0f, 1f)
+                        }
                     }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = stringResource(R.string.bookshelf_action_close_selection)
+                    )
                 }
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = stringResource(R.string.bookshelf_action_close_selection)
-                )
-            }
-        }
-    } else if (activeGroup != null) {
-        IconButton(
-            onClick = onBackFromGroup,
-            modifier = Modifier.graphicsLayer {
-                if (drillDownGestureProgress > 0f) {
-                    val s = 1f - drillDownGestureProgress * 0.25f
-                    scaleX = s
-                    scaleY = s
-                    alpha = (1f - drillDownGestureProgress * 0.85f).coerceIn(0f, 1f)
+            } else {
+                IconButton(
+                    onClick = onBackFromGroup,
+                    modifier = Modifier.graphicsLayer {
+                        if (drillDownGestureProgress > 0f) {
+                            val s = 1f - drillDownGestureProgress * 0.25f
+                            scaleX = s
+                            scaleY = s
+                            alpha = (1f - drillDownGestureProgress * 0.85f).coerceIn(0f, 1f)
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.action_back)
+                    )
                 }
             }
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = stringResource(R.string.action_back)
-            )
         }
     }
 }
@@ -964,6 +1080,7 @@ private fun BookshelfTopBarTitle(
     isInSelectionMode: Boolean,
     selectedCount: Int,
     activeGroup: BookGroup?,
+    cachedGroup: BookGroup?,
     drillDownGestureProgress: Float,
     selectionBackProgress: Float,
 ) {
@@ -996,7 +1113,8 @@ private fun BookshelfTopBarTitle(
                 )
             }
             2 -> {
-                activeGroup?.let { grp ->
+                val displayGroup = activeGroup ?: cachedGroup
+                displayGroup?.let { grp ->
                     Column(
                         modifier = Modifier.graphicsLayer {
                             if (drillDownGestureProgress > 0f) {
@@ -1210,9 +1328,372 @@ private fun BookshelfTopBarActions(
 // 4. 下钻与物理手势容器 (BookshelfDrillDownContainer)
 // ============================================================================
 
+private const val DRILL_DOWN_BACKWARD_CLOSE_MS = 280
+private const val DRILL_DOWN_TARGET_SCALE = 0.90f
+private const val DRILL_DOWN_CLOSE_END_SCALE = 0.92f
+private const val DRILL_DOWN_MASTER_SINK_SCALE = 0.93f
+private val DRILL_DOWN_EDGE_MARGIN = 8.dp
+private val DRILL_DOWN_MAX_Y_SHIFT = 16.dp
+private val DRILL_DOWN_MAX_CORNER = 24.dp
+private val DRILL_DOWN_MAX_ELEVATION = 10.dp
+private const val DRILL_DOWN_SCRIM_LIGHT = 0.22f
+private const val DRILL_DOWN_SCRIM_DARK = 0.65f
+
+@Stable
+private class BookshelfDrillDownController(
+    initialActive: Boolean,
+    private val scope: CoroutineScope,
+    private val emphasizedEasing: Easing,
+    private val onChromeProgressChange: (Float) -> Unit,
+) {
+    enum class Phase {
+        Idle,
+        Opening,
+        Closing,
+        PredictiveGesture,
+        PredictiveCommit,
+        PredictiveCancel,
+    }
+
+    var phase by mutableStateOf(Phase.Idle)
+        private set
+    var isDetailVisible by mutableStateOf(initialActive)
+        private set
+
+    var masterScale by mutableFloatStateOf(if (initialActive) DRILL_DOWN_MASTER_SINK_SCALE else 1f)
+        private set
+    var masterAlpha by mutableFloatStateOf(if (initialActive) 0f else 1f)
+        private set
+
+    var detailScale by mutableFloatStateOf(1f)
+        private set
+    var detailTranslationX by mutableFloatStateOf(0f)
+        private set
+    var detailTranslationY by mutableFloatStateOf(0f)
+        private set
+    var detailAlpha by mutableFloatStateOf(if (initialActive) 1f else 0f)
+        private set
+    var detailCornerRadiusPx by mutableFloatStateOf(0f)
+        private set
+    var detailShadowElevationPx by mutableFloatStateOf(0f)
+        private set
+    var scrimAlpha by mutableFloatStateOf(0f)
+        private set
+
+    private val gestureInterpolator = createAospGestureInterpolator()
+    private val animatorInterpolator = AccelerateDecelerateInterpolator()
+    private val linearInterpolator = LinearInterpolator()
+
+    private var animationJob: Job? = null
+    private var containerSize = IntSize.Zero
+    private var density = 1f
+    private var maxCornerPx = 0f
+    private var maxElevationPx = 0f
+    private var marginPx = 0f
+    private var maxYShiftPx = 0f
+    private var maxScrimAlpha = DRILL_DOWN_SCRIM_LIGHT
+
+    private var startY = 0f
+    private var touchY = 0f
+    private var swipeEdge = BackEventCompat.EDGE_LEFT
+    private var rawProgress = 0f
+    private var gestureProgress = 0f
+    private var velocity = 0f
+    private var lastEventTime = 0L
+    private var chromeExitProgress = 0f
+
+    fun updateMetrics(
+        size: IntSize,
+        density: Float,
+        windowCornerRadiusPx: Float,
+        darkTheme: Boolean,
+    ) {
+        if (size.width > 0 && size.height > 0) {
+            containerSize = size
+        }
+        this.density = density
+        marginPx = DRILL_DOWN_EDGE_MARGIN.value * density
+        maxYShiftPx = DRILL_DOWN_MAX_Y_SHIFT.value * density
+        maxElevationPx = DRILL_DOWN_MAX_ELEVATION.value * density
+        maxCornerPx = minOf(windowCornerRadiusPx, DRILL_DOWN_MAX_CORNER.value * density)
+        maxScrimAlpha = if (darkTheme) DRILL_DOWN_SCRIM_DARK else DRILL_DOWN_SCRIM_LIGHT
+    }
+
+    fun syncActiveState(active: Boolean) {
+        if (active) {
+            when (phase) {
+                Phase.Opening, Phase.PredictiveGesture, Phase.PredictiveCancel -> Unit
+                Phase.Idle -> if (!isDetailVisible) startOpening()
+                Phase.Closing, Phase.PredictiveCommit -> startOpening()
+            }
+        } else {
+            when (phase) {
+                Phase.Closing, Phase.PredictiveCommit -> Unit
+                Phase.Idle -> if (isDetailVisible) startBackwardClose()
+                Phase.Opening, Phase.PredictiveGesture, Phase.PredictiveCancel -> startBackwardClose()
+            }
+        }
+    }
+
+    fun startPredictiveGesture(touchY: Float, swipeEdge: Int) {
+        if (containerSize.width <= 0 || containerSize.height <= 0) return
+        animationJob?.cancel()
+        animationJob = null
+        this.startY = touchY
+        this.touchY = touchY
+        this.swipeEdge = swipeEdge
+        rawProgress = 0f
+        gestureProgress = 0f
+        velocity = 0f
+        lastEventTime = SystemClock.uptimeMillis()
+        isDetailVisible = true
+        phase = Phase.PredictiveGesture
+        updatePredictiveGestureFrame(0f)
+    }
+
+    fun updatePredictiveGesture(progress: Float, touchY: Float) {
+        if (phase != Phase.PredictiveGesture) return
+        val now = SystemClock.uptimeMillis()
+        val dt = now - lastEventTime
+        val clamped = progress.coerceIn(0f, 1f)
+        if (dt > 0L) {
+            velocity = (clamped - rawProgress) * 1000f / dt
+        }
+        lastEventTime = now
+        this.touchY = touchY
+        updatePredictiveGestureFrame(clamped)
+    }
+
+    fun commitPredictiveBack(onDismissRequest: () -> Unit) {
+        if (phase != Phase.PredictiveGesture) {
+            onDismissRequest()
+            return
+        }
+        animationJob?.cancel()
+        val startScale = detailScale
+        val startX = detailTranslationX
+        val startY = detailTranslationY
+        val startCorner = detailCornerRadiusPx
+        val startElevation = detailShadowElevationPx
+        val startMasterScale = masterScale
+        val startScrimAlpha = scrimAlpha
+        val startVelocity = if (gestureProgress < 0.1f) -1.2f else (-velocity).coerceIn(-10f, 0f)
+        val dir = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+        val targetX = startX + (ACTIVITY_OFFSET_DP * 0.45f * density) * dir
+
+        // 必须先切入 PredictiveCommit 并独立于 PredictiveBackHandler 作用域启动动画，再立即派发退栈状态。
+        phase = Phase.PredictiveCommit
+        animationJob = scope.launch {
+            coroutineScope {
+                val fling = Animatable(1f)
+                val flingJob = launch {
+                    fling.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessLow,
+                            visibilityThreshold = 0.0075f,
+                        ),
+                        initialVelocity = startVelocity,
+                    )
+                }
+                animate(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = ACTIVITY_TRANSITION_MILLIS,
+                        easing = { animatorInterpolator.getInterpolation(it) },
+                    ),
+                ) { fraction, _ ->
+                    val spatialProgress = emphasizedEasing.transform(fraction)
+                    val flingScale = min(fling.value, 1f)
+                    detailScale = lerp(startScale, DRILL_DOWN_TARGET_SCALE, spatialProgress) * flingScale
+                    detailTranslationX = lerp(startX, targetX, spatialProgress)
+                    detailTranslationY = startY
+                    detailAlpha = max(1f - fraction * 5f, 0f)
+                    detailCornerRadiusPx = startCorner
+                    detailShadowElevationPx = startElevation * max(1f - fraction * 3f, 0f)
+                    masterScale = lerp(startMasterScale, 1f, spatialProgress)
+                    masterAlpha = 1f
+                    scrimAlpha = startScrimAlpha * (1f - fraction)
+                }
+                flingJob.cancel()
+            }
+            settleMasterIdle()
+        }
+        onDismissRequest()
+    }
+
+    fun cancelPredictiveBack() {
+        if (phase != Phase.PredictiveGesture) return
+        animationJob?.cancel()
+        phase = Phase.PredictiveCancel
+        animationJob = scope.launch {
+            if (rawProgress > 0f) {
+                animate(
+                    initialValue = rawProgress,
+                    targetValue = 0f,
+                    initialVelocity = velocity,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                        visibilityThreshold = 0.0075f,
+                    ),
+                ) { value, _ ->
+                    updatePredictiveGestureFrame(value.coerceIn(0f, 1f))
+                }
+            }
+            settleDetailIdle()
+        }
+    }
+
+    private fun startOpening() {
+        animationJob?.cancel()
+        val startP = if (phase == Phase.Idle) {
+            0f
+        } else {
+            ((detailScale - DRILL_DOWN_TARGET_SCALE) / (1f - DRILL_DOWN_TARGET_SCALE)).coerceIn(0f, 0.5f)
+        }
+        phase = Phase.Opening
+        isDetailVisible = true
+        detailTranslationX = 0f
+        detailTranslationY = 0f
+        updateChromeProgress(0f)
+
+        animationJob = scope.launch {
+            animate(
+                initialValue = startP,
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ) { value, _ ->
+                val clamped = value.coerceIn(0f, 1f)
+                detailScale = DRILL_DOWN_TARGET_SCALE + (1f - DRILL_DOWN_TARGET_SCALE) * value
+                detailAlpha = (clamped / 0.55f).coerceIn(0f, 1f)
+                detailCornerRadiusPx = (maxCornerPx * 0.8f * (1f - clamped)).coerceAtLeast(0f)
+                detailShadowElevationPx = (maxElevationPx * (1f - clamped)).coerceAtLeast(0f)
+                masterScale = lerp(1f, DRILL_DOWN_MASTER_SINK_SCALE, clamped)
+                masterAlpha = (1f - clamped * 1.4f).coerceIn(0f, 1f)
+                scrimAlpha = maxScrimAlpha * clamped
+            }
+            settleDetailIdle()
+        }
+    }
+
+    private fun startBackwardClose() {
+        animationJob?.cancel()
+        val startScale = detailScale
+        val startAlpha = detailAlpha
+        val startMasterScale = masterScale
+        val startMasterAlpha = masterAlpha
+        phase = Phase.Closing
+        isDetailVisible = true
+        detailTranslationX = 0f
+        detailTranslationY = 0f
+        updateChromeProgress(0f)
+
+        animationJob = scope.launch {
+            animate(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = DRILL_DOWN_BACKWARD_CLOSE_MS,
+                    easing = { linearInterpolator.getInterpolation(it) },
+                ),
+            ) { fraction, _ ->
+                val spatial = emphasizedEasing.transform(fraction)
+                detailScale = lerp(startScale, DRILL_DOWN_CLOSE_END_SCALE, spatial)
+                detailAlpha = max(startAlpha * (1f - fraction * 3.5f), 0f)
+                detailCornerRadiusPx = maxCornerPx * 0.75f * spatial
+                detailShadowElevationPx = maxElevationPx * (1f - fraction)
+                masterScale = lerp(startMasterScale, 1f, spatial)
+                masterAlpha = lerp(startMasterAlpha, 1f, (fraction * 2f).coerceIn(0f, 1f))
+                scrimAlpha = maxScrimAlpha * (1f - fraction)
+            }
+            settleMasterIdle()
+        }
+    }
+
+    private fun updatePredictiveGestureFrame(progress: Float) {
+        rawProgress = progress
+        gestureProgress = gestureInterpolator.getInterpolation(progress)
+
+        val scale = lerp(1f, DRILL_DOWN_TARGET_SCALE, gestureProgress)
+        val width = containerSize.width.toFloat()
+        val height = containerSize.height.toFloat()
+        val dir = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+        val maxLateralShift = max(0f, width * (1f - DRILL_DOWN_TARGET_SCALE) / 2f - marginPx)
+        val maxAllowedYShift = min(
+            maxYShiftPx,
+            max(0f, height * (1f - scale) / 2f - marginPx),
+        )
+
+        detailScale = scale
+        detailTranslationX = maxLateralShift * gestureProgress * dir
+        detailTranslationY = computeAospVerticalShift(
+            touchY = touchY,
+            startY = startY,
+            containerHeight = height,
+            maxShiftPx = maxAllowedYShift,
+        )
+        // 手势预测期顶层卡片始终保持完全不透明，避免两层封面重影。
+        detailAlpha = 1f
+        detailCornerRadiusPx = maxCornerPx * gestureProgress
+        detailShadowElevationPx = maxElevationPx * gestureProgress
+
+        masterScale = DRILL_DOWN_MASTER_SINK_SCALE +
+            (1f - DRILL_DOWN_MASTER_SINK_SCALE) * (0.45f * gestureProgress)
+        masterAlpha = 1f
+        scrimAlpha = maxScrimAlpha * (1f - 0.35f * gestureProgress)
+        updateChromeProgress(gestureProgress)
+    }
+
+    private fun settleDetailIdle() {
+        phase = Phase.Idle
+        isDetailVisible = true
+        detailScale = 1f
+        detailTranslationX = 0f
+        detailTranslationY = 0f
+        detailAlpha = 1f
+        detailCornerRadiusPx = 0f
+        detailShadowElevationPx = 0f
+        masterScale = DRILL_DOWN_MASTER_SINK_SCALE
+        masterAlpha = 0f
+        scrimAlpha = 0f
+        rawProgress = 0f
+        gestureProgress = 0f
+        updateChromeProgress(0f)
+    }
+
+    private fun settleMasterIdle() {
+        phase = Phase.Idle
+        isDetailVisible = false
+        detailScale = DRILL_DOWN_TARGET_SCALE
+        detailTranslationX = 0f
+        detailTranslationY = 0f
+        detailAlpha = 0f
+        detailCornerRadiusPx = 0f
+        detailShadowElevationPx = 0f
+        masterScale = 1f
+        masterAlpha = 1f
+        scrimAlpha = 0f
+        rawProgress = 0f
+        gestureProgress = 0f
+        updateChromeProgress(0f)
+    }
+
+    private fun updateChromeProgress(value: Float) {
+        if (chromeExitProgress != value) {
+            chromeExitProgress = value
+            onChromeProgressChange(value)
+        }
+    }
+}
+
 /**
- * 书架双层原位钻取容器，采用 Material 3 Expressive Shared Axis Z（景深缩放与下潜）空间模型，
- * 支持进出场同轴景深聚焦，与 Android 系统级自适应预测式返回手势（微阻尼牵引、平滑大圆角与背景浮现）。
+ * 书架双层原位钻取容器，在保留外层固定顶栏的前提下承接 AOSP 非线性预测式返回与同轴景深钻取。
  */
 @Composable
 private fun BookshelfDrillDownContainer(
@@ -1224,128 +1705,126 @@ private fun BookshelfDrillDownContainer(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    val fractionAnimatable = remember { Animatable(if (isDetailActive) 1f else 0f) }
-    var isGesturing by remember { mutableStateOf(false) }
-    var gestureProgress by remember { mutableFloatStateOf(0f) }
-    var swipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    val scope = rememberCoroutineScope()
+    val emphasizedEasing = rememberAospEmphasizedEasing()
+    val currentOnGestureProgressChange by rememberUpdatedState(onGestureProgressChange)
+    val controller = remember(scope, emphasizedEasing) {
+        BookshelfDrillDownController(
+            initialActive = isDetailActive,
+            scope = scope,
+            emphasizedEasing = emphasizedEasing,
+            onChromeProgressChange = { currentOnGestureProgressChange(it) },
+        )
+    }
+
+    val view = LocalView.current
+    val density = LocalDensity.current.density
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val cornerRadiusPx = remember(view, density) { view.windowCornerRadius() }
+
+    controller.updateMetrics(
+        size = containerSize,
+        density = density,
+        windowCornerRadiusPx = cornerRadiusPx,
+        darkTheme = isDarkTheme,
+    )
 
     LaunchedEffect(isDetailActive) {
-        if (!isGesturing) {
-            val target = if (isDetailActive) 1f else 0f
-            if (fractionAnimatable.value != target) {
-                val spec = if (target == 1f) {
-                    spring<Float>(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                } else {
-                    spring<Float>(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    )
-                }
-                fractionAnimatable.animateTo(target, spec)
-            }
-        }
+        controller.syncActiveState(isDetailActive)
     }
 
     PredictiveBackHandler(enabled = enabled && isDetailActive) { progressFlow ->
-        isGesturing = true
+        var gestureStarted = false
         try {
             progressFlow.collect { backEvent ->
-                swipeEdge = backEvent.swipeEdge
-                gestureProgress = backEvent.progress.coerceIn(0f, 1f)
-                onGestureProgressChange(gestureProgress)
+                if (!gestureStarted) {
+                    gestureStarted = true
+                    controller.startPredictiveGesture(
+                        touchY = backEvent.touchY,
+                        swipeEdge = backEvent.swipeEdge,
+                    )
+                }
+                controller.updatePredictiveGesture(
+                    progress = backEvent.progress,
+                    touchY = backEvent.touchY,
+                )
             }
-            // 用户松手确认退出：从当前手势深度平滑收敛归零
-            isGesturing = false
-            onGestureProgressChange(0f)
-            fractionAnimatable.snapTo((1f - gestureProgress).coerceIn(0f, 1f))
-            fractionAnimatable.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium
-                )
-            )
-            onDismissRequest()
-        } catch (_: CancellationException) {
-            // 用户取消手势：弹性回弹至 Detail 视口
-            isGesturing = false
-            onGestureProgressChange(0f)
-            fractionAnimatable.snapTo((1f - gestureProgress).coerceIn(0f, 1f))
-            fractionAnimatable.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
-        } finally {
-            isGesturing = false
-            gestureProgress = 0f
-            onGestureProgressChange(0f)
+            if (gestureStarted) {
+                controller.commitPredictiveBack(onDismissRequest)
+            } else {
+                onDismissRequest()
+            }
+        } catch (e: CancellationException) {
+            if (gestureStarted) {
+                controller.cancelPredictiveBack()
+            }
+            throw e
         }
     }
 
-    val currentFraction = if (isGesturing) {
-        (1f - gestureProgress).coerceIn(0f, 1f)
-    } else {
-        fractionAnimatable.value.coerceIn(0f, 1f)
-    }
+    val blockMasterInput = isDetailActive ||
+        controller.phase == BookshelfDrillDownController.Phase.Opening ||
+        controller.detailAlpha > 0.2f
 
-    Box(modifier = modifier.fillMaxSize()) {
-        // 1. 底层 (Master Layer): 当 Detail 激活时平稳下沉至 0.93f 并渐隐，返回时自深处前推浮现至 1.0f
-        val masterScale = 0.93f + 0.07f * (1f - currentFraction)
-        val masterAlpha = (1f - currentFraction).coerceIn(0f, 1f)
-
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { containerSize = it }
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = masterScale
-                    scaleY = masterScale
-                    alpha = masterAlpha
+                    scaleX = controller.masterScale
+                    scaleY = controller.masterScale
+                    alpha = controller.masterAlpha
+                }
+                .pointerInput(blockMasterInput) {
+                    if (blockMasterInput) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    }
                 }
         ) {
             masterContent()
         }
 
-        // 2. 景深遮罩层 (Scrim): 随下钻淡入微弱暗色遮罩，增加 Z 轴纵深反差
-        if (currentFraction > 0.01f) {
+        if (controller.scrimAlpha > 0.001f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.22f * currentFraction))
+                    .background(Color.Black.copy(alpha = controller.scrimAlpha))
             )
         }
 
-        // 3. 顶层 (Detail Layer): 同轴前景落位与阻尼收缩
-        if (currentFraction > 0.001f) {
-            val detailScale = 0.90f + 0.10f * currentFraction
-            val cornerRadius = (20.dp * (1f - currentFraction)).coerceAtLeast(0.dp)
-            val elevation = (10.dp * (1f - currentFraction)).coerceAtLeast(0.dp)
-            val detailAlpha = currentFraction.coerceIn(0f, 1f)
-
-            // 侧滑手势时，沿手势拖拽方向提供极微弱的弹性牵引（最大 24dp，严禁大幅甩卡片）
-            val tensionOffset = if (isGesturing) {
-                val dir = if (swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
-                with(LocalDensity.current) { 24.dp.toPx() } * gestureProgress * dir
-            } else {
-                0f
-            }
-
+        val showDetailLayer = controller.isDetailVisible && (
+            controller.phase == BookshelfDrillDownController.Phase.Opening ||
+                controller.detailAlpha > 0.001f
+            )
+        if (showDetailLayer) {
             Surface(
-                shape = RoundedCornerShape(cornerRadius),
-                shadowElevation = elevation,
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        translationX = tensionOffset
-                        scaleX = detailScale
-                        scaleY = detailScale
-                        alpha = detailAlpha
+                        translationX = controller.detailTranslationX
+                        translationY = controller.detailTranslationY
+                        scaleX = controller.detailScale
+                        scaleY = controller.detailScale
+                        alpha = controller.detailAlpha
+                        shadowElevation = controller.detailShadowElevationPx
+                        if (controller.detailCornerRadiusPx > 0.5f) {
+                            shape = RoundedCornerShape(controller.detailCornerRadiusPx)
+                            clip = true
+                        } else {
+                            shape = RectangleShape
+                            clip = false
+                        }
                     }
             ) {
                 detailContent()

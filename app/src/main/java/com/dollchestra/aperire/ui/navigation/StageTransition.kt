@@ -165,7 +165,7 @@ internal class AospStageTransitionController(
     private var currentClosingRect = Rect.Zero
     private var currentEnteringRect = Rect.Zero
 
-    private val gestureInterpolator = PathInterpolator(0.1f, 0.1f, 0f, 1f)
+    private val gestureInterpolator = createAospGestureInterpolator()
     private val animatorInterpolator = AccelerateDecelerateInterpolator()
     private val linearInterpolator = LinearInterpolator()
 
@@ -558,10 +558,12 @@ internal class AospStageTransitionController(
         targetClosing = targetClosing.translate(Offset(targetX, 0f))
         var closing = lerp(bounds, targetClosing, gestureProgress)
 
-        val deltaY = touchY - startY
-        val yRatio = min(bounds.height / 2f, abs(deltaY)) / (bounds.height / 2f)
-        val deceleratedY = 1f - (1f - yRatio) * (1f - yRatio)
-        val yShift = max(0f, (bounds.height - closing.height) / 2f - marginPx) * deceleratedY * sign(deltaY)
+        val yShift = computeAospVerticalShift(
+            touchY = touchY,
+            startY = startY,
+            containerHeight = bounds.height,
+            maxShiftPx = max(0f, (bounds.height - closing.height) / 2f - marginPx),
+        )
         closing = closing.translate(Offset(0f, yShift))
 
         val startEntering = bounds.translate(Offset(-offsetPx, 0f))
@@ -585,18 +587,43 @@ internal class AospStageTransitionController(
     }
 }
 
+internal fun createAospGestureInterpolator(): PathInterpolator =
+    PathInterpolator(0.1f, 0.1f, 0f, 1f)
+
+internal fun computeAospVerticalShift(
+    touchY: Float,
+    startY: Float,
+    containerHeight: Float,
+    maxShiftPx: Float,
+): Float {
+    if (containerHeight <= 0f || maxShiftPx <= 0f) return 0f
+    val halfHeight = containerHeight / 2f
+    val deltaY = touchY - startY
+    val yRatio = min(halfHeight, abs(deltaY)) / halfHeight
+    val deceleratedY = 1f - (1f - yRatio) * (1f - yRatio)
+    return maxShiftPx * deceleratedY * sign(deltaY)
+}
+
+@Composable
+internal fun rememberAospEmphasizedEasing(): Easing {
+    val context = LocalContext.current
+    return remember(context) {
+        val interpolator = AnimationUtils.loadInterpolator(context, activityInterpolatorResource())
+        Easing { interpolator.getInterpolation(it) }
+    }
+}
+
 /**
  * 记忆并创建 [AospStageTransitionController] 实例，自动绑定当前 Context 与协程作用域。
  */
 @Composable
 internal fun rememberAospStageTransitionController(): AospStageTransitionController {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    return remember(context, scope) {
-        val interpolator = AnimationUtils.loadInterpolator(context, activityInterpolatorResource())
+    val emphasizedEasing = rememberAospEmphasizedEasing()
+    return remember(scope, emphasizedEasing) {
         AospStageTransitionController(
             scope = scope,
-            emphasizedEasing = Easing { interpolator.getInterpolation(it) },
+            emphasizedEasing = emphasizedEasing,
         )
     }
 }
