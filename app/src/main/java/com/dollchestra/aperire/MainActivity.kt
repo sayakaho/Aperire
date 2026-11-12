@@ -1,13 +1,20 @@
 package com.dollchestra.aperire
 
+import android.graphics.Color as AndroidColor
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
@@ -48,6 +55,25 @@ class MainActivity : ComponentActivity() {
             val appearanceSettings by appearanceStore.settingsFlow.collectAsState(initial = initialAppearanceSettings)
 
             AperireTheme(appearanceSettings = appearanceSettings) {
+                val isDark = appearanceSettings.isDark(isSystemInDarkTheme())
+                val windowBackgroundColor = MaterialTheme.colorScheme.surfaceContainer
+
+                DisposableEffect(isDark, windowBackgroundColor) {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.auto(
+                            lightScrim = AndroidColor.TRANSPARENT,
+                            darkScrim = AndroidColor.TRANSPARENT,
+                        ) { isDark },
+                        navigationBarStyle = SystemBarStyle.auto(
+                            lightScrim = AndroidColor.TRANSPARENT,
+                            darkScrim = AndroidColor.TRANSPARENT,
+                        ) { isDark },
+                    )
+                    window.isNavigationBarContrastEnforced = false
+                    window.setBackgroundDrawable(ColorDrawable(windowBackgroundColor.toArgb()))
+                    onDispose {}
+                }
+
                 CompositionLocalProvider(LocalVolumeKeyDispatcher provides volumeKeyManager) {
                     AperireNavigation(appearanceSettings = appearanceSettings)
                 }

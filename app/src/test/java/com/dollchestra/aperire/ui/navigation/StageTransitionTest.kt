@@ -83,11 +83,13 @@ class StageTransitionTest {
     @Test
     fun `startForwardOpen separates ForwardOpen from ForwardSettleHold before final reset`() {
         val controller = createController()
+        val widthPx = 1080f
 
         controller.startForwardOpen(
             exitingBottomKey = "bottom",
             enteringTopKey = "top",
-            density = 3f,
+            containerWidthPx = widthPx,
+            darkTheme = true,
             isRtl = false,
         )
 
@@ -100,6 +102,10 @@ class StageTransitionTest {
         assertFalse(controller.isExiting("bottom"))
         assertEquals("bottom", controller.bottomKey)
         assertEquals("top", controller.topKey)
+        assertEquals(widthPx, controller.topTransform.translationX, 0.01f)
+        assertEquals(1f, controller.topTransform.alpha, 0.0001f)
+        assertEquals(0f, controller.bottomTransform.translationX, 0.01f)
+        assertEquals(1f, controller.bottomTransform.alpha, 0.0001f)
 
         drainFramesOnly()
 
@@ -111,7 +117,9 @@ class StageTransitionTest {
         assertEquals("bottom", controller.bottomKey)
         assertEquals("top", controller.topKey)
         assertEquals(PageLayerTransform.Identity, controller.topTransform)
-        assertEquals(0f, controller.bottomTransform.alpha, 0.0001f)
+        assertEquals(-widthPx * 0.25f, controller.bottomTransform.translationX, 0.01f)
+        assertEquals(1f, controller.bottomTransform.alpha, 0.0001f)
+        assertEquals(0f, controller.scrimAlpha, 0.0001f)
 
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(150, TimeUnit.MILLISECONDS)
         assertTrue(controller.isActive)
@@ -128,6 +136,54 @@ class StageTransitionTest {
     }
 
     @Test
+    fun `forward and backward transitions keep both pages opaque without uncovered edge gaps`() {
+        val controller = createController()
+        val widthPx = 1080f
+
+        controller.startForwardOpen(
+            exitingBottomKey = "bottom",
+            enteringTopKey = "top",
+            containerWidthPx = widthPx,
+            darkTheme = true,
+            isRtl = false,
+        )
+
+        idleMainLooper()
+        repeat(20) {
+            frameClock.advanceFrame(16_000_000L)
+            idleMainLooper()
+            assertEquals(1f, controller.topTransform.alpha, 0.0001f)
+            assertEquals(1f, controller.bottomTransform.alpha, 0.0001f)
+            assertTrue(controller.topTransform.translationX <= widthPx + controller.bottomTransform.translationX + 0.01f)
+            assertTrue(controller.scrimAlpha > 0f)
+        }
+        drainAllAnimations(controller)
+
+        var finishedCount = 0
+        controller.startBackwardClose(
+            enteringBottomKey = "bottom",
+            exitingTopKey = "top",
+            containerWidthPx = widthPx,
+            darkTheme = true,
+            isRtl = false,
+            onFinished = { finishedCount++ },
+        )
+
+        idleMainLooper()
+        repeat(20) {
+            frameClock.advanceFrame(16_000_000L)
+            idleMainLooper()
+            assertEquals(1f, controller.topTransform.alpha, 0.0001f)
+            assertEquals(1f, controller.bottomTransform.alpha, 0.0001f)
+            assertTrue(controller.topTransform.translationX <= widthPx + controller.bottomTransform.translationX + 0.01f)
+            assertTrue(controller.scrimAlpha > 0f)
+        }
+        drainAllAnimations(controller)
+        assertEquals(1, finishedCount)
+        assertEquals(0f, controller.scrimAlpha, 0.0001f)
+    }
+
+    @Test
     fun `startBackwardClose sets exiting semantics, invokes onFinished, and resets`() {
         val controller = createController()
         var finishedCount = 0
@@ -135,7 +191,8 @@ class StageTransitionTest {
         controller.startBackwardClose(
             enteringBottomKey = "bottom",
             exitingTopKey = "top",
-            density = 3f,
+            containerWidthPx = 1080f,
+            darkTheme = false,
             isRtl = false,
             onFinished = { finishedCount++ },
         )
@@ -299,7 +356,8 @@ class StageTransitionTest {
         controller.startForwardOpen(
             exitingBottomKey = "bottom",
             enteringTopKey = "top",
-            density = 3f,
+            containerWidthPx = 1080f,
+            darkTheme = false,
             isRtl = false,
         )
         drainFramesOnly()
@@ -321,7 +379,8 @@ class StageTransitionTest {
         controller.startBackwardClose(
             enteringBottomKey = "bottom",
             exitingTopKey = "top",
-            density = 3f,
+            containerWidthPx = 1080f,
+            darkTheme = false,
             isRtl = false,
             onFinished = { finishedCount++ },
         )

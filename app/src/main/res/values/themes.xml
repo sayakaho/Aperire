@@ -6,5 +6,7 @@
         <item name="postSplashScreenTheme">@style/Theme.Aperire</item>
     </style>
 
-    <style name="Theme.Aperire" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Aperire" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/background_light</item>
+    </style>
 </resources>

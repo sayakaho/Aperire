@@ -24,9 +24,11 @@ import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -40,6 +42,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -403,7 +406,12 @@ internal class NavigationState(
         entry.clear()
     }
 
-    fun openReader(route: ReaderRoute, density: Float, isRtl: Boolean) {
+    fun openReader(
+        route: ReaderRoute,
+        containerWidthPx: Float,
+        darkTheme: Boolean,
+        isRtl: Boolean,
+    ) {
         cancelCoverTransitionJob()
         stageController.completePendingCloseNow()
         stageController.reset()
@@ -441,13 +449,18 @@ internal class NavigationState(
             stageController.startForwardOpen(
                 exitingBottomKey = previousTop.key,
                 enteringTopKey = entry.key,
-                density = density,
+                containerWidthPx = containerWidthPx,
+                darkTheme = darkTheme,
                 isRtl = isRtl,
             )
         }
     }
 
-    fun closeReaderByClick(density: Float, isRtl: Boolean) {
+    fun closeReaderByClick(
+        containerWidthPx: Float,
+        darkTheme: Boolean,
+        isRtl: Boolean,
+    ) {
         if (stageController.isClosing) return
         when (val current = readerStageState) {
             is ReaderStageState.Closed,
@@ -478,7 +491,8 @@ internal class NavigationState(
                 stageController.startBackwardClose(
                     enteringBottomKey = enteringBottom.key,
                     exitingTopKey = readerEntry.key,
-                    density = density,
+                    containerWidthPx = containerWidthPx,
+                    darkTheme = darkTheme,
                     isRtl = isRtl,
                     onFinished = {
                         if (readerStageState == ReaderStageState.ClosingContent(readerEntry)) {
@@ -490,10 +504,15 @@ internal class NavigationState(
         }
     }
 
-    fun navigateTo(route: AperireRoute, density: Float, isRtl: Boolean) {
+    fun navigateTo(
+        route: AperireRoute,
+        containerWidthPx: Float,
+        darkTheme: Boolean,
+        isRtl: Boolean,
+    ) {
         stageController.completePendingCloseNow()
         when (route) {
-            is ReaderRoute -> openReader(route, density, isRtl)
+            is ReaderRoute -> openReader(route, containerWidthPx, darkTheme, isRtl)
             is RegularRoute -> {
                 if (regularStack.lastOrNull()?.route == route) return
                 val previousTop = regularStack.last()
@@ -509,18 +528,29 @@ internal class NavigationState(
                 stageController.startForwardOpen(
                     exitingBottomKey = exitingKey,
                     enteringTopKey = newEntry.key,
-                    density = density,
+                    containerWidthPx = containerWidthPx,
+                    darkTheme = darkTheme,
                     isRtl = isRtl,
                 )
             }
         }
     }
 
-    fun suspendReaderAndNavigateToDetail(bookId: Long, density: Float, isRtl: Boolean) {
-        suspendReaderAndNavigate(BookDetailRoute(bookId), density, isRtl)
+    fun suspendReaderAndNavigateToDetail(
+        bookId: Long,
+        containerWidthPx: Float,
+        darkTheme: Boolean,
+        isRtl: Boolean,
+    ) {
+        suspendReaderAndNavigate(BookDetailRoute(bookId), containerWidthPx, darkTheme, isRtl)
     }
 
-    fun suspendReaderAndNavigate(route: RegularRoute, density: Float, isRtl: Boolean) {
+    fun suspendReaderAndNavigate(
+        route: RegularRoute,
+        containerWidthPx: Float,
+        darkTheme: Boolean,
+        isRtl: Boolean,
+    ) {
         when (val current = readerStageState) {
             is ReaderStageState.OpeningCover,
             is ReaderStageState.ActiveCover -> {
@@ -537,10 +567,14 @@ internal class NavigationState(
             is ReaderStageState.ClosingCover,
             is ReaderStageState.ClosingContent -> Unit
         }
-        navigateTo(route, density, isRtl)
+        navigateTo(route, containerWidthPx, darkTheme, isRtl)
     }
 
-    fun popBackStackByClick(density: Float, isRtl: Boolean) {
+    fun popBackStackByClick(
+        containerWidthPx: Float,
+        darkTheme: Boolean,
+        isRtl: Boolean,
+    ) {
         if (stageController.isClosing) return
         when (val current = readerStageState) {
             is ReaderStageState.SuspendedUnderRegular -> {
@@ -549,7 +583,8 @@ internal class NavigationState(
                 stageController.startBackwardClose(
                     enteringBottomKey = current.entry.key,
                     exitingTopKey = closingTop.key,
-                    density = density,
+                    containerWidthPx = containerWidthPx,
+                    darkTheme = darkTheme,
                     isRtl = isRtl,
                     onFinished = {
                         removeRegularEntryAndCleanup(closingTop)
@@ -560,7 +595,7 @@ internal class NavigationState(
             is ReaderStageState.OpeningCover,
             is ReaderStageState.ActiveCover,
             is ReaderStageState.ActiveContent -> {
-                closeReaderByClick(density, isRtl)
+                closeReaderByClick(containerWidthPx, darkTheme, isRtl)
             }
             is ReaderStageState.CoverPredictiveBack,
             is ReaderStageState.ClosingCover,
@@ -572,7 +607,8 @@ internal class NavigationState(
                 stageController.startBackwardClose(
                     enteringBottomKey = enteringBottom.key,
                     exitingTopKey = closingTop.key,
-                    density = density,
+                    containerWidthPx = containerWidthPx,
+                    darkTheme = darkTheme,
                     isRtl = isRtl,
                     onFinished = { removeRegularEntryAndCleanup(closingTop) },
                 )
@@ -678,7 +714,7 @@ internal class NavigationState(
                             cleanupReaderEntry(readerEntry)
                         }
                     },
-                    onClickFallback = { closeReaderByClick(density, isRtl) },
+                    onClickFallback = { closeReaderByClick(size.width.toFloat(), darkTheme, isRtl) },
                 )
                 if (readerStageState == ReaderStageState.ActiveContent(readerEntry) && stageController.isClosing) {
                     readerStageState = ReaderStageState.ClosingContent(readerEntry)
@@ -716,7 +752,7 @@ internal class NavigationState(
                     resumeSuspendedReader()
                 }
             },
-            onClickFallback = { popBackStackByClick(density, isRtl) },
+            onClickFallback = { popBackStackByClick(size.width.toFloat(), darkTheme, isRtl) },
         )
     }
 
@@ -861,11 +897,15 @@ fun AperireNavigation(
         )
     }
 
-    val navigateTo: (AperireRoute) -> Unit = remember(navigator, density, isRtl) {
-        { route -> navigator.navigateTo(route, density, isRtl) }
+    val currentStageWidthPx by rememberUpdatedState(effectiveStageSize.width.toFloat())
+    val currentIsRtl by rememberUpdatedState(isRtl)
+    val currentIsDarkTheme by rememberUpdatedState(isDarkTheme)
+
+    val navigateTo: (AperireRoute) -> Unit = remember(navigator) {
+        { route -> navigator.navigateTo(route, currentStageWidthPx, currentIsDarkTheme, currentIsRtl) }
     }
-    val popBackStack: () -> Unit = remember(navigator, density, isRtl) {
-        { navigator.popBackStackByClick(density, isRtl) }
+    val popBackStack: () -> Unit = remember(navigator) {
+        { navigator.popBackStackByClick(currentStageWidthPx, currentIsDarkTheme, currentIsRtl) }
     }
 
     SharedTransitionLayout {
@@ -875,6 +915,7 @@ fun AperireNavigation(
             modifier = Modifier
                 .fillMaxSize()
                 .clipToBounds()
+                .background(MaterialTheme.colorScheme.surfaceContainer)
                 .onSizeChanged {
                     if (stageSize != it) {
                         stageSize = it
@@ -996,15 +1037,36 @@ fun AperireNavigation(
                                 saveableStateHolder = saveableStateHolder,
                                 application = application,
                                 isParentTransitioning = navigator.isReaderTransitioningOut,
-                                onBack = { navigator.closeReaderByClick(density, isRtl) },
+                                onBack = {
+                                    navigator.closeReaderByClick(
+                                        containerWidthPx = currentStageWidthPx,
+                                        darkTheme = currentIsDarkTheme,
+                                        isRtl = currentIsRtl,
+                                    )
+                                },
                                 onNavigateToBookDetail = { bookId ->
-                                    navigator.suspendReaderAndNavigateToDetail(bookId, density, isRtl)
+                                    navigator.suspendReaderAndNavigateToDetail(
+                                        bookId = bookId,
+                                        containerWidthPx = currentStageWidthPx,
+                                        darkTheme = currentIsDarkTheme,
+                                        isRtl = currentIsRtl,
+                                    )
                                 },
                                 onNavigateToCustomCss = {
-                                    navigator.suspendReaderAndNavigate(CustomCssEditorRoute, density, isRtl)
+                                    navigator.suspendReaderAndNavigate(
+                                        route = CustomCssEditorRoute,
+                                        containerWidthPx = currentStageWidthPx,
+                                        darkTheme = currentIsDarkTheme,
+                                        isRtl = currentIsRtl,
+                                    )
                                 },
                                 onNavigateToFontSettings = {
-                                    navigator.suspendReaderAndNavigate(ReaderFontSettingsRoute, density, isRtl)
+                                    navigator.suspendReaderAndNavigate(
+                                        route = ReaderFontSettingsRoute,
+                                        containerWidthPx = currentStageWidthPx,
+                                        darkTheme = currentIsDarkTheme,
+                                        isRtl = currentIsRtl,
+                                    )
                                 },
                                 onCoverChapterChanged = navigator::onCoverChapterChanged,
                                 sharedTransitionScope = sharedTransitionScope,

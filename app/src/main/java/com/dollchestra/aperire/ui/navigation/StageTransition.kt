@@ -7,7 +7,6 @@ import android.view.RoundedCorner
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.AnimationUtils
-import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
 import androidx.activity.BackEventCompat
 import androidx.annotation.InterpolatorRes
@@ -54,7 +53,13 @@ import kotlin.math.sign
 
 internal const val ACTIVITY_TRANSITION_MILLIS = 450
 internal const val ACTIVITY_OFFSET_DP = 96f
+private const val STAGE_PARALLAX_RATIO = 0.25f
+private const val PUSH_SCRIM_LIGHT_ALPHA = 0.12f
+private const val PUSH_SCRIM_DARK_ALPHA = 0.28f
 private const val DEFAULT_WINDOW_CORNER_RADIUS_DP = 28f
+
+private fun pushScrimAlpha(darkTheme: Boolean): Float =
+    if (darkTheme) PUSH_SCRIM_DARK_ALPHA else PUSH_SCRIM_LIGHT_ALPHA
 
 /**
  * 根据 Android 系统版本获取对应的 AOSP 标准强调插值器资源 ID。
@@ -167,7 +172,6 @@ internal class AospStageTransitionController(
 
     private val gestureInterpolator = createAospGestureInterpolator()
     private val animatorInterpolator = AccelerateDecelerateInterpolator()
-    private val linearInterpolator = LinearInterpolator()
 
     val isActive: Boolean
         get() = mode != Mode.Idle
@@ -211,27 +215,32 @@ internal class AospStageTransitionController(
     }
 
     /**
-     * 启动 AOSP 标准前进动画（activity_open_enter + activity_open_exit）：
-     * - 顶层新页（enteringTopKey）：从 +96dp 滑入 0dp（450ms fast_out_extra_slow_in），延迟 50ms 后 83ms 线性淡入；
-     * - 底层旧页（exitingBottomKey）：从 0dp 滑向 -96dp（450ms fast_out_extra_slow_in），自 120ms 起平滑淡出。
+     * 启动全屏不透明视差前进动画：
+     * - 顶层新页（enteringTopKey）：全程保持不透明，从 +100% 宽度滑入 0；
+     * - 底层旧页（exitingBottomKey）：全程保持不透明，向左产生 25% 视差位移并伴随 Scrim 压暗。
      */
     fun startForwardOpen(
         exitingBottomKey: String,
         enteringTopKey: String,
-        density: Float,
+        containerWidthPx: Float,
+        darkTheme: Boolean,
         isRtl: Boolean = false,
     ) {
         completePendingCloseNow()
         animationJob?.cancel()
+        val width = containerWidthPx.coerceAtLeast(1f)
         val dir = if (isRtl) -1f else 1f
-        val shift = ACTIVITY_OFFSET_DP * density * dir
+        val enterShift = width * dir
+        val parallaxShift = width * STAGE_PARALLAX_RATIO * dir
+        val targetScrim = pushScrimAlpha(darkTheme)
+
         bottomKey = exitingBottomKey
         topKey = enteringTopKey
         scrimAlpha = 0f
         mode = Mode.ForwardOpen
 
         bottomTransform = PageLayerTransform(translationX = 0f, alpha = 1f)
-        topTransform = PageLayerTransform(translationX = shift, alpha = 0f)
+        topTransform = PageLayerTransform(translationX = enterShift, alpha = 1f)
 
         animationJob = scope.launch {
             animate(
@@ -239,25 +248,22 @@ internal class AospStageTransitionController(
                 targetValue = 1f,
                 animationSpec = tween(
                     durationMillis = ACTIVITY_TRANSITION_MILLIS,
-                    easing = { linearInterpolator.getInterpolation(it) },
+                    easing = emphasizedEasing,
                 ),
-            ) { rawFraction, _ ->
-                val slideFraction = emphasizedEasing.transform(rawFraction)
-                val elapsedMs = rawFraction * ACTIVITY_TRANSITION_MILLIS
-                val enterAlpha = ((elapsedMs - 50f) / 83f).coerceIn(0f, 1f)
-                val exitAlpha = (1f - ((elapsedMs - 120f) / 260f)).coerceIn(0f, 1f)
-
+            ) { slideFraction, _ ->
                 bottomTransform = PageLayerTransform(
-                    translationX = -shift * slideFraction,
-                    alpha = exitAlpha,
+                    translationX = -parallaxShift * slideFraction,
+                    alpha = 1f,
                 )
                 topTransform = PageLayerTransform(
-                    translationX = shift * (1f - slideFraction),
-                    alpha = enterAlpha,
+                    translationX = enterShift * (1f - slideFraction),
+                    alpha = 1f,
                 )
+                scrimAlpha = targetScrim * slideFraction
             }
             topTransform = PageLayerTransform.Identity
-            bottomTransform = PageLayerTransform(translationX = -shift, alpha = 0f)
+            bottomTransform = PageLayerTransform(translationX = -parallaxShift, alpha = 1f)
+            scrimAlpha = 0f
             mode = Mode.ForwardSettleHold
             // 错峰延迟重置：新页 450ms 完成平滑落位后，延后 200ms 再卸载旧页，消灭同步析构卡顿与掉帧
             delay(200)
@@ -266,28 +272,33 @@ internal class AospStageTransitionController(
     }
 
     /**
-     * 启动 AOSP 标准点击返回动画（activity_close_enter + activity_close_exit）：
-     * - 底层旧页（enteringBottomKey）：从 -96dp 滑回 0dp（450ms fast_out_extra_slow_in），保持完全不透明；
-     * - 顶层退场页（exitingTopKey）：从 0dp 滑向 +96dp（450ms fast_out_extra_slow_in），延迟 35ms 后 83ms 线性淡出。
+     * 启动全屏不透明视差返回动画：
+     * - 底层旧页（enteringBottomKey）：全程保持不透明，从 -25% 视差偏移滑回 0 并同步解除 Scrim；
+     * - 顶层退场页（exitingTopKey）：全程保持不透明，从 0 滑出至 +100% 宽度。
      */
     fun startBackwardClose(
         enteringBottomKey: String,
         exitingTopKey: String,
-        density: Float,
+        containerWidthPx: Float,
+        darkTheme: Boolean,
         isRtl: Boolean = false,
         onFinished: () -> Unit,
     ) {
         completePendingCloseNow()
         animationJob?.cancel()
         pendingCloseFinish = onFinished
+        val width = containerWidthPx.coerceAtLeast(1f)
         val dir = if (isRtl) -1f else 1f
-        val shift = ACTIVITY_OFFSET_DP * density * dir
+        val exitShift = width * dir
+        val parallaxShift = width * STAGE_PARALLAX_RATIO * dir
+        val startScrim = pushScrimAlpha(darkTheme)
+
         bottomKey = enteringBottomKey
         topKey = exitingTopKey
-        scrimAlpha = 0f
+        scrimAlpha = startScrim
         mode = Mode.BackwardClose
 
-        bottomTransform = PageLayerTransform(translationX = -shift, alpha = 1f)
+        bottomTransform = PageLayerTransform(translationX = -parallaxShift, alpha = 1f)
         topTransform = PageLayerTransform(translationX = 0f, alpha = 1f)
 
         animationJob = scope.launch {
@@ -296,26 +307,25 @@ internal class AospStageTransitionController(
                 targetValue = 1f,
                 animationSpec = tween(
                     durationMillis = ACTIVITY_TRANSITION_MILLIS,
-                    easing = { linearInterpolator.getInterpolation(it) },
+                    easing = emphasizedEasing,
                 ),
-            ) { rawFraction, _ ->
-                val slideFraction = emphasizedEasing.transform(rawFraction)
-                val elapsedMs = rawFraction * ACTIVITY_TRANSITION_MILLIS
-                val exitAlpha = (1f - ((elapsedMs - 35f) / 83f)).coerceIn(0f, 1f)
-
+            ) { slideFraction, _ ->
                 bottomTransform = PageLayerTransform(
-                    translationX = -shift * (1f - slideFraction),
+                    translationX = -parallaxShift * (1f - slideFraction),
                     alpha = 1f,
                 )
                 topTransform = PageLayerTransform(
-                    translationX = shift * slideFraction,
-                    alpha = exitAlpha,
+                    translationX = exitShift * slideFraction,
+                    alpha = 1f,
                 )
+                scrimAlpha = startScrim * (1f - slideFraction)
             }
             topTransform = PageLayerTransform(
-                translationX = shift,
-                alpha = 0f,
+                translationX = exitShift,
+                alpha = 1f,
             )
+            bottomTransform = PageLayerTransform.Identity
+            scrimAlpha = 0f
             val finish = pendingCloseFinish
             pendingCloseFinish = null
             finish?.invoke()

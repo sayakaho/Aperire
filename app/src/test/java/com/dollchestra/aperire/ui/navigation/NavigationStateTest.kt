@@ -175,7 +175,7 @@ class NavigationStateTest {
         val harness = createHarness()
         val state = harness.state
 
-        state.openReader(ReaderRoute(bookId = 1L, initialChapterIndex = 0, isOpeningAsCover = true), 3f, false)
+        state.openReader(ReaderRoute(bookId = 1L, initialChapterIndex = 0, isOpeningAsCover = true), 1080f, false, false)
 
         val openingState = state.readerStageState as ReaderStageState.OpeningCover
         assertSame(openingState.entry, state.activeEntry)
@@ -203,7 +203,7 @@ class NavigationStateTest {
         val harness = createHarness()
         val state = harness.state
 
-        state.openReader(ReaderRoute(bookId = 2L, initialChapterIndex = 0, isOpeningAsCover = true), 3f, false)
+        state.openReader(ReaderRoute(bookId = 2L, initialChapterIndex = 0, isOpeningAsCover = true), 1080f, false, false)
         val entry = state.activeEntry!!
 
         // 在 OpeningCover 协程尚未执行前切至正文，随后在单帧内高频反复切换 封面 <-> 正文
@@ -244,7 +244,7 @@ class NavigationStateTest {
         val harness = createHarness()
         val state = harness.state
 
-        state.openReader(ReaderRoute(bookId = 3L, initialChapterIndex = 4, isOpeningAsCover = false), 3f, false)
+        state.openReader(ReaderRoute(bookId = 3L, initialChapterIndex = 4, isOpeningAsCover = false), 1080f, false, false)
         val entry = state.activeEntry!!
         val trackingVm = entry.attachTrackingViewModel()
 
@@ -270,7 +270,7 @@ class NavigationStateTest {
         assertFalse(state.isReaderTransitioningOut)
         assertTrue(state.visibleRegularEntries.isEmpty())
 
-        state.closeReaderByClick(3f, false)
+        state.closeReaderByClick(1080f, false, false)
         assertEquals(ReaderStageState.ClosingContent(entry), state.readerStageState)
         assertNull(state.activeEntry)
         assertSame(entry, state.visibleEntry)
@@ -286,7 +286,7 @@ class NavigationStateTest {
         assertEquals(listOf("entry_0_Bookshelf"), state.visibleRegularEntries.map { it.key })
 
         // 退场途中重复触发关闭与章节回调均应忽略
-        state.closeReaderByClick(3f, false)
+        state.closeReaderByClick(1080f, false, false)
         state.onCoverChapterChanged(true)
         assertEquals(ReaderStageState.ClosingContent(entry), state.readerStageState)
 
@@ -305,12 +305,12 @@ class NavigationStateTest {
         val harness = createHarness()
         val state = harness.state
 
-        state.openReader(ReaderRoute(bookId = 4L, initialChapterIndex = 0, isOpeningAsCover = true), 3f, false)
+        state.openReader(ReaderRoute(bookId = 4L, initialChapterIndex = 0, isOpeningAsCover = true), 1080f, false, false)
         idleMainLooper()
         val entry = state.activeEntry!!
         val trackingVm = entry.attachTrackingViewModel()
 
-        state.closeReaderByClick(3f, false)
+        state.closeReaderByClick(1080f, false, false)
         assertEquals(ReaderStageState.ClosingCover(entry), state.readerStageState)
         assertNull(state.activeEntry)
         assertSame(entry, state.visibleEntry)
@@ -339,12 +339,12 @@ class NavigationStateTest {
         val state = harness.state
 
         // 1. ActiveContent 直接被新 openReader 替换
-        state.openReader(ReaderRoute(bookId = 10L, initialChapterIndex = 1, isOpeningAsCover = false), 3f, false)
+        state.openReader(ReaderRoute(bookId = 10L, initialChapterIndex = 1, isOpeningAsCover = false), 1080f, false, false)
         drainStageAnimations(state)
         val firstEntry = state.activeEntry!!
         val firstVm = firstEntry.attachTrackingViewModel()
 
-        state.openReader(ReaderRoute(bookId = 11L, initialChapterIndex = 0, isOpeningAsCover = true), 3f, false)
+        state.openReader(ReaderRoute(bookId = 11L, initialChapterIndex = 0, isOpeningAsCover = true), 1080f, false, false)
         assertTrue(firstVm.cleared)
         assertEquals(Lifecycle.State.DESTROYED, firstEntry.lifecycle.currentState)
         assertTrue(firstEntry.key in harness.saveableHolder.removedKeys)
@@ -353,10 +353,10 @@ class NavigationStateTest {
         val secondVm = secondEntry.attachTrackingViewModel()
 
         // 2. ClosingCover 退场途中被新 openReader 打断替换
-        state.closeReaderByClick(3f, false)
+        state.closeReaderByClick(1080f, false, false)
         assertEquals(ReaderStageState.ClosingCover(secondEntry), state.readerStageState)
 
-        state.openReader(ReaderRoute(bookId = 12L, initialChapterIndex = 2, isOpeningAsCover = false), 3f, false)
+        state.openReader(ReaderRoute(bookId = 12L, initialChapterIndex = 2, isOpeningAsCover = false), 1080f, false, false)
         idleMainLooper()
         assertTrue(secondVm.cleared)
         assertEquals(Lifecycle.State.DESTROYED, secondEntry.lifecycle.currentState)
@@ -367,13 +367,13 @@ class NavigationStateTest {
         drainStageAnimations(state)
 
         // 3. SuspendedUnderRegular(BookDetail) 打开新书时同时清理 BookDetail 与旧阅读器
-        state.suspendReaderAndNavigateToDetail(bookId = 12L, density = 3f, isRtl = false)
+        state.suspendReaderAndNavigateToDetail(bookId = 12L, containerWidthPx = 1080f, darkTheme = false, isRtl = false)
         drainStageAnimations(state)
         val detailEntry = state.regularStack.last()
         assertTrue(detailEntry.route is BookDetailRoute)
         val detailVm = detailEntry.attachTrackingViewModel()
 
-        state.openReader(ReaderRoute(bookId = 13L, initialChapterIndex = 0, isOpeningAsCover = false), 3f, false)
+        state.openReader(ReaderRoute(bookId = 13L, initialChapterIndex = 0, isOpeningAsCover = false), 1080f, false, false)
         assertTrue(thirdVm.cleared)
         assertTrue(detailVm.cleared)
         assertTrue(thirdEntry.key in harness.saveableHolder.removedKeys)
@@ -390,11 +390,11 @@ class NavigationStateTest {
         val state = harness.state
 
         // A. 从封面挂起进入详情页，返回后恢复为 ActiveCover
-        state.openReader(ReaderRoute(bookId = 20L, initialChapterIndex = 0, isOpeningAsCover = true), 3f, false)
+        state.openReader(ReaderRoute(bookId = 20L, initialChapterIndex = 0, isOpeningAsCover = true), 1080f, false, false)
         idleMainLooper()
         val coverEntry = state.activeEntry!!
 
-        state.suspendReaderAndNavigateToDetail(bookId = 20L, density = 3f, isRtl = false)
+        state.suspendReaderAndNavigateToDetail(bookId = 20L, containerWidthPx = 1080f, darkTheme = false, isRtl = false)
         drainStageAnimations(state)
 
         assertEquals(ReaderStageState.SuspendedUnderRegular(coverEntry, isCover = true), state.readerStageState)
@@ -408,12 +408,12 @@ class NavigationStateTest {
 
         // 挂起期间忽略章节回调与直接 closeReaderByClick
         state.onCoverChapterChanged(false)
-        state.closeReaderByClick(3f, false)
+        state.closeReaderByClick(1080f, false, false)
         assertEquals(ReaderStageState.SuspendedUnderRegular(coverEntry, isCover = true), state.readerStageState)
 
         val detailEntry = state.regularStack.last()
         val detailVm = detailEntry.attachTrackingViewModel()
-        state.popBackStackByClick(3f, false)
+        state.popBackStackByClick(1080f, false, false)
         drainStageAnimations(state)
 
         assertEquals(ReaderStageState.ActiveCover(coverEntry), state.readerStageState)
@@ -424,15 +424,15 @@ class NavigationStateTest {
         assertTrue(detailEntry.key in harness.saveableHolder.removedKeys)
 
         // B. 已有底层常规栈 (Bookshelf -> BookDetail -> Reader -> CustomCss) 时预测式返回应回到 Reader
-        state.closeReaderByClick(3f, false)
+        state.closeReaderByClick(1080f, false, false)
         idleMainLooper()
-        state.navigateTo(BookDetailRoute(21L), 3f, false)
+        state.navigateTo(BookDetailRoute(21L), 1080f, false, false)
         drainStageAnimations(state)
-        state.openReader(ReaderRoute(bookId = 21L, initialChapterIndex = 1, isOpeningAsCover = false), 3f, false)
+        state.openReader(ReaderRoute(bookId = 21L, initialChapterIndex = 1, isOpeningAsCover = false), 1080f, false, false)
         drainStageAnimations(state)
         val contentEntry = state.activeEntry!!
 
-        state.suspendReaderAndNavigate(CustomCssEditorRoute, 3f, false)
+        state.suspendReaderAndNavigate(CustomCssEditorRoute, 1080f, false, false)
         drainStageAnimations(state)
         assertEquals(3, state.regularStack.size)
         assertEquals(ReaderStageState.SuspendedUnderRegular(contentEntry, isCover = false), state.readerStageState)
@@ -474,7 +474,7 @@ class NavigationStateTest {
         val harness = createHarness()
         val state = harness.state
 
-        state.openReader(ReaderRoute(bookId = 30L, initialChapterIndex = 0, isOpeningAsCover = true), 3f, false)
+        state.openReader(ReaderRoute(bookId = 30L, initialChapterIndex = 0, isOpeningAsCover = true), 1080f, false, false)
         idleMainLooper()
         val entry = state.activeEntry!!
         val trackingVm = entry.attachTrackingViewModel()
@@ -544,7 +544,7 @@ class NavigationStateTest {
         val harness = createHarness()
         val state = harness.state
 
-        state.openReader(ReaderRoute(bookId = 40L, initialChapterIndex = 2, isOpeningAsCover = false), 3f, false)
+        state.openReader(ReaderRoute(bookId = 40L, initialChapterIndex = 2, isOpeningAsCover = false), 1080f, false, false)
         drainStageAnimations(state)
         val entry = state.activeEntry!!
         val trackingVm = entry.attachTrackingViewModel()
@@ -608,7 +608,7 @@ class NavigationStateTest {
         assertTrue(entry.key in harness.saveableHolder.removedKeys)
 
         // 3. 空进度流兜底触发 click close
-        state.openReader(ReaderRoute(bookId = 41L, initialChapterIndex = 1, isOpeningAsCover = false), 3f, false)
+        state.openReader(ReaderRoute(bookId = 41L, initialChapterIndex = 1, isOpeningAsCover = false), 1080f, false, false)
         drainStageAnimations(state)
         val fallbackEntry = state.activeEntry!!
         val fallbackVm = fallbackEntry.attachTrackingViewModel()
@@ -697,7 +697,7 @@ class NavigationStateTest {
         val state = harness.state
 
         val route = ReaderRoute(bookId = 60L, initialChapterIndex = 0, isOpeningAsCover = true)
-        state.openReader(route, 3f, false)
+        state.openReader(route, 1080f, false, false)
         val readerEntry = state.visibleEntry!!
         val readerVm = readerEntry.attachTrackingViewModel()
         val bookshelfEntry = state.regularStack.first()
