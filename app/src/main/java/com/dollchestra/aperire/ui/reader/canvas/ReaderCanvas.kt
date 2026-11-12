@@ -1,14 +1,12 @@
 package com.dollchestra.aperire.ui.reader.canvas
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -20,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntSize
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
@@ -70,19 +69,29 @@ fun resolveTapAction(
  * - 核心排版引擎层：承载 Web Reader 正文排版与交互；
  * - 阶梯式激活与转场：处于封面时静默向底层预排版正文第一章，实现封面到正文的平滑转场。
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun ReaderCanvas(
     state: ReaderCanvasState,
     isOpeningAsCover: Boolean = false,
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    coverBlurAlphaProvider: () -> Float = { 1f },
+    isCoverFlightActive: Boolean = false,
     modifier: Modifier = Modifier,
     pageWrapper: @Composable (@Composable () -> Unit) -> Unit = { it() }
 ) {
     val contentState = state.uiState.contentState
     if (contentState is BookContentState.Empty || contentState is BookContentState.Error) return
-    val book = state.uiState.book ?: return
+    val book = state.uiState.book
+    if (book == null) {
+        if (isOpeningAsCover) {
+            Box(
+                modifier = modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = coverBlurAlphaProvider().coerceIn(0f, 1f) }
+                    .background(Color.Black.copy(alpha = 0.65f))
+            )
+        }
+        return
+    }
     val isLoading = contentState is BookContentState.Loading
     val hasChapters = state.uiState.chapters.isNotEmpty()
     val isCover = if (hasChapters) {
@@ -154,8 +163,8 @@ fun ReaderCanvas(
                 onNextChapter = state.onNextChapter,
                 onPrevChapter = state.onPrevChapter,
                 onBack = state.onBack,
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
+                coverBlurAlphaProvider = coverBlurAlphaProvider,
+                isCoverFlightActive = isCoverFlightActive,
                 modifier = Modifier.fillMaxSize()
             )
         }

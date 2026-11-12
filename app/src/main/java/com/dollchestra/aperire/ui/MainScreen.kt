@@ -2,9 +2,6 @@ package com.dollchestra.aperire.ui
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -47,6 +44,7 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
@@ -63,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -93,6 +92,7 @@ import com.dollchestra.aperire.ui.library.HistoryScreen
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.navigation.AccountsSettingsRoute
 import com.dollchestra.aperire.ui.navigation.MainNavAction
+import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
 import com.dollchestra.aperire.ui.navigation.PageLayerTransform
 import com.dollchestra.aperire.ui.navigation.StageScrim
 import com.dollchestra.aperire.ui.navigation.rememberAospStageTransitionController
@@ -194,15 +194,14 @@ data class MainBackNavigationPolicy(
  * 托管书架、阅读历史与设置三大主标签页舞台，协调预测式返回手势与同级微视差切换，
  * 并通过单向动作流派发导航意图。
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun MainScreen(
     onAction: (MainNavAction) -> Unit,
     bookshelfViewModel: BookshelfViewModel = viewModel(),
     appearanceSettings: AppearanceSettings = AppearanceSettings(),
     isTopActiveProvider: () -> Boolean = { true },
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    mainScreenAlphaProvider: () -> Float = { 1f },
+    navBarHideProgressProvider: () -> Float = { 0f },
 ) {
     val currentView = LocalView.current
     val selectedTabState = rememberSaveable { mutableStateOf(MainNavTab.Bookshelf) }
@@ -407,7 +406,8 @@ fun MainScreen(
         onResumeClick = onResumeClick,
         onResumePrewarm = onResumePrewarm,
         modifier = Modifier.onSizeChanged { containerSize = it },
-        animatedVisibilityScope = animatedVisibilityScope,
+        mainScreenAlphaProvider = mainScreenAlphaProvider,
+        navBarHideProgressProvider = navBarHideProgressProvider,
     ) {
         if (tabStageController.isPredictiveActive) {
             StageScrim(
@@ -461,36 +461,36 @@ fun MainScreen(
                                 isVisibleProvider = isVisibleProvider,
                             )
                     ) {
-                        tabSaveableStateHolder.SaveableStateProvider(tab.name) {
-                            when (tab) {
-                                MainNavTab.Bookshelf -> BookshelfScreen(
-                                    viewModel = bookshelfViewModel,
-                                    onOpenBook = onOpenBook,
-                                    onPrewarmBook = onPrewarmBook,
-                                    onOpenBookDetail = onOpenBookDetail,
-                                    onNavigateToImport = onNavigateToImport,
-                                    onNavigateToBookManagement = onNavigateToBookManagement,
-                                    onNavigateToCategoryManagement = onNavigateToCategoryManagement,
-                                    actions = themeToggleAction,
-                                    isTopActiveProvider = isBookshelfTopActiveProvider,
-                                )
-                                MainNavTab.History -> HistoryScreen(
-                                    viewModel = bookshelfViewModel,
-                                    onOpenBook = onOpenBook,
-                                    onOpenBookDetail = onOpenBookDetail,
-                                    actions = themeToggleAction,
-                                    sharedTransitionScope = sharedTransitionScope,
-                                    animatedVisibilityScope = animatedVisibilityScope,
-                                )
-                                MainNavTab.Settings -> SettingsScreen(
-                                    googleProfile = googleProfile,
-                                    webDavConfig = webDavConfig,
-                                    onNavigateToCategory = onNavigateToSettingsCategory,
-                                    onPrewarmCategory = onPrewarmSettingsCategory,
-                                    onAccountClick = onAccountClick,
-                                    onPrewarmAccount = onPrewarmAccount,
-                                    actions = themeToggleAction,
-                                )
+                        CompositionLocalProvider(LocalCoverAnchorVisibleProvider provides isVisibleProvider) {
+                            tabSaveableStateHolder.SaveableStateProvider(tab.name) {
+                                when (tab) {
+                                    MainNavTab.Bookshelf -> BookshelfScreen(
+                                        viewModel = bookshelfViewModel,
+                                        onOpenBook = onOpenBook,
+                                        onPrewarmBook = onPrewarmBook,
+                                        onOpenBookDetail = onOpenBookDetail,
+                                        onNavigateToImport = onNavigateToImport,
+                                        onNavigateToBookManagement = onNavigateToBookManagement,
+                                        onNavigateToCategoryManagement = onNavigateToCategoryManagement,
+                                        actions = themeToggleAction,
+                                        isTopActiveProvider = isBookshelfTopActiveProvider,
+                                    )
+                                    MainNavTab.History -> HistoryScreen(
+                                        viewModel = bookshelfViewModel,
+                                        onOpenBook = onOpenBook,
+                                        onOpenBookDetail = onOpenBookDetail,
+                                        actions = themeToggleAction,
+                                    )
+                                    MainNavTab.Settings -> SettingsScreen(
+                                        googleProfile = googleProfile,
+                                        webDavConfig = webDavConfig,
+                                        onNavigateToCategory = onNavigateToSettingsCategory,
+                                        onPrewarmCategory = onPrewarmSettingsCategory,
+                                        onAccountClick = onAccountClick,
+                                        onPrewarmAccount = onPrewarmAccount,
+                                        actions = themeToggleAction,
+                                    )
+                                }
                             }
                         }
                     }
@@ -528,39 +528,28 @@ fun MainScreenContent(
     modifier: Modifier = Modifier,
     onResumePrewarm: (() -> Unit)? = null,
     onTabPrewarm: (MainNavTab) -> Unit = {},
-    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    mainScreenAlphaProvider: () -> Float = { 1f },
+    navBarHideProgressProvider: () -> Float = { 0f },
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer {
+                alpha = mainScreenAlphaProvider().coerceIn(0f, 1f)
+            }
             .background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
         content()
 
-        val navBarModifier = if (animatedVisibilityScope != null) {
-            with(animatedVisibilityScope) {
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .zIndex(10f)
-                    .animateEnterExit(
-                        enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                            slideInVertically(
-                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                initialOffsetY = { it / 3 },
-                            ),
-                        exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                            slideOutVertically(
-                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                targetOffsetY = { it / 3 },
-                            ),
-                    )
+        val navBarModifier = Modifier
+            .align(Alignment.BottomCenter)
+            .zIndex(10f)
+            .graphicsLayer {
+                val p = navBarHideProgressProvider().coerceIn(0f, 1f)
+                alpha = 1f - p
+                translationY = (size.height / 3f) * p
             }
-        } else {
-            Modifier
-                .align(Alignment.BottomCenter)
-                .zIndex(10f)
-        }
 
         MainFloatingNavBar(
             selectedTab = selectedTab,

@@ -85,6 +85,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
@@ -153,6 +154,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.CreateCategoryDialog
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
+import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
 import com.dollchestra.aperire.ui.navigation.ACTIVITY_OFFSET_DP
 import com.dollchestra.aperire.ui.navigation.ACTIVITY_TRANSITION_MILLIS
 import com.dollchestra.aperire.ui.navigation.computeAospVerticalShift
@@ -1836,7 +1838,13 @@ private fun BookshelfDrillDownContainer(
                     }
                 }
         ) {
-            masterContent()
+            val parentAnchorVisible = LocalCoverAnchorVisibleProvider.current
+            val masterAnchorVisibleProvider: () -> Boolean = remember(parentAnchorVisible, isDetailActive) {
+                { parentAnchorVisible() && !isDetailActive }
+            }
+            CompositionLocalProvider(LocalCoverAnchorVisibleProvider provides masterAnchorVisibleProvider) {
+                masterContent()
+            }
         }
 
         if (controller.scrimAlpha > 0.001f) {
@@ -2222,12 +2230,31 @@ private fun BookshelfItemCanvas(
                         val itemOnBookLongClick = remember(item.id) {
                             { clickedBook: Book -> currentOnBookLongClick(clickedBook.id) }
                         }
+                        val itemIsBookOpeningAsCover = remember(item.id) {
+                            { clickedBook: Book ->
+                                val lastChapter = currentReadingProgressMap[clickedBook.id]?.resumeChapterIndex ?: 0
+                                clickedBook.isOpeningAsCover(lastChapter)
+                            }
+                        }
+                        val canPrewarm = directReading && !isInSelectionMode && onBookPrewarm != null
+                        val itemOnBookPrewarm = remember(canPrewarm, item.id) {
+                            if (canPrewarm) {
+                                { clickedBook: Book, isOpeningAsCover: Boolean ->
+                                    currentOnBookPrewarm?.invoke(clickedBook, isOpeningAsCover)
+                                    Unit
+                                }
+                            } else {
+                                null
+                            }
+                        }
                         BookGroupCard(
                             group = group,
                             onClick = itemOnClick,
                             onLongClick = itemOnLongClick,
                             onBookClick = itemOnBookClick,
                             onBookLongClick = itemOnBookLongClick,
+                            isBookOpeningAsCover = itemIsBookOpeningAsCover,
+                            onBookPrewarm = itemOnBookPrewarm,
                             selectedBookIds = selectedBookIds,
                             isInSelectionMode = isInSelectionMode,
                             viewMode = BookshelfViewMode.List,

@@ -60,8 +60,7 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.bookCoverShape
 import com.dollchestra.aperire.ui.navigation.LocalActiveCoverTransition
-import com.dollchestra.aperire.ui.navigation.LocalActiveSharedCoverBookId
-import com.dollchestra.aperire.ui.navigation.bookCoverSharedBounds
+import com.dollchestra.aperire.ui.navigation.coverAnchor
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -696,7 +695,8 @@ fun BookCoverArtwork(
     coverPath: String? = null,
     shape: Shape = bookCoverShape(true),
     showSpineLine: Boolean = true,
-    targetSizePx: IntSize? = null
+    targetSizePx: IntSize? = null,
+    enforceAspectRatio: Boolean = true,
 ) {
     val context = LocalContext.current
     var decodeFailed by remember(bookId, coverPath) { mutableStateOf(false) }
@@ -705,6 +705,7 @@ fun BookCoverArtwork(
     }
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val cutEdgeColor = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
+    val ratioModifier = if (enforceAspectRatio) modifier.aspectRatio(BUNKOBON_ASPECT_RATIO) else modifier
 
     if (coverFile != null) {
         val request = remember(context, coverFile, targetSizePx) {
@@ -725,8 +726,7 @@ fun BookCoverArtwork(
             contentDescription = title,
             contentScale = ContentScale.Crop,
             onError = { decodeFailed = true },
-            modifier = modifier
-                .aspectRatio(BUNKOBON_ASPECT_RATIO)
+            modifier = ratioModifier
                 .clip(shape)
                 .coverLighting(shape, cutEdgeColor, showSpineLine)
         )
@@ -741,8 +741,7 @@ fun BookCoverArtwork(
     val textMeasurer = rememberTextMeasurer(cacheSize = 64)
 
     Spacer(
-        modifier = modifier
-            .aspectRatio(BUNKOBON_ASPECT_RATIO)
+        modifier = ratioModifier
             .clip(shape)
             .background(palette.background)
             .drawWithCache {
@@ -1049,8 +1048,14 @@ fun BookCoverStage(
     surfaceColor: Color = MaterialTheme.colorScheme.surfaceBright,
     surfaceModifier: Modifier = Modifier,
     baseAlpha: Float = 1f,
+    hideSurfaceFace: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val faceAlphaModifier = if (hideSurfaceFace) {
+        Modifier.graphicsLayer { alpha = 0f }
+    } else {
+        Modifier
+    }
     if (skeuomorphic) {
         val palette = rememberPagePalette()
         val stageModifier = if (baseAlpha > 0.001f) {
@@ -1069,7 +1074,8 @@ fun BookCoverStage(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(end = PageBlockDepth, bottom = PageBlockDepth)
-                    .then(surfaceModifier),
+                    .then(surfaceModifier)
+                    .then(faceAlphaModifier),
                 content = content
             )
         }
@@ -1082,7 +1088,8 @@ fun BookCoverStage(
             color = surfaceColor,
             modifier = modifier
                 .aspectRatio(BUNKOBON_ASPECT_RATIO)
-                .then(surfaceModifier),
+                .then(surfaceModifier)
+                .then(faceAlphaModifier),
             content = content
         )
     }
@@ -1105,19 +1112,11 @@ fun BookCover(
     targetSizePx: IntSize? = null
 ) {
     val activeTransition = LocalActiveCoverTransition.current
-    val baseAlpha = if (isOpeningAsCover && bookId != null && activeTransition != null && activeTransition.bookId == bookId) {
-        activeTransition.baseAlpha
-    } else {
-        1f
-    }
-
-    val activeSharedBookId = LocalActiveSharedCoverBookId.current
-    val coverSharedModifier = if (isOpeningAsCover && bookId != null && activeSharedBookId == bookId) {
-        Modifier.bookCoverSharedBounds(
-            bookId = bookId,
-            coverShape = shape,
-            isOpeningAsCover = true
-        )
+    val isTransitionTarget = isOpeningAsCover && bookId != null && activeTransition != null && activeTransition.bookId == bookId
+    val baseAlpha = if (isTransitionTarget) activeTransition.baseAlpha else 1f
+    val hideSurfaceFace = isTransitionTarget && activeTransition.hideSourceFace
+    val anchorModifier = if (isOpeningAsCover && bookId != null) {
+        Modifier.coverAnchor(bookId, targetSizePx)
     } else {
         Modifier
     }
@@ -1128,8 +1127,9 @@ fun BookCover(
         shape = shape,
         elevation = elevation,
         border = border,
-        surfaceModifier = coverSharedModifier,
-        baseAlpha = baseAlpha
+        surfaceModifier = anchorModifier,
+        baseAlpha = baseAlpha,
+        hideSurfaceFace = hideSurfaceFace,
     ) {
         BookCoverArtwork(
             title = title,

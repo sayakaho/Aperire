@@ -2,7 +2,6 @@ package com.dollchestra.aperire.ui.components.book
 
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
@@ -88,6 +87,8 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.bookCoverShape
+import com.dollchestra.aperire.ui.navigation.LocalActiveCoverTransition
+import com.dollchestra.aperire.ui.navigation.coverAnchor
 
 // ============================================================================
 // 1. 状态模型与视觉配置 (Data Models & Visual Tokens)
@@ -630,7 +631,6 @@ private fun ListCardShell(
 /**
  * 通用书籍卡片容器，支持网格与列表视图模式切换及共享元素转场。
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun BookCard(
     book: Book,
@@ -679,7 +679,6 @@ fun BookCard(
 /**
  * 网格视图单本书籍卡片。
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun GridBookCard(
     book: Book,
@@ -741,7 +740,6 @@ fun GridBookCard(
 /**
  * 列表视图单本书籍卡片。
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun ListBookCard(
     book: Book,
@@ -974,6 +972,8 @@ fun BookGroupCard(
     onLongClick: (() -> Unit)? = null,
     onBookClick: ((Book) -> Unit)? = null,
     onBookLongClick: ((Book) -> Unit)? = null,
+    isBookOpeningAsCover: ((Book) -> Boolean)? = null,
+    onBookPrewarm: ((Book, Boolean) -> Unit)? = null,
     selectionState: CardSelectionState = CardSelectionState.None,
     selectedBookIds: Set<Long> = emptySet(),
     isInSelectionMode: Boolean = false,
@@ -1005,6 +1005,8 @@ fun BookGroupCard(
             onLongClick = onLongClick,
             onBookClick = onBookClick,
             onBookLongClick = onBookLongClick,
+            isBookOpeningAsCover = isBookOpeningAsCover,
+            onBookPrewarm = onBookPrewarm,
             selectionState = effectiveSelection,
             selectedBookIds = selectedBookIds,
             isInSelectionMode = isInSelectionMode,
@@ -1070,6 +1072,8 @@ fun ListBookGroupCard(
     onLongClick: (() -> Unit)? = null,
     onBookClick: ((Book) -> Unit)? = null,
     onBookLongClick: ((Book) -> Unit)? = null,
+    isBookOpeningAsCover: ((Book) -> Boolean)? = null,
+    onBookPrewarm: ((Book, Boolean) -> Unit)? = null,
     selectionState: CardSelectionState = CardSelectionState.None,
     selectedBookIds: Set<Long> = emptySet(),
     isInSelectionMode: Boolean = false,
@@ -1164,12 +1168,19 @@ fun ListBookGroupCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 items(group.books, key = { it.id }, contentType = { "gallery_book" }) { book ->
+                    val isOpeningAsCover = isBookOpeningAsCover?.invoke(book) ?: false
                     GalleryBookItem(
                         book = book,
                         onClick = {
                             if (onBookClick != null) onBookClick(book) else onClick()
                         },
                         onLongClick = onBookLongClick?.let { { it(book) } },
+                        onPressDown = if (onBookPrewarm != null) {
+                            { onBookPrewarm(book, isOpeningAsCover) }
+                        } else {
+                            null
+                        },
+                        isOpeningAsCover = isOpeningAsCover,
                         isSelected = book.id in selectedBookIds,
                         isInSelectionMode = isInSelectionMode,
                         skeuomorphic = style.skeuomorphicCover
@@ -1189,6 +1200,8 @@ private fun GalleryBookItem(
     book: Book,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
+    onPressDown: (() -> Unit)?,
+    isOpeningAsCover: Boolean,
     isSelected: Boolean,
     isInSelectionMode: Boolean,
     skeuomorphic: Boolean,
@@ -1201,12 +1214,22 @@ private fun GalleryBookItem(
         val heightPx = (widthPx / BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
         IntSize(widthPx, heightPx)
     }
+    val activeTransition = LocalActiveCoverTransition.current
+    val isTransitionTarget = isOpeningAsCover && activeTransition != null && activeTransition.bookId == book.id
+    val baseAlpha = if (isTransitionTarget) activeTransition.baseAlpha else 1f
+    val hideFace = isTransitionTarget && activeTransition.hideSourceFace
 
     Box(
         modifier = modifier
             .width(BookCardDefaults.GalleryItemWidth)
             .aspectRatio(BUNKOBON_ASPECT_RATIO)
+            .then(if (isOpeningAsCover) Modifier.coverAnchor(book.id, targetSizePx) else Modifier)
             .clip(coverShape)
+            .onPressDownPrewarm(
+                onPressDown = onPressDown,
+                key = book.id to isOpeningAsCover,
+                guardScroll = true,
+            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
@@ -1219,7 +1242,9 @@ private fun GalleryBookItem(
             shape = coverShape,
             showSpineLine = skeuomorphic,
             targetSizePx = targetSizePx,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = if (hideFace) 0f else baseAlpha }
         )
 
         if (isInSelectionMode || isSelected) {

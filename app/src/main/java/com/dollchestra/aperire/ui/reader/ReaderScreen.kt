@@ -7,18 +7,11 @@ import android.view.ViewTreeObserver
 import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateDp
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -350,7 +343,6 @@ private val ReaderChromeModeSaver: Saver<ReaderChromeMode, Any> = listSaver(
  * 状态栏渲染覆盖层（[ReaderStatusBarOverlay]）、以及二级抽屉与设置面板（[ReaderNavigationSheet]、[ReaderSettingsSheet]）。
  * 支持共享元素入场转场、二阶段预测式返回手势与沉浸式系统栏生命周期协同。
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun ReaderScreen(
     viewModel: ReaderViewModel,
@@ -360,8 +352,10 @@ fun ReaderScreen(
     onNavigateToBookDetail: ((Long) -> Unit)? = null,
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    coverBackdropAlphaProvider: () -> Float = { 1f },
+    coverBlurAlphaProvider: () -> Float = { 1f },
+    isCoverFlightActive: Boolean = false,
+    isTransitionTargetVisible: Boolean = true,
     isParentTransitioning: Boolean = false,
     onCoverChapterChanged: (Boolean) -> Unit = {},
 ) {
@@ -405,13 +399,8 @@ fun ReaderScreen(
     // 杜绝早熟唤醒打断共享元素或滑入转场动画；阅读画布则随首帧即刻挂载以消除首帧空白延迟。
     var isControlsPrewarmed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(animatedVisibilityScope?.transition?.currentState, isParentTransitioning) {
-        val isTransitionSettled = if (animatedVisibilityScope != null) {
-            animatedVisibilityScope.transition.currentState == EnterExitState.Visible && !isParentTransitioning
-        } else {
-            !isParentTransitioning
-        }
-        if (isTransitionSettled && !isControlsPrewarmed) {
+    LaunchedEffect(isParentTransitioning) {
+        if (!isParentTransitioning && !isControlsPrewarmed) {
             withFrameNanos { }
             isControlsPrewarmed = true
         }
@@ -628,10 +617,6 @@ fun ReaderScreen(
             )
         }
 
-        val isTransitionTargetVisible = animatedVisibilityScope?.transition?.targetState?.let {
-            it == EnterExitState.Visible
-        } ?: true
-
         val systemBarsState = remember(
             isParentTransitioning,
             isTransitionTargetVisible,
@@ -756,29 +741,6 @@ fun ReaderScreen(
             ReaderStatusBarMetrics.from(uiState, pageTable, settings.standardPageCharCount)
         }
 
-        val transition = animatedVisibilityScope?.transition
-        val backdropAlpha by (transition?.animateFloat(
-            transitionSpec = {
-                if (targetState == EnterExitState.Visible) {
-                    tween(durationMillis = 260, easing = LinearOutSlowInEasing)
-                } else {
-                    tween(durationMillis = 180, easing = FastOutLinearInEasing)
-                }
-            },
-            label = "cover_backdrop_alpha"
-        ) { state ->
-            if (state == EnterExitState.Visible) 1f else 0f
-        } ?: remember { mutableFloatStateOf(1f) })
-
-        val blurRadius by (transition?.animateDp(
-            transitionSpec = {
-                tween(durationMillis = 40, easing = FastOutLinearInEasing)
-            },
-            label = "reader_exit_blur"
-        ) { state ->
-            if (state == EnterExitState.Visible || isCoverChapter) 0.dp else 24.dp
-        } ?: remember { mutableStateOf(0.dp) })
-
         val contentAlpha by animateFloatAsState(
             targetValue = if (uiState.contentState !is BookContentState.Loading || isCoverChapter) 1f else 0f,
             animationSpec = tween(
@@ -795,24 +757,20 @@ fun ReaderScreen(
         Box(
             modifier = containerModifier
         ) {
-            // 1. 底板层：纯净不透明底色（随卡片飞入以 260ms 柔和晕染显现，退场时 180ms 淡出露出书架）
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = backdropAlpha
+                        alpha = if (isCoverChapter) coverBackdropAlphaProvider().coerceIn(0f, 1f) else 1f
                     }
                     .background(animatedBgColor)
             )
 
-            // 2. 正文与阅读层：伴随卡片展开立即挂载预热排版，以 150ms 柔和减速淡入自然显现；退出时 40ms 极速高斯模糊消融消失
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         alpha = contentAlpha
-                        val blurPx = blurRadius.toPx()
-                        renderEffect = if (blurPx > 0.5f) BlurEffect(blurPx, blurPx) else null
                     }
             ) {
                 if (isTerminalFailure) {
@@ -924,8 +882,8 @@ fun ReaderScreen(
                     ReaderCanvas(
                         state = canvasState,
                         isOpeningAsCover = isOpeningAsCover,
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = animatedVisibilityScope
+                        coverBlurAlphaProvider = coverBlurAlphaProvider,
+                        isCoverFlightActive = isCoverFlightActive,
                     ) { pageContent ->
                         ReaderStatusBarOverlay(
                             visible = !isControlsVisible && isContentReady && !isCoverChapter,

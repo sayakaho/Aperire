@@ -1,15 +1,5 @@
 package com.dollchestra.aperire.ui.reader.canvas.epub
 
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.tween
-import com.dollchestra.aperire.ui.navigation.epubNativeCoverSharedBounds
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -22,9 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -35,6 +25,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -50,8 +42,7 @@ import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.components.book.CoverBlurBackdrop
 import com.dollchestra.aperire.ui.components.book.CoverBlurScrim
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
-import com.dollchestra.aperire.ui.designsystem.theme.bookCoverShape
-import com.dollchestra.aperire.ui.navigation.epubNativeCoverSharedBounds
+import com.dollchestra.aperire.ui.navigation.LocalCoverFlightCoordinator
 import com.dollchestra.aperire.ui.reader.canvas.resolveTapAction
 import com.dollchestra.aperire.ui.reader.chrome.DampedPullController
 
@@ -60,11 +51,9 @@ import com.dollchestra.aperire.ui.reader.chrome.DampedPullController
  *
  * 承担职责：
  * 解耦 Chromium WebView，由 Compose 原生高速承接第 0 章封面渲染。
- * 内存直通复用已解码的硬件位图，支持书架到阅读器的无缝共享元素（Shared Bounds）连续飞行过渡，
- * 并支持双侧系统返回手势穿透与进章阻尼拉动手势。
+ * 内存直通复用已解码的硬件位图，并支持双侧系统返回手势穿透与进章阻尼拉动手势。
  * 边界声明：仅负责封面展示，正文进入第一章后切换至 WebView 渲染。
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun EpubNativeCoverCanvas(
     book: Book,
@@ -79,15 +68,15 @@ fun EpubNativeCoverCanvas(
     onNextChapter: () -> Unit,
     onPrevChapter: () -> Unit,
     onBack: (() -> Unit)? = null,
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    coverBlurAlphaProvider: () -> Float = { 1f },
+    isCoverFlightActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val transitionCoverShape = bookCoverShape(isSkeuomorphicCover)
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val containerSize = LocalWindowInfo.current.containerSize
+    val flightCoordinator = LocalCoverFlightCoordinator.current
 
     val initialBundle = remember(book.id, book.coverPath) {
         onPeekCoverBitmaps?.invoke()
@@ -240,26 +229,17 @@ fun EpubNativeCoverCanvas(
         Modifier
     }
 
-    val transition = animatedVisibilityScope?.transition
-    val backdropAlpha by (transition?.animateFloat(
-        transitionSpec = {
-            if (targetState == EnterExitState.Visible) {
-                tween(durationMillis = 240, easing = FastOutSlowInEasing)
-            } else {
-                tween(durationMillis = 160, easing = FastOutLinearInEasing)
+    val targetCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    if (flightCoordinator != null) {
+        DisposableEffect(flightCoordinator, book.id) {
+            onDispose {
+                val coords = targetCoordinates[0]
+                if (coords != null) {
+                    flightCoordinator.unregisterTargetAnchor(book.id, coords)
+                }
             }
-        },
-        label = "cover_backdrop_alpha"
-    ) { state ->
-        if (state == EnterExitState.Visible) 1f else 0f
-    } ?: remember { mutableFloatStateOf(1f) })
-
-    val coverModifier = Modifier.epubNativeCoverSharedBounds(
-        bookId = book.id,
-        transitionShape = transitionCoverShape,
-        sharedTransitionScope = sharedTransitionScope,
-        animatedVisibilityScope = animatedVisibilityScope
-    )
+        }
+    }
 
     Box(
         modifier = modifier
@@ -271,7 +251,7 @@ fun EpubNativeCoverCanvas(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = backdropAlpha }
+                .graphicsLayer { alpha = coverBlurAlphaProvider().coerceIn(0f, 1f) }
                 .background(Color.Black)
         ) {
             CoverBlurBackdrop(
@@ -295,19 +275,34 @@ fun EpubNativeCoverCanvas(
             Modifier.fillMaxHeight().aspectRatio(targetRatio)
         }
 
-        if (coverBitmap != null) {
-            Image(
-                bitmap = coverBitmap,
-                contentDescription = book.title,
-                contentScale = ContentScale.Fit,
-                modifier = fitModifier.then(coverModifier)
-            )
+        val targetAnchorModifier = if (flightCoordinator != null) {
+            Modifier.onGloballyPositioned { coords ->
+                targetCoordinates[0] = coords
+                flightCoordinator.registerTargetAnchor(book.id, coords)
+            }
         } else {
-            Box(
-                modifier = fitModifier
-                    .then(coverModifier)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            )
+            Modifier
+        }
+
+        Box(
+            modifier = fitModifier
+                .then(targetAnchorModifier)
+                .graphicsLayer { alpha = if (isCoverFlightActive) 0f else 1f }
+        ) {
+            if (coverBitmap != null) {
+                Image(
+                    bitmap = coverBitmap,
+                    contentDescription = book.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                )
+            }
         }
     }
 }

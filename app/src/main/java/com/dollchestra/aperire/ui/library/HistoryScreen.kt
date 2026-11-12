@@ -1,8 +1,5 @@
 package com.dollchestra.aperire.ui.library
 
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import android.text.format.DateFormat as AndroidDateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,14 +50,11 @@ sealed interface HistoryAction {
 /**
  * 阅读历史屏幕，将历史记录按相对时间与月份划分为分段板块。
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun HistoryScreen(
     viewModel: BookshelfViewModel,
     onOpenBook: (Long, Int?, Boolean) -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val history by viewModel.readingHistory.collectAsState()
     val readingProgressMap by viewModel.readingProgressMap.collectAsState()
@@ -72,12 +66,9 @@ fun HistoryScreen(
         settings = settings,
         onOpenBook = onOpenBook,
         actions = actions,
-        sharedTransitionScope = sharedTransitionScope,
-        animatedVisibilityScope = animatedVisibilityScope
     )
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun HistoryContent(
     history: List<ReadingHistoryEntry>,
@@ -86,8 +77,6 @@ fun HistoryContent(
     onOpenBook: (Long, Int?, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val sections = remember(history) {
         buildReadingHistorySections(

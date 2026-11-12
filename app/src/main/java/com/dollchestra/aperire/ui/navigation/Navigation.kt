@@ -7,23 +7,6 @@ import android.content.ContextWrapper
 import android.os.Bundle
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.ExperimentalTransitionApi
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.SeekableTransitionState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.rememberTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -41,8 +24,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.Saver
@@ -53,6 +36,9 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -82,6 +68,8 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.compose.LocalSavedStateRegistryOwner
+import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.ui.MainScreen
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopAppBar
@@ -110,11 +98,7 @@ import com.dollchestra.aperire.ui.settings.ReaderFontSettingsScreen
 import com.dollchestra.aperire.ui.settings.ReaderSettingsScreen
 import com.dollchestra.aperire.ui.settings.StorageSettingsScreen
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
 
 private const val WARM_POOL_CAPACITY = 2
 
@@ -216,15 +200,13 @@ internal fun resolveInitialReaderRoute(raw: String?): ReaderRoute? =
 /**
  * 双轨舞台导航状态机与调度中心。
  */
-@OptIn(ExperimentalTransitionApi::class)
 @Stable
 internal class NavigationState(
     private val application: Application,
-    private val scope: CoroutineScope,
     private val saveableStateHolder: SaveableStateHolder,
     val stageController: AospStageTransitionController,
+    val coverController: CoverTransitionController,
     val regularStack: SnapshotStateList<AperireNavEntry<RegularRoute>>,
-    val coverTransitionState: SeekableTransitionState<Boolean>,
     initialReaderRouteString: String?,
     initialReaderSuspendedByDetail: Boolean,
     initialReaderAnchoredToSubRoute: Boolean = !initialReaderSuspendedByDetail && regularStack.size > 1,
@@ -233,22 +215,26 @@ internal class NavigationState(
     private val onSaveReaderSuspendedByDetail: (Boolean) -> Unit,
     private val onSaveReaderAnchoredToSubRoute: (Boolean) -> Unit = {},
 ) {
-    private var coverTransitionJob: Job? = null
-
     var readerStageState: ReaderStageState by mutableStateOf(ReaderStageState.Closed)
         private set
 
     var isReaderAnchoredToSubRoute: Boolean by mutableStateOf(false)
         private set
 
-    // 仅当从根页以封面展开模式进入阅读器时才挂载于 SharedTransitionLayout 封面共享轨道内，
-    // 防止普通阅读流在整树 LookaheadScope 中触发额外测量，也防止跨章切回封面时发生宿主切换重建 WebView。
-    var isReaderInCoverSharedHost: Boolean by mutableStateOf(false)
+    // 仅当从根页以封面展开模式进入阅读器时才启用封面飞书宿主，防止普通入口走封面宿主，也防止跨章切回封面时重建 WebView。
+    var isReaderInCoverHost: Boolean by mutableStateOf(false)
         private set
 
-    // 仅在真正进入或退出封面共享转场时激活对应 bookId，使静态/滑动书架上的其它卡片零 sharedBounds 开销。
-    var activeSharedCoverBookId: Long? by mutableStateOf(null)
+    var activeCoverSourceRectSnapshot: Rect? by mutableStateOf(null)
         private set
+
+    var activeCoverSourceSizePxSnapshot: IntSize? by mutableStateOf(null)
+        private set
+
+    val isCoverFlightActive: Boolean
+        get() = readerStageState is ReaderStageState.OpeningCover ||
+            readerStageState is ReaderStageState.CoverPredictiveBack ||
+            readerStageState is ReaderStageState.ClosingCover
 
     val warmRegularEntries = mutableStateListOf<AperireNavEntry<RegularRoute>>()
 
@@ -264,9 +250,7 @@ internal class NavigationState(
             if (initialReaderAnchoredToSubRoute) {
                 onSaveReaderAnchoredToSubRoute(false)
             }
-            if (coverTransitionState.currentState) {
-                launchCoverTransition { coverTransitionState.snapTo(false) }
-            }
+            coverController.snapClosed()
         } else {
             val restoredEntry = AperireNavEntry(
                 key = "reader_restored_${restoredRoute.bookId}",
@@ -276,8 +260,7 @@ internal class NavigationState(
             val isCover = restoredRoute.isOpeningAsCover
             val anchoredToSubRoute = !isCover && initialReaderAnchoredToSubRoute
             isReaderAnchoredToSubRoute = anchoredToSubRoute
-            isReaderInCoverSharedHost = isCover && !anchoredToSubRoute && regularStack.size == 1
-            activeSharedCoverBookId = if (isReaderInCoverSharedHost) restoredRoute.bookId else null
+            isReaderInCoverHost = isCover && !anchoredToSubRoute && regularStack.size == 1
             readerStageState = when {
                 initialReaderSuspendedByDetail -> ReaderStageState.SuspendedUnderRegular(
                     entry = restoredEntry,
@@ -286,8 +269,10 @@ internal class NavigationState(
                 isCover -> ReaderStageState.ActiveCover(restoredEntry)
                 else -> ReaderStageState.ActiveContent(restoredEntry)
             }
-            if (coverTransitionState.currentState != isCover) {
-                launchCoverTransition { coverTransitionState.snapTo(isCover) }
+            if (isCover) {
+                coverController.snapOpen()
+            } else {
+                coverController.snapClosed()
             }
         }
     }
@@ -393,7 +378,7 @@ internal class NavigationState(
             currentVisibleReader != null && !isSuspendedUnderRegular && stageController.isActive && bKey != null -> {
                 listOfNotNull(stack.find { it.key == bKey } ?: stack.lastOrNull())
             }
-            currentVisibleReader != null && !isSuspendedUnderRegular && !isCoverPresentation && !stageController.isActive -> {
+            currentVisibleReader != null && !isSuspendedUnderRegular && !isCoverFlightActive && !stageController.isActive -> {
                 emptyList()
             }
             stageController.isActive && bKey != null && tKey != null -> {
@@ -417,29 +402,6 @@ internal class NavigationState(
         }
     }
 
-    private fun cancelCoverTransitionJob() {
-        coverTransitionJob?.cancel()
-        coverTransitionJob = null
-    }
-
-    // LAZY 启动确保 coverTransitionJob 在协程体执行 finally 前已完成赋值（兼容 Unconfined 调度器）
-    private fun launchCoverTransition(block: suspend () -> Unit): Job {
-        cancelCoverTransitionJob()
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            val self = coroutineContext[Job]
-            try {
-                block()
-            } finally {
-                if (coverTransitionJob === self) {
-                    coverTransitionJob = null
-                }
-            }
-        }
-        coverTransitionJob = job
-        job.start()
-        return job
-    }
-
     private fun resumeSuspendedReader() {
         val current = readerStageState as? ReaderStageState.SuspendedUnderRegular ?: return
         readerStageState = if (current.isCover) {
@@ -454,8 +416,9 @@ internal class NavigationState(
         if (visibleEntry?.key != readerEntry.key) return
         readerStageState = ReaderStageState.Closed
         isReaderAnchoredToSubRoute = false
-        isReaderInCoverSharedHost = false
-        activeSharedCoverBookId = null
+        isReaderInCoverHost = false
+        activeCoverSourceRectSnapshot = null
+        activeCoverSourceSizePxSnapshot = null
         onSaveReaderRouteString(null)
         onSaveReaderSuspendedByDetail(false)
         onSaveReaderAnchoredToSubRoute(false)
@@ -474,8 +437,10 @@ internal class NavigationState(
         containerWidthPx: Float,
         darkTheme: Boolean,
         isRtl: Boolean,
+        coverSourceRect: Rect? = null,
+        coverSourceSizePx: IntSize? = null,
     ) {
-        cancelCoverTransitionJob()
+        coverController.snapClosed()
         stageController.completePendingCloseNow()
         stageController.reset()
         if (isSuspendedUnderRegular) {
@@ -484,7 +449,7 @@ internal class NavigationState(
         visibleEntry?.let(::cleanupReaderEntry)
 
         val anchoredToSubRoute = !route.isOpeningAsCover && regularStack.size > 1
-        val useCoverSharedHost = route.isOpeningAsCover && regularStack.size == 1
+        val useCoverHost = route.isOpeningAsCover && regularStack.size == 1
         val id = onNextEntryId()
         val entry = AperireNavEntry(
             key = "reader_${id}_${route.bookId}",
@@ -492,30 +457,22 @@ internal class NavigationState(
             application = application,
         )
         isReaderAnchoredToSubRoute = anchoredToSubRoute
-        isReaderInCoverSharedHost = useCoverSharedHost
-        activeSharedCoverBookId = if (useCoverSharedHost) route.bookId else null
+        isReaderInCoverHost = useCoverHost
+        activeCoverSourceRectSnapshot = if (useCoverHost) coverSourceRect else null
+        activeCoverSourceSizePxSnapshot = if (useCoverHost) coverSourceSizePx else null
         onSaveReaderRouteString(route.serialize())
         onSaveReaderSuspendedByDetail(false)
         onSaveReaderAnchoredToSubRoute(anchoredToSubRoute)
 
-        if (useCoverSharedHost) {
+        if (useCoverHost) {
             readerStageState = ReaderStageState.OpeningCover(entry)
-            launchCoverTransition {
-                coverTransitionState.animateTo(
-                    targetState = true,
-                    animationSpec = BookCoverTransitionDefaults.StateSpring,
-                )
+            coverController.startOpening(needsComposeSettle = true) {
                 if (readerStageState == ReaderStageState.OpeningCover(entry)) {
                     readerStageState = ReaderStageState.ActiveCover(entry)
                 }
             }
         } else {
             readerStageState = ReaderStageState.ActiveContent(entry)
-            if (coverTransitionState.currentState || coverTransitionState.targetState) {
-                launchCoverTransition {
-                    coverTransitionState.snapTo(false)
-                }
-            }
             val previousTop = regularStack.last()
             stageController.startForwardOpen(
                 exitingBottomKey = previousTop.key,
@@ -544,11 +501,7 @@ internal class NavigationState(
             is ReaderStageState.ActiveCover -> {
                 val readerEntry = current.entry
                 readerStageState = ReaderStageState.ClosingCover(readerEntry)
-                launchCoverTransition {
-                    coverTransitionState.animateTo(
-                        targetState = false,
-                        animationSpec = BookCoverTransitionDefaults.StateSpring,
-                    )
+                coverController.startClosing {
                     if (readerStageState == ReaderStageState.ClosingCover(readerEntry)) {
                         cleanupReaderEntry(readerEntry)
                     }
@@ -608,10 +561,19 @@ internal class NavigationState(
         containerWidthPx: Float,
         darkTheme: Boolean,
         isRtl: Boolean,
+        coverSourceRect: Rect? = null,
+        coverSourceSizePx: IntSize? = null,
     ) {
         stageController.completePendingCloseNow()
         when (route) {
-            is ReaderRoute -> openReader(route, containerWidthPx, darkTheme, isRtl)
+            is ReaderRoute -> openReader(
+                route = route,
+                containerWidthPx = containerWidthPx,
+                darkTheme = darkTheme,
+                isRtl = isRtl,
+                coverSourceRect = coverSourceRect,
+                coverSourceSizePx = coverSourceSizePx,
+            )
             is RegularRoute -> {
                 if (regularStack.lastOrNull()?.route == route) return
                 val previousTop = regularStack.last()
@@ -660,6 +622,7 @@ internal class NavigationState(
         when (val current = readerStageState) {
             is ReaderStageState.OpeningCover,
             is ReaderStageState.ActiveCover -> {
+                coverController.snapOpen()
                 readerStageState = ReaderStageState.SuspendedUnderRegular(current.entry, isCover = true)
                 onSaveReaderSuspendedByDetail(true)
             }
@@ -723,23 +686,19 @@ internal class NavigationState(
     }
 
     fun onCoverChapterChanged(isCover: Boolean) {
-        if (!isReaderInCoverSharedHost) return
+        if (!isReaderInCoverHost) return
         when (val current = readerStageState) {
             is ReaderStageState.OpeningCover,
             is ReaderStageState.ActiveCover -> {
                 if (!isCover) {
                     readerStageState = ReaderStageState.ActiveContent(current.entry)
-                    launchCoverTransition {
-                        coverTransitionState.snapTo(false)
-                    }
+                    coverController.snapClosed()
                 }
             }
             is ReaderStageState.ActiveContent -> {
                 if (isCover) {
                     readerStageState = ReaderStageState.ActiveCover(current.entry)
-                    launchCoverTransition {
-                        coverTransitionState.snapTo(true)
-                    }
+                    coverController.snapOpen()
                 }
             }
             is ReaderStageState.Closed,
@@ -770,36 +729,28 @@ internal class NavigationState(
             is ReaderStageState.OpeningCover,
             is ReaderStageState.ActiveCover -> {
                 val readerEntry = current.entry
-                cancelCoverTransitionJob()
+                coverController.beginPredictiveBack()
                 readerStageState = ReaderStageState.CoverPredictiveBack(readerEntry)
                 try {
                     progressFlow.collect { backEvent ->
-                        coverTransitionState.seekTo(
-                            fraction = backEvent.progress.coerceIn(0f, 1f),
-                            targetState = false,
-                        )
+                        coverController.updatePredictiveBack(backEvent.progress)
                     }
                     if (readerStageState != ReaderStageState.CoverPredictiveBack(readerEntry)) {
                         return
                     }
                     readerStageState = ReaderStageState.ClosingCover(readerEntry)
-                    launchCoverTransition {
-                        coverTransitionState.animateTo(
-                            targetState = false,
-                            animationSpec = BookCoverTransitionDefaults.StateSpring,
-                        )
+                    coverController.commitPredictiveBack {
                         if (readerStageState == ReaderStageState.ClosingCover(readerEntry)) {
                             cleanupReaderEntry(readerEntry)
                         }
                     }
                 } catch (e: CancellationException) {
                     if (readerStageState == ReaderStageState.CoverPredictiveBack(readerEntry)) {
-                        readerStageState = ReaderStageState.ActiveCover(readerEntry)
-                        launchCoverTransition {
-                            coverTransitionState.animateTo(
-                                targetState = true,
-                                animationSpec = BookCoverTransitionDefaults.StateSpring,
-                            )
+                        readerStageState = ReaderStageState.OpeningCover(readerEntry)
+                        coverController.cancelPredictiveBack {
+                            if (readerStageState == ReaderStageState.OpeningCover(readerEntry)) {
+                                readerStageState = ReaderStageState.ActiveCover(readerEntry)
+                            }
                         }
                     }
                     throw e
@@ -864,7 +815,7 @@ internal class NavigationState(
     }
 
     fun disposeAll() {
-        cancelCoverTransitionJob()
+        coverController.cancel()
         stageController.reset()
         warmRegularEntries.forEach { it.clear() }
         warmRegularEntries.clear()
@@ -889,7 +840,6 @@ fun Context.findActivity(): Activity? {
 /**
  * 应用根级导航与双轨舞台宿主。
  */
-@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalTransitionApi::class)
 @Composable
 fun AperireNavigation(
     bookshelfViewModel: BookshelfViewModel = viewModel(),
@@ -897,7 +847,6 @@ fun AperireNavigation(
 ) {
     val context = LocalContext.current
     val application = context.applicationContext as Application
-    val scope = rememberCoroutineScope()
     val saveableStateHolder = rememberSaveableStateHolder()
     val stageController = rememberAospStageTransitionController()
 
@@ -945,19 +894,18 @@ fun AperireNavigation(
     }
 
     val initialReaderRoute = remember { resolveInitialReaderRoute(savedReaderRouteString) }
-    val coverTransitionState = remember {
-        SeekableTransitionState(initialReaderRoute?.isOpeningAsCover == true)
-    }
-    val coverTransition = rememberTransition(coverTransitionState, label = "CoverReaderSharedTransition")
+    val coverController = rememberCoverTransitionController(
+        initialOpen = initialReaderRoute?.isOpeningAsCover == true
+    )
+    val coverFlightCoordinator = remember { CoverFlightCoordinator() }
 
-    val navigator = remember(application, scope, saveableStateHolder, stageController, regularStack, coverTransitionState) {
+    val navigator = remember(application, saveableStateHolder, stageController, coverController, regularStack) {
         NavigationState(
             application = application,
-            scope = scope,
             saveableStateHolder = saveableStateHolder,
             stageController = stageController,
+            coverController = coverController,
             regularStack = regularStack,
-            coverTransitionState = coverTransitionState,
             initialReaderRouteString = savedReaderRouteString,
             initialReaderSuspendedByDetail = savedReaderSuspendedByDetail,
             initialReaderAnchoredToSubRoute = savedReaderAnchoredToSubRoute,
@@ -1013,8 +961,27 @@ fun AperireNavigation(
     val currentIsRtl by rememberUpdatedState(isRtl)
     val currentIsDarkTheme by rememberUpdatedState(isDarkTheme)
 
-    val navigateTo: (AperireRoute) -> Unit = remember(navigator) {
-        { route -> navigator.navigateTo(route, currentStageWidthPx, currentIsDarkTheme, currentIsRtl) }
+    val navigateTo: (AperireRoute) -> Unit = remember(navigator, coverFlightCoordinator) {
+        { route ->
+            val sourceRect = if (route is ReaderRoute && route.isOpeningAsCover) {
+                coverFlightCoordinator.resolveSourceRect(route.bookId)
+            } else {
+                null
+            }
+            val sourceSizePx = if (route is ReaderRoute && route.isOpeningAsCover) {
+                coverFlightCoordinator.resolveSourceTargetSizePx(route.bookId)
+            } else {
+                null
+            }
+            navigator.navigateTo(
+                route = route,
+                containerWidthPx = currentStageWidthPx,
+                darkTheme = currentIsDarkTheme,
+                isRtl = currentIsRtl,
+                coverSourceRect = sourceRect,
+                coverSourceSizePx = sourceSizePx,
+            )
+        }
     }
     val popBackStack: () -> Unit = remember(navigator) {
         { navigator.popBackStackByClick(currentStageWidthPx, currentIsDarkTheme, currentIsRtl) }
@@ -1055,309 +1022,252 @@ fun AperireNavigation(
     val rootEntry = baseEntries.firstOrNull { it.route == BookshelfRoute }
     val subEntries = baseEntries.filter { it.route != BookshelfRoute }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clipToBounds()
-            .onSizeChanged {
-                if (stageSize != it) {
-                    stageSize = it
-                }
-            }
+    val activeCoverBookId = if (navigator.isReaderInCoverHost && navigator.isCoverPresentation) {
+        navigator.visibleEntry?.route?.bookId
+    } else {
+        null
+    }
+    val activeCoverTransition = if (activeCoverBookId != null) {
+        val bookshelfProgress = (1f - coverController.expandProgress).coerceIn(0f, 1f)
+        val baseAlpha = if (bookshelfProgress <= 0.70f) {
+            0f
+        } else {
+            val t = (bookshelfProgress - 0.70f) / 0.30f
+            (t * t).coerceIn(0f, 1f)
+        }
+        ActiveCoverTransition(
+            bookId = activeCoverBookId,
+            baseAlpha = baseAlpha,
+            hideSourceFace = navigator.isCoverFlightActive,
+        )
+    } else {
+        null
+    }
+
+    CompositionLocalProvider(
+        LocalCoverFlightCoordinator provides coverFlightCoordinator,
+        LocalActiveCoverTransition provides activeCoverTransition,
     ) {
-        // 仅根页（书架/历史）与从根页直接打开的阅读器处于 SharedTransitionLayout（LookaheadScope）内；
-        // 二级常规子界面与从子界面进入的正文阅读器独立置顶挂载，避免触发全树 Lookahead 双重测量。
-        SharedTransitionLayout {
-            val sharedTransitionScope = this
-            Box(modifier = Modifier.fillMaxSize()) {
-                coverTransition.AnimatedVisibility(
-                    visible = { isCoverMode -> !isCoverMode },
-                    enter = fadeIn(tween(durationMillis = 220, easing = FastOutSlowInEasing), initialAlpha = 0f),
-                    exit = fadeOut(tween(durationMillis = 200, easing = FastOutLinearInEasing), targetAlpha = 0f),
-                ) {
-                    val coverSharedVisibilityScope = this
-                    val isCoverTransitioning = coverTransition.isRunning || coverTransition.currentState || coverTransition.targetState
-                    val activeCoverBookId = if (navigator.isCoverPresentation && isCoverTransitioning) {
-                        navigator.visibleEntry?.route?.bookId
-                    } else {
-                        null
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .clipToBounds()
+                .onGloballyPositioned { coordinates ->
+                    coverFlightCoordinator.stageRootCoordinates = coordinates
+                }
+                .onSizeChanged {
+                    if (stageSize != it) {
+                        stageSize = it
                     }
-
-                    val transitionProgress by coverTransition.animateFloat(
-                        transitionSpec = { BookCoverTransitionDefaults.StateSpring },
-                        label = "cover_transition_progress",
-                    ) { isCoverMode ->
-                        if (isCoverMode) 0f else 1f
-                    }
-
-                    val activeCoverTransition = if (activeCoverBookId != null) {
-                        val p = transitionProgress.coerceIn(0f, 1f)
-                        val baseAlpha = if (p <= 0.70f) {
-                            0f
-                        } else {
-                            val t = (p - 0.70f) / 0.30f
-                            (t * t).coerceIn(0f, 1f)
-                        }
-                        ActiveCoverTransition(bookId = activeCoverBookId, baseAlpha = baseAlpha)
-                    } else {
-                        null
-                    }
-
-                    CompositionLocalProvider(
-                        LocalSharedTransitionScope provides sharedTransitionScope,
-                        LocalNavAnimatedVisibilityScope provides coverSharedVisibilityScope,
-                        LocalActiveCoverTransition provides activeCoverTransition,
-                        LocalActiveSharedCoverBookId provides navigator.activeSharedCoverBookId,
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            if (rootEntry != null) {
-                                key(rootEntry.key) {
-                                    val isInteractiveProvider: () -> Boolean = remember(navigator, stageController, rootEntry.key) {
-                                        {
-                                            navigator.activeEntry == null &&
-                                                !stageController.isClosing &&
-                                                !navigator.isCoverPredictiveSeeking &&
-                                                rootEntry.key == regularStack.lastOrNull()?.key
-                                        }
-                                    }
-                                    val isVisibleProvider: () -> Boolean = remember(navigator, rootEntry.key) {
-                                        {
-                                            navigator.visibleRegularEntries.any { it.key == rootEntry.key } &&
-                                                !(navigator.isSuspendedUnderRegular && rootEntry.key == regularStack.lastOrNull()?.key)
-                                        }
-                                    }
-
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .stagePageLayer(
-                                                controller = stageController,
-                                                pageKey = rootEntry.key,
-                                                isInteractiveProvider = isInteractiveProvider,
-                                                isVisibleProvider = isVisibleProvider,
-                                            )
-                                    ) {
-                                        RenderRegularDestination(
-                                            entry = rootEntry,
-                                            saveableStateHolder = saveableStateHolder,
-                                            application = application,
-                                            bookshelfViewModel = bookshelfViewModel,
-                                            appearanceSettings = appearanceSettings,
-                                            isMainScreenTopActiveProvider = isMainScreenTopActiveProvider,
-                                            onMainAction = onMainAction,
-                                            navigateTo = navigateTo,
-                                            popBackStack = popBackStack,
-                                            sharedTransitionScope = sharedTransitionScope,
-                                            coverAnimatedVisibilityScope = coverSharedVisibilityScope,
-                                        )
-                                    }
-                                }
-                            }
+                }
+        ) {
+            if (rootEntry != null) {
+                key(rootEntry.key) {
+                    val isInteractiveProvider: () -> Boolean = remember(navigator, stageController, rootEntry.key) {
+                        {
+                            navigator.activeEntry == null &&
+                                !stageController.isClosing &&
+                                !navigator.isCoverPredictiveSeeking &&
+                                rootEntry.key == regularStack.lastOrNull()?.key
                         }
                     }
-                }
-
-                if (navigator.isNonCoverReaderOpen && navigator.isReaderInCoverSharedHost) {
-                    StageScrim(stageController)
-                }
-
-                // 仅从根页以封面共享元素模式直开时挂载于此轨道；普通入口一律走外层非 Lookahead 舞台
-                coverTransition.AnimatedVisibility(
-                    visible = { isCoverMode ->
-                        navigator.isReaderInCoverSharedHost && (isCoverMode || navigator.isNonCoverReaderOpen)
-                    },
-                    enter = EnterTransition.None,
-                    exit = if (navigator.isCoverPresentation) {
-                        fadeOut(tween(durationMillis = 180, easing = FastOutLinearInEasing))
-                    } else {
-                        ExitTransition.None
-                    },
-                ) {
-                    val readerVisibilityScope = this
-                    val currentReader = navigator.visibleEntry
-                    if (currentReader != null && navigator.isReaderInCoverSharedHost) {
-                        key(currentReader.key) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .stagePageLayer(
-                                        controller = stageController,
-                                        pageKey = currentReader.key,
-                                        isInteractiveProvider = { navigator.isReaderInteractive },
-                                    )
-                            ) {
-                                RenderReaderDestination(
-                                    readerEntry = currentReader,
-                                    saveableStateHolder = saveableStateHolder,
-                                    application = application,
-                                    isParentTransitioning = navigator.isReaderTransitioning,
-                                    onBack = {
-                                        navigator.closeReaderByClick(
-                                            containerWidthPx = currentStageWidthPx,
-                                            darkTheme = currentIsDarkTheme,
-                                            isRtl = currentIsRtl,
-                                        )
-                                    },
-                                    onNavigateToBookDetail = { bookId ->
-                                        navigator.suspendReaderAndNavigateToDetail(
-                                            bookId = bookId,
-                                            containerWidthPx = currentStageWidthPx,
-                                            darkTheme = currentIsDarkTheme,
-                                            isRtl = currentIsRtl,
-                                        )
-                                    },
-                                    onNavigateToCustomCss = {
-                                        navigator.suspendReaderAndNavigate(
-                                            route = CustomCssEditorRoute,
-                                            containerWidthPx = currentStageWidthPx,
-                                            darkTheme = currentIsDarkTheme,
-                                            isRtl = currentIsRtl,
-                                        )
-                                    },
-                                    onNavigateToFontSettings = {
-                                        navigator.suspendReaderAndNavigate(
-                                            route = ReaderFontSettingsRoute,
-                                            containerWidthPx = currentStageWidthPx,
-                                            darkTheme = currentIsDarkTheme,
-                                            isRtl = currentIsRtl,
-                                        )
-                                    },
-                                    onCoverChapterChanged = navigator::onCoverChapterChanged,
-                                    sharedTransitionScope = sharedTransitionScope,
-                                    animatedVisibilityScope = readerVisibilityScope,
-                                )
-                            }
+                    val isVisibleProvider: () -> Boolean = remember(navigator, rootEntry.key) {
+                        {
+                            navigator.visibleRegularEntries.any { it.key == rootEntry.key } &&
+                                !(navigator.isSuspendedUnderRegular && rootEntry.key == regularStack.lastOrNull()?.key)
                         }
                     }
-                }
-            }
-        }
-
-        // 所有非根二级常规页及离屏预温槽位：共享同一 forEach 调用点（key 迁移保留完整子树），并完全脱离 LookaheadScope
-        val pooledSubEntries = (navigator.warmRegularEntries + subEntries).distinctBy { it.key }
-        pooledSubEntries.forEach { entry ->
-            key(entry.key) {
-                if (stageController.isActive && entry.key == stageController.topKey) {
-                    StageScrim(stageController)
-                }
-                val isInteractiveProvider: () -> Boolean = remember(navigator, stageController, entry.key) {
-                    {
-                        navigator.activeEntry == null &&
-                            !stageController.isClosing &&
-                            !navigator.isCoverPredictiveSeeking &&
-                            entry.key == regularStack.lastOrNull()?.key
-                    }
-                }
-                val isVisibleProvider: () -> Boolean = remember(navigator, entry.key) {
-                    {
-                        navigator.visibleRegularEntries.any { it.key == entry.key } &&
-                            !(navigator.isSuspendedUnderRegular && entry.key == regularStack.lastOrNull()?.key)
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .stagePageLayer(
-                            controller = stageController,
-                            pageKey = entry.key,
-                            isInteractiveProvider = isInteractiveProvider,
-                            isVisibleProvider = isVisibleProvider,
-                        )
-                ) {
-                    RenderRegularDestination(
-                        entry = entry,
-                        saveableStateHolder = saveableStateHolder,
-                        application = application,
-                        bookshelfViewModel = bookshelfViewModel,
-                        appearanceSettings = appearanceSettings,
-                        isMainScreenTopActiveProvider = isMainScreenTopActiveProvider,
-                        onMainAction = onMainAction,
-                        navigateTo = navigateTo,
-                        popBackStack = popBackStack,
-                        prewarmRoute = prewarmRoute,
-                    )
-                }
-            }
-        }
-
-        // 所有非封面入口（无论从主界面或详情页打开）均完全脱离 LookaheadScope
-        if (navigator.isNonCoverReaderOpen && !navigator.isReaderInCoverSharedHost) {
-            val currentReader = navigator.visibleEntry
-            if (currentReader != null) {
-                key(currentReader.key) {
-                    StageScrim(stageController)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .stagePageLayer(
-                                controller = stageController,
-                                pageKey = currentReader.key,
-                                isInteractiveProvider = { navigator.isReaderInteractive },
-                            )
-                    ) {
-                        RenderReaderDestination(
-                            readerEntry = currentReader,
-                            saveableStateHolder = saveableStateHolder,
-                            application = application,
-                            isParentTransitioning = navigator.isReaderTransitioning,
-                            onBack = {
-                                navigator.closeReaderByClick(
-                                    containerWidthPx = currentStageWidthPx,
-                                    darkTheme = currentIsDarkTheme,
-                                    isRtl = currentIsRtl,
-                                )
-                            },
-                            onNavigateToBookDetail = { bookId ->
-                                navigator.suspendReaderAndNavigateToDetail(
-                                    bookId = bookId,
-                                    containerWidthPx = currentStageWidthPx,
-                                    darkTheme = currentIsDarkTheme,
-                                    isRtl = currentIsRtl,
-                                )
-                            },
-                            onNavigateToCustomCss = {
-                                navigator.suspendReaderAndNavigate(
-                                    route = CustomCssEditorRoute,
-                                    containerWidthPx = currentStageWidthPx,
-                                    darkTheme = currentIsDarkTheme,
-                                    isRtl = currentIsRtl,
-                                )
-                            },
-                            onNavigateToFontSettings = {
-                                navigator.suspendReaderAndNavigate(
-                                    route = ReaderFontSettingsRoute,
-                                    containerWidthPx = currentStageWidthPx,
-                                    darkTheme = currentIsDarkTheme,
-                                    isRtl = currentIsRtl,
-                                )
-                            },
-                            onCoverChapterChanged = navigator::onCoverChapterChanged,
-                        )
-                    }
-                }
-            }
-        }
-
-        // 在全屏阅读器之上挂起打开的常规页面
-        if (navigator.isSuspendedUnderRegular) {
-            val topDetailEntry = navigator.visibleRegularEntries.find { it.key == regularStack.lastOrNull()?.key }
-            if (topDetailEntry != null) {
-                key(topDetailEntry.key) {
-                    StageScrim(stageController)
 
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .stagePageLayer(
                                 controller = stageController,
-                                pageKey = topDetailEntry.key,
-                                isInteractiveProvider = { !stageController.isClosing && !navigator.isCoverPredictiveSeeking },
+                                pageKey = rootEntry.key,
+                                isInteractiveProvider = isInteractiveProvider,
+                                isVisibleProvider = isVisibleProvider,
                             )
                     ) {
                         RenderRegularDestination(
-                            entry = topDetailEntry,
+                            entry = rootEntry,
+                            saveableStateHolder = saveableStateHolder,
+                            application = application,
+                            bookshelfViewModel = bookshelfViewModel,
+                            appearanceSettings = appearanceSettings,
+                            isMainScreenTopActiveProvider = isMainScreenTopActiveProvider,
+                            mainScreenAlphaProvider = {
+                                if (navigator.isReaderInCoverHost && navigator.isCoverPresentation) {
+                                    coverController.mainScreenAlpha
+                                } else {
+                                    1f
+                                }
+                            },
+                            navBarHideProgressProvider = {
+                                if (navigator.isReaderInCoverHost && navigator.isCoverPresentation) {
+                                    coverController.navBarHideProgress
+                                } else {
+                                    0f
+                                }
+                            },
+                            onMainAction = onMainAction,
+                            navigateTo = navigateTo,
+                            popBackStack = popBackStack,
+                        )
+                    }
+                }
+            }
+
+            if (navigator.isReaderInCoverHost) {
+                if (navigator.isNonCoverReaderOpen) {
+                    StageScrim(stageController)
+                }
+                val currentReader = navigator.visibleEntry
+                if (currentReader != null) {
+                    key(currentReader.key) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .stagePageLayer(
+                                    controller = stageController,
+                                    pageKey = currentReader.key,
+                                    isInteractiveProvider = { navigator.isReaderInteractive },
+                                )
+                        ) {
+                            RenderReaderDestination(
+                                readerEntry = currentReader,
+                                saveableStateHolder = saveableStateHolder,
+                                application = application,
+                                isParentTransitioning = navigator.isReaderTransitioning,
+                                onBack = {
+                                    navigator.closeReaderByClick(
+                                        containerWidthPx = currentStageWidthPx,
+                                        darkTheme = currentIsDarkTheme,
+                                        isRtl = currentIsRtl,
+                                    )
+                                },
+                                onNavigateToBookDetail = { bookId ->
+                                    navigator.suspendReaderAndNavigateToDetail(
+                                        bookId = bookId,
+                                        containerWidthPx = currentStageWidthPx,
+                                        darkTheme = currentIsDarkTheme,
+                                        isRtl = currentIsRtl,
+                                    )
+                                },
+                                onNavigateToCustomCss = {
+                                    navigator.suspendReaderAndNavigate(
+                                        route = CustomCssEditorRoute,
+                                        containerWidthPx = currentStageWidthPx,
+                                        darkTheme = currentIsDarkTheme,
+                                        isRtl = currentIsRtl,
+                                    )
+                                },
+                                onNavigateToFontSettings = {
+                                    navigator.suspendReaderAndNavigate(
+                                        route = ReaderFontSettingsRoute,
+                                        containerWidthPx = currentStageWidthPx,
+                                        darkTheme = currentIsDarkTheme,
+                                        isRtl = currentIsRtl,
+                                    )
+                                },
+                                onCoverChapterChanged = navigator::onCoverChapterChanged,
+                                coverBackdropAlphaProvider = {
+                                    if (navigator.isCoverPresentation) coverController.readerBackdropAlpha else 1f
+                                },
+                                coverBlurAlphaProvider = {
+                                    if (navigator.isCoverPresentation) coverController.coverBlurAlpha else 1f
+                                },
+                                isCoverFlightActive = navigator.isCoverFlightActive,
+                                isTransitionTargetVisible = !navigator.isReaderTransitioningOut && !navigator.isSuspendedUnderRegular,
+                            )
+                        }
+                    }
+
+                    if (navigator.isCoverPresentation && navigator.isCoverFlightActive) {
+                        val flightBookId = currentReader.route.bookId
+                        val repository = remember(application) { AppDataRegistry.bookRepository(application) }
+                        val bookshelfUiState by bookshelfViewModel.uiState.collectAsState()
+                        val cachedBook = remember(flightBookId, bookshelfUiState.books) {
+                            bookshelfUiState.books.find { it.id == flightBookId } ?: repository.peekBook(flightBookId)
+                        }
+                        val asyncBook by produceState<Book?>(
+                            initialValue = cachedBook,
+                            flightBookId,
+                            repository,
+                        ) {
+                            if (cachedBook == null) {
+                                value = repository.getBook(flightBookId)
+                            }
+                        }
+                        val flightBook = cachedBook ?: asyncBook
+                        val cachedBitmaps = remember(flightBookId) { repository.peekCoverBitmaps(flightBookId) }
+                        val asyncBitmaps by produceState(
+                            initialValue = cachedBitmaps,
+                            flightBookId,
+                            repository,
+                        ) {
+                            if (cachedBitmaps == null) {
+                                value = repository.loadCoverBitmaps(
+                                    bookId = flightBookId,
+                                    reqWidth = effectiveStageSize.width.coerceAtLeast(720),
+                                    reqHeight = effectiveStageSize.height.coerceAtLeast(1280),
+                                )
+                            }
+                        }
+                        val flightCoverBitmap = remember(cachedBitmaps, asyncBitmaps) {
+                            (cachedBitmaps ?: asyncBitmaps)?.cover?.asImageBitmap()
+                        }
+
+                        CoverFlightOverlay(
+                            bookId = flightBookId,
+                            book = flightBook,
+                            coverBitmap = flightCoverBitmap,
+                            skeuomorphicCover = bookshelfUiState.settings.skeuomorphicCover,
+                            coordinator = coverFlightCoordinator,
+                            fallbackSourceRect = navigator.activeCoverSourceRectSnapshot,
+                            fallbackSourceTargetSizePx = navigator.activeCoverSourceSizePxSnapshot,
+                            stageSize = effectiveStageSize,
+                            expandProgressProvider = { coverController.expandProgress },
+                            crossfadeProgressProvider = { coverController.crossfadeProgress },
+                        )
+                    }
+                }
+            }
+
+            // 所有非根二级常规页及离屏预温槽位：共享同一 forEach 调用点（key 迁移保留完整子树）
+            val pooledSubEntries = (navigator.warmRegularEntries + subEntries).distinctBy { it.key }
+            pooledSubEntries.forEach { entry ->
+                key(entry.key) {
+                    if (stageController.isActive && entry.key == stageController.topKey) {
+                        StageScrim(stageController)
+                    }
+                    val isInteractiveProvider: () -> Boolean = remember(navigator, stageController, entry.key) {
+                        {
+                            navigator.activeEntry == null &&
+                                !stageController.isClosing &&
+                                !navigator.isCoverPredictiveSeeking &&
+                                entry.key == regularStack.lastOrNull()?.key
+                        }
+                    }
+                    val isVisibleProvider: () -> Boolean = remember(navigator, entry.key) {
+                        {
+                            navigator.visibleRegularEntries.any { it.key == entry.key } &&
+                                !(navigator.isSuspendedUnderRegular && entry.key == regularStack.lastOrNull()?.key)
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .stagePageLayer(
+                                controller = stageController,
+                                pageKey = entry.key,
+                                isInteractiveProvider = isInteractiveProvider,
+                                isVisibleProvider = isVisibleProvider,
+                            )
+                    ) {
+                        RenderRegularDestination(
+                            entry = entry,
                             saveableStateHolder = saveableStateHolder,
                             application = application,
                             bookshelfViewModel = bookshelfViewModel,
@@ -1366,7 +1276,99 @@ fun AperireNavigation(
                             onMainAction = onMainAction,
                             navigateTo = navigateTo,
                             popBackStack = popBackStack,
+                            prewarmRoute = prewarmRoute,
                         )
+                    }
+                }
+            }
+
+            // 非封面宿主阅读器独立置顶挂载
+            if (navigator.isNonCoverReaderOpen && !navigator.isReaderInCoverHost) {
+                val currentReader = navigator.visibleEntry
+                if (currentReader != null) {
+                    key(currentReader.key) {
+                        StageScrim(stageController)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .stagePageLayer(
+                                    controller = stageController,
+                                    pageKey = currentReader.key,
+                                    isInteractiveProvider = { navigator.isReaderInteractive },
+                                )
+                        ) {
+                            RenderReaderDestination(
+                                readerEntry = currentReader,
+                                saveableStateHolder = saveableStateHolder,
+                                application = application,
+                                isParentTransitioning = navigator.isReaderTransitioning,
+                                onBack = {
+                                    navigator.closeReaderByClick(
+                                        containerWidthPx = currentStageWidthPx,
+                                        darkTheme = currentIsDarkTheme,
+                                        isRtl = currentIsRtl,
+                                    )
+                                },
+                                onNavigateToBookDetail = { bookId ->
+                                    navigator.suspendReaderAndNavigateToDetail(
+                                        bookId = bookId,
+                                        containerWidthPx = currentStageWidthPx,
+                                        darkTheme = currentIsDarkTheme,
+                                        isRtl = currentIsRtl,
+                                    )
+                                },
+                                onNavigateToCustomCss = {
+                                    navigator.suspendReaderAndNavigate(
+                                        route = CustomCssEditorRoute,
+                                        containerWidthPx = currentStageWidthPx,
+                                        darkTheme = currentIsDarkTheme,
+                                        isRtl = currentIsRtl,
+                                    )
+                                },
+                                onNavigateToFontSettings = {
+                                    navigator.suspendReaderAndNavigate(
+                                        route = ReaderFontSettingsRoute,
+                                        containerWidthPx = currentStageWidthPx,
+                                        darkTheme = currentIsDarkTheme,
+                                        isRtl = currentIsRtl,
+                                    )
+                                },
+                                onCoverChapterChanged = navigator::onCoverChapterChanged,
+                                isTransitionTargetVisible = !navigator.isReaderTransitioningOut && !navigator.isSuspendedUnderRegular,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 在全屏阅读器之上挂起打开的常规页面
+            if (navigator.isSuspendedUnderRegular) {
+                val topDetailEntry = navigator.visibleRegularEntries.find { it.key == regularStack.lastOrNull()?.key }
+                if (topDetailEntry != null) {
+                    key(topDetailEntry.key) {
+                        StageScrim(stageController)
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .stagePageLayer(
+                                    controller = stageController,
+                                    pageKey = topDetailEntry.key,
+                                    isInteractiveProvider = { !stageController.isClosing && !navigator.isCoverPredictiveSeeking },
+                                )
+                        ) {
+                            RenderRegularDestination(
+                                entry = topDetailEntry,
+                                saveableStateHolder = saveableStateHolder,
+                                application = application,
+                                bookshelfViewModel = bookshelfViewModel,
+                                appearanceSettings = appearanceSettings,
+                                isMainScreenTopActiveProvider = isMainScreenTopActiveProvider,
+                                onMainAction = onMainAction,
+                                navigateTo = navigateTo,
+                                popBackStack = popBackStack,
+                            )
+                        }
                     }
                 }
             }
@@ -1405,7 +1407,6 @@ private fun StageHydrationHost(
 /**
  * 渲染常规页面栈中的单个目的地。
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun RenderRegularDestination(
     entry: AperireNavEntry<RegularRoute>,
@@ -1414,12 +1415,12 @@ private fun RenderRegularDestination(
     bookshelfViewModel: BookshelfViewModel,
     appearanceSettings: AppearanceSettings,
     isMainScreenTopActiveProvider: () -> Boolean,
+    mainScreenAlphaProvider: () -> Float = { 1f },
+    navBarHideProgressProvider: () -> Float = { 0f },
     onMainAction: (MainNavAction) -> Unit,
     navigateTo: (AperireRoute) -> Unit,
     popBackStack: () -> Unit,
     prewarmRoute: (RegularRoute) -> Unit = {},
-    sharedTransitionScope: SharedTransitionScope? = null,
-    coverAnimatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
     CompositionLocalProvider(
         LocalViewModelStoreOwner provides entry,
@@ -1435,8 +1436,8 @@ private fun RenderRegularDestination(
                             bookshelfViewModel = bookshelfViewModel,
                             appearanceSettings = appearanceSettings,
                             isTopActiveProvider = isMainScreenTopActiveProvider,
-                            sharedTransitionScope = sharedTransitionScope,
-                            animatedVisibilityScope = coverAnimatedVisibilityScope,
+                            mainScreenAlphaProvider = mainScreenAlphaProvider,
+                            navBarHideProgressProvider = navBarHideProgressProvider,
                         )
                     }
 
@@ -1448,7 +1449,6 @@ private fun RenderRegularDestination(
                             onNavigateToSettings = { navigateTo(BookManagementSettingsRoute) }
                         )
                     }
-
 
                     is BookDetailRoute -> {
                         val detailViewModel: BookDetailViewModel = viewModel(
@@ -1558,7 +1558,6 @@ private fun RenderRegularDestination(
 /**
  * 渲染独立全屏阅读器目的地。
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun RenderReaderDestination(
     readerEntry: AperireNavEntry<ReaderRoute>,
@@ -1570,8 +1569,10 @@ private fun RenderReaderDestination(
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
     onCoverChapterChanged: (Boolean) -> Unit,
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    coverBackdropAlphaProvider: () -> Float = { 1f },
+    coverBlurAlphaProvider: () -> Float = { 1f },
+    isCoverFlightActive: Boolean = false,
+    isTransitionTargetVisible: Boolean = true,
 ) {
     CompositionLocalProvider(
         LocalViewModelStoreOwner provides readerEntry,
@@ -1596,8 +1597,10 @@ private fun RenderReaderDestination(
                 onNavigateToBookDetail = onNavigateToBookDetail,
                 onNavigateToCustomCss = onNavigateToCustomCss,
                 onNavigateToFontSettings = onNavigateToFontSettings,
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
+                coverBackdropAlphaProvider = coverBackdropAlphaProvider,
+                coverBlurAlphaProvider = coverBlurAlphaProvider,
+                isCoverFlightActive = isCoverFlightActive,
+                isTransitionTargetVisible = isTransitionTargetVisible,
                 isParentTransitioning = isParentTransitioning,
                 onCoverChapterChanged = onCoverChapterChanged,
             )
