@@ -86,6 +86,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveDockTabItem
 import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
 import com.dollchestra.aperire.ui.components.book.SearchBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.ThemeModeIconButton
+import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
 import com.dollchestra.aperire.ui.library.BookshelfScreen
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.library.HistoryScreen
@@ -312,6 +313,15 @@ fun MainScreen(
             }
         }
     }
+    val onResumePrewarm: (() -> Unit)? = remember(lastReadBook, bookshelfViewModel, onAction) {
+        lastReadBook?.let { b ->
+            {
+                val lastChapter = bookshelfViewModel.readingProgressMap.value[b.id]?.resumeChapterIndex ?: 0
+                val isOpeningAsCover = b.isOpeningAsCover(lastChapter)
+                onAction(MainNavAction.PrewarmBook(b.id, isOpeningAsCover))
+            }
+        }
+    }
 
     val currentIsRtl by rememberUpdatedState(isRtl)
     val currentFallbackSize by rememberUpdatedState(fallbackSize)
@@ -354,6 +364,11 @@ fun MainScreen(
             onAction(MainNavAction.OpenBook(bookId, chapter, cover))
         }
     }
+    val onPrewarmBook = remember(onAction) {
+        { bookId: Long, isOpeningAsCover: Boolean ->
+            onAction(MainNavAction.PrewarmBook(bookId, isOpeningAsCover))
+        }
+    }
     val onOpenBookDetail = remember(onAction) {
         { bookId: Long ->
             onAction(MainNavAction.OpenBookDetail(bookId))
@@ -390,6 +405,7 @@ fun MainScreen(
         onTabPrewarm = onTabPrewarm,
         onSearchClick = onSearchClick,
         onResumeClick = onResumeClick,
+        onResumePrewarm = onResumePrewarm,
         modifier = Modifier.onSizeChanged { containerSize = it },
         animatedVisibilityScope = animatedVisibilityScope,
     ) {
@@ -450,6 +466,7 @@ fun MainScreen(
                                 MainNavTab.Bookshelf -> BookshelfScreen(
                                     viewModel = bookshelfViewModel,
                                     onOpenBook = onOpenBook,
+                                    onPrewarmBook = onPrewarmBook,
                                     onOpenBookDetail = onOpenBookDetail,
                                     onNavigateToImport = onNavigateToImport,
                                     onNavigateToBookManagement = onNavigateToBookManagement,
@@ -509,6 +526,7 @@ fun MainScreenContent(
     onSearchClick: () -> Unit,
     onResumeClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    onResumePrewarm: (() -> Unit)? = null,
     onTabPrewarm: (MainNavTab) -> Unit = {},
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     content: @Composable BoxScope.() -> Unit,
@@ -550,6 +568,7 @@ fun MainScreenContent(
             onTabPrewarm = onTabPrewarm,
             onSearchClick = onSearchClick,
             onResumeClick = onResumeClick,
+            onResumePrewarm = onResumePrewarm,
             modifier = navBarModifier,
         )
     }
@@ -571,6 +590,7 @@ fun MainFloatingNavBar(
     onSearchClick: () -> Unit,
     onResumeClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    onResumePrewarm: (() -> Unit)? = null,
     onTabPrewarm: (MainNavTab) -> Unit = {},
 ) {
     val density = LocalDensity.current
@@ -687,7 +707,9 @@ fun MainFloatingNavBar(
                             pressedElevation = 0.dp,
                         )
                     },
-                    modifier = Modifier.size(56.dp),
+                    modifier = Modifier
+                        .size(56.dp)
+                        .onPressDownPrewarm(onResumePrewarm),
                 ) {
                     Icon(
                         imageVector = Icons.Default.AutoStories,

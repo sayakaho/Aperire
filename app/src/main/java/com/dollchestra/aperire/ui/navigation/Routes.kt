@@ -21,6 +21,10 @@ sealed interface MainNavAction {
     data object OpenAccounts : MainNavAction
     data class OpenSettingsCategory(val category: SettingsCategory) : MainNavAction
     data class PrewarmRoute(val route: RegularRoute) : MainNavAction
+    data class PrewarmBook(
+        val bookId: Long,
+        val isOpeningAsCover: Boolean = false,
+    ) : MainNavAction
 }
 
 /**

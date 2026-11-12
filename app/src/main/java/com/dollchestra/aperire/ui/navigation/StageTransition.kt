@@ -250,7 +250,6 @@ internal class AospStageTransitionController(
         topTransform = PageLayerTransform(translationX = enterShift, alpha = 1f)
 
         animationJob = scope.launch {
-            withFrameNanos { }
             runStageSlideAnimation(
                 easing = emphasizedEasing,
                 durationMillis = ACTIVITY_TRANSITION_MILLIS,

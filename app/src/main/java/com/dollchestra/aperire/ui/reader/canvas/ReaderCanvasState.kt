@@ -1,7 +1,7 @@
 package com.dollchestra.aperire.ui.reader.canvas
 
-import android.graphics.Bitmap
 import androidx.compose.runtime.Immutable
+import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.reader.ReaderUiState
 
@@ -18,7 +18,8 @@ data class ReaderCanvasState(
     val uiState: ReaderUiState,
     val settings: ReadingSettings,
     val showControls: Boolean,
-    val onResolveCoverBitmap: (suspend (reqWidth: Int, reqHeight: Int) -> Bitmap?)? = null,
+    val onPeekCoverBitmaps: (() -> BookRepository.CoverBitmapBundle?)? = null,
+    val onResolveCoverBitmaps: (suspend (reqWidth: Int, reqHeight: Int) -> BookRepository.CoverBitmapBundle?)? = null,
     val onToggleControls: () -> Unit,
     val onDoubleTap: (() -> Unit)? = null,
     val onImageLongPress: ((url: String, alt: String?, width: Int, height: Int) -> Unit)? = null,

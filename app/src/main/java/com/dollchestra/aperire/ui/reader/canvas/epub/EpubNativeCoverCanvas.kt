@@ -16,20 +16,11 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import android.graphics.Bitmap
-import androidx.compose.material3.CircularProgressIndicator
-import com.dollchestra.aperire.ui.components.book.CoverBlurBackdrop
-import com.dollchestra.aperire.ui.components.book.CoverBlurScrim
-import com.dollchestra.aperire.ui.reader.canvas.resolveTapAction
-import com.dollchestra.aperire.ui.reader.chrome.DampedPullController
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,24 +30,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.reader.DampedOverscrollMath
 import com.dollchestra.aperire.domain.reader.DampedPullDirection
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.ui.components.book.CoverBlurBackdrop
+import com.dollchestra.aperire.ui.components.book.CoverBlurScrim
+import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.bookCoverShape
+import com.dollchestra.aperire.ui.navigation.epubNativeCoverSharedBounds
+import com.dollchestra.aperire.ui.reader.canvas.resolveTapAction
+import com.dollchestra.aperire.ui.reader.chrome.DampedPullController
 
 /**
  * EPUB 原生全屏封面专属画布。
@@ -75,7 +72,8 @@ fun EpubNativeCoverCanvas(
     dampedPullController: DampedPullController,
     isSkeuomorphicCover: Boolean = true,
     isInteractive: Boolean = true,
-    onResolveCoverBitmap: (suspend (reqWidth: Int, reqHeight: Int) -> Bitmap?)? = null,
+    onPeekCoverBitmaps: (() -> BookRepository.CoverBitmapBundle?)? = null,
+    onResolveCoverBitmaps: (suspend (reqWidth: Int, reqHeight: Int) -> BookRepository.CoverBitmapBundle?)? = null,
     onToggleControls: () -> Unit,
     onDoubleTap: (() -> Unit)? = null,
     onNextChapter: () -> Unit,
@@ -89,18 +87,25 @@ fun EpubNativeCoverCanvas(
     val transitionCoverShape = bookCoverShape(isSkeuomorphicCover)
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val containerSize = LocalWindowInfo.current.containerSize
 
-    val coverBitmap by produceState<ImageBitmap?>(
-        initialValue = null,
+    val initialBundle = remember(book.id, book.coverPath) {
+        onPeekCoverBitmaps?.invoke()
+    }
+    val coverBundle by produceState(
+        initialValue = initialBundle,
         key1 = book.id,
         key2 = book.coverPath
     ) {
-        val displayMetrics = context.resources.displayMetrics
-        val reqWidth = displayMetrics.widthPixels.coerceAtLeast(720)
-        val reqHeight = displayMetrics.heightPixels.coerceAtLeast(1280)
-        val bitmap = onResolveCoverBitmap?.invoke(reqWidth, reqHeight)?.asImageBitmap()
-        value = bitmap
+        if (value == null) {
+            val displayMetrics = context.resources.displayMetrics
+            val reqWidth = displayMetrics.widthPixels.coerceAtLeast(720)
+            val reqHeight = displayMetrics.heightPixels.coerceAtLeast(1280)
+            value = onResolveCoverBitmaps?.invoke(reqWidth, reqHeight)
+        }
     }
+    val coverBitmap = remember(coverBundle) { coverBundle?.cover?.asImageBitmap() }
+    val backdropBitmap = remember(coverBundle) { coverBundle?.backdrop?.asImageBitmap() }
 
     val isVertical = settings.pageMode == PageMode.Vertical
     val pullThresholdPx = DampedOverscrollMath.thresholdPx(density.density, settings.dampedPullSensitivity.thresholdDp)
@@ -270,45 +275,39 @@ fun EpubNativeCoverCanvas(
                 .background(Color.Black)
         ) {
             CoverBlurBackdrop(
-                coverBitmap = coverBitmap,
+                coverBitmap = backdropBitmap ?: coverBitmap,
                 scrim = CoverBlurScrim.ReaderDark(),
+                blurRadius = if (backdropBitmap != null) 0.dp else 24.dp,
+                isPreblurred = backdropBitmap != null,
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        if (coverBitmap != null) {
-            val img = coverBitmap!!
+        val containerRatio = if (containerSize.width > 0 && containerSize.height > 0) {
+            containerSize.width.toFloat() / containerSize.height.toFloat()
+        } else {
+            9f / 16f
+        }
+        val targetRatio = coverBitmap?.let { it.width.toFloat() / it.height.toFloat() } ?: BUNKOBON_ASPECT_RATIO
+        val fitModifier = if (targetRatio > containerRatio) {
+            Modifier.fillMaxWidth().aspectRatio(targetRatio)
+        } else {
+            Modifier.fillMaxHeight().aspectRatio(targetRatio)
+        }
 
-            // 原生封面主体（居中 Fit 渲染，挂载 1:1 纯位图连续滑翔共享边界）
-            BoxWithConstraints(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                val imageRatio = img.width.toFloat() / img.height.toFloat()
-                val containerRatio = maxWidth / maxHeight
-                val imageModifier = if (imageRatio > containerRatio) {
-                    Modifier.fillMaxWidth().aspectRatio(imageRatio)
-                } else {
-                    Modifier.fillMaxHeight().aspectRatio(imageRatio)
-                }
-                Image(
-                    bitmap = img,
-                    contentDescription = book.title,
-                    contentScale = ContentScale.Fit,
-                    modifier = imageModifier.then(coverModifier)
-                )
-            }
+        if (coverBitmap != null) {
+            Image(
+                bitmap = coverBitmap,
+                contentDescription = book.title,
+                contentScale = ContentScale.Fit,
+                modifier = fitModifier.then(coverModifier)
+            )
         } else {
             Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(32.dp),
-                    strokeWidth = 2.5.dp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
+                modifier = fitModifier
+                    .then(coverModifier)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            )
         }
     }
 }

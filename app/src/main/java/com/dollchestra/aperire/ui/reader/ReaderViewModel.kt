@@ -16,6 +16,7 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Bookmark
+import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.buildFullTocTree
 import com.dollchestra.aperire.domain.book.matchesOffset
@@ -353,11 +354,7 @@ class ReaderViewModel(
         )
     }
 
-    val settings: StateFlow<ReadingSettings> = settingsStore.settingsFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = ReadingSettings()
-    )
+    val settings: StateFlow<ReadingSettings> = settingsStore.settingsState
 
     val bookmarks: StateFlow<List<Bookmark>> = annotationRepository.getBookmarks(bookId).stateIn(
         scope = viewModelScope,
@@ -365,12 +362,53 @@ class ReaderViewModel(
         initialValue = emptyList()
     )
 
-    private val _uiState = MutableStateFlow(
-        ReaderUiState(navigationPhase = ReaderNavigationPhase.Idle(initialChapterIndex ?: 0))
+    private data class SeededReadySnapshot(
+        val book: Book,
+        val chapterCount: Int,
+        val progress: ReadingProgress?,
     )
-    val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
+
+    private val seededReadySnapshot: SeededReadySnapshot?
+
+    private val _uiState: MutableStateFlow<ReaderUiState>
+
+    val uiState: StateFlow<ReaderUiState>
 
     init {
+        val peekedBook = repository.peekBook(bookId)
+        val peekedChapters = repository.peekChapters(bookId)
+        val peekedProgress = repository.peekProgress(bookId)
+        val initialSkeuomorphic = bookshelfSettingsStore.settingsState.value.skeuomorphicCover
+
+        val initialState = if (peekedBook != null && !peekedChapters.isNullOrEmpty()) {
+            val state = buildStageOneReadyState(
+                book = peekedBook,
+                chapters = peekedChapters,
+                progress = peekedProgress,
+                isSkeuomorphic = initialSkeuomorphic
+            )
+            seededReadySnapshot = SeededReadySnapshot(
+                book = peekedBook,
+                chapterCount = peekedChapters.size,
+                progress = peekedProgress
+            )
+            state
+        } else {
+            seededReadySnapshot = null
+            ReaderUiState(
+                book = peekedBook,
+                navigationPhase = ReaderNavigationPhase.Idle(initialChapterIndex ?: 0),
+                isSkeuomorphicCover = initialSkeuomorphic
+            )
+        }
+        _uiState = MutableStateFlow(initialState)
+        uiState = _uiState.asStateFlow()
+
+        if (seededReadySnapshot != null) {
+            beginReadingSessionIfReady()
+            launchStageTwoMetadataEnrichment(peekedBook!!, peekedChapters!!)
+        }
+
         viewModelScope.launch {
             bookshelfSettingsStore.settingsFlow.collect { bookshelfSettings ->
                 _uiState.update { it.copy(isSkeuomorphicCover = bookshelfSettings.skeuomorphicCover) }
@@ -389,9 +427,87 @@ class ReaderViewModel(
         loadBook()
     }
 
+    private fun buildStageOneReadyState(
+        book: Book,
+        chapters: List<Chapter>,
+        progress: ReadingProgress?,
+        isSkeuomorphic: Boolean,
+    ): ReaderUiState {
+        readTracker.restore(
+            chapterIndex = progress?.readChapterIndex ?: 0,
+            charOffset = progress?.readCharOffset ?: 0,
+            chapterProgress = progress?.readChapterProgress ?: 0f,
+            progressPercent = progress?.readProgressPercent ?: 0f
+        )
+
+        val (offsets, totalBytes) = ReaderSeekMath.calculateOffsets(chapters)
+        val targetChapter = initialChapterIndex ?: progress?.resumeChapterIndex
+        val chapterIndex = targetChapter?.coerceIn(0, chapters.size - 1) ?: 0
+        val isCustomChapter = initialChapterIndex != null && initialChapterIndex != progress?.resumeChapterIndex
+        val charOffset = if (isCustomChapter) 0 else (progress?.resumeCharOffset ?: 0)
+        val chapterProgress = if (isCustomChapter) 0f else (progress?.resumeChapterProgress ?: 0f)
+
+        val progressPercent = if (isCustomChapter) {
+            ReaderSeekMath.calculateGlobalProgress(chapterIndex, chapterProgress, offsets, totalBytes)
+        } else {
+            progress?.resumeProgressPercent ?: 0f
+        }
+
+        return ReaderUiState(
+            book = book,
+            chapters = chapters,
+            tocTree = if (book.tocTree.isNotEmpty()) book.tocTree else emptyList(),
+            chapterByteOffsets = offsets,
+            totalBytes = totalBytes,
+            currentChapterIndex = chapterIndex,
+            initialCharOffset = charOffset,
+            initialChapterProgress = chapterProgress,
+            navigationPhase = ReaderNavigationPhase.Idle(confirmedChapterIndex = chapterIndex),
+            currentProgressPercent = progressPercent,
+            currentChapterProgress = chapterProgress,
+            currentCharOffset = charOffset,
+            contentState = BookContentState.Ready,
+            isSkeuomorphicCover = isSkeuomorphic,
+            chapterBreakpoints = FloatArray(0),
+            visibleDividers = emptyList()
+        )
+    }
+
+    private fun launchStageTwoMetadataEnrichment(
+        book: Book,
+        chapters: List<Chapter>,
+    ) {
+        viewModelScope.launch(Dispatchers.Default) {
+            val ruler = ReaderSeekMath.buildSeekRuler(chapters)
+            val fullTocTree = buildFullTocTree(book.tocTree, chapters)
+            val parsedIllustrations = book.illustrations
+
+            _uiState.update { current ->
+                if (current.contentState != BookContentState.Ready) return@update current
+                val recalculatedPercent = ReaderSeekMath.calculateGlobalProgress(
+                    chapterIndex = current.currentChapterIndex,
+                    chapterProgress = current.currentChapterProgress,
+                    chapterByteOffsets = ruler.chapterOffsets,
+                    totalBytes = ruler.totalWeight
+                )
+                current.copy(
+                    chapterByteOffsets = ruler.chapterOffsets,
+                    totalBytes = ruler.totalWeight,
+                    currentProgressPercent = recalculatedPercent,
+                    chapterBreakpoints = ruler.breakpoints,
+                    visibleDividers = ruler.staticDividers,
+                    tocTree = fullTocTree,
+                    illustrations = parsedIllustrations
+                )
+            }
+        }
+    }
+
     private fun loadBook() {
         viewModelScope.launch {
-            _uiState.update { it.copy(contentState = BookContentState.Loading) }
+            if (seededReadySnapshot == null) {
+                _uiState.update { it.copy(contentState = BookContentState.Loading) }
+            }
             try {
                 var book = ensureBook(bookId)
                 if (book == null) {
@@ -444,78 +560,31 @@ class ReaderViewModel(
                 }
 
                 val progress = repository.getProgress(bookId)
+                val seed = seededReadySnapshot
+                val isSeedStillValid = seed != null &&
+                    seed.chapterCount == chapters.size &&
+                    seed.book.fileHash == book.fileHash &&
+                    seed.book.fileSize == book.fileSize &&
+                    seed.book.fileLastModified == book.fileLastModified &&
+                    seed.book.coverPath == book.coverPath &&
+                    seed.book.title == book.title &&
+                    seed.progress == progress
 
-                readTracker.restore(
-                    chapterIndex = progress?.readChapterIndex ?: 0,
-                    charOffset = progress?.readCharOffset ?: 0,
-                    chapterProgress = progress?.readChapterProgress ?: 0f,
-                    progressPercent = progress?.readProgressPercent ?: 0f
-                )
-
-                val (offsets, totalBytes) = ReaderSeekMath.calculateOffsets(chapters)
-
-                val targetChapter = initialChapterIndex ?: progress?.resumeChapterIndex
-                val chapterIndex = targetChapter?.coerceIn(0, chapters.size - 1) ?: 0
-                val isCustomChapter = initialChapterIndex != null && initialChapterIndex != progress?.resumeChapterIndex
-                val charOffset = if (isCustomChapter) 0 else (progress?.resumeCharOffset ?: 0)
-                val chapterProgress = if (isCustomChapter) 0f else (progress?.resumeChapterProgress ?: 0f)
-
-                val progressPercent = if (isCustomChapter) {
-                    ReaderSeekMath.calculateGlobalProgress(chapterIndex, chapterProgress, offsets, totalBytes)
-                } else {
-                    progress?.resumeProgressPercent ?: 0f
+                if (isSeedStillValid) {
+                    beginReadingSessionIfReady()
+                    return@launch
                 }
 
-                val bookshelfSettings = runCatching { bookshelfSettingsStore.settingsFlow.first() }.getOrNull()
-                val isSkeuomorphic = bookshelfSettings?.skeuomorphicCover ?: true
-
-                // 阶段一：首屏极速发射核心正文数据，使排版画布与转场第一优先级就绪
-                _uiState.value = ReaderUiState(
+                val isSkeuomorphic = bookshelfSettingsStore.settingsState.value.skeuomorphicCover
+                _uiState.value = buildStageOneReadyState(
                     book = book,
                     chapters = chapters,
-                    tocTree = if (book.tocTree.isNotEmpty()) book.tocTree else emptyList(),
-                    chapterByteOffsets = offsets,
-                    totalBytes = totalBytes,
-                    currentChapterIndex = chapterIndex,
-                    initialCharOffset = charOffset,
-                    initialChapterProgress = chapterProgress,
-                    navigationPhase = ReaderNavigationPhase.Idle(confirmedChapterIndex = chapterIndex),
-                    currentProgressPercent = progressPercent,
-                    currentChapterProgress = chapterProgress,
-                    currentCharOffset = charOffset,
-                    contentState = BookContentState.Ready,
-                    isSkeuomorphicCover = isSkeuomorphic,
-                    chapterBreakpoints = FloatArray(0),
-                    visibleDividers = emptyList()
+                    progress = progress,
+                    isSkeuomorphic = isSkeuomorphic
                 )
 
                 beginReadingSessionIfReady()
-
-                // 阶段二：后台异步预热控制坞分卷标尺与全量目录树，完全不阻塞首屏排版与动画
-                viewModelScope.launch(Dispatchers.Default) {
-                    val ruler = ReaderSeekMath.buildSeekRuler(chapters)
-                    val fullTocTree = buildFullTocTree(book.tocTree, chapters)
-                    val parsedIllustrations = book.illustrations
-
-                    _uiState.update { current ->
-                        if (current.contentState != BookContentState.Ready) return@update current
-                        val recalculatedPercent = ReaderSeekMath.calculateGlobalProgress(
-                            chapterIndex = current.currentChapterIndex,
-                            chapterProgress = current.currentChapterProgress,
-                            chapterByteOffsets = ruler.chapterOffsets,
-                            totalBytes = ruler.totalWeight
-                        )
-                        current.copy(
-                            chapterByteOffsets = ruler.chapterOffsets,
-                            totalBytes = ruler.totalWeight,
-                            currentProgressPercent = recalculatedPercent,
-                            chapterBreakpoints = ruler.breakpoints,
-                            visibleDividers = ruler.staticDividers,
-                            tocTree = fullTocTree,
-                            illustrations = parsedIllustrations
-                        )
-                    }
-                }
+                launchStageTwoMetadataEnrichment(book, chapters)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -1078,11 +1147,12 @@ class ReaderViewModel(
         }
     }
 
-    /**
-     * 异步解码并加载当前图书的封面位图。
-     */
-    suspend fun loadCoverBitmap(reqWidth: Int, reqHeight: Int): Bitmap? {
-        return repository.loadCoverBitmap(bookId, reqWidth, reqHeight)
+    fun peekCachedCoverBitmaps(): BookRepository.CoverBitmapBundle? {
+        return repository.peekCoverBitmaps(bookId)
+    }
+
+    suspend fun loadCoverBitmaps(reqWidth: Int, reqHeight: Int): BookRepository.CoverBitmapBundle? {
+        return repository.loadCoverBitmaps(bookId, reqWidth, reqHeight)
     }
 
     /**

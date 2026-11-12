@@ -24,7 +24,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -71,6 +70,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
@@ -401,16 +401,9 @@ fun ReaderScreen(
         }
     }
 
-    // 阶梯式生命周期调度：首帧让出给导航容器几何形变与共享元素入场，正文画布在次帧挂载；
-    // 顶层悬浮控制坞待共享元素转场完全收敛（Visible 且非 ParentTransitioning）后才闲时预热，
-    // 杜绝早熟唤醒打断共享元素转场动画。
-    var isCanvasWarmupAllowed by remember { mutableStateOf(false) }
+    // 顶层悬浮控制坞待入场/退场转场完全收敛（Visible 且非 ParentTransitioning）后才闲时预热，
+    // 杜绝早熟唤醒打断共享元素或滑入转场动画；阅读画布则随首帧即刻挂载以消除首帧空白延迟。
     var isControlsPrewarmed by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        isCanvasWarmupAllowed = true
-    }
 
     LaunchedEffect(animatedVisibilityScope?.transition?.currentState, isParentTransitioning) {
         val isTransitionSettled = if (animatedVisibilityScope != null) {
@@ -795,12 +788,13 @@ fun ReaderScreen(
             label = "reader_content_alpha"
         )
 
-        BoxWithConstraints(
+        val containerSize = LocalWindowInfo.current.containerSize
+        val screenWidthPx = containerSize.width
+        val screenHeightPx = containerSize.height
+
+        Box(
             modifier = containerModifier
         ) {
-            val screenWidthPx = constraints.maxWidth
-            val screenHeightPx = constraints.maxHeight
-
             // 1. 底板层：纯净不透明底色（随卡片飞入以 260ms 柔和晕染显现，退场时 180ms 淡出露出书架）
             Box(
                 modifier = Modifier
@@ -826,7 +820,7 @@ fun ReaderScreen(
                         contentState = uiState.contentState,
                         onBack = handleBack
                     )
-                } else if (isCanvasWarmupAllowed) {
+                } else {
                     val canvasState = remember(
                         uiState.book?.id,
                         uiState.currentChapterIndex,
@@ -844,9 +838,8 @@ fun ReaderScreen(
                             uiState = uiState,
                             settings = settings,
                             showControls = isChromeBlockingReading,
-                            onResolveCoverBitmap = { reqWidth, reqHeight ->
-                                viewModel.loadCoverBitmap(reqWidth, reqHeight)
-                            },
+                            onPeekCoverBitmaps = viewModel::peekCachedCoverBitmaps,
+                            onResolveCoverBitmaps = viewModel::loadCoverBitmaps,
                             onToggleControls = {
                                 if (uiState.contentState is BookContentState.Ready) {
                                     if (chromeMode is ReaderChromeMode.TextSelection) {
@@ -930,6 +923,7 @@ fun ReaderScreen(
 
                     ReaderCanvas(
                         state = canvasState,
+                        isOpeningAsCover = isOpeningAsCover,
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = animatedVisibilityScope
                     ) { pageContent ->

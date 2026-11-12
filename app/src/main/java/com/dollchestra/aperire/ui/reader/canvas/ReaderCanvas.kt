@@ -74,6 +74,7 @@ fun resolveTapAction(
 @Composable
 fun ReaderCanvas(
     state: ReaderCanvasState,
+    isOpeningAsCover: Boolean = false,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     modifier: Modifier = Modifier,
@@ -82,9 +83,14 @@ fun ReaderCanvas(
     val contentState = state.uiState.contentState
     if (contentState is BookContentState.Empty || contentState is BookContentState.Error) return
     val book = state.uiState.book ?: return
-    if (state.uiState.chapters.isEmpty()) return
-    val isCover = state.uiState.isCurrentChapterCover
     val isLoading = contentState is BookContentState.Loading
+    val hasChapters = state.uiState.chapters.isNotEmpty()
+    val isCover = if (hasChapters) {
+        state.uiState.isCurrentChapterCover
+    } else {
+        isOpeningAsCover
+    }
+    if (!hasChapters && !isCover) return
     if (isLoading && !isCover) return
 
     val coverDampedPullController = remember(book.id) { DampedPullController() }
@@ -104,8 +110,8 @@ fun ReaderCanvas(
     )
 
     var isWebWarmupReady by remember(book.id) { mutableStateOf(!isCover) }
-    LaunchedEffect(book.id, isLoading, isCover) {
-        if (!isWebWarmupReady) {
+    LaunchedEffect(book.id, isLoading, isCover, hasChapters) {
+        if (!isWebWarmupReady && hasChapters) {
             if (!isCover) {
                 isWebWarmupReady = true
             } else if (!isLoading) {
@@ -117,7 +123,7 @@ fun ReaderCanvas(
 
     Box(modifier = modifier.fillMaxSize()) {
         pageWrapper {
-            if (isWebWarmupReady) {
+            if (isWebWarmupReady && hasChapters) {
                 ReaderWebViewCanvas(
                     state = state,
                     dampedPullController = webDampedPullController,
@@ -140,8 +146,9 @@ fun ReaderCanvas(
                 settings = state.settings,
                 dampedPullController = coverDampedPullController,
                 isSkeuomorphicCover = state.uiState.isSkeuomorphicCover,
-                isInteractive = isCover,
-                onResolveCoverBitmap = state.onResolveCoverBitmap,
+                isInteractive = isCover && hasChapters,
+                onPeekCoverBitmaps = state.onPeekCoverBitmaps,
+                onResolveCoverBitmaps = state.onResolveCoverBitmaps,
                 onToggleControls = state.onToggleControls,
                 onDoubleTap = state.onDoubleTap,
                 onNextChapter = state.onNextChapter,

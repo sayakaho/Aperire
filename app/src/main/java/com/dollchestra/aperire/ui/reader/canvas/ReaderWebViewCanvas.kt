@@ -1,14 +1,9 @@
 package com.dollchestra.aperire.ui.reader.canvas
 
 import android.annotation.SuppressLint
-import android.content.pm.ApplicationInfo
 import android.util.Log
-import android.view.View
-import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
-import android.webkit.WebSettings
-import android.webkit.WebView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -19,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -39,6 +35,7 @@ import com.dollchestra.aperire.ui.reader.canvas.epub.WebEnginePhase
 import com.dollchestra.aperire.ui.reader.host.BookAssetProvider
 import com.dollchestra.aperire.ui.reader.host.BookRenderParams
 import com.dollchestra.aperire.ui.reader.host.BookWebViewClient
+import com.dollchestra.aperire.ui.reader.host.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.reader.host.ReaderWebView
 import com.dollchestra.aperire.ui.reader.chrome.DampedPullController
 import com.dollchestra.aperire.ui.reader.ReaderAutoTurnEffect
@@ -92,6 +89,7 @@ fun ReaderWebViewCanvas(
     val latestIsDark by rememberUpdatedState(readingColors.isDark)
 
     var webViewRecreateEpoch by remember { mutableIntStateOf(0) }
+    var renderProcessCrashed by remember(webViewRecreateEpoch) { mutableStateOf(false) }
 
     val controller = remember(book.id) {
         EpubEngineController().apply {
@@ -281,25 +279,7 @@ fun ReaderWebViewCanvas(
         key(webViewRecreateEpoch) {
             AndroidView(
                 factory = { ctx ->
-                    ReaderWebView(ctx).apply {
-                        if ((ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
-                            WebView.setWebContentsDebuggingEnabled(true)
-                        }
-                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        isVerticalScrollBarEnabled = false
-                        isHorizontalScrollBarEnabled = false
-                        overScrollMode = View.OVER_SCROLL_NEVER
-
-                        val webSettings = this.settings
-                        webSettings.apply {
-                            javaScriptEnabled = true
-                            domStorageEnabled = true
-                            useWideViewPort = false
-                            loadWithOverviewMode = false
-                            cacheMode = WebSettings.LOAD_DEFAULT
-                            textZoom = 100
-                        }
-
+                    ReaderEngineWarmup.acquireWebView(ctx).apply {
                         controller.attachWebView(this)
 
                         onOverscrollPullDelta = { rawDeltaPx, dir, thresholdPx ->
@@ -359,6 +339,7 @@ fun ReaderWebViewCanvas(
                                 controller.onMainFrameError(url)
                             },
                             onRenderProcessCrashed = {
+                                renderProcessCrashed = true
                                 controller.bridgeHandler.deactivate()
                                 controller.recoverFromFailure(forceReload = true)
                                 webViewRecreateEpoch++
@@ -376,12 +357,7 @@ fun ReaderWebViewCanvas(
                 onRelease = { webView ->
                     controller.bridgeHandler.deactivate()
                     controller.detachWebView()
-                    webView.resetOverscrollState()
-                    webView.removeJavascriptInterface("ReaderBridge")
-                    (webView.parent as? ViewGroup)?.removeView(webView)
-                    webView.stopLoading()
-                    webView.removeAllViews()
-                    webView.destroy()
+                    ReaderEngineWarmup.releaseWebView(webView, crashed = renderProcessCrashed)
                 },
                 modifier = Modifier.fillMaxSize()
             )

@@ -2,6 +2,7 @@ package com.dollchestra.aperire.data.repository
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.collection.LruCache
 import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.BookDao
@@ -65,9 +66,22 @@ class BookRepository internal constructor(
         private const val PROGRESS_MIN_CHAPTER_PROGRESS_DELTA = 0.05f
         private const val PROGRESS_LOCK_STRIPES = 64
         private const val PROGRESS_LOCK_MASK = PROGRESS_LOCK_STRIPES - 1
+        private const val COVER_MEMORY_CACHE_MAX_BYTES = 24 * 1024 * 1024
+        private const val BACKDROP_MAX_DIMENSION_PX = 96
+        private const val BACKDROP_STACK_BLUR_RADIUS = 10
     }
 
+    data class CoverBitmapBundle(
+        val cover: Bitmap,
+        val backdrop: Bitmap,
+    )
+
     internal val cache = BookMemoryCache()
+    private val coverBitmapCache = object : LruCache<Long, CoverBitmapBundle>(COVER_MEMORY_CACHE_MAX_BYTES) {
+        override fun sizeOf(key: Long, value: CoverBitmapBundle): Int {
+            return (value.cover.allocationByteCount + value.backdrop.allocationByteCount).coerceAtLeast(1)
+        }
+    }
     private val progressMutexStripes = Array(PROGRESS_LOCK_STRIPES) { Mutex() }
     private val progressSequenceCounter = AtomicLong(0L)
     private val latestAppliedProgressSeqs = ConcurrentHashMap<Long, Long>()
@@ -124,6 +138,7 @@ class BookRepository internal constructor(
                 progressMutexFor(id).withLock {
                     latestAppliedProgressSeqs[id] = progressSequenceCounter.incrementAndGet()
                     cache.evictBook(id)
+                    coverBitmapCache.remove(id)
                 }
             }
             for (book in booksToDelete) {
@@ -273,6 +288,9 @@ class BookRepository internal constructor(
         } ?: return@withContext
 
         cache.putBook(updatedDomain, includesManifest = true)
+        if (syncedCoverRelativePath != null) {
+            coverBitmapCache.remove(bookId)
+        }
     }
 
     suspend fun updateLastRead(
@@ -360,6 +378,18 @@ class BookRepository internal constructor(
      * 处于 [CoverProbeState.MISSING] 的书籍直接短路，避免重复解压探测。
      */
     suspend fun getOrExtractCoverFile(bookId: Long): File? = withContext(ioDispatcher) {
+        val cachedBook = cache.getBook(bookId)
+        if (cachedBook?.coverProbeState == CoverProbeState.MISSING) return@withContext null
+        val cachedPath = cachedBook?.coverPath
+        if (cachedPath != null) {
+            val cachedFile = File(context.filesDir, cachedPath)
+            if (cachedFile.isFile && cachedFile.length() > 0L) {
+                if (cachedBook.coverProbeState == CoverProbeState.READY) {
+                    return@withContext cachedFile
+                }
+            }
+        }
+
         val book = bookDao.getBookById(bookId) ?: return@withContext null
         if (book.coverProbeState == CoverProbeState.MISSING) return@withContext null
 
@@ -431,12 +461,48 @@ class BookRepository internal constructor(
             cache.updateBookIfPresent(bookId) { cached ->
                 cached.copy(coverPath = coverPath, coverProbeState = coverProbeState)
             }
+            coverBitmapCache.remove(bookId)
         }
     }
 
-    suspend fun loadCoverBitmap(bookId: Long, reqWidth: Int, reqHeight: Int): Bitmap? = withContext(ioDispatcher) {
+    fun peekCoverBitmaps(bookId: Long): CoverBitmapBundle? = coverBitmapCache.get(bookId)
+
+    suspend fun loadCoverBitmaps(bookId: Long, reqWidth: Int, reqHeight: Int): CoverBitmapBundle? = withContext(ioDispatcher) {
+        coverBitmapCache.get(bookId)?.let { cached ->
+            if (!cached.cover.isRecycled && !cached.backdrop.isRecycled &&
+                cached.cover.width >= reqWidth / 2
+            ) {
+                return@withContext cached
+            }
+        }
         val file = getOrExtractCoverFile(bookId) ?: return@withContext null
-        BookStorageHelper.decodeSampledBitmap(file, reqWidth, reqHeight)
+        val decoded = BookStorageHelper.decodeSampledBitmap(file, reqWidth, reqHeight) ?: return@withContext null
+        val backdrop = createPreblurredBackdropBitmap(decoded)
+        CoverBitmapBundle(cover = decoded, backdrop = backdrop).also { bundle ->
+            coverBitmapCache.put(bookId, bundle)
+        }
+    }
+
+    suspend fun loadCoverBitmap(bookId: Long, reqWidth: Int, reqHeight: Int): Bitmap? {
+        return loadCoverBitmaps(bookId, reqWidth, reqHeight)?.cover
+    }
+
+    private fun createPreblurredBackdropBitmap(source: Bitmap): Bitmap {
+        val srcW = source.width.coerceAtLeast(1)
+        val srcH = source.height.coerceAtLeast(1)
+        val scale = (BACKDROP_MAX_DIMENSION_PX.toFloat() / maxOf(srcW, srcH)).coerceAtMost(1f)
+        val targetW = (srcW * scale).toInt().coerceAtLeast(1)
+        val targetH = (srcH * scale).toInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(source, targetW, targetH, true)
+        val working = if (scaled.config == Bitmap.Config.ARGB_8888 && scaled.isMutable) {
+            scaled
+        } else {
+            val copy = scaled.copy(Bitmap.Config.ARGB_8888, true)
+            if (scaled !== source) scaled.recycle()
+            copy
+        }
+        stackBlurInPlace(working, BACKDROP_STACK_BLUR_RADIUS)
+        return working
     }
 
     suspend fun getChapterSnippet(
@@ -686,4 +752,175 @@ internal class BookMemoryCache {
     fun clear() {
         entries.clear()
     }
+}
+
+private fun stackBlurInPlace(bitmap: Bitmap, radius: Int) {
+    if (radius < 1) return
+    val w = bitmap.width
+    val h = bitmap.height
+    if (w < 2 || h < 2) return
+    val pix = IntArray(w * h)
+    bitmap.getPixels(pix, 0, w, 0, 0, w, h)
+
+    val wm = w - 1
+    val hm = h - 1
+    val wh = w * h
+    val div = radius + radius + 1
+    val r = IntArray(wh)
+    val g = IntArray(wh)
+    val b = IntArray(wh)
+    val vmin = IntArray(maxOf(w, h))
+
+    var divsum = (div + 1) shr 1
+    divsum *= divsum
+    val dv = IntArray(256 * divsum)
+    for (i in dv.indices) {
+        dv[i] = i / divsum
+    }
+
+    var yw = 0
+    var yi = 0
+    val stack = Array(div) { IntArray(3) }
+    val r1 = radius + 1
+
+    for (y in 0 until h) {
+        var rsum = 0
+        var gsum = 0
+        var bsum = 0
+        var routsum = 0
+        var goutsum = 0
+        var boutsum = 0
+        var rinsum = 0
+        var ginsum = 0
+        var binsum = 0
+        for (i in -radius..radius) {
+            val p = pix[yi + minOf(wm, maxOf(i, 0))]
+            val sir = stack[i + radius]
+            sir[0] = (p and 0xff0000) shr 16
+            sir[1] = (p and 0x00ff00) shr 8
+            sir[2] = p and 0x0000ff
+            val rbs = r1 - abs(i)
+            rsum += sir[0] * rbs
+            gsum += sir[1] * rbs
+            bsum += sir[2] * rbs
+            if (i > 0) {
+                rinsum += sir[0]
+                ginsum += sir[1]
+                binsum += sir[2]
+            } else {
+                routsum += sir[0]
+                goutsum += sir[1]
+                boutsum += sir[2]
+            }
+        }
+        var stackpointer = radius
+        for (x in 0 until w) {
+            r[yi] = dv[rsum]
+            g[yi] = dv[gsum]
+            b[yi] = dv[bsum]
+            rsum -= routsum
+            gsum -= goutsum
+            bsum -= boutsum
+            var stackstart = stackpointer - radius + div
+            var sir = stack[stackstart % div]
+            routsum -= sir[0]
+            goutsum -= sir[1]
+            boutsum -= sir[2]
+            if (y == 0) {
+                vmin[x] = minOf(x + radius + 1, wm)
+            }
+            val p = pix[yw + vmin[x]]
+            sir[0] = (p and 0xff0000) shr 16
+            sir[1] = (p and 0x00ff00) shr 8
+            sir[2] = p and 0x0000ff
+            rinsum += sir[0]
+            ginsum += sir[1]
+            binsum += sir[2]
+            rsum += rinsum
+            gsum += ginsum
+            bsum += binsum
+            stackpointer = (stackpointer + 1) % div
+            sir = stack[stackpointer % div]
+            routsum += sir[0]
+            goutsum += sir[1]
+            boutsum += sir[2]
+            rinsum -= sir[0]
+            ginsum -= sir[1]
+            binsum -= sir[2]
+            yi++
+        }
+        yw += w
+    }
+
+    for (x in 0 until w) {
+        var rsum = 0
+        var gsum = 0
+        var bsum = 0
+        var routsum = 0
+        var goutsum = 0
+        var boutsum = 0
+        var rinsum = 0
+        var ginsum = 0
+        var binsum = 0
+        var yp = -radius * w
+        for (i in -radius..radius) {
+            yi = maxOf(0, yp) + x
+            val sir = stack[i + radius]
+            sir[0] = r[yi]
+            sir[1] = g[yi]
+            sir[2] = b[yi]
+            val rbs = r1 - abs(i)
+            rsum += r[yi] * rbs
+            gsum += g[yi] * rbs
+            bsum += b[yi] * rbs
+            if (i > 0) {
+                rinsum += sir[0]
+                ginsum += sir[1]
+                binsum += sir[2]
+            } else {
+                routsum += sir[0]
+                goutsum += sir[1]
+                boutsum += sir[2]
+            }
+            if (i < hm) {
+                yp += w
+            }
+        }
+        yi = x
+        var stackpointer = radius
+        for (y in 0 until h) {
+            pix[yi] = (0xff shl 24) or (dv[rsum] shl 16) or (dv[gsum] shl 8) or dv[bsum]
+            rsum -= routsum
+            gsum -= goutsum
+            bsum -= boutsum
+            val stackstart = stackpointer - radius + div
+            var sir = stack[stackstart % div]
+            routsum -= sir[0]
+            goutsum -= sir[1]
+            boutsum -= sir[2]
+            if (x == 0) {
+                vmin[y] = minOf(y + r1, hm) * w
+            }
+            val p = x + vmin[y]
+            sir[0] = r[p]
+            sir[1] = g[p]
+            sir[2] = b[p]
+            rinsum += sir[0]
+            ginsum += sir[1]
+            binsum += sir[2]
+            rsum += rinsum
+            gsum += ginsum
+            bsum += binsum
+            stackpointer = (stackpointer + 1) % div
+            sir = stack[stackpointer]
+            routsum += sir[0]
+            goutsum += sir[1]
+            boutsum += sir[2]
+            rinsum -= sir[0]
+            ginsum -= sir[1]
+            binsum -= sir[2]
+            yi += w
+        }
+    }
+    bitmap.setPixels(pix, 0, w, 0, 0, w, h)
 }

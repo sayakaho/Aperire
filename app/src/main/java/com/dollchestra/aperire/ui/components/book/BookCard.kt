@@ -72,6 +72,7 @@ import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
@@ -308,6 +309,7 @@ private fun GridCardShell(
     style: BookCardStyle,
     title: String,
     modifier: Modifier = Modifier,
+    onPressDown: (() -> Unit)? = null,
     titleFontWeight: FontWeight = FontWeight.Medium,
     coverContent: @Composable BoxScope.() -> Unit,
     subtitleContent: @Composable RowScope.() -> Unit
@@ -345,6 +347,7 @@ private fun GridCardShell(
             scaleX = selectScale
             scaleY = selectScale
         }
+        .onPressDownPrewarm(onPressDown)
         .combinedClickable(
             onClick = onClick,
             onLongClick = onLongClick
@@ -393,6 +396,7 @@ private fun ListCardShell(
     isInSelectionMode: Boolean,
     showCardShadow: Boolean,
     modifier: Modifier = Modifier,
+    onPressDown: (() -> Unit)? = null,
     content: @Composable BoxScope.(containerColor: Color) -> Unit
 ) {
     val cardShape = BookCardDefaults.CardShape
@@ -446,6 +450,7 @@ private fun ListCardShell(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(cardShape)
+                .onPressDownPrewarm(onPressDown)
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick
@@ -489,6 +494,7 @@ fun BookCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    onPressDown: (() -> Unit)? = null,
     viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
     style: BookCardStyle = BookCardStyle.Default,
     progressPercent: Float = 0f,
@@ -506,7 +512,8 @@ fun BookCard(
             progressPercent = progressPercent,
             isSelected = isSelected,
             isInSelectionMode = isInSelectionMode,
-            onLongClick = onLongClick
+            onLongClick = onLongClick,
+            onPressDown = onPressDown,
         )
         BookshelfViewMode.List -> ListBookCard(
             book = book,
@@ -517,7 +524,8 @@ fun BookCard(
             isOpeningAsCover = isOpeningAsCover,
             isSelected = isSelected,
             isInSelectionMode = isInSelectionMode,
-            onLongClick = onLongClick
+            onLongClick = onLongClick,
+            onPressDown = onPressDown,
         )
     }
 }
@@ -536,7 +544,8 @@ fun GridBookCard(
     progressPercent: Float = 0f,
     isSelected: Boolean = false,
     isInSelectionMode: Boolean = false,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    onPressDown: (() -> Unit)? = null,
 ) {
     GridCardShell(
         onClick = onClick,
@@ -546,6 +555,7 @@ fun GridBookCard(
         style = style,
         title = book.title,
         modifier = modifier,
+        onPressDown = onPressDown,
         titleFontWeight = FontWeight.Medium,
         coverContent = {
             BookCover(
@@ -594,7 +604,8 @@ fun ListBookCard(
     isOpeningAsCover: Boolean = false,
     isSelected: Boolean = false,
     isInSelectionMode: Boolean = false,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    onPressDown: (() -> Unit)? = null,
 ) {
     val selectionState = CardSelectionState.fromBoolean(isSelected)
     val badgeEndInset = if (isInSelectionMode || selectionState.isActive) 32.dp else 0.dp
@@ -605,7 +616,8 @@ fun ListBookCard(
         selectionState = selectionState,
         isInSelectionMode = isInSelectionMode,
         showCardShadow = style.showCardShadow,
-        modifier = modifier.height(BookCardDefaults.ListCardHeight)
+        modifier = modifier.height(BookCardDefaults.ListCardHeight),
+        onPressDown = onPressDown,
     ) { containerColor ->
         Row(
             verticalAlignment = Alignment.CenterVertically,

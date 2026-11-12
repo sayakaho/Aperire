@@ -169,6 +169,7 @@ private val BOOKSHELF_CONTENT_TOP_SPACING = 6.dp
 
 sealed interface BookshelfAction {
     data class OpenBook(val bookId: Long, val chapterIndex: Int?, val isCover: Boolean) : BookshelfAction
+    data class PrewarmBook(val bookId: Long, val isCover: Boolean) : BookshelfAction
     data class OpenBookDetail(val bookId: Long) : BookshelfAction
     data object Refresh : BookshelfAction
     data class SelectCategory(val category: BookshelfCategory) : BookshelfAction
@@ -402,6 +403,7 @@ internal fun BookshelfInteractionState.completeModalAction(): BookshelfInteracti
 fun BookshelfScreen(
     viewModel: BookshelfViewModel,
     onOpenBook: (Long, Int?, Boolean) -> Unit,
+    onPrewarmBook: (Long, Boolean) -> Unit = { _, _ -> },
     onOpenBookDetail: (Long) -> Unit = {},
     onNavigateToImport: () -> Unit = {},
     onNavigateToBookManagement: () -> Unit = {},
@@ -449,6 +451,7 @@ fun BookshelfScreen(
     val onBookshelfAction: (BookshelfAction) -> Unit = remember(
         viewModel,
         onOpenBook,
+        onPrewarmBook,
         onOpenBookDetail,
         onNavigateToBookManagement,
         snackbarHostState,
@@ -458,6 +461,7 @@ fun BookshelfScreen(
         { action: BookshelfAction ->
             when (action) {
                 is BookshelfAction.OpenBook -> onOpenBook(action.bookId, action.chapterIndex, action.isCover)
+                is BookshelfAction.PrewarmBook -> onPrewarmBook(action.bookId, action.isCover)
                 is BookshelfAction.OpenBookDetail -> onOpenBookDetail(action.bookId)
                 BookshelfAction.Refresh -> viewModel.refreshBookshelf()
                 is BookshelfAction.SelectCategory -> viewModel.selectCategory(action.category)
@@ -818,6 +822,11 @@ fun BookshelfContent(
                                                 onAction(BookshelfAction.OpenBookDetail(book.id))
                                             }
                                         },
+                                        onBookPrewarm = { book, isOpeningAsCover ->
+                                            if (!isInSelectionMode && settings.directReading) {
+                                                onAction(BookshelfAction.PrewarmBook(book.id, isOpeningAsCover))
+                                            }
+                                        },
                                         onBookLongClick = onBookLongClick,
                                         onGroupClick = { group -> onAction(BookshelfAction.SetActiveGroup(group)) },
                                         onGroupLongClick = onGroupLongClick,
@@ -910,6 +919,11 @@ fun BookshelfContent(
                                                     onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
                                                 } else {
                                                     onAction(BookshelfAction.OpenBookDetail(book.id))
+                                                }
+                                            },
+                                            onBookPrewarm = { book, isOpeningAsCover ->
+                                                if (!isInSelectionMode && settings.directReading) {
+                                                    onAction(BookshelfAction.PrewarmBook(book.id, isOpeningAsCover))
                                                 }
                                             },
                                             onBookLongClick = onBookLongClick,
@@ -1880,6 +1894,7 @@ private fun BookshelfItemCanvas(
     directReading: Boolean,
     contentPadding: PaddingValues,
     onBookClick: (Book, lastChapter: Int, isOpeningAsCover: Boolean) -> Unit,
+    onBookPrewarm: ((Book, isOpeningAsCover: Boolean) -> Unit)? = null,
     onBookLongClick: (Long) -> Unit,
     onGroupClick: ((BookGroup) -> Unit)? = null,
     onGroupLongClick: ((BookGroup) -> Unit)? = null,
@@ -2012,6 +2027,11 @@ private fun BookshelfItemCanvas(
                             book = book,
                             onClick = { onBookClick(book, lastChapter, isOpeningAsCover) },
                             onLongClick = { onBookLongClick(book.id) },
+                            onPressDown = if (directReading && !isInSelectionMode && onBookPrewarm != null) {
+                                { onBookPrewarm(book, isOpeningAsCover) }
+                            } else {
+                                null
+                            },
                             viewMode = BookshelfViewMode.Grid,
                             style = cardStyle,
                             progressPercent = progress,
@@ -2065,6 +2085,11 @@ private fun BookshelfItemCanvas(
                             book = book,
                             onClick = { onBookClick(book, lastChapter, isOpeningAsCover) },
                             onLongClick = { onBookLongClick(book.id) },
+                            onPressDown = if (directReading && !isInSelectionMode && onBookPrewarm != null) {
+                                { onBookPrewarm(book, isOpeningAsCover) }
+                            } else {
+                                null
+                            },
                             viewMode = BookshelfViewMode.List,
                             style = cardStyle,
                             progressPercent = progress,

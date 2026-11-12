@@ -92,6 +92,7 @@ import com.dollchestra.aperire.ui.library.BookImportViewModel
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.reader.ReaderScreen
 import com.dollchestra.aperire.ui.reader.ReaderViewModel
+import com.dollchestra.aperire.ui.reader.host.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.settings.AboutSettingsScreen
 import com.dollchestra.aperire.ui.settings.AccountsSettingsScreen
 import com.dollchestra.aperire.ui.settings.AccountsSettingsViewModel
@@ -240,6 +241,11 @@ internal class NavigationState(
     var isReaderAnchoredToSubRoute: Boolean by mutableStateOf(false)
         private set
 
+    // 仅当从根页以封面展开模式进入阅读器时才挂载于 SharedTransitionLayout 封面共享轨道内，
+    // 防止普通阅读流在整树 LookaheadScope 中触发额外测量，也防止跨章切回封面时发生宿主切换重建 WebView。
+    var isReaderInCoverSharedHost: Boolean by mutableStateOf(false)
+        private set
+
     val warmRegularEntries = mutableStateListOf<AperireNavEntry<RegularRoute>>()
 
     init {
@@ -264,7 +270,9 @@ internal class NavigationState(
                 application = application,
             )
             val isCover = restoredRoute.isOpeningAsCover
-            isReaderAnchoredToSubRoute = !isCover && initialReaderAnchoredToSubRoute
+            val anchoredToSubRoute = !isCover && initialReaderAnchoredToSubRoute
+            isReaderAnchoredToSubRoute = anchoredToSubRoute
+            isReaderInCoverSharedHost = isCover && !anchoredToSubRoute && regularStack.size == 1
             readerStageState = when {
                 initialReaderSuspendedByDetail -> ReaderStageState.SuspendedUnderRegular(
                     entry = restoredEntry,
@@ -353,6 +361,18 @@ internal class NavigationState(
             }
         }
 
+    val isReaderTransitioning: Boolean
+        get() = when (val state = readerStageState) {
+            is ReaderStageState.Closed -> false
+            is ReaderStageState.OpeningCover,
+            is ReaderStageState.SuspendedUnderRegular,
+            is ReaderStageState.CoverPredictiveBack,
+            is ReaderStageState.ClosingCover,
+            is ReaderStageState.ClosingContent -> true
+            is ReaderStageState.ActiveCover -> stageController.isExiting(state.entry.key)
+            is ReaderStageState.ActiveContent -> stageController.isActive
+        }
+
     val isMainScreenTopActive: Boolean
         get() = regularStack.size == 1 && (
             readerStageState is ReaderStageState.Closed ||
@@ -429,6 +449,7 @@ internal class NavigationState(
         if (visibleEntry?.key != readerEntry.key) return
         readerStageState = ReaderStageState.Closed
         isReaderAnchoredToSubRoute = false
+        isReaderInCoverSharedHost = false
         onSaveReaderRouteString(null)
         onSaveReaderSuspendedByDetail(false)
         onSaveReaderAnchoredToSubRoute(false)
@@ -457,6 +478,7 @@ internal class NavigationState(
         visibleEntry?.let(::cleanupReaderEntry)
 
         val anchoredToSubRoute = !route.isOpeningAsCover && regularStack.size > 1
+        val useCoverSharedHost = route.isOpeningAsCover && regularStack.size == 1
         val id = onNextEntryId()
         val entry = AperireNavEntry(
             key = "reader_${id}_${route.bookId}",
@@ -464,11 +486,12 @@ internal class NavigationState(
             application = application,
         )
         isReaderAnchoredToSubRoute = anchoredToSubRoute
+        isReaderInCoverSharedHost = useCoverSharedHost
         onSaveReaderRouteString(route.serialize())
         onSaveReaderSuspendedByDetail(false)
         onSaveReaderAnchoredToSubRoute(anchoredToSubRoute)
 
-        if (route.isOpeningAsCover) {
+        if (useCoverSharedHost) {
             readerStageState = ReaderStageState.OpeningCover(entry)
             launchCoverTransition {
                 coverTransitionState.animateTo(
@@ -481,8 +504,10 @@ internal class NavigationState(
             }
         } else {
             readerStageState = ReaderStageState.ActiveContent(entry)
-            launchCoverTransition {
-                coverTransitionState.snapTo(false)
+            if (coverTransitionState.currentState || coverTransitionState.targetState) {
+                launchCoverTransition {
+                    coverTransitionState.snapTo(false)
+                }
             }
             val previousTop = regularStack.last()
             stageController.startForwardOpen(
@@ -691,6 +716,7 @@ internal class NavigationState(
     }
 
     fun onCoverChapterChanged(isCover: Boolean) {
+        if (!isReaderInCoverSharedHost) return
         when (val current = readerStageState) {
             is ReaderStageState.OpeningCover,
             is ReaderStageState.ActiveCover -> {
@@ -992,7 +1018,12 @@ fun AperireNavigation(
     val prewarmRoute: (RegularRoute) -> Unit = remember(navigator) {
         { route -> navigator.prewarm(route) }
     }
-    val onMainAction: (MainNavAction) -> Unit = remember(navigateTo, prewarmRoute) {
+    val prewarmBook: (Long, Boolean) -> Unit = remember(application) {
+        { bookId, isOpeningAsCover ->
+            ReaderEngineWarmup.prewarmBook(application, bookId, isOpeningAsCover)
+        }
+    }
+    val onMainAction: (MainNavAction) -> Unit = remember(navigateTo, prewarmRoute, prewarmBook) {
         { action ->
             when (action) {
                 is MainNavAction.OpenBook -> navigateTo(
@@ -1004,6 +1035,7 @@ fun AperireNavigation(
                 MainNavAction.OpenAccounts -> navigateTo(AccountsSettingsRoute)
                 is MainNavAction.OpenSettingsCategory -> navigateTo(action.category.toRoute())
                 is MainNavAction.PrewarmRoute -> prewarmRoute(action.route)
+                is MainNavAction.PrewarmBook -> prewarmBook(action.bookId, action.isOpeningAsCover)
             }
         }
     }
@@ -1118,14 +1150,14 @@ fun AperireNavigation(
                     }
                 }
 
-                if (navigator.isNonCoverReaderOpen && !navigator.isReaderAnchoredToSubRoute) {
+                if (navigator.isNonCoverReaderOpen && navigator.isReaderInCoverSharedHost) {
                     StageScrim(stageController)
                 }
 
-                // 根页直开的全屏阅读器舞台（支持封面共享元素展开与正文滑入）
+                // 仅从根页以封面共享元素模式直开时挂载于此轨道；普通入口一律走外层非 Lookahead 舞台
                 coverTransition.AnimatedVisibility(
                     visible = { isCoverMode ->
-                        !navigator.isReaderAnchoredToSubRoute && (isCoverMode || navigator.isNonCoverReaderOpen)
+                        navigator.isReaderInCoverSharedHost && (isCoverMode || navigator.isNonCoverReaderOpen)
                     },
                     enter = EnterTransition.None,
                     exit = if (navigator.isCoverPresentation) {
@@ -1136,7 +1168,7 @@ fun AperireNavigation(
                 ) {
                     val readerVisibilityScope = this
                     val currentReader = navigator.visibleEntry
-                    if (currentReader != null && !navigator.isReaderAnchoredToSubRoute) {
+                    if (currentReader != null && navigator.isReaderInCoverSharedHost) {
                         key(currentReader.key) {
                             Box(
                                 modifier = Modifier
@@ -1151,7 +1183,7 @@ fun AperireNavigation(
                                     readerEntry = currentReader,
                                     saveableStateHolder = saveableStateHolder,
                                     application = application,
-                                    isParentTransitioning = navigator.isReaderTransitioningOut,
+                                    isParentTransitioning = navigator.isReaderTransitioning,
                                     onBack = {
                                         navigator.closeReaderByClick(
                                             containerWidthPx = currentStageWidthPx,
@@ -1242,8 +1274,8 @@ fun AperireNavigation(
             }
         }
 
-        // 从二级常规页（如详情页）启动的非封面正文阅读器，同样脱离 LookaheadScope
-        if (navigator.isNonCoverReaderOpen && navigator.isReaderAnchoredToSubRoute) {
+        // 所有非封面入口（无论从主界面或详情页打开）均完全脱离 LookaheadScope
+        if (navigator.isNonCoverReaderOpen && !navigator.isReaderInCoverSharedHost) {
             val currentReader = navigator.visibleEntry
             if (currentReader != null) {
                 key(currentReader.key) {
@@ -1261,7 +1293,7 @@ fun AperireNavigation(
                             readerEntry = currentReader,
                             saveableStateHolder = saveableStateHolder,
                             application = application,
-                            isParentTransitioning = navigator.isReaderTransitioningOut,
+                            isParentTransitioning = navigator.isReaderTransitioning,
                             onBack = {
                                 navigator.closeReaderByClick(
                                     containerWidthPx = currentStageWidthPx,
