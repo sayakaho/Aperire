@@ -104,10 +104,11 @@ data class ActiveCoverTransition(
 val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { null }
 val LocalNavAnimatedVisibilityScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
 val LocalActiveCoverTransition = compositionLocalOf<ActiveCoverTransition?> { null }
+val LocalActiveSharedCoverBookId = compositionLocalOf<Long?> { null }
 
 /**
  * 为书籍卡片封面挂载共享边界 (sharedBounds)。
- * 仅在开书/退书处于封面章节（isOpeningAsCover = true）时启用 1:1 封面位图共享过渡。
+ * 仅在当前正处于该书的封面共享转场时启用，避免书架列表滑动期间几十张卡片持续上报 Lookahead 边界。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -118,7 +119,9 @@ fun Modifier.bookCoverSharedBounds(
     animatedVisibilityScope: AnimatedVisibilityScope? = LocalNavAnimatedVisibilityScope.current,
     isOpeningAsCover: Boolean = false,
 ): Modifier {
-    if (!isOpeningAsCover || sharedTransitionScope == null || animatedVisibilityScope == null) return this
+    if (!isOpeningAsCover || LocalActiveSharedCoverBookId.current != bookId || sharedTransitionScope == null || animatedVisibilityScope == null) {
+        return this
+    }
     val morphingShape = remember(coverShape) { coverShape.toMorphingShape() }
     return with(sharedTransitionScope) {
         this@bookCoverSharedBounds.sharedBounds(

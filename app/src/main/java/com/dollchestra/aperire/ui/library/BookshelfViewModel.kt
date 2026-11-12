@@ -22,9 +22,8 @@ import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
 import com.dollchestra.aperire.domain.library.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.book.ReadingProgress
+import androidx.compose.runtime.Immutable
 import com.dollchestra.aperire.ui.designsystem.kit.preloadAvatarBitmap
-import com.dollchestra.aperire.ui.components.book.preloadBookCovers
-import com.dollchestra.aperire.ui.components.book.resolveCoverFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -135,6 +134,7 @@ internal class CategorySelectionCoordinator(
 /**
  * 书架视图状态。
  */
+@Immutable
 data class BookshelfUiState(
     val books: List<Book> = emptyList(),
     val displayItems: List<BookshelfDisplayItem> = emptyList(),
@@ -225,11 +225,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 _displayItems.value = displayItems
                 _categoryBookCounts.value = counts
                 _isInitialDataLoaded.value = true
-
-                val topCovers = fullList.take(8).mapNotNull { book ->
-                    resolveCoverFile(getApplication(), book.id, book.coverPath, book.bookUuid)
-                }
-                preloadBookCovers(getApplication(), topCovers)
             }
         }
     }

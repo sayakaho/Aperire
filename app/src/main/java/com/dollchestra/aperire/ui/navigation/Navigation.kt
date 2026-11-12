@@ -246,6 +246,10 @@ internal class NavigationState(
     var isReaderInCoverSharedHost: Boolean by mutableStateOf(false)
         private set
 
+    // 仅在真正进入或退出封面共享转场时激活对应 bookId，使静态/滑动书架上的其它卡片零 sharedBounds 开销。
+    var activeSharedCoverBookId: Long? by mutableStateOf(null)
+        private set
+
     val warmRegularEntries = mutableStateListOf<AperireNavEntry<RegularRoute>>()
 
     init {
@@ -273,6 +277,7 @@ internal class NavigationState(
             val anchoredToSubRoute = !isCover && initialReaderAnchoredToSubRoute
             isReaderAnchoredToSubRoute = anchoredToSubRoute
             isReaderInCoverSharedHost = isCover && !anchoredToSubRoute && regularStack.size == 1
+            activeSharedCoverBookId = if (isReaderInCoverSharedHost) restoredRoute.bookId else null
             readerStageState = when {
                 initialReaderSuspendedByDetail -> ReaderStageState.SuspendedUnderRegular(
                     entry = restoredEntry,
@@ -450,6 +455,7 @@ internal class NavigationState(
         readerStageState = ReaderStageState.Closed
         isReaderAnchoredToSubRoute = false
         isReaderInCoverSharedHost = false
+        activeSharedCoverBookId = null
         onSaveReaderRouteString(null)
         onSaveReaderSuspendedByDetail(false)
         onSaveReaderAnchoredToSubRoute(false)
@@ -487,6 +493,7 @@ internal class NavigationState(
         )
         isReaderAnchoredToSubRoute = anchoredToSubRoute
         isReaderInCoverSharedHost = useCoverSharedHost
+        activeSharedCoverBookId = if (useCoverSharedHost) route.bookId else null
         onSaveReaderRouteString(route.serialize())
         onSaveReaderSuspendedByDetail(false)
         onSaveReaderAnchoredToSubRoute(anchoredToSubRoute)
@@ -1101,6 +1108,7 @@ fun AperireNavigation(
                         LocalSharedTransitionScope provides sharedTransitionScope,
                         LocalNavAnimatedVisibilityScope provides coverSharedVisibilityScope,
                         LocalActiveCoverTransition provides activeCoverTransition,
+                        LocalActiveSharedCoverBookId provides navigator.activeSharedCoverBookId,
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             if (rootEntry != null) {

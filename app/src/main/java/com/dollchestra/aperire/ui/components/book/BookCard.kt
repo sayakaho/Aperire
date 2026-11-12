@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -40,31 +41,40 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookGroup
@@ -256,6 +266,84 @@ private fun SelectionBadge(
  * 封面多选模式叠加层（半透明 scrim + 边框 + 动画三态徽章）。
  */
 @Composable
+private fun CompactCircularProgressIndicator(
+    progress: Float,
+    color: Color,
+    trackColor: Color,
+    modifier: Modifier = Modifier,
+    strokeWidth: Dp = 2.dp
+) {
+    val clampedProgress = progress.coerceIn(0f, 1f)
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val strokePx = strokeWidth.toPx()
+            val inset = strokePx / 2f
+            val arcSize = Size(
+                width = (size.width - strokePx).coerceAtLeast(0f),
+                height = (size.height - strokePx).coerceAtLeast(0f)
+            )
+            val topLeft = Offset(inset, inset)
+            val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+            val sweepAngle = 360f * clampedProgress
+            onDrawBehind {
+                drawArc(
+                    color = trackColor,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = stroke
+                )
+                if (sweepAngle > 0f) {
+                    drawArc(
+                        color = color,
+                        startAngle = -90f,
+                        sweepAngle = sweepAngle,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = stroke
+                    )
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun CompactLinearProgressIndicator(
+    progress: Float,
+    color: Color,
+    trackColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val clampedProgress = progress.coerceIn(0f, 1f)
+    Spacer(
+        modifier = modifier
+            .height(4.dp)
+            .drawWithCache {
+                val radius = CornerRadius(size.height / 2f, size.height / 2f)
+                val fillWidth = size.width * clampedProgress
+                onDrawBehind {
+                    drawRoundRect(
+                        color = trackColor,
+                        cornerRadius = radius,
+                        size = size
+                    )
+                    if (fillWidth > 0f) {
+                        drawRoundRect(
+                            color = color,
+                            cornerRadius = radius,
+                            size = Size(width = fillWidth, height = size.height)
+                        )
+                    }
+                }
+            }
+    )
+}
+
+@Composable
 private fun BoxScope.CoverSelectionOverlay(
     selectionState: CardSelectionState,
     isInSelectionMode: Boolean,
@@ -263,6 +351,9 @@ private fun BoxScope.CoverSelectionOverlay(
     modifier: Modifier = Modifier,
     badgePadding: Dp = 6.dp
 ) {
+    val badgeVisibleState = remember { MutableTransitionState(false) }
+    badgeVisibleState.targetState = isInSelectionMode || selectionState.isActive
+
     if (selectionState.isActive) {
         val scrimAlpha = if (selectionState == CardSelectionState.Selected) 0.14f else 0.08f
         val borderWidth = if (selectionState == CardSelectionState.Selected) 2.dp else 1.5.dp
@@ -276,7 +367,7 @@ private fun BoxScope.CoverSelectionOverlay(
         )
     }
     AnimatedVisibility(
-        visible = isInSelectionMode || selectionState.isActive,
+        visibleState = badgeVisibleState,
         enter = fadeIn(animationSpec = MotionTokens.snappyToggle()) +
                 scaleIn(
                     initialScale = 0.4f,
@@ -310,44 +401,64 @@ private fun GridCardShell(
     title: String,
     modifier: Modifier = Modifier,
     onPressDown: (() -> Unit)? = null,
+    prewarmKey: Any? = onPressDown,
     titleFontWeight: FontWeight = FontWeight.Medium,
     coverContent: @Composable BoxScope.() -> Unit,
     subtitleContent: @Composable RowScope.() -> Unit
 ) {
     val coverShape = bookCoverShape(style.skeuomorphicCover)
-    val selectScale by animateFloatAsState(
-        targetValue = if (selectionState == CardSelectionState.Selected) 0.95f else 1f,
-        animationSpec = MotionTokens.BouncyInteractiveFloat,
-        label = "grid_card_select_scale"
-    )
+    // 常规滚动时不挂载动画与图层节点，仅在首次进入多选/选中态时按需启用
+    var selectionChromeMounted by remember {
+        mutableStateOf(isInSelectionMode || selectionState.isActive)
+    }
+    if (isInSelectionMode || selectionState.isActive) {
+        selectionChromeMounted = true
+    }
+
+    val selectScale = if (selectionChromeMounted) {
+        val animatedScale by animateFloatAsState(
+            targetValue = if (selectionState == CardSelectionState.Selected) 0.95f else 1f,
+            animationSpec = MotionTokens.BouncyInteractiveFloat,
+            label = "grid_card_select_scale"
+        )
+        animatedScale
+    } else {
+        1f
+    }
 
     val coverSlot = @Composable {
         Box(modifier = Modifier.fillMaxWidth()) {
             coverContent()
 
-            val faceInset = if (style.skeuomorphicCover) PageBlockDepth else 0.dp
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .padding(end = faceInset, bottom = faceInset)
-            ) {
-                CoverSelectionOverlay(
-                    selectionState = selectionState,
-                    isInSelectionMode = isInSelectionMode,
-                    shape = coverShape,
-                    badgePadding = 6.dp
-                )
+            if (selectionChromeMounted) {
+                val faceInset = if (style.skeuomorphicCover) PageBlockDepth else 0.dp
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .padding(end = faceInset, bottom = faceInset)
+                ) {
+                    CoverSelectionOverlay(
+                        selectionState = selectionState,
+                        isInSelectionMode = isInSelectionMode,
+                        shape = coverShape,
+                        badgePadding = 6.dp
+                    )
+                }
             }
         }
     }
 
-    val cardModifier = modifier
-        .fillMaxWidth()
-        .graphicsLayer {
+    val baseModifier = modifier.fillMaxWidth()
+    val scaleModifier = if (selectionChromeMounted) {
+        baseModifier.graphicsLayer {
             scaleX = selectScale
             scaleY = selectScale
         }
-        .onPressDownPrewarm(onPressDown)
+    } else {
+        baseModifier
+    }
+    val cardModifier = scaleModifier
+        .onPressDownPrewarm(onPressDown, key = prewarmKey, guardScroll = true)
         .combinedClickable(
             onClick = onClick,
             onLongClick = onLongClick
@@ -397,27 +508,45 @@ private fun ListCardShell(
     showCardShadow: Boolean,
     modifier: Modifier = Modifier,
     onPressDown: (() -> Unit)? = null,
+    prewarmKey: Any? = onPressDown,
     content: @Composable BoxScope.(containerColor: Color) -> Unit
 ) {
     val cardShape = BookCardDefaults.CardShape
-    val selectScale by animateFloatAsState(
-        targetValue = if (selectionState == CardSelectionState.Selected) 0.97f else 1f,
-        animationSpec = MotionTokens.BouncyInteractiveFloat,
-        label = "list_card_select_scale"
-    )
-    val borderAlpha by animateFloatAsState(
-        targetValue = when (selectionState) {
-            CardSelectionState.Selected -> 1f
-            CardSelectionState.Partial -> 0.65f
-            CardSelectionState.None -> 0f
-        },
-        animationSpec = if (selectionState.isActive) {
-            MotionTokens.snappyToggle()
-        } else {
-            tween(durationMillis = 150, easing = MotionTokens.M3AccelerateEasing)
-        },
-        label = "list_card_border_alpha"
-    )
+    var selectionChromeMounted by remember {
+        mutableStateOf(isInSelectionMode || selectionState.isActive)
+    }
+    if (isInSelectionMode || selectionState.isActive) {
+        selectionChromeMounted = true
+    }
+
+    val selectScale = if (selectionChromeMounted) {
+        val animatedScale by animateFloatAsState(
+            targetValue = if (selectionState == CardSelectionState.Selected) 0.97f else 1f,
+            animationSpec = MotionTokens.BouncyInteractiveFloat,
+            label = "list_card_select_scale"
+        )
+        animatedScale
+    } else {
+        1f
+    }
+    val borderAlpha = if (selectionChromeMounted) {
+        val animatedAlpha by animateFloatAsState(
+            targetValue = when (selectionState) {
+                CardSelectionState.Selected -> 1f
+                CardSelectionState.Partial -> 0.65f
+                CardSelectionState.None -> 0f
+            },
+            animationSpec = if (selectionState.isActive) {
+                MotionTokens.snappyToggle()
+            } else {
+                tween(durationMillis = 150, easing = MotionTokens.M3AccelerateEasing)
+            },
+            label = "list_card_border_alpha"
+        )
+        animatedAlpha
+    } else {
+        0f
+    }
 
     val cutEdgeColor = BookCardDefaults.rememberCutEdgeColor()
     val defaultBorder = remember(cutEdgeColor, showCardShadow) {
@@ -431,26 +560,36 @@ private fun ListCardShell(
         else -> defaultBorder
     }
 
-    val containerColor = BookCardDefaults.rememberContainerColor(selectionState)
+    val containerColor = if (selectionChromeMounted) {
+        BookCardDefaults.rememberContainerColor(selectionState)
+    } else {
+        BookCardDefaults.rememberBaseContainerColor()
+    }
     val shadowElevation = if (showCardShadow) 3.dp else 0.dp
+
+    val surfaceModifier = modifier.fillMaxWidth().let { base ->
+        if (selectionChromeMounted) {
+            base.graphicsLayer {
+                scaleX = selectScale
+                scaleY = selectScale
+            }
+        } else {
+            base
+        }
+    }
 
     Surface(
         shape = cardShape,
         shadowElevation = shadowElevation,
         color = containerColor,
         border = cardBorder,
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = selectScale
-                scaleY = selectScale
-            }
+        modifier = surfaceModifier
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(cardShape)
-                .onPressDownPrewarm(onPressDown)
+                .onPressDownPrewarm(onPressDown, key = prewarmKey, guardScroll = true)
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick
@@ -458,23 +597,27 @@ private fun ListCardShell(
         ) {
             content(containerColor)
 
-            AnimatedVisibility(
-                visible = isInSelectionMode || selectionState.isActive,
-                enter = fadeIn(animationSpec = MotionTokens.snappyToggle()) +
-                        scaleIn(
-                            initialScale = 0.4f,
-                            animationSpec = MotionTokens.snappyToggle()
-                        ),
-                exit = fadeOut(animationSpec = MotionTokens.snappyToggle()) +
-                       scaleOut(
-                            targetScale = 0.4f,
-                            animationSpec = MotionTokens.snappyToggle()
-                       ),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp)
-            ) {
-                SelectionBadge(state = selectionState)
+            if (selectionChromeMounted) {
+                val badgeVisibleState = remember { MutableTransitionState(false) }
+                badgeVisibleState.targetState = isInSelectionMode || selectionState.isActive
+                AnimatedVisibility(
+                    visibleState = badgeVisibleState,
+                    enter = fadeIn(animationSpec = MotionTokens.snappyToggle()) +
+                            scaleIn(
+                                initialScale = 0.4f,
+                                animationSpec = MotionTokens.snappyToggle()
+                            ),
+                    exit = fadeOut(animationSpec = MotionTokens.snappyToggle()) +
+                           scaleOut(
+                                targetScale = 0.4f,
+                                animationSpec = MotionTokens.snappyToggle()
+                            ),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                ) {
+                    SelectionBadge(state = selectionState)
+                }
             }
         }
     }
@@ -500,7 +643,8 @@ fun BookCard(
     progressPercent: Float = 0f,
     isOpeningAsCover: Boolean = false,
     isSelected: Boolean = false,
-    isInSelectionMode: Boolean = false
+    isInSelectionMode: Boolean = false,
+    coverTargetSizePx: IntSize? = null
 ) {
     when (viewMode) {
         BookshelfViewMode.Grid -> GridBookCard(
@@ -514,6 +658,7 @@ fun BookCard(
             isInSelectionMode = isInSelectionMode,
             onLongClick = onLongClick,
             onPressDown = onPressDown,
+            coverTargetSizePx = coverTargetSizePx
         )
         BookshelfViewMode.List -> ListBookCard(
             book = book,
@@ -526,6 +671,7 @@ fun BookCard(
             isInSelectionMode = isInSelectionMode,
             onLongClick = onLongClick,
             onPressDown = onPressDown,
+            coverTargetSizePx = coverTargetSizePx
         )
     }
 }
@@ -546,6 +692,7 @@ fun GridBookCard(
     isInSelectionMode: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     onPressDown: (() -> Unit)? = null,
+    coverTargetSizePx: IntSize? = null
 ) {
     GridCardShell(
         onClick = onClick,
@@ -556,12 +703,14 @@ fun GridBookCard(
         title = book.title,
         modifier = modifier,
         onPressDown = onPressDown,
+        prewarmKey = if (onPressDown != null) book.id to isOpeningAsCover else null,
         titleFontWeight = FontWeight.Medium,
         coverContent = {
             BookCover(
                 book = book,
                 skeuomorphic = style.skeuomorphicCover,
-                isOpeningAsCover = isOpeningAsCover
+                isOpeningAsCover = isOpeningAsCover,
+                targetSizePx = coverTargetSizePx
             )
         },
         subtitleContent = {
@@ -579,12 +728,11 @@ fun GridBookCard(
                 modifier = Modifier.weight(1f)
             )
             Spacer(modifier = Modifier.width(6.dp))
-            CircularProgressIndicator(
-                progress = { progressPercent.coerceIn(0f, 1f) },
-                modifier = Modifier.size(13.dp),
-                strokeWidth = 2.dp,
+            CompactCircularProgressIndicator(
+                progress = progressPercent,
                 color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier.size(13.dp)
             )
         }
     )
@@ -606,9 +754,18 @@ fun ListBookCard(
     isInSelectionMode: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     onPressDown: (() -> Unit)? = null,
+    coverTargetSizePx: IntSize? = null
 ) {
     val selectionState = CardSelectionState.fromBoolean(isSelected)
     val badgeEndInset = if (isInSelectionMode || selectionState.isActive) 32.dp else 0.dp
+    val density = LocalDensity.current
+    val resolvedCoverSizePx = coverTargetSizePx ?: remember(density) {
+        val heightPx = with(density) { (BookCardDefaults.ListCardHeight - 12.dp).toPx() }
+            .roundToInt()
+            .coerceAtLeast(1)
+        val widthPx = (heightPx * BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
+        IntSize(widthPx, heightPx)
+    }
 
     ListCardShell(
         onClick = onClick,
@@ -618,6 +775,7 @@ fun ListBookCard(
         showCardShadow = style.showCardShadow,
         modifier = modifier.height(BookCardDefaults.ListCardHeight),
         onPressDown = onPressDown,
+        prewarmKey = if (onPressDown != null) book.id to isOpeningAsCover else null,
     ) { containerColor ->
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -629,7 +787,8 @@ fun ListBookCard(
                 book = book,
                 modifier = Modifier.fillMaxHeight(),
                 skeuomorphic = style.skeuomorphicCover,
-                isOpeningAsCover = isOpeningAsCover
+                isOpeningAsCover = isOpeningAsCover,
+                targetSizePx = resolvedCoverSizePx
             )
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -694,8 +853,10 @@ fun ListBookCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            LinearProgressIndicator(
-                                progress = { progressPercent.coerceIn(0f, 1f) },
+                            CompactLinearProgressIndicator(
+                                progress = progressPercent,
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 modifier = Modifier.weight(1f)
                             )
 
@@ -817,7 +978,8 @@ fun BookGroupCard(
     selectedBookIds: Set<Long> = emptySet(),
     isInSelectionMode: Boolean = false,
     viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
-    style: BookCardStyle = BookCardStyle.Default
+    style: BookCardStyle = BookCardStyle.Default,
+    coverTargetSizePx: IntSize? = null
 ) {
     val effectiveSelection = if (selectionState.isActive || selectedBookIds.isEmpty()) {
         selectionState
@@ -833,7 +995,8 @@ fun BookGroupCard(
             onLongClick = onLongClick,
             selectionState = effectiveSelection,
             isInSelectionMode = isInSelectionMode,
-            style = style
+            style = style,
+            coverTargetSizePx = coverTargetSizePx
         )
         BookshelfViewMode.List -> ListBookGroupCard(
             group = group,
@@ -861,7 +1024,8 @@ fun GridBookGroupCard(
     onLongClick: (() -> Unit)? = null,
     selectionState: CardSelectionState = CardSelectionState.None,
     isInSelectionMode: Boolean = false,
-    style: BookCardStyle = BookCardStyle.Default
+    style: BookCardStyle = BookCardStyle.Default,
+    coverTargetSizePx: IntSize? = null
 ) {
     GridCardShell(
         title = group.name,
@@ -876,6 +1040,7 @@ fun GridBookGroupCard(
             GroupCoverCollage(
                 group = group,
                 skeuomorphic = style.skeuomorphicCover,
+                coverTargetSizePx = coverTargetSizePx,
                 modifier = Modifier.fillMaxWidth()
             )
         },
@@ -1030,6 +1195,12 @@ private fun GalleryBookItem(
     modifier: Modifier = Modifier
 ) {
     val coverShape = bookCoverShape(skeuomorphic)
+    val density = LocalDensity.current
+    val targetSizePx = remember(density) {
+        val widthPx = with(density) { BookCardDefaults.GalleryItemWidth.toPx() }.roundToInt().coerceAtLeast(1)
+        val heightPx = (widthPx / BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
+        IntSize(widthPx, heightPx)
+    }
 
     Box(
         modifier = modifier
@@ -1047,15 +1218,18 @@ private fun GalleryBookItem(
             coverPath = book.coverPath,
             shape = coverShape,
             showSpineLine = skeuomorphic,
+            targetSizePx = targetSizePx,
             modifier = Modifier.fillMaxSize()
         )
 
-        CoverSelectionOverlay(
-            selectionState = CardSelectionState.fromBoolean(isSelected),
-            isInSelectionMode = isInSelectionMode,
-            shape = coverShape,
-            badgePadding = 4.dp
-        )
+        if (isInSelectionMode || isSelected) {
+            CoverSelectionOverlay(
+                selectionState = CardSelectionState.fromBoolean(isSelected),
+                isInSelectionMode = isInSelectionMode,
+                shape = coverShape,
+                badgePadding = 4.dp
+            )
+        }
     }
 }
 
@@ -1066,6 +1240,7 @@ private fun GalleryBookItem(
 private fun GroupCoverCollage(
     group: BookGroup,
     skeuomorphic: Boolean,
+    coverTargetSizePx: IntSize? = null,
     modifier: Modifier = Modifier
 ) {
     val containerShape = bookCoverShape(skeuomorphic)
@@ -1099,10 +1274,16 @@ private fun GroupCoverCollage(
                     coverPath = single.coverPath,
                     shape = containerShape,
                     showSpineLine = skeuomorphic,
+                    targetSizePx = coverTargetSizePx,
                     modifier = Modifier.fillMaxSize()
                 )
             }
             else -> {
+                val tileTargetSizePx = remember(coverTargetSizePx) {
+                    coverTargetSizePx?.let {
+                        IntSize((it.width / 2).coerceAtLeast(32), (it.height / 2).coerceAtLeast(45))
+                    }
+                }
                 val tileShape = RoundedCornerShape(3.dp)
                 Column(
                     modifier = Modifier
@@ -1127,6 +1308,7 @@ private fun GroupCoverCollage(
                                         coverPath = book.coverPath,
                                         shape = tileShape,
                                         showSpineLine = false,
+                                        targetSizePx = tileTargetSizePx,
                                         modifier = Modifier
                                             .weight(1f)
                                             .fillMaxHeight()

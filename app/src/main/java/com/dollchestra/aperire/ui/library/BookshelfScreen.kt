@@ -143,8 +143,12 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffoldDefaults
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
 import com.dollchestra.aperire.ui.components.book.BookCard
+import com.dollchestra.aperire.ui.components.book.BookCardDefaults
 import com.dollchestra.aperire.ui.components.book.BookCardStyle
 import com.dollchestra.aperire.ui.components.book.BookGroupCard
+import com.dollchestra.aperire.ui.components.book.preloadBookCovers
+import com.dollchestra.aperire.ui.components.book.resolveCoverFileHandle
+import kotlin.math.roundToInt
 import com.dollchestra.aperire.ui.designsystem.kit.CreateCategoryDialog
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
@@ -1903,11 +1907,39 @@ private fun BookshelfItemCanvas(
     onScrolledToTop: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val containerWidthPx = LocalWindowInfo.current.containerSize.width
     val haptic = LocalHapticFeedback.current
     val currentColumnCount by rememberUpdatedState(gridColumns)
     val currentOnColumnsChange by rememberUpdatedState(onColumnsChange)
     val currentOnPinchingChange by rememberUpdatedState(onPinchingChange)
     val currentOnScrolledToTop by rememberUpdatedState(onScrolledToTop)
+    val currentOnBookClick by rememberUpdatedState(onBookClick)
+    val currentOnBookPrewarm by rememberUpdatedState(onBookPrewarm)
+    val currentOnBookLongClick by rememberUpdatedState(onBookLongClick)
+    val currentOnGroupClick by rememberUpdatedState(onGroupClick)
+    val currentOnGroupLongClick by rememberUpdatedState(onGroupLongClick)
+    val currentReadingProgressMap by rememberUpdatedState(readingProgressMap)
+
+    val gridCoverSizePx = remember(containerWidthPx, gridColumns, density) {
+        val horizontalPaddingPx = with(density) {
+            (AperireScaffoldDefaults.ContentHorizontalPadding * 2).toPx()
+        }
+        val spacingPx = with(density) { 12.dp.toPx() * (gridColumns - 1).coerceAtLeast(0) }
+        val cellWidthPx = ((containerWidthPx - horizontalPaddingPx - spacingPx) / gridColumns.coerceAtLeast(1))
+            .roundToInt()
+            .coerceAtLeast(1)
+        val cellHeightPx = (cellWidthPx / BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
+        IntSize(cellWidthPx, cellHeightPx)
+    }
+    val listCoverSizePx = remember(density) {
+        val heightPx = with(density) { (BookCardDefaults.ListCardHeight - 12.dp).toPx() }
+            .roundToInt()
+            .coerceAtLeast(1)
+        val widthPx = (heightPx * BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
+        IntSize(widthPx, heightPx)
+    }
 
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
@@ -1923,6 +1955,42 @@ private fun BookshelfItemCanvas(
             .collect { atTop ->
                 if (atTop) currentOnScrolledToTop()
             }
+    }
+
+    LaunchedEffect(items, viewMode, gridColumns, gridCoverSizePx, listCoverSizePx, isInitialDataLoaded) {
+        if (!isInitialDataLoaded || items.isEmpty()) return@LaunchedEffect
+        val targetSize = if (viewMode == BookshelfViewMode.Grid) gridCoverSizePx else listCoverSizePx
+        val lookaheadCount = if (viewMode == BookshelfViewMode.Grid) gridColumns * 3 else 8
+        var highestPrefetched = -1
+        snapshotFlow {
+            if (viewMode == BookshelfViewMode.Grid) {
+                gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: (gridColumns * 2 - 1)
+            } else {
+                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 5
+            }
+        }.collect { lastVisible ->
+            val endExclusive = (lastVisible + 1 + lookaheadCount).coerceAtMost(items.size)
+            if (endExclusive <= highestPrefetched + 1) return@collect
+            val startIndex = (highestPrefetched + 1).coerceAtLeast(0)
+            val coverFiles = buildList {
+                for (index in startIndex until endExclusive) {
+                    when (val displayItem = items[index]) {
+                        is BookshelfDisplayItem.SingleBook -> {
+                            resolveCoverFileHandle(context, displayItem.book.coverPath)?.let(::add)
+                        }
+                        is BookshelfDisplayItem.Group -> {
+                            displayItem.group.books.take(4).forEach { groupBook ->
+                                resolveCoverFileHandle(context, groupBook.coverPath)?.let(::add)
+                            }
+                        }
+                    }
+                }
+            }
+            highestPrefetched = endExclusive - 1
+            if (coverFiles.isNotEmpty()) {
+                preloadBookCovers(context, coverFiles, targetSize)
+            }
+        }
     }
 
     val pinchToZoomModifier = Modifier.pointerInput(Unit) {
@@ -2023,39 +2091,59 @@ private fun BookshelfItemCanvas(
                         val isOpeningAsCover = book.isOpeningAsCover(lastChapter)
                         val progress = readingProgressMap[book.id]?.readProgressPercent ?: 0f
                         val isSelected = book.id in selectedBookIds
-                        BookCard(
-                            book = book,
-                            onClick = { onBookClick(book, lastChapter, isOpeningAsCover) },
-                            onLongClick = { onBookLongClick(book.id) },
-                            onPressDown = if (directReading && !isInSelectionMode && onBookPrewarm != null) {
-                                { onBookPrewarm(book, isOpeningAsCover) }
+                        val itemOnClick = remember(book, lastChapter, isOpeningAsCover) {
+                            { currentOnBookClick(book, lastChapter, isOpeningAsCover) }
+                        }
+                        val itemOnLongClick = remember(book.id) {
+                            { currentOnBookLongClick(book.id) }
+                        }
+                        val canPrewarm = directReading && !isInSelectionMode && onBookPrewarm != null
+                        val itemOnPressDown = remember(canPrewarm, book, isOpeningAsCover) {
+                            if (canPrewarm) {
+                                { currentOnBookPrewarm?.invoke(book, isOpeningAsCover); Unit }
                             } else {
                                 null
-                            },
+                            }
+                        }
+                        BookCard(
+                            book = book,
+                            onClick = itemOnClick,
+                            onLongClick = itemOnLongClick,
+                            onPressDown = itemOnPressDown,
                             viewMode = BookshelfViewMode.Grid,
                             style = cardStyle,
                             progressPercent = progress,
                             isOpeningAsCover = isOpeningAsCover,
                             isSelected = isSelected,
                             isInSelectionMode = isInSelectionMode,
+                            coverTargetSizePx = gridCoverSizePx,
                             modifier = Modifier.animateItem()
                         )
                     }
                     is BookshelfDisplayItem.Group -> {
-                        BookGroupCard(
-                            group = item.group,
-                            onClick = {
+                        val group = item.group
+                        val itemOnClick = remember(group, isInSelectionMode) {
+                            {
                                 if (isInSelectionMode) {
-                                    onGroupLongClick?.invoke(item.group)
+                                    currentOnGroupLongClick?.invoke(group)
                                 } else {
-                                    onGroupClick?.invoke(item.group)
+                                    currentOnGroupClick?.invoke(group)
                                 }
-                            },
-                            onLongClick = { onGroupLongClick?.invoke(item.group) },
+                                Unit
+                            }
+                        }
+                        val itemOnLongClick = remember(group) {
+                            { currentOnGroupLongClick?.invoke(group); Unit }
+                        }
+                        BookGroupCard(
+                            group = group,
+                            onClick = itemOnClick,
+                            onLongClick = itemOnLongClick,
                             selectedBookIds = selectedBookIds,
                             isInSelectionMode = isInSelectionMode,
                             viewMode = BookshelfViewMode.Grid,
                             style = cardStyle,
+                            coverTargetSizePx = gridCoverSizePx,
                             modifier = Modifier.animateItem()
                         )
                     }
@@ -2081,40 +2169,65 @@ private fun BookshelfItemCanvas(
                         val isOpeningAsCover = book.isOpeningAsCover(lastChapter)
                         val progress = readingProgressMap[book.id]?.readProgressPercent ?: 0f
                         val isSelected = book.id in selectedBookIds
-                        BookCard(
-                            book = book,
-                            onClick = { onBookClick(book, lastChapter, isOpeningAsCover) },
-                            onLongClick = { onBookLongClick(book.id) },
-                            onPressDown = if (directReading && !isInSelectionMode && onBookPrewarm != null) {
-                                { onBookPrewarm(book, isOpeningAsCover) }
+                        val itemOnClick = remember(book, lastChapter, isOpeningAsCover) {
+                            { currentOnBookClick(book, lastChapter, isOpeningAsCover) }
+                        }
+                        val itemOnLongClick = remember(book.id) {
+                            { currentOnBookLongClick(book.id) }
+                        }
+                        val canPrewarm = directReading && !isInSelectionMode && onBookPrewarm != null
+                        val itemOnPressDown = remember(canPrewarm, book, isOpeningAsCover) {
+                            if (canPrewarm) {
+                                { currentOnBookPrewarm?.invoke(book, isOpeningAsCover); Unit }
                             } else {
                                 null
-                            },
+                            }
+                        }
+                        BookCard(
+                            book = book,
+                            onClick = itemOnClick,
+                            onLongClick = itemOnLongClick,
+                            onPressDown = itemOnPressDown,
                             viewMode = BookshelfViewMode.List,
                             style = cardStyle,
                             progressPercent = progress,
                             isOpeningAsCover = isOpeningAsCover,
                             isSelected = isSelected,
-                            isInSelectionMode = isInSelectionMode
+                            isInSelectionMode = isInSelectionMode,
+                            coverTargetSizePx = listCoverSizePx
                         )
                     }
                     is BookshelfDisplayItem.Group -> {
-                        BookGroupCard(
-                            group = item.group,
-                            onClick = {
+                        val group = item.group
+                        val itemOnClick = remember(group, isInSelectionMode) {
+                            {
                                 if (isInSelectionMode) {
-                                    onGroupLongClick?.invoke(item.group)
+                                    currentOnGroupLongClick?.invoke(group)
                                 } else {
-                                    onGroupClick?.invoke(item.group)
+                                    currentOnGroupClick?.invoke(group)
                                 }
-                            },
-                            onLongClick = { onGroupLongClick?.invoke(item.group) },
-                            onBookClick = { clickedBook ->
-                                val lastChapter = readingProgressMap[clickedBook.id]?.resumeChapterIndex ?: 0
+                                Unit
+                            }
+                        }
+                        val itemOnLongClick = remember(group) {
+                            { currentOnGroupLongClick?.invoke(group); Unit }
+                        }
+                        val itemOnBookClick = remember(item.id) {
+                            { clickedBook: Book ->
+                                val lastChapter = currentReadingProgressMap[clickedBook.id]?.resumeChapterIndex ?: 0
                                 val isOpeningAsCover = clickedBook.isOpeningAsCover(lastChapter)
-                                onBookClick(clickedBook, lastChapter, isOpeningAsCover)
-                            },
-                            onBookLongClick = { clickedBook -> onBookLongClick(clickedBook.id) },
+                                currentOnBookClick(clickedBook, lastChapter, isOpeningAsCover)
+                            }
+                        }
+                        val itemOnBookLongClick = remember(item.id) {
+                            { clickedBook: Book -> currentOnBookLongClick(clickedBook.id) }
+                        }
+                        BookGroupCard(
+                            group = group,
+                            onClick = itemOnClick,
+                            onLongClick = itemOnLongClick,
+                            onBookClick = itemOnBookClick,
+                            onBookLongClick = itemOnBookLongClick,
                             selectedBookIds = selectedBookIds,
                             isInSelectionMode = isInSelectionMode,
                             viewMode = BookshelfViewMode.List,

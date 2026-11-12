@@ -1,8 +1,8 @@
 package com.dollchestra.aperire.ui.designsystem.kit
 
 import android.content.res.Configuration
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -35,12 +35,14 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -54,6 +56,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.abs
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
@@ -386,27 +390,35 @@ fun AperireHeaderFeatherOverlay(
     enabled: Boolean = true,
     featherBleed: Dp = AperireScaffoldDefaults.FeatherBleed,
 ) {
-    val rawFraction = if (enabled) {
-        scrollBehavior.state.overlappedFraction.coerceIn(0f, 1f)
-    } else {
-        0f
+    val featherAlpha = remember {
+        Animatable(
+            if (enabled) scrollBehavior.state.overlappedFraction.coerceIn(0f, 1f) else 0f
+        )
     }
-    val featherAlphaState = animateFloatAsState(
-        targetValue = rawFraction,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "aperire_header_feather_alpha"
-    )
+    LaunchedEffect(scrollBehavior, enabled) {
+        snapshotFlow {
+            if (enabled) scrollBehavior.state.overlappedFraction.coerceIn(0f, 1f) else 0f
+        }
+            .distinctUntilChanged()
+            .collectLatest { target ->
+                featherAlpha.animateTo(
+                    targetValue = target,
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                )
+            }
+    }
     val featherColor = MaterialTheme.colorScheme.surfaceContainerHigh
 
     // 在滚动舞台上方、透明顶栏下方绘制无碰撞羽化层，突破 topBar 测量边界防裁剪。
     Spacer(
         modifier = modifier
             .fillMaxSize()
-            .drawBehind {
-                val alpha = featherAlphaState.value.coerceIn(0f, 1f)
+            .drawWithCache {
                 val headerHeightPx = headerHeightPxProvider()
                 val topBarHeightPx = topBarHeightPxProvider()
-                if (alpha <= 0.001f || headerHeightPx <= 0) return@drawBehind
+                if (headerHeightPx <= 0) {
+                    return@drawWithCache onDrawBehind {}
+                }
 
                 val hasExtendedHeader = headerHeightPx > topBarHeightPx + 2
                 val fadeStartPx = if (hasExtendedHeader) {
@@ -427,18 +439,26 @@ fun AperireHeaderFeatherOverlay(
                 val span = 1f - startFraction
 
                 val brush = Brush.verticalGradient(
-                    0.00f to featherColor.copy(alpha = alpha),
-                    startFraction to featherColor.copy(alpha = alpha),
-                    (startFraction + span * 0.38f) to featherColor.copy(alpha = alpha * 0.78f),
-                    (startFraction + span * 0.72f) to featherColor.copy(alpha = alpha * 0.32f),
+                    0.00f to featherColor,
+                    startFraction to featherColor,
+                    (startFraction + span * 0.38f) to featherColor.copy(alpha = 0.78f),
+                    (startFraction + span * 0.72f) to featherColor.copy(alpha = 0.32f),
                     1.00f to featherColor.copy(alpha = 0f),
                     startY = 0f,
                     endY = fadeEndPx
                 )
-                drawRect(
-                    brush = brush,
-                    size = Size(size.width, fadeEndPx)
-                )
+                val rectSize = Size(size.width, fadeEndPx)
+
+                onDrawBehind {
+                    val alpha = featherAlpha.value.coerceIn(0f, 1f)
+                    if (alpha > 0.001f) {
+                        drawRect(
+                            brush = brush,
+                            size = rectSize,
+                            alpha = alpha
+                        )
+                    }
+                }
             }
     )
 }
@@ -457,16 +477,23 @@ fun AperireTopAppBar(
     scrollBehavior: TopAppBarScrollBehavior? = null,
     featherEnabled: Boolean = true,
 ) {
-    val rawFraction = if (featherEnabled) {
-        scrollBehavior?.state?.overlappedFraction?.coerceIn(0f, 1f) ?: 0f
-    } else {
-        0f
+    val featherAlpha = remember {
+        Animatable(
+            if (featherEnabled) scrollBehavior?.state?.overlappedFraction?.coerceIn(0f, 1f) ?: 0f else 0f
+        )
     }
-    val featherAlphaState = animateFloatAsState(
-        targetValue = rawFraction,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "aperire_topbar_feather_alpha"
-    )
+    LaunchedEffect(scrollBehavior, featherEnabled) {
+        snapshotFlow {
+            if (featherEnabled) scrollBehavior?.state?.overlappedFraction?.coerceIn(0f, 1f) ?: 0f else 0f
+        }
+            .distinctUntilChanged()
+            .collectLatest { target ->
+                featherAlpha.animateTo(
+                    targetValue = target,
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                )
+            }
+    }
     val solidColor = MaterialTheme.colorScheme.surfaceContainerHigh
 
     val defaultColors = TopAppBarDefaults.topAppBarColors(
@@ -508,27 +535,35 @@ fun AperireTopAppBar(
         windowInsets = windowInsets,
         scrollBehavior = scrollBehavior,
         colors = colors ?: defaultColors,
-        modifier = modifier.drawBehind {
-            val alpha = featherAlphaState.value.coerceIn(0f, 1f)
-            if (featherEnabled && alpha > 0.001f) {
-                val bleedPx = AperireScaffoldDefaults.FeatherBleed.toPx()
-                val fadeStartPx = (size.height - AperireScaffoldDefaults.TopBarFadeInset.toPx()).coerceAtLeast(0f)
-                val fadeEndPx = (size.height + bleedPx).coerceAtLeast(fadeStartPx + 1f)
-                val startFraction = (fadeStartPx / fadeEndPx).coerceIn(0f, 0.96f)
-                val span = 1f - startFraction
-                val brush = Brush.verticalGradient(
-                    0.00f to solidColor.copy(alpha = alpha),
-                    startFraction to solidColor.copy(alpha = alpha),
-                    (startFraction + span * 0.38f) to solidColor.copy(alpha = alpha * 0.78f),
-                    (startFraction + span * 0.72f) to solidColor.copy(alpha = alpha * 0.32f),
-                    1.00f to solidColor.copy(alpha = 0f),
-                    startY = 0f,
-                    endY = fadeEndPx
-                )
-                drawRect(
-                    brush = brush,
-                    size = Size(size.width, fadeEndPx)
-                )
+        modifier = modifier.drawWithCache {
+            if (!featherEnabled || size.height <= 0f) {
+                return@drawWithCache onDrawBehind {}
+            }
+            val bleedPx = AperireScaffoldDefaults.FeatherBleed.toPx()
+            val fadeStartPx = (size.height - AperireScaffoldDefaults.TopBarFadeInset.toPx()).coerceAtLeast(0f)
+            val fadeEndPx = (size.height + bleedPx).coerceAtLeast(fadeStartPx + 1f)
+            val startFraction = (fadeStartPx / fadeEndPx).coerceIn(0f, 0.96f)
+            val span = 1f - startFraction
+            val brush = Brush.verticalGradient(
+                0.00f to solidColor,
+                startFraction to solidColor,
+                (startFraction + span * 0.38f) to solidColor.copy(alpha = 0.78f),
+                (startFraction + span * 0.72f) to solidColor.copy(alpha = 0.32f),
+                1.00f to solidColor.copy(alpha = 0f),
+                startY = 0f,
+                endY = fadeEndPx
+            )
+            val rectSize = Size(size.width, fadeEndPx)
+
+            onDrawBehind {
+                val alpha = featherAlpha.value.coerceIn(0f, 1f)
+                if (alpha > 0.001f) {
+                    drawRect(
+                        brush = brush,
+                        size = rectSize,
+                        alpha = alpha
+                    )
+                }
             }
         }
     )
