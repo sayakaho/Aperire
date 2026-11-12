@@ -40,7 +40,7 @@ class ReaderSettingsViewModel internal constructor(
         flushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     )
 
-    private val _settings = MutableStateFlow(ReadingSettings.DEFAULT)
+    private val _settings = MutableStateFlow(settingsStore.settingsState.value)
     val settings: StateFlow<ReadingSettings> = _settings.asStateFlow()
 
     private var typographyEpoch: Long = 0L
@@ -77,7 +77,7 @@ class ReaderSettingsViewModel internal constructor(
 
     init {
         viewModelScope.launch {
-            settingsStore.settingsFlow.collect { diskSettings ->
+            settingsStore.settingsState.collect { diskSettings ->
                 val current = _settings.value
                 var merged = diskSettings
 

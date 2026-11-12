@@ -37,6 +37,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 
 import androidx.compose.ui.tooling.preview.Preview
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
@@ -54,6 +55,7 @@ sealed interface BookshelfSettingsAction {
     data class ToggleRefreshCloudSync(val enabled: Boolean) : BookshelfSettingsAction
     data class ToggleShowCategoryCount(val enabled: Boolean) : BookshelfSettingsAction
     data object NavigateToCategoryManagement : BookshelfSettingsAction
+    data object PrewarmCategoryManagement : BookshelfSettingsAction
     data object NavigateBack : BookshelfSettingsAction
 }
 
@@ -64,7 +66,8 @@ sealed interface BookshelfSettingsAction {
 fun BookshelfSettingsScreen(
     viewModel: BookshelfSettingsViewModel,
     onBack: () -> Unit,
-    onNavigateToCategoryManagement: () -> Unit
+    onNavigateToCategoryManagement: () -> Unit,
+    onPrewarmCategoryManagement: () -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsState()
 
@@ -74,6 +77,7 @@ fun BookshelfSettingsScreen(
             when (action) {
                 BookshelfSettingsAction.NavigateBack -> onBack()
                 BookshelfSettingsAction.NavigateToCategoryManagement -> onNavigateToCategoryManagement()
+                BookshelfSettingsAction.PrewarmCategoryManagement -> onPrewarmCategoryManagement()
                 is BookshelfSettingsAction.SelectViewMode -> viewModel.setViewMode(action.mode)
                 is BookshelfSettingsAction.ToggleDirectReading -> viewModel.setDirectReading(action.enabled)
                 is BookshelfSettingsAction.ToggleSkeuomorphicCover -> viewModel.setSkeuomorphicCover(action.enabled)
@@ -109,10 +113,10 @@ fun BookshelfSettingsContent(
     ) { contentPadding ->
         LazyColumn(
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.Top
         ) {
             // 1. 视图与布局 (1.1 视图样式 & 1.2 网格选项)
-            item {
+            item(key = "layout_section") {
                 SectionHeader(title = stringResource(R.string.bookshelf_settings_layout_title))
 
                 val modes = BookshelfViewMode.entries
@@ -230,57 +234,58 @@ fun BookshelfSettingsContent(
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(10.dp))
             }
 
             // 2. 下拉刷新自愈与同步
-            item {
+            item(key = "refresh_header") {
                 SectionHeader(title = stringResource(R.string.bookshelf_settings_refresh_title))
+            }
+            segmentedGroup(
+                keyPrefix = "bookshelf_refresh",
+                bottomSpacing = 10.dp,
+            ) {
+                item(key = "autoScan") {
+                    SegmentedSwitchItem(
+                        title = stringResource(R.string.bookshelf_settings_refresh_auto_scan),
+                        subtitle = stringResource(R.string.bookshelf_settings_refresh_auto_scan_desc),
+                        checked = settings.refreshAutoScan,
+                        onCheckedChange = { onAction(BookshelfSettingsAction.ToggleRefreshAutoScan(it)) }
+                    )
+                }
 
-                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                    item {
-                        SegmentedSwitchItem(
-                            title = stringResource(R.string.bookshelf_settings_refresh_auto_scan),
-                            subtitle = stringResource(R.string.bookshelf_settings_refresh_auto_scan_desc),
-                            checked = settings.refreshAutoScan,
-                            onCheckedChange = { onAction(BookshelfSettingsAction.ToggleRefreshAutoScan(it)) }
-                        )
-                    }
-
-                    item {
-                        SegmentedSwitchItem(
-                            title = stringResource(R.string.bookshelf_settings_refresh_cloud_sync),
-                            subtitle = stringResource(R.string.bookshelf_settings_refresh_cloud_sync_desc),
-                            checked = settings.refreshCloudSync,
-                            onCheckedChange = { onAction(BookshelfSettingsAction.ToggleRefreshCloudSync(it)) }
-                        )
-                    }
+                item(key = "cloudSync") {
+                    SegmentedSwitchItem(
+                        title = stringResource(R.string.bookshelf_settings_refresh_cloud_sync),
+                        subtitle = stringResource(R.string.bookshelf_settings_refresh_cloud_sync_desc),
+                        checked = settings.refreshCloudSync,
+                        onCheckedChange = { onAction(BookshelfSettingsAction.ToggleRefreshCloudSync(it)) }
+                    )
                 }
             }
 
             // 3. 分类管理与显示
-            item {
+            item(key = "category_header") {
                 SectionHeader(title = stringResource(R.string.bookshelf_settings_category_title))
+            }
+            segmentedGroup(keyPrefix = "bookshelf_category") {
+                item(key = "showCount") {
+                    SegmentedSwitchItem(
+                        title = stringResource(R.string.bookshelf_settings_show_count),
+                        subtitle = stringResource(R.string.bookshelf_settings_show_count_desc),
+                        checked = settings.showCategoryCount,
+                        onCheckedChange = { onAction(BookshelfSettingsAction.ToggleShowCategoryCount(it)) }
+                    )
+                }
 
-                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                    // 显示分类书籍数量开关
-                    item {
-                        SegmentedSwitchItem(
-                            title = stringResource(R.string.bookshelf_settings_show_count),
-                            subtitle = stringResource(R.string.bookshelf_settings_show_count_desc),
-                            checked = settings.showCategoryCount,
-                            onCheckedChange = { onAction(BookshelfSettingsAction.ToggleShowCategoryCount(it)) }
-                        )
-                    }
-
-                    // 自定义分类管理入口
-                    item {
-                        SegmentedNavigationItem(
-                            title = stringResource(R.string.bookshelf_settings_manage_categories),
-                            subtitle = stringResource(R.string.bookshelf_settings_manage_categories_desc),
-                            icon = Icons.Default.Category,
-                            onClick = { onAction(BookshelfSettingsAction.NavigateToCategoryManagement) }
-                        )
-                    }
+                item(key = "manageCategories") {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.bookshelf_settings_manage_categories),
+                        subtitle = stringResource(R.string.bookshelf_settings_manage_categories_desc),
+                        icon = Icons.Default.Category,
+                        onPressDown = { onAction(BookshelfSettingsAction.PrewarmCategoryManagement) },
+                        onClick = { onAction(BookshelfSettingsAction.NavigateToCategoryManagement) }
+                    )
                 }
             }
         }

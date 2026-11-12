@@ -20,11 +20,7 @@ class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(ap
     private val categoryRepository = AppDataRegistry.categoryRepository(application)
     private val settingsStore = AppDataRegistry.bookshelfSettingsStore(application)
 
-    val settings: StateFlow<BookshelfSettings> = settingsStore.settingsFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = BookshelfSettings()
-    )
+    val settings: StateFlow<BookshelfSettings> = settingsStore.settingsState
 
     val categories: StateFlow<List<String>> = categoryRepository.getAllCategories()
         .map { list -> list.map { it.name } }

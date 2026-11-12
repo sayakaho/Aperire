@@ -79,6 +79,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
 import com.dollchestra.aperire.ui.designsystem.theme.previewColorsForStyle
 
@@ -94,6 +95,7 @@ sealed interface AppearanceAction {
     data class SelectSpecVersion(val spec: ColorSpecVersion) : AppearanceAction
     data class SelectLanguage(val language: AppLanguage) : AppearanceAction
     data object NavigateToPalettePreview : AppearanceAction
+    data object PrewarmPalettePreview : AppearanceAction
     data object NavigateBack : AppearanceAction
 }
 
@@ -104,7 +106,8 @@ sealed interface AppearanceAction {
 fun AppearanceSettingsScreen(
     viewModel: AppearanceSettingsViewModel,
     onBack: () -> Unit,
-    onNavigateToPalettePreview: () -> Unit = {}
+    onNavigateToPalettePreview: () -> Unit = {},
+    onPrewarmPalettePreview: () -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsState()
     val currentLanguage by viewModel.currentLanguage.collectAsState()
@@ -116,6 +119,7 @@ fun AppearanceSettingsScreen(
             when (action) {
                 AppearanceAction.NavigateBack -> onBack()
                 AppearanceAction.NavigateToPalettePreview -> onNavigateToPalettePreview()
+                AppearanceAction.PrewarmPalettePreview -> onPrewarmPalettePreview()
                 is AppearanceAction.SelectSeedColor -> viewModel.setSeedColor(action.hex)
                 is AppearanceAction.SelectDarkMode -> viewModel.setDarkMode(action.mode)
                 is AppearanceAction.ToggleAmoledDark -> viewModel.setAmoledDark(action.enabled)
@@ -144,14 +148,14 @@ fun AppearanceSettingsContent(
     ) { contentPadding ->
         LazyColumn(
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.Top
         ) {
             // 1. Aperire 专属微缩手机 Hero 模拟器
-            item {
+            item(key = "phone_mockup_hero") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 4.dp),
+                        .padding(top = 4.dp, bottom = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     AperirePhoneMockupHero()
@@ -159,17 +163,19 @@ fun AppearanceSettingsContent(
             }
 
             // 2. 选择颜色（紧随 Hero 手机下方，无多余标题）
-            item {
-                SeedColorFourZoneRow(
-                    selectedHex = settings.seedColorHex,
-                    paletteStyle = settings.paletteStyle,
-                    onColorSelected = { onAction(AppearanceAction.SelectSeedColor(it)) },
-                    onOpenCustomDialog = { showCustomColorDialog = true }
-                )
+            item(key = "seed_color_row") {
+                Box(modifier = Modifier.padding(bottom = 10.dp)) {
+                    SeedColorFourZoneRow(
+                        selectedHex = settings.seedColorHex,
+                        paletteStyle = settings.paletteStyle,
+                        onColorSelected = { onAction(AppearanceAction.SelectSeedColor(it)) },
+                        onOpenCustomDialog = { showCustomColorDialog = true }
+                    )
+                }
             }
 
             // 3. 主题模式 (MD3E 规范 Single Select Button Group，最外侧圆角更大 + AMOLED 开关)
-            item {
+            item(key = "theme_mode_selector") {
                 SectionHeader(title = stringResource(R.string.appearance_theme_mode))
 
                 val modes = DarkModePreference.entries
@@ -189,40 +195,44 @@ fun AppearanceSettingsContent(
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
+            }
 
-                // 独立的 AMOLED 纯黑分段开关项
-                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                    item {
-                        SegmentedSwitchItem(
-                            title = stringResource(R.string.appearance_amoled_black),
-                            subtitle = stringResource(R.string.appearance_amoled_black_desc),
-                            checked = settings.amoledDark,
-                            onCheckedChange = { onAction(AppearanceAction.ToggleAmoledDark(it)) }
-                        )
-                    }
+            segmentedGroup(
+                keyPrefix = "appearance_amoled",
+                bottomSpacing = 10.dp,
+            ) {
+                item(key = "amoled_black") {
+                    SegmentedSwitchItem(
+                        title = stringResource(R.string.appearance_amoled_black),
+                        subtitle = stringResource(R.string.appearance_amoled_black_desc),
+                        checked = settings.amoledDark,
+                        onCheckedChange = { onAction(AppearanceAction.ToggleAmoledDark(it)) }
+                    )
                 }
             }
 
             // 4. 应用语言 (紧随主题模式之后，MD3E 下拉胶囊项)
-            item {
+            item(key = "language_header") {
                 SectionHeader(title = stringResource(R.string.appearance_language_title))
-
-                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                    item(key = "appLanguage") {
-                        SegmentedDropdownItem(
-                            title = stringResource(R.string.appearance_language_title),
-                            selectedValue = currentLanguage,
-                            options = AppLanguage.entries,
-                            onOptionSelected = { onAction(AppearanceAction.SelectLanguage(it)) },
-                            icon = Icons.Default.Language,
-                            labelProvider = { stringResource(it.labelRes) }
-                        )
-                    }
+            }
+            segmentedGroup(
+                keyPrefix = "appearance_language",
+                bottomSpacing = 10.dp,
+            ) {
+                item(key = "appLanguage") {
+                    SegmentedDropdownItem(
+                        title = stringResource(R.string.appearance_language_title),
+                        selectedValue = currentLanguage,
+                        options = AppLanguage.entries,
+                        onOptionSelected = { onAction(AppearanceAction.SelectLanguage(it)) },
+                        icon = Icons.Default.Language,
+                        labelProvider = { stringResource(it.labelRes) }
+                    )
                 }
             }
 
             // 5. 色彩体系与风格 (与设置主界面保持一致圆形 Icon 风格，可再度展开)
-            item {
+            item(key = "color_system_section") {
                 val context = LocalContext.current
                 val currentSeedColor = remember(settings.seedColorHex) {
                     if (settings.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX) {
@@ -232,30 +242,32 @@ fun AppearanceSettingsContent(
                     }
                 }
 
-                SectionHeader(title = stringResource(R.string.appearance_color_system_title))
+                Column(modifier = Modifier.padding(bottom = 10.dp)) {
+                    SectionHeader(title = stringResource(R.string.appearance_color_system_title))
 
-                ColorSystemSegmentedSection(
-                    currentSeed = currentSeedColor,
-                    selectedStyle = settings.paletteStyle,
-                    onStyleSelected = { onAction(AppearanceAction.SelectPaletteStyle(it)) },
-                    selectedSpec = settings.specVersion,
-                    onSpecSelected = { onAction(AppearanceAction.SelectSpecVersion(it)) }
-                )
+                    ColorSystemSegmentedSection(
+                        currentSeed = currentSeedColor,
+                        selectedStyle = settings.paletteStyle,
+                        onStyleSelected = { onAction(AppearanceAction.SelectPaletteStyle(it)) },
+                        selectedSpec = settings.specVersion,
+                        onSpecSelected = { onAction(AppearanceAction.SelectSpecVersion(it)) }
+                    )
+                }
             }
 
             // 6. 调色板全景预览入口（独立单个分段项）
-            item {
+            item(key = "palette_preview_header") {
                 SectionHeader(title = stringResource(R.string.palette_preview_title))
-
-                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                    item {
-                        SegmentedNavigationItem(
-                            title = stringResource(R.string.appearance_palette_preview_entry),
-                            subtitle = stringResource(R.string.appearance_palette_preview_entry_desc),
-                            icon = Icons.Default.Palette,
-                            onClick = { onAction(AppearanceAction.NavigateToPalettePreview) }
-                        )
-                    }
+            }
+            segmentedGroup(keyPrefix = "appearance_palette_preview") {
+                item(key = "palette_preview_entry") {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.appearance_palette_preview_entry),
+                        subtitle = stringResource(R.string.appearance_palette_preview_entry_desc),
+                        icon = Icons.Default.Palette,
+                        onPressDown = { onAction(AppearanceAction.PrewarmPalettePreview) },
+                        onClick = { onAction(AppearanceAction.NavigateToPalettePreview) }
+                    )
                 }
             }
         }

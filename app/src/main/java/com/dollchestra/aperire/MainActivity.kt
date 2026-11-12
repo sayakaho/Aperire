@@ -86,6 +86,10 @@ class MainActivity : ComponentActivity() {
         ReaderEngineWarmup.warmupOnIdle(applicationContext)
 
         lifecycleScope.launch(Dispatchers.IO) {
+            AppDataRegistry.bookshelfSettingsStore(applicationContext).warmup()
+            AppDataRegistry.bookManagementSettingsStore(applicationContext).warmup()
+            AppDataRegistry.readingSettingsStore(applicationContext).warmup()
+            AppDataRegistry.localBackupSettingsStore(applicationContext).warmup()
             AppDataRegistry.cloudAutoSyncManager(applicationContext).syncWorkSchedule()
             AppDataRegistry.localAutoBackupManager(applicationContext).syncWorkSchedule()
         }

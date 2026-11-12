@@ -467,12 +467,7 @@ class StorageSettingsViewModel(
     private val _autoBackupMessage = MutableStateFlow<UiMessage?>(null)
     val autoBackupMessage: StateFlow<UiMessage?> = _autoBackupMessage.asStateFlow()
 
-    val localBackupSettings: StateFlow<LocalBackupSettings> = localBackupSettingsStore.settingsFlow
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = LocalBackupSettings.DEFAULT
-        )
+    val localBackupSettings: StateFlow<LocalBackupSettings> = localBackupSettingsStore.settingsState
 
     private val coordinator = StorageSettingsCoordinator(
         scope = viewModelScope,

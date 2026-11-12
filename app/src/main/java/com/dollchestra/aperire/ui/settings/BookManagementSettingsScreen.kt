@@ -67,8 +67,8 @@ import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.library.FileSizeOption
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
-import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.components.import.BookFormatFilterGrid
 import com.dollchestra.aperire.ui.components.import.DirectoryListSection
 import com.dollchestra.aperire.ui.components.import.formatFileSizeLabel
@@ -210,55 +210,60 @@ fun BookManagementSettingsContent(
     ) { contentPadding ->
         LazyColumn(
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.Top
         ) {
             // ================= 1. 扫描目录区块 =================
-            item {
-                SectionHeader(title = stringResource(R.string.book_management_section_scan_dirs))
+            item(key = "scan_dirs_section") {
+                Column(modifier = Modifier.padding(bottom = 14.dp)) {
+                    SectionHeader(title = stringResource(R.string.book_management_section_scan_dirs))
 
-                val persistedUris = remember(settings.scanDirectories) {
-                    runCatching {
-                        context.contentResolver.persistedUriPermissions
-                            .filter { it.isReadPermission }
-                            .map { it.uri.toString() }
-                            .toSet()
-                    }.getOrNull() ?: emptySet()
+                    val persistedUris = remember(settings.scanDirectories) {
+                        runCatching {
+                            context.contentResolver.persistedUriPermissions
+                                .filter { it.isReadPermission }
+                                .map { it.uri.toString() }
+                                .toSet()
+                        }.getOrNull() ?: emptySet()
+                    }
+
+                    DirectoryListSection(
+                        directories = settings.scanDirectories,
+                        isExcluded = false,
+                        emptyHint = stringResource(R.string.book_management_scan_dirs_empty),
+                        addBtnLabel = stringResource(R.string.book_management_add_scan_dir),
+                        persistedUris = persistedUris,
+                        onAddClick = { onAction(BookManagementAction.RequestAddScanDirectory) },
+                        onRemoveClick = { onAction(BookManagementAction.RemoveScanDirectory(it)) }
+                    )
                 }
-
-                DirectoryListSection(
-                    directories = settings.scanDirectories,
-                    isExcluded = false,
-                    emptyHint = stringResource(R.string.book_management_scan_dirs_empty),
-                    addBtnLabel = stringResource(R.string.book_management_add_scan_dir),
-                    persistedUris = persistedUris,
-                    onAddClick = { onAction(BookManagementAction.RequestAddScanDirectory) },
-                    onRemoveClick = { onAction(BookManagementAction.RemoveScanDirectory(it)) }
-                )
             }
 
             // ================= 2. 排除目录区块 =================
-            item {
-                SectionHeader(title = stringResource(R.string.book_management_section_excluded_dirs))
+            item(key = "excluded_dirs_section") {
+                Column(modifier = Modifier.padding(bottom = 14.dp)) {
+                    SectionHeader(title = stringResource(R.string.book_management_section_excluded_dirs))
 
-                DirectoryListSection(
-                    directories = settings.excludedDirectories,
-                    isExcluded = true,
-                    emptyHint = stringResource(R.string.book_management_excluded_dirs_empty),
-                    addBtnLabel = stringResource(R.string.book_management_add_excluded_dir),
-                    onAddClick = { onAction(BookManagementAction.RequestAddExcludedDirectory) },
-                    onRemoveClick = { onAction(BookManagementAction.RemoveExcludedDirectory(it)) }
-                )
+                    DirectoryListSection(
+                        directories = settings.excludedDirectories,
+                        isExcluded = true,
+                        emptyHint = stringResource(R.string.book_management_excluded_dirs_empty),
+                        addBtnLabel = stringResource(R.string.book_management_add_excluded_dir),
+                        onAddClick = { onAction(BookManagementAction.RequestAddExcludedDirectory) },
+                        onRemoveClick = { onAction(BookManagementAction.RemoveExcludedDirectory(it)) }
+                    )
+                }
             }
 
             // ================= 3. 文件过滤区块 =================
-            item {
+            item(key = "filters_grid_section") {
                 SectionHeader(title = stringResource(R.string.book_management_section_filters))
 
                 Column(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
                 ) {
-                    // 3.1 扩展名自适应等宽网格 (带 MD3E Corner Morphing)
                     Text(
                         text = stringResource(R.string.book_management_extensions_title),
                         style = MaterialTheme.typography.bodyMedium,
@@ -271,63 +276,61 @@ fun BookManagementSettingsContent(
                         supportedExtensions = settings.supportedExtensions,
                         onToggleExtension = { onAction(BookManagementAction.ToggleExtension(it)) }
                     )
+                }
+            }
 
-                    Spacer(modifier = Modifier.height(2.dp))
-
-                    // 3.2 最小文件大小过滤
-                    SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                        item {
-                            SegmentedDropdownItem(
-                                title = stringResource(R.string.book_management_min_size_title),
-                                subtitle = stringResource(R.string.book_management_min_size_desc),
-                                icon = Icons.Default.FilterAlt,
-                                selectedValue = settings.minFileSizeKb,
-                                options = FileSizeOption.PRESETS.map { it.sizeKb },
-                                onOptionSelected = { onAction(BookManagementAction.SetMinFileSizeKb(it)) },
-                                labelProvider = { formatFileSizeLabel(it) }
-                            )
-                        }
-                    }
+            segmentedGroup(
+                keyPrefix = "book_management_min_size",
+                bottomSpacing = 14.dp,
+            ) {
+                item(key = "min_size") {
+                    SegmentedDropdownItem(
+                        title = stringResource(R.string.book_management_min_size_title),
+                        subtitle = stringResource(R.string.book_management_min_size_desc),
+                        icon = Icons.Default.FilterAlt,
+                        selectedValue = settings.minFileSizeKb,
+                        options = FileSizeOption.PRESETS.map { it.sizeKb },
+                        onOptionSelected = { onAction(BookManagementAction.SetMinFileSizeKb(it)) },
+                        labelProvider = { formatFileSizeLabel(it) }
+                    )
                 }
             }
 
             // ================= 4. 扫描控制区块 =================
-            item {
+            item(key = "scan_controls_header") {
                 SectionHeader(title = stringResource(R.string.book_management_section_scan_controls))
+            }
 
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    // 4.1 启动与导入开关设置
-                    SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                        item {
-                            SegmentedSwitchItem(
-                                title = stringResource(R.string.book_management_auto_scan_title),
-                                subtitle = stringResource(R.string.book_management_auto_scan_desc),
-                                icon = Icons.Default.Sync,
-                                checked = settings.autoScanOnLaunch,
-                                onCheckedChange = { onAction(BookManagementAction.ToggleAutoScanOnLaunch(it)) }
-                            )
-                        }
-                        item {
-                            SegmentedSwitchItem(
-                                title = stringResource(R.string.book_management_single_file_direct_import_title),
-                                subtitle = stringResource(R.string.book_management_single_file_direct_import_desc),
-                                icon = Icons.AutoMirrored.Filled.MenuBook,
-                                checked = settings.singleFileDirectImport,
-                                onCheckedChange = { onAction(BookManagementAction.ToggleSingleFileDirectImport(it)) }
-                            )
-                        }
-                    }
-
-                    // 4.2 立即全量扫描主操作卡片
-                    ScanNowActionCard(
-                        lastScanTimestamp = settings.lastScanTimestamp,
-                        isScanning = isScanning,
-                        onScanClick = { onAction(BookManagementAction.TriggerScanNow) }
+            segmentedGroup(
+                keyPrefix = "book_management_controls",
+                bottomSpacing = 10.dp,
+            ) {
+                item(key = "auto_scan") {
+                    SegmentedSwitchItem(
+                        title = stringResource(R.string.book_management_auto_scan_title),
+                        subtitle = stringResource(R.string.book_management_auto_scan_desc),
+                        icon = Icons.Default.Sync,
+                        checked = settings.autoScanOnLaunch,
+                        onCheckedChange = { onAction(BookManagementAction.ToggleAutoScanOnLaunch(it)) }
                     )
                 }
+                item(key = "single_file_direct_import") {
+                    SegmentedSwitchItem(
+                        title = stringResource(R.string.book_management_single_file_direct_import_title),
+                        subtitle = stringResource(R.string.book_management_single_file_direct_import_desc),
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
+                        checked = settings.singleFileDirectImport,
+                        onCheckedChange = { onAction(BookManagementAction.ToggleSingleFileDirectImport(it)) }
+                    )
+                }
+            }
+
+            item(key = "scan_now_card") {
+                ScanNowActionCard(
+                    lastScanTimestamp = settings.lastScanTimestamp,
+                    isScanning = isScanning,
+                    onScanClick = { onAction(BookManagementAction.TriggerScanNow) }
+                )
             }
         }
     }

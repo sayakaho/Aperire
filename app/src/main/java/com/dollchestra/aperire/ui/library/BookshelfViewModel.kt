@@ -214,7 +214,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 categoryRepository.getAllCategories(),
                 categoryRepository.observeCategoryBookIdMap(),
                 selectedCategory,
-                settingsStore.settingsFlow
+                settingsStore.settingsState
             ) { allBooks, categories, categoryBookMap, selectedCat, currentSettings ->
                 val fullList = filterAndSortBooks(allBooks, categories, categoryBookMap, selectedCat, currentSettings)
                 val displayItems = buildDisplayItems(fullList, currentSettings)

@@ -63,7 +63,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
-import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.components.readersettings.DefaultReaderFontOptions
 import com.dollchestra.aperire.ui.components.readersettings.ReaderSettingsViewModel
 import com.dollchestra.aperire.ui.components.readersettings.resolveReaderFontFamily
@@ -130,70 +130,77 @@ fun ReaderFontSettingsScreen(
                 top = contentPadding.calculateTopPadding() + 8.dp,
                 bottom = contentPadding.calculateBottomPadding() + 48.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.Top,
             modifier = Modifier.fillMaxSize()
         ) {
             // 1. 国际标准排版试字样张看板
             item(key = "specimen_hero") {
-                FontSpecimenCard(
-                    activeFontFamily = activeFontFamily,
-                    fontWeight = settings.fontWeight,
-                    fontSizeSp = settings.fontSizeSp,
-                    lineHeightMultiplier = settings.lineHeightMultiplier,
-                    customSpecimenText = settings.customFontSpecimenText,
-                    onUpdateSpecimenText = { viewModel.setCustomFontSpecimenText(it) },
-                    onResetSpecimenText = { viewModel.setCustomFontSpecimenText("") }
-                )
+                Box(modifier = Modifier.padding(bottom = 16.dp)) {
+                    FontSpecimenCard(
+                        activeFontFamily = activeFontFamily,
+                        fontWeight = settings.fontWeight,
+                        fontSizeSp = settings.fontSizeSp,
+                        lineHeightMultiplier = settings.lineHeightMultiplier,
+                        customSpecimenText = settings.customFontSpecimenText,
+                        onUpdateSpecimenText = { viewModel.setCustomFontSpecimenText(it) },
+                        onResetSpecimenText = { viewModel.setCustomFontSpecimenText("") }
+                    )
+                }
             }
 
             // 2. 系统字形分区
-            item(key = "system_fonts_section") {
+            item(key = "system_fonts_header") {
                 SectionHeader(title = stringResource(R.string.reader_font_settings_system_section))
-                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                    DefaultReaderFontOptions.forEach { option ->
-                        item(key = option.id) {
-                            val isSelected = settings.fontPreset == option.id
-                            ExpressiveSegmentedListItem(
-                                onClick = { viewModel.setFontPreset(option.id) },
-                                content = {
-                                    Text(
-                                        text = stringResource(option.titleRes),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium,
-                                        fontFamily = option.fontFamily,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                },
-                                supportingContent = option.descRes?.let { descRes ->
-                                    {
-                                        Text(
-                                            text = stringResource(descRes),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                },
-                                trailingContent = {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        val tagText = if (option.id == "serif") {
-                                            stringResource(R.string.reader_font_settings_tag_serif)
-                                        } else {
-                                            stringResource(R.string.reader_font_settings_tag_sans)
-                                        }
-                                        FontClassificationChip(tag = tagText)
-
-                                        RadioButton(
-                                            selected = isSelected,
-                                            onClick = null
-                                        )
-                                    }
-                                }
+            }
+            segmentedGroup(
+                keyPrefix = "system_fonts",
+                bottomSpacing = 16.dp,
+            ) {
+                items(
+                    items = DefaultReaderFontOptions,
+                    key = { it.id },
+                    contentType = { "system_font_item" },
+                ) { option ->
+                    val isSelected = settings.fontPreset == option.id
+                    ExpressiveSegmentedListItem(
+                        onClick = { viewModel.setFontPreset(option.id) },
+                        content = {
+                            Text(
+                                text = stringResource(option.titleRes),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = option.fontFamily,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
+                        },
+                        supportingContent = option.descRes?.let { descRes ->
+                            {
+                                Text(
+                                    text = stringResource(descRes),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        trailingContent = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val tagText = if (option.id == "serif") {
+                                    stringResource(R.string.reader_font_settings_tag_serif)
+                                } else {
+                                    stringResource(R.string.reader_font_settings_tag_sans)
+                                }
+                                FontClassificationChip(tag = tagText)
+
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = null
+                                )
+                            }
                         }
-                    }
+                    )
                 }
             }
 
@@ -203,78 +210,81 @@ fun ReaderFontSettingsScreen(
             }
 
             if (settings.customFonts.isNotEmpty()) {
-                item(key = "custom_fonts_group") {
-                    SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                        settings.customFonts.forEach { fontItem ->
-                            item(key = fontItem.id) {
-                                val isSelected = settings.fontPreset == fontItem.id
-                                val customFamily = remember(fontItem.fileName) {
-                                    val fontFile = context.filesDir.resolve("fonts").resolve(fontItem.fileName)
-                                    if (fontFile.exists()) {
-                                        runCatching {
-                                            FontFamily(Typeface.createFromFile(fontFile))
-                                        }.getOrNull()
-                                    } else null
-                                }
-
-                                ExpressiveSegmentedListItem(
-                                    onClick = { viewModel.setFontPreset(fontItem.id) },
-                                    content = {
-                                        Text(
-                                            text = fontItem.name,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.Medium,
-                                            fontFamily = customFamily ?: FontFamily.Default,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    },
-                                    supportingContent = {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(
-                                                text = formatFileSize(fontItem.fileSize),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            fontItem.classification?.let { cls ->
-                                                val clsTag = when (cls) {
-                                                    FontClassification.Serif -> stringResource(R.string.reader_font_settings_tag_serif)
-                                                    FontClassification.SansSerif -> stringResource(R.string.reader_font_settings_tag_sans)
-                                                    FontClassification.Script -> stringResource(R.string.reader_font_settings_tag_script)
-                                                }
-                                                FontClassificationChip(tag = clsTag)
-                                            }
-                                            if (fontItem.isVariable) {
-                                                FontClassificationChip(tag = stringResource(R.string.reader_font_settings_tag_variable))
-                                            }
-                                        }
-                                    },
-                                    trailingContent = {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            IconButton(
-                                                onClick = { fontToDelete = fontItem }
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.DeleteOutline,
-                                                    contentDescription = stringResource(R.string.reader_font_settings_delete_title),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                            RadioButton(
-                                                selected = isSelected,
-                                                onClick = null
-                                            )
-                                        }
-                                    }
-                                )
-                            }
+                segmentedGroup(
+                    keyPrefix = "custom_fonts",
+                    bottomSpacing = 16.dp,
+                ) {
+                    items(
+                        items = settings.customFonts,
+                        key = { it.id },
+                        contentType = { "custom_font_item" },
+                    ) { fontItem ->
+                        val isSelected = settings.fontPreset == fontItem.id
+                        val customFamily = remember(fontItem.fileName) {
+                            val fontFile = context.filesDir.resolve("fonts").resolve(fontItem.fileName)
+                            if (fontFile.exists()) {
+                                runCatching {
+                                    FontFamily(Typeface.createFromFile(fontFile))
+                                }.getOrNull()
+                            } else null
                         }
+
+                        ExpressiveSegmentedListItem(
+                            onClick = { viewModel.setFontPreset(fontItem.id) },
+                            content = {
+                                Text(
+                                    text = fontItem.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = customFamily ?: FontFamily.Default,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            supportingContent = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = formatFileSize(fontItem.fileSize),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    fontItem.classification?.let { cls ->
+                                        val clsTag = when (cls) {
+                                            FontClassification.Serif -> stringResource(R.string.reader_font_settings_tag_serif)
+                                            FontClassification.SansSerif -> stringResource(R.string.reader_font_settings_tag_sans)
+                                            FontClassification.Script -> stringResource(R.string.reader_font_settings_tag_script)
+                                        }
+                                        FontClassificationChip(tag = clsTag)
+                                    }
+                                    if (fontItem.isVariable) {
+                                        FontClassificationChip(tag = stringResource(R.string.reader_font_settings_tag_variable))
+                                    }
+                                }
+                            },
+                            trailingContent = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    IconButton(
+                                        onClick = { fontToDelete = fontItem }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.DeleteOutline,
+                                            contentDescription = stringResource(R.string.reader_font_settings_delete_title),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    RadioButton(
+                                        selected = isSelected,
+                                        onClick = null
+                                    )
+                                }
+                            }
+                        )
                     }
                 }
             }

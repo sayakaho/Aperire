@@ -13,10 +13,12 @@ import androidx.annotation.InterpolatorRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.TargetBasedAnimation
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -27,7 +29,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.lerp
@@ -36,8 +40,10 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +63,7 @@ private const val STAGE_PARALLAX_RATIO = 0.25f
 private const val PUSH_SCRIM_LIGHT_ALPHA = 0.12f
 private const val PUSH_SCRIM_DARK_ALPHA = 0.28f
 private const val DEFAULT_WINDOW_CORNER_RADIUS_DP = 28f
+private const val FIRST_FRAME_STEP_NANOS = 8_333_333L
 
 private fun pushScrimAlpha(darkTheme: Boolean): Float =
     if (darkTheme) PUSH_SCRIM_DARK_ALPHA else PUSH_SCRIM_LIGHT_ALPHA
@@ -243,14 +250,11 @@ internal class AospStageTransitionController(
         topTransform = PageLayerTransform(translationX = enterShift, alpha = 1f)
 
         animationJob = scope.launch {
-            animate(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = ACTIVITY_TRANSITION_MILLIS,
-                    easing = emphasizedEasing,
-                ),
-            ) { slideFraction, _ ->
+            withFrameNanos { }
+            runStageSlideAnimation(
+                easing = emphasizedEasing,
+                durationMillis = ACTIVITY_TRANSITION_MILLIS,
+            ) { slideFraction ->
                 bottomTransform = PageLayerTransform(
                     translationX = -parallaxShift * slideFraction,
                     alpha = 1f,
@@ -302,14 +306,10 @@ internal class AospStageTransitionController(
         topTransform = PageLayerTransform(translationX = 0f, alpha = 1f)
 
         animationJob = scope.launch {
-            animate(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = ACTIVITY_TRANSITION_MILLIS,
-                    easing = emphasizedEasing,
-                ),
-            ) { slideFraction, _ ->
+            runStageSlideAnimation(
+                easing = emphasizedEasing,
+                durationMillis = ACTIVITY_TRANSITION_MILLIS,
+            ) { slideFraction ->
                 bottomTransform = PageLayerTransform(
                     translationX = -parallaxShift * (1f - slideFraction),
                     alpha = 1f,
@@ -330,6 +330,36 @@ internal class AospStageTransitionController(
             pendingCloseFinish = null
             finish?.invoke()
             reset()
+        }
+    }
+
+    private suspend fun runStageSlideAnimation(
+        easing: Easing,
+        durationMillis: Int,
+        onStep: (slideFraction: Float) -> Unit,
+    ) {
+        val animation = TargetBasedAnimation(
+            animationSpec = tween(
+                durationMillis = durationMillis,
+                easing = easing,
+            ),
+            typeConverter = Float.VectorConverter,
+            initialValue = 0f,
+            targetValue = 1f,
+        )
+        // 首帧跳过后在下一 vsync 直接前置一个帧步长锚定起点，避免 animate() 再额外吐出 1 帧 0f 静止画面。
+        var startTimeNanos = Long.MIN_VALUE
+        while (true) {
+            val finished = withFrameNanos { frameTimeNanos ->
+                if (startTimeNanos == Long.MIN_VALUE) {
+                    startTimeNanos = frameTimeNanos - FIRST_FRAME_STEP_NANOS
+                }
+                val playTimeNanos = (frameTimeNanos - startTimeNanos).coerceAtLeast(0L)
+                val fraction = animation.getValueFromNanos(playTimeNanos).coerceIn(0f, 1f)
+                onStep(fraction)
+                playTimeNanos >= animation.durationNanos
+            }
+            if (finished) break
         }
     }
 
@@ -645,8 +675,17 @@ internal fun rememberAospStageTransitionController(): AospStageTransitionControl
 internal fun Modifier.stagePageLayer(
     controller: AospStageTransitionController,
     pageKey: String,
-    isInteractive: Boolean = true,
+    isInteractiveProvider: () -> Boolean = { true },
+    isVisibleProvider: () -> Boolean = { true },
 ): Modifier = this
+    .layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height) {
+            if (isVisibleProvider()) {
+                placeable.place(0, 0)
+            }
+        }
+    }
     .graphicsLayer {
         val transform = controller.transformFor(pageKey)
         transformOrigin = TransformOrigin(0f, 0f)
@@ -660,34 +699,37 @@ internal fun Modifier.stagePageLayer(
             clip = true
         }
     }
-    .then(
-        if (!isInteractive) {
-            Modifier
-                .clearAndSetSemantics { }
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            awaitPointerEvent(PointerEventPass.Initial)
-                                .changes
-                                .forEach { it.consume() }
-                        }
-                    }
-                }
-        } else {
-            Modifier
+    .semantics {
+        if (!isInteractiveProvider()) {
+            hideFromAccessibility()
         }
-    )
+    }
+    .pointerInput(pageKey) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (!isInteractiveProvider()) {
+                    event.changes.forEach { it.consume() }
+                }
+            }
+        }
+    }
 
 /**
  * 舞台层间预测式返回半透明遮罩（Scrim）。
  */
 @Composable
 internal fun StageScrim(controller: AospStageTransitionController) {
-    if (controller.scrimAlpha > 0f) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawRect(Color.Black, alpha = controller.scrimAlpha)
-        }
-    }
+    Spacer(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind {
+                val alpha = controller.scrimAlpha
+                if (alpha > 0f) {
+                    drawRect(Color.Black, alpha = alpha)
+                }
+            }
+    )
 }
 
 private fun Rect.scaleCentered(scale: Float): Rect {

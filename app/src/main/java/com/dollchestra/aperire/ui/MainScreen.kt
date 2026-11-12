@@ -58,6 +58,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -92,11 +93,13 @@ import com.dollchestra.aperire.ui.library.BookshelfScreen
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.library.HistoryScreen
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.navigation.AccountsSettingsRoute
 import com.dollchestra.aperire.ui.navigation.MainNavAction
 import com.dollchestra.aperire.ui.navigation.PageLayerTransform
 import com.dollchestra.aperire.ui.navigation.StageScrim
 import com.dollchestra.aperire.ui.navigation.rememberAospStageTransitionController
 import com.dollchestra.aperire.ui.navigation.stagePageLayer
+import com.dollchestra.aperire.ui.navigation.toRoute
 import com.dollchestra.aperire.ui.navigation.windowCornerRadius
 import com.dollchestra.aperire.ui.settings.SettingsCategory
 import com.dollchestra.aperire.ui.settings.SettingsScreen
@@ -198,7 +201,7 @@ fun MainScreen(
     onAction: (MainNavAction) -> Unit,
     bookshelfViewModel: BookshelfViewModel = viewModel(),
     appearanceSettings: AppearanceSettings = AppearanceSettings(),
-    isTopActive: Boolean = true,
+    isTopActiveProvider: () -> Boolean = { true },
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
@@ -220,12 +223,13 @@ fun MainScreen(
     val tabStageController = rememberAospStageTransitionController()
     val peerTabController = rememberPeerTabTransitionController()
 
-    val backPolicy by remember(selectedTab, showSearchSheet, isTopActive) {
+    val currentIsTopActiveProvider by rememberUpdatedState(isTopActiveProvider)
+    val backPolicy by remember {
         derivedStateOf {
             MainBackNavigationPolicy(
                 selectedTab = selectedTab,
                 isSearchOpen = showSearchSheet,
-                isTopActive = isTopActive,
+                isTopActive = currentIsTopActiveProvider(),
             )
         }
     }
@@ -270,16 +274,21 @@ fun MainScreen(
     }
 
     val appearanceStore = remember(context) { AppDataRegistry.appearanceSettingsStore(context.applicationContext) }
-    val onToggleTheme: () -> Unit = {
-        coroutineScope.launch {
-            appearanceStore.updateDarkMode(appearanceSettings.darkMode.next())
+    val currentDarkMode by rememberUpdatedState(appearanceSettings.darkMode)
+    val onToggleTheme: () -> Unit = remember(appearanceStore, coroutineScope) {
+        {
+            coroutineScope.launch {
+                appearanceStore.updateDarkMode(currentDarkMode.next())
+            }
         }
     }
-    val themeToggleAction: @Composable RowScope.() -> Unit = {
-        ThemeModeIconButton(
-            darkMode = appearanceSettings.darkMode,
-            onToggle = onToggleTheme,
-        )
+    val themeToggleAction: @Composable RowScope.() -> Unit = remember(onToggleTheme) {
+        {
+            ThemeModeIconButton(
+                darkMode = currentDarkMode,
+                onToggle = onToggleTheme,
+            )
+        }
     }
 
     val visibleTabs by remember {
@@ -300,7 +309,7 @@ fun MainScreen(
         }
     }
 
-    val onResumeClick: (() -> Unit)? = remember(lastReadBook, bookshelfViewModel) {
+    val onResumeClick: (() -> Unit)? = remember(lastReadBook, bookshelfViewModel, onAction) {
         lastReadBook?.let { b ->
             {
                 val lastChapter = bookshelfViewModel.readingProgressMap.value[b.id]?.resumeChapterIndex ?: 0
@@ -310,9 +319,10 @@ fun MainScreen(
         }
     }
 
-    MainScreenContent(
-        selectedTab = selectedTab,
-        onTabSelected = { targetTab ->
+    val currentIsRtl by rememberUpdatedState(isRtl)
+    val currentFallbackSize by rememberUpdatedState(fallbackSize)
+    val onTabSelected = remember(tabStageController, peerTabController) {
+        { targetTab: MainNavTab ->
             tabStageController.completePendingCloseNow()
             if (tabStageController.isPredictiveActive) {
                 tabStageController.reset()
@@ -322,18 +332,58 @@ fun MainScreen(
                 showSearchSheet = false
             }
             if (!tabStageController.isActive && selectedTab != targetTab) {
-                val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else fallbackSize
+                val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else currentFallbackSize
                 val from = selectedTab
                 selectedTab = targetTab
                 peerTabController.startTransition(
                     fromTab = from,
                     toTab = targetTab,
                     containerWidthPx = effectiveSize.width.toFloat(),
-                    isRtl = isRtl,
+                    isRtl = currentIsRtl,
                 )
             }
-        },
-        onSearchClick = { showSearchSheet = true },
+        }
+    }
+    val onSearchClick = remember { { showSearchSheet = true } }
+    val onOpenBook = remember(onAction) {
+        { bookId: Long, chapter: Int?, cover: Boolean ->
+            onAction(MainNavAction.OpenBook(bookId, chapter, cover))
+        }
+    }
+    val onOpenBookDetail = remember(onAction) {
+        { bookId: Long ->
+            onAction(MainNavAction.OpenBookDetail(bookId))
+        }
+    }
+    val onNavigateToImport = remember(onAction) {
+        { onAction(MainNavAction.OpenImport) }
+    }
+    val onNavigateToBookManagement = remember(onAction) {
+        { onAction(MainNavAction.OpenSettingsCategory(SettingsCategory.BookManagement)) }
+    }
+    val onNavigateToCategoryManagement = remember(onAction) {
+        { onAction(MainNavAction.OpenCategoryManagement) }
+    }
+    val onNavigateToSettingsCategory = remember(onAction) {
+        { category: SettingsCategory -> onAction(MainNavAction.OpenSettingsCategory(category)) }
+    }
+    val onPrewarmSettingsCategory = remember(onAction) {
+        { category: SettingsCategory -> onAction(MainNavAction.PrewarmRoute(category.toRoute())) }
+    }
+    val onAccountClick = remember(onAction) {
+        { onAction(MainNavAction.OpenAccounts) }
+    }
+    val onPrewarmAccount = remember(onAction) {
+        { onAction(MainNavAction.PrewarmRoute(AccountsSettingsRoute)) }
+    }
+    val isBookshelfTopActiveProvider: () -> Boolean = remember {
+        { currentIsTopActiveProvider() && selectedTab == MainNavTab.Bookshelf }
+    }
+
+    MainScreenContent(
+        selectedTab = selectedTab,
+        onTabSelected = onTabSelected,
+        onSearchClick = onSearchClick,
         onResumeClick = onResumeClick,
         modifier = Modifier.onSizeChanged { containerSize = it },
         animatedVisibilityScope = animatedVisibilityScope,
@@ -381,25 +431,18 @@ fun MainScreen(
                         when (tab) {
                             MainNavTab.Bookshelf -> BookshelfScreen(
                                 viewModel = bookshelfViewModel,
-                                onOpenBook = { bookId, chapter, cover ->
-                                    onAction(MainNavAction.OpenBook(bookId, chapter, cover))
-                                },
-                                onOpenBookDetail = { bookId ->
-                                    onAction(MainNavAction.OpenBookDetail(bookId))
-                                },
-                                onNavigateToImport = { onAction(MainNavAction.OpenImport) },
-                                onNavigateToBookManagement = {
-                                    onAction(MainNavAction.OpenSettingsCategory(SettingsCategory.BookManagement))
-                                },
-                                onNavigateToCategoryManagement = { onAction(MainNavAction.OpenCategoryManagement) },
+                                onOpenBook = onOpenBook,
+                                onOpenBookDetail = onOpenBookDetail,
+                                onNavigateToImport = onNavigateToImport,
+                                onNavigateToBookManagement = onNavigateToBookManagement,
+                                onNavigateToCategoryManagement = onNavigateToCategoryManagement,
                                 actions = themeToggleAction,
-                                isTopActive = isTopActive && selectedTab == MainNavTab.Bookshelf,
+                                isTopActiveProvider = isBookshelfTopActiveProvider,
                             )
                             MainNavTab.History -> HistoryScreen(
                                 viewModel = bookshelfViewModel,
-                                onOpenBook = { bookId, chapter, cover ->
-                                    onAction(MainNavAction.OpenBook(bookId, chapter, cover))
-                                },
+                                onOpenBook = onOpenBook,
+                                onOpenBookDetail = onOpenBookDetail,
                                 actions = themeToggleAction,
                                 sharedTransitionScope = sharedTransitionScope,
                                 animatedVisibilityScope = animatedVisibilityScope,
@@ -407,10 +450,10 @@ fun MainScreen(
                             MainNavTab.Settings -> SettingsScreen(
                                 googleProfile = googleProfile,
                                 webDavConfig = webDavConfig,
-                                onNavigateToCategory = { category ->
-                                    onAction(MainNavAction.OpenSettingsCategory(category))
-                                },
-                                onAccountClick = { onAction(MainNavAction.OpenAccounts) },
+                                onNavigateToCategory = onNavigateToSettingsCategory,
+                                onPrewarmCategory = onPrewarmSettingsCategory,
+                                onAccountClick = onAccountClick,
+                                onPrewarmAccount = onPrewarmAccount,
                                 actions = themeToggleAction,
                             )
                         }

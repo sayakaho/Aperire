@@ -23,6 +23,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +37,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -77,6 +80,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -157,6 +162,23 @@ internal fun rememberHapticLongClick(onLongClick: (() -> Unit)?): (() -> Unit)? 
             action
         } else {
             null
+        }
+    }
+}
+
+/**
+ * 监听非消费式的初始按下（ACTION_DOWN）事件，在手指抬起触发点击前的约 50~120ms 窗口内执行投机预热，
+ * 不消耗任何触摸事件，完全保留水波纹与列表滚动手势。
+ */
+fun Modifier.onPressDownPrewarm(
+    onPressDown: (() -> Unit)?,
+): Modifier = if (onPressDown == null) {
+    this
+} else {
+    pointerInput(onPressDown) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            onPressDown()
         }
     }
 }
@@ -361,6 +383,7 @@ fun SegmentedNavigationItem(
     icon: ImageVector? = null,
     trailingIcon: ImageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
     enabled: Boolean = true,
+    onPressDown: (() -> Unit)? = null,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
@@ -385,7 +408,9 @@ fun SegmentedNavigationItem(
                 else MaterialTheme.colorScheme.outline.copy(alpha = DisabledAlpha)
             )
         },
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .onPressDownPrewarm(onPressDown),
         enabled = enabled
     )
 }
@@ -776,6 +801,7 @@ fun ExpressiveSegmentedListItem(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    onPressDown: (() -> Unit)? = null,
     shapes: ListItemShapes = LocalSegmentedListItemShapes.current ?: ListItemDefaults.shapes(),
     selected: Boolean = false,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
@@ -799,7 +825,9 @@ fun ExpressiveSegmentedListItem(
         supportingContent = supportingContent,
         content = content,
         interactionSource = interactionSource,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .onPressDownPrewarm(onPressDown)
     )
 }
 
@@ -864,22 +892,122 @@ private fun SegmentedItemHost(
     isBottom: Boolean,
     outerCorner: Dp,
     innerCorner: Dp,
-    groupContainerColor: Color
+    groupContainerColor: Color?,
+    modifier: Modifier = Modifier,
 ) {
     val baseShape = remember(isTop, isBottom, outerCorner, innerCorner) {
         segmentedItemShape(isTop, isBottom, outerCorner, innerCorner)
     }
     val itemShapes = rememberExpressiveShapes(baseShape)
-    val itemContainerColor = itemData.containerColor ?: groupContainerColor
+    val itemContainerColor = itemData.containerColor ?: groupContainerColor ?: MaterialTheme.colorScheme.surfaceBright
 
     CompositionLocalProvider(
         LocalSegmentedShape provides baseShape,
         LocalSegmentedListItemShapes provides itemShapes,
         LocalSegmentedContainerColor provides itemContainerColor
     ) {
-        itemData.content()
+        if (modifier === Modifier) {
+            itemData.content()
+        } else {
+            Box(modifier = modifier) {
+                itemData.content()
+            }
+        }
     }
 }
+
+/**
+ * 在 [LazyColumn] 中直接展开分段卡片条目，将每行作为独立惰性槽位（`item` + `contentType`）进行虚拟化与复用，
+ * 避免整组 `Column` 在首帧同步全量构建与测量屏外条目。
+ */
+fun LazyListScope.segmentedGroup(
+    keyPrefix: String,
+    outerCorner: Dp = 16.dp,
+    innerCorner: Dp = 4.dp,
+    containerColor: Color? = null,
+    bottomSpacing: Dp = 0.dp,
+    content: SegmentedLazyGroupScope.() -> Unit,
+) {
+    val scope = SegmentedLazyGroupScope().apply(content)
+    val visibleEntries = scope.entries.filter { it.data.visible }
+    if (visibleEntries.isEmpty()) return
+
+    val lastIndex = visibleEntries.lastIndex
+    visibleEntries.forEachIndexed { index, entry ->
+        val isTop = index == 0
+        val isBottom = index == lastIndex
+        val resolvedKey = entry.data.key?.let { "${keyPrefix}_$it" } ?: "${keyPrefix}_$index"
+        val itemBottomPadding = if (isBottom) bottomSpacing else SegmentedItemSpacing
+        val slotModifier = if (itemBottomPadding > 0.dp) {
+            Modifier.padding(bottom = itemBottomPadding)
+        } else {
+            Modifier
+        }
+
+        item(
+            key = resolvedKey,
+            contentType = entry.contentType,
+        ) {
+            SegmentedItemHost(
+                itemData = entry.data,
+                isTop = isTop,
+                isBottom = isBottom,
+                outerCorner = outerCorner,
+                innerCorner = innerCorner,
+                groupContainerColor = containerColor,
+                modifier = slotModifier,
+            )
+        }
+    }
+}
+
+class SegmentedLazyGroupScope {
+    internal val entries = mutableListOf<SegmentedLazyEntry>()
+
+    fun item(
+        key: Any? = null,
+        contentType: Any? = "segmented_item",
+        visible: Boolean = true,
+        containerColor: Color? = null,
+        content: @Composable () -> Unit,
+    ) {
+        entries.add(
+            SegmentedLazyEntry(
+                contentType = contentType,
+                data = SegmentedGroupItemData(
+                    key = key,
+                    visible = visible,
+                    containerColor = containerColor,
+                    content = content,
+                ),
+            )
+        )
+    }
+
+    fun <T> items(
+        items: List<T>,
+        key: ((T) -> Any)? = null,
+        contentType: (T) -> Any? = { "segmented_item" },
+        visible: (T) -> Boolean = { true },
+        containerColor: ((T) -> Color?)? = null,
+        itemContent: @Composable (T) -> Unit,
+    ) {
+        items.forEach { data ->
+            item(
+                key = key?.invoke(data),
+                contentType = contentType(data),
+                visible = visible(data),
+                containerColor = containerColor?.invoke(data),
+                content = { itemContent(data) },
+            )
+        }
+    }
+}
+
+internal data class SegmentedLazyEntry(
+    val contentType: Any?,
+    val data: SegmentedGroupItemData,
+)
 
 /** 默认的分段条目转场：水平推拉 + 淡入淡出（枚举状态按序号判定方向），尺寸变化不裁剪。 */
 private fun <S> AnimatedContentTransitionScope<S>.defaultSegmentedTransition(): ContentTransform {

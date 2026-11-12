@@ -61,8 +61,8 @@ import androidx.core.content.pm.PackageInfoCompat
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
-import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
+import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -90,6 +90,7 @@ private sealed interface UpdateCheckState {
 fun AboutSettingsScreen(
     onBack: () -> Unit,
     onNavigateToLicenses: () -> Unit = {},
+    onPrewarmLicenses: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -144,9 +145,9 @@ fun AboutSettingsScreen(
     ) { contentPadding ->
         LazyColumn(
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
+            verticalArrangement = Arrangement.Top
         ) {
-            item {
+            item(key = "about_hero") {
                 AboutAppHero(
                     versionName = versionName,
                     versionCode = versionCode,
@@ -157,118 +158,119 @@ fun AboutSettingsScreen(
             }
 
             // 1. 版本与更新 (Release & Updates)
-            item {
+            item(key = "header_version") {
                 SectionHeader(title = stringResource(R.string.about_section_version))
-                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                    item {
-                        val title: String
-                        val subtitle: String
-                        val trailingIcon = when (updateState) {
-                            is UpdateCheckState.Available -> Icons.AutoMirrored.Filled.OpenInNew
-                            is UpdateCheckState.Checking -> Icons.Default.Sync
-                            else -> Icons.AutoMirrored.Filled.KeyboardArrowRight
-                        }
-
-                        when (val state = updateState) {
-                            is UpdateCheckState.Checking -> {
-                                title = stringResource(R.string.about_check_update)
-                                subtitle = stringResource(R.string.about_checking_update)
-                            }
-                            is UpdateCheckState.Available -> {
-                                title = stringResource(R.string.about_check_update)
-                                subtitle = stringResource(R.string.about_update_available, state.version)
-                            }
-                            is UpdateCheckState.UpToDate -> {
-                                title = stringResource(R.string.about_check_update)
-                                subtitle = stringResource(R.string.about_check_update_desc)
-                            }
-                            UpdateCheckState.Idle -> {
-                                title = stringResource(R.string.about_check_update)
-                                subtitle = stringResource(R.string.about_check_update_desc)
-                            }
-                        }
-
-                        SegmentedNavigationItem(
-                            title = title,
-                            subtitle = subtitle,
-                            icon = Icons.Default.SystemUpdate,
-                            trailingIcon = trailingIcon,
-                            enabled = updateState !is UpdateCheckState.Checking,
-                            onClick = ::checkForUpdates
-                        )
-                    }
-                    item {
-                        SegmentedNavigationItem(
-                            title = stringResource(R.string.about_changelog),
-                            subtitle = stringResource(R.string.about_changelog_desc),
-                            icon = Icons.Default.NewReleases,
-                            trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                            onClick = { openBrowser(GITHUB_RELEASES) }
-                        )
-                    }
-                }
             }
+            segmentedGroup(
+                keyPrefix = "about_version",
+                bottomSpacing = 16.dp,
+            ) {
+                item(key = "check_update") {
+                    val title: String
+                    val subtitle: String
+                    val trailingIcon = when (updateState) {
+                        is UpdateCheckState.Available -> Icons.AutoMirrored.Filled.OpenInNew
+                        is UpdateCheckState.Checking -> Icons.Default.Sync
+                        else -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+                    }
 
-            item {
-                Spacer(modifier = Modifier.height(16.dp))
+                    when (val state = updateState) {
+                        is UpdateCheckState.Checking -> {
+                            title = stringResource(R.string.about_check_update)
+                            subtitle = stringResource(R.string.about_checking_update)
+                        }
+                        is UpdateCheckState.Available -> {
+                            title = stringResource(R.string.about_check_update)
+                            subtitle = stringResource(R.string.about_update_available, state.version)
+                        }
+                        is UpdateCheckState.UpToDate -> {
+                            title = stringResource(R.string.about_check_update)
+                            subtitle = stringResource(R.string.about_check_update_desc)
+                        }
+                        UpdateCheckState.Idle -> {
+                            title = stringResource(R.string.about_check_update)
+                            subtitle = stringResource(R.string.about_check_update_desc)
+                        }
+                    }
+
+                    SegmentedNavigationItem(
+                        title = title,
+                        subtitle = subtitle,
+                        icon = Icons.Default.SystemUpdate,
+                        trailingIcon = trailingIcon,
+                        enabled = updateState !is UpdateCheckState.Checking,
+                        onClick = ::checkForUpdates
+                    )
+                }
+                item(key = "changelog") {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.about_changelog),
+                        subtitle = stringResource(R.string.about_changelog_desc),
+                        icon = Icons.Default.NewReleases,
+                        trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                        onClick = { openBrowser(GITHUB_RELEASES) }
+                    )
+                }
             }
 
             // 2. 开源与社区 (Community & Source)
-            item {
+            item(key = "header_project") {
                 SectionHeader(title = stringResource(R.string.about_section_project))
-                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                    item {
-                        SegmentedNavigationItem(
-                            title = stringResource(R.string.about_source_code),
-                            subtitle = stringResource(R.string.about_source_code_desc),
-                            icon = Icons.Default.Code,
-                            trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                            onClick = { openBrowser(GITHUB_REPO) }
-                        )
-                    }
-                    item {
-                        SegmentedNavigationItem(
-                            title = stringResource(R.string.about_report_issue),
-                            subtitle = stringResource(R.string.about_report_issue_desc),
-                            icon = Icons.Default.BugReport,
-                            trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                            onClick = { openBrowser(GITHUB_ISSUES) }
-                        )
-                    }
-                }
             }
-
-            item {
-                Spacer(modifier = Modifier.height(16.dp))
+            segmentedGroup(
+                keyPrefix = "about_project",
+                bottomSpacing = 16.dp,
+            ) {
+                item(key = "source_code") {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.about_source_code),
+                        subtitle = stringResource(R.string.about_source_code_desc),
+                        icon = Icons.Default.Code,
+                        trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                        onClick = { openBrowser(GITHUB_REPO) }
+                    )
+                }
+                item(key = "report_issue") {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.about_report_issue),
+                        subtitle = stringResource(R.string.about_report_issue_desc),
+                        icon = Icons.Default.BugReport,
+                        trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                        onClick = { openBrowser(GITHUB_ISSUES) }
+                    )
+                }
             }
 
             // 3. 许可与法律 (Licenses & Legal)
-            item {
+            item(key = "header_legal") {
                 SectionHeader(title = stringResource(R.string.about_section_legal))
-                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                    item {
-                        SegmentedNavigationItem(
-                            title = stringResource(R.string.about_project_license),
-                            subtitle = stringResource(R.string.about_project_license_desc),
-                            icon = Icons.Default.Copyright,
-                            trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                            onClick = { openBrowser(GITHUB_LICENSE) }
-                        )
-                    }
-                    item {
-                        SegmentedNavigationItem(
-                            title = stringResource(R.string.about_licenses),
-                            subtitle = stringResource(R.string.about_licenses_desc),
-                            icon = Icons.Default.Description,
-                            trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            onClick = onNavigateToLicenses
-                        )
-                    }
+            }
+            segmentedGroup(
+                keyPrefix = "about_legal",
+                bottomSpacing = 24.dp,
+            ) {
+                item(key = "project_license") {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.about_project_license),
+                        subtitle = stringResource(R.string.about_project_license_desc),
+                        icon = Icons.Default.Copyright,
+                        trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                        onClick = { openBrowser(GITHUB_LICENSE) }
+                    )
+                }
+                item(key = "open_source_licenses") {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.about_licenses),
+                        subtitle = stringResource(R.string.about_licenses_desc),
+                        icon = Icons.Default.Description,
+                        trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        onPressDown = onPrewarmLicenses,
+                        onClick = onNavigateToLicenses
+                    )
                 }
             }
 
-            item {
-                Spacer(modifier = Modifier.height(24.dp))
+            item(key = "about_tagline") {
                 Text(
                     text = stringResource(R.string.about_tagline),
                     style = MaterialTheme.typography.bodySmall,

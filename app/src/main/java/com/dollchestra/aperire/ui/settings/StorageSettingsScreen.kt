@@ -57,6 +57,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import java.text.SimpleDateFormat
@@ -179,62 +180,68 @@ fun StorageSettingsScreen(
     ) { contentPadding ->
         LazyColumn(
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.Top,
             modifier = Modifier.fillMaxSize()
         ) {
-            item {
+            item(key = "storage_hero") {
                 StorageDonutHero(
-                    items = uiState.storageCategories
+                    items = uiState.storageCategories,
+                    modifier = Modifier.padding(bottom = 16.dp)
                 )
             }
 
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SectionHeader(title = stringResource(R.string.data_backup_section_backup))
-                    SegmentedGroup(
-                        outerCorner = 22.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        item {
-                            SegmentedNavigationItem(
-                                title = stringResource(R.string.data_backup_export_title),
-                                subtitle = stringResource(R.string.data_backup_export_desc),
-                                icon = Icons.Default.CloudUpload,
-                                enabled = isOperationIdle,
-                                onClick = {
-                                    activeModal = openStorageSettingsModal(
-                                        current = activeModal,
-                                        target = StorageSettingsModal.ExportScope,
-                                        operation = uiState.operation
-                                    )
-                                }
+            item(key = "backup_header") {
+                SectionHeader(
+                    title = stringResource(R.string.data_backup_section_backup),
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+            }
+            segmentedGroup(
+                keyPrefix = "storage_backup",
+                outerCorner = 22.dp,
+                bottomSpacing = 16.dp,
+            ) {
+                item(key = "export") {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.data_backup_export_title),
+                        subtitle = stringResource(R.string.data_backup_export_desc),
+                        icon = Icons.Default.CloudUpload,
+                        enabled = isOperationIdle,
+                        onClick = {
+                            activeModal = openStorageSettingsModal(
+                                current = activeModal,
+                                target = StorageSettingsModal.ExportScope,
+                                operation = uiState.operation
                             )
                         }
+                    )
+                }
 
-                        item {
-                            SegmentedNavigationItem(
-                                title = stringResource(R.string.data_backup_restore_title),
-                                subtitle = stringResource(R.string.data_backup_restore_desc),
-                                icon = Icons.Default.FileOpen,
-                                enabled = isOperationIdle,
-                                onClick = {
-                                    if (uiState.operation is StorageOperationState.Idle &&
-                                        effectiveModal == StorageSettingsModal.None
-                                    ) {
-                                        openDocumentLauncher.launch(
-                                            arrayOf("application/json", "text/*", "*/*")
-                                        )
-                                    }
-                                }
-                            )
+                item(key = "restore") {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.data_backup_restore_title),
+                        subtitle = stringResource(R.string.data_backup_restore_desc),
+                        icon = Icons.Default.FileOpen,
+                        enabled = isOperationIdle,
+                        onClick = {
+                            if (uiState.operation is StorageOperationState.Idle &&
+                                effectiveModal == StorageSettingsModal.None
+                            ) {
+                                openDocumentLauncher.launch(
+                                    arrayOf("application/json", "text/*", "*/*")
+                                )
+                            }
                         }
-                    }
+                    )
                 }
             }
 
-            item {
+            item(key = "auto_backup_section") {
                 val canEditAutoBackup = isOperationIdle && !isAutoBackupRunning
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 16.dp)
+                ) {
                     SectionHeader(title = stringResource(R.string.data_backup_auto_title))
                     AutoBackupSectionGroup(
                         settings = localBackupSettings,
@@ -283,50 +290,51 @@ fun StorageSettingsScreen(
                 }
             }
 
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SectionHeader(title = stringResource(R.string.data_backup_section_cleanup))
-                    SegmentedGroup(
-                        outerCorner = 22.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        item {
-                            val cacheMb = String.format(
-                                Locale.getDefault(),
-                                "%.1f",
-                                uiState.storageBreakdown.cacheBytes / BYTES_PER_MIB_FLOAT
-                            )
-                            SegmentedNavigationItem(
-                                title = stringResource(R.string.data_backup_clear_cache_title),
-                                subtitle = stringResource(R.string.data_backup_clear_cache_desc, cacheMb),
-                                icon = Icons.Default.DeleteOutline,
-                                enabled = isOperationIdle,
-                                onClick = {
-                                    activeModal = openStorageSettingsModal(
-                                        current = activeModal,
-                                        target = StorageSettingsModal.ClearCacheConfirm,
-                                        operation = uiState.operation
-                                    )
-                                }
+            item(key = "cleanup_header") {
+                SectionHeader(
+                    title = stringResource(R.string.data_backup_section_cleanup),
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+            }
+            segmentedGroup(
+                keyPrefix = "storage_cleanup",
+                outerCorner = 22.dp,
+            ) {
+                item(key = "clear_cache") {
+                    val cacheMb = String.format(
+                        Locale.getDefault(),
+                        "%.1f",
+                        uiState.storageBreakdown.cacheBytes / BYTES_PER_MIB_FLOAT
+                    )
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.data_backup_clear_cache_title),
+                        subtitle = stringResource(R.string.data_backup_clear_cache_desc, cacheMb),
+                        icon = Icons.Default.DeleteOutline,
+                        enabled = isOperationIdle,
+                        onClick = {
+                            activeModal = openStorageSettingsModal(
+                                current = activeModal,
+                                target = StorageSettingsModal.ClearCacheConfirm,
+                                operation = uiState.operation
                             )
                         }
+                    )
+                }
 
-                        item {
-                            SegmentedNavigationItem(
-                                title = stringResource(R.string.data_backup_clean_orphan_covers_title),
-                                subtitle = stringResource(R.string.data_backup_clean_orphan_covers_desc),
-                                icon = Icons.Default.Image,
-                                enabled = isOperationIdle,
-                                onClick = {
-                                    activeModal = openStorageSettingsModal(
-                                        current = activeModal,
-                                        target = StorageSettingsModal.CleanCoversConfirm,
-                                        operation = uiState.operation
-                                    )
-                                }
+                item(key = "clean_covers") {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.data_backup_clean_orphan_covers_title),
+                        subtitle = stringResource(R.string.data_backup_clean_orphan_covers_desc),
+                        icon = Icons.Default.Image,
+                        enabled = isOperationIdle,
+                        onClick = {
+                            activeModal = openStorageSettingsModal(
+                                current = activeModal,
+                                target = StorageSettingsModal.CleanCoversConfirm,
+                                operation = uiState.operation
                             )
                         }
-                    }
+                    )
                 }
             }
         }

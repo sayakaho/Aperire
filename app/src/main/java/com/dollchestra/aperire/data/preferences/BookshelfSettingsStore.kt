@@ -14,10 +14,16 @@ import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import java.io.IOException
 
 private const val DATA_STORE_NAME = "bookshelf_settings"
@@ -28,6 +34,7 @@ private val Context.bookshelfDataStore by preferencesDataStore(name = DATA_STORE
  */
 class BookshelfSettingsStore(context: Context) {
     private val context: Context = context.applicationContext
+    private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private object Keys {
         val SELECTED_CATEGORY = stringPreferencesKey("selected_category")
@@ -97,6 +104,18 @@ class BookshelfSettingsStore(context: Context) {
             )
         }
         .distinctUntilChanged()
+
+    val settingsState: StateFlow<BookshelfSettings> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        settingsFlow.stateIn(
+            scope = cacheScope,
+            started = SharingStarted.Eagerly,
+            initialValue = BookshelfSettings.DEFAULT
+        )
+    }
+
+    fun warmup() {
+        settingsState
+    }
 
     val selectedCategoryFlow: Flow<BookshelfCategory> = context.bookshelfDataStore.data
         .catch { exception ->

@@ -370,7 +370,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
 
         viewModelScope.launch {
             collectGatedScans(
-                scanConfigFlow = bookManagementStore.settingsFlow.map { settings ->
+                scanConfigFlow = bookManagementStore.settingsState.map { settings ->
                     ScanConfig(
                         scanDirectories = settings.scanDirectories,
                         excludedDirectories = settings.excludedDirectories,
@@ -389,7 +389,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         selectionCoordinator.snapshot,
         categoryRepository.getAllCategories(),
         _importingStage,
-        bookManagementStore.settingsFlow,
+        bookManagementStore.settingsState,
         _selectedCategoryIds
     ) { selection, categories, importingStage, settings, selectedCategoryIds ->
         buildUiState(selection, categories, importingStage, settings, selectedCategoryIds)

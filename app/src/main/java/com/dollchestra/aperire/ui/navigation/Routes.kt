@@ -1,5 +1,7 @@
 package com.dollchestra.aperire.ui.navigation
 
+import androidx.annotation.StringRes
+import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.settings.SettingsCategory
 import kotlinx.serialization.Serializable
 
@@ -18,6 +20,7 @@ sealed interface MainNavAction {
     data object OpenCategoryManagement : MainNavAction
     data object OpenAccounts : MainNavAction
     data class OpenSettingsCategory(val category: SettingsCategory) : MainNavAction
+    data class PrewarmRoute(val route: RegularRoute) : MainNavAction
 }
 
 /**
@@ -46,6 +49,7 @@ data object BookshelfRoute : RegularRoute
  */
 @Serializable
 data object BookshelfImportRoute : RegularRoute
+
 
 /**
  * 全屏阅读器独立舞台路由。
@@ -142,6 +146,43 @@ fun SettingsCategory.toRoute(): RegularRoute = when (this) {
     SettingsCategory.Reader -> ReaderSettingsRoute
     SettingsCategory.DataAndBackup -> StorageSettingsRoute
     SettingsCategory.About -> AboutSettingsRoute
+}
+
+@StringRes
+internal fun RegularRoute.shellTitleRes(): Int? = when (this) {
+    BookshelfRoute -> null
+    is BookDetailRoute -> null
+    BookshelfImportRoute -> R.string.bookshelf_import_cd
+    AppearanceSettingsRoute -> R.string.appearance_title
+    PalettePreviewRoute -> R.string.palette_preview_title
+    BookManagementSettingsRoute -> R.string.book_management_title
+    BookshelfSettingsRoute -> R.string.bookshelf_settings_title
+    CategoryManagementRoute -> R.string.bookshelf_settings_manage_categories
+    StorageSettingsRoute -> R.string.data_backup_title
+    AccountsSettingsRoute -> R.string.accounts_title
+    ReaderSettingsRoute -> R.string.reader_settings_title
+    CustomCssEditorRoute -> R.string.css_editor_title
+    ReaderFontSettingsRoute -> R.string.reader_settings_font_family
+    AboutSettingsRoute -> R.string.about_title
+    LicensesRoute -> R.string.about_licenses
+}
+
+internal fun RegularRoute.supportsSpeculativePrewarm(): Boolean = when (this) {
+    BookshelfRoute,
+    BookshelfImportRoute -> false
+    is BookDetailRoute,
+    AppearanceSettingsRoute,
+    PalettePreviewRoute,
+    BookManagementSettingsRoute,
+    BookshelfSettingsRoute,
+    CategoryManagementRoute,
+    StorageSettingsRoute,
+    AccountsSettingsRoute,
+    ReaderSettingsRoute,
+    CustomCssEditorRoute,
+    ReaderFontSettingsRoute,
+    AboutSettingsRoute,
+    LicensesRoute -> true
 }
 
 /**

@@ -8,12 +8,10 @@ import com.dollchestra.aperire.domain.library.BookManagementSettings
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 sealed interface DirectoryScanEvent {
@@ -29,11 +27,7 @@ class BookManagementSettingsViewModel(application: Application) : AndroidViewMod
     private val bookLibraryService = AppDataRegistry.bookLibraryService(application)
     private val settingsStore = AppDataRegistry.bookManagementSettingsStore(application)
 
-    val settings: StateFlow<BookManagementSettings> = settingsStore.settingsFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = BookManagementSettings()
-    )
+    val settings: StateFlow<BookManagementSettings> = settingsStore.settingsState
 
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()

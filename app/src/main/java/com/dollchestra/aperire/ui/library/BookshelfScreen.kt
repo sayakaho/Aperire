@@ -407,7 +407,7 @@ fun BookshelfScreen(
     onNavigateToBookManagement: () -> Unit = {},
     onNavigateToCategoryManagement: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
-    isTopActive: Boolean = true
+    isTopActiveProvider: () -> Boolean = { true }
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -446,9 +446,16 @@ fun BookshelfScreen(
         }
     }
 
-    BookshelfContent(
-        uiState = uiState,
-        onAction = { action ->
+    val onBookshelfAction: (BookshelfAction) -> Unit = remember(
+        viewModel,
+        onOpenBook,
+        onOpenBookDetail,
+        onNavigateToBookManagement,
+        snackbarHostState,
+        coroutineScope,
+        context
+    ) {
+        { action: BookshelfAction ->
             when (action) {
                 is BookshelfAction.OpenBook -> onOpenBook(action.bookId, action.chapterIndex, action.isCover)
                 is BookshelfAction.OpenBookDetail -> onOpenBookDetail(action.bookId)
@@ -482,11 +489,19 @@ fun BookshelfScreen(
                 is BookshelfAction.SetActiveGroup -> viewModel.setActiveGroup(action.group)
                 BookshelfAction.NavigateToBookManagement -> onNavigateToBookManagement()
             }
-        },
+        }
+    }
+    val getCategoriesForBook = remember(viewModel) {
+        { bookId: Long -> viewModel.getCategoriesForBook(bookId) }
+    }
+
+    BookshelfContent(
+        uiState = uiState,
+        onAction = onBookshelfAction,
         actions = actions,
-        isTopActive = isTopActive,
+        isTopActiveProvider = isTopActiveProvider,
         snackbarHostState = snackbarHostState,
-        getCategoriesForBook = { viewModel.getCategoriesForBook(it) },
+        getCategoriesForBook = getCategoriesForBook,
         onNavigateToCategoryManagement = onNavigateToCategoryManagement,
         onNavigateToImport = onNavigateToImport
     )
@@ -508,7 +523,7 @@ fun BookshelfContent(
     uiState: BookshelfUiState,
     onAction: (BookshelfAction) -> Unit,
     modifier: Modifier = Modifier,
-    isTopActive: Boolean = true,
+    isTopActiveProvider: () -> Boolean = { true },
     onNavigateToImport: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
@@ -568,10 +583,17 @@ fun BookshelfContent(
     val currentInteractionState by rememberUpdatedState(reconciledState)
     val currentValidBookIds by rememberUpdatedState(validBookIds)
 
+    val currentIsTopActiveProvider by rememberUpdatedState(isTopActiveProvider)
+    val isSelectionBackEnabled by remember(isInSelectionMode, activeModal) {
+        derivedStateOf {
+            currentIsTopActiveProvider() && isInSelectionMode && activeModal == BookshelfModal.None
+        }
+    }
+
     // 多选态手势优先拦截
     var selectionBackProgress by remember { mutableFloatStateOf(0f) }
     PredictiveBackHandler(
-        enabled = isTopActive && isInSelectionMode && activeModal == BookshelfModal.None
+        enabled = isSelectionBackEnabled
     ) { progress ->
         try {
             progress.collect { backEvent ->
@@ -712,7 +734,8 @@ fun BookshelfContent(
 
                 BookshelfDrillDownContainer(
                     isDetailActive = currentActiveGroup != null,
-                    enabled = isTopActive && !isInSelectionMode && activeModal == BookshelfModal.None,
+                    enabled = !isInSelectionMode && activeModal == BookshelfModal.None,
+                    isTopActiveProvider = currentIsTopActiveProvider,
                     onDismissRequest = { onAction(BookshelfAction.SetActiveGroup(null)) },
                     onGestureProgressChange = { drillDownGestureProgress = it },
                     modifier = Modifier.fillMaxSize(),
@@ -808,8 +831,8 @@ fun BookshelfContent(
                             if (!isContentEmpty) {
                                 AperireHeaderFeatherOverlay(
                                     scrollBehavior = masterScrollBehavior,
-                                    headerHeightPx = topBarHeightPx + categoryDockHeightPx,
-                                    topBarHeightPx = topBarHeightPx,
+                                    headerHeightPxProvider = { topBarHeightPx + categoryDockHeightPx },
+                                    topBarHeightPxProvider = { topBarHeightPx },
                                 )
 
                                 BookshelfCategoryFloatingDock(
@@ -900,7 +923,7 @@ fun BookshelfContent(
 
                                     AperireHeaderFeatherOverlay(
                                         scrollBehavior = detailScrollBehavior,
-                                        headerHeightPx = topBarHeightPx,
+                                        headerHeightPxProvider = { topBarHeightPx },
                                     )
                                 }
                             }
@@ -1703,10 +1726,15 @@ private fun BookshelfDrillDownContainer(
     masterContent: @Composable () -> Unit,
     detailContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    isTopActiveProvider: () -> Boolean = { true }
 ) {
     val scope = rememberCoroutineScope()
     val emphasizedEasing = rememberAospEmphasizedEasing()
+    val currentIsTopActiveProvider by rememberUpdatedState(isTopActiveProvider)
+    val isDrillDownBackEnabled by remember(enabled, isDetailActive) {
+        derivedStateOf { enabled && isDetailActive && currentIsTopActiveProvider() }
+    }
     val currentOnGestureProgressChange by rememberUpdatedState(onGestureProgressChange)
     val controller = remember(scope, emphasizedEasing) {
         BookshelfDrillDownController(
@@ -1734,7 +1762,7 @@ private fun BookshelfDrillDownContainer(
         controller.syncActiveState(isDetailActive)
     }
 
-    PredictiveBackHandler(enabled = enabled && isDetailActive) { progressFlow ->
+    PredictiveBackHandler(enabled = isDrillDownBackEnabled) { progressFlow ->
         var gestureStarted = false
         try {
             progressFlow.collect { backEvent ->

@@ -12,10 +12,16 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.dollchestra.aperire.domain.system.AutoBackupInterval
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.LocalBackupSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import java.io.IOException
 
 private const val DATA_STORE_NAME = "local_backup_settings"
@@ -23,6 +29,7 @@ private val Context.localBackupSettingsDataStore by preferencesDataStore(name = 
 
 class LocalBackupSettingsStore(context: Context) {
     private val context: Context = context.applicationContext
+    private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private object Keys {
         val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
@@ -72,6 +79,18 @@ class LocalBackupSettingsStore(context: Context) {
             )
         }
         .distinctUntilChanged()
+
+    val settingsState: StateFlow<LocalBackupSettings> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        settingsFlow.stateIn(
+            scope = cacheScope,
+            started = SharingStarted.Eagerly,
+            initialValue = LocalBackupSettings.DEFAULT
+        )
+    }
+
+    fun warmup() {
+        settingsState
+    }
 
     suspend fun updateAutoBackupEnabled(enabled: Boolean) = updateKey(Keys.AUTO_BACKUP_ENABLED, enabled)
 

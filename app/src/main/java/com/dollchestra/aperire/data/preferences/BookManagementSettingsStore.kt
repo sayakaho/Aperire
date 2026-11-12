@@ -14,10 +14,16 @@ import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import java.io.IOException
 
 private const val DATA_STORE_NAME = "book_management_settings"
@@ -28,6 +34,7 @@ private val Context.bookManagementDataStore by preferencesDataStore(name = DATA_
  */
 class BookManagementSettingsStore(context: Context) {
     private val context: Context = context.applicationContext
+    private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private object Keys {
         val SCAN_DIRECTORIES = stringPreferencesKey("scan_directories")
@@ -111,6 +118,18 @@ class BookManagementSettingsStore(context: Context) {
             )
         }
         .distinctUntilChanged()
+
+    val settingsState: StateFlow<BookManagementSettings> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        settingsFlow.stateIn(
+            scope = cacheScope,
+            started = SharingStarted.Eagerly,
+            initialValue = BookManagementSettings.DEFAULT
+        )
+    }
+
+    fun warmup() {
+        settingsState
+    }
 
     suspend fun addScanDirectory(path: String) = addPath(Keys.SCAN_DIRECTORIES, path)
 

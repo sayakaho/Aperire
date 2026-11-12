@@ -13,10 +13,16 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.SerializationException
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
@@ -49,6 +55,7 @@ internal val Context.readingDataStore by preferencesDataStore(name = DATA_STORE_
  */
 class ReadingSettingsStore(context: Context) {
     private val context: Context = context.applicationContext
+    private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private object Keys {
         val FONT_SIZE = floatPreferencesKey("font_size_sp")
@@ -293,6 +300,18 @@ class ReadingSettingsStore(context: Context) {
             )
         }
         .distinctUntilChanged()
+
+    val settingsState: StateFlow<ReadingSettings> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        settingsFlow.stateIn(
+            scope = cacheScope,
+            started = SharingStarted.Eagerly,
+            initialValue = ReadingSettings.DEFAULT
+        )
+    }
+
+    fun warmup() {
+        settingsState
+    }
 
     private suspend fun <T> updateKey(key: Preferences.Key<T>, value: T) {
         context.readingDataStore.edit { preferences ->

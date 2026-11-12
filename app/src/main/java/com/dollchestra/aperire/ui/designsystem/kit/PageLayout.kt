@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,9 +24,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarColors
@@ -33,22 +34,27 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
@@ -132,6 +138,27 @@ fun AperireScaffold(
     )
 }
 
+private class IntRef(var value: Int = 0)
+
+private val DefaultTopBarHeight = 64.dp
+private val FabEdgeSpacing = 16.dp
+
+@Stable
+private class DynamicScaffoldPaddingValues(
+    horizontalPadding: Dp,
+    topPadding: Dp,
+    bottomPadding: Dp,
+) : PaddingValues {
+    var horizontalState: MutableState<Dp> = mutableStateOf(horizontalPadding)
+    var topState: MutableState<Dp> = mutableStateOf(topPadding)
+    var bottomState: MutableState<Dp> = mutableStateOf(bottomPadding)
+
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp = horizontalState.value
+    override fun calculateTopPadding(): Dp = topState.value
+    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp = horizontalState.value
+    override fun calculateBottomPadding(): Dp = bottomState.value
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @JvmName("AperireScaffoldWithComposableTitle")
 @Composable
@@ -158,87 +185,204 @@ fun AperireScaffold(
     contentBottomSpacing: Dp? = null,
     content: @Composable (contentPadding: PaddingValues) -> Unit
 ) {
-    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val topBarHeightRef = remember { IntRef() }
+
+    val navigationBarsInsets = WindowInsets.navigationBars
+    val navBarsBottom = navigationBarsInsets.asPaddingValues().calculateBottomPadding()
+    val mandatoryGesturesBottom = WindowInsets.mandatorySystemGestures.asPaddingValues().calculateBottomPadding()
+    val topBarInsetTop = TopAppBarDefaults.windowInsets.asPaddingValues().calculateTopPadding()
+    val resolvedBottomBase = when (bottomInset) {
+        AperireBottomInset.SystemBar -> navBarsBottom
+        AperireBottomInset.MainFloatingBar -> maxOf(navBarsBottom, mandatoryGesturesBottom) +
+            DockMetrics.Height + DockMetrics.BottomMargin + DockMetrics.ContentGap
+    }
+    val resolvedBottomSpacing = contentBottomSpacing ?: when (bottomInset) {
+        AperireBottomInset.SystemBar -> AperireScaffoldDefaults.BottomContentSpacing
+        AperireBottomInset.MainFloatingBar -> AperireScaffoldDefaults.MainTabBottomContentSpacing
+    }
+
+    val measuredTopBarDp = remember { mutableStateOf(topBarInsetTop + DefaultTopBarHeight) }
+    val measuredBottomBarDp = remember { mutableStateOf(0.dp) }
+
+    val targetTopPadding = measuredTopBarDp.value + contentTopSpacing
+    val targetBottomPadding = maxOf(measuredBottomBarDp.value, resolvedBottomBase) + resolvedBottomSpacing
+    val pageContentPadding = remember {
+        DynamicScaffoldPaddingValues(
+            horizontalPadding = contentHorizontalPadding,
+            topPadding = targetTopPadding,
+            bottomPadding = targetBottomPadding,
+        )
+    }
+    pageContentPadding.horizontalState.value = contentHorizontalPadding
+    pageContentPadding.topState.value = targetTopPadding
+    pageContentPadding.bottomState.value = targetBottomPadding
 
     val scaffoldModifier = if (featherEnabled) {
         modifier
             .fillMaxSize()
+            .background(containerColor)
             .nestedScroll(scrollBehavior.nestedScrollConnection)
     } else {
-        modifier.fillMaxSize()
+        modifier
+            .fillMaxSize()
+            .background(containerColor)
     }
 
-    Scaffold(
-        modifier = scaffoldModifier,
-        topBar = {
-            AperireTopAppBar(
-                title = title,
-                tier = tier,
-                onBack = onBack,
-                navigationIcon = navigationIcon,
-                actions = actions,
-                scrollBehavior = scrollBehavior,
-                featherEnabled = false,
-                modifier = Modifier.onSizeChanged { topBarHeightPx = it.height }
+    CompositionLocalProvider(LocalContentColor provides contentColor) {
+        Layout(
+            modifier = scaffoldModifier,
+            contents = listOf(
+                { content(pageContentPadding) },
+                {
+                    if (featherEnabled) {
+                        AperireHeaderFeatherOverlay(
+                            scrollBehavior = scrollBehavior,
+                            headerHeightPxProvider = { topBarHeightRef.value },
+                            featherBleed = featherBleed,
+                        )
+                    }
+                },
+                {
+                    AperireTopAppBar(
+                        title = title,
+                        tier = tier,
+                        onBack = onBack,
+                        navigationIcon = navigationIcon,
+                        actions = actions,
+                        scrollBehavior = scrollBehavior,
+                        featherEnabled = false,
+                        modifier = Modifier.onSizeChanged { size ->
+                            topBarHeightRef.value = size.height
+                            val newTopDp = with(density) { size.height.toDp() }
+                            if (abs(newTopDp.value - measuredTopBarDp.value.value) > 0.5f) {
+                                measuredTopBarDp.value = newTopDp
+                            }
+                        }
+                    )
+                },
+                {
+                    Box(
+                        modifier = Modifier.onSizeChanged { size ->
+                            val newBottomDp = with(density) { size.height.toDp() }
+                            if (abs(newBottomDp.value - measuredBottomBarDp.value.value) > 0.5f) {
+                                measuredBottomBarDp.value = newBottomDp
+                            }
+                        }
+                    ) {
+                        bottomBar()
+                    }
+                },
+                { snackbarHost() },
+                { floatingActionButton() },
+            ),
+        ) { measurables, constraints ->
+            val layoutWidth = constraints.maxWidth
+            val layoutHeight = constraints.maxHeight
+            val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+
+            val contentMeasurables = measurables[0]
+            val featherMeasurables = measurables[1]
+            val topBarMeasurables = measurables[2]
+            val bottomBarMeasurables = measurables[3]
+            val snackbarMeasurables = measurables[4]
+            val fabMeasurables = measurables[5]
+
+            val topBarPlaceables = topBarMeasurables.map { it.measure(looseConstraints) }
+            val topBarHeight = topBarPlaceables.maxOfOrNull { it.height } ?: 0
+            topBarHeightRef.value = topBarHeight
+
+            val bottomBarPlaceables = bottomBarMeasurables.map { it.measure(looseConstraints) }
+            val bottomBarHeight = bottomBarPlaceables.maxOfOrNull { it.height } ?: 0
+
+            val fabPlaceables = fabMeasurables.map { it.measure(looseConstraints) }
+            val fabWidth = fabPlaceables.maxOfOrNull { it.width } ?: 0
+            val fabHeight = fabPlaceables.maxOfOrNull { it.height } ?: 0
+
+            val leftInsetPx = contentWindowInsets.getLeft(this, layoutDirection)
+            val rightInsetPx = contentWindowInsets.getRight(this, layoutDirection)
+            val systemBottomPx = maxOf(
+                contentWindowInsets.getBottom(this),
+                navigationBarsInsets.getBottom(this),
             )
-        },
-        bottomBar = bottomBar,
-        snackbarHost = snackbarHost,
-        floatingActionButton = floatingActionButton,
-        floatingActionButtonPosition = floatingActionButtonPosition,
-        containerColor = containerColor,
-        contentColor = contentColor,
-        contentWindowInsets = contentWindowInsets,
-        content = { innerPadding ->
-            val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val mandatoryGesturesBottom = WindowInsets.mandatorySystemGestures.asPaddingValues().calculateBottomPadding()
-            val resolvedBottomBase = when (bottomInset) {
-                AperireBottomInset.SystemBar -> navBarsBottom
-                AperireBottomInset.MainFloatingBar -> maxOf(navBarsBottom, mandatoryGesturesBottom) +
-                    DockMetrics.Height + DockMetrics.BottomMargin + DockMetrics.ContentGap
-            }
-            val resolvedBottomSpacing = contentBottomSpacing ?: when (bottomInset) {
-                AperireBottomInset.SystemBar -> AperireScaffoldDefaults.BottomContentSpacing
-                AperireBottomInset.MainFloatingBar -> AperireScaffoldDefaults.MainTabBottomContentSpacing
-            }
-            // M3 Scaffold 的 innerPadding 为稳定状态容器，必须在组合期实时求值而非直接以其引用作为 remember 键。
-            val topPadding = innerPadding.calculateTopPadding() + contentTopSpacing
-            val bottomPadding = maxOf(innerPadding.calculateBottomPadding(), resolvedBottomBase) + resolvedBottomSpacing
-            val pageContentPadding = remember(
-                contentHorizontalPadding,
-                topPadding,
-                bottomPadding
-            ) {
-                PaddingValues(
-                    start = contentHorizontalPadding,
-                    end = contentHorizontalPadding,
-                    top = topPadding,
-                    bottom = bottomPadding
+            val fabSpacingPx = FabEdgeSpacing.roundToPx()
+
+            val snackbarPlaceables = snackbarMeasurables.map {
+                it.measure(
+                    looseConstraints.copy(
+                        maxWidth = (looseConstraints.maxWidth - leftInsetPx - rightInsetPx).coerceAtLeast(0),
+                    )
                 )
             }
+            val snackbarWidth = snackbarPlaceables.maxOfOrNull { it.width } ?: 0
+            val snackbarHeight = snackbarPlaceables.maxOfOrNull { it.height } ?: 0
 
-            Box(modifier = Modifier.fillMaxSize()) {
-                content(pageContentPadding)
+            val contentPlaceables = contentMeasurables.map { it.measure(constraints) }
+            val featherPlaceables = featherMeasurables.map { it.measure(constraints) }
 
-                if (featherEnabled) {
-                    AperireHeaderFeatherOverlay(
-                        scrollBehavior = scrollBehavior,
-                        headerHeightPx = topBarHeightPx,
-                        featherBleed = featherBleed,
-                    )
+            val fabOffsetFromBottom = if (fabHeight > 0) {
+                if (bottomBarHeight > 0) {
+                    bottomBarHeight + fabSpacingPx
+                } else {
+                    systemBottomPx + fabSpacingPx
+                }
+            } else {
+                0
+            }
+
+            val snackbarOffsetFromBottom = if (snackbarHeight > 0) {
+                when {
+                    fabHeight > 0 -> fabOffsetFromBottom + fabHeight + fabSpacingPx
+                    bottomBarHeight > 0 -> bottomBarHeight + fabSpacingPx
+                    else -> systemBottomPx + fabSpacingPx
+                }
+            } else {
+                0
+            }
+
+            layout(layoutWidth, layoutHeight) {
+                contentPlaceables.forEach { it.place(0, 0) }
+                featherPlaceables.forEach { it.place(0, 0) }
+                topBarPlaceables.forEach { it.place(0, 0) }
+                bottomBarPlaceables.forEach { it.place(0, layoutHeight - bottomBarHeight) }
+
+                if (snackbarHeight > 0) {
+                    val snackbarX = leftInsetPx + ((layoutWidth - leftInsetPx - rightInsetPx - snackbarWidth) / 2).coerceAtLeast(0)
+                    snackbarPlaceables.forEach {
+                        it.place(snackbarX, layoutHeight - snackbarOffsetFromBottom - snackbarHeight)
+                    }
+                }
+
+                if (fabHeight > 0) {
+                    val fabX = when (floatingActionButtonPosition) {
+                        FabPosition.Start -> if (layoutDirection == LayoutDirection.Ltr) {
+                            fabSpacingPx + leftInsetPx
+                        } else {
+                            layoutWidth - fabSpacingPx - rightInsetPx - fabWidth
+                        }
+                        FabPosition.Center -> (layoutWidth - fabWidth) / 2
+                        else -> if (layoutDirection == LayoutDirection.Ltr) {
+                            layoutWidth - fabSpacingPx - rightInsetPx - fabWidth
+                        } else {
+                            fabSpacingPx + leftInsetPx
+                        }
+                    }
+                    fabPlaceables.forEach {
+                        it.place(fabX, layoutHeight - fabOffsetFromBottom - fabHeight)
+                    }
                 }
             }
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AperireHeaderFeatherOverlay(
     scrollBehavior: TopAppBarScrollBehavior,
-    headerHeightPx: Int,
+    headerHeightPxProvider: () -> Int,
     modifier: Modifier = Modifier,
-    topBarHeightPx: Int = headerHeightPx,
+    topBarHeightPxProvider: () -> Int = headerHeightPxProvider,
     enabled: Boolean = true,
     featherBleed: Dp = AperireScaffoldDefaults.FeatherBleed,
 ) {
@@ -247,7 +391,7 @@ fun AperireHeaderFeatherOverlay(
     } else {
         0f
     }
-    val featherAlpha by animateFloatAsState(
+    val featherAlphaState = animateFloatAsState(
         targetValue = rawFraction,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "aperire_header_feather_alpha"
@@ -259,7 +403,9 @@ fun AperireHeaderFeatherOverlay(
         modifier = modifier
             .fillMaxSize()
             .drawBehind {
-                val alpha = featherAlpha.coerceIn(0f, 1f)
+                val alpha = featherAlphaState.value.coerceIn(0f, 1f)
+                val headerHeightPx = headerHeightPxProvider()
+                val topBarHeightPx = topBarHeightPxProvider()
                 if (alpha <= 0.001f || headerHeightPx <= 0) return@drawBehind
 
                 val hasExtendedHeader = headerHeightPx > topBarHeightPx + 2
@@ -316,7 +462,7 @@ fun AperireTopAppBar(
     } else {
         0f
     }
-    val featherAlpha by animateFloatAsState(
+    val featherAlphaState = animateFloatAsState(
         targetValue = rawFraction,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "aperire_topbar_feather_alpha"
@@ -363,7 +509,7 @@ fun AperireTopAppBar(
         scrollBehavior = scrollBehavior,
         colors = colors ?: defaultColors,
         modifier = modifier.drawBehind {
-            val alpha = featherAlpha.coerceIn(0f, 1f)
+            val alpha = featherAlphaState.value.coerceIn(0f, 1f)
             if (featherEnabled && alpha > 0.001f) {
                 val bleedPx = AperireScaffoldDefaults.FeatherBleed.toPx()
                 val fadeStartPx = (size.height - AperireScaffoldDefaults.TopBarFadeInset.toPx()).coerceAtLeast(0f)

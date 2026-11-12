@@ -38,8 +38,8 @@ import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveUserAvatar
-import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
+import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import androidx.compose.ui.tooling.preview.Preview
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
@@ -86,7 +86,9 @@ enum class SettingsCategory(
 
 sealed interface SettingsAction {
     data class NavigateToCategory(val category: SettingsCategory) : SettingsAction
+    data class PrewarmCategory(val category: SettingsCategory) : SettingsAction
     data object OpenAccount : SettingsAction
+    data object PrewarmAccount : SettingsAction
 }
 
 /**
@@ -97,7 +99,9 @@ fun SettingsScreen(
     googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
     webDavConfig: WebDavConfig = WebDavConfig(),
     onNavigateToCategory: (SettingsCategory) -> Unit = {},
+    onPrewarmCategory: (SettingsCategory) -> Unit = {},
     onAccountClick: () -> Unit = {},
+    onPrewarmAccount: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     SettingsContent(
@@ -106,7 +110,9 @@ fun SettingsScreen(
         onAction = { action ->
             when (action) {
                 is SettingsAction.NavigateToCategory -> onNavigateToCategory(action.category)
+                is SettingsAction.PrewarmCategory -> onPrewarmCategory(action.category)
                 SettingsAction.OpenAccount -> onAccountClick()
+                SettingsAction.PrewarmAccount -> onPrewarmAccount()
             }
         },
         actions = actions,
@@ -130,33 +136,40 @@ fun SettingsContent(
     ) { contentPadding ->
         LazyColumn(
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.Top,
             modifier = Modifier.fillMaxSize()
         ) {
-            item(key = "account_card") {
-                SettingsAccountCard(
-                    googleProfile = googleProfile,
-                    webDavConfig = webDavConfig,
-                    onClick = { onAction(SettingsAction.OpenAccount) }
-                )
+            segmentedGroup(
+                keyPrefix = "account_section",
+                outerCorner = 22.dp,
+                bottomSpacing = 14.dp,
+            ) {
+                item(key = "account_card", contentType = "account_card") {
+                    SettingsAccountCard(
+                        googleProfile = googleProfile,
+                        webDavConfig = webDavConfig,
+                        onPressDown = { onAction(SettingsAction.PrewarmAccount) },
+                        onClick = { onAction(SettingsAction.OpenAccount) }
+                    )
+                }
             }
 
-            item(key = "settings_categories") {
-                SegmentedGroup(
-                    outerCorner = 22.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(
-                        items = SettingsCategory.entries,
-                        key = { it.name }
-                    ) { category ->
-                        SegmentedNavigationItem(
-                            title = stringResource(category.titleRes),
-                            subtitle = stringResource(category.descRes),
-                            icon = category.icon,
-                            onClick = { onAction(SettingsAction.NavigateToCategory(category)) }
-                        )
-                    }
+            segmentedGroup(
+                keyPrefix = "settings_categories",
+                outerCorner = 22.dp,
+            ) {
+                items(
+                    items = SettingsCategory.entries,
+                    key = { it.name },
+                    contentType = { "settings_category_item" },
+                ) { category ->
+                    SegmentedNavigationItem(
+                        title = stringResource(category.titleRes),
+                        subtitle = stringResource(category.descRes),
+                        icon = category.icon,
+                        onPressDown = { onAction(SettingsAction.PrewarmCategory(category)) },
+                        onClick = { onAction(SettingsAction.NavigateToCategory(category)) }
+                    )
                 }
             }
         }
@@ -167,6 +180,7 @@ fun SettingsContent(
 private fun SettingsAccountCard(
     googleProfile: GoogleAccountProfile,
     webDavConfig: WebDavConfig,
+    onPressDown: () -> Unit,
     onClick: () -> Unit
 ) {
     val userProfile = remember(googleProfile, webDavConfig) {
@@ -181,85 +195,79 @@ private fun SettingsAccountCard(
         stringResource(R.string.settings_account_title)
     }
 
-    SegmentedGroup(
-        outerCorner = 22.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        item(key = "account_card") {
-            ExpressiveSegmentedListItem(
-                onClick = onClick,
-                leadingContent = {
-                    ExpressiveUserAvatar(
-                        avatarUri = userProfile.avatarUri,
-                        size = 44.dp,
-                        enableCookieShape = false,
-                        isConfigured = userProfile.isConfigured
-                    )
-                },
-                content = {
-                    Text(
-                        text = titleText,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                supportingContent = {
-                    if (hasLoggedInService) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(top = 2.dp)
+    ExpressiveSegmentedListItem(
+        onPressDown = onPressDown,
+        onClick = onClick,
+        leadingContent = {
+            ExpressiveUserAvatar(
+                avatarUri = userProfile.avatarUri,
+                size = 44.dp,
+                enableCookieShape = false,
+                isConfigured = userProfile.isConfigured
+            )
+        },
+        content = {
+            Text(
+                text = titleText,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        supportingContent = {
+            if (hasLoggedInService) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    if (googleProfile.isConfigured) {
+                        Surface(
+                            shape = PillShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            if (googleProfile.isConfigured) {
-                                Surface(
-                                    shape = PillShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer
-                                ) {
-                                    Text(
-                                        text = "Google Drive",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            if (webDavConfig.isValid) {
-                                Surface(
-                                    shape = PillShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer
-                                ) {
-                                    Text(
-                                        text = "WebDAV",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
+                            Text(
+                                text = "Google Drive",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
                         }
-                    } else {
-                        Text(
-                            text = stringResource(R.string.settings_account_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
-                },
-                trailingContent = {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.outline
-                    )
+                    if (webDavConfig.isValid) {
+                        Surface(
+                            shape = PillShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "WebDAV",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                 }
+            } else {
+                Text(
+                    text = stringResource(R.string.settings_account_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        trailingContent = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.outline
             )
         }
-    }
+    )
 }
 
 @Preview(name = "Settings Screen Preview", showBackground = true)
