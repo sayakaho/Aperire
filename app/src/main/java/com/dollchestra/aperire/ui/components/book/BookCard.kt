@@ -1031,7 +1031,6 @@ private fun GalleryBookItem(
     ) {
         BookCoverArtwork(
             title = book.title,
-            totalChapters = book.totalChapters,
             bookId = book.id,
             coverPath = book.coverPath,
             shape = coverShape,
@@ -1084,7 +1083,6 @@ private fun GroupCoverCollage(
                 val single = previewBooks[0]
                 BookCoverArtwork(
                     title = single.title,
-                    totalChapters = single.totalChapters,
                     bookId = single.id,
                     coverPath = single.coverPath,
                     shape = containerShape,
@@ -1113,7 +1111,6 @@ private fun GroupCoverCollage(
                                 if (book != null) {
                                     BookCoverArtwork(
                                         title = book.title,
-                                        totalChapters = book.totalChapters,
                                         bookId = book.id,
                                         coverPath = book.coverPath,
                                         shape = tileShape,

@@ -4,21 +4,24 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.collection.LruCache
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -32,9 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawOutline
@@ -51,30 +53,25 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.crossfade
-import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.ui.navigation.LocalActiveCoverTransition
 import com.dollchestra.aperire.ui.navigation.bookCoverSharedBounds
-import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.bookCoverShape
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.math.abs
 
 /**
  * 封面模糊底板遮罩风格，支持阅读器全局暗化与详情页垂直表面渐变。
@@ -347,64 +344,294 @@ internal fun Modifier.coverLighting(
     }
 }
 
-private data class LiteraryCoverPalette(
+private val REFERENCE_COVER_WIDTH = 140.dp
+private val COMPACT_WIDTH_THRESHOLD = 64.dp
+private const val DAISAN_MARGIN_TOP_DP = 18f
+private const val DAISAN_MARGIN_BOTTOM_DP = 20f
+private const val DAISAN_MARGIN_START_DP = 22f
+private const val DAISAN_MARGIN_END_DP = 18f
+private const val DAISAN_GLYPH_CELL_RATIO = 1.12f
+private const val DAISAN_FROST_ALPHA = 0.85f
+private const val CJK_SCRIPT_THRESHOLD_RATIO = 0.25f
+private const val LATIN_LONG_TITLE_THRESHOLD = 22
+private const val LATIN_EXTRA_LONG_TITLE_THRESHOLD = 42
+private const val ACADEMIC_LIGHT_BASE_SATURATION = 16f
+private const val ACADEMIC_DARK_BASE_SATURATION = 20f
+private const val ACADEMIC_ACCENT_SATURATION_MULTIPLIER = 1.15f
+private const val ACADEMIC_MIN_SATURATION = 6
+private const val ACADEMIC_MAX_SATURATION = 42
+private const val ACADEMIC_ACCENT_LIGHTNESS = 56f
+private const val ACADEMIC_INK_LIGHTNESS = 16f
+private const val WATERMARK_LIGHT_BG_THRESHOLD = 0.30f
+
+internal data class CoverArtworkPalette(
     val background: Color,
-    val backgroundGradientEnd: Color,
-    val primaryText: Color,
-    val accentBorder: Color,
-    val obiBackground: Color,
-    val obiText: Color
+    val labelInk: Color,
+    val swissInk: Color,
+    val watermarkColor: Color,
+    val ruleColor: Color
 )
 
-@Composable
-private fun rememberLiteraryCoverPalette(title: String): LiteraryCoverPalette {
-    val palettes = remember {
-        listOf(
-            LiteraryCoverPalette(
-                background = Color(0xFF1E293B),
-                backgroundGradientEnd = Color(0xFF131B27),
-                primaryText = Color(0xFFF1F5F9),
-                accentBorder = Color(0xFF94A3B8).copy(alpha = 0.45f),
-                obiBackground = Color(0xFF0F172A).copy(alpha = 0.85f),
-                obiText = Color(0xFFCBD5E1)
-            ),
-            LiteraryCoverPalette(
-                background = Color(0xFF3B1824),
-                backgroundGradientEnd = Color(0xFF260F17),
-                primaryText = Color(0xFFFDF2F8),
-                accentBorder = Color(0xFFF472B6).copy(alpha = 0.40f),
-                obiBackground = Color(0xFF240D15).copy(alpha = 0.85f),
-                obiText = Color(0xFFFBCFE8)
-            ),
-            LiteraryCoverPalette(
-                background = Color(0xFF1B2E24),
-                backgroundGradientEnd = Color(0xFF111E17),
-                primaryText = Color(0xFFF0FDF4),
-                accentBorder = Color(0xFF86EFAC).copy(alpha = 0.40f),
-                obiBackground = Color(0xFF0D1712).copy(alpha = 0.85f),
-                obiText = Color(0xFFBBF7D0)
-            ),
-            LiteraryCoverPalette(
-                background = Color(0xFF22201E),
-                backgroundGradientEnd = Color(0xFF171513),
-                primaryText = Color(0xFFFEF3C7),
-                accentBorder = Color(0xFFFCD34D).copy(alpha = 0.40f),
-                obiBackground = Color(0xFF151412).copy(alpha = 0.88f),
-                obiText = Color(0xFFFDE68A)
-            ),
-            LiteraryCoverPalette(
-                background = Color(0xFF2D3748),
-                backgroundGradientEnd = Color(0xFF1A202C),
-                primaryText = Color(0xFFEDF2F7),
-                accentBorder = Color(0xFFCBD5E0).copy(alpha = 0.45f),
-                obiBackground = Color(0xFF1A202C).copy(alpha = 0.85f),
-                obiText = Color(0xFFE2E8F0)
-            )
-        )
-    }
-    val hash = abs(title.hashCode())
-    return palettes[hash % palettes.size]
+internal enum class VerticalGlyphMode {
+    Upright,
+    Rotate90,
+    UpperRightOffset,
+    VerticalColon,
+    VerticalSemicolon
 }
+
+internal data class VerticalPresentationGlyph(
+    val text: String,
+    val mode: VerticalGlyphMode = VerticalGlyphMode.Upright
+)
+
+// Normalize ASCII/halfwidth punctuation into bundled source_han_serif_bold glyphs so vertical rotation never hits missing U+FE10..U+FE4F codepoints.
+private val VERTICAL_GLYPH_RULES: Map<String, VerticalPresentationGlyph> = mapOf(
+    "：" to VerticalPresentationGlyph("：", VerticalGlyphMode.VerticalColon),
+    ":" to VerticalPresentationGlyph("：", VerticalGlyphMode.VerticalColon),
+    "‥" to VerticalPresentationGlyph("：", VerticalGlyphMode.VerticalColon),
+    "；" to VerticalPresentationGlyph("；", VerticalGlyphMode.VerticalSemicolon),
+    ";" to VerticalPresentationGlyph("；", VerticalGlyphMode.VerticalSemicolon),
+    "，" to VerticalPresentationGlyph("，", VerticalGlyphMode.UpperRightOffset),
+    "," to VerticalPresentationGlyph("，", VerticalGlyphMode.UpperRightOffset),
+    "、" to VerticalPresentationGlyph("、", VerticalGlyphMode.UpperRightOffset),
+    "。" to VerticalPresentationGlyph("。", VerticalGlyphMode.UpperRightOffset),
+    "!" to VerticalPresentationGlyph("！", VerticalGlyphMode.Upright),
+    "?" to VerticalPresentationGlyph("？", VerticalGlyphMode.Upright),
+    "（" to VerticalPresentationGlyph("（", VerticalGlyphMode.Rotate90),
+    "(" to VerticalPresentationGlyph("（", VerticalGlyphMode.Rotate90),
+    "）" to VerticalPresentationGlyph("）", VerticalGlyphMode.Rotate90),
+    ")" to VerticalPresentationGlyph("）", VerticalGlyphMode.Rotate90),
+    "［" to VerticalPresentationGlyph("［", VerticalGlyphMode.Rotate90),
+    "[" to VerticalPresentationGlyph("［", VerticalGlyphMode.Rotate90),
+    "］" to VerticalPresentationGlyph("］", VerticalGlyphMode.Rotate90),
+    "]" to VerticalPresentationGlyph("］", VerticalGlyphMode.Rotate90),
+    "｛" to VerticalPresentationGlyph("｛", VerticalGlyphMode.Rotate90),
+    "{" to VerticalPresentationGlyph("｛", VerticalGlyphMode.Rotate90),
+    "｝" to VerticalPresentationGlyph("｝", VerticalGlyphMode.Rotate90),
+    "}" to VerticalPresentationGlyph("｝", VerticalGlyphMode.Rotate90),
+    "“" to VerticalPresentationGlyph("「", VerticalGlyphMode.Rotate90),
+    "”" to VerticalPresentationGlyph("」", VerticalGlyphMode.Rotate90),
+    "‘" to VerticalPresentationGlyph("『", VerticalGlyphMode.Rotate90),
+    "’" to VerticalPresentationGlyph("』", VerticalGlyphMode.Rotate90),
+    "「" to VerticalPresentationGlyph("「", VerticalGlyphMode.Rotate90),
+    "」" to VerticalPresentationGlyph("」", VerticalGlyphMode.Rotate90),
+    "『" to VerticalPresentationGlyph("『", VerticalGlyphMode.Rotate90),
+    "』" to VerticalPresentationGlyph("』", VerticalGlyphMode.Rotate90),
+    "《" to VerticalPresentationGlyph("《", VerticalGlyphMode.Rotate90),
+    "》" to VerticalPresentationGlyph("》", VerticalGlyphMode.Rotate90),
+    "〈" to VerticalPresentationGlyph("〈", VerticalGlyphMode.Rotate90),
+    "〉" to VerticalPresentationGlyph("〉", VerticalGlyphMode.Rotate90),
+    "【" to VerticalPresentationGlyph("【", VerticalGlyphMode.Rotate90),
+    "】" to VerticalPresentationGlyph("】", VerticalGlyphMode.Rotate90),
+    "〔" to VerticalPresentationGlyph("〔", VerticalGlyphMode.Rotate90),
+    "〕" to VerticalPresentationGlyph("〕", VerticalGlyphMode.Rotate90),
+    "—" to VerticalPresentationGlyph("—", VerticalGlyphMode.Rotate90),
+    "─" to VerticalPresentationGlyph("—", VerticalGlyphMode.Rotate90),
+    "–" to VerticalPresentationGlyph("－", VerticalGlyphMode.Rotate90),
+    "－" to VerticalPresentationGlyph("－", VerticalGlyphMode.Rotate90),
+    "-" to VerticalPresentationGlyph("－", VerticalGlyphMode.Rotate90),
+    "…" to VerticalPresentationGlyph("…", VerticalGlyphMode.Rotate90),
+    "〜" to VerticalPresentationGlyph("〜", VerticalGlyphMode.Rotate90),
+    "～" to VerticalPresentationGlyph("～", VerticalGlyphMode.Rotate90),
+    "~" to VerticalPresentationGlyph("～", VerticalGlyphMode.Rotate90),
+    "ー" to VerticalPresentationGlyph("ー", VerticalGlyphMode.Rotate90),
+    "／" to VerticalPresentationGlyph("／", VerticalGlyphMode.Rotate90),
+    "/" to VerticalPresentationGlyph("／", VerticalGlyphMode.Rotate90)
+)
+
+internal fun hslToColor(hueDegrees: Float, saturationPercent: Float, lightnessPercent: Float): Color {
+    val h = ((hueDegrees % 360f) + 360f) % 360f
+    val s = (saturationPercent / 100f).coerceIn(0f, 1f)
+    val l = (lightnessPercent / 100f).coerceIn(0f, 1f)
+    val a = s * minOf(l, 1f - l)
+    fun channel(n: Int): Float {
+        val k = (n + h / 30f) % 12f
+        return (l - a * maxOf(minOf(k - 3f, 9f - k, 1f), -1f)).coerceIn(0f, 1f)
+    }
+    return Color(red = channel(0), green = channel(8), blue = channel(4))
+}
+
+internal fun generateAcademicCoverPalette(title: String, isDark: Boolean): CoverArtworkPalette {
+    val hue = ((title.hashCode() and Int.MAX_VALUE) % 360).toFloat()
+    val baseS = if (isDark) ACADEMIC_DARK_BASE_SATURATION else ACADEMIC_LIGHT_BASE_SATURATION
+    val s = kotlin.math.round(baseS * ACADEMIC_ACCENT_SATURATION_MULTIPLIER)
+        .toInt()
+        .coerceIn(ACADEMIC_MIN_SATURATION, ACADEMIC_MAX_SATURATION)
+        .toFloat()
+    val background = hslToColor(hue, s, ACADEMIC_ACCENT_LIGHTNESS)
+    val labelInk = hslToColor(hue, minOf(s + 4f, 24f), ACADEMIC_INK_LIGHTNESS)
+    val watermarkColor = if (background.luminance() > WATERMARK_LIGHT_BG_THRESHOLD) {
+        Color.Black.copy(alpha = 0.075f)
+    } else {
+        Color.White.copy(alpha = 0.085f)
+    }
+    return CoverArtworkPalette(
+        background = background,
+        labelInk = labelInk,
+        swissInk = Color.White,
+        watermarkColor = watermarkColor,
+        ruleColor = Color.White.copy(alpha = 0.38f)
+    )
+}
+
+internal fun splitUnicodeGlyphs(text: String): List<String> {
+    if (text.isEmpty()) return emptyList()
+    val result = ArrayList<String>(text.length)
+    var index = 0
+    while (index < text.length) {
+        val cp = text.codePointAt(index)
+        result.add(String(Character.toChars(cp)))
+        index += Character.charCount(cp)
+    }
+    return result
+}
+
+internal fun isCjkBookTitle(title: String): Boolean {
+    val trimmed = title.trim()
+    if (trimmed.isEmpty()) return true
+    var totalCount = 0
+    var cjkCount = 0
+    var index = 0
+    while (index < trimmed.length) {
+        val cp = trimmed.codePointAt(index)
+        index += Character.charCount(cp)
+        if (Character.isWhitespace(cp)) continue
+        totalCount++
+        if (isCjkCodePoint(cp)) cjkCount++
+    }
+    if (totalCount == 0) return true
+    return cjkCount >= kotlin.math.max(1f, totalCount * CJK_SCRIPT_THRESHOLD_RATIO)
+}
+
+private fun isCjkCodePoint(cp: Int): Boolean =
+    cp in 0x4E00..0x9FFF ||
+        cp in 0x3400..0x4DBF ||
+        cp in 0xF900..0xFAFF ||
+        cp in 0x20000..0x2EBFF ||
+        cp in 0x3000..0x303F ||
+        cp in 0x3040..0x309F ||
+        cp in 0x30A0..0x30FF ||
+        cp in 0x31F0..0x31FF ||
+        cp in 0xAC00..0xD7AF ||
+        cp in 0x1100..0x11FF ||
+        cp in 0x3130..0x318F ||
+        cp in 0xFF01..0xFF60
+
+internal fun toVerticalPresentationGlyph(glyph: String): VerticalPresentationGlyph =
+    VERTICAL_GLYPH_RULES[glyph] ?: VerticalPresentationGlyph(text = glyph, mode = VerticalGlyphMode.Upright)
+
+internal data class VerticalDaisanLayout(
+    val columns: List<List<VerticalPresentationGlyph>>,
+    val glyphSizeDp: Float,
+    val cellSizeDp: Float,
+    val glyphGapDp: Float,
+    val colGapDp: Float,
+    val padHorizontalDp: Float,
+    val padVerticalDp: Float
+)
+
+private data class VerticalDaisanTier(
+    val glyphSizeDp: Float,
+    val glyphGapDp: Float,
+    val colGapDp: Float,
+    val preferredMaxRows: Int,
+    val padHorizontalDp: Float,
+    val padVerticalDp: Float
+)
+
+internal fun planVerticalDaisanLayout(
+    title: String,
+    maxDaisanWidthDp: Float = 100f,
+    maxDaisanHeightDp: Float = 160f
+): VerticalDaisanLayout {
+    val glyphs = splitUnicodeGlyphs(title.trim())
+        .filterNot { it.isBlank() }
+        .map(::toVerticalPresentationGlyph)
+        .ifEmpty { listOf(VerticalPresentationGlyph("书")) }
+
+    val tiers = listOf(
+        VerticalDaisanTier(
+            glyphSizeDp = if (glyphs.size <= 4) 15f else 13.8f,
+            glyphGapDp = 3.5f,
+            colGapDp = 5.0f,
+            preferredMaxRows = 6,
+            padHorizontalDp = 9f,
+            padVerticalDp = 12f
+        ),
+        VerticalDaisanTier(12.6f, 2.5f, 4.5f, 8, 8f, 11f),
+        VerticalDaisanTier(11.2f, 2.0f, 3.5f, 10, 7f, 10f),
+        VerticalDaisanTier(9.8f, 1.6f, 2.8f, 12, 6.5f, 9f),
+        VerticalDaisanTier(8.4f, 1.2f, 2.2f, 14, 6f, 8f),
+        VerticalDaisanTier(7.2f, 1.0f, 1.8f, 16, 5.5f, 7f)
+    )
+
+    val startTier = if (glyphs.size <= 6) 0 else 1
+    for (i in startTier until tiers.size) {
+        val tier = tiers[i]
+        val cellSize = tier.glyphSizeDp * DAISAN_GLYPH_CELL_RATIO
+        val availH = (maxDaisanHeightDp - tier.padVerticalDp * 2f).coerceAtLeast(cellSize)
+        val availW = (maxDaisanWidthDp - tier.padHorizontalDp * 2f).coerceAtLeast(cellSize)
+        val maxRowsByHeight = kotlin.math.floor((availH + tier.glyphGapDp) / (cellSize + tier.glyphGapDp))
+            .toInt()
+            .coerceAtLeast(1)
+
+        val preferredRows = minOf(tier.preferredMaxRows, maxRowsByHeight)
+        val preferredCols = kotlin.math.ceil(glyphs.size / preferredRows.toFloat()).toInt()
+        val preferredWidth = preferredCols * cellSize + (preferredCols - 1) * tier.colGapDp
+        if (preferredWidth <= availW) {
+            return VerticalDaisanLayout(
+                columns = glyphs.chunked(preferredRows),
+                glyphSizeDp = tier.glyphSizeDp,
+                cellSizeDp = cellSize,
+                glyphGapDp = tier.glyphGapDp,
+                colGapDp = tier.colGapDp,
+                padHorizontalDp = tier.padHorizontalDp,
+                padVerticalDp = tier.padVerticalDp
+            )
+        }
+
+        if (i == tiers.lastIndex) {
+            val fullCols = kotlin.math.ceil(glyphs.size / maxRowsByHeight.toFloat()).toInt()
+            val fullWidth = fullCols * cellSize + (fullCols - 1) * tier.colGapDp
+            if (fullWidth <= availW) {
+                return VerticalDaisanLayout(
+                    columns = glyphs.chunked(maxRowsByHeight),
+                    glyphSizeDp = tier.glyphSizeDp,
+                    cellSizeDp = cellSize,
+                    glyphGapDp = tier.glyphGapDp,
+                    colGapDp = tier.colGapDp,
+                    padHorizontalDp = tier.padHorizontalDp,
+                    padVerticalDp = tier.padVerticalDp
+                )
+            }
+            val aspectRatio = availW / availH
+            val colsEstimate = kotlin.math.ceil(kotlin.math.sqrt(glyphs.size.toDouble() * aspectRatio))
+                .toInt()
+                .coerceAtLeast(1)
+            val rowsEstimate = kotlin.math.ceil(glyphs.size / colsEstimate.toFloat())
+                .toInt()
+                .coerceAtLeast(1)
+            val fitCellW = (availW - (colsEstimate - 1) * 1.2f) / colsEstimate
+            val fitCellH = (availH - (rowsEstimate - 1) * 1.0f) / rowsEstimate
+            val fittedCell = minOf(fitCellW, fitCellH).coerceAtLeast(4f)
+            return VerticalDaisanLayout(
+                columns = glyphs.chunked(rowsEstimate),
+                glyphSizeDp = fittedCell / DAISAN_GLYPH_CELL_RATIO,
+                cellSizeDp = fittedCell,
+                glyphGapDp = 1.0f,
+                colGapDp = 1.2f,
+                padHorizontalDp = tier.padHorizontalDp,
+                padVerticalDp = tier.padVerticalDp
+            )
+        }
+    }
+    return VerticalDaisanLayout(listOf(glyphs), 15f, 15f * DAISAN_GLYPH_CELL_RATIO, 3.5f, 5f, 9f, 12f)
+}
+
+@Composable
+private fun rememberCoverArtworkPalette(title: String, isDark: Boolean): CoverArtworkPalette =
+    remember(title, isDark) { generateAcademicCoverPalette(title, isDark) }
 
 /**
  * 校验并解析本地私有沙箱中存在的书籍封面文件句柄。
@@ -441,12 +668,11 @@ fun preloadBookCovers(context: Context, files: List<File>) {
 }
 
 /**
- * 书皮表面渲染层，承载封面位图或古典文库本占位排版，并叠加防融边微切口线与装订折痕。
+ * 书皮表面渲染层，承载封面位图或东方题签/瑞士字体排印占位封面，并叠加防融边微切口线与装订折痕。
  */
 @Composable
 fun BookCoverArtwork(
     title: String,
-    totalChapters: Int,
     modifier: Modifier = Modifier,
     bookId: Long? = null,
     coverPath: String? = null,
@@ -480,104 +706,278 @@ fun BookCoverArtwork(
         return
     }
 
-    val palette = rememberLiteraryCoverPalette(title)
+    val palette = rememberCoverArtworkPalette(title, isDark)
+    val titleFontFamily = MaterialTheme.typography.headlineLarge.fontFamily ?: FontFamily.Serif
+    val cleanTitle = remember(title) { title.trim().ifEmpty { "Untitled" } }
+    val isCjk = remember(cleanTitle) { isCjkBookTitle(cleanTitle) }
+    val firstGlyph = remember(cleanTitle) { splitUnicodeGlyphs(cleanTitle).firstOrNull() ?: "书" }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .aspectRatio(BUNKOBON_ASPECT_RATIO)
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        palette.background,
-                        palette.backgroundGradientEnd
-                    )
-                )
-            )
+            .background(palette.background)
             .coverLighting(shape, cutEdgeColor, showSpineLine)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(8.dp)
-                .border(
-                    width = 1.dp,
-                    color = palette.accentBorder,
-                    shape = RoundedCornerShape(2.dp)
-                )
-                .padding(2.5.dp)
-                .border(
-                    width = 0.5.dp,
-                    color = palette.accentBorder.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(1.dp)
-                )
-                .padding(horizontal = 6.dp, vertical = 8.dp)
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = 22.dp)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .border(
-                            width = 0.75.dp,
-                            color = palette.accentBorder.copy(alpha = 0.6f),
-                            shape = RoundedCornerShape(4.dp)
-                        )
-                        .background(palette.accentBorder.copy(alpha = 0.12f))
-                ) {
-                    Text(
-                        text = title.take(1),
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.primaryText,
-                        textAlign = TextAlign.Center
-                    )
-                }
+        val scale = (maxWidth / REFERENCE_COVER_WIDTH).coerceAtLeast(0.25f)
+        val refHeightDp = (maxHeight / scale).value
+        val density = LocalDensity.current
+        // Bind cover typography to physical cover width rather than system fontScale to preserve fixed-ratio framing.
+        fun scaledSp(refDp: Float): TextUnit = with(density) { (refDp * scale).dp.toSp() }
 
-                Spacer(modifier = Modifier.height(6.dp))
-
+        if (maxWidth < COMPACT_WIDTH_THRESHOLD) {
+            CompactPlaceholderCover(
+                cleanTitle = cleanTitle,
+                isCjk = isCjk,
+                palette = palette,
+                titleFontFamily = titleFontFamily,
+                fontSize = scaledSp(if (isCjk) 22f else 20f),
+                cornerRadius = 2.dp * scale.coerceAtLeast(0.5f)
+            )
+        } else {
+            val watermarkSize = scaledSp(if (isCjk) 108f else 132f)
+            Box(modifier = Modifier.fillMaxSize()) {
                 Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.primaryText,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 15.sp,
-                    letterSpacing = 0.25.sp
+                    text = firstGlyph,
+                    fontFamily = titleFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = watermarkSize,
+                    color = palette.watermarkColor,
+                    softWrap = false,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(if (isCjk) Alignment.BottomStart else Alignment.BottomEnd)
+                        .padding(
+                            start = if (isCjk) 8.dp * scale else 0.dp,
+                            end = if (isCjk) 0.dp else 4.dp * scale
+                        )
                 )
+
+                if (isCjk) {
+                    val maxDaisanWidthDp = REFERENCE_COVER_WIDTH.value - DAISAN_MARGIN_START_DP - DAISAN_MARGIN_END_DP
+                    val maxDaisanHeightDp = (refHeightDp - DAISAN_MARGIN_TOP_DP - DAISAN_MARGIN_BOTTOM_DP).coerceAtLeast(40f)
+                    val layout = remember(cleanTitle, maxDaisanWidthDp, maxDaisanHeightDp) {
+                        planVerticalDaisanLayout(
+                            title = cleanTitle,
+                            maxDaisanWidthDp = maxDaisanWidthDp,
+                            maxDaisanHeightDp = maxDaisanHeightDp
+                        )
+                    }
+                    val glyphSize = scaledSp(layout.glyphSizeDp)
+                    val cellSize = layout.cellSizeDp.dp * scale
+                    val glyphGap = layout.glyphGapDp.dp * scale
+                    val colGap = layout.colGapDp.dp * scale
+                    val daisanShape = RoundedCornerShape(2.dp * scale)
+
+                    Box(
+                        contentAlignment = Alignment.TopEnd,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(
+                                top = DAISAN_MARGIN_TOP_DP.dp * scale,
+                                bottom = DAISAN_MARGIN_BOTTOM_DP.dp * scale,
+                                start = DAISAN_MARGIN_START_DP.dp * scale,
+                                end = DAISAN_MARGIN_END_DP.dp * scale
+                            )
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .shadow(
+                                    elevation = 3.dp * scale,
+                                    shape = daisanShape,
+                                    clip = false,
+                                    ambientColor = Color.Black.copy(alpha = 0.16f),
+                                    spotColor = Color.Black.copy(alpha = 0.22f)
+                                )
+                                .background(Color.White.copy(alpha = DAISAN_FROST_ALPHA), daisanShape)
+                                .padding(
+                                    horizontal = layout.padHorizontalDp.dp * scale,
+                                    vertical = layout.padVerticalDp.dp * scale
+                                )
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(colGap),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                // Vertical CJK reads right-to-left: render trailing columns on the left.
+                                for (colIndex in layout.columns.lastIndex downTo 0) {
+                                    VerticalDaisanColumn(
+                                        glyphs = layout.columns[colIndex],
+                                        fontFamily = titleFontFamily,
+                                        fontSize = glyphSize,
+                                        cellSize = cellSize,
+                                        glyphGap = glyphGap,
+                                        inkColor = palette.labelInk
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val titleSize = scaledSp(
+                        when {
+                            cleanTitle.length > LATIN_EXTRA_LONG_TITLE_THRESHOLD -> 12.5f
+                            cleanTitle.length > LATIN_LONG_TITLE_THRESHOLD -> 14.5f
+                            else -> 17f
+                        }
+                    )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .fillMaxWidth()
+                            .padding(
+                                start = 18.dp * scale,
+                                end = 18.dp * scale,
+                                top = 26.dp * scale,
+                                bottom = 20.dp * scale
+                            )
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(28.dp * scale)
+                                .height(1.6.dp * scale)
+                                .background(palette.ruleColor)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp * scale))
+                        Text(
+                            text = cleanTitle,
+                            fontFamily = titleFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = titleSize,
+                            lineHeight = titleSize * 1.25f,
+                            color = palette.swissInk,
+                            maxLines = 7,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
+    }
+}
 
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(palette.obiBackground)
-                .border(
-                    width = 0.5.dp,
-                    color = palette.accentBorder.copy(alpha = 0.35f),
-                    shape = RoundedCornerShape(0.dp)
+@Composable
+private fun CompactPlaceholderCover(
+    cleanTitle: String,
+    isCjk: Boolean,
+    palette: CoverArtworkPalette,
+    titleFontFamily: FontFamily,
+    fontSize: TextUnit,
+    cornerRadius: Dp
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        if (isCjk) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth(0.76f)
+                    .background(
+                        color = Color.White.copy(alpha = DAISAN_FROST_ALPHA),
+                        shape = RoundedCornerShape(cornerRadius)
+                    )
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = cleanTitle,
+                    fontFamily = titleFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = fontSize,
+                    lineHeight = fontSize * 1.2f,
+                    color = palette.labelInk,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
-                .padding(horizontal = 6.dp, vertical = 3.5.dp)
-        ) {
+            }
+        } else {
             Text(
-                text = stringResource(R.string.book_total_chapters, totalChapters),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-                color = palette.obiText,
-                maxLines = 1,
+                text = cleanTitle,
+                fontFamily = titleFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = fontSize,
+                lineHeight = fontSize * 1.2f,
+                color = palette.swissInk,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
-                fontSize = 10.sp
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 5.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun VerticalDaisanColumn(
+    glyphs: List<VerticalPresentationGlyph>,
+    fontFamily: FontFamily,
+    fontSize: TextUnit,
+    cellSize: Dp,
+    glyphGap: Dp,
+    inkColor: Color
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(glyphGap)
+    ) {
+        for (glyph in glyphs) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(cellSize)
+            ) {
+                when (glyph.mode) {
+                    VerticalGlyphMode.VerticalColon -> {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val r = size.minDimension * 0.085f
+                            val dy = size.height * 0.16f
+                            drawCircle(color = inkColor, radius = r, center = Offset(center.x, center.y - dy))
+                            drawCircle(color = inkColor, radius = r, center = Offset(center.x, center.y + dy))
+                        }
+                    }
+                    VerticalGlyphMode.VerticalSemicolon -> {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val r = size.minDimension * 0.085f
+                            val dy = size.height * 0.16f
+                            drawCircle(color = inkColor, radius = r, center = Offset(center.x, center.y - dy))
+                            val lowerCenter = Offset(center.x, center.y + dy * 0.85f)
+                            drawCircle(color = inkColor, radius = r, center = lowerCenter)
+                            drawLine(
+                                color = inkColor,
+                                start = Offset(lowerCenter.x + r * 0.35f, lowerCenter.y),
+                                end = Offset(lowerCenter.x - r * 0.9f, lowerCenter.y + r * 1.9f),
+                                strokeWidth = r * 1.15f,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+                    VerticalGlyphMode.Upright,
+                    VerticalGlyphMode.Rotate90,
+                    VerticalGlyphMode.UpperRightOffset -> {
+                        val glyphModifier = when (glyph.mode) {
+                            VerticalGlyphMode.Rotate90 -> Modifier
+                                .wrapContentSize(unbounded = true)
+                                .graphicsLayer { rotationZ = 90f }
+                            VerticalGlyphMode.UpperRightOffset -> Modifier
+                                .offset(x = cellSize * 0.20f, y = -cellSize * 0.22f)
+                                .wrapContentSize(unbounded = true)
+                            else -> Modifier.wrapContentSize(unbounded = true)
+                        }
+                        Text(
+                            text = glyph.text,
+                            fontFamily = fontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = fontSize,
+                            color = inkColor,
+                            textAlign = TextAlign.Center,
+                            softWrap = false,
+                            modifier = glyphModifier
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -597,7 +997,6 @@ fun BookCover(
 ) {
     BookCover(
         title = book.title,
-        totalChapters = book.totalChapters,
         modifier = modifier,
         bookId = book.id,
         coverPath = book.coverPath,
@@ -679,7 +1078,6 @@ fun BookCoverStage(
 @Composable
 fun BookCover(
     title: String,
-    totalChapters: Int,
     modifier: Modifier = Modifier,
     bookId: Long? = null,
     coverPath: String? = null,
@@ -717,7 +1115,6 @@ fun BookCover(
     ) {
         BookCoverArtwork(
             title = title,
-            totalChapters = totalChapters,
             bookId = bookId,
             coverPath = coverPath,
             shape = shape,
