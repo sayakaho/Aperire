@@ -28,6 +28,7 @@ import kotlin.math.roundToInt
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
+import com.dollchestra.aperire.ui.designsystem.kit.AperireLargeTitle
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
@@ -108,6 +109,7 @@ fun BookshelfSettingsContent(
 
     AperireScaffold(
         title = stringResource(R.string.bookshelf_settings_title),
+        collapsingTitle = true,
         onBack = { onAction(BookshelfSettingsAction.NavigateBack) },
         modifier = modifier,
     ) { contentPadding ->
@@ -115,6 +117,10 @@ fun BookshelfSettingsContent(
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.Top
         ) {
+            item(key = "bookshelf_settings_large_title") {
+                AperireLargeTitle(title = stringResource(R.string.bookshelf_settings_title))
+            }
+
             // 1. 视图与布局 (1.1 视图样式 & 1.2 网格选项)
             item(key = "layout_section") {
                 SectionHeader(title = stringResource(R.string.bookshelf_settings_layout_title))

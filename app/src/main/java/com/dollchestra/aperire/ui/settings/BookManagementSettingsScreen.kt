@@ -43,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import com.dollchestra.aperire.ui.designsystem.kit.AperireLargeTitle
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -204,6 +205,7 @@ fun BookManagementSettingsContent(
 
     AperireScaffold(
         title = stringResource(R.string.book_management_title),
+        collapsingTitle = true,
         onBack = { onAction(BookManagementAction.NavigateBack) },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         modifier = modifier,
@@ -212,6 +214,10 @@ fun BookManagementSettingsContent(
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.Top
         ) {
+            item(key = "book_management_large_title") {
+                AperireLargeTitle(title = stringResource(R.string.book_management_title))
+            }
+
             // ================= 1. 扫描目录区块 =================
             item(key = "scan_dirs_section") {
                 Column(modifier = Modifier.padding(bottom = 14.dp)) {

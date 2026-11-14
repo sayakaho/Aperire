@@ -51,6 +51,7 @@ import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.LocalBackupSettings
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireLargeTitle
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
@@ -175,6 +176,7 @@ fun StorageSettingsScreen(
 
     AperireScaffold(
         title = stringResource(R.string.data_backup_title),
+        collapsingTitle = true,
         onBack = onBack,
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { contentPadding ->
@@ -183,6 +185,10 @@ fun StorageSettingsScreen(
             verticalArrangement = Arrangement.Top,
             modifier = Modifier.fillMaxSize()
         ) {
+            item(key = "storage_large_title") {
+                AperireLargeTitle(title = stringResource(R.string.data_backup_title))
+            }
+
             item(key = "storage_hero") {
                 StorageDonutHero(
                     items = uiState.storageCategories,

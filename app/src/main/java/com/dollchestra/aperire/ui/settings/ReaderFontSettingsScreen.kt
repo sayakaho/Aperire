@@ -60,6 +60,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.FontClassification
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireLargeTitle
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
@@ -120,6 +121,7 @@ fun ReaderFontSettingsScreen(
 
     AperireScaffold(
         title = stringResource(R.string.reader_settings_font_family),
+        collapsingTitle = true,
         onBack = onBack,
         modifier = modifier
     ) { contentPadding ->
@@ -133,6 +135,10 @@ fun ReaderFontSettingsScreen(
             verticalArrangement = Arrangement.Top,
             modifier = Modifier.fillMaxSize()
         ) {
+            item(key = "font_settings_large_title") {
+                AperireLargeTitle(title = stringResource(R.string.reader_settings_font_family))
+            }
+
             // 1. 国际标准排版试字样张看板
             item(key = "specimen_hero") {
                 Box(modifier = Modifier.padding(bottom = 16.dp)) {

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -46,6 +48,8 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -90,6 +94,9 @@ object AperireScaffoldDefaults {
     val TopBarFadeInset: Dp = 8.dp
     val ExtendedHeaderFeatherBleed: Dp = 14.dp
     val ExtendedHeaderFadeInset: Dp = 4.dp
+
+    val CollapsingTitleRange: Dp = 58.dp
+    const val CollapsingTitleExpandedScale: Float = 1.30f
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -98,6 +105,7 @@ fun AperireScaffold(
     title: String,
     modifier: Modifier = Modifier,
     tier: AperireTopBarTier = AperireTopBarTier.Secondary,
+    collapsingTitle: Boolean = false,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     navigationIcon: (@Composable () -> Unit)? = null,
@@ -121,6 +129,7 @@ fun AperireScaffold(
         title = { Text(title) },
         modifier = modifier,
         tier = tier,
+        collapsingTitle = collapsingTitle,
         onBack = onBack,
         actions = actions,
         navigationIcon = navigationIcon,
@@ -170,6 +179,7 @@ fun AperireScaffold(
     title: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     tier: AperireTopBarTier = AperireTopBarTier.Secondary,
+    collapsingTitle: Boolean = false,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     navigationIcon: (@Composable () -> Unit)? = null,
@@ -249,8 +259,9 @@ fun AperireScaffold(
                 },
                 {
                     AperireTopAppBar(
-                        title = title,
+                        title = if (collapsingTitle) ({}) else title,
                         tier = tier,
+                        collapsingTitle = false,
                         onBack = onBack,
                         navigationIcon = navigationIcon,
                         actions = actions,
@@ -279,6 +290,21 @@ fun AperireScaffold(
                 },
                 { snackbarHost() },
                 { floatingActionButton() },
+                {
+                    if (collapsingTitle) {
+                        val titleStyle = when (tier) {
+                            AperireTopBarTier.Primary -> MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                            AperireTopBarTier.Secondary -> MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                        }
+                        CollapsingMorphingTitle(
+                            title = title,
+                            scrollBehavior = scrollBehavior,
+                            hasNavigationIcon = navigationIcon != null || onBack != null,
+                            topBarInsetTop = topBarInsetTop,
+                            titleStyle = titleStyle,
+                        )
+                    }
+                },
             ),
         ) { measurables, constraints ->
             val layoutWidth = constraints.maxWidth
@@ -291,6 +317,7 @@ fun AperireScaffold(
             val bottomBarMeasurables = measurables[3]
             val snackbarMeasurables = measurables[4]
             val fabMeasurables = measurables[5]
+            val morphingTitleMeasurables = if (measurables.size > 6) measurables[6] else emptyList()
 
             val topBarPlaceables = topBarMeasurables.map { it.measure(looseConstraints) }
             val topBarHeight = topBarPlaceables.maxOfOrNull { it.height } ?: 0
@@ -302,6 +329,8 @@ fun AperireScaffold(
             val fabPlaceables = fabMeasurables.map { it.measure(looseConstraints) }
             val fabWidth = fabPlaceables.maxOfOrNull { it.width } ?: 0
             val fabHeight = fabPlaceables.maxOfOrNull { it.height } ?: 0
+
+            val morphingTitlePlaceables = morphingTitleMeasurables.map { it.measure(looseConstraints) }
 
             val leftInsetPx = contentWindowInsets.getLeft(this, layoutDirection)
             val rightInsetPx = contentWindowInsets.getRight(this, layoutDirection)
@@ -349,6 +378,7 @@ fun AperireScaffold(
                 featherPlaceables.forEach { it.place(0, 0) }
                 topBarPlaceables.forEach { it.place(0, 0) }
                 bottomBarPlaceables.forEach { it.place(0, layoutHeight - bottomBarHeight) }
+                morphingTitlePlaceables.forEach { it.place(0, 0) }
 
                 if (snackbarHeight > 0) {
                     val snackbarX = leftInsetPx + ((layoutWidth - leftInsetPx - rightInsetPx - snackbarWidth) / 2).coerceAtLeast(0)
@@ -469,6 +499,7 @@ fun AperireTopAppBar(
     title: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     tier: AperireTopBarTier = AperireTopBarTier.Secondary,
+    collapsingTitle: Boolean = false,
     onBack: (() -> Unit)? = null,
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
@@ -575,6 +606,7 @@ fun AperireTopAppBar(
     title: String,
     modifier: Modifier = Modifier,
     tier: AperireTopBarTier = AperireTopBarTier.Secondary,
+    collapsingTitle: Boolean = false,
     onBack: (() -> Unit)? = null,
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
@@ -587,6 +619,7 @@ fun AperireTopAppBar(
         title = { Text(title) },
         modifier = modifier,
         tier = tier,
+        collapsingTitle = collapsingTitle,
         onBack = onBack,
         navigationIcon = navigationIcon,
         actions = actions,
@@ -595,6 +628,78 @@ fun AperireTopAppBar(
         scrollBehavior = scrollBehavior,
         featherEnabled = featherEnabled,
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CollapsingMorphingTitle(
+    title: @Composable () -> Unit,
+    scrollBehavior: TopAppBarScrollBehavior,
+    hasNavigationIcon: Boolean,
+    topBarInsetTop: Dp,
+    titleStyle: androidx.compose.ui.text.TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier.graphicsLayer {
+            val scrollOffset = -(scrollBehavior.state.contentOffset)
+            val rangePx = AperireScaffoldDefaults.CollapsingTitleRange.toPx()
+            val progress = (scrollOffset / rangePx).coerceIn(0f, 1f)
+
+            val startXPx = AperireScaffoldDefaults.ContentHorizontalPadding.toPx()
+            val endXPx = if (hasNavigationIcon) {
+                56.dp.toPx()
+            } else {
+                AperireScaffoldDefaults.ContentHorizontalPadding.toPx()
+            }
+
+            val startYPx = (topBarInsetTop + 76.dp).toPx()
+            val endYPx = (topBarInsetTop + 18.dp).toPx()
+
+            translationX = startXPx + (endXPx - startXPx) * progress
+            translationY = startYPx - (startYPx - endYPx) * progress
+            val scale = 1f + (AperireScaffoldDefaults.CollapsingTitleExpandedScale - 1f) * (1f - progress)
+            scaleX = scale
+            scaleY = scale
+            transformOrigin = TransformOrigin(0f, 0.5f)
+        }
+    ) {
+        ProvideTextStyle(value = titleStyle) {
+            title()
+        }
+    }
+}
+
+@Composable
+fun AperireLargeTitle(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                start = AperireScaffoldDefaults.ContentHorizontalPadding,
+                end = AperireScaffoldDefaults.ContentHorizontalPadding,
+                top = 4.dp,
+                bottom = 12.dp,
+            )
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+            color = Color.Transparent,
+        )
+        if (subtitle != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable
