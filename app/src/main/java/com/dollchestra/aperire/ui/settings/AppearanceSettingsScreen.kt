@@ -42,7 +42,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import com.dollchestra.aperire.ui.designsystem.kit.AperireLargeTitle
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.components.labelRes
 import androidx.compose.material3.Surface
@@ -152,10 +151,6 @@ fun AppearanceSettingsContent(
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.Top
         ) {
-            item(key = "appearance_large_title") {
-                AperireLargeTitle(title = stringResource(R.string.appearance_title))
-            }
-
             // 1. Aperire 专属微缩手机 Hero 模拟器
             item(key = "phone_mockup_hero") {
                 Box(

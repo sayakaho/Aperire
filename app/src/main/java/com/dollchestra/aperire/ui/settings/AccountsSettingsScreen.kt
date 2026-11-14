@@ -56,7 +56,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import com.dollchestra.aperire.ui.designsystem.kit.AperireLargeTitle
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -235,10 +234,6 @@ fun AccountsSettingsContent(
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item(key = "accounts_large_title") {
-                AperireLargeTitle(title = stringResource(R.string.accounts_title))
-            }
-
             // 1. 顶部用户头像与已连接云服务 Hero 区域
             item {
                 AccountProfileHero(

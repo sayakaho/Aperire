@@ -59,7 +59,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.PackageInfoCompat
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.ui.designsystem.kit.AperireLargeTitle
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
@@ -149,10 +148,6 @@ fun AboutSettingsScreen(
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.Top
         ) {
-            item(key = "about_large_title") {
-                AperireLargeTitle(title = stringResource(R.string.about_title))
-            }
-
             item(key = "about_hero") {
                 AboutAppHero(
                     versionName = versionName,
