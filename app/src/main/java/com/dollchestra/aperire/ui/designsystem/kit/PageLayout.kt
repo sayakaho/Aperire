@@ -35,7 +35,6 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -246,7 +245,7 @@ fun AperireScaffold(
         mutableStateOf(if (extendedHeader != null) extendedHeaderEstimatedHeight else 0.dp)
     }
     val measuredActionsWidthDp = remember { mutableStateOf(0.dp) }
-    val measuredBottomBarDp = remember(resolvedBottomBase) { mutableStateOf(0.dp) }
+    val measuredBottomBarDp = remember { mutableStateOf(0.dp) }
 
     val collapsingRangeDp = if (collapsingTitle) AperireScaffoldDefaults.CollapsingTitleRange else 0.dp
     val extendedHeaderDp = if (extendedHeader != null) measuredExtendedHeaderDp.value else 0.dp
@@ -432,11 +431,15 @@ fun AperireScaffold(
             val contentPlaceables = contentMeasurables.map { it.measure(constraints) }
             val featherPlaceables = featherMeasurables.map { it.measure(constraints) }
 
+            val fabBottomBasePx = when (bottomInset) {
+                AperireBottomInset.SystemBar -> systemBottomPx
+                AperireBottomInset.MainFloatingBar -> resolvedBottomBase.roundToPx()
+            }
             val fabOffsetFromBottom = if (fabHeight > 0) {
                 if (bottomBarHeight > 0) {
                     bottomBarHeight + fabSpacingPx
                 } else {
-                    systemBottomPx + fabSpacingPx
+                    fabBottomBasePx + fabSpacingPx
                 }
             } else {
                 0
@@ -542,10 +545,10 @@ fun AperireHeaderFeatherOverlay(
                 )
                 val rectSize = Size(size.width, fadeEndPx)
                 val thresholdPx = AperireScaffoldDefaults.FeatherThreshold.toPx()
+                val collapseRangePx = collapseRangePxProvider()
 
                 onDrawBehind {
                     if (!enabled) return@onDrawBehind
-                    val collapseRangePx = collapseRangePxProvider()
                     val alpha = if (collapseRangePx > 0f) {
                         val scrollOffset = -(scrollBehavior.state.contentOffset)
                         val overScroll = scrollOffset - collapseRangePx
@@ -578,7 +581,7 @@ fun AperireTopAppBar(
     colors: TopAppBarColors? = null,
     scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
-    val defaultColors = TopAppBarDefaults.topAppBarColors(
+    val resolvedColors = colors ?: TopAppBarDefaults.topAppBarColors(
         containerColor = Color.Transparent,
         scrolledContainerColor = Color.Transparent,
         navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
@@ -611,7 +614,7 @@ fun AperireTopAppBar(
         actions = actions,
         windowInsets = windowInsets,
         scrollBehavior = scrollBehavior,
-        colors = colors ?: defaultColors,
+        colors = resolvedColors,
         modifier = modifier
     )
 }
@@ -655,23 +658,33 @@ private fun CollapsingMorphingTitle(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
+    val rangePx = with(density) { AperireScaffoldDefaults.CollapsingTitleRange.toPx() }
+    val startXPx = with(density) { contentHorizontalPadding.toPx() }
+    val navOffsetPx = with(density) { AperireScaffoldDefaults.NavigationIconReservedOffset.toPx() }
+    val endXPx = if (hasNavigationIcon) navOffsetPx else startXPx
+    val startYPx = with(density) {
+        (topBarInsetTop + AperireScaffoldDefaults.DefaultTopBarHeight + AperireScaffoldDefaults.CollapsingTitleExpandedSpacing).toPx()
+    }
+    val topBarHeightPx = with(density) { AperireScaffoldDefaults.DefaultTopBarHeight.toPx() }
+    val topBarInsetTopPx = with(density) { topBarInsetTop.toPx() }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .semantics { heading() }
             .layout { measurable, constraints ->
                 val layoutWidth = constraints.maxWidth
-                val startXPx = contentHorizontalPadding.roundToPx()
+                val startX = contentHorizontalPadding.roundToPx()
                 val navOffset = AperireScaffoldDefaults.NavigationIconReservedOffset.roundToPx()
-                val endXPx = if (hasNavigationIcon) navOffset else contentHorizontalPadding.roundToPx()
+                val endX = if (hasNavigationIcon) navOffset else startX
                 val rightPaddingPx = contentHorizontalPadding.roundToPx()
                 val actionsReservedPx = actionsReservedPadding.roundToPx()
 
-                val maxExpandedAvailablePx = ((layoutWidth - startXPx - rightPaddingPx) / AperireScaffoldDefaults.CollapsingTitleExpandedScale).toInt()
-                val maxCollapsedAvailablePx = layoutWidth - endXPx - actionsReservedPx
+                val maxExpandedAvailablePx = ((layoutWidth - startX - rightPaddingPx) / AperireScaffoldDefaults.CollapsingTitleExpandedScale).toInt()
+                val maxCollapsedAvailablePx = layoutWidth - endX - actionsReservedPx
 
                 val maxTitleWidthPx = minOf(maxExpandedAvailablePx, maxCollapsedAvailablePx).coerceAtLeast(0)
-                val maxTitleHeightPx = with(density) { 48.dp.roundToPx() }
+                val maxTitleHeightPx = minOf(48.dp.roundToPx(), constraints.maxHeight).coerceAtLeast(0)
                 val titleConstraints = constraints.copy(minWidth = 0, maxWidth = maxTitleWidthPx, maxHeight = maxTitleHeightPx)
                 val placeable = measurable.measure(titleConstraints)
 
@@ -681,21 +694,10 @@ private fun CollapsingMorphingTitle(
             }
             .graphicsLayer {
                 val scrollOffset = -(scrollBehavior.state.contentOffset)
-                val rangePx = AperireScaffoldDefaults.CollapsingTitleRange.toPx()
                 val progress = if (scrollOffset >= 0f) (scrollOffset / rangePx).coerceIn(0f, 1f) else 0f
 
-                val startXPx = contentHorizontalPadding.toPx()
-                val navOffset = AperireScaffoldDefaults.NavigationIconReservedOffset.toPx()
-                val endXPx = if (hasNavigationIcon) {
-                    navOffset
-                } else {
-                    contentHorizontalPadding.toPx()
-                }
-
-                val startYPx = (topBarInsetTop + AperireScaffoldDefaults.DefaultTopBarHeight + AperireScaffoldDefaults.CollapsingTitleExpandedSpacing).toPx()
-                val topBarHeightPx = AperireScaffoldDefaults.DefaultTopBarHeight.toPx()
                 val centeredOffsetPx = ((topBarHeightPx - size.height) / 2f).coerceAtLeast(0f)
-                val endYPx = topBarInsetTop.toPx() + centeredOffsetPx
+                val endYPx = topBarInsetTopPx + centeredOffsetPx
 
                 val overScrollPx = (-scrollOffset).coerceAtLeast(0f)
                 val elasticTranslationY = if (scrollOffset < 0f) overScrollPx * 0.28f else 0f

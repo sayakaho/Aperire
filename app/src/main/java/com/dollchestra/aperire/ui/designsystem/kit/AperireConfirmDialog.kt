@@ -25,6 +25,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,8 +61,11 @@ fun AperireConfirmDialog(
     dismissText: String = stringResource(R.string.action_cancel),
     content: (@Composable () -> Unit)? = null
 ) {
+    val currentOnConfirm by rememberUpdatedState(onConfirm)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = currentOnDismiss,
         icon = icon?.let { imageVector ->
             {
                 val scale = remember { Animatable(0.72f) }
@@ -128,7 +133,7 @@ fun AperireConfirmDialog(
         },
         confirmButton = {
             Button(
-                onClick = onConfirm,
+                onClick = currentOnConfirm,
                 shape = PillShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (isDestructive) {
@@ -151,7 +156,7 @@ fun AperireConfirmDialog(
         },
         dismissButton = {
             TextButton(
-                onClick = onDismiss,
+                onClick = currentOnDismiss,
                 shape = PillShape
             ) {
                 Text(
@@ -168,31 +173,41 @@ fun AperireConfirmDialog(
 }
 
 /**
- * 新建/添加书架分类通用对话框。
+ * Aperire 统一单行文本输入对话框。
  */
 @Composable
-fun CreateCategoryDialog(
+fun AperireInputDialog(
+    title: String,
+    onConfirm: (text: String) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (categoryName: String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialValue: String = "",
+    label: String? = null,
+    confirmText: String = stringResource(R.string.action_confirm),
+    dismissText: String = stringResource(R.string.action_cancel),
+    allowEmpty: Boolean = false
 ) {
-    var categoryName by remember { mutableStateOf("") }
-    val trimmed = categoryName.trim()
+    var textValue by rememberSaveable { mutableStateOf(initialValue) }
+    val trimmed = textValue.trim()
+    val canConfirm = allowEmpty || trimmed.isNotEmpty()
+
+    val currentOnConfirm by rememberUpdatedState(onConfirm)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = currentOnDismiss,
         title = {
             Text(
-                text = stringResource(R.string.bookshelf_add_category_title),
+                text = title,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
         },
         text = {
             OutlinedTextField(
-                value = categoryName,
-                onValueChange = { categoryName = it },
-                label = { Text(stringResource(R.string.bookshelf_add_category_hint)) },
+                value = textValue,
+                onValueChange = { textValue = it },
+                label = label?.let { { Text(it) } },
                 singleLine = true,
                 shape = ExpressiveShapes.medium,
                 modifier = Modifier.fillMaxWidth()
@@ -201,25 +216,25 @@ fun CreateCategoryDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    onConfirm(trimmed)
-                    onDismiss()
+                    currentOnConfirm(trimmed)
+                    currentOnDismiss()
                 },
-                enabled = trimmed.isNotEmpty(),
+                enabled = canConfirm,
                 shape = PillShape
             ) {
                 Text(
-                    text = stringResource(R.string.action_confirm),
+                    text = confirmText,
                     fontWeight = FontWeight.SemiBold
                 )
             }
         },
         dismissButton = {
             TextButton(
-                onClick = onDismiss,
+                onClick = currentOnDismiss,
                 shape = PillShape
             ) {
                 Text(
-                    text = stringResource(R.string.action_cancel),
+                    text = dismissText,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Medium
                 )
@@ -227,6 +242,24 @@ fun CreateCategoryDialog(
         },
         shape = ExpressiveShapes.extraLarge,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier
+    )
+}
+
+/**
+ * 新建/添加书架分类对话框。
+ */
+@Composable
+fun CreateCategoryDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (categoryName: String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AperireInputDialog(
+        title = stringResource(R.string.bookshelf_add_category_title),
+        label = stringResource(R.string.bookshelf_add_category_hint),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
         modifier = modifier
     )
 }

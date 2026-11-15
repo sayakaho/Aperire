@@ -43,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -102,22 +101,19 @@ fun SegmentedSortOrderItem(
         label = "sortOrderLeadingAlpha"
     )
 
-    val fraction = progressState.value.coerceIn(0f, 1f)
-
-    // 升序采用 Primary 体系，降序采用 Tertiary 体系
+    // 升序采用 Primary 体系，降序采用 Tertiary 体系；颜色根据目标状态静态解析，避免在 Composition 阶段读取动画浮点数引发级联重组
     val activeContainerColor = if (useAccentContainer) {
-        lerp(colorScheme.tertiaryContainer, colorScheme.primaryContainer, fraction)
+        if (isAscending) colorScheme.primaryContainer else colorScheme.tertiaryContainer
     } else {
         containerColor
     }
 
     val activeContentColor = if (useAccentContainer) {
-        lerp(colorScheme.onTertiaryContainer, colorScheme.onPrimaryContainer, fraction)
+        if (isAscending) colorScheme.onPrimaryContainer else colorScheme.onTertiaryContainer
     } else {
-        lerp(colorScheme.onSurface, colorScheme.primary, fraction)
+        if (isAscending) colorScheme.primary else colorScheme.onSurface
     }
 
-    // 图标底板提取内容色 16% 半透明，保证色相 100% 同调轻透
     val iconContainerColor = activeContentColor.copy(alpha = if (enabled) 0.16f else 0.08f)
 
     SegmentedListItem(
@@ -239,28 +235,26 @@ fun SortOptionRadioItem(
     unselectedContainerColor: Color = defaultSegmentedContainerColor(),
     selectedContainerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
     selectedContentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
-    unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface
+    unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() }
 ) {
-    val containerColor = if (selected) selectedContainerColor else unselectedContainerColor
-    val contentColor = if (selected) selectedContentColor else unselectedContentColor
-
     ExpressiveSegmentedListItem(
         onClick = if (enabled) onClick else null,
         selected = selected,
+        interactionSource = interactionSource,
         colors = ListItemDefaults.segmentedColors(
-            containerColor = containerColor,
-            contentColor = contentColor,
+            containerColor = unselectedContainerColor,
+            contentColor = unselectedContentColor,
             selectedContainerColor = selectedContainerColor,
             selectedContentColor = selectedContentColor,
-            disabledContainerColor = containerColor.copy(alpha = 0.38f),
-            disabledContentColor = contentColor.copy(alpha = 0.38f)
+            disabledContainerColor = unselectedContainerColor.copy(alpha = 0.38f),
+            disabledContentColor = unselectedContentColor.copy(alpha = 0.38f)
         ),
         content = {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (enabled) contentColor else contentColor.copy(alpha = 0.38f)
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             )
         },
         trailingContent = {

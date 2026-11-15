@@ -22,11 +22,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -37,29 +35,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -94,7 +90,6 @@ private class AperireAnchorPositionProvider(
     private val direction: PopoverDirection,
     private val alignment: PopoverAlignment,
     private val gapPx: Int,
-    private val onAnchorWidthMeasured: (Int) -> Unit,
     private val onPlacementResolved: (ResolvedPopoverPlacement) -> Unit
 ) : PopupPositionProvider {
     override fun calculatePosition(
@@ -103,8 +98,6 @@ private class AperireAnchorPositionProvider(
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize
     ): IntOffset {
-        onAnchorWidthMeasured(anchorBounds.width)
-
         val x = when (alignment) {
             PopoverAlignment.Start -> anchorBounds.left
             PopoverAlignment.Center -> anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2
@@ -172,8 +165,7 @@ private class AperireAnchorPositionProvider(
  *
  * 核心能力：
  * 1. 具备 [PopoverDirection.Auto] 智能空间探测与自动翻转 (Flip)，上下空间不足时自动调整；
- * 2. 动效源点 (TransformOrigin) 随实际裁决落点动态联动，视觉连贯；
- * 3. 宽度策略解耦：默认固定宽，支持按需一键开启 [matchAnchorWidth] 与宿主 100% 像素级等宽。
+ * 2. 动效源点 (TransformOrigin) 随实际裁决落点动态联动，视觉连贯。
  */
 @Composable
 fun AperirePopoverMenu(
@@ -183,7 +175,6 @@ fun AperirePopoverMenu(
     title: String? = null,
     direction: PopoverDirection = PopoverDirection.Auto,
     alignment: PopoverAlignment = PopoverAlignment.Center,
-    matchAnchorWidth: Boolean = false,
     width: Dp = 260.dp,
     gap: Dp = 8.dp,
     maxHeight: Dp = 320.dp,
@@ -194,7 +185,6 @@ fun AperirePopoverMenu(
     if (LocalInspectionMode.current && !expanded) return
 
     val density = LocalDensity.current
-    var measuredAnchorWidthPx by remember { mutableIntStateOf(0) }
     var resolvedPlacement by remember {
         mutableStateOf(
             if (direction == PopoverDirection.Above) ResolvedPopoverPlacement.Above else ResolvedPopoverPlacement.Below
@@ -242,11 +232,10 @@ fun AperirePopoverMenu(
         if (isExp) 1f else 0f
     }
 
-    val transformOrigin = remember(resolvedPlacement) {
-        if (resolvedPlacement == ResolvedPopoverPlacement.Above) {
-            TransformOrigin(0.5f, 1f) // 自宿主顶端向上弹起
-        } else {
-            TransformOrigin(0.5f, 0f) // 自宿主底端向下拉开
+    val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
+    val currentPlacementResolved by rememberUpdatedState { p: ResolvedPopoverPlacement ->
+        if (p != resolvedPlacement) {
+            resolvedPlacement = p
         }
     }
 
@@ -256,28 +245,13 @@ fun AperirePopoverMenu(
             direction = direction,
             alignment = alignment,
             gapPx = gapPx,
-            onAnchorWidthMeasured = { w ->
-                if (w > 0 && w != measuredAnchorWidthPx) {
-                    measuredAnchorWidthPx = w
-                }
-            },
-            onPlacementResolved = { p ->
-                if (p != resolvedPlacement) {
-                    resolvedPlacement = p
-                }
-            }
+            onPlacementResolved = { currentPlacementResolved(it) }
         )
-    }
-
-    val effectiveWidth = if (matchAnchorWidth && measuredAnchorWidthPx > 0) {
-        with(density) { measuredAnchorWidthPx.toDp() }
-    } else {
-        width
     }
 
     Popup(
         popupPositionProvider = positionProvider,
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = currentOnDismissRequest,
         properties = PopupProperties(
             focusable = expanded,
             dismissOnClickOutside = expanded
@@ -293,12 +267,16 @@ fun AperirePopoverMenu(
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f * alpha)
             ),
             modifier = modifier
-                .width(effectiveWidth)
+                .width(width)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
                     this.alpha = alpha
-                    this.transformOrigin = transformOrigin
+                    this.transformOrigin = if (resolvedPlacement == ResolvedPopoverPlacement.Above) {
+                        TransformOrigin(0.5f, 1f)
+                    } else {
+                        TransformOrigin(0.5f, 0f)
+                    }
                 }
         ) {
             Column(
@@ -375,6 +353,7 @@ fun AperireMenuItem(
     enabled: Boolean = true
 ) {
     val haptic = LocalHapticFeedback.current
+    val currentOnClick by rememberUpdatedState(onClick)
     val containerColor = if (selected) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent
     val contentColor = when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -394,7 +373,7 @@ fun AperireMenuItem(
             .background(containerColor)
             .clickable(enabled = enabled) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
+                currentOnClick()
             }
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
@@ -434,6 +413,7 @@ fun AperireMenuAction(
     enabled: Boolean = true
 ) {
     val haptic = LocalHapticFeedback.current
+    val currentOnClick by rememberUpdatedState(onClick)
     val contentColor = if (enabled) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
 
     Row(
@@ -446,7 +426,7 @@ fun AperireMenuAction(
             .clip(RoundedCornerShape(10.dp))
             .clickable(enabled = enabled) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
+                currentOnClick()
             }
             .padding(horizontal = 10.dp)
     ) {
@@ -471,44 +451,3 @@ fun AperireMenuAction(
         }
     }
 }
-
-/**
- * Aperire 统一材质样式下拉菜单。
- * 包装 Material 3 DropdownMenu，统一样式规范（Expressive 形状、surfaceContainerHigh 背景与 Dialog 海拔高度）。
- */
-@Composable
-fun AperireDropdownMenu(
-    expanded: Boolean,
-    onDismissRequest: () -> Unit,
-    modifier: Modifier = Modifier,
-    offset: DpOffset = DpOffset.Zero,
-    scrollState: ScrollState = rememberScrollState(),
-    properties: PopupProperties = PopupProperties(focusable = true),
-    shape: Shape = ExpressiveShapes.medium,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    tonalElevation: Dp = 6.dp,
-    shadowElevation: Dp = 6.dp,
-    border: BorderStroke? = BorderStroke(
-        1.dp,
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-    ),
-    content: @Composable ColumnScope.() -> Unit
-) {
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismissRequest,
-        modifier = modifier,
-        offset = offset,
-        scrollState = scrollState,
-        properties = properties,
-        shape = shape,
-        containerColor = containerColor,
-        tonalElevation = tonalElevation,
-        shadowElevation = shadowElevation,
-        border = border,
-        content = content
-    )
-}
-
-
-

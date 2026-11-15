@@ -148,31 +148,33 @@ fun ExpressiveEmptyState(
     }
 
     // 触碰回弹等比呼吸、图标冲量回弹与情境叙事微彩蛋
-    val triggerBounce: () -> Unit = {
-        if (!isInspection) {
-            coroutineScope.launch {
-                // 1. 底座整体等比微缩蓄力，随后经物理弹簧过冲回弹
-                launch {
-                    bounceScale.animateTo(0.92f, tween(durationMillis = 70, easing = EaseOutQuad))
-                    bounceScale.animateTo(1f, MotionTokens.bouncyInteractive())
-                }
-                // 2. 内部图标瞬态机械冲量微旋与敏捷复位 (保持 1:1 几何比例，绝不被压扁)
-                launch {
-                    iconKickAngle.animateTo(12f, tween(durationMillis = 50, easing = EaseOutQuad))
-                    iconKickAngle.animateTo(0f, MotionTokens.snappyToggle())
-                }
-                // 3. 粒子震波外推
-                launch {
-                    shockwavePush.animateTo(7f, tween(durationMillis = 70, easing = EaseOutQuad))
-                    shockwavePush.animateTo(0f, MotionTokens.bouncyInteractive())
-                }
-                // 4. 专属情境微彩蛋
-                launch {
-                    clickImpulse.snapTo(1f)
-                    clickImpulse.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(durationMillis = 650, easing = EaseOutQuad)
-                    )
+    val triggerBounce = remember(coroutineScope, isInspection) {
+        {
+            if (!isInspection) {
+                coroutineScope.launch {
+                    // 1. 底座整体等比微缩蓄力，随后经物理弹簧过冲回弹
+                    launch {
+                        bounceScale.animateTo(0.92f, tween(durationMillis = 70, easing = EaseOutQuad))
+                        bounceScale.animateTo(1f, MotionTokens.bouncyInteractive())
+                    }
+                    // 2. 内部图标瞬态机械冲量微旋与敏捷复位 (保持 1:1 几何比例，绝不被压扁)
+                    launch {
+                        iconKickAngle.animateTo(12f, tween(durationMillis = 50, easing = EaseOutQuad))
+                        iconKickAngle.animateTo(0f, MotionTokens.snappyToggle())
+                    }
+                    // 3. 粒子震波外推
+                    launch {
+                        shockwavePush.animateTo(7f, tween(durationMillis = 70, easing = EaseOutQuad))
+                        shockwavePush.animateTo(0f, MotionTokens.bouncyInteractive())
+                    }
+                    // 4. 专属情境微彩蛋
+                    launch {
+                        clickImpulse.snapTo(1f)
+                        clickImpulse.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = 650, easing = EaseOutQuad)
+                        )
+                    }
                 }
             }
         }
@@ -240,15 +242,18 @@ fun ExpressiveEmptyState(
     ) {
         if (icon != null) {
             val colors = MaterialTheme.colorScheme
-            val palette = DecorPalette(
-                primary = colors.primary,
-                secondary = colors.secondary,
-                tertiary = colors.tertiary,
-                primaryContainer = colors.primaryContainer,
-                tertiaryContainer = colors.tertiaryContainer
-            )
+            val palette = remember(colors) {
+                DecorPalette(
+                    primary = colors.primary,
+                    secondary = colors.secondary,
+                    tertiary = colors.tertiary,
+                    primaryContainer = colors.primaryContainer,
+                    tertiaryContainer = colors.tertiaryContainer
+                )
+            }
             val heroColor = colors.secondaryContainer
             val heroShape = heroShapeFor(decoration)
+            val reusableFrame = remember { DecorFrame() }
 
             Box(
                 contentAlignment = Alignment.Center,
@@ -257,7 +262,7 @@ fun ExpressiveEmptyState(
                 // 外围装饰层：状态仅在 draw 阶段读取，动画期间零重组
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val enter = enterProgress.value
-                    val frame = DecorFrame(
+                    val frame = reusableFrame.update(
                         scale = enter.coerceAtLeast(0f),
                         alpha = ((enter - 0.2f) / 0.8f).coerceIn(0f, 1f),
                         burst = burstProgress.value,
@@ -356,18 +361,41 @@ private class DecorPalette(
     val tertiaryContainer: Color
 )
 
-/** 单帧动画快照（在 draw 阶段构造） */
+/** 单帧动画快照（在 draw 阶段重用，消除高频分配） */
 private class DecorFrame(
-    val scale: Float,
-    val alpha: Float,
-    val burst: Float,
-    val push: Float,
-    val sine: Float,
-    val spin: Float,
-    val riseLoop: Float,
-    val radarLoop: Float,
-    val impulse: Float
-)
+    var scale: Float = 0f,
+    var alpha: Float = 0f,
+    var burst: Float = 0f,
+    var push: Float = 0f,
+    var sine: Float = 0f,
+    var spin: Float = 0f,
+    var riseLoop: Float = 0f,
+    var radarLoop: Float = 0f,
+    var impulse: Float = 0f
+) {
+    fun update(
+        scale: Float,
+        alpha: Float,
+        burst: Float,
+        push: Float,
+        sine: Float,
+        spin: Float,
+        riseLoop: Float,
+        radarLoop: Float,
+        impulse: Float
+    ): DecorFrame {
+        this.scale = scale
+        this.alpha = alpha
+        this.burst = burst
+        this.push = push
+        this.sine = sine
+        this.spin = spin
+        this.riseLoop = riseLoop
+        this.radarLoop = radarLoop
+        this.impulse = impulse
+        return this
+    }
+}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -381,6 +409,15 @@ private fun heroShapeFor(decoration: EmptyStateDecoration): Shape = when (decora
 
 private val DEG_TO_RAD = (PI / 180.0).toFloat()
 private val TWO_PI = (2.0 * PI).toFloat()
+private val SupernovaSparkAngles = floatArrayOf(20f, 80f, 140f, 200f, 260f, 320f)
+
+private val sparkleReusablePath = Path()
+private val quoteMarkReusablePath1 = Path()
+private val quoteMarkReusablePath2 = Path()
+private val ribbonReusablePath = Path()
+private val noteReusablePath = Path()
+private val flapReusablePath = Path()
+private val clipReusablePath = Path()
 
 /** 粒子入场错峰：index 越大越晚弹出，保留弹簧过冲 */
 private fun stagger(burst: Float, index: Int): Float {
@@ -428,36 +465,36 @@ private fun DrawScope.drawHalo(center: Offset, color: Color, radius: Float, alph
 private fun DrawScope.drawSparkle(center: Offset, radius: Float, rotationDeg: Float, color: Color) {
     if (radius <= 0.5f) return
     rotate(rotationDeg, pivot = center) {
-        val path = createSparklePath(center.x, center.y, radius)
+        val path = updateSparklePath(sparkleReusablePath, center.x, center.y, radius)
         drawPath(path, color = color)
         drawPath(path, color = color, style = Stroke(width = radius * 0.18f, join = StrokeJoin.Round))
     }
 }
 
 /** 构造丰满的四芒星路径（控制点略偏向象限，腰部比纯尖角星更厚实） */
-private fun createSparklePath(cx: Float, cy: Float, radius: Float): Path {
+private fun updateSparklePath(path: Path, cx: Float, cy: Float, radius: Float): Path {
     val k = radius * 0.16f
-    return Path().apply {
-        moveTo(cx, cy - radius)
-        quadraticTo(cx + k, cy - k, cx + radius, cy)
-        quadraticTo(cx + k, cy + k, cx, cy + radius)
-        quadraticTo(cx - k, cy + k, cx - radius, cy)
-        quadraticTo(cx - k, cy - k, cx, cy - radius)
-        close()
-    }
+    path.rewind()
+    path.moveTo(cx, cy - radius)
+    path.quadraticTo(cx + k, cy - k, cx + radius, cy)
+    path.quadraticTo(cx + k, cy + k, cx, cy + radius)
+    path.quadraticTo(cx - k, cy + k, cx - radius, cy)
+    path.quadraticTo(cx - k, cy - k, cx, cy - radius)
+    path.close()
+    return path
 }
 
 /** 构造优雅的西文闭合双引号单体路径（上圆下钩，尾端向左轻弯） */
-private fun createQuoteMarkPath(cx: Float, cy: Float, radius: Float, tailLen: Float): Path {
+private fun updateQuoteMarkPath(path: Path, cx: Float, cy: Float, radius: Float, tailLen: Float): Path {
     val headY = cy - tailLen * 0.28f
-    return Path().apply {
-        moveTo(cx, headY - radius)
-        quadraticTo(cx + radius, headY - radius, cx + radius, headY)
-        quadraticTo(cx + radius * 0.7f, headY + tailLen * 0.5f, cx - radius * 0.3f, headY + tailLen)
-        quadraticTo(cx - radius * 0.7f, headY + tailLen * 0.4f, cx - radius, headY + radius * 0.2f)
-        quadraticTo(cx - radius, headY - radius, cx, headY - radius)
-        close()
-    }
+    path.rewind()
+    path.moveTo(cx, headY - radius)
+    path.quadraticTo(cx + radius, headY - radius, cx + radius, headY)
+    path.quadraticTo(cx + radius * 0.7f, headY + tailLen * 0.5f, cx - radius * 0.3f, headY + tailLen)
+    path.quadraticTo(cx - radius * 0.7f, headY + tailLen * 0.4f, cx - radius, headY + radius * 0.2f)
+    path.quadraticTo(cx - radius, headY - radius, cx, headY - radius)
+    path.close()
+    return path
 }
 
 // ============================================================================
@@ -493,9 +530,8 @@ private fun DrawScope.drawSparklesDecoration(p: DecorPalette, f: DecorFrame) {
         val burstDist = (36f + 18f * easeOutCubic(st)) * d * f.scale
         val sparkR = (2.2f * (1f - st * 0.5f)) * d * f.scale
         val sparkAlpha = (1f - st * st) * f.alpha * 0.95f
-        val sparkAngles = floatArrayOf(20f, 80f, 140f, 200f, 260f, 320f)
-        for (i in sparkAngles.indices) {
-            val angRad = (sparkAngles[i] + st * 15f) * DEG_TO_RAD
+        for (i in SupernovaSparkAngles.indices) {
+            val angRad = (SupernovaSparkAngles[i] + st * 15f) * DEG_TO_RAD
             val sparkPos = center + Offset(cos(angRad) * burstDist, sin(angRad) * burstDist)
             val sparkColor = if (i % 2 == 0) p.tertiary else p.primary
             if (i % 2 == 0) {
@@ -643,7 +679,8 @@ private fun DrawScope.drawReadingDecoration(p: DecorPalette, f: DecorFrame) {
         val right = ribbonPos.x + ribbonW / 2
         val top = ribbonPos.y - ribbonH / 2
         val bottom = ribbonPos.y + ribbonH / 2
-        val ribbonPath = Path().apply {
+        val ribbonPath = ribbonReusablePath.apply {
+            rewind()
             moveTo(left, top)
             lineTo(right, top)
             lineTo(right, bottom)
@@ -849,8 +886,8 @@ private fun DrawScope.drawThoughtDecoration(p: DecorPalette, f: DecorFrame) {
     val quoteAlpha = ((0.75f + 0.25f * pulse) * f.alpha + 0.25f * f.impulse).coerceIn(0f, 1f)
 
     rotate(8f + f.sine * 3f, pivot = quotePos) {
-        val q1 = createQuoteMarkPath(quotePos.x - spacing / 2, quotePos.y, quoteR, tailLen)
-        val q2 = createQuoteMarkPath(quotePos.x + spacing / 2, quotePos.y, quoteR, tailLen)
+        val q1 = updateQuoteMarkPath(quoteMarkReusablePath1, quotePos.x - spacing / 2, quotePos.y, quoteR, tailLen)
+        val q2 = updateQuoteMarkPath(quoteMarkReusablePath2, quotePos.x + spacing / 2, quotePos.y, quoteR, tailLen)
         drawPath(q1, color = p.secondary.copy(alpha = quoteAlpha))
         drawPath(q2, color = p.secondary.copy(alpha = quoteAlpha))
     }
@@ -1125,7 +1162,8 @@ private fun DrawScope.drawStackedDecoration(p: DecorPalette, f: DecorFrame) {
         val nB = notePos.y + nSize / 2
 
         // 主体便签（缺右下角）
-        val notePath = Path().apply {
+        val notePath = noteReusablePath.apply {
+            rewind()
             moveTo(nL, nT)
             lineTo(nR, nT)
             lineTo(nR, nB - fold)
@@ -1141,7 +1179,8 @@ private fun DrawScope.drawStackedDecoration(p: DecorPalette, f: DecorFrame) {
         )
 
         // 翻折角（小三角形）
-        val flapPath = Path().apply {
+        val flapPath = flapReusablePath.apply {
+            rewind()
             moveTo(nR - fold, nB)
             lineTo(nR - fold, nB - fold)
             lineTo(nR, nB - fold)
@@ -1182,7 +1221,8 @@ private fun DrawScope.drawStackedDecoration(p: DecorPalette, f: DecorFrame) {
         val xR_in = clipPos.x + 0.6f * d * cs
         val xL_in = clipPos.x - cr2
 
-        val clipPath = Path().apply {
+        val clipPath = clipReusablePath.apply {
+            rewind()
             moveTo(xR_in, clipPos.y + 1f * d * cs)
             lineTo(xR_in, yB - 1f * d * cs)
             quadraticTo(xR_in, yB, (xR_in + xL_in) / 2, yB)

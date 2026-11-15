@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.ButtonGroup as M3ButtonGroup
 import com.dollchestra.aperire.domain.system.AppearanceSettings
@@ -102,7 +104,8 @@ class ButtonGroupScope {
         onClick: () -> Unit,
         icon: ImageVector? = null,
         enabled: Boolean = true,
-        weight: Float = Float.NaN
+        weight: Float = Float.NaN,
+        key: Any? = null
     ) {
         items.add(
             ButtonGroupItemData(
@@ -111,7 +114,8 @@ class ButtonGroupScope {
                 onClick = onClick,
                 icon = icon,
                 enabled = enabled,
-                weight = weight
+                weight = weight,
+                key = key
             )
         )
     }
@@ -125,7 +129,8 @@ class ButtonGroupScope {
         onSelect: (T) -> Unit,
         label: (T) -> String,
         icon: ((T) -> ImageVector?)? = null,
-        enabled: (T) -> Boolean = { true }
+        enabled: (T) -> Boolean = { true },
+        key: ((T) -> Any)? = null
     ) {
         items.forEach { data ->
             item(
@@ -133,7 +138,8 @@ class ButtonGroupScope {
                 selected = isSelected(data),
                 onClick = { onSelect(data) },
                 icon = icon?.invoke(data),
-                enabled = enabled(data)
+                enabled = enabled(data),
+                key = key?.invoke(data)
             )
         }
     }
@@ -146,7 +152,8 @@ internal data class ButtonGroupItemData(
     val icon: ImageVector? = null,
     val customIcon: (@Composable () -> Unit)? = null,
     val enabled: Boolean = true,
-    val weight: Float = Float.NaN
+    val weight: Float = Float.NaN,
+    val key: Any? = null
 )
 
 // =============================================================================
@@ -162,6 +169,7 @@ fun ButtonGroup(
     modifier: Modifier = Modifier,
     title: String? = null,
     variant: ButtonGroupVariant = ButtonGroupVariant.Connected,
+    minItemWidth: Dp? = null,
     content: ButtonGroupScope.() -> Unit
 ) {
     val scope = ButtonGroupScope().apply(content)
@@ -169,7 +177,8 @@ fun ButtonGroup(
         items = scope.items,
         modifier = modifier,
         title = title,
-        variant = variant
+        variant = variant,
+        minItemWidth = minItemWidth
     )
 }
 
@@ -186,6 +195,7 @@ fun <T> ButtonGroup(
     title: String? = null,
     variant: ButtonGroupVariant = ButtonGroupVariant.Connected,
     enabled: Boolean = true,
+    minItemWidth: Dp? = null,
     itemIcon: ((T) -> ImageVector?)? = null,
     itemLabel: @Composable (T) -> String = { it.toString() }
 ) {
@@ -202,7 +212,8 @@ fun <T> ButtonGroup(
         items = itemDataList,
         modifier = modifier,
         title = title,
-        variant = variant
+        variant = variant,
+        minItemWidth = minItemWidth
     )
 }
 
@@ -218,7 +229,8 @@ fun ButtonGroup(
     modifier: Modifier = Modifier,
     title: String? = null,
     variant: ButtonGroupVariant = ButtonGroupVariant.Connected,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    minItemWidth: Dp? = null
 ) {
     val itemDataList = items.mapIndexed { index, item ->
         ButtonGroupItemData(
@@ -233,7 +245,8 @@ fun ButtonGroup(
         items = itemDataList,
         modifier = modifier,
         title = title,
-        variant = variant
+        variant = variant,
+        minItemWidth = minItemWidth
     )
 }
 
@@ -247,7 +260,8 @@ internal fun ButtonGroupContainer(
     items: List<ButtonGroupItemData>,
     modifier: Modifier = Modifier,
     title: String? = null,
-    variant: ButtonGroupVariant = ButtonGroupVariant.Connected
+    variant: ButtonGroupVariant = ButtonGroupVariant.Connected,
+    minItemWidth: Dp? = null
 ) {
     if (items.isEmpty()) return
 
@@ -267,13 +281,13 @@ internal fun ButtonGroupContainer(
 
         when (variant) {
             ButtonGroupVariant.Connected -> {
-                ConnectedButtonGroupRow(items = items)
+                ConnectedButtonGroupRow(items = items, minItemWidth = minItemWidth)
             }
             ButtonGroupVariant.Standard -> {
-                StandardButtonGroupRow(items = items, scrollable = false)
+                StandardButtonGroupRow(items = items, scrollable = false, minItemWidth = minItemWidth)
             }
             ButtonGroupVariant.Scrollable -> {
-                StandardButtonGroupRow(items = items, scrollable = true)
+                StandardButtonGroupRow(items = items, scrollable = true, minItemWidth = minItemWidth)
             }
         }
     }
@@ -282,7 +296,8 @@ internal fun ButtonGroupContainer(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ConnectedButtonGroupRow(
-    items: List<ButtonGroupItemData>
+    items: List<ButtonGroupItemData>,
+    minItemWidth: Dp? = null
 ) {
     val count = items.size
     val containerColor = MaterialTheme.colorScheme.surfaceBright
@@ -298,10 +313,19 @@ private fun ConnectedButtonGroupRow(
             val shapes = connectedButtonShapes(index, count)
             val weight = if (item.weight.isNaN()) 1f else item.weight
 
+            val itemModifier = Modifier
+                .then(if (minItemWidth != null) Modifier.defaultMinSize(minWidth = minItemWidth) else Modifier)
+                .weight(weight)
+                .height(44.dp)
+
+            val stableKey = item.key ?: (index to item.label)
+            val interactionSource = remember(stableKey) { MutableInteractionSource() }
+
             ToggleButton(
                 checked = item.selected,
                 onCheckedChange = { if (item.enabled) item.onClick() },
                 shapes = shapes,
+                interactionSource = interactionSource,
                 enabled = item.enabled,
                 colors = ToggleButtonDefaults.toggleButtonColors(
                     containerColor = containerColor,
@@ -311,9 +335,7 @@ private fun ConnectedButtonGroupRow(
                     disabledContainerColor = containerColor.copy(alpha = 0.38f),
                     disabledContentColor = contentColor.copy(alpha = 0.38f)
                 ),
-                modifier = Modifier
-                    .weight(weight)
-                    .height(44.dp)
+                modifier = itemModifier
             ) {
                 if (item.customIcon != null) {
                     Box(
@@ -356,6 +378,7 @@ fun <T> StandardButtonGroupRow(
     expandedRatio: Float = ButtonGroupDefaults.ExpandedRatio,
     scrollable: Boolean = false,
     enabled: Boolean = true,
+    minItemWidth: Dp? = null,
     itemIcon: ((T) -> ImageVector?)? = null,
     customIcon: (@Composable (T) -> Unit)? = null,
     itemLabel: @Composable (T) -> String = { it.toString() }
@@ -374,6 +397,7 @@ fun <T> StandardButtonGroupRow(
         items = itemDataList,
         scrollable = scrollable,
         expandedRatio = expandedRatio,
+        minItemWidth = minItemWidth,
         modifier = modifier
     )
 }
@@ -384,6 +408,7 @@ internal fun StandardButtonGroupRow(
     items: List<ButtonGroupItemData>,
     scrollable: Boolean = false,
     expandedRatio: Float = ButtonGroupDefaults.ExpandedRatio,
+    minItemWidth: Dp? = null,
     modifier: Modifier = Modifier
 ) {
     val containerColor = MaterialTheme.colorScheme.surfaceBright
@@ -398,10 +423,11 @@ internal fun StandardButtonGroupRow(
             horizontalArrangement = ButtonGroupDefaults.HorizontalArrangement,
             modifier = groupModifier
         ) {
-            items.forEach { item ->
+            items.forEachIndexed { index, item ->
                 customItem(
                     buttonGroupContent = {
-                        val interactionSource = remember { MutableInteractionSource() }
+                        val stableKey = item.key ?: (index to item.label)
+                        val interactionSource = remember(stableKey) { MutableInteractionSource() }
                         val hasAnyIcon = item.icon != null || item.customIcon != null
                         val compressionLimit = if (hasAnyIcon) {
                             ButtonDefaults.ButtonWithIconContentPadding
@@ -410,6 +436,13 @@ internal fun StandardButtonGroupRow(
                         }
                         val itemModifier = Modifier
                             .animateWidth(interactionSource = interactionSource, compressionLimit = compressionLimit)
+                            .then(
+                                if (minItemWidth != null) {
+                                    Modifier.defaultMinSize(minWidth = minItemWidth)
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .then(
                                 if (!item.weight.isNaN()) {
                                     Modifier.weight(item.weight)

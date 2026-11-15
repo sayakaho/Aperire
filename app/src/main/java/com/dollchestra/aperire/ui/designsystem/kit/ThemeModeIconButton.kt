@@ -8,7 +8,6 @@ import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.PlainTooltip
@@ -31,7 +30,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 /**
  * 全局主题模式切换按钮，支持跟随系统、浅色与深色循环切换。
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThemeModeIconButton(
     darkMode: DarkModePreference,
@@ -51,9 +50,7 @@ fun ThemeModeIconButton(
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
         tooltip = {
-            PlainTooltip(
-                caretShape = TooltipDefaults.caretShape()
-            ) {
+            PlainTooltip {
                 Text(tooltipText)
             }
         },

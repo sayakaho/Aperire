@@ -36,11 +36,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -64,6 +66,22 @@ import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
 import com.dollchestra.aperire.ui.designsystem.theme.toHex
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private val ValueOverlayBrush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black))
+
+private val RainbowBrush = Brush.horizontalGradient(
+    listOf(
+        Color(0xFFFF0000), // 0 Red
+        Color(0xFFFFFF00), // 60 Yellow
+        Color(0xFF00FF00), // 120 Green
+        Color(0xFF00FFFF), // 180 Cyan
+        Color(0xFF0000FF), // 240 Blue
+        Color(0xFFFF00FF), // 300 Magenta
+        Color(0xFFFF0000)  // 360 Red
+    )
+)
+
+private val CursorShadowColor = Color.Black.copy(alpha = 0.5f)
 
 /**
  * 将 Compose [Color] 转换为 HSV 浮点数组（[0] 为色相 0~360f，[1] 为饱和度 0~1f，[2] 为明度 0~1f）。
@@ -130,6 +148,9 @@ fun ColorPickerDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val currentOnConfirm by rememberUpdatedState(onConfirm)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+
     val initialColor = remember(initialColorHex) { parseHexColor(initialColorHex) }
     val initialHsv = remember(initialColor) { colorToHsv(initialColor) }
 
@@ -143,7 +164,7 @@ fun ColorPickerDialog(
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = currentOnDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -192,7 +213,7 @@ fun ColorPickerDialog(
                     onHexInputChange = { newHexText ->
                         hexInput = newHexText
                         val clean = newHexText.trim().removePrefix("#")
-                        if (clean.length == 6 && clean.all { it in "0123456789ABCDEFabcdef" }) {
+                        if (clean.length == 6) {
                             val parsed = parseHexColor(clean)
                             val hsv = colorToHsv(parsed)
                             hue = hsv[0]
@@ -210,7 +231,7 @@ fun ColorPickerDialog(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onDismiss) {
+                    TextButton(onClick = currentOnDismiss) {
                         Text(
                             text = stringResource(R.string.action_cancel),
                             color = MaterialTheme.colorScheme.primary,
@@ -220,7 +241,7 @@ fun ColorPickerDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                     TextButton(
                         onClick = {
-                            onConfirm(currentColor.toHex())
+                            currentOnConfirm(currentColor.toHex())
                         }
                     ) {
                         Text(
@@ -256,19 +277,9 @@ fun ColorPickerContent(
         hsvToColor(hue, 1f, 1f)
     }
 
-    val rainbowBrush = remember {
-        Brush.horizontalGradient(
-            colors = listOf(
-                Color(0xFFFF0000), // 0 Red
-                Color(0xFFFFFF00), // 60 Yellow
-                Color(0xFF00FF00), // 120 Green
-                Color(0xFF00FFFF), // 180 Cyan
-                Color(0xFF0000FF), // 240 Blue
-                Color(0xFFFF00FF), // 300 Magenta
-                Color(0xFFFF0000)  // 360 Red
-            )
-        )
-    }
+    val currentOnSaturationChange by rememberUpdatedState(onSaturationChange)
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val hueThumbInteractionSource = remember { MutableInteractionSource() }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -283,8 +294,8 @@ fun ColorPickerContent(
                 .background(currentColor)
         )
 
-        // 2D HSV 饱和度-明度交互画板
-        Canvas(
+        // 2D HSV 饱和度-明度交互画板（绘制阶段渐变缓存）
+        Spacer(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(175.dp)
@@ -292,50 +303,49 @@ fun ColorPickerContent(
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
-                        onSaturationChange((down.position.x / size.width).coerceIn(0f, 1f))
-                        onValueChange((1f - (down.position.y / size.height)).coerceIn(0f, 1f))
+                        currentOnSaturationChange((down.position.x / size.width).coerceIn(0f, 1f))
+                        currentOnValueChange((1f - (down.position.y / size.height)).coerceIn(0f, 1f))
                         drag(down.id) { change ->
                             change.consume()
-                            onSaturationChange((change.position.x / size.width).coerceIn(0f, 1f))
-                            onValueChange((1f - (change.position.y / size.height)).coerceIn(0f, 1f))
+                            currentOnSaturationChange((change.position.x / size.width).coerceIn(0f, 1f))
+                            currentOnValueChange((1f - (change.position.y / size.height)).coerceIn(0f, 1f))
                         }
                     }
                 }
-        ) {
-            // 1. 横向渐变：白色 -> 当前纯色相
-            val satBrush = Brush.horizontalGradient(
-                colors = listOf(Color.White, hueColor),
-                startX = 0f,
-                endX = size.width
-            )
-            drawRect(brush = satBrush)
+                .drawWithCache {
+                    val satBrush = Brush.horizontalGradient(listOf(Color.White, hueColor))
+                    val outerStroke = 3.dp.toPx()
+                    val innerStroke = 2.dp.toPx()
+                    val outerRadius = 11.dp.toPx()
+                    val innerRadius = 10.dp.toPx()
 
-            // 2. 纵向渐变覆盖：透明 -> 纯黑色
-            val valBrush = Brush.verticalGradient(
-                colors = listOf(Color.Transparent, Color.Black),
-                startY = 0f,
-                endY = size.height
-            )
-            drawRect(brush = valBrush)
+                    onDrawBehind {
+                        // 1. 横向渐变：白色 -> 当前纯色相
+                        drawRect(brush = satBrush)
 
-            // 3. 高对比度环形准心游标 (外圈暗影 + 内圈高光白)
-            val cx = saturation * size.width
-            val cy = (1f - value) * size.height
-            val centerOffset = Offset(cx, cy)
+                        // 2. 纵向渐变覆盖：透明 -> 纯黑色
+                        drawRect(brush = ValueOverlayBrush)
 
-            drawCircle(
-                color = Color.Black.copy(alpha = 0.5f),
-                radius = 11.dp.toPx(),
-                center = centerOffset,
-                style = Stroke(width = 3.dp.toPx())
-            )
-            drawCircle(
-                color = Color.White,
-                radius = 10.dp.toPx(),
-                center = centerOffset,
-                style = Stroke(width = 2.dp.toPx())
-            )
-        }
+                        // 3. 高对比度环形准心游标 (外圈暗影 + 内圈高光白)
+                        val cx = saturation * size.width
+                        val cy = (1f - value) * size.height
+                        val centerOffset = Offset(cx, cy)
+
+                        drawCircle(
+                            color = CursorShadowColor,
+                            radius = outerRadius,
+                            center = centerOffset,
+                            style = Stroke(width = outerStroke)
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = innerRadius,
+                            center = centerOffset,
+                            style = Stroke(width = innerStroke)
+                        )
+                    }
+                }
+        )
 
         // 色相控制区 (Hue Slider)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -373,12 +383,12 @@ fun ColorPickerContent(
                             .fillMaxWidth()
                             .height(14.dp)
                             .clip(CircleShape)
-                            .background(rainbowBrush)
+                            .background(RainbowBrush)
                     )
                 },
                 thumb = {
                     SliderDefaults.Thumb(
-                        interactionSource = remember { MutableInteractionSource() },
+                        interactionSource = hueThumbInteractionSource,
                         colors = SliderDefaults.colors(
                             thumbColor = MaterialTheme.colorScheme.primary
                         )
