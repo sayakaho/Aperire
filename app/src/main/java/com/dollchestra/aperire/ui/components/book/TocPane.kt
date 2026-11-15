@@ -47,11 +47,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
@@ -59,13 +57,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.ui.designsystem.icons.MyLocationIcon
+import com.dollchestra.aperire.ui.designsystem.kit.rememberIsolatedNestedScrollConnection
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -86,28 +84,34 @@ data class FlatTocItem(
  * 将多叉树状目录结构递归展平为适合 [LazyColumn] 高性能渲染的一维扁平列表。
  */
 fun flattenAllNodes(nodes: List<TocNode>): List<FlatTocItem> {
-    val result = mutableListOf<FlatTocItem>()
+    if (nodes.isEmpty()) return emptyList()
+    val result = ArrayList<FlatTocItem>(nodes.size * 2)
     for (topNode in nodes) {
-        val topId = topNode.id
-        fun traverse(item: TocNode, currentVisualDepth: Int) {
-            val isDivider = item.targetChapterIndex == null
-            val selfDepth = if (isDivider) 0 else currentVisualDepth
-            result.add(
-                FlatTocItem(
-                    node = item,
-                    topLevelId = topId,
-                    visualDepth = selfDepth
-                )
-            )
-
-            val nextDepth = if (isDivider) 0 else currentVisualDepth + 1
-            for (child in item.children) {
-                traverse(child, nextDepth)
-            }
-        }
-        traverse(topNode, 0)
+        appendFlattenedNode(topNode, topNode.id, 0, result)
     }
     return result
+}
+
+private fun appendFlattenedNode(
+    item: TocNode,
+    topId: String,
+    currentVisualDepth: Int,
+    result: MutableList<FlatTocItem>
+) {
+    val isDivider = item.targetChapterIndex == null
+    val selfDepth = if (isDivider) 0 else currentVisualDepth
+    result.add(
+        FlatTocItem(
+            node = item,
+            topLevelId = topId,
+            visualDepth = selfDepth
+        )
+    )
+
+    val nextDepth = if (isDivider) 0 else currentVisualDepth + 1
+    for (child in item.children) {
+        appendFlattenedNode(child, topId, nextDepth, result)
+    }
 }
 
 private const val PRE_JUMP_WINDOW_ITEMS = 8
@@ -200,12 +204,11 @@ fun TopNodeRail(
                         .height(34.dp)
                         .clip(PillShape)
                         .background(
-                            color = if (isCurrentReading) {
+                            if (isCurrentReading) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
                                 MaterialTheme.colorScheme.surfaceBright
-                            },
-                            shape = PillShape
+                            }
                         )
                         .clickable { onSelectTopNode(node) }
                         .padding(horizontal = 14.dp)
@@ -247,10 +250,8 @@ fun TocPane(
     val coroutineScope = rememberCoroutineScope()
     var activeScrollJob by remember { mutableStateOf<Job?>(null) }
 
-    val currentReadingPos by remember(flatItems, currentChapterIndex) {
-        derivedStateOf {
-            flatItems.indexOfFirst { it.node.targetChapterIndex == currentChapterIndex }
-        }
+    val currentReadingPos = remember(flatItems, currentChapterIndex) {
+        flatItems.indexOfFirst { it.node.targetChapterIndex == currentChapterIndex }
     }
 
     LaunchedEffect(currentChapterIndex, flatItems) {
@@ -272,57 +273,38 @@ fun TocPane(
             if (!showLocateFab || currentReadingPos < 0) {
                 false
             } else {
-                val visibleIndices = listState.layoutInfo.visibleItemsInfo.map { it.index }
-                visibleIndices.isNotEmpty() && !visibleIndices.contains(currentReadingPos)
+                val items = listState.layoutInfo.visibleItemsInfo
+                items.isNotEmpty() && items.none { it.index == currentReadingPos }
             }
         }
     }
 
     val listOverscrollEffect = rememberOverscrollEffect()
-    val listNestedScrollConnection = remember(listOverscrollEffect, isolateNestedScroll) {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (available.y != 0f && (isolateNestedScroll || source == NestedScrollSource.SideEffect)) {
-                    listOverscrollEffect?.applyToScroll(available, source) { Offset.Zero }
-                    return Offset(x = 0f, y = available.y)
-                }
-                return Offset.Zero
-            }
+    val listNestedScrollConnection = rememberIsolatedNestedScrollConnection(listOverscrollEffect, isolateNestedScroll)
 
-            override suspend fun onPostFling(
-                consumed: Velocity,
-                available: Velocity
-            ): Velocity {
-                if (available.y != 0f) {
-                    listOverscrollEffect?.applyToFling(available) { Velocity.Zero }
-                    return Velocity(x = 0f, y = available.y)
-                }
-                return Velocity.Zero
-            }
-        }
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val guideLineColor = remember(primaryColor) { primaryColor.copy(alpha = 0.22f) }
+    val dividerLineColor = remember(primaryColor) { primaryColor.copy(alpha = 0.25f) }
+
+    val typography = MaterialTheme.typography
+    val chapterTextStyle = remember(typography) {
+        typography.bodyLarge.copy(
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            lineHeightStyle = LineHeightStyle(
+                alignment = LineHeightStyle.Alignment.Center,
+                trim = LineHeightStyle.Trim.Both
+            )
+        )
     }
-
-    val guideLineColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-    val dividerLineColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-
-    val chapterTextStyle = MaterialTheme.typography.bodyLarge.copy(
-        platformStyle = PlatformTextStyle(includeFontPadding = false),
-        lineHeightStyle = LineHeightStyle(
-            alignment = LineHeightStyle.Alignment.Center,
-            trim = LineHeightStyle.Trim.Both
+    val sectionHeaderTextStyle = remember(typography) {
+        typography.labelLarge.copy(
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            lineHeightStyle = LineHeightStyle(
+                alignment = LineHeightStyle.Alignment.Center,
+                trim = LineHeightStyle.Trim.Both
+            )
         )
-    )
-    val sectionHeaderTextStyle = MaterialTheme.typography.labelLarge.copy(
-        platformStyle = PlatformTextStyle(includeFontPadding = false),
-        lineHeightStyle = LineHeightStyle(
-            alignment = LineHeightStyle.Alignment.Center,
-            trim = LineHeightStyle.Trim.Both
-        )
-    )
+    }
 
     Box(modifier = modifier) {
         LazyColumn(
@@ -370,21 +352,32 @@ fun TocPane(
                 } else {
                     val visualDepth = item.visualDepth
                     val baseIndentDp = (visualDepth * 18).dp
+                    val guideLineModifier = if (visualDepth > 0) {
+                        Modifier.drawWithCache {
+                            val strokeWidthPx = 1.dp.toPx()
+                            val lineXs = FloatArray(visualDepth) { depthIndex ->
+                                (depthIndex * 18 + 14).dp.toPx()
+                            }
+                            onDrawBehind {
+                                val height = size.height
+                                for (lineX in lineXs) {
+                                    drawLine(
+                                        color = guideLineColor,
+                                        start = Offset(lineX, 0f),
+                                        end = Offset(lineX, height),
+                                        strokeWidth = strokeWidthPx
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
 
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .drawBehind {
-                                for (depth in 1..visualDepth) {
-                                    val lineX = ((depth - 1) * 18 + 14).dp.toPx()
-                                    drawLine(
-                                        color = guideLineColor,
-                                        start = Offset(lineX, 0f),
-                                        end = Offset(lineX, size.height),
-                                        strokeWidth = 1.dp.toPx()
-                                    )
-                                }
-                            }
+                            .then(guideLineModifier)
                             .padding(vertical = 1.dp)
                     ) {
                         Surface(

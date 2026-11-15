@@ -21,13 +21,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawOutline
@@ -101,16 +101,22 @@ fun CoverBlurBackdrop(
         if (hasCover) {
             val blurModifier = Modifier
                 .fillMaxSize()
-                .scale(scale)
                 .then(if (!isPreblurred && blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier)
-                .graphicsLayer { alpha = imageAlpha }
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = imageAlpha
+                }
 
             if (coverFile != null) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
+                val request = remember(context, coverFile) {
+                    ImageRequest.Builder(context)
                         .data(coverFile)
                         .crossfade(true)
-                        .build(),
+                        .build()
+                }
+                AsyncImage(
+                    model = request,
                     contentDescription = null,
                     alignment = alignment,
                     contentScale = ContentScale.Crop,
@@ -135,35 +141,39 @@ fun CoverBlurBackdrop(
                     )
                 }
                 is CoverBlurScrim.HeroGradient -> {
+                    val gradientBrush = remember(scrim.surfaceColor) {
+                        Brush.verticalGradient(
+                            listOf(
+                                scrim.surfaceColor.copy(alpha = 0.50f),
+                                scrim.surfaceColor.copy(alpha = 0.15f),
+                                scrim.surfaceColor.copy(alpha = 0.65f),
+                                scrim.surfaceColor
+                            )
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        scrim.surfaceColor.copy(alpha = 0.50f),
-                                        scrim.surfaceColor.copy(alpha = 0.15f),
-                                        scrim.surfaceColor.copy(alpha = 0.65f),
-                                        scrim.surfaceColor
-                                    )
-                                )
-                            )
+                            .background(gradientBrush)
                     )
                 }
             }
         } else {
+            val surfaceContainerHigh = MaterialTheme.colorScheme.surfaceContainerHigh
+            val surface = MaterialTheme.colorScheme.surface
+            val fallbackBrush = remember(surfaceContainerHigh, surface) {
+                Brush.verticalGradient(
+                    listOf(
+                        surfaceContainerHigh.copy(alpha = 0.6f),
+                        surfaceContainerHigh.copy(alpha = 0.2f),
+                        surface
+                    )
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
-                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.2f),
-                                MaterialTheme.colorScheme.surface
-                            )
-                        )
-                    )
+                    .background(fallbackBrush)
             )
         }
     }
@@ -233,58 +243,67 @@ private fun Modifier.pageBlock(
         val rimStroke = Stroke(width = 1.dp.toPx())
         val rimColor = contactShadowColor.copy(alpha = 0.08f * alpha)
 
+        val widthMinusDepth = size.width - depth
+        val heightMinusDepth = size.height - depth
+
         val horizontalAoBrush = Brush.horizontalGradient(
             colors = listOf(Color.Black.copy(alpha = 0.22f * alpha), Color.Transparent),
-            startX = size.width - depth,
-            endX = size.width - depth + aoWidth
+            startX = widthMinusDepth,
+            endX = widthMinusDepth + aoWidth
         )
         val verticalAoBrush = Brush.verticalGradient(
             colors = listOf(Color.Black.copy(alpha = 0.22f * alpha), Color.Transparent),
-            startY = size.height - depth,
-            endY = size.height - depth + aoWidth
+            startY = heightMinusDepth,
+            endY = heightMinusDepth + aoWidth
         )
 
-        val verticalLines = Array(layers) { i ->
-            val x = size.width - depth + depth * (i + 1) / (layers + 1)
-            Offset(x, 0f) to Offset(x, size.height - depth)
+        val horizontalAoTopLeft = Offset(widthMinusDepth, 0f)
+        val horizontalAoSize = Size(aoWidth, heightMinusDepth + aoWidth)
+        val verticalAoTopLeft = Offset(0f, heightMinusDepth)
+        val verticalAoSize = Size(widthMinusDepth + aoWidth, aoWidth)
+
+        val pageLinesPath = Path().apply {
+            for (i in 1..layers) {
+                val step = depth * i / (layers + 1)
+                val x = widthMinusDepth + step
+                moveTo(x, 0f)
+                lineTo(x, heightMinusDepth)
+                val y = heightMinusDepth + step
+                moveTo(0f, y)
+                lineTo(widthMinusDepth, y)
+            }
         }
-        val horizontalLines = Array(layers) { i ->
-            val y = size.height - depth + depth * (i + 1) / (layers + 1)
-            Offset(0f, y) to Offset(size.width - depth, y)
-        }
+        val pageLineStroke = Stroke(width = hair)
 
         onDrawBehind {
             drawOutline(outline = blockOutline, brush = blockBrush)
-            for (line in verticalLines) {
-                drawLine(
-                    color = pageLineColor,
-                    start = line.first,
-                    end = line.second,
-                    strokeWidth = hair
-                )
-            }
-            for (line in horizontalLines) {
-                drawLine(
-                    color = pageLineColor,
-                    start = line.first,
-                    end = line.second,
-                    strokeWidth = hair
-                )
-            }
-
+            drawPath(path = pageLinesPath, color = pageLineColor, style = pageLineStroke)
             drawRect(
                 brush = horizontalAoBrush,
-                topLeft = Offset(size.width - depth, 0f),
-                size = Size(aoWidth, size.height - depth + aoWidth)
+                topLeft = horizontalAoTopLeft,
+                size = horizontalAoSize
             )
             drawRect(
                 brush = verticalAoBrush,
-                topLeft = Offset(0f, size.height - depth),
-                size = Size(size.width - depth + aoWidth, aoWidth)
+                topLeft = verticalAoTopLeft,
+                size = verticalAoSize
             )
             drawOutline(outline = blockOutline, color = rimColor, style = rimStroke)
         }
     }
+
+private val COVER_HIGHLIGHT_STOPS = arrayOf(
+    0.00f to Color.White.copy(alpha = 0.12f),
+    0.35f to Color.Transparent,
+    1.00f to Color.Black.copy(alpha = 0.08f)
+)
+
+private val COVER_SPINE_STOPS = arrayOf(
+    0.00f to Color.Black.copy(alpha = 0.12f),
+    0.28f to Color.Black.copy(alpha = 0.26f),
+    0.52f to Color.White.copy(alpha = 0.18f),
+    1.00f to Color.Transparent
+)
 
 /**
  * 封面物理光影层：在封面内容之上单层绘制微覆膜高光、书脊折痕与防融边微切口线，消除多层 Box 布局开销。
@@ -295,11 +314,7 @@ internal fun Modifier.coverLighting(
     showSpineLine: Boolean = true
 ): Modifier = this.drawWithCache {
     val highlightBrush = Brush.linearGradient(
-        colorStops = arrayOf(
-            0.00f to Color.White.copy(alpha = 0.12f),
-            0.35f to Color.Transparent,
-            1.00f to Color.Black.copy(alpha = 0.08f)
-        ),
+        colorStops = COVER_HIGHLIGHT_STOPS,
         start = Offset.Zero,
         end = Offset(size.width, size.height)
     )
@@ -307,12 +322,7 @@ internal fun Modifier.coverLighting(
     val hingeWidth = size.width * 0.10f
     val spineBrush = if (showSpineLine) {
         Brush.horizontalGradient(
-            colorStops = arrayOf(
-                0.00f to Color.Black.copy(alpha = 0.12f),
-                0.28f to Color.Black.copy(alpha = 0.26f),
-                0.52f to Color.White.copy(alpha = 0.18f),
-                1.00f to Color.Transparent
-            ),
+            colorStops = COVER_SPINE_STOPS,
             startX = 0f,
             endX = hingeWidth
         )
@@ -320,6 +330,7 @@ internal fun Modifier.coverLighting(
 
     val outline = coverShape.createOutline(size, layoutDirection, this)
     val strokeStyle = Stroke(width = 0.5.dp.toPx())
+    val spineSize = if (showSpineLine) Size(hingeWidth, size.height) else Size.Zero
 
     onDrawWithContent {
         drawContent()
@@ -329,7 +340,7 @@ internal fun Modifier.coverLighting(
         if (showSpineLine && spineBrush != null) {
             drawRect(
                 brush = spineBrush,
-                size = Size(hingeWidth, size.height)
+                size = spineSize
             )
         }
 
@@ -380,6 +391,15 @@ internal enum class VerticalGlyphMode {
 internal data class VerticalPresentationGlyph(
     val text: String,
     val mode: VerticalGlyphMode = VerticalGlyphMode.Upright
+)
+
+private class MeasuredVerticalGlyph(
+    val centerX: Float,
+    val centerY: Float,
+    val drawX: Float,
+    val drawY: Float,
+    val glyph: VerticalPresentationGlyph,
+    val textResult: TextLayoutResult? = null
 )
 
 // Normalize ASCII/halfwidth punctuation into bundled source_han_serif_bold glyphs so vertical rotation never hits missing U+FE10..U+FE4F codepoints.
@@ -537,6 +557,16 @@ private data class VerticalDaisanTier(
     val padVerticalDp: Float
 )
 
+private val STATIC_DAISAN_TIERS = listOf(
+    VerticalDaisanTier(13.8f, 3.5f, 5.0f, 6, 9f, 12f),
+    VerticalDaisanTier(12.6f, 2.5f, 4.5f, 8, 8f, 11f),
+    VerticalDaisanTier(11.2f, 2.0f, 3.5f, 10, 7f, 10f),
+    VerticalDaisanTier(9.8f, 1.6f, 2.8f, 12, 6.5f, 9f),
+    VerticalDaisanTier(8.4f, 1.2f, 2.2f, 14, 6f, 8f),
+    VerticalDaisanTier(7.2f, 1.0f, 1.8f, 16, 5.5f, 7f)
+)
+private val SHORT_TITLE_TIER = VerticalDaisanTier(15f, 3.5f, 5.0f, 6, 9f, 12f)
+
 internal fun planVerticalDaisanLayout(
     title: String,
     maxDaisanWidthDp: Float = 100f,
@@ -547,25 +577,9 @@ internal fun planVerticalDaisanLayout(
         .map(::toVerticalPresentationGlyph)
         .ifEmpty { listOf(VerticalPresentationGlyph("书")) }
 
-    val tiers = listOf(
-        VerticalDaisanTier(
-            glyphSizeDp = if (glyphs.size <= 4) 15f else 13.8f,
-            glyphGapDp = 3.5f,
-            colGapDp = 5.0f,
-            preferredMaxRows = 6,
-            padHorizontalDp = 9f,
-            padVerticalDp = 12f
-        ),
-        VerticalDaisanTier(12.6f, 2.5f, 4.5f, 8, 8f, 11f),
-        VerticalDaisanTier(11.2f, 2.0f, 3.5f, 10, 7f, 10f),
-        VerticalDaisanTier(9.8f, 1.6f, 2.8f, 12, 6.5f, 9f),
-        VerticalDaisanTier(8.4f, 1.2f, 2.2f, 14, 6f, 8f),
-        VerticalDaisanTier(7.2f, 1.0f, 1.8f, 16, 5.5f, 7f)
-    )
-
     val startTier = if (glyphs.size <= 6) 0 else 1
-    for (i in startTier until tiers.size) {
-        val tier = tiers[i]
+    for (i in startTier until STATIC_DAISAN_TIERS.size) {
+        val tier = if (i == 0 && glyphs.size <= 4) SHORT_TITLE_TIER else STATIC_DAISAN_TIERS[i]
         val cellSize = tier.glyphSizeDp * DAISAN_GLYPH_CELL_RATIO
         val availH = (maxDaisanHeightDp - tier.padVerticalDp * 2f).coerceAtLeast(cellSize)
         val availW = (maxDaisanWidthDp - tier.padHorizontalDp * 2f).coerceAtLeast(cellSize)
@@ -588,7 +602,7 @@ internal fun planVerticalDaisanLayout(
             )
         }
 
-        if (i == tiers.lastIndex) {
+        if (i == STATIC_DAISAN_TIERS.lastIndex) {
             val fullCols = kotlin.math.ceil(glyphs.size / maxRowsByHeight.toFloat()).toInt()
             val fullWidth = fullCols * cellSize + (fullCols - 1) * tier.colGapDp
             if (fullWidth <= availW) {
@@ -646,16 +660,15 @@ fun resolveCoverFileHandle(
  */
 fun resolveCoverFile(
     context: Context,
-    @Suppress("UNUSED_PARAMETER") bookId: Long?,
     coverPath: String?,
     bookUuid: String? = null
-): java.io.File? {
+): File? {
     val candidateKeys = listOfNotNull(
         coverPath?.takeIf { it.isNotBlank() },
         bookUuid?.takeIf { it.isNotBlank() }?.let { BookStorageHelper.resolveCoverRelativePath(it) }
     ).distinct()
     return candidateKeys.firstNotNullOfOrNull { relativePath ->
-        val file = java.io.File(context.filesDir, relativePath)
+        val file = File(context.filesDir, relativePath)
         if (file.isFile && file.length() > 0L) file else null
     }
 }
@@ -730,21 +743,19 @@ fun BookCoverArtwork(
                 .clip(shape)
                 .coverLighting(shape, cutEdgeColor, showSpineLine)
         )
-        return
-    }
+    } else {
+        val palette = rememberCoverArtworkPalette(title, isDark)
+        val titleFontFamily = MaterialTheme.typography.headlineLarge.fontFamily ?: FontFamily.Serif
+        val cleanTitle = remember(title) { title.trim().ifEmpty { "Untitled" } }
+        val isCjk = remember(cleanTitle) { isCjkBookTitle(cleanTitle) }
+        val firstGlyph = remember(cleanTitle) { splitUnicodeGlyphs(cleanTitle).firstOrNull() ?: "书" }
+        val textMeasurer = rememberTextMeasurer(cacheSize = 64)
 
-    val palette = rememberCoverArtworkPalette(title, isDark)
-    val titleFontFamily = MaterialTheme.typography.headlineLarge.fontFamily ?: FontFamily.Serif
-    val cleanTitle = remember(title) { title.trim().ifEmpty { "Untitled" } }
-    val isCjk = remember(cleanTitle) { isCjkBookTitle(cleanTitle) }
-    val firstGlyph = remember(cleanTitle) { splitUnicodeGlyphs(cleanTitle).firstOrNull() ?: "书" }
-    val textMeasurer = rememberTextMeasurer(cacheSize = 64)
-
-    Spacer(
-        modifier = ratioModifier
-            .clip(shape)
-            .background(palette.background)
-            .drawWithCache {
+        Spacer(
+            modifier = ratioModifier
+                .clip(shape)
+                .background(palette.background)
+                .drawWithCache {
                 val widthDp = size.width / density
                 val heightDp = size.height / density
                 val scale = (widthDp / REFERENCE_COVER_WIDTH.value).coerceAtLeast(0.25f)
@@ -874,7 +885,7 @@ fun BookCoverArtwork(
                             textAlign = TextAlign.Center
                         )
                         val measuredGlyphs = HashMap<String, TextLayoutResult>(cleanTitle.length.coerceAtLeast(4))
-                        val measuredList = ArrayList<Pair<Offset, VerticalPresentationGlyph>>(cleanTitle.length.coerceAtLeast(1))
+                        val measuredList = ArrayList<MeasuredVerticalGlyph>(cleanTitle.length.coerceAtLeast(1))
                         val contentStartX = boxTopLeft.x + padHPx
                         val contentStartY = boxTopLeft.y + padVPx
 
@@ -885,18 +896,36 @@ fun BookCoverArtwork(
                             for (rowIndex in colGlyphs.indices) {
                                 val glyph = colGlyphs[rowIndex]
                                 val cellTop = contentStartY + rowIndex * (cellSizePx + glyphGapPx)
-                                val cellCenter = Offset(colLeft + cellSizePx / 2f, cellTop + cellSizePx / 2f)
-                                if (glyph.mode != VerticalGlyphMode.VerticalColon && glyph.mode != VerticalGlyphMode.VerticalSemicolon) {
-                                    if (!measuredGlyphs.containsKey(glyph.text)) {
-                                        measuredGlyphs[glyph.text] = textMeasurer.measure(
+                                val cellCenterX = colLeft + cellSizePx / 2f
+                                val cellCenterY = cellTop + cellSizePx / 2f
+                                val res = if (glyph.mode != VerticalGlyphMode.VerticalColon && glyph.mode != VerticalGlyphMode.VerticalSemicolon) {
+                                    measuredGlyphs.getOrPut(glyph.text) {
+                                        textMeasurer.measure(
                                             text = glyph.text,
                                             style = glyphStyle,
                                             softWrap = false,
                                             maxLines = 1
                                         )
                                     }
+                                } else null
+
+                                val drawX: Float
+                                val drawY: Float
+                                when (glyph.mode) {
+                                    VerticalGlyphMode.UpperRightOffset -> {
+                                        drawX = cellCenterX - (res?.size?.width ?: 0) / 2f + cellSizePx * 0.20f
+                                        drawY = cellCenterY - (res?.size?.height ?: 0) / 2f - cellSizePx * 0.22f
+                                    }
+                                    VerticalGlyphMode.Rotate90, VerticalGlyphMode.Upright -> {
+                                        drawX = cellCenterX - (res?.size?.width ?: 0) / 2f
+                                        drawY = cellCenterY - (res?.size?.height ?: 0) / 2f
+                                    }
+                                    else -> {
+                                        drawX = cellCenterX
+                                        drawY = cellCenterY
+                                    }
                                 }
-                                measuredList.add(cellCenter to glyph)
+                                measuredList.add(MeasuredVerticalGlyph(cellCenterX, cellCenterY, drawX, drawY, glyph, res))
                             }
                             visualCol++
                         }
@@ -909,55 +938,40 @@ fun BookCoverArtwork(
 
                             val punctRadius = cellSizePx * 0.085f
                             val punctDy = cellSizePx * 0.16f
-                            for ((cellCenter, glyph) in measuredList) {
+                            for (index in 0 until measuredList.size) {
+                                val item = measuredList[index]
+                                val glyph = item.glyph
                                 when (glyph.mode) {
                                     VerticalGlyphMode.VerticalColon -> {
-                                        drawCircle(color = palette.labelInk, radius = punctRadius, center = Offset(cellCenter.x, cellCenter.y - punctDy))
-                                        drawCircle(color = palette.labelInk, radius = punctRadius, center = Offset(cellCenter.x, cellCenter.y + punctDy))
+                                        val cx = item.centerX
+                                        val cy = item.centerY
+                                        drawCircle(color = palette.labelInk, radius = punctRadius, center = Offset(cx, cy - punctDy))
+                                        drawCircle(color = palette.labelInk, radius = punctRadius, center = Offset(cx, cy + punctDy))
                                     }
                                     VerticalGlyphMode.VerticalSemicolon -> {
-                                        drawCircle(color = palette.labelInk, radius = punctRadius, center = Offset(cellCenter.x, cellCenter.y - punctDy))
-                                        val lowerCenter = Offset(cellCenter.x, cellCenter.y + punctDy * 0.85f)
-                                        drawCircle(color = palette.labelInk, radius = punctRadius, center = lowerCenter)
+                                        val cx = item.centerX
+                                        val cy = item.centerY
+                                        drawCircle(color = palette.labelInk, radius = punctRadius, center = Offset(cx, cy - punctDy))
+                                        val lowerY = cy + punctDy * 0.85f
+                                        drawCircle(color = palette.labelInk, radius = punctRadius, center = Offset(cx, lowerY))
                                         drawLine(
                                             color = palette.labelInk,
-                                            start = Offset(lowerCenter.x + punctRadius * 0.35f, lowerCenter.y),
-                                            end = Offset(lowerCenter.x - punctRadius * 0.9f, lowerCenter.y + punctRadius * 1.9f),
+                                            start = Offset(cx + punctRadius * 0.35f, lowerY),
+                                            end = Offset(cx - punctRadius * 0.9f, lowerY + punctRadius * 1.9f),
                                             strokeWidth = punctRadius * 1.15f,
                                             cap = StrokeCap.Round
                                         )
                                     }
                                     VerticalGlyphMode.Rotate90 -> {
-                                        val res = measuredGlyphs[glyph.text] ?: continue
-                                        withTransform({ rotate(90f, pivot = cellCenter) }) {
-                                            drawText(
-                                                res,
-                                                topLeft = Offset(
-                                                    cellCenter.x - res.size.width / 2f,
-                                                    cellCenter.y - res.size.height / 2f
-                                                )
-                                            )
+                                        val res = item.textResult ?: continue
+                                        val center = Offset(item.centerX, item.centerY)
+                                        withTransform({ rotate(90f, pivot = center) }) {
+                                            drawText(res, topLeft = Offset(item.drawX, item.drawY))
                                         }
                                     }
-                                    VerticalGlyphMode.UpperRightOffset -> {
-                                        val res = measuredGlyphs[glyph.text] ?: continue
-                                        drawText(
-                                            res,
-                                            topLeft = Offset(
-                                                cellCenter.x - res.size.width / 2f + cellSizePx * 0.20f,
-                                                cellCenter.y - res.size.height / 2f - cellSizePx * 0.22f
-                                            )
-                                        )
-                                    }
-                                    VerticalGlyphMode.Upright -> {
-                                        val res = measuredGlyphs[glyph.text] ?: continue
-                                        drawText(
-                                            res,
-                                            topLeft = Offset(
-                                                cellCenter.x - res.size.width / 2f,
-                                                cellCenter.y - res.size.height / 2f
-                                            )
-                                        )
+                                    VerticalGlyphMode.UpperRightOffset, VerticalGlyphMode.Upright -> {
+                                        val res = item.textResult ?: continue
+                                        drawText(res, topLeft = Offset(item.drawX, item.drawY))
                                     }
                                 }
                             }
@@ -1002,7 +1016,8 @@ fun BookCoverArtwork(
                 }
             }
             .coverLighting(shape, cutEdgeColor, showSpineLine)
-    )
+        )
+    }
 }
 
 /**
@@ -1068,6 +1083,7 @@ fun BookCoverStage(
         Box(modifier = stageModifier) {
             Surface(
                 shape = shape,
+                shadowElevation = elevation * baseAlpha,
                 tonalElevation = 1.dp,
                 border = border,
                 color = surfaceColor,
@@ -1138,7 +1154,8 @@ fun BookCover(
             shape = shape,
             showSpineLine = skeuomorphic,
             targetSizePx = targetSizePx,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            enforceAspectRatio = false
         )
     }
 }

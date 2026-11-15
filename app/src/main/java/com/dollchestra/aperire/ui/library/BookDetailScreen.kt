@@ -220,7 +220,7 @@ fun BookDetailContent(
 
             val context = LocalContext.current
             val coverFile = remember(book.id, book.coverPath, book.bookUuid) {
-                resolveCoverFile(context, book.id, book.coverPath, book.bookUuid)
+                resolveCoverFile(context, book.coverPath, book.bookUuid)
             }
 
             val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()

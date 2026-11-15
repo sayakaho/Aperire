@@ -53,10 +53,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -75,13 +74,16 @@ import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.rememberIsolatedNestedScrollConnection
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -90,6 +92,12 @@ private const val DRAG_RESISTANCE_RATIO = 0.33f
 private const val DRAG_HAPTIC_THRESHOLD_DP = 60f
 private const val DRAG_DISMISS_THRESHOLD_DP = 140f
 private const val DRAG_VELOCITY_THRESHOLD_PX = 1000f
+
+private val DeleteIndicatorTransformOrigin = TransformOrigin(1f, 0.5f)
+
+private val TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+private val MONTH_DAY_TIME_FORMATTER = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.getDefault())
+private val FULL_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.getDefault())
 
 /**
  * 阅读器书签面板。
@@ -120,35 +128,11 @@ fun BookmarkPane(
     }
 
     val listOverscrollEffect = rememberOverscrollEffect()
-    val nestedScrollConnection = remember(listOverscrollEffect, isolateNestedScroll) {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (available.y != 0f && (isolateNestedScroll || source == NestedScrollSource.SideEffect)) {
-                    listOverscrollEffect?.applyToScroll(available, source) { Offset.Zero }
-                    return Offset(x = 0f, y = available.y)
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPostFling(
-                consumed: Velocity,
-                available: Velocity
-            ): Velocity {
-                if (available.y != 0f) {
-                    listOverscrollEffect?.applyToFling(available) { Velocity.Zero }
-                    return Velocity(x = 0f, y = available.y)
-                }
-                return Velocity.Zero
-            }
-        }
-    }
+    val nestedScrollConnection = rememberIsolatedNestedScrollConnection(listOverscrollEffect, isolateNestedScroll)
 
     LazyColumn(
         state = listState,
+        overscrollEffect = listOverscrollEffect,
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = modifier.nestedScroll(nestedScrollConnection)
@@ -196,9 +180,9 @@ private fun SwipeToDismissBookmarkItem(
     val thresholdPx = with(density) { DRAG_HAPTIC_THRESHOLD_DP.dp.toPx() }
     val dismissThresholdPx = with(density) { DRAG_DISMISS_THRESHOLD_DP.dp.toPx() }
 
-    val offsetX = remember { Animatable(0f) }
-    var rawDragX by remember { mutableFloatStateOf(0f) }
-    var hasHapticTriggered by remember { mutableStateOf(false) }
+    var isDragging by remember { mutableStateOf(false) }
+    var visualDragOffset by remember { mutableFloatStateOf(0f) }
+    val settleAnim = remember { Animatable(0f) }
 
     val itemShape = remember(index, totalCount) {
         segmentedShape(index = index, count = totalCount)
@@ -213,32 +197,30 @@ private fun SwipeToDismissBookmarkItem(
         Row(
             modifier = Modifier
                 .matchParentSize()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 20.dp)
+                .graphicsLayer {
+                    val currentOffset = if (isDragging) visualDragOffset else settleAnim.value
+                    val progressFraction = (abs(currentOffset) / dismissThresholdPx).coerceIn(0f, 1f)
+                    alpha = progressFraction
+                    scaleX = 0.8f + 0.2f * progressFraction
+                    scaleY = 0.8f + 0.2f * progressFraction
+                    transformOrigin = DeleteIndicatorTransformOrigin
+                },
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val progressFraction = (abs(offsetX.value) / dismissThresholdPx).coerceIn(0f, 1f)
             Icon(
                 imageVector = Icons.Default.DeleteOutline,
                 contentDescription = stringResource(R.string.reader_bookmark_delete),
                 tint = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier
-                    .size(24.dp)
-                    .graphicsLayer {
-                        alpha = progressFraction
-                        scaleX = 0.8f + 0.2f * progressFraction
-                        scaleY = 0.8f + 0.2f * progressFraction
-                    }
+                modifier = Modifier.size(24.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = stringResource(R.string.reader_bookmark_delete),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.graphicsLayer {
-                    alpha = progressFraction
-                }
+                color = MaterialTheme.colorScheme.onErrorContainer
             )
         }
 
@@ -250,11 +232,17 @@ private fun SwipeToDismissBookmarkItem(
             onDelete = onDelete,
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .offset {
+                    val currentOffset = if (isDragging) visualDragOffset else settleAnim.value
+                    IntOffset(currentOffset.roundToInt(), 0)
+                }
                 .pointerInput(bookmark.id) {
                     val velocityTracker = VelocityTracker()
+                    var rawDragX = 0f
+                    var hasHapticTriggered = false
                     detectHorizontalDragGestures(
                         onDragStart = {
+                            isDragging = true
                             rawDragX = 0f
                             hasHapticTriggered = false
                             velocityTracker.resetTracking()
@@ -275,17 +263,17 @@ private fun SwipeToDismissBookmarkItem(
                                 }
                                 -thresholdPx * DRAG_RESISTANCE_RATIO + (rawDragX + thresholdPx)
                             }
-
-                            coroutineScope.launch {
-                                offsetX.snapTo(visualOffset)
-                            }
+                            visualDragOffset = visualOffset
                         },
                         onDragEnd = {
                             val velocity = velocityTracker.calculateVelocity().x
-                            val shouldDismiss = abs(offsetX.value) >= dismissThresholdPx || (velocity <= -DRAG_VELOCITY_THRESHOLD_PX && rawDragX < -30f)
+                            val shouldDismiss = abs(visualDragOffset) >= dismissThresholdPx ||
+                                (velocity <= -DRAG_VELOCITY_THRESHOLD_PX && rawDragX < -30f)
                             coroutineScope.launch {
+                                settleAnim.snapTo(visualDragOffset)
+                                isDragging = false
                                 if (shouldDismiss) {
-                                    offsetX.animateTo(
+                                    settleAnim.animateTo(
                                         targetValue = -1200f,
                                         animationSpec = spring(
                                             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -294,7 +282,7 @@ private fun SwipeToDismissBookmarkItem(
                                     )
                                     onDelete()
                                 } else {
-                                    offsetX.animateTo(
+                                    settleAnim.animateTo(
                                         targetValue = 0f,
                                         animationSpec = MotionTokens.bouncyInteractive()
                                     )
@@ -303,7 +291,9 @@ private fun SwipeToDismissBookmarkItem(
                         },
                         onDragCancel = {
                             coroutineScope.launch {
-                                offsetX.animateTo(
+                                settleAnim.snapTo(visualDragOffset)
+                                isDragging = false
+                                settleAnim.animateTo(
                                     targetValue = 0f,
                                     animationSpec = MotionTokens.bouncyInteractive()
                                 )
@@ -388,12 +378,15 @@ private fun BookmarkItemCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             // Footer: 创建时间与微型定位标记
+            val formattedDate = remember(bookmark.createdAt) {
+                formatBookmarkTimestamp(bookmark.createdAt)
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = formatBookmarkTimestamp(bookmark.createdAt),
+                    text = formattedDate,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                 )
@@ -456,20 +449,15 @@ private fun BookmarkItemCard(
 
 private fun formatBookmarkTimestamp(timestamp: Long): String {
     if (timestamp <= 0L) return ""
-    val now = System.currentTimeMillis()
-    val date = Date(timestamp)
-    val nowDate = Date(now)
-
-    val yearFormat = SimpleDateFormat("yyyy", Locale.getDefault())
-    val sameYear = yearFormat.format(date) == yearFormat.format(nowDate)
-
-    val dayFormat = SimpleDateFormat("yyyyMMdd", Locale.getDefault())
-    val sameDay = dayFormat.format(date) == dayFormat.format(nowDate)
+    val zone = ZoneId.systemDefault()
+    val itemDateTime = Instant.ofEpochMilli(timestamp).atZone(zone)
+    val itemDate = itemDateTime.toLocalDate()
+    val today = LocalDate.now(zone)
 
     return when {
-        sameDay -> SimpleDateFormat("HH:mm", Locale.getDefault()).format(date)
-        sameYear -> SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(date)
-        else -> SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(date)
+        itemDate == today -> itemDateTime.format(TIME_FORMATTER)
+        itemDate.year == today.year -> itemDateTime.format(MONTH_DAY_TIME_FORMATTER)
+        else -> itemDateTime.format(FULL_DATE_FORMATTER)
     }
 }
 

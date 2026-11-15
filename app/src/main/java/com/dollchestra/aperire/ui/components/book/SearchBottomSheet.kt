@@ -1,7 +1,6 @@
 package com.dollchestra.aperire.ui.components.book
 
 import android.content.res.Configuration
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Close
@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,6 +46,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.kit.rememberIsolatedNestedScrollConnection
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
@@ -61,12 +63,21 @@ fun SearchBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
+    val listOverscrollEffect = rememberOverscrollEffect()
+    val nestedScrollConnection = rememberIsolatedNestedScrollConnection(
+        overscrollEffect = listOverscrollEffect,
+        isolateNestedScroll = true
+    )
 
     val filteredBooks = remember(books, query) {
-        if (query.isBlank()) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) {
             emptyList()
         } else {
-            books.filter { it.title.contains(query.trim(), ignoreCase = true) }
+            books.filter { book ->
+                book.title.contains(trimmed, ignoreCase = true) ||
+                    (!book.author.isNullOrBlank() && book.author.contains(trimmed, ignoreCase = true))
+            }
         }
     }
 
@@ -126,18 +137,23 @@ fun SearchBottomSheet(
                     )
                 }
             } else {
-                LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                LazyColumn(
+                    overscrollEffect = listOverscrollEffect,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .nestedScroll(nestedScrollConnection)
+                ) {
                     items(filteredBooks, key = { it.id }) { book ->
                         Surface(
+                            onClick = {
+                                onSelectBook(book.id)
+                                onDismiss()
+                            },
                             shape = PillShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHighest,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
-                                .clickable {
-                                    onSelectBook(book.id)
-                                    onDismiss()
-                                }
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -158,10 +174,18 @@ fun SearchBottomSheet(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    val chaptersText = stringResource(R.string.book_total_chapters, book.totalChapters)
+                                    val subtitleText = if (!book.author.isNullOrBlank()) {
+                                        "${book.author.trim()} · $chaptersText"
+                                    } else {
+                                        chaptersText
+                                    }
                                     Text(
-                                        text = stringResource(R.string.book_total_chapters, book.totalChapters),
+                                        text = subtitleText,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }

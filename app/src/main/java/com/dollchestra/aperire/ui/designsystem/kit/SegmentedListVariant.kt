@@ -46,7 +46,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Translate
@@ -87,8 +86,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
@@ -186,6 +183,7 @@ fun Modifier.onPressDownPrewarm(
         val touchSlopSq = viewConfiguration.touchSlop * viewConfiguration.touchSlop
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (down.isConsumed) return@awaitEachGesture
             if (!guardScroll) {
                 onPressDown()
                 return@awaitEachGesture
@@ -200,6 +198,10 @@ fun Modifier.onPressDownPrewarm(
                     val pointer = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
                     if (pointer == null || !pointer.pressed) {
                         lifted = true
+                        break
+                    }
+                    if (pointer.isConsumed) {
+                        isScroll = true
                         break
                     }
                     val delta = pointer.position - downPos
@@ -303,6 +305,11 @@ fun SegmentedLeadingIcon(
 // 形状与色彩
 // =============================================================================
 
+private val DefaultSingleSegmentShape = RoundedCornerShape(16.dp)
+private val DefaultTopSegmentShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
+private val DefaultBottomSegmentShape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
+private val DefaultMiddleSegmentShape = RoundedCornerShape(4.dp)
+
 /**
  * 按照 Material 3 Expressive 规范生成单项分段形状。
  * 容器两端外边缘为 16dp 大圆角，条目间接缝处为 4dp 微内圆角。
@@ -312,21 +319,31 @@ fun segmentedItemShape(
     isBottom: Boolean,
     outerCorner: Dp = 16.dp,
     innerCorner: Dp = 4.dp
-): CornerBasedShape = when {
-    isTop && isBottom -> RoundedCornerShape(outerCorner)
-    isTop -> RoundedCornerShape(
-        topStart = outerCorner,
-        topEnd = outerCorner,
-        bottomStart = innerCorner,
-        bottomEnd = innerCorner
-    )
-    isBottom -> RoundedCornerShape(
-        topStart = innerCorner,
-        topEnd = innerCorner,
-        bottomStart = outerCorner,
-        bottomEnd = outerCorner
-    )
-    else -> RoundedCornerShape(innerCorner)
+): CornerBasedShape {
+    if (outerCorner == 16.dp && innerCorner == 4.dp) {
+        return when {
+            isTop && isBottom -> DefaultSingleSegmentShape
+            isTop -> DefaultTopSegmentShape
+            isBottom -> DefaultBottomSegmentShape
+            else -> DefaultMiddleSegmentShape
+        }
+    }
+    return when {
+        isTop && isBottom -> RoundedCornerShape(outerCorner)
+        isTop -> RoundedCornerShape(
+            topStart = outerCorner,
+            topEnd = outerCorner,
+            bottomStart = innerCorner,
+            bottomEnd = innerCorner
+        )
+        isBottom -> RoundedCornerShape(
+            topStart = innerCorner,
+            topEnd = innerCorner,
+            bottomStart = outerCorner,
+            bottomEnd = outerCorner
+        )
+        else -> RoundedCornerShape(innerCorner)
+    }
 }
 
 /**
@@ -417,6 +434,7 @@ fun SegmentedNavigationItem(
     trailingIcon: ImageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
     enabled: Boolean = true,
     onPressDown: (() -> Unit)? = null,
+    guardScroll: Boolean = true,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
@@ -443,7 +461,7 @@ fun SegmentedNavigationItem(
         },
         modifier = modifier
             .fillMaxWidth()
-            .onPressDownPrewarm(onPressDown),
+            .onPressDownPrewarm(onPressDown, guardScroll = guardScroll),
         enabled = enabled
     )
 }
@@ -508,8 +526,7 @@ fun <T> SegmentedDropdownItem(
     var expanded by remember { mutableStateOf(false) }
     val openMenu = { if (enabled && options.isNotEmpty()) expanded = true }
 
-    // 箭头旋转角度仅在 graphicsLayer 的绘制阶段读取，动画期间不会触发重组。
-    val arrowRotation by animateFloatAsState(
+    val arrowRotationState = animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "segmented_dropdown_arrow"
@@ -556,7 +573,7 @@ fun <T> SegmentedDropdownItem(
                                 contentDescription = null,
                                 modifier = Modifier
                                     .size(18.dp)
-                                    .graphicsLayer { rotationZ = arrowRotation }
+                                    .graphicsLayer { rotationZ = arrowRotationState.value }
                             )
                         }
                     }
@@ -702,9 +719,7 @@ fun SegmentedSliderItem(
         }
     }
 
-    val isModified = remember(value, defaultValue) {
-        abs(value - defaultValue) > 0.001f
-    }
+    val isModified = abs(value - defaultValue) > 0.001f
 
     val handleReset: () -> Unit = {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -835,6 +850,7 @@ fun ExpressiveSegmentedListItem(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     onPressDown: (() -> Unit)? = null,
+    guardScroll: Boolean = true,
     shapes: ListItemShapes = LocalSegmentedListItemShapes.current ?: ListItemDefaults.shapes(),
     selected: Boolean = false,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
@@ -860,7 +876,7 @@ fun ExpressiveSegmentedListItem(
         interactionSource = interactionSource,
         modifier = modifier
             .fillMaxWidth()
-            .onPressDownPrewarm(onPressDown)
+            .onPressDownPrewarm(onPressDown, guardScroll = guardScroll)
     )
 }
 
@@ -1084,7 +1100,11 @@ private fun <S> RenderAnimatedSegmentedItems(
         contentKey = element.key ?: { state: S -> state },
         modifier = Modifier.fillMaxWidth()
     ) { state ->
-        val subItems = element.build(state).visibleItems()
+        val subItems = if (state == element.targetState) {
+            element.getTargetItems()
+        } else {
+            element.build(state).visibleItems()
+        }
 
         if (subItems.isNotEmpty()) {
             Column(
@@ -1125,12 +1145,16 @@ internal class AnimatedSegmentedGroupItems<S>(
     val transitionSpec: (AnimatedContentTransitionScope<S>.() -> ContentTransform)? = null,
     val content: SegmentedGroupScope.(S) -> Unit
 ) : SegmentedGroupElement {
+    private var cachedTargetItems: List<SegmentedGroupItemData>? = null
+
+    fun getTargetItems(): List<SegmentedGroupItemData> =
+        cachedTargetItems ?: build(targetState).visibleItems().also { cachedTargetItems = it }
 
     /** 以指定状态执行 DSL，得到该状态对应的条目作用域。 */
     fun build(state: S): SegmentedGroupScope = SegmentedGroupScope().apply { content(this, state) }
 
     // 与渲染逻辑（仅渲染可见的单项）保持一致，避免出现“被判定可见却渲染为空”的情况。
-    override fun hasVisibleItems(): Boolean = build(targetState).visibleItems().isNotEmpty()
+    override fun hasVisibleItems(): Boolean = getTargetItems().isNotEmpty()
 }
 
 /**
@@ -1138,9 +1162,6 @@ internal class AnimatedSegmentedGroupItems<S>(
  */
 class SegmentedGroupScope {
     internal val elements = mutableListOf<SegmentedGroupElement>()
-
-    internal val items: List<SegmentedGroupItemData>
-        get() = elements.filterIsInstance<SingleSegmentedGroupItem>().map { it.data }
 
     /** 仅返回当前可见的单项条目。 */
     internal fun visibleItems(): List<SegmentedGroupItemData> =
