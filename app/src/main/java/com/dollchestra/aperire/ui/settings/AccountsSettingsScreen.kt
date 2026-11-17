@@ -105,6 +105,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlinx.coroutines.NonCancellable
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -493,7 +494,7 @@ private fun AccountProfileHero(
                 if (!isManualHeartbeat && !isSystemBusy) {
                     coroutineScope.launch {
                         isManualHeartbeat = true
-                        delay(2200)
+                        delay(2200.milliseconds)
                         isManualHeartbeat = false
                     }
                 }

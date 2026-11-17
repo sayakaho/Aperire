@@ -438,7 +438,7 @@ private fun RenderSlotComponent(
         StatusBarComponent.ReadingProgress -> {
             val pct = (metrics.progressPercent * 100).coerceIn(0f, 100f)
             val progressText = when (settings.progressVariant) {
-                ProgressVariant.TotalPercentage -> String.format(Locale.getDefault(), "%.1f%%", pct)
+                ProgressVariant.TotalPercentage -> String.format(Locale.US, "%.1f%%", pct)
                 ProgressVariant.TotalChapters -> stringResource(R.string.status_bar_progress_chapters_val, metrics.chapterNumber, metrics.totalChapters)
                 ProgressVariant.StandardPages -> stringResource(R.string.status_bar_progress_standard_pages_val, metrics.currentStandardPage, metrics.totalStandardPages)
             }

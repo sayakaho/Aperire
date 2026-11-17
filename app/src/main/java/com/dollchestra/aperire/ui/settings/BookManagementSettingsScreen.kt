@@ -369,7 +369,7 @@ private fun ScanNowActionCard(
                 } else {
                     stringResource(
                         R.string.book_management_last_scan_prefix,
-                        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(lastScanTimestamp))
+                        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(lastScanTimestamp))
                     )
                 }
                 Text(

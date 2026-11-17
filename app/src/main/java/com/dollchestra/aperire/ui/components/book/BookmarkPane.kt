@@ -354,7 +354,7 @@ private fun BookmarkItemCard(
                     color = MaterialTheme.colorScheme.surfaceContainerHighest
                 ) {
                     Text(
-                        text = String.format(Locale.getDefault(), "%.1f%%", globalProgressPercent * 100f),
+                        text = String.format(Locale.US, "%.1f%%", globalProgressPercent * 100f),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)

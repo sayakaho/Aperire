@@ -67,6 +67,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -137,7 +138,7 @@ fun ExpressiveEmptyState(
                     animationSpec = MotionTokens.bouncyInteractive()
                 )
             }
-            delay(40)
+            delay(40.milliseconds)
             launch {
                 burstProgress.animateTo(
                     targetValue = 1f,

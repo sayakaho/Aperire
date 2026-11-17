@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.CustomFontItem
@@ -356,7 +357,7 @@ private fun FontSpecimenCard(
 
     LaunchedEffect(textValue) {
         if (textValue != defaultSpecimen && textValue != customSpecimenText) {
-            delay(300)
+            delay(300.milliseconds)
             onUpdateSpecimenText(textValue)
         }
     }

@@ -113,6 +113,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -121,7 +122,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 internal const val PROGRESS_CONVERGENCE_TOLERANCE = 0.025f
-internal const val PENDING_SEEK_WATCHDOG_MS = 1200L
+internal val PENDING_SEEK_WATCHDOG = 1200.milliseconds
 
 /**
  * 悬浮阅读控制坞动作项密封模型。
@@ -553,7 +554,7 @@ private fun ReaderProgressPanel(
     val pendingGeneration = (seekController.state as? SliderSeekState.PendingSeek)?.generation
     LaunchedEffect(pendingGeneration) {
         if (pendingGeneration != null) {
-            delay(PENDING_SEEK_WATCHDOG_MS)
+            delay(PENDING_SEEK_WATCHDOG)
             seekController.onWatchdogTimeout(pendingGeneration)
         }
     }
@@ -565,7 +566,7 @@ private fun ReaderProgressPanel(
 
     val activeChapterIndex = remember(displayProgress, isDragging, activeDetent, chapters, chapterBreakpoints) {
         val snappedIdx = if (isDragging && activeDetent?.isDetented == true) {
-            activeDetent?.nearestChapterIndex
+            activeDetent.nearestChapterIndex
         } else {
             null
         }

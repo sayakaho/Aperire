@@ -454,7 +454,7 @@ fun StorageSegmentedLegendList(
             val percentage = if (totalBytes > 0) {
                 ((item.bytes.toFloat() / totalBytes) * 100f).roundToInt()
             } else 0
-            val mbFormatted = String.format(Locale.getDefault(), "%.1f", item.bytes / (1024f * 1024f))
+            val mbFormatted = String.format(Locale.US, "%.1f", item.bytes / (1024f * 1024f))
             val interactionSource = remember { MutableInteractionSource() }
 
             ExpressiveSegmentedListItem(

@@ -1103,7 +1103,7 @@ private fun BookCandidateListItem(
     val sizeFormatted = remember(book.size) { book.size.formatFileSize() }
     val formattedDate = remember(book.lastModified) {
         if (book.lastModified > 0L) {
-            SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(book.lastModified))
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(book.lastModified))
         } else null
     }
 

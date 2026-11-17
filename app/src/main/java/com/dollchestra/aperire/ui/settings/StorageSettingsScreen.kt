@@ -303,7 +303,7 @@ fun StorageSettingsScreen(
             ) {
                 item(key = "clear_cache") {
                     val cacheMb = String.format(
-                        Locale.getDefault(),
+                        Locale.US,
                         "%.1f",
                         uiState.storageBreakdown.cacheBytes / BYTES_PER_MIB_FLOAT
                     )
@@ -352,7 +352,7 @@ fun StorageSettingsScreen(
                 confirmText = stringResource(R.string.data_backup_action_export),
                 onConfirm = {
                     activeModal = StorageSettingsModal.None
-                    val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                    val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                     createDocumentLauncher.launch("Aperire_Backup_$timestamp.json")
                 }
             )
