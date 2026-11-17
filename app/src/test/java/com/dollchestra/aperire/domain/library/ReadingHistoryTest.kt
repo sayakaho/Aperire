@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.domain.library
 
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.ReadingProgress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,97 +15,133 @@ class ReadingHistoryTest {
     private fun timestamp(year: Int, month: Int, day: Int, hour: Int = 12, minute: Int = 0): Long =
         LocalDateTime.of(year, month, day, hour, minute).atZone(zone).toInstant().toEpochMilli()
 
-    private fun entry(id: Long, lastReadAt: Long) = ReadingHistoryEntry(
-        book = Book(
-            id = id,
-            title = "Book $id",
-            fileUri = "/books/$id.epub",
-            fileSize = 1024L,
-            charset = "UTF-8",
-            totalChapters = 10,
-            createdAt = 1000L
-        ),
-        lastReadAt = lastReadAt
+    private fun book(id: Long, title: String = "Book $id") = Book(
+        id = id,
+        title = title,
+        fileUri = "/books/$id.epub",
+        fileSize = 1024L,
+        charset = "UTF-8",
+        totalChapters = 24,
+        createdAt = 1000L
     )
 
-    private fun sectionOf(sections: List<ReadingHistorySection>, id: Long): ReadingHistorySection? =
-        sections.firstOrNull { section -> section.entries.any { it.book.id == id } }
-
     @Test
-    fun `relative buckets follow elapsed time thresholds`() {
-        val now = timestamp(2026, 10, 19, 12)
-        val sections = buildReadingHistorySections(
-            entries = listOf(
-                entry(1, now - 30 * 60_000L),
-                entry(2, now - 5 * 60 * 60_000L),
-                entry(3, now - 3 * 24 * 60 * 60_000L),
-                entry(4, now - 20 * 24 * 60 * 60_000L)
+    fun `same-day sessions of same book merge into single node with chapter span`() {
+        val books = mapOf(1L to book(1, "Frieren"), 2L to book(2, "Hyouka"))
+        val sessions = listOf(
+            ReadingSession(
+                bookId = 1L,
+                startedAt = timestamp(2026, 11, 10, 9, 0),
+                endedAt = timestamp(2026, 11, 10, 9, 25),
+                startChapterIndex = 2,
+                endChapterIndex = 4
             ),
-            now = now,
-            zone = zone
-        )
-
-        assertEquals(
-            ReadingHistorySection.Relative(ReadingHistoryBucket.WithinHour, listOf(entry(1, now - 30 * 60_000L))),
-            sectionOf(sections, 1)
-        )
-        assertTrue(sectionOf(sections, 2) is ReadingHistorySection.Relative)
-        assertEquals(ReadingHistoryBucket.WithinDay, (sectionOf(sections, 2) as ReadingHistorySection.Relative).bucket)
-        assertEquals(ReadingHistoryBucket.WithinWeek, (sectionOf(sections, 3) as ReadingHistorySection.Relative).bucket)
-        assertEquals(ReadingHistoryBucket.WithinMonth, (sectionOf(sections, 4) as ReadingHistorySection.Relative).bucket)
-    }
-
-    @Test
-    fun `sections stay ordered from most recent bucket to oldest month`() {
-        val now = timestamp(2026, 10, 19, 12)
-        val sections = buildReadingHistorySections(
-            entries = listOf(
-                entry(1, timestamp(2026, 8, 3)),
-                entry(2, now - 10 * 60_000L),
-                entry(3, timestamp(2026, 9, 20))
+            ReadingSession(
+                bookId = 1L,
+                startedAt = timestamp(2026, 11, 10, 21, 0),
+                endedAt = timestamp(2026, 11, 10, 21, 35),
+                startChapterIndex = 4,
+                endChapterIndex = 8
             ),
-            now = now,
+            ReadingSession(
+                bookId = 2L,
+                startedAt = timestamp(2026, 11, 10, 14, 0),
+                endedAt = timestamp(2026, 11, 10, 14, 10),
+                startChapterIndex = 1,
+                endChapterIndex = 1
+            )
+        )
+
+        val clusters = buildReadingTimeline(
+            sessions = sessions,
+            booksById = books,
+            progressMap = emptyMap(),
+            chapterTitles = mapOf((1L to 2) to "Prologue", (1L to 8) to "Journey"),
             zone = zone
         )
 
-        assertEquals(ReadingHistoryBucket.WithinHour, (sections[0] as ReadingHistorySection.Relative).bucket)
-        assertEquals(ReadingHistoryBucket.WithinMonth, (sections[1] as ReadingHistorySection.Relative).bucket)
-        assertEquals(timestamp(2026, 8, 1, hour = 0), (sections[2] as ReadingHistorySection.Month).monthStart)
+        assertEquals(1, clusters.size)
+        val day = clusters.single()
+        assertEquals(70L * 60_000L, day.totalDurationMs)
+        assertEquals(2, day.nodes.size)
+
+        val frierenNode = day.nodes.first()
+        assertEquals(1L, frierenNode.book.id)
+        assertEquals(60L * 60_000L, frierenNode.totalDurationMs)
+        assertEquals(2, frierenNode.sessionCount)
+        assertEquals(2, frierenNode.startChapterIndex)
+        assertEquals(8, frierenNode.endChapterIndex)
+        assertEquals("Prologue", frierenNode.startChapterTitle)
+        assertEquals("Journey", frierenNode.endChapterTitle)
+        assertEquals(BloomStage.FullBloom, frierenNode.bloomStage)
+        assertEquals(ReadingTimeOfDay.Night, frierenNode.timeOfDay)
+
+        val hyoukaNode = day.nodes.last()
+        assertEquals(BloomStage.Sprout, hyoukaNode.bloomStage)
+        assertEquals(ReadingTimeOfDay.Day, hyoukaNode.timeOfDay)
     }
 
     @Test
-    fun `entries older than a month are grouped by natural month`() {
-        val now = timestamp(2026, 10, 19, 12)
-        val sections = buildReadingHistorySections(
-            entries = listOf(
-                entry(1, timestamp(2026, 8, 31, hour = 23)),
-                entry(2, timestamp(2026, 8, 1, hour = 1)),
-                entry(3, timestamp(2026, 7, 15))
+    fun `cross-midnight session splits cleanly across adjacent calendar days`() {
+        val books = mapOf(1L to book(1))
+        val session = ReadingSession(
+            bookId = 1L,
+            startedAt = timestamp(2026, 11, 10, 23, 30),
+            endedAt = timestamp(2026, 11, 11, 0, 20),
+            startChapterIndex = 3,
+            endChapterIndex = 5
+        )
+
+        val clusters = buildReadingTimeline(
+            sessions = listOf(session),
+            booksById = books,
+            progressMap = emptyMap(),
+            zone = zone
+        )
+
+        assertEquals(2, clusters.size)
+        assertEquals(20L * 60_000L, clusters[0].totalDurationMs)
+        assertEquals(30L * 60_000L, clusters[1].totalDurationMs)
+    }
+
+    @Test
+    fun `completed book upgrades latest day node to golden milestone`() {
+        val books = mapOf(1L to book(1))
+        val progress = mapOf(
+            1L to ReadingProgress(
+                bookId = 1L,
+                resumeChapterIndex = 23,
+                resumeCharOffset = 0,
+                resumeProgressPercent = 1f,
+                readChapterIndex = 23,
+                readProgressPercent = 1f
+            )
+        )
+        val sessions = listOf(
+            ReadingSession(
+                bookId = 1L,
+                startedAt = timestamp(2026, 11, 9, 20, 0),
+                endedAt = timestamp(2026, 11, 9, 20, 10),
+                startChapterIndex = 20,
+                endChapterIndex = 22
             ),
-            now = now,
-            zone = zone
+            ReadingSession(
+                bookId = 1L,
+                startedAt = timestamp(2026, 11, 10, 20, 0),
+                endedAt = timestamp(2026, 11, 10, 20, 10),
+                startChapterIndex = 22,
+                endChapterIndex = 23
+            )
         )
 
-        val august = sections.first { it is ReadingHistorySection.Month && it.monthStart == timestamp(2026, 8, 1, hour = 0) }
-        assertEquals(listOf(1L, 2L), august.entries.map { it.book.id })
-        assertEquals(2, sections.size)
+        val clusters = buildReadingTimeline(sessions, books, progress, zone = zone)
+        assertEquals(BloomStage.GoldenMilestone, clusters[0].nodes.single().bloomStage)
+        assertEquals(ReadingMilestoneKind.Completed, clusters[0].nodes.single().milestoneKind)
+        assertEquals(BloomStage.Sprout, clusters[1].nodes.single().bloomStage)
     }
 
     @Test
-    fun `entries newer than one month never fall into month sections`() {
-        val now = timestamp(2026, 10, 19, 12)
-        val sections = buildReadingHistorySections(
-            entries = listOf(entry(1, now - 29 * 24 * 60 * 60_000L)),
-            now = now,
-            zone = zone
-        )
-
-        assertEquals(1, sections.size)
-        assertTrue(sections.single() is ReadingHistorySection.Relative)
-    }
-
-    @Test
-    fun `empty input yields no sections`() {
-        assertTrue(buildReadingHistorySections(emptyList(), timestamp(2026, 10, 19), zone).isEmpty())
+    fun `empty sessions produce empty timeline`() {
+        assertTrue(buildReadingTimeline(emptyList(), emptyMap(), emptyMap(), zone = zone).isEmpty())
     }
 }

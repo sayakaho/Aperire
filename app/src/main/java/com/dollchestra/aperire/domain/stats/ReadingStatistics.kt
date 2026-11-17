@@ -1,0 +1,699 @@
+package com.dollchestra.aperire.domain.stats
+
+import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.library.COMPLETED_PROGRESS_THRESHOLD
+import com.dollchestra.aperire.domain.library.BUD_UPPER_MS
+import com.dollchestra.aperire.domain.library.DEEP_IMMERSION_MS
+import com.dollchestra.aperire.domain.library.DaySessionSlice
+import com.dollchestra.aperire.domain.library.ReadingSession
+import com.dollchestra.aperire.domain.library.ReadingTimeOfDay
+import com.dollchestra.aperire.domain.library.SPROUT_UPPER_MS
+import com.dollchestra.aperire.domain.library.resolveTimeOfDay
+import com.dollchestra.aperire.domain.library.sliceSessionByLocalDay
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+
+enum class StatsPeriod {
+    Day,
+    Week,
+    Month,
+    Year,
+    All
+}
+
+enum class StatsRankDimension {
+    Books,
+    Creators,
+    Series
+}
+
+data class WeeklyActivityBar(
+    val dateEpochDay: Long,
+    val dayOfWeekIndex: Int,
+    val durationMs: Long,
+    val normalizedRatio: Float,
+    val isToday: Boolean
+)
+
+data class HeatmapDayCell(
+    val dateEpochDay: Long,
+    val durationMs: Long,
+    val level: Int,
+    val isToday: Boolean
+)
+
+data class TrendBarPoint(
+    val labelKey: Long,
+    val durationMs: Long,
+    val normalizedRatio: Float,
+    val isCurrent: Boolean
+)
+
+data class DayReadingSessionSpan(
+    val startMinute: Int,
+    val endMinute: Int,
+    val durationMinutes: Int,
+    val startTimeFormatted: String,
+    val endTimeFormatted: String
+)
+
+data class BookReadingRankItem(
+    val book: Book,
+    val totalDurationMs: Long,
+    val sessionCount: Int,
+    val lastReadAt: Long,
+    val progressPercent: Float
+)
+
+data class GroupReadingRankItem(
+    val key: String,
+    val name: String,
+    val totalDurationMs: Long,
+    val sessionCount: Int,
+    val lastReadAt: Long,
+    val libraryBookCount: Int,
+    val completedBookCount: Int,
+    val books: List<BookReadingRankItem>
+)
+
+data class PeriodReadingRankings(
+    val booksReadCount: Int = 0,
+    val booksCompletedCount: Int = 0,
+    val topBooks: List<BookReadingRankItem> = emptyList(),
+    val topCreators: List<GroupReadingRankItem> = emptyList(),
+    val topSeries: List<GroupReadingRankItem> = emptyList()
+)
+
+data class ReadingStatisticsSummary(
+    val todayDurationMs: Long = 0L,
+    val weekDurationMs: Long = 0L,
+    val totalDurationMs: Long = 0L,
+    val totalSessions: Int = 0,
+    val activeDaysCount: Int = 0,
+    val dailyAverageMs: Long = 0L,
+    val currentStreakDays: Int = 0,
+    val longestStreakDays: Int = 0,
+    val booksReadCount: Int = 0,
+    val booksCompletedCount: Int = 0,
+    val weeklyActivityBars: List<WeeklyActivityBar> = emptyList(),
+    val annualHeatmapDays: List<HeatmapDayCell> = emptyList(),
+    val hourlyDistributionMs: List<Long> = List(HOURS_PER_DAY) { 0L },
+    val dominantTimeOfDay: ReadingTimeOfDay = ReadingTimeOfDay.Night,
+    val dayTrend: List<TrendBarPoint> = emptyList(),
+    val weekTrend: List<TrendBarPoint> = emptyList(),
+    val monthTrend: List<TrendBarPoint> = emptyList(),
+    val yearTrend: List<TrendBarPoint> = emptyList(),
+    val allTrend: List<TrendBarPoint> = emptyList(),
+    val periodRankings: Map<StatsPeriod, PeriodReadingRankings> = emptyMap(),
+    val todaySessions: List<DayReadingSessionSpan> = emptyList()
+) {
+    fun rankingsFor(period: StatsPeriod): PeriodReadingRankings =
+        periodRankings[period] ?: PeriodReadingRankings()
+}
+
+private const val HEATMAP_WEEKS = 52
+private const val DAYS_PER_WEEK = 7
+private const val HOURS_PER_DAY = 24
+private const val MONTHS_PER_YEAR = 12
+private const val TOP_RANKINGS_LIMIT = 10
+
+/**
+ * 聚合计算多维阅读统计摘要（周节奏、连续天数、52 周热力图、24 小时分布、周期趋势与排行）。
+ */
+fun calculateReadingStatistics(
+    sessions: List<ReadingSession>,
+    booksById: Map<Long, Book>,
+    progressMap: Map<Long, ReadingProgress>,
+    nowMillis: Long,
+    zone: ZoneId
+): ReadingStatisticsSummary {
+    val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    val todayEpochDay = today.toEpochDay()
+
+    val durationByEpochDay = HashMap<Long, Long>()
+    val hourlyBuckets = LongArray(HOURS_PER_DAY)
+    val todayHourlyBuckets = LongArray(HOURS_PER_DAY)
+    val todaySlices = mutableListOf<Pair<Long, Long>>()
+    val durationByBook = HashMap<Long, Long>()
+    val validSessions = ArrayList<ValidSessionWithSlices>(sessions.size)
+    var validSessionCount = 0
+
+    for (session in sessions) {
+        if (session.bookId !in booksById) continue
+        val clampedEnd = session.endedAt
+        val rawDuration = clampedEnd - session.startedAt
+        if (rawDuration <= 0L) continue
+        validSessionCount++
+
+        val slices = sliceSessionByLocalDay(session, zone)
+        if (slices.isEmpty()) continue
+        validSessions.add(ValidSessionWithSlices(bookId = session.bookId, slices = slices))
+
+        var sessionAccumulated = 0L
+        for (slice in slices) {
+            durationByEpochDay[slice.epochDay] = (durationByEpochDay[slice.epochDay] ?: 0L) + slice.durationMs
+            sessionAccumulated += slice.durationMs
+            accumulateHourlyBuckets(slice.sliceStartMs, slice.sliceEndMs, zone, hourlyBuckets)
+            if (slice.epochDay == todayEpochDay) {
+                accumulateHourlyBuckets(slice.sliceStartMs, slice.sliceEndMs, zone, todayHourlyBuckets)
+                todaySlices.add(slice.sliceStartMs to slice.sliceEndMs)
+            }
+        }
+
+        if (sessionAccumulated > 0L) {
+            durationByBook[session.bookId] = (durationByBook[session.bookId] ?: 0L) + sessionAccumulated
+        }
+    }
+
+    val totalDurationMs = durationByEpochDay.values.sum()
+    val todayDurationMs = durationByEpochDay[todayEpochDay] ?: 0L
+
+    val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    val weekDays = (0 until DAYS_PER_WEEK).map { offset -> weekStart.plusDays(offset.toLong()) }
+    val weekDurations = weekDays.map { date -> durationByEpochDay[date.toEpochDay()] ?: 0L }
+    val weekDurationMs = weekDurations.sum()
+    val maxWeekDayMs = weekDurations.maxOrNull()?.coerceAtLeast(1L) ?: 1L
+
+    val weeklyActivityBars = weekDays.mapIndexed { index, date ->
+        val dayMs = weekDurations[index]
+        WeeklyActivityBar(
+            dateEpochDay = date.toEpochDay(),
+            dayOfWeekIndex = index,
+            durationMs = dayMs,
+            normalizedRatio = if (dayMs > 0L) (dayMs.toFloat() / maxWeekDayMs).coerceIn(0.14f, 1f) else 0f,
+            isToday = date.toEpochDay() == todayEpochDay
+        )
+    }
+
+    val activeDaysSorted = durationByEpochDay.entries
+        .filter { it.value > 0L }
+        .map { it.key }
+        .sorted()
+
+    val (currentStreak, longestStreak) = computeStreaks(activeDaysSorted, todayEpochDay)
+    val activeDaysCount = activeDaysSorted.size
+    val dailyAverageMs = if (activeDaysCount > 0) totalDurationMs / activeDaysCount else 0L
+
+    val currentWeekSunday = weekStart.plusDays((DAYS_PER_WEEK - 1).toLong())
+    val heatmapStart = currentWeekSunday.minusDays((HEATMAP_WEEKS * DAYS_PER_WEEK - 1).toLong())
+    val totalHeatmapCells = HEATMAP_WEEKS * DAYS_PER_WEEK
+    val annualHeatmapDays = (0 until totalHeatmapCells).mapNotNull { offset ->
+        val date = heatmapStart.plusDays(offset.toLong())
+        val epochDay = date.toEpochDay()
+        if (epochDay > todayEpochDay) return@mapNotNull null
+        val ms = durationByEpochDay[epochDay] ?: 0L
+        HeatmapDayCell(
+            dateEpochDay = epochDay,
+            durationMs = ms,
+            level = resolveHeatmapLevel(ms),
+            isToday = epochDay == todayEpochDay
+        )
+    }
+
+    val weekTrend = weekDays.mapIndexed { index, date ->
+        val ms = weekDurations[index]
+        TrendBarPoint(
+            labelKey = date.toEpochDay(),
+            durationMs = ms,
+            normalizedRatio = if (ms > 0L) (ms.toFloat() / maxWeekDayMs).coerceIn(0.08f, 1f) else 0f,
+            isCurrent = date.toEpochDay() == todayEpochDay
+        )
+    }
+
+    val currentYearMonth = YearMonth.from(today)
+    val daysInMonth = currentYearMonth.lengthOfMonth()
+    val monthRaw = (1..daysInMonth).map { dayOfMonth ->
+        val date = currentYearMonth.atDay(dayOfMonth)
+        date.toEpochDay() to (durationByEpochDay[date.toEpochDay()] ?: 0L)
+    }
+    val maxMonthMs = monthRaw.maxOfOrNull { it.second }?.coerceAtLeast(1L) ?: 1L
+    val monthTrend = monthRaw.map { (epochDay, ms) ->
+        TrendBarPoint(
+            labelKey = epochDay,
+            durationMs = ms,
+            normalizedRatio = if (ms > 0L) (ms.toFloat() / maxMonthMs).coerceIn(0.08f, 1f) else 0f,
+            isCurrent = epochDay == todayEpochDay
+        )
+    }
+
+    val yearRaw = (MONTHS_PER_YEAR - 1 downTo 0).map { monthsBack ->
+        val ym = currentYearMonth.minusMonths(monthsBack.toLong())
+        val startEpoch = ym.atDay(1).toEpochDay()
+        val endEpoch = ym.atEndOfMonth().toEpochDay()
+        var sum = 0L
+        for (day in startEpoch..endEpoch) {
+            sum += durationByEpochDay[day] ?: 0L
+        }
+        ym to sum
+    }
+    val maxYearMonthMs = yearRaw.maxOfOrNull { it.second }?.coerceAtLeast(1L) ?: 1L
+    val yearTrend = yearRaw.map { (ym, ms) ->
+        TrendBarPoint(
+            labelKey = ym.year.toLong() * 100L + ym.monthValue.toLong(),
+            durationMs = ms,
+            normalizedRatio = if (ms > 0L) (ms.toFloat() / maxYearMonthMs).coerceIn(0.08f, 1f) else 0f,
+            isCurrent = ym == currentYearMonth
+        )
+    }
+
+    val currentHour = Instant.ofEpochMilli(nowMillis).atZone(zone).hour
+    val maxDayHourMs = todayHourlyBuckets.maxOrNull()?.coerceAtLeast(1L) ?: 1L
+    val dayTrend = (0 until HOURS_PER_DAY).map { hour ->
+        val ms = todayHourlyBuckets[hour]
+        TrendBarPoint(
+            labelKey = hour.toLong(),
+            durationMs = ms,
+            normalizedRatio = if (ms > 0L) (ms.toFloat() / maxDayHourMs).coerceIn(0.08f, 1f) else 0f,
+            isCurrent = hour == currentHour
+        )
+    }
+
+    val years = if (durationByEpochDay.isEmpty()) {
+        listOf(today.year)
+    } else {
+        val minYear = durationByEpochDay.keys.minOf { java.time.LocalDate.ofEpochDay(it).year }
+        val maxYear = today.year
+        (minYear..maxYear).toList()
+    }
+    val allYearRaw = years.map { yr ->
+        val startDay = java.time.LocalDate.of(yr, 1, 1).toEpochDay()
+        val endDay = java.time.LocalDate.of(yr, 12, 31).toEpochDay()
+        val sum = durationByEpochDay.entries
+            .filter { it.key in startDay..endDay }
+            .sumOf { it.value }
+        yr to sum
+    }
+    val maxAllMs = allYearRaw.maxOfOrNull { it.second }?.coerceAtLeast(1L) ?: 1L
+    val allTrend = allYearRaw.map { (yr, ms) ->
+        TrendBarPoint(
+            labelKey = yr.toLong(),
+            durationMs = ms,
+            normalizedRatio = if (ms > 0L) (ms.toFloat() / maxAllMs).coerceIn(0.08f, 1f) else 0f,
+            isCurrent = yr == today.year
+        )
+    }
+
+    val booksCompletedCount = durationByBook.keys.count { id ->
+        (progressMap[id]?.readProgressPercent ?: 0f) >= COMPLETED_PROGRESS_THRESHOLD
+    }
+
+    val periodRanges = mapOf(
+        StatsPeriod.Day to (todayEpochDay..todayEpochDay),
+        StatsPeriod.Week to (weekStart.toEpochDay()..currentWeekSunday.toEpochDay()),
+        StatsPeriod.Month to (currentYearMonth.atDay(1).toEpochDay()..currentYearMonth.atEndOfMonth().toEpochDay()),
+        StatsPeriod.Year to (
+            currentYearMonth.minusMonths((MONTHS_PER_YEAR - 1).toLong()).atDay(1).toEpochDay()..
+                currentYearMonth.atEndOfMonth().toEpochDay()
+            ),
+        StatsPeriod.All to (Long.MIN_VALUE..Long.MAX_VALUE)
+    )
+    val periodRankings = buildAllPeriodRankings(
+        validSessions = validSessions,
+        booksById = booksById,
+        progressMap = progressMap,
+        periodRanges = periodRanges
+    )
+
+    val dominantTimeOfDay = resolveDominantTimeOfDay(hourlyBuckets)
+    val todaySessions = buildTodayReadingSessions(todaySlices, zone)
+
+    return ReadingStatisticsSummary(
+        todayDurationMs = todayDurationMs,
+        weekDurationMs = weekDurationMs,
+        totalDurationMs = totalDurationMs,
+        totalSessions = validSessionCount,
+        activeDaysCount = activeDaysCount,
+        dailyAverageMs = dailyAverageMs,
+        currentStreakDays = currentStreak,
+        longestStreakDays = longestStreak,
+        booksReadCount = durationByBook.size,
+        booksCompletedCount = booksCompletedCount,
+        weeklyActivityBars = weeklyActivityBars,
+        annualHeatmapDays = annualHeatmapDays,
+        hourlyDistributionMs = hourlyBuckets.toList(),
+        dominantTimeOfDay = dominantTimeOfDay,
+        dayTrend = dayTrend,
+        weekTrend = weekTrend,
+        monthTrend = monthTrend,
+        yearTrend = yearTrend,
+        allTrend = allTrend,
+        periodRankings = periodRankings,
+        todaySessions = todaySessions
+    )
+}
+
+private data class ValidSessionWithSlices(
+    val bookId: Long,
+    val slices: List<DaySessionSlice>
+)
+
+private data class LibraryGroupMeta(
+    val libraryBookCount: Int,
+    val completedBookCount: Int
+)
+
+private val BOOK_RANK_COMPARATOR: Comparator<BookReadingRankItem> =
+    compareByDescending<BookReadingRankItem> { it.totalDurationMs }
+        .thenByDescending { it.sessionCount }
+        .thenByDescending { it.lastReadAt }
+        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.book.title }
+
+private val GROUP_RANK_COMPARATOR: Comparator<GroupReadingRankItem> =
+    compareByDescending<GroupReadingRankItem> { it.totalDurationMs }
+        .thenByDescending { it.sessionCount }
+        .thenByDescending { it.lastReadAt }
+        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+
+private val SERIES_BOOK_COMPARATOR: Comparator<BookReadingRankItem> =
+    compareBy<BookReadingRankItem, Float?>(nullsLast()) { it.book.seriesPosition }
+        .thenByDescending { it.totalDurationMs }
+        .thenBy { it.book.createdAt }
+        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.book.title }
+
+private val CREATOR_SPLIT_REGEX = Regex("""\s*(?:/|／|、|，|;|；|\s+&\s+)\s*""")
+private val MULTI_WHITESPACE_REGEX = Regex("""\s+""")
+private val CREATOR_ROLE_SUFFIX_REGEX = Regex(
+    """\s*(?:\((aut|author|著|著者|作者|文|原作|原著|story|writer|ill|art|illustrator|插画|插图|绘|イラスト|画|絵)\)|（(aut|author|著|著者|作者|文|原作|原著|story|writer|ill|art|illustrator|插画|插图|绘|イラスト|画|絵)）|\[(aut|author|著|著者|作者|文|原作|原著|story|writer|ill|art|illustrator|插画|插图|绘|イラスト|画|絵)]|【(aut|author|著|著者|作者|文|原作|原著|story|writer|ill|art|illustrator|插画|插图|绘|イラスト|画|絵)】)\s*$""",
+    RegexOption.IGNORE_CASE
+)
+
+private fun buildAllPeriodRankings(
+    validSessions: List<ValidSessionWithSlices>,
+    booksById: Map<Long, Book>,
+    progressMap: Map<Long, ReadingProgress>,
+    periodRanges: Map<StatsPeriod, LongRange>
+): Map<StatsPeriod, PeriodReadingRankings> {
+    if (validSessions.isEmpty() || booksById.isEmpty()) {
+        return StatsPeriod.entries.associateWith { PeriodReadingRankings() }
+    }
+
+    val creatorMeta = buildLibraryGroupMeta(booksById, progressMap, ::extractBookCreators)
+    val seriesMeta = buildLibraryGroupMeta(booksById, progressMap, ::extractBookSeries)
+
+    return StatsPeriod.entries.associateWith { period ->
+        val range = periodRanges.getValue(period)
+        buildSinglePeriodRankings(
+            validSessions = validSessions,
+            booksById = booksById,
+            progressMap = progressMap,
+            epochDayRange = range,
+            creatorMeta = creatorMeta,
+            seriesMeta = seriesMeta
+        )
+    }
+}
+
+private fun buildSinglePeriodRankings(
+    validSessions: List<ValidSessionWithSlices>,
+    booksById: Map<Long, Book>,
+    progressMap: Map<Long, ReadingProgress>,
+    epochDayRange: LongRange,
+    creatorMeta: Map<String, LibraryGroupMeta>,
+    seriesMeta: Map<String, LibraryGroupMeta>
+): PeriodReadingRankings {
+    val durationByBook = HashMap<Long, Long>()
+    val sessionCountByBook = HashMap<Long, Int>()
+    val lastReadByBook = HashMap<Long, Long>()
+
+    for (vs in validSessions) {
+        var periodDuration = 0L
+        var periodLastRead = 0L
+        for (slice in vs.slices) {
+            if (slice.epochDay in epochDayRange) {
+                periodDuration += slice.durationMs
+                if (slice.sliceEndMs > periodLastRead) {
+                    periodLastRead = slice.sliceEndMs
+                }
+            }
+        }
+        if (periodDuration > 0L) {
+            durationByBook[vs.bookId] = (durationByBook[vs.bookId] ?: 0L) + periodDuration
+            sessionCountByBook[vs.bookId] = (sessionCountByBook[vs.bookId] ?: 0) + 1
+            val prevLast = lastReadByBook[vs.bookId] ?: 0L
+            if (periodLastRead > prevLast) {
+                lastReadByBook[vs.bookId] = periodLastRead
+            }
+        }
+    }
+
+    if (durationByBook.isEmpty()) return PeriodReadingRankings()
+
+    val allBookItems = durationByBook.entries
+        .mapNotNull { (bookId, duration) ->
+            val book = booksById[bookId] ?: return@mapNotNull null
+            BookReadingRankItem(
+                book = book,
+                totalDurationMs = duration,
+                sessionCount = sessionCountByBook[bookId] ?: 1,
+                lastReadAt = lastReadByBook[bookId] ?: book.lastReadAt,
+                progressPercent = (progressMap[bookId]?.readProgressPercent ?: 0f).coerceIn(0f, 1f)
+            )
+        }
+        .sortedWith(BOOK_RANK_COMPARATOR)
+
+    val completedCount = allBookItems.count { it.progressPercent >= COMPLETED_PROGRESS_THRESHOLD }
+
+    return PeriodReadingRankings(
+        booksReadCount = allBookItems.size,
+        booksCompletedCount = completedCount,
+        topBooks = allBookItems.take(TOP_RANKINGS_LIMIT),
+        topCreators = buildGroupRankings(
+            allBookItems = allBookItems,
+            keyPrefix = "creator",
+            metaMap = creatorMeta,
+            sortSeriesOrder = false,
+            keysSelector = ::extractBookCreators
+        ),
+        topSeries = buildGroupRankings(
+            allBookItems = allBookItems,
+            keyPrefix = "series",
+            metaMap = seriesMeta,
+            sortSeriesOrder = true,
+            keysSelector = ::extractBookSeries
+        )
+    )
+}
+
+internal fun extractBookCreators(book: Book): List<String> {
+    val seen = LinkedHashSet<String>()
+    collectSplitCreators(book.author, seen)
+    collectSplitCreators(book.illustrator, seen)
+    return if (seen.isEmpty()) emptyList() else seen.toList()
+}
+
+private fun collectSplitCreators(raw: String?, destination: MutableSet<String>) {
+    if (raw.isNullOrBlank()) return
+    for (part in raw.split(CREATOR_SPLIT_REGEX)) {
+        val stripped = CREATOR_ROLE_SUFFIX_REGEX.replace(part.trim(), "").trim()
+        val normalized = stripped.replace(MULTI_WHITESPACE_REGEX, " ").trim()
+        if (normalized.isNotEmpty()) {
+            destination.add(normalized)
+        }
+    }
+}
+
+private fun extractBookSeries(book: Book): List<String> {
+    val series = book.series?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+    return listOf(series)
+}
+
+private fun buildLibraryGroupMeta(
+    booksById: Map<Long, Book>,
+    progressMap: Map<Long, ReadingProgress>,
+    keysSelector: (Book) -> List<String>
+): Map<String, LibraryGroupMeta> {
+    val counts = HashMap<String, Int>()
+    val completed = HashMap<String, Int>()
+    for (book in booksById.values) {
+        val keys = keysSelector(book)
+        if (keys.isEmpty()) continue
+        val isCompleted = (progressMap[book.id]?.readProgressPercent ?: 0f) >= COMPLETED_PROGRESS_THRESHOLD
+        for (name in keys) {
+            counts[name] = (counts[name] ?: 0) + 1
+            if (isCompleted) {
+                completed[name] = (completed[name] ?: 0) + 1
+            }
+        }
+    }
+    return counts.mapValues { (name, total) ->
+        LibraryGroupMeta(
+            libraryBookCount = total,
+            completedBookCount = completed[name] ?: 0
+        )
+    }
+}
+
+private fun buildGroupRankings(
+    allBookItems: List<BookReadingRankItem>,
+    keyPrefix: String,
+    metaMap: Map<String, LibraryGroupMeta>,
+    sortSeriesOrder: Boolean,
+    keysSelector: (Book) -> List<String>
+): List<GroupReadingRankItem> {
+    val grouped = LinkedHashMap<String, MutableList<BookReadingRankItem>>()
+    for (item in allBookItems) {
+        for (name in keysSelector(item.book)) {
+            grouped.getOrPut(name) { ArrayList() }.add(item)
+        }
+    }
+    if (grouped.isEmpty()) return emptyList()
+
+    return grouped.entries
+        .map { (name, items) ->
+            val sortedBooks = if (sortSeriesOrder) items.sortedWith(SERIES_BOOK_COMPARATOR) else items
+            var totalDuration = 0L
+            var totalSessions = 0
+            var maxLastRead = 0L
+            for (item in items) {
+                totalDuration += item.totalDurationMs
+                totalSessions += item.sessionCount
+                if (item.lastReadAt > maxLastRead) maxLastRead = item.lastReadAt
+            }
+            val meta = metaMap[name]
+            GroupReadingRankItem(
+                key = "$keyPrefix:$name",
+                name = name,
+                totalDurationMs = totalDuration,
+                sessionCount = totalSessions,
+                lastReadAt = maxLastRead,
+                libraryBookCount = meta?.libraryBookCount ?: items.size,
+                completedBookCount = meta?.completedBookCount
+                    ?: items.count { it.progressPercent >= COMPLETED_PROGRESS_THRESHOLD },
+                books = sortedBooks
+            )
+        }
+        .sortedWith(GROUP_RANK_COMPARATOR)
+        .take(TOP_RANKINGS_LIMIT)
+}
+
+private fun buildTodayReadingSessions(
+    slices: List<Pair<Long, Long>>,
+    zone: ZoneId
+): List<DayReadingSessionSpan> {
+    if (slices.isEmpty()) return emptyList()
+    val sorted = slices.sortedBy { it.first }
+    val merged = mutableListOf<Pair<Long, Long>>()
+    for (slice in sorted) {
+        if (merged.isEmpty()) {
+            merged.add(slice)
+        } else {
+            val last = merged.last()
+            if (slice.first <= last.second + 2 * 60_000L) {
+                merged[merged.size - 1] = last.first to maxOf(last.second, slice.second)
+            } else {
+                merged.add(slice)
+            }
+        }
+    }
+
+    return merged.mapNotNull { (startMs, endMs) ->
+        val startLocal = Instant.ofEpochMilli(startMs).atZone(zone).toLocalTime()
+        val endLocal = Instant.ofEpochMilli(endMs).atZone(zone).toLocalTime()
+        val startMin = (startLocal.hour * 60 + startLocal.minute).coerceIn(0, 1439)
+        var endMin = (endLocal.hour * 60 + endLocal.minute).coerceIn(0, 1440)
+        if (endMin <= startMin) {
+            endMin = (startMin + 1).coerceAtMost(1440)
+        }
+        val durationMinutes = ((endMs - startMs + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
+        DayReadingSessionSpan(
+            startMinute = startMin,
+            endMinute = endMin,
+            durationMinutes = durationMinutes,
+            startTimeFormatted = String.format(Locale.ROOT, "%02d:%02d", startLocal.hour, startLocal.minute),
+            endTimeFormatted = String.format(Locale.ROOT, "%02d:%02d", endLocal.hour, endLocal.minute)
+        )
+    }
+}
+
+private fun resolveDominantTimeOfDay(hourlyBuckets: LongArray): ReadingTimeOfDay {
+    var dawn = 0L
+    var day = 0L
+    var dusk = 0L
+    var night = 0L
+    for (h in 0 until HOURS_PER_DAY) {
+        when (resolveTimeOfDay(h)) {
+            ReadingTimeOfDay.Dawn -> dawn += hourlyBuckets[h]
+            ReadingTimeOfDay.Day -> day += hourlyBuckets[h]
+            ReadingTimeOfDay.Dusk -> dusk += hourlyBuckets[h]
+            ReadingTimeOfDay.Night -> night += hourlyBuckets[h]
+        }
+    }
+    val maxVal = maxOf(dawn, day, dusk, night)
+    if (maxVal <= 0L) return ReadingTimeOfDay.Night
+    return when (maxVal) {
+        dawn -> ReadingTimeOfDay.Dawn
+        day -> ReadingTimeOfDay.Day
+        dusk -> ReadingTimeOfDay.Dusk
+        else -> ReadingTimeOfDay.Night
+    }
+}
+
+private fun resolveHeatmapLevel(durationMs: Long): Int = when {
+    durationMs <= 0L -> 0
+    durationMs < SPROUT_UPPER_MS -> 1
+    durationMs < BUD_UPPER_MS -> 2
+    durationMs < DEEP_IMMERSION_MS -> 3
+    else -> 4
+}
+
+private fun accumulateHourlyBuckets(
+    startMs: Long,
+    endMs: Long,
+    zone: ZoneId,
+    buckets: LongArray
+) {
+    var cursor = startMs
+    while (cursor < endMs) {
+        val zoned = Instant.ofEpochMilli(cursor).atZone(zone)
+        val hour = zoned.hour
+        val nextHourStart = zoned
+            .withMinute(0)
+            .withSecond(0)
+            .withNano(0)
+            .plusHours(1)
+            .toInstant()
+            .toEpochMilli()
+        val segEnd = minOf(endMs, nextHourStart.coerceAtLeast(cursor + 1L))
+        buckets[hour] += (segEnd - cursor)
+        cursor = segEnd
+    }
+}
+
+private fun computeStreaks(
+    sortedActiveDays: List<Long>,
+    todayEpochDay: Long
+): Pair<Int, Int> {
+    if (sortedActiveDays.isEmpty()) return 0 to 0
+
+    var longest = 1
+    var run = 1
+    for (i in 1 until sortedActiveDays.size) {
+        val diff = sortedActiveDays[i] - sortedActiveDays[i - 1]
+        if (diff == 1L) {
+            run++
+            if (run > longest) longest = run
+        } else if (diff > 1L) {
+            run = 1
+        }
+    }
+
+    val lastActive = sortedActiveDays.last()
+    if (todayEpochDay - lastActive > 1L) {
+        return 0 to longest
+    }
+
+    var current = 1
+    for (i in sortedActiveDays.lastIndex downTo 1) {
+        if (sortedActiveDays[i] - sortedActiveDays[i - 1] == 1L) {
+            current++
+        } else {
+            break
+        }
+    }
+    return current to longest
+}

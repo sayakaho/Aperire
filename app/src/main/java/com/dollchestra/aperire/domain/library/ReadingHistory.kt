@@ -1,12 +1,11 @@
 package com.dollchestra.aperire.domain.library
 
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.ReadingProgress
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
-/**
- * 一次连续阅读行为的时间区间与统计数据。
- */
 data class ReadingSession(
     val bookId: Long,
     val startedAt: Long,
@@ -15,95 +14,232 @@ data class ReadingSession(
     val endChapterIndex: Int
 )
 
-/**
- * 阅读历史中按书籍去重后的聚合条目。
- */
-data class ReadingHistoryEntry(
+enum class BloomStage {
+    Sprout,
+    Bud,
+    FullBloom,
+    GoldenMilestone
+}
+
+enum class ReadingMilestoneKind {
+    FirstOpen,
+    Completed,
+    DeepImmersion
+}
+
+enum class ReadingTimeOfDay {
+    Dawn,
+    Day,
+    Dusk,
+    Night
+}
+
+data class ReadingTimelineNode(
     val book: Book,
-    val lastReadAt: Long
+    val dateEpochDay: Long,
+    val totalDurationMs: Long,
+    val sessionCount: Int,
+    val startChapterIndex: Int,
+    val endChapterIndex: Int,
+    val startChapterTitle: String?,
+    val endChapterTitle: String?,
+    val firstStartedAt: Long,
+    val lastReadAt: Long,
+    val progressPercent: Float,
+    val bloomStage: BloomStage,
+    val milestoneKind: ReadingMilestoneKind?,
+    val timeOfDay: ReadingTimeOfDay
 )
 
-/**
- * 近期阅读记录的时间分桶枚举。
- */
-enum class ReadingHistoryBucket {
-    WithinHour,
-    WithinDay,
-    WithinWeek,
-    WithinMonth
+data class ReadingDayCluster(
+    val dateEpochDay: Long,
+    val dayStartMillis: Long,
+    val totalDurationMs: Long,
+    val nodes: List<ReadingTimelineNode>
+)
+
+internal const val MINUTE_MS = 60_000L
+internal const val SPROUT_UPPER_MS = 15L * MINUTE_MS
+internal const val BUD_UPPER_MS = 45L * MINUTE_MS
+internal const val DEEP_IMMERSION_MS = 90L * MINUTE_MS
+internal const val COMPLETED_PROGRESS_THRESHOLD = 0.995f
+private const val MAX_SINGLE_SESSION_SPAN_MS = 12L * 60L * MINUTE_MS
+
+internal data class DaySessionSlice(
+    val bookId: Long,
+    val epochDay: Long,
+    val sliceStartMs: Long,
+    val sliceEndMs: Long,
+    val startChapterIndex: Int,
+    val endChapterIndex: Int
+) {
+    val durationMs: Long get() = (sliceEndMs - sliceStartMs).coerceAtLeast(0L)
 }
 
 /**
- * 阅读历史界面展示分区密封类。
+ * 按本地自然日边界切分并合并同日同书会话，标注阅读时长阶段与里程碑节点。
  */
-sealed interface ReadingHistorySection {
-    val entries: List<ReadingHistoryEntry>
-
-    /** 距今一个月以内，按相对时间分桶。 */
-    data class Relative(
-        val bucket: ReadingHistoryBucket,
-        override val entries: List<ReadingHistoryEntry>
-    ) : ReadingHistorySection
-
-    /** 距今超过一个月，按自然月分组；[monthStart] 为该月首日的毫秒时刻。 */
-    data class Month(
-        val monthStart: Long,
-        override val entries: List<ReadingHistoryEntry>
-    ) : ReadingHistorySection
-}
-
-private const val HOUR_MS = 60L * 60L * 1000L
-private const val DAY_MS = 24L * HOUR_MS
-private const val WEEK_MS = 7L * DAY_MS
-private const val MONTH_MS = 30L * DAY_MS
-
-/**
- * 将平铺的阅读历史条目按指定时间锚点切分为相对时间分桶与自然月展示分区，分区内保持最近阅读优先。
- */
-fun buildReadingHistorySections(
-    entries: List<ReadingHistoryEntry>,
-    now: Long,
+fun buildReadingTimeline(
+    sessions: List<ReadingSession>,
+    booksById: Map<Long, Book>,
+    progressMap: Map<Long, ReadingProgress>,
+    chapterTitles: Map<Pair<Long, Int>, String> = emptyMap(),
     zone: ZoneId
-): List<ReadingHistorySection> {
-    if (entries.isEmpty()) return emptyList()
+): List<ReadingDayCluster> {
+    if (sessions.isEmpty() || booksById.isEmpty()) return emptyList()
 
-    val sortedEntries = if (isDescending(entries)) entries else entries.sortedByDescending { it.lastReadAt }
-    val relativeGroups = LinkedHashMap<ReadingHistoryBucket, MutableList<ReadingHistoryEntry>>()
-    val monthGroups = LinkedHashMap<Long, MutableList<ReadingHistoryEntry>>()
+    val validSlices = ArrayList<DaySessionSlice>(sessions.size)
+    val earliestEpochDayByBook = HashMap<Long, Long>()
 
-    for (entry in sortedEntries) {
-        val elapsed = now - entry.lastReadAt
-        when {
-            elapsed < HOUR_MS -> relativeGroups.getOrPut(ReadingHistoryBucket.WithinHour) { mutableListOf() }.add(entry)
-            elapsed < DAY_MS -> relativeGroups.getOrPut(ReadingHistoryBucket.WithinDay) { mutableListOf() }.add(entry)
-            elapsed < WEEK_MS -> relativeGroups.getOrPut(ReadingHistoryBucket.WithinWeek) { mutableListOf() }.add(entry)
-            elapsed < MONTH_MS -> relativeGroups.getOrPut(ReadingHistoryBucket.WithinMonth) { mutableListOf() }.add(entry)
-            else -> monthGroups.getOrPut(monthStartOf(entry.lastReadAt, zone)) { mutableListOf() }.add(entry)
+    for (session in sessions) {
+        if (session.bookId !in booksById) continue
+        val slices = sliceSessionByLocalDay(session, zone)
+        for (slice in slices) {
+            validSlices.add(slice)
+            val prevEarliest = earliestEpochDayByBook[slice.bookId]
+            if (prevEarliest == null || slice.epochDay < prevEarliest) {
+                earliestEpochDayByBook[slice.bookId] = slice.epochDay
+            }
         }
     }
 
-    return buildList {
-        ReadingHistoryBucket.entries.forEach { bucket ->
-            relativeGroups[bucket]?.let { add(ReadingHistorySection.Relative(bucket, it)) }
-        }
-        for ((monthStart, monthEntries) in monthGroups) {
-            add(ReadingHistorySection.Month(monthStart, monthEntries))
+    if (validSlices.isEmpty()) return emptyList()
+
+    val latestEpochDayByBook = HashMap<Long, Long>()
+    for (slice in validSlices) {
+        val prevLatest = latestEpochDayByBook[slice.bookId]
+        if (prevLatest == null || slice.epochDay > prevLatest) {
+            latestEpochDayByBook[slice.bookId] = slice.epochDay
         }
     }
+
+    val byDay = validSlices.groupBy { it.epochDay }
+    val sortedDays = byDay.keys.sortedDescending()
+
+    return sortedDays.map { epochDay ->
+        val daySlices = byDay.getValue(epochDay)
+        val dayStartMillis = LocalDate.ofEpochDay(epochDay).atStartOfDay(zone).toInstant().toEpochMilli()
+
+        val nodes = daySlices
+            .groupBy { it.bookId }
+            .mapNotNull { (bookId, bookSlices) ->
+                val book = booksById[bookId] ?: return@mapNotNull null
+                val ordered = bookSlices.sortedBy { it.sliceStartMs }
+                val totalDuration = ordered.sumOf { it.durationMs }
+                val firstSlice = ordered.first()
+                val lastSlice = ordered.maxBy { it.sliceEndMs }
+                val startChapter = firstSlice.startChapterIndex
+                val endChapter = lastSlice.endChapterIndex
+                val progressPercent = (progressMap[bookId]?.readProgressPercent ?: 0f).coerceIn(0f, 1f)
+
+                val isCompletedMilestone = progressPercent >= COMPLETED_PROGRESS_THRESHOLD &&
+                    latestEpochDayByBook[bookId] == epochDay
+                val isFirstOpenMilestone = earliestEpochDayByBook[bookId] == epochDay &&
+                    startChapter == 0
+                val isDeepImmersion = totalDuration >= DEEP_IMMERSION_MS
+
+                val milestoneKind = when {
+                    isCompletedMilestone -> ReadingMilestoneKind.Completed
+                    isDeepImmersion -> ReadingMilestoneKind.DeepImmersion
+                    isFirstOpenMilestone -> ReadingMilestoneKind.FirstOpen
+                    else -> null
+                }
+
+                val bloomStage = when {
+                    milestoneKind == ReadingMilestoneKind.Completed ||
+                        milestoneKind == ReadingMilestoneKind.DeepImmersion -> BloomStage.GoldenMilestone
+                    totalDuration >= BUD_UPPER_MS ||
+                        milestoneKind == ReadingMilestoneKind.FirstOpen -> BloomStage.FullBloom
+                    totalDuration >= SPROUT_UPPER_MS -> BloomStage.Bud
+                    else -> BloomStage.Sprout
+                }
+
+                val lastHour = Instant.ofEpochMilli(lastSlice.sliceEndMs).atZone(zone).hour
+
+                ReadingTimelineNode(
+                    book = book,
+                    dateEpochDay = epochDay,
+                    totalDurationMs = totalDuration,
+                    sessionCount = ordered.size,
+                    startChapterIndex = startChapter,
+                    endChapterIndex = endChapter,
+                    startChapterTitle = chapterTitles[bookId to startChapter]?.takeIf { it.isNotBlank() },
+                    endChapterTitle = chapterTitles[bookId to endChapter]?.takeIf { it.isNotBlank() },
+                    firstStartedAt = firstSlice.sliceStartMs,
+                    lastReadAt = lastSlice.sliceEndMs,
+                    progressPercent = progressPercent,
+                    bloomStage = bloomStage,
+                    milestoneKind = milestoneKind,
+                    timeOfDay = resolveTimeOfDay(lastHour)
+                )
+            }
+            .sortedWith(compareByDescending<ReadingTimelineNode> { it.lastReadAt }.thenByDescending { it.book.id })
+
+        ReadingDayCluster(
+            dateEpochDay = epochDay,
+            dayStartMillis = dayStartMillis,
+            totalDurationMs = nodes.sumOf { it.totalDurationMs },
+            nodes = nodes
+        )
+    }.filter { it.nodes.isNotEmpty() }
 }
 
-private fun isDescending(entries: List<ReadingHistoryEntry>): Boolean {
-    for (i in 0 until entries.size - 1) {
-        if (entries[i].lastReadAt < entries[i + 1].lastReadAt) return false
-    }
-    return true
+fun resolveTimeOfDay(hourOfDay: Int): ReadingTimeOfDay = when (hourOfDay) {
+    in 5..10 -> ReadingTimeOfDay.Dawn
+    in 11..16 -> ReadingTimeOfDay.Day
+    in 17..20 -> ReadingTimeOfDay.Dusk
+    else -> ReadingTimeOfDay.Night
 }
 
-private fun monthStartOf(timestamp: Long, zone: ZoneId): Long =
-    Instant.ofEpochMilli(timestamp)
-        .atZone(zone)
-        .toLocalDate()
-        .withDayOfMonth(1)
-        .atStartOfDay(zone)
-        .toInstant()
-        .toEpochMilli()
+/**
+ * 将跨越本地午夜的单次会话切分为归属各自然日的片段，并对异常挂起会话施加 12 小时安全上限。
+ */
+internal fun sliceSessionByLocalDay(
+    session: ReadingSession,
+    zone: ZoneId
+): List<DaySessionSlice> {
+    if (session.endedAt <= session.startedAt) return emptyList()
+    val cappedStart = maxOf(session.startedAt, session.endedAt - MAX_SINGLE_SESSION_SPAN_MS)
+    val end = session.endedAt
+
+    val startDate = Instant.ofEpochMilli(cappedStart).atZone(zone).toLocalDate()
+    val endDate = Instant.ofEpochMilli(end - 1L).atZone(zone).toLocalDate()
+
+    if (startDate == endDate) {
+        return listOf(
+            DaySessionSlice(
+                bookId = session.bookId,
+                epochDay = startDate.toEpochDay(),
+                sliceStartMs = cappedStart,
+                sliceEndMs = end,
+                startChapterIndex = session.startChapterIndex,
+                endChapterIndex = session.endChapterIndex
+            )
+        )
+    }
+
+    val slices = ArrayList<DaySessionSlice>(2)
+    var cursorDate = startDate
+    var cursorStartMs = cappedStart
+    while (!cursorDate.isAfter(endDate)) {
+        val nextDayStartMs = cursorDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val sliceEnd = minOf(end, nextDayStartMs)
+        if (sliceEnd > cursorStartMs) {
+            val isFirstDay = cursorDate == startDate
+            val isLastDay = cursorDate == endDate
+            slices.add(
+                DaySessionSlice(
+                    bookId = session.bookId,
+                    epochDay = cursorDate.toEpochDay(),
+                    sliceStartMs = cursorStartMs,
+                    sliceEndMs = sliceEnd,
+                    startChapterIndex = if (isFirstDay) session.startChapterIndex else session.endChapterIndex,
+                    endChapterIndex = if (isLastDay) session.endChapterIndex else session.endChapterIndex
+                )
+            )
+        }
+        cursorStartMs = nextDayStartMs
+        cursorDate = cursorDate.plusDays(1)
+    }
+    return slices
+}
