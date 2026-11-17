@@ -52,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,35 +98,6 @@ private val PageTurnAnimationOptions = listOf(
     PageTurnAnimation.None
 )
 
-sealed interface ControlsAction {
-    data class SelectPageMode(val mode: PageMode) : ControlsAction
-    data class SelectDampedPullSensitivity(val sensitivity: DampedPullSensitivity) : ControlsAction
-    data class SelectPageTurnAnimation(val animation: PageTurnAnimation) : ControlsAction
-    data class SetScrollOverlapDp(val overlapDp: Float) : ControlsAction
-    data class ToggleEdgeFadeMask(val enabled: Boolean) : ControlsAction
-    data class ToggleTapSidesToTurn(val enabled: Boolean) : ControlsAction
-    data class ToggleSwapTapZones(val enabled: Boolean) : ControlsAction
-    data class ToggleOneHandedMode(val enabled: Boolean) : ControlsAction
-    data class SelectTapZoneLayout(val layout: TapZoneLayout) : ControlsAction
-    data class SaveCustomTapGrid(
-        val x1: Float,
-        val x2: Float,
-        val y1: Float,
-        val y2: Float,
-        val actions: List<ReaderTapAction>
-    ) : ControlsAction
-    data class ToggleAutoTurnEnabled(val enabled: Boolean) : ControlsAction
-    data class SetAutoTurnIntervalSeconds(val seconds: Int) : ControlsAction
-    data class SelectDoubleTapAction(val action: DoubleTapAction) : ControlsAction
-    data class ToggleVolumeKeyTurn(val enabled: Boolean) : ControlsAction
-    data class ToggleReverseVolumeKeys(val enabled: Boolean) : ControlsAction
-    data class ToggleHapticFeedback(val enabled: Boolean) : ControlsAction
-    data class ToggleBoundaryHapticFeedback(val enabled: Boolean) : ControlsAction
-    data class ToggleKeepScreenOn(val enabled: Boolean) : ControlsAction
-    data object CommitControlsChanges : ControlsAction
-}
-
-
 @Composable
 fun ReaderControlsSettings(
     viewModel: ReaderSettingsViewModel = viewModel(),
@@ -141,19 +113,11 @@ fun ReaderControlsSettings(
 }
 
 @Composable
-fun ControlsSettingsSection(
-    viewModel: ReaderSettingsViewModel = viewModel(),
-    modifier: Modifier = Modifier
-) = ReaderControlsSettings(viewModel, modifier)
-
-@Composable
 internal fun ControlsSettingsContent(
     settings: ReadingSettings,
     onAction: (ControlsAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val defaultSettings = remember { ReadingSettings() }
-
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -162,7 +126,6 @@ internal fun ControlsSettingsContent(
         item {
             PageModeAndMotionSection(
                 settings = settings,
-                defaultSettings = defaultSettings,
                 onAction = onAction
             )
         }
@@ -177,7 +140,6 @@ internal fun ControlsSettingsContent(
         item {
             InteractionAndHardwareSection(
                 settings = settings,
-                defaultSettings = defaultSettings,
                 onAction = onAction
             )
         }
@@ -192,7 +154,6 @@ internal fun ControlsSettingsContent(
 @Composable
 private fun PageModeAndMotionSection(
     settings: ReadingSettings,
-    defaultSettings: ReadingSettings,
     onAction: (ControlsAction) -> Unit
 ) {
     Column(
@@ -253,7 +214,7 @@ private fun PageModeAndMotionSection(
                                 onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
                                 valueRange = 0f..80f,
                                 step = 10f,
-                                defaultValue = defaultSettings.scrollOverlapDp,
+                                defaultValue = ReadingSettings.DEFAULT.scrollOverlapDp,
                                 minLabel = stringResource(R.string.reader_settings_scroll_overlap_min),
                                 maxLabel = stringResource(R.string.reader_settings_scroll_overlap_max)
                             )
@@ -353,7 +314,10 @@ private fun TapZoneCardGallery(
         contentPadding = PaddingValues(horizontal = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        items(TapZoneLayout.entries) { layout ->
+        items(
+            items = TapZoneLayout.entries,
+            key = { it.name }
+        ) { layout ->
             TapZonePhoneCard(
                 layout = layout,
                 settings = settings,
@@ -859,7 +823,6 @@ private fun CustomTapGridEditorDialog(
 @Composable
 private fun InteractionAndHardwareSection(
     settings: ReadingSettings,
-    defaultSettings: ReadingSettings,
     onAction: (ControlsAction) -> Unit
 ) {
     Column(
@@ -891,7 +854,7 @@ private fun InteractionAndHardwareSection(
                         onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
                         valueRange = 3f..30f,
                         step = 1f,
-                        defaultValue = defaultSettings.autoTurnIntervalSeconds.toFloat(),
+                        defaultValue = ReadingSettings.DEFAULT.autoTurnIntervalSeconds.toFloat(),
                         minLabel = stringResource(R.string.reader_settings_auto_turn_interval_min),
                         maxLabel = stringResource(R.string.reader_settings_auto_turn_interval_max)
                     )
@@ -956,7 +919,7 @@ private fun InteractionAndHardwareSection(
                     onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
                     valueRange = 0f..2f,
                     step = 1f,
-                    defaultValue = defaultSettings.dampedPullSensitivity.ordinal.toFloat(),
+                    defaultValue = ReadingSettings.DEFAULT.dampedPullSensitivity.ordinal.toFloat(),
                     minLabel = stringResource(R.string.reader_settings_damped_pull_low),
                     maxLabel = stringResource(R.string.reader_settings_damped_pull_high)
                 )
@@ -1070,6 +1033,7 @@ private fun GridDividerHandle(
     val density = LocalDensity.current
     val touchSlopHalfDp = 20.dp
     val touchSlopHalfPx = with(density) { touchSlopHalfDp.toPx() }
+    val currentOnDrag by rememberUpdatedState(onDrag)
 
     Box(
         modifier = modifier
@@ -1081,7 +1045,7 @@ private fun GridDividerHandle(
             .pointerInput(isVertical) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
-                    onDrag(if (isVertical) dragAmount.x else dragAmount.y)
+                    currentOnDrag(if (isVertical) dragAmount.x else dragAmount.y)
                 }
             },
         contentAlignment = Alignment.Center

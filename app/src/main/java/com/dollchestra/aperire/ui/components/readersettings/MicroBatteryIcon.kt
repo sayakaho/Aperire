@@ -10,9 +10,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 /**
  * 状态栏原生微缩电池图符组件。
@@ -20,8 +19,8 @@ import java.util.Locale
 @Composable
 fun MicroBatteryIcon(
     level: Int,
-    isCharging: Boolean,
     color: Color,
+    isCharging: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier.size(width = 18.dp, height = 9.dp)) {
@@ -64,7 +63,6 @@ fun MicroBatteryIcon(
     }
 }
 
-fun getFormattedTime(): String {
-    val formatter = SimpleDateFormat("HH:mm", Locale.getDefault())
-    return formatter.format(Date())
-}
+private val TimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+fun getFormattedTime(): String = LocalTime.now().format(TimeFormatter)

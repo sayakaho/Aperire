@@ -8,9 +8,20 @@ import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.parser.font.OpenTypeParser
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
+import com.dollchestra.aperire.domain.reader.ChapterTitleVariant
 import com.dollchestra.aperire.domain.reader.CustomFontItem
+import com.dollchestra.aperire.domain.reader.DampedPullSensitivity
+import com.dollchestra.aperire.domain.reader.DoubleTapAction
+import com.dollchestra.aperire.domain.reader.PageMode
+import com.dollchestra.aperire.domain.reader.PageTurnAnimation
+import com.dollchestra.aperire.domain.reader.ProgressVariant
+import com.dollchestra.aperire.domain.reader.ReaderTapAction
+import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.reader.StatusBarSlot
+import com.dollchestra.aperire.domain.reader.TapZoneLayout
+import com.dollchestra.aperire.domain.reader.TimeBatteryVariant
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +39,145 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+// =============================================================================
+// 阅读器设置动作契约 (Action Contracts)
+// =============================================================================
+
+sealed interface TypographyAction {
+    data class ToggleOverrideBookFont(val enabled: Boolean) : TypographyAction
+    data class SetFontSizeSp(val sizeSp: Float) : TypographyAction
+    data class SetFontWeight(val weight: Int) : TypographyAction
+    data class ToggleOverrideBookLayout(val enabled: Boolean) : TypographyAction
+    data class SetLineHeightMultiplier(val multiplier: Float) : TypographyAction
+    data class SetParagraphSpacingDp(val spacingDp: Float) : TypographyAction
+    data class SetLetterSpacingSp(val spacingSp: Float) : TypographyAction
+    data class SetWordSpacingSp(val spacingSp: Float) : TypographyAction
+    data class SetIndentChars(val chars: Float) : TypographyAction
+    data class SetTextAlign(val align: String) : TypographyAction
+    data class ToggleHyphenation(val enabled: Boolean) : TypographyAction
+    data class ToggleDisabledCssFilter(val filterName: String) : TypographyAction
+    data object CommitTypographyChanges : TypographyAction
+}
+
+sealed interface ControlsAction {
+    data class SelectPageMode(val mode: PageMode) : ControlsAction
+    data class SelectDampedPullSensitivity(val sensitivity: DampedPullSensitivity) : ControlsAction
+    data class SelectPageTurnAnimation(val animation: PageTurnAnimation) : ControlsAction
+    data class SetScrollOverlapDp(val overlapDp: Float) : ControlsAction
+    data class ToggleEdgeFadeMask(val enabled: Boolean) : ControlsAction
+    data class ToggleTapSidesToTurn(val enabled: Boolean) : ControlsAction
+    data class ToggleSwapTapZones(val enabled: Boolean) : ControlsAction
+    data class ToggleOneHandedMode(val enabled: Boolean) : ControlsAction
+    data class SelectTapZoneLayout(val layout: TapZoneLayout) : ControlsAction
+    data class SaveCustomTapGrid(
+        val x1: Float,
+        val x2: Float,
+        val y1: Float,
+        val y2: Float,
+        val actions: List<ReaderTapAction>
+    ) : ControlsAction
+    data class ToggleAutoTurnEnabled(val enabled: Boolean) : ControlsAction
+    data class SetAutoTurnIntervalSeconds(val seconds: Int) : ControlsAction
+    data class SelectDoubleTapAction(val action: DoubleTapAction) : ControlsAction
+    data class ToggleVolumeKeyTurn(val enabled: Boolean) : ControlsAction
+    data class ToggleReverseVolumeKeys(val enabled: Boolean) : ControlsAction
+    data class ToggleHapticFeedback(val enabled: Boolean) : ControlsAction
+    data class ToggleBoundaryHapticFeedback(val enabled: Boolean) : ControlsAction
+    data class ToggleKeepScreenOn(val enabled: Boolean) : ControlsAction
+    data object CommitControlsChanges : ControlsAction
+}
+
+sealed interface PageThemeAction {
+    data class AddCustomTheme(val theme: ReaderThemeItem) : PageThemeAction
+    data class SelectTheme(val themeId: String) : PageThemeAction
+    data class RenameCustomTheme(val themeId: String, val newName: String) : PageThemeAction
+    data class DeleteCustomTheme(val themeId: String, val fallbackThemeId: String) : PageThemeAction
+    data class UpdateThemeColors(
+        val themeId: String,
+        val lightBg: String,
+        val lightText: String,
+        val darkBg: String,
+        val darkText: String
+    ) : PageThemeAction
+    data class SelectThemeMode(val mode: DarkModePreference) : PageThemeAction
+    data class SetMarginTopDp(val margin: Float) : PageThemeAction
+    data class SetMarginBottomDp(val margin: Float) : PageThemeAction
+    data class SetMarginLeftDp(val margin: Float) : PageThemeAction
+    data class SetMarginRightDp(val margin: Float) : PageThemeAction
+    data object CommitPageMarginsChanges : PageThemeAction
+    data class SetStatusBarSlot(val slot: StatusBarSlot, val component: StatusBarComponent?) : PageThemeAction
+    data object ResetStatusBarSettings : PageThemeAction
+    data class SetChapterTitleVariant(val variant: ChapterTitleVariant) : PageThemeAction
+    data class SetTimeBatteryVariant(val variant: TimeBatteryVariant) : PageThemeAction
+    data class SetProgressVariant(val variant: ProgressVariant) : PageThemeAction
+    data class SetStandardPageCharCount(val count: Int) : PageThemeAction
+    data class SetStatusBarFontSize(val fontSize: Float) : PageThemeAction
+    data class SetStatusBarDimmed(val dimmed: Boolean) : PageThemeAction
+    data object CommitStatusBarChanges : PageThemeAction
+}
+
+// =============================================================================
+// 防抖持久化执行器 (Debounced Persistence Pipeline)
+// =============================================================================
+
+private class DebouncedCommitter(
+    private val scope: CoroutineScope,
+    private val flushScope: CoroutineScope,
+    private val onFlush: suspend () -> Unit
+) {
+    private var epoch: Long = 0L
+    private var committedEpoch: Long = 0L
+    private var debounceJob: Job? = null
+    private val mutex = Mutex()
+
+    val hasPendingCommit: Boolean
+        get() = epoch > committedEpoch
+
+    fun schedule() {
+        epoch++
+        debounceJob?.cancel()
+        debounceJob = scope.launch {
+            delay(300L)
+            flushInternal()
+        }
+    }
+
+    suspend fun flushInternal() {
+        val targetEpoch = epoch
+        if (targetEpoch <= committedEpoch) return
+
+        withContext(NonCancellable) {
+            mutex.withLock {
+                if (targetEpoch <= committedEpoch) return@withLock
+                try {
+                    onFlush()
+                    committedEpoch = maxOf(committedEpoch, targetEpoch)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    fun commit(): Job {
+        debounceJob?.cancel()
+        debounceJob = null
+        return flushScope.launch(NonCancellable) {
+            flushInternal()
+        }
+    }
+
+    fun cancel() {
+        debounceJob?.cancel()
+        debounceJob = null
+    }
+}
+
+// =============================================================================
+// 阅读器设置 ViewModel
+// =============================================================================
+
 class ReaderSettingsViewModel internal constructor(
     application: Application,
     private val settingsStore: ReadingSettingsStore,
@@ -43,37 +193,50 @@ class ReaderSettingsViewModel internal constructor(
     private val _settings = MutableStateFlow(settingsStore.settingsState.value)
     val settings: StateFlow<ReadingSettings> = _settings.asStateFlow()
 
-    private var typographyEpoch: Long = 0L
-    private var committedTypographyEpoch: Long = 0L
-    private var typographyDebounceJob: Job? = null
-    private val typographyMutex = Mutex()
+    private val typographyCommitter = DebouncedCommitter(viewModelScope, flushScope) {
+        val current = _settings.value
+        settingsStore.updateTypographySliderSettings(
+            fontSizeSp = current.fontSizeSp,
+            fontWeight = current.fontWeight,
+            lineHeightMultiplier = current.lineHeightMultiplier,
+            paragraphSpacingDp = current.paragraphSpacingDp,
+            letterSpacingSp = current.letterSpacingSp,
+            wordSpacingSp = current.wordSpacingSp,
+            indentChars = current.indentChars
+        )
+    }
 
-    private var controlsEpoch: Long = 0L
-    private var committedControlsEpoch: Long = 0L
-    private var controlsDebounceJob: Job? = null
-    private val controlsMutex = Mutex()
+    private val controlsCommitter = DebouncedCommitter(viewModelScope, flushScope) {
+        val current = _settings.value
+        settingsStore.updateControlsSliderSettings(
+            sensitivity = current.dampedPullSensitivity,
+            overlapDp = current.scrollOverlapDp,
+            autoTurnInterval = current.autoTurnIntervalSeconds
+        )
+    }
 
-    private var marginsEpoch: Long = 0L
-    private var committedMarginsEpoch: Long = 0L
-    private var marginsDebounceJob: Job? = null
-    private val marginsMutex = Mutex()
+    private val marginsCommitter = DebouncedCommitter(viewModelScope, flushScope) {
+        val current = _settings.value
+        settingsStore.updatePageMargins(
+            top = current.pagePaddingTopDp,
+            bottom = current.pagePaddingBottomDp,
+            left = current.pagePaddingLeftDp,
+            right = current.pagePaddingRightDp
+        )
+    }
 
-    private var statusBarEpoch: Long = 0L
-    private var committedStatusBarEpoch: Long = 0L
-    private var statusBarDebounceJob: Job? = null
-    private val statusBarMutex = Mutex()
+    private val statusBarCommitter = DebouncedCommitter(viewModelScope, flushScope) {
+        val current = _settings.value
+        settingsStore.updateStatusBarSliderSettings(
+            fontSizeSp = current.statusBarFontSizeSp,
+            standardPageCharCount = current.standardPageCharCount
+        )
+    }
 
-    val hasPendingTypographyCommit: Boolean
-        get() = typographyEpoch > committedTypographyEpoch
-
-    val hasPendingControlsCommit: Boolean
-        get() = controlsEpoch > committedControlsEpoch
-
-    val hasPendingMarginsCommit: Boolean
-        get() = marginsEpoch > committedMarginsEpoch
-
-    val hasPendingStatusBarCommit: Boolean
-        get() = statusBarEpoch > committedStatusBarEpoch
+    val hasPendingTypographyCommit: Boolean get() = typographyCommitter.hasPendingCommit
+    val hasPendingControlsCommit: Boolean get() = controlsCommitter.hasPendingCommit
+    val hasPendingMarginsCommit: Boolean get() = marginsCommitter.hasPendingCommit
+    val hasPendingStatusBarCommit: Boolean get() = statusBarCommitter.hasPendingCommit
 
     init {
         viewModelScope.launch {
@@ -155,11 +318,7 @@ class ReaderSettingsViewModel internal constructor(
             }
             is TypographyAction.ToggleDisabledCssFilter -> {
                 val current = _settings.value.disabledCssFilters
-                val updated = if (action.filterName in current) {
-                    current - action.filterName
-                } else {
-                    current + action.filterName
-                }
+                val updated = if (action.filterName in current) current - action.filterName else current + action.filterName
                 _settings.update { it.copy(disabledCssFilters = updated) }
                 viewModelScope.launch { settingsStore.updateDisabledCssFilters(updated) }
             }
@@ -167,57 +326,11 @@ class ReaderSettingsViewModel internal constructor(
     }
 
     private fun updateTypographySlider(transform: ReadingSettings.() -> ReadingSettings) {
-        typographyEpoch++
         _settings.update { it.transform() }
-        typographyDebounceJob?.cancel()
-        typographyDebounceJob = viewModelScope.launch {
-            delay(300L)
-            flushTypographyInternal()
-        }
+        typographyCommitter.schedule()
     }
 
-    private suspend fun flushTypographyInternal() {
-        val targetEpoch = typographyEpoch
-        if (targetEpoch <= committedTypographyEpoch) return
-
-        val current = _settings.value
-        val fontSizeSp = current.fontSizeSp
-        val fontWeight = current.fontWeight
-        val lineHeightMultiplier = current.lineHeightMultiplier
-        val paragraphSpacingDp = current.paragraphSpacingDp
-        val letterSpacingSp = current.letterSpacingSp
-        val wordSpacingSp = current.wordSpacingSp
-        val indentChars = current.indentChars
-
-        withContext(NonCancellable) {
-            typographyMutex.withLock {
-                if (targetEpoch <= committedTypographyEpoch) return@withLock
-                try {
-                    settingsStore.updateTypographySliderSettings(
-                        fontSizeSp = fontSizeSp,
-                        fontWeight = fontWeight,
-                        lineHeightMultiplier = lineHeightMultiplier,
-                        paragraphSpacingDp = paragraphSpacingDp,
-                        letterSpacingSp = letterSpacingSp,
-                        wordSpacingSp = wordSpacingSp,
-                        indentChars = indentChars
-                    )
-                    committedTypographyEpoch = maxOf(committedTypographyEpoch, targetEpoch)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                }
-            }
-        }
-    }
-
-    fun commitPendingTypography(): Job {
-        typographyDebounceJob?.cancel()
-        typographyDebounceJob = null
-        return flushScope.launch(NonCancellable) {
-            flushTypographyInternal()
-        }
-    }
+    fun commitPendingTypography(): Job = typographyCommitter.commit()
 
     // =========================================================================
     // Controls 领域处理与双模持久化
@@ -309,49 +422,11 @@ class ReaderSettingsViewModel internal constructor(
     }
 
     private fun updateControlsSlider(transform: ReadingSettings.() -> ReadingSettings) {
-        controlsEpoch++
         _settings.update { it.transform() }
-        controlsDebounceJob?.cancel()
-        controlsDebounceJob = viewModelScope.launch {
-            delay(300L)
-            flushControlsInternal()
-        }
+        controlsCommitter.schedule()
     }
 
-    private suspend fun flushControlsInternal() {
-        val targetEpoch = controlsEpoch
-        if (targetEpoch <= committedControlsEpoch) return
-
-        val current = _settings.value
-        val sensitivity = current.dampedPullSensitivity
-        val overlapDp = current.scrollOverlapDp
-        val autoTurnInterval = current.autoTurnIntervalSeconds
-
-        withContext(NonCancellable) {
-            controlsMutex.withLock {
-                if (targetEpoch <= committedControlsEpoch) return@withLock
-                try {
-                    settingsStore.updateControlsSliderSettings(
-                        sensitivity = sensitivity,
-                        overlapDp = overlapDp,
-                        autoTurnInterval = autoTurnInterval
-                    )
-                    committedControlsEpoch = maxOf(committedControlsEpoch, targetEpoch)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                }
-            }
-        }
-    }
-
-    fun commitPendingControls(): Job {
-        controlsDebounceJob?.cancel()
-        controlsDebounceJob = null
-        return flushScope.launch(NonCancellable) {
-            flushControlsInternal()
-        }
-    }
+    fun commitPendingControls(): Job = controlsCommitter.commit()
 
     // =========================================================================
     // Page & Theme 领域处理与双模持久化
@@ -478,111 +553,31 @@ class ReaderSettingsViewModel internal constructor(
     }
 
     private fun updateMarginsSlider(transform: ReadingSettings.() -> ReadingSettings) {
-        marginsEpoch++
         _settings.update { it.transform() }
-        marginsDebounceJob?.cancel()
-        marginsDebounceJob = viewModelScope.launch {
-            delay(300L)
-            flushMarginsInternal()
-        }
+        marginsCommitter.schedule()
     }
 
-    private suspend fun flushMarginsInternal() {
-        val targetEpoch = marginsEpoch
-        if (targetEpoch <= committedMarginsEpoch) return
-
-        val current = _settings.value
-        val top = current.pagePaddingTopDp
-        val bottom = current.pagePaddingBottomDp
-        val left = current.pagePaddingLeftDp
-        val right = current.pagePaddingRightDp
-
-        withContext(NonCancellable) {
-            marginsMutex.withLock {
-                if (targetEpoch <= committedMarginsEpoch) return@withLock
-                try {
-                    settingsStore.updatePageMargins(
-                        top = top,
-                        bottom = bottom,
-                        left = left,
-                        right = right
-                    )
-                    committedMarginsEpoch = maxOf(committedMarginsEpoch, targetEpoch)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                }
-            }
-        }
-    }
-
-    fun commitPendingMargins(): Job {
-        marginsDebounceJob?.cancel()
-        marginsDebounceJob = null
-        return flushScope.launch(NonCancellable) {
-            flushMarginsInternal()
-        }
-    }
+    fun commitPendingMargins(): Job = marginsCommitter.commit()
 
     private fun updateStatusBarSlider(transform: ReadingSettings.() -> ReadingSettings) {
-        statusBarEpoch++
         _settings.update { it.transform() }
-        statusBarDebounceJob?.cancel()
-        statusBarDebounceJob = viewModelScope.launch {
-            delay(300L)
-            flushStatusBarInternal()
-        }
+        statusBarCommitter.schedule()
     }
 
-    private suspend fun flushStatusBarInternal() {
-        val targetEpoch = statusBarEpoch
-        if (targetEpoch <= committedStatusBarEpoch) return
-
-        val current = _settings.value
-        val fontSizeSp = current.statusBarFontSizeSp
-        val charCount = current.standardPageCharCount
-
-        withContext(NonCancellable) {
-            statusBarMutex.withLock {
-                if (targetEpoch <= committedStatusBarEpoch) return@withLock
-                try {
-                    settingsStore.updateStatusBarSliderSettings(
-                        fontSizeSp = fontSizeSp,
-                        standardPageCharCount = charCount
-                    )
-                    committedStatusBarEpoch = maxOf(committedStatusBarEpoch, targetEpoch)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                }
-            }
-        }
-    }
-
-    fun commitPendingStatusBar(): Job {
-        statusBarDebounceJob?.cancel()
-        statusBarDebounceJob = null
-        return flushScope.launch(NonCancellable) {
-            flushStatusBarInternal()
-        }
-    }
+    fun commitPendingStatusBar(): Job = statusBarCommitter.commit()
 
     private fun cancelAllDebounceJobs() {
-        typographyDebounceJob?.cancel()
-        typographyDebounceJob = null
-        controlsDebounceJob?.cancel()
-        controlsDebounceJob = null
-        marginsDebounceJob?.cancel()
-        marginsDebounceJob = null
-        statusBarDebounceJob?.cancel()
-        statusBarDebounceJob = null
+        typographyCommitter.cancel()
+        controlsCommitter.cancel()
+        marginsCommitter.cancel()
+        statusBarCommitter.cancel()
     }
 
     private suspend fun flushAllInternal() {
-        flushTypographyInternal()
-        flushControlsInternal()
-        flushMarginsInternal()
-        flushStatusBarInternal()
+        typographyCommitter.flushInternal()
+        controlsCommitter.flushInternal()
+        marginsCommitter.flushInternal()
+        statusBarCommitter.flushInternal()
     }
 
     suspend fun flushPendingChanges() = withContext(NonCancellable) {

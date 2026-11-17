@@ -30,6 +30,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
@@ -114,38 +117,6 @@ private val FooterSlots = listOf(
     StatusBarSlot.FooterRight to Alignment.CenterEnd
 )
 
-sealed interface PageThemeAction {
-    data class AddCustomTheme(val theme: ReaderThemeItem) : PageThemeAction
-    data class SelectTheme(val themeId: String) : PageThemeAction
-    data class RenameCustomTheme(val themeId: String, val newName: String) : PageThemeAction
-    data class DeleteCustomTheme(val themeId: String, val fallbackThemeId: String) : PageThemeAction
-    data class UpdateThemeColors(
-        val themeId: String,
-        val lightBg: String,
-        val lightText: String,
-        val darkBg: String,
-        val darkText: String
-    ) : PageThemeAction
-    data class SelectThemeMode(val mode: DarkModePreference) : PageThemeAction
-
-    data class SetMarginTopDp(val margin: Float) : PageThemeAction
-    data class SetMarginBottomDp(val margin: Float) : PageThemeAction
-    data class SetMarginLeftDp(val margin: Float) : PageThemeAction
-    data class SetMarginRightDp(val margin: Float) : PageThemeAction
-    data object CommitPageMarginsChanges : PageThemeAction
-
-    data class SetStatusBarSlot(val slot: StatusBarSlot, val component: StatusBarComponent?) : PageThemeAction
-    data object ResetStatusBarSettings : PageThemeAction
-    data class SetChapterTitleVariant(val variant: ChapterTitleVariant) : PageThemeAction
-    data class SetTimeBatteryVariant(val variant: TimeBatteryVariant) : PageThemeAction
-    data class SetProgressVariant(val variant: ProgressVariant) : PageThemeAction
-    data class SetStandardPageCharCount(val count: Int) : PageThemeAction
-    data class SetStatusBarFontSize(val fontSize: Float) : PageThemeAction
-    data class SetStatusBarDimmed(val dimmed: Boolean) : PageThemeAction
-    data object CommitStatusBarChanges : PageThemeAction
-}
-
-
 @Composable
 fun ReaderPageThemeSettings(
     viewModel: ReaderSettingsViewModel = viewModel(),
@@ -161,18 +132,11 @@ fun ReaderPageThemeSettings(
 }
 
 @Composable
-fun PageThemeSettingsSection(
-    viewModel: ReaderSettingsViewModel = viewModel()
-) = ReaderPageThemeSettings(viewModel)
-
-@Composable
 internal fun PageThemeSettingsContent(
     settings: ReadingSettings,
     onAction: (PageThemeAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val defaultSettings = remember { ReadingSettings() }
-
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -188,7 +152,6 @@ internal fun PageThemeSettingsContent(
         item {
             PageMarginsSection(
                 settings = settings,
-                defaultSettings = defaultSettings,
                 onAction = onAction
             )
         }
@@ -196,7 +159,6 @@ internal fun PageThemeSettingsContent(
         item {
             ReaderStatusBarSection(
                 settings = settings,
-                defaultSettings = defaultSettings,
                 onAction = onAction
             )
         }
@@ -298,44 +260,19 @@ private fun ReaderThemeSection(
                 }
 
                 allThemes.forEach { theme ->
-                    val isSelected = theme.id.equals(settings.selectedThemeId, ignoreCase = true)
-                    val lightBg = remember(theme.id, theme.lightBgHex) { parseHexColor(theme.lightBgHex) }
-                    val lightText = remember(theme.id, theme.lightTextHex) { parseHexColor(theme.lightTextHex) }
-
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .clickable { onAction(PageThemeAction.SelectTheme(theme.id)) }
-                            .padding(4.dp)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(lightBg)
-                                .border(
-                                    width = if (isSelected) 3.dp else 1.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                    shape = CircleShape
-                                )
-                        ) {
-                            Text(
-                                text = stringResource(R.string.theme_sample_char),
-                                color = lightText,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = theme.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    ThemePresetCircleItem(
+                        theme = theme,
+                        isSelected = theme.id.equals(settings.selectedThemeId, ignoreCase = true),
+                        onClick = { onAction(PageThemeAction.SelectTheme(theme.id)) }
+                    )
                 }
+            }
+        }
+
+        var nameDraft by remember(currentTheme.id) { mutableStateOf(currentTheme.name) }
+        LaunchedEffect(currentTheme.name) {
+            if (nameDraft != currentTheme.name) {
+                nameDraft = currentTheme.name
             }
         }
 
@@ -371,10 +308,10 @@ private fun ReaderThemeSection(
                                     modifier = Modifier.padding(horizontal = 10.dp)
                                 ) {
                                     BasicTextField(
-                                        value = currentTheme.name,
+                                        value = if (isBuiltIn) currentTheme.name else nameDraft,
                                         onValueChange = { newName ->
                                             if (!isBuiltIn) {
-                                                onAction(PageThemeAction.RenameCustomTheme(currentTheme.id, newName))
+                                                nameDraft = newName
                                             }
                                         },
                                         readOnly = isBuiltIn,
@@ -390,7 +327,24 @@ private fun ReaderThemeSection(
                                         ),
                                         singleLine = true,
                                         cursorBrush = if (isBuiltIn) SolidColor(Color.Transparent) else SolidColor(MaterialTheme.colorScheme.primary),
-                                        modifier = Modifier.fillMaxWidth()
+                                        keyboardActions = KeyboardActions(
+                                            onDone = {
+                                                val trimmed = nameDraft.trim()
+                                                if (!isBuiltIn && trimmed.isNotBlank() && trimmed != currentTheme.name) {
+                                                    onAction(PageThemeAction.RenameCustomTheme(currentTheme.id, trimmed))
+                                                }
+                                            }
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .onFocusChanged { focusState ->
+                                                if (!focusState.isFocused && !isBuiltIn) {
+                                                    val trimmed = nameDraft.trim()
+                                                    if (trimmed.isNotBlank() && trimmed != currentTheme.name) {
+                                                        onAction(PageThemeAction.RenameCustomTheme(currentTheme.id, trimmed))
+                                                    }
+                                                }
+                                            }
                                     )
                                 }
                             }
@@ -488,65 +442,6 @@ private fun ReaderThemeSection(
 internal fun isValidHexColor(text: String): Boolean {
     val clean = text.trim().removePrefix("#")
     return clean.length == 6 && clean.toLongOrNull(16) != null
-}
-
-internal class ColorSettingStateMachine(
-    initialThemeId: String,
-    initialHexColor: String
-) {
-    var themeId: String = initialThemeId
-        private set
-    var hexColor: String = initialHexColor
-        private set
-    var color: Color = parseHexColor(initialHexColor)
-        private set
-    var textInput: String = initialHexColor
-        private set
-    var isPickerOpen: Boolean = false
-        private set
-
-    val isHexValid: Boolean
-        get() = isValidHexColor(textInput)
-
-    fun onThemeOrColorChanged(newThemeId: String, newHexColor: String) {
-        val themeChanged = themeId != newThemeId
-        val colorChanged = hexColor != newHexColor
-        if (themeChanged || colorChanged) {
-            themeId = newThemeId
-            hexColor = newHexColor
-            color = parseHexColor(newHexColor)
-            textInput = newHexColor
-            if (themeChanged) {
-                isPickerOpen = false
-            }
-        }
-    }
-
-    fun onTextInput(newText: String, onValidColor: ((String) -> Unit)? = null) {
-        val filtered = newText.take(7).uppercase()
-        textInput = filtered
-        if (isValidHexColor(filtered)) {
-            val parsed = parseHexColor(filtered.removePrefix("#"))
-            color = parsed
-            onValidColor?.invoke(parsed.toHex())
-        }
-    }
-
-    fun openPicker() {
-        isPickerOpen = true
-    }
-
-    fun dismissPicker() {
-        isPickerOpen = false
-    }
-
-    fun confirmPicker(newHex: String, onValidColor: ((String) -> Unit)? = null) {
-        isPickerOpen = false
-        hexColor = newHex
-        textInput = newHex
-        color = parseHexColor(newHex)
-        onValidColor?.invoke(newHex)
-    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -674,7 +569,6 @@ internal fun ColorSettingSegmentedItem(
 @Composable
 private fun PageMarginsSection(
     settings: ReadingSettings,
-    defaultSettings: ReadingSettings,
     onAction: (PageThemeAction) -> Unit
 ) {
     SectionHeader(title = stringResource(R.string.reader_settings_section_page_margins))
@@ -688,7 +582,7 @@ private fun PageMarginsSection(
                 onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
                 valueRange = 12f..64f,
                 step = 2f,
-                defaultValue = defaultSettings.pagePaddingTopDp,
+                defaultValue = ReadingSettings.DEFAULT.pagePaddingTopDp,
                 minLabel = stringResource(R.string.reader_settings_margin_vertical_min),
                 maxLabel = stringResource(R.string.reader_settings_margin_vertical_max)
             )
@@ -703,7 +597,7 @@ private fun PageMarginsSection(
                 onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
                 valueRange = 12f..64f,
                 step = 2f,
-                defaultValue = defaultSettings.pagePaddingBottomDp,
+                defaultValue = ReadingSettings.DEFAULT.pagePaddingBottomDp,
                 minLabel = stringResource(R.string.reader_settings_margin_vertical_min),
                 maxLabel = stringResource(R.string.reader_settings_margin_vertical_max)
             )
@@ -718,7 +612,7 @@ private fun PageMarginsSection(
                 onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
                 valueRange = 8f..48f,
                 step = 2f,
-                defaultValue = defaultSettings.pagePaddingLeftDp,
+                defaultValue = ReadingSettings.DEFAULT.pagePaddingLeftDp,
                 minLabel = stringResource(R.string.reader_settings_margin_horizontal_min),
                 maxLabel = stringResource(R.string.reader_settings_margin_horizontal_max)
             )
@@ -733,7 +627,7 @@ private fun PageMarginsSection(
                 onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
                 valueRange = 8f..48f,
                 step = 2f,
-                defaultValue = defaultSettings.pagePaddingRightDp,
+                defaultValue = ReadingSettings.DEFAULT.pagePaddingRightDp,
                 minLabel = stringResource(R.string.reader_settings_margin_horizontal_min),
                 maxLabel = stringResource(R.string.reader_settings_margin_horizontal_max)
             )
@@ -749,7 +643,6 @@ private fun PageMarginsSection(
 @Composable
 private fun ReaderStatusBarSection(
     settings: ReadingSettings,
-    defaultSettings: ReadingSettings,
     onAction: (PageThemeAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -864,7 +757,7 @@ private fun ReaderStatusBarSection(
                         onValueChangeFinished = { onAction(PageThemeAction.CommitStatusBarChanges) },
                         valueRange = 300f..2000f,
                         step = 50f,
-                        defaultValue = defaultSettings.standardPageCharCount.toFloat(),
+                        defaultValue = ReadingSettings.DEFAULT.standardPageCharCount.toFloat(),
                         minLabel = stringResource(R.string.status_bar_standard_page_chars_min),
                         maxLabel = stringResource(R.string.status_bar_standard_page_chars_max)
                     )
@@ -882,7 +775,7 @@ private fun ReaderStatusBarSection(
                     onValueChangeFinished = { onAction(PageThemeAction.CommitStatusBarChanges) },
                     valueRange = 10f..14f,
                     step = 1f,
-                    defaultValue = defaultSettings.statusBarFontSizeSp,
+                    defaultValue = ReadingSettings.DEFAULT.statusBarFontSizeSp,
                     minLabel = stringResource(R.string.status_bar_font_size_min),
                     maxLabel = stringResource(R.string.status_bar_font_size_max)
                 )
@@ -1222,6 +1115,51 @@ private fun StatusBarComponent.icon(): ImageVector = when (this) {
     StatusBarComponent.ChapterTitle -> Icons.AutoMirrored.Filled.MenuBook
     StatusBarComponent.ReadingProgress -> Icons.Default.QueryStats
     StatusBarComponent.TimeAndBattery -> Icons.Default.BatteryFull
+}
+
+@Composable
+private fun ThemePresetCircleItem(
+    theme: ReaderThemeItem,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val lightBg = remember(theme.id, theme.lightBgHex) { parseHexColor(theme.lightBgHex) }
+    val lightText = remember(theme.id, theme.lightTextHex) { parseHexColor(theme.lightTextHex) }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .padding(4.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(lightBg)
+                .border(
+                    width = if (isSelected) 3.dp else 1.dp,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    shape = CircleShape
+                )
+        ) {
+            Text(
+                text = stringResource(R.string.theme_sample_char),
+                color = lightText,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = theme.name,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        )
+    }
 }
 
 @Preview(name = "Page Theme Settings Preview", showBackground = true)

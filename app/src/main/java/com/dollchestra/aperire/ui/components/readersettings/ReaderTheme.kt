@@ -53,43 +53,8 @@ data class BuiltInReaderTheme(
         ReaderThemeItem(id, name, true, lightBgHex, lightTextHex, darkBgHex, darkTextHex)
 
     /** 根据明暗模式将当前内置主题模板解析为 [ReadingColors] 运行时模型。 */
-    fun toReadingColors(isDark: Boolean): ReadingColors {
-        val bgHex = if (isDark) darkBgHex else lightBgHex
-        val fgHex = if (isDark) darkTextHex else lightTextHex
-
-        val bg = parseHexColor(bgHex)
-        val fg = parseHexColor(fgHex)
-
-        val surface = if (isDark) {
-            Color(
-                red = (bg.red + 0.05f).coerceAtMost(1f),
-                green = (bg.green + 0.05f).coerceAtMost(1f),
-                blue = (bg.blue + 0.05f).coerceAtMost(1f),
-                alpha = 1f
-            )
-        } else {
-            Color(
-                red = (bg.red - 0.05f).coerceAtLeast(0f),
-                green = (bg.green - 0.05f).coerceAtLeast(0f),
-                blue = (bg.blue - 0.05f).coerceAtLeast(0f),
-                alpha = 1f
-            )
-        }
-        val onSurface = Color(
-            red = (fg.red * 0.7f + bg.red * 0.3f),
-            green = (fg.green * 0.7f + bg.green * 0.3f),
-            blue = (fg.blue * 0.7f + bg.blue * 0.3f),
-            alpha = 1f
-        )
-
-        return ReadingColors(
-            background = bg,
-            onBackground = fg,
-            surface = surface,
-            onSurface = onSurface,
-            isDark = isDark
-        )
-    }
+    fun toReadingColors(isDark: Boolean): ReadingColors =
+        computeReadingColors(if (isDark) darkBgHex else lightBgHex, if (isDark) darkTextHex else lightTextHex, isDark)
 }
 
 /**
@@ -120,10 +85,17 @@ fun rememberBuiltInReaderThemes(): List<ReaderThemeItem> {
 /**
  * 将领域层通用主题配置项根据当前明暗状态解析为完整的 [ReadingColors] 运行时模型。
  */
-fun ReaderThemeItem.toReadingColors(isDark: Boolean): ReadingColors {
-    val bgHex = if (isDark) darkBgHex else lightBgHex
-    val fgHex = if (isDark) darkTextHex else lightTextHex
+fun ReaderThemeItem.toReadingColors(isDark: Boolean): ReadingColors =
+    computeReadingColors(if (isDark) darkBgHex else lightBgHex, if (isDark) darkTextHex else lightTextHex, isDark)
 
+/**
+ * 根据背景色与前景色计算纸张、表面阶调与正文色值的单一事实源纯函数。
+ */
+internal fun computeReadingColors(
+    bgHex: String,
+    fgHex: String,
+    isDark: Boolean
+): ReadingColors {
     val bg = parseHexColor(bgHex)
     val fg = parseHexColor(fgHex)
 

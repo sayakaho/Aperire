@@ -44,23 +44,6 @@ import kotlin.math.roundToInt
 
 private val TextAlignOptions = listOf("justify", "left")
 
-sealed interface TypographyAction {
-    data class ToggleOverrideBookFont(val enabled: Boolean) : TypographyAction
-    data class SetFontSizeSp(val sizeSp: Float) : TypographyAction
-    data class SetFontWeight(val weight: Int) : TypographyAction
-    data class ToggleOverrideBookLayout(val enabled: Boolean) : TypographyAction
-    data class SetLineHeightMultiplier(val multiplier: Float) : TypographyAction
-    data class SetParagraphSpacingDp(val spacingDp: Float) : TypographyAction
-    data class SetLetterSpacingSp(val spacingSp: Float) : TypographyAction
-    data class SetWordSpacingSp(val spacingSp: Float) : TypographyAction
-    data class SetIndentChars(val chars: Float) : TypographyAction
-    data class SetTextAlign(val align: String) : TypographyAction
-    data class ToggleHyphenation(val enabled: Boolean) : TypographyAction
-    data class ToggleDisabledCssFilter(val filterName: String) : TypographyAction
-    data object CommitTypographyChanges : TypographyAction
-}
-
-
 @Composable
 fun ReaderTypographySettings(
     viewModel: ReaderSettingsViewModel = viewModel(),
@@ -79,13 +62,6 @@ fun ReaderTypographySettings(
     )
 }
 
-@Composable
-fun TypographySettingsSection(
-    viewModel: ReaderSettingsViewModel = viewModel(),
-    onNavigateToCustomCss: () -> Unit = {},
-    onNavigateToFontSettings: () -> Unit = {}
-) = ReaderTypographySettings(viewModel, onNavigateToCustomCss, onNavigateToFontSettings)
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun TypographySettingsContent(
@@ -95,7 +71,6 @@ internal fun TypographySettingsContent(
     onNavigateToFontSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val defaultSettings = remember { ReadingSettings() }
     var showDisableCssDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -111,7 +86,6 @@ internal fun TypographySettingsContent(
         item {
             FontAndStylesSection(
                 settings = settings,
-                defaultSettings = defaultSettings,
                 onAction = onAction,
                 onNavigateToFontSettings = onNavigateToFontSettings
             )
@@ -120,7 +94,6 @@ internal fun TypographySettingsContent(
         item {
             LayoutAndSpacingSection(
                 settings = settings,
-                defaultSettings = defaultSettings,
                 onAction = onAction
             )
         }
@@ -146,7 +119,6 @@ internal fun TypographySettingsContent(
 @Composable
 private fun FontAndStylesSection(
     settings: ReadingSettings,
-    defaultSettings: ReadingSettings,
     onAction: (TypographyAction) -> Unit,
     onNavigateToFontSettings: () -> Unit
 ) {
@@ -195,7 +167,7 @@ private fun FontAndStylesSection(
                     onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
                     valueRange = 12f..36f,
                     step = 0.5f,
-                    defaultValue = defaultSettings.fontSizeSp,
+                    defaultValue = ReadingSettings.DEFAULT.fontSizeSp,
                     minLabel = stringResource(R.string.reader_settings_font_size_min),
                     maxLabel = stringResource(R.string.reader_settings_font_size_max)
                 )
@@ -216,7 +188,7 @@ private fun FontAndStylesSection(
                     onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
                     valueRange = 100f..900f,
                     step = 10f,
-                    defaultValue = defaultSettings.fontWeight.toFloat(),
+                    defaultValue = ReadingSettings.DEFAULT.fontWeight.toFloat(),
                     subtitle = weightSubtitle,
                     minLabel = stringResource(R.string.reader_settings_weight_thin),
                     maxLabel = stringResource(R.string.reader_settings_weight_black)
@@ -229,7 +201,6 @@ private fun FontAndStylesSection(
 @Composable
 private fun LayoutAndSpacingSection(
     settings: ReadingSettings,
-    defaultSettings: ReadingSettings,
     onAction: (TypographyAction) -> Unit
 ) {
     SectionHeader(title = stringResource(R.string.reader_settings_section_layout))
@@ -257,7 +228,7 @@ private fun LayoutAndSpacingSection(
                     onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
                     valueRange = 1.2f..2.4f,
                     step = 0.05f,
-                    defaultValue = defaultSettings.lineHeightMultiplier,
+                    defaultValue = ReadingSettings.DEFAULT.lineHeightMultiplier,
                     minLabel = stringResource(R.string.reader_settings_line_height_min),
                     maxLabel = stringResource(R.string.reader_settings_line_height_max)
                 )
@@ -272,7 +243,7 @@ private fun LayoutAndSpacingSection(
                     onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
                     valueRange = 0f..32f,
                     step = 2f,
-                    defaultValue = defaultSettings.paragraphSpacingDp,
+                    defaultValue = ReadingSettings.DEFAULT.paragraphSpacingDp,
                     minLabel = stringResource(R.string.reader_settings_paragraph_spacing_min),
                     maxLabel = stringResource(R.string.reader_settings_paragraph_spacing_max)
                 )
@@ -287,7 +258,7 @@ private fun LayoutAndSpacingSection(
                     onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
                     valueRange = -1f..5f,
                     step = 0.5f,
-                    defaultValue = defaultSettings.letterSpacingSp,
+                    defaultValue = ReadingSettings.DEFAULT.letterSpacingSp,
                     minLabel = stringResource(R.string.reader_settings_letter_spacing_min),
                     maxLabel = stringResource(R.string.reader_settings_letter_spacing_max)
                 )
@@ -302,7 +273,7 @@ private fun LayoutAndSpacingSection(
                     onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
                     valueRange = 0f..8f,
                     step = 0.5f,
-                    defaultValue = defaultSettings.wordSpacingSp,
+                    defaultValue = ReadingSettings.DEFAULT.wordSpacingSp,
                     minLabel = stringResource(R.string.reader_settings_word_spacing_min),
                     maxLabel = stringResource(R.string.reader_settings_word_spacing_max)
                 )
@@ -317,7 +288,7 @@ private fun LayoutAndSpacingSection(
                     onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
                     valueRange = 0f..4f,
                     step = 1f,
-                    defaultValue = defaultSettings.indentChars,
+                    defaultValue = ReadingSettings.DEFAULT.indentChars,
                     minLabel = stringResource(R.string.reader_settings_indent_min),
                     maxLabel = stringResource(R.string.reader_settings_indent_max)
                 )
