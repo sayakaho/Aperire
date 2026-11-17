@@ -2,10 +2,15 @@ package com.dollchestra.aperire.ui.components.book
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -1157,6 +1162,111 @@ fun BookCover(
             modifier = Modifier.fillMaxSize(),
             enforceAspectRatio = false
         )
+    }
+}
+
+/**
+ * 最多拼贴 4 册封面的拟物展台容器，供书架分组卡片与多维阅读排行榜复用。
+ */
+@Composable
+fun BookCoverCollage(
+    books: List<Book>,
+    skeuomorphic: Boolean,
+    modifier: Modifier = Modifier,
+    coverTargetSizePx: IntSize? = null,
+    tilePadding: Dp = 3.dp,
+    tileSpacing: Dp = 3.dp,
+    tileCorner: Dp = 3.dp
+) {
+    val containerShape = bookCoverShape(skeuomorphic)
+    val surface = MaterialTheme.colorScheme.surface
+    val cutEdgeColor = remember(surface) {
+        if (surface.luminance() < 0.5f) {
+            Color.White.copy(alpha = 0.12f)
+        } else {
+            Color.Black.copy(alpha = 0.08f)
+        }
+    }
+    val previewBooks = remember(books) { books.take(4) }
+
+    BookCoverStage(
+        skeuomorphic = skeuomorphic,
+        modifier = modifier,
+        shape = containerShape,
+        surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        when (previewBooks.size) {
+            0 -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .coverLighting(containerShape, cutEdgeColor, showSpineLine = skeuomorphic)
+                )
+            }
+            1 -> {
+                val single = previewBooks[0]
+                BookCoverArtwork(
+                    title = single.title,
+                    bookId = single.id,
+                    coverPath = single.coverPath,
+                    shape = containerShape,
+                    showSpineLine = skeuomorphic,
+                    targetSizePx = coverTargetSizePx,
+                    modifier = Modifier.fillMaxSize(),
+                    enforceAspectRatio = false
+                )
+            }
+            else -> {
+                val tileTargetSizePx = remember(coverTargetSizePx) {
+                    coverTargetSizePx?.let {
+                        IntSize((it.width / 2).coerceAtLeast(32), (it.height / 2).coerceAtLeast(45))
+                    }
+                }
+                val tileShape = remember(tileCorner) { RoundedCornerShape(tileCorner) }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .coverLighting(containerShape, cutEdgeColor, showSpineLine = false)
+                        .padding(tilePadding),
+                    verticalArrangement = Arrangement.spacedBy(tileSpacing)
+                ) {
+                    repeat(2) { row ->
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(tileSpacing)
+                        ) {
+                            repeat(2) { col ->
+                                val book = previewBooks.getOrNull(row * 2 + col)
+                                if (book != null) {
+                                    BookCoverArtwork(
+                                        title = book.title,
+                                        bookId = book.id,
+                                        coverPath = book.coverPath,
+                                        shape = tileShape,
+                                        showSpineLine = false,
+                                        targetSizePx = tileTargetSizePx,
+                                        enforceAspectRatio = false,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .clip(tileShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.4f))
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

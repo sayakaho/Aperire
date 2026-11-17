@@ -131,7 +131,6 @@ object BookCardDefaults {
 
     val SeriesHeadShape = RoundedCornerShape(topStart = 999.dp, bottomStart = 999.dp, topEnd = 2.dp, bottomEnd = 2.dp)
     val SeriesTailShape = RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp, topEnd = 999.dp, bottomEnd = 999.dp)
-    val GroupTileShape = RoundedCornerShape(3.dp)
 
     val ListTitleStyle = TextStyle(
         fontSize = 14.sp,
@@ -979,7 +978,7 @@ fun BookGroupCard(
 }
 
 /**
- * 网格视图书架分组卡片，复用 [GridCardShell] 与 [GroupCoverCollage] 拟物舞台。
+ * 网格视图书架分组卡片，复用 [GridCardShell] 与 [BookCoverCollage] 拟物舞台。
  */
 @Composable
 fun GridBookGroupCard(
@@ -1002,8 +1001,8 @@ fun GridBookGroupCard(
         modifier = modifier,
         titleFontWeight = FontWeight.SemiBold,
         coverContent = {
-            GroupCoverCollage(
-                group = group,
+            BookCoverCollage(
+                books = group.books,
                 skeuomorphic = style.skeuomorphicCover,
                 coverTargetSizePx = coverTargetSizePx,
                 modifier = Modifier.fillMaxWidth()
@@ -1210,109 +1209,6 @@ private fun GalleryBookItem(
             shape = coverShape,
             badgePadding = 4.dp
         )
-    }
-}
-
-/**
- * 分组多封面拼贴容器（供 Grid 模式使用），依托 [BookCoverStage] 提供与单书一致的 3D 纸张书口与微高光切边。
- */
-@Composable
-private fun GroupCoverCollage(
-    group: BookGroup,
-    skeuomorphic: Boolean,
-    coverTargetSizePx: IntSize? = null,
-    modifier: Modifier = Modifier
-) {
-    val containerShape = bookCoverShape(skeuomorphic)
-    val surface = MaterialTheme.colorScheme.surface
-    val cutEdgeColor = remember(surface) {
-        val isDarkTheme = surface.luminance() < 0.5f
-        if (isDarkTheme) {
-            Color.White.copy(alpha = 0.12f)
-        } else {
-            Color.Black.copy(alpha = 0.08f)
-        }
-    }
-    val previewBooks = group.books.take(4)
-
-    BookCoverStage(
-        skeuomorphic = skeuomorphic,
-        modifier = modifier,
-        shape = containerShape,
-        surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        when (previewBooks.size) {
-            0 -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .coverLighting(containerShape, cutEdgeColor, showSpineLine = skeuomorphic)
-                )
-            }
-            1 -> {
-                val single = previewBooks[0]
-                BookCoverArtwork(
-                    title = single.title,
-                    bookId = single.id,
-                    coverPath = single.coverPath,
-                    shape = containerShape,
-                    showSpineLine = skeuomorphic,
-                    targetSizePx = coverTargetSizePx,
-                    modifier = Modifier.fillMaxSize(),
-                    enforceAspectRatio = false
-                )
-            }
-            else -> {
-                val tileTargetSizePx = remember(coverTargetSizePx) {
-                    coverTargetSizePx?.let {
-                        IntSize((it.width / 2).coerceAtLeast(32), (it.height / 2).coerceAtLeast(45))
-                    }
-                }
-                val tileShape = BookCardDefaults.GroupTileShape
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .coverLighting(containerShape, cutEdgeColor, showSpineLine = false)
-                        .padding(3.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    repeat(2) { row ->
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            repeat(2) { col ->
-                                val book = previewBooks.getOrNull(row * 2 + col)
-                                if (book != null) {
-                                    BookCoverArtwork(
-                                        title = book.title,
-                                        bookId = book.id,
-                                        coverPath = book.coverPath,
-                                        shape = tileShape,
-                                        showSpineLine = false,
-                                        targetSizePx = tileTargetSizePx,
-                                        enforceAspectRatio = false,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                            .clip(tileShape)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.4f))
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
