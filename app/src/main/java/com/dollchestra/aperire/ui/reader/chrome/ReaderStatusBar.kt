@@ -46,9 +46,9 @@ import com.dollchestra.aperire.domain.reader.ProgressVariant
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.reader.TimeBatteryVariant
-import com.dollchestra.aperire.ui.components.readersettings.LocalReadingColors
-import com.dollchestra.aperire.ui.components.readersettings.MicroBatteryIcon
-import com.dollchestra.aperire.ui.components.readersettings.getFormattedTime
+import com.dollchestra.aperire.ui.reader.LocalReadingColors
+import com.dollchestra.aperire.ui.reader.settings.MicroBatteryIcon
+import com.dollchestra.aperire.ui.reader.settings.getFormattedTime
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import java.util.Locale
 import kotlin.math.roundToInt

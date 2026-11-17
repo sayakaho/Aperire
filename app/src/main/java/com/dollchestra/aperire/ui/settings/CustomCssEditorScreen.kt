@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.ui.components.readersettings.ReaderSettingsViewModel
+import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsViewModel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import io.github.rosemoe.sora.lang.EmptyLanguage
 import io.github.rosemoe.sora.lang.analysis.AnalyzeManager

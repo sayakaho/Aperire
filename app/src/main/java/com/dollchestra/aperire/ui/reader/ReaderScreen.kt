@@ -107,9 +107,6 @@ import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
 import com.dollchestra.aperire.ui.reader.canvas.epub.EpubEngineController
 import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationSheet
 import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationTab
-import com.dollchestra.aperire.ui.components.readersettings.LocalReadingColors
-import com.dollchestra.aperire.ui.components.readersettings.ReadingThemeProvider
-import com.dollchestra.aperire.ui.components.readersettings.resolveColors
 import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarMetrics
 import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarOverlay
 import com.dollchestra.aperire.ui.reader.chrome.DockActionItem

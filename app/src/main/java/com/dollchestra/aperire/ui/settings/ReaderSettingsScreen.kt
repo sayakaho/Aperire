@@ -13,9 +13,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.ui.components.readersettings.ReaderSettingsCategory
-import com.dollchestra.aperire.ui.components.readersettings.ReaderSettingsPanel
-import com.dollchestra.aperire.ui.components.readersettings.ReaderSettingsViewModel
+import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsCategory
+import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsPanel
+import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsViewModel
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 

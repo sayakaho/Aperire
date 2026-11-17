@@ -5,7 +5,7 @@ import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class SegmentedListTest {
+class AperireSegmentedListTest {
 
     @Test
     fun testSegmentedShapeSingleItem() {

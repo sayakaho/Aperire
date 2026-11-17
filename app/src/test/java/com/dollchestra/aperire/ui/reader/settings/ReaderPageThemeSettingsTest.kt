@@ -1,4 +1,6 @@
-package com.dollchestra.aperire.ui.components.readersettings
+package com.dollchestra.aperire.ui.reader.settings
+
+import com.dollchestra.aperire.ui.reader.computeReadingColors
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

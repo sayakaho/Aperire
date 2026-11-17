@@ -1,4 +1,6 @@
-package com.dollchestra.aperire.ui.components.readersettings
+package com.dollchestra.aperire.ui.reader.settings
+
+import com.dollchestra.aperire.ui.reader.DefaultReaderFontOptions
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

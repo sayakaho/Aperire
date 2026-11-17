@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
@@ -39,6 +41,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -267,10 +270,17 @@ fun AperireScaffold(
     pageContentPadding.top = targetTopPadding
     pageContentPadding.bottom = targetBottomPadding
 
-    val scaffoldModifier = modifier
-        .fillMaxSize()
-        .background(containerColor)
-        .nestedScroll(scrollBehavior.nestedScrollConnection)
+    val tracksScroll = featherEnabled || collapsingTitle || extendedHeader != null
+    val scaffoldModifier = if (tracksScroll) {
+        modifier
+            .fillMaxSize()
+            .background(containerColor)
+            .nestedScroll(scrollBehavior.nestedScrollConnection)
+    } else {
+        modifier
+            .fillMaxSize()
+            .background(containerColor)
+    }
 
     CompositionLocalProvider(LocalContentColor provides contentColor) {
         Layout(
@@ -279,17 +289,22 @@ fun AperireScaffold(
                 { content(pageContentPadding) },
                 {
                     if (featherEnabled) {
+                        val collapseRangePx = if (collapsingTitle) {
+                            with(density) { AperireScaffoldDefaults.CollapsingTitleRange.toPx() }
+                        } else {
+                            0f
+                        }
+                        val featherScrollOffsetProvider = remember(scrollBehavior, collapseRangePx) {
+                            { -(scrollBehavior.state.contentOffset) - collapseRangePx }
+                        }
                         AperireHeaderFeatherOverlay(
-                            scrollBehavior = scrollBehavior,
+                            scrollOffsetPxProvider = featherScrollOffsetProvider,
                             headerHeightPxProvider = {
                                 val baseTopPx = with(density) { topBarHeightDp.roundToPx() }
                                 val extendedPx = with(density) { measuredExtendedHeaderDp.value.roundToPx() }
                                 if (extendedHeader != null) baseTopPx + extendedPx else baseTopPx
                             },
                             topBarHeightPxProvider = { with(density) { topBarHeightDp.roundToPx() } },
-                            collapseRangePxProvider = {
-                                if (collapsingTitle) with(density) { AperireScaffoldDefaults.CollapsingTitleRange.toPx() } else 0f
-                            },
                             featherBleed = featherBleed,
                         )
                     }
@@ -312,7 +327,7 @@ fun AperireScaffold(
                                 content = actions
                             )
                         },
-                        scrollBehavior = scrollBehavior,
+                        scrollBehavior = if (tracksScroll) scrollBehavior else null,
                         modifier = Modifier.fillMaxWidth()
                     )
                 },
@@ -493,6 +508,14 @@ fun AperireScaffold(
     }
 }
 
+private const val FEATHER_SATURATED_SCROLL_OFFSET_PX = 10_000f
+
+fun LazyListState.headerFeatherScrollOffsetPx(): Float =
+    if (firstVisibleItemIndex > 0) FEATHER_SATURATED_SCROLL_OFFSET_PX else firstVisibleItemScrollOffset.toFloat()
+
+fun LazyGridState.headerFeatherScrollOffsetPx(): Float =
+    if (firstVisibleItemIndex > 0) FEATHER_SATURATED_SCROLL_OFFSET_PX else firstVisibleItemScrollOffset.toFloat()
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AperireHeaderFeatherOverlay(
@@ -504,7 +527,28 @@ fun AperireHeaderFeatherOverlay(
     enabled: Boolean = true,
     featherBleed: Dp = AperireScaffoldDefaults.FeatherBleed,
 ) {
+    val collapseRangePx = collapseRangePxProvider()
+    AperireHeaderFeatherOverlay(
+        scrollOffsetPxProvider = { -(scrollBehavior.state.contentOffset) - collapseRangePx },
+        headerHeightPxProvider = headerHeightPxProvider,
+        modifier = modifier,
+        topBarHeightPxProvider = topBarHeightPxProvider,
+        enabled = enabled,
+        featherBleed = featherBleed,
+    )
+}
+
+@Composable
+fun AperireHeaderFeatherOverlay(
+    scrollOffsetPxProvider: () -> Float,
+    headerHeightPxProvider: () -> Int,
+    modifier: Modifier = Modifier,
+    topBarHeightPxProvider: () -> Int = headerHeightPxProvider,
+    enabled: Boolean = true,
+    featherBleed: Dp = AperireScaffoldDefaults.FeatherBleed,
+) {
     val featherColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val currentScrollOffsetPxProvider by rememberUpdatedState(scrollOffsetPxProvider)
 
     // 在滚动舞台上方、透明顶栏下方绘制无碰撞羽化层，突破 topBar 测量边界防裁剪。
     Spacer(
@@ -545,16 +589,16 @@ fun AperireHeaderFeatherOverlay(
                 )
                 val rectSize = Size(size.width, fadeEndPx)
                 val thresholdPx = AperireScaffoldDefaults.FeatherThreshold.toPx()
-                val collapseRangePx = collapseRangePxProvider()
 
                 onDrawBehind {
                     if (!enabled) return@onDrawBehind
-                    val alpha = if (collapseRangePx > 0f) {
-                        val scrollOffset = -(scrollBehavior.state.contentOffset)
-                        val overScroll = scrollOffset - collapseRangePx
-                        (overScroll / thresholdPx).coerceIn(0f, 1f)
+                    val scrollOffsetPx = currentScrollOffsetPxProvider()
+                    val alpha = if (thresholdPx > 0f) {
+                        (scrollOffsetPx / thresholdPx).coerceIn(0f, 1f)
+                    } else if (scrollOffsetPx > 0f) {
+                        1f
                     } else {
-                        scrollBehavior.state.overlappedFraction.coerceIn(0f, 1f)
+                        0f
                     }
                     if (alpha > 0.001f) {
                         drawRect(
@@ -731,9 +775,9 @@ fun SectionHeader(
     )
 }
 
-@Preview(name = "Page Layout & TopAppBar - Light", showBackground = true)
+@Preview(name = "AperireScaffold - Light", showBackground = true)
 @Composable
-private fun PageLayoutPreview() {
+private fun AperireScaffoldPreview() {
     AperireTheme {
         AperireScaffold(
             title = "外观与排版",
@@ -756,9 +800,9 @@ private fun PageLayoutPreview() {
     }
 }
 
-@Preview(name = "Page Layout & TopAppBar - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "AperireScaffold - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun PageLayoutDarkPreview() {
+private fun AperireScaffoldDarkPreview() {
     AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
         AperireScaffold(
             title = "阅读数据与偏好",

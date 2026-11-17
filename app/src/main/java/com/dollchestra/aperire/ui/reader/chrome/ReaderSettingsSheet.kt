@@ -14,9 +14,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.dollchestra.aperire.ui.components.readersettings.ReaderSettingsCategory
-import com.dollchestra.aperire.ui.components.readersettings.ReaderSettingsPanel
-import com.dollchestra.aperire.ui.components.readersettings.ReaderSettingsViewModel
+import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsCategory
+import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsPanel
+import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsViewModel
 import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 
 /**

@@ -507,6 +507,38 @@ fun SegmentedSwitchItem(
 }
 
 /**
+ * 分段列表菜单条目（[SegmentedDropdownItem] 别名组件）。
+ */
+@Composable
+fun <T> SegmentedListMenu(
+    title: String,
+    selectedValue: T,
+    options: List<T>,
+    onOptionSelected: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    labelProvider: @Composable (T) -> String = { it.toString() },
+    pillLeadingContent: (@Composable () -> Unit)? = null,
+    itemLeadingContent: (@Composable (T) -> Unit)? = null
+) {
+    SegmentedDropdownItem(
+        title = title,
+        selectedValue = selectedValue,
+        options = options,
+        onOptionSelected = onOptionSelected,
+        modifier = modifier,
+        subtitle = subtitle,
+        icon = icon,
+        enabled = enabled,
+        labelProvider = labelProvider,
+        pillLeadingContent = pillLeadingContent,
+        itemLeadingContent = itemLeadingContent
+    )
+}
+
+/**
  * 分段列表下拉选择条目。
  */
 @Composable

@@ -1,4 +1,6 @@
-package com.dollchestra.aperire.ui.components.readersettings
+package com.dollchestra.aperire.ui.reader.settings
+
+import com.dollchestra.aperire.ui.reader.rememberBuiltInReaderThemes
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring

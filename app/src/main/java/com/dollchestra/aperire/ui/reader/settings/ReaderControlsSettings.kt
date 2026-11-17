@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.components.readersettings
+package com.dollchestra.aperire.ui.reader.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background

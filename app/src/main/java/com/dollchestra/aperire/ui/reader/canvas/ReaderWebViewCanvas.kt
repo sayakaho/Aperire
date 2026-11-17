@@ -40,7 +40,7 @@ import com.dollchestra.aperire.ui.reader.host.ReaderWebView
 import com.dollchestra.aperire.ui.reader.chrome.DampedPullController
 import com.dollchestra.aperire.ui.reader.ReaderAutoTurnEffect
 import com.dollchestra.aperire.ui.reader.ReaderVolumeKeyEffect
-import com.dollchestra.aperire.ui.components.readersettings.LocalReadingColors
+import com.dollchestra.aperire.ui.reader.LocalReadingColors
 
 /**
  * 统一 Web 排版阅读画布。
