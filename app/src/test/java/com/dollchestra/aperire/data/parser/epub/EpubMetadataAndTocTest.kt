@@ -651,4 +651,85 @@ class EpubMetadataAndTocTest {
         assertEquals("第一章", items[initialIdx].chapterTitle)
         assertTrue(items[initialIdx].key.startsWith("1_"))
     }
+
+    @Test
+    fun testParsePackageSupportsOpfRoleMultiCreatorsAndRoleSuffixes() {
+        val multiCreatorZip = File.createTempFile("test_opf_multi_creators_", ".epub").apply { deleteOnExit() }
+        ZipOutputStream(FileOutputStream(multiCreatorZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("content.opf"))
+            zip.write(
+                """
+                <package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf" version="2.0">
+                    <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                        <dc:title>Multi Creator Book</dc:title>
+                        <dc:creator opf:role="aut">Author A</dc:creator>
+                        <dc:creator opf:role="aut">Author B</dc:creator>
+                        <dc:creator opf:role="ill">Illust X</dc:creator>
+                        <dc:contributor opf:role="ill">Illust Y</dc:contributor>
+                        <dc:contributor opf:role="trl">Trans Z</dc:contributor>
+                    </metadata>
+                    <manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest>
+                    <spine><itemref idref="c1"/></spine>
+                </package>
+                """.trimIndent().toByteArray()
+            )
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(multiCreatorZip).use { archive ->
+            val pkg = EpubMetadataParser.parsePackage(archive, "Fallback")
+            assertEquals("Author A / Author B", pkg.author)
+            assertEquals("Illust X / Illust Y", pkg.illustrator)
+            assertEquals("Trans Z", pkg.translator)
+        }
+
+        val illustOnlyAndSuffixZip = File.createTempFile("test_opf_suffix_roles_", ".epub").apply { deleteOnExit() }
+        ZipOutputStream(FileOutputStream(illustOnlyAndSuffixZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("content.opf"))
+            zip.write(
+                """
+                <package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf" version="2.0">
+                    <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                        <dc:title>Role Suffix Book</dc:title>
+                        <dc:creator>久慈マサムネ（著）</dc:creator>
+                        <dc:creator>Hisasi (イラスト)</dc:creator>
+                    </metadata>
+                    <manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest>
+                    <spine><itemref idref="c1"/></spine>
+                </package>
+                """.trimIndent().toByteArray()
+            )
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(illustOnlyAndSuffixZip).use { archive ->
+            val pkg = EpubMetadataParser.parsePackage(archive, "Fallback")
+            assertEquals("久慈マサムネ", pkg.author)
+            assertEquals("Hisasi", pkg.illustrator)
+        }
+
+        val illustOnlyZip = File.createTempFile("test_opf_illust_only_", ".epub").apply { deleteOnExit() }
+        ZipOutputStream(FileOutputStream(illustOnlyZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("content.opf"))
+            zip.write(
+                """
+                <package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf" version="2.0">
+                    <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                        <dc:title>Artbook</dc:title>
+                        <dc:creator opf:role="ill">Illust Only</dc:creator>
+                    </metadata>
+                    <manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest>
+                    <spine><itemref idref="c1"/></spine>
+                </package>
+                """.trimIndent().toByteArray()
+            )
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(illustOnlyZip).use { archive ->
+            val pkg = EpubMetadataParser.parsePackage(archive, "Fallback")
+            assertEquals(null, pkg.author)
+            assertEquals("Illust Only", pkg.illustrator)
+        }
+    }
 }
