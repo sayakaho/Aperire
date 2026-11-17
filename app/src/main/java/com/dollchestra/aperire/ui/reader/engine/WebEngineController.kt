@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader.canvas.epub
+package com.dollchestra.aperire.ui.reader.engine
 
 import android.util.Log
 import android.webkit.WebView
@@ -6,35 +6,30 @@ import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.EpubSliceMapper
 import com.dollchestra.aperire.domain.reader.HapticFeedbackType
 import com.dollchestra.aperire.domain.reader.NavigationDirection
+import com.dollchestra.aperire.domain.reader.READER_VIRTUAL_ORIGIN
 import com.dollchestra.aperire.domain.reader.ReaderInboundCommand
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
-import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
-import com.dollchestra.aperire.ui.reader.host.EpubBridgeCommander
-import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler
-import com.dollchestra.aperire.ui.reader.host.ReaderWebView
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/**
- * 聚合 Compose 画布状态与手势回调，支持每帧无开销更新宿主引用。
- */
-interface EpubHostBridge {
+// region 1. Protocol & Phase Contracts
+interface WebHostBridge {
     val state: ReaderCanvasState
     val bgHex: String
     val fgHex: String
     val isDark: Boolean
-    val virtualDomain: String get() = ""
+    val virtualOrigin: String get() = READER_VIRTUAL_ORIGIN
     fun resolveCustomCss(): String = ""
     fun onHaptic(type: String)
 }
 
 data class PendingChapterDispatch(
+    val bookUuid: String,
     val chapter: Chapter,
     val chapters: List<Chapter>,
-    val virtualDomain: String,
     val seekRequestId: Long,
     val initialProgress: Float,
     val initialCharOffset: Int,
@@ -42,10 +37,10 @@ data class PendingChapterDispatch(
 )
 
 /**
- * Web 渲染引擎单一真实生命周期状态机。
+ * Web 渲染引擎单一真实生命周期状态机（常驻 App Shell 模式）。
  *
- * 强制收敛文档加载与 JS 就绪握手：仅当 [LoadingDocument] 在同一 [LoadingDocument.generation] 下
- * 同时收到匹配 `expectedUrl` 的 `onPageFinished` 与 JS `InitReady` 后，才跃迁至 [Ready] 并按拓扑序冲刷指令。
+ * App Shell (`shell.html`) 独立完成一次启动握手（`onPageFinished` + `InitReady`）进入 [Ready]；
+ * 随后无论开书、切书还是跳章，均直接通过 `ConfigureBook` + `Navigate` 驱动舞台，不再重载文档。
  */
 sealed interface WebEnginePhase {
     data class Detached(
@@ -68,13 +63,13 @@ sealed interface WebEnginePhase {
         val pendingNavigate: PendingChapterDispatch? = null,
         val queuedCommands: List<ReaderInboundCommand> = emptyList(),
         val isPageFinished: Boolean = false,
-        val isInitReady: Boolean = false,
-        val virtualDomain: String = ""
+        val isInitReady: Boolean = false
     ) : WebEnginePhase
 
     data class Ready(
         val generation: Long,
-        val activeChapterIndex: Int
+        val activeChapterIndex: Int,
+        val activeBookUuid: String = ""
     ) : WebEnginePhase
 }
 
@@ -93,7 +88,7 @@ private class AndroidWebViewTransport(
     }
 
     override fun sendCommand(command: ReaderInboundCommand) {
-        EpubBridgeCommander.sendCommand(webView, command)
+        WebBridgeCommander.sendCommand(webView, command)
     }
 
     override var isSelectionActive: Boolean
@@ -109,22 +104,14 @@ private class AndroidWebViewTransport(
         }
     }
 }
+// endregion
 
-class EpubEngineController(
-    private val onNavigationAck: (requestId: Long, chapterIndex: Int, success: Boolean, error: String?) -> Unit = { _, _, _, _ -> },
-    private val onProgressUpdate: (chapterIndex: Int, blockIndex: Int, progress: Float, currentPage: Int, totalPages: Int, epoch: Long) -> Unit = { _, _, _, _, _, _ -> },
-    private val onPrevChapter: () -> Unit = {},
-    private val onNextChapter: () -> Unit = {},
-    private val onToggleControls: () -> Unit = {},
-    private val onDoubleTap: () -> Unit = {},
-    private val onImageLongPress: (url: String, alt: String?, width: Int, height: Int) -> Unit = { _, _, _, _ -> },
-    private val onHaptic: (type: String) -> Unit = {},
-    private val onTextSelectionChanged: (ReaderOutboundEvent.TextSelectionChanged) -> Unit = {}
-) {
+// region 2. Controller State & Lifecycle
+class WebEngineController : ReaderEngineHandle {
 
-    private var hostBridge: EpubHostBridge? = null
+    private var hostBridge: WebHostBridge? = null
 
-    fun bindHost(bridge: EpubHostBridge) {
+    fun bindHost(bridge: WebHostBridge) {
         this.hostBridge = bridge
     }
 
@@ -153,7 +140,7 @@ class EpubEngineController(
         is WebEnginePhase.Detached -> current.lastKnownChapterIndex
     }
 
-    fun clearSelection() {
+    override fun clearSelection() {
         val activeTransport = transport ?: return
         if (_phase.value is WebEnginePhase.Ready) {
             activeTransport.sendCommand(ReaderInboundCommand.ClearSelection)
@@ -177,6 +164,8 @@ class EpubEngineController(
             )
             is WebEnginePhase.LoadingDocument -> {
                 allocateGeneration()
+                configuredBookUuid = null
+                configuredChapterCount = -1
                 WebEnginePhase.AwaitingLoad(
                     queuedCommands = emptyList(),
                     lastKnownChapterIndex = fallbackChapterIndex,
@@ -187,6 +176,8 @@ class EpubEngineController(
                 if (forceReload) {
                     allocateGeneration()
                     resetSettingsCommandSnapshots()
+                    configuredBookUuid = null
+                    configuredChapterCount = -1
                     WebEnginePhase.AwaitingLoad(
                         queuedCommands = emptyList(),
                         lastKnownChapterIndex = fallbackChapterIndex ?: current.activeChapterIndex
@@ -216,57 +207,143 @@ class EpubEngineController(
     private var lastFgHex: String? = null
     private var lastIsDark: Boolean = false
 
-    var bridgeHandler = EpubBridgeHandler(onEvent = ::handleOutboundEvent)
+    private var configuredBookUuid: String? = null
+    private var configuredChapterCount: Int = -1
+
+    var bridgeHandler = WebBridgeHandler(onEvent = ::handleOutboundEvent)
         private set
 
-    fun attachWebView(view: WebView) {
+    fun attachWebView(
+        view: WebView,
+        isPageFinished: Boolean = false,
+        isInitReady: Boolean = false,
+        isShellLoading: Boolean = false
+    ) {
         if (this.webView === view && _phase.value !is WebEnginePhase.Detached) {
             return
         }
         this.webView = view
-        attachTransportInternal(AndroidWebViewTransport(view))
+        attachTransportInternal(
+            newTransport = AndroidWebViewTransport(view),
+            isPageFinished = isPageFinished,
+            isInitReady = isInitReady,
+            isShellLoading = isShellLoading
+        )
     }
 
-    internal fun attachTransport(transport: WebViewTransport) {
+    internal fun attachTransport(
+        transport: WebViewTransport,
+        isPageFinished: Boolean = false,
+        isInitReady: Boolean = false,
+        isShellLoading: Boolean = false
+    ) {
         this.webView = null
-        attachTransportInternal(transport)
+        attachTransportInternal(
+            newTransport = transport,
+            isPageFinished = isPageFinished,
+            isInitReady = isInitReady,
+            isShellLoading = isShellLoading
+        )
     }
 
-    private fun attachTransportInternal(newTransport: WebViewTransport) {
+    private fun attachTransportInternal(
+        newTransport: WebViewTransport,
+        isPageFinished: Boolean,
+        isInitReady: Boolean,
+        isShellLoading: Boolean
+    ) {
         if (!bridgeHandler.isActive) {
-            bridgeHandler = EpubBridgeHandler(onEvent = ::handleOutboundEvent)
+            bridgeHandler = WebBridgeHandler(onEvent = ::handleOutboundEvent)
         }
         this.transport = newTransport
-        when (val current = _phase.value) {
-            is WebEnginePhase.Detached -> {
-                val pending = current.pendingDispatch
-                _phase.value = WebEnginePhase.AwaitingLoad(
-                    queuedCommands = current.queuedCommands,
-                    lastKnownChapterIndex = current.lastKnownChapterIndex
-                )
-                if (pending != null) {
-                    performSeek(
-                        chapter = pending.chapter,
-                        chapters = pending.chapters,
-                        virtualDomain = pending.virtualDomain,
-                        seekRequestId = pending.seekRequestId,
-                        initialProgress = pending.initialProgress,
-                        initialCharOffset = pending.initialCharOffset,
-                        targetImagePath = pending.targetImagePath
-                    )
-                }
-            }
+
+        val (pending, queued, lastChapter) = when (val current = _phase.value) {
+            is WebEnginePhase.Detached -> Triple(
+                current.pendingDispatch,
+                current.queuedCommands,
+                current.lastKnownChapterIndex
+            )
             is WebEnginePhase.AwaitingLoad,
             is WebEnginePhase.LoadingDocument,
             is WebEnginePhase.Ready -> {
-                val lastChapter = currentKnownChapterIndex()
                 allocateGeneration()
                 resetSettingsCommandSnapshots()
-                _phase.value = WebEnginePhase.AwaitingLoad(
-                    queuedCommands = emptyList(),
-                    lastKnownChapterIndex = lastChapter
+                configuredBookUuid = null
+                configuredChapterCount = -1
+                Triple(null, emptyList(), currentKnownChapterIndex())
+            }
+        }
+
+        if (isPageFinished && isInitReady) {
+            val generation = allocateGeneration()
+            _phase.value = WebEnginePhase.Ready(
+                generation = generation,
+                activeChapterIndex = pending?.chapter?.index ?: lastChapter ?: 0,
+                activeBookUuid = ""
+            )
+            lastSettings?.let { settings ->
+                dispatchSettings(
+                    settings = settings,
+                    bgHex = lastBgHex.orEmpty(),
+                    fgHex = lastFgHex.orEmpty(),
+                    isDark = lastIsDark,
+                    force = true,
+                    virtualOrigin = READER_VIRTUAL_ORIGIN
                 )
             }
+            for (cmd in queued.sortedBy(::commandTopologicalOrder)) {
+                newTransport.sendCommand(cmd)
+            }
+            if (pending != null) {
+                performSeek(
+                    bookUuid = pending.bookUuid,
+                    chapter = pending.chapter,
+                    chapters = pending.chapters,
+                    seekRequestId = pending.seekRequestId,
+                    initialProgress = pending.initialProgress,
+                    initialCharOffset = pending.initialCharOffset,
+                    targetImagePath = pending.targetImagePath
+                )
+            }
+            return
+        }
+
+        if (isShellLoading) {
+            val generation = allocateGeneration()
+            if (pending != null) {
+                val toEnd = pending.initialCharOffset == Int.MAX_VALUE
+                newTransport.updateBoundaryState(
+                    isAtFirstPage = !toEnd && pending.initialProgress <= 0.05f,
+                    isAtLastPage = toEnd
+                )
+            }
+            _phase.value = WebEnginePhase.LoadingDocument(
+                generation = generation,
+                expectedUrl = ReaderAssetCache.SHELL_URL,
+                chapterIndex = pending?.chapter?.index ?: lastChapter ?: 0,
+                initialSeekRequestId = pending?.seekRequestId ?: 0L,
+                pendingNavigate = pending,
+                queuedCommands = retainStyleAndSettingsCommands(queued),
+                isPageFinished = isPageFinished,
+                isInitReady = isInitReady
+            )
+            return
+        }
+
+        _phase.value = WebEnginePhase.AwaitingLoad(
+            queuedCommands = queued,
+            lastKnownChapterIndex = lastChapter
+        )
+        if (pending != null) {
+            performSeek(
+                bookUuid = pending.bookUuid,
+                chapter = pending.chapter,
+                chapters = pending.chapters,
+                seekRequestId = pending.seekRequestId,
+                initialProgress = pending.initialProgress,
+                initialCharOffset = pending.initialCharOffset,
+                targetImagePath = pending.targetImagePath
+            )
         }
     }
 
@@ -276,6 +353,8 @@ class EpubEngineController(
         val lastChapter = currentKnownChapterIndex()
         allocateGeneration()
         resetSettingsCommandSnapshots()
+        configuredBookUuid = null
+        configuredChapterCount = -1
         _phase.value = WebEnginePhase.Detached(
             pendingDispatch = null,
             queuedCommands = emptyList(),
@@ -283,15 +362,12 @@ class EpubEngineController(
         )
     }
 
-    fun onPageFinished(url: String?, virtualDomain: String) {
+    fun onPageFinished(url: String?, virtualOrigin: String = READER_VIRTUAL_ORIGIN) {
         val current = _phase.value as? WebEnginePhase.LoadingDocument ?: return
-        if (url == null || !url.startsWith(virtualDomain) || !urlsMatch(url, current.expectedUrl)) {
+        if (url == null || !url.startsWith(virtualOrigin, ignoreCase = true) || !urlsMatch(url, current.expectedUrl)) {
             return
         }
-        val updated = current.copy(
-            isPageFinished = true,
-            virtualDomain = virtualDomain.ifEmpty { current.virtualDomain }
-        )
+        val updated = current.copy(isPageFinished = true)
         _phase.value = updated
         completeLoadingIfReady(updated)
     }
@@ -301,16 +377,16 @@ class EpubEngineController(
         if (url != null && !urlsMatch(url, current.expectedUrl)) {
             return
         }
-        runCatching {
-            Log.w(TAG, "Main frame load failed for generation=${current.generation}, url=${current.expectedUrl}")
-        }
+        Log.w(TAG, "Shell load failed for generation=${current.generation}, url=${current.expectedUrl}")
         allocateGeneration()
+        configuredBookUuid = null
+        configuredChapterCount = -1
         _phase.value = WebEnginePhase.AwaitingLoad(
             queuedCommands = retainStyleAndSettingsCommands(current.queuedCommands),
             lastKnownChapterIndex = null,
             failureUrl = current.expectedUrl
         )
-        val errorMessage = "Main frame load failed for ${url ?: current.expectedUrl}"
+        val errorMessage = "Shell load failed for ${url ?: current.expectedUrl}"
         if (current.initialSeekRequestId > 0L) {
             dispatchNavigationAck(current.initialSeekRequestId, current.chapterIndex, false, errorMessage)
         }
@@ -319,16 +395,16 @@ class EpubEngineController(
             dispatchNavigationAck(pendingNav.seekRequestId, pendingNav.chapter.index, false, errorMessage)
         }
     }
+// endregion
 
-    /**
-     * 预置首屏初始切片快照，避免首帧组合时因快照为空产生全部冗余 IPC 广播。
-     */
+// region 3. Inbound Settings & Navigation Dispatch
+
     fun seedSettingsSnapshot(
         settings: ReadingSettings,
         bgHex: String,
         fgHex: String,
         isDark: Boolean,
-        virtualDomain: String = ""
+        virtualOrigin: String = READER_VIRTUAL_ORIGIN
     ) {
         lastSettings = settings
         lastBgHex = bgHex
@@ -337,8 +413,8 @@ class EpubEngineController(
         lastCustomCssTimestamp = settings.customCssTimestamp
 
         lastPaletteCommand = EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark)
-        lastTypographyCommand = EpubSliceMapper.createTypographyCommand(settings, virtualDomain)
-        lastPageModeCommand = EpubSliceMapper.createPageModeCommand(settings, settings.scrollOverlapDp.toFloat())
+        lastTypographyCommand = EpubSliceMapper.createTypographyCommand(settings, virtualOrigin)
+        lastPageModeCommand = EpubSliceMapper.createPageModeCommand(settings, settings.scrollOverlapDp)
         lastGesturesCommand = EpubSliceMapper.createGesturesCommand(settings)
     }
 
@@ -348,7 +424,7 @@ class EpubEngineController(
         fgHex: String,
         isDark: Boolean,
         force: Boolean = false,
-        virtualDomain: String = hostBridge?.virtualDomain.orEmpty()
+        virtualOrigin: String = hostBridge?.virtualOrigin ?: READER_VIRTUAL_ORIGIN
     ) {
         lastSettings = settings
         lastBgHex = bgHex
@@ -367,7 +443,7 @@ class EpubEngineController(
             sendCommandOrQueue(paletteCommand)
         }
 
-        val typographyCommand = EpubSliceMapper.createTypographyCommand(settings, virtualDomain)
+        val typographyCommand = EpubSliceMapper.createTypographyCommand(settings, virtualOrigin)
         if (force || lastTypographyCommand != typographyCommand) {
             lastTypographyCommand = typographyCommand
             sendCommandOrQueue(typographyCommand)
@@ -375,7 +451,7 @@ class EpubEngineController(
 
         val pageModeCommand = EpubSliceMapper.createPageModeCommand(
             settings = settings,
-            scrollOverlapPx = settings.scrollOverlapDp.toFloat()
+            scrollOverlapPx = settings.scrollOverlapDp
         )
         if (force || lastPageModeCommand != pageModeCommand) {
             lastPageModeCommand = pageModeCommand
@@ -390,9 +466,9 @@ class EpubEngineController(
     }
 
     fun performSeek(
+        bookUuid: String,
         chapter: Chapter,
         chapters: List<Chapter>,
-        virtualDomain: String,
         seekRequestId: Long,
         initialProgress: Float,
         initialCharOffset: Int,
@@ -407,23 +483,12 @@ class EpubEngineController(
             return
         }
 
-        val resourcePath = chapter.primaryResourcePath ?: chapter.resourcePath
-        if (resourcePath == null) {
-            runCatching {
-                Log.w(TAG, "Cannot navigate: missing resource path for chapter ${chapter.index}")
-            }
-            if (seekRequestId > 0L) {
-                dispatchNavigationAck(seekRequestId, chapter.index, false, "Missing resource path for chapter ${chapter.index}")
-            }
-            return
-        }
+        val url = BookAssetProvider.buildChapterUrl(bookUuid, chapter)
 
-        val entryPath = resourcePath.substringBefore('#').removePrefix("/")
-        val url = "$virtualDomain$entryPath"
         val dispatch = PendingChapterDispatch(
+            bookUuid = bookUuid,
             chapter = chapter,
             chapters = chapters,
-            virtualDomain = virtualDomain,
             seekRequestId = seekRequestId,
             initialProgress = initialProgress,
             initialCharOffset = initialCharOffset,
@@ -432,56 +497,60 @@ class EpubEngineController(
 
         val toEnd = initialCharOffset == Int.MAX_VALUE
         val isAtFirstPage = !toEnd && initialProgress <= 0.05f
+        val configureCmd = buildConfigureCommandIfNeeded(bookUuid, chapters, minIdx)
 
         when (val current = _phase.value) {
             is WebEnginePhase.Detached -> {
-                _phase.value = current.copy(pendingDispatch = dispatch)
+                val updatedQueue = if (configureCmd != null) {
+                    upsertCommand(current.queuedCommands, configureCmd)
+                } else {
+                    current.queuedCommands
+                }
+                _phase.value = current.copy(
+                    pendingDispatch = dispatch,
+                    queuedCommands = updatedQueue
+                )
             }
             is WebEnginePhase.AwaitingLoad -> {
                 val activeTransport = transport ?: return
                 activeTransport.updateBoundaryState(isAtFirstPage = isAtFirstPage, isAtLastPage = toEnd)
                 val generation = allocateGeneration()
+                val baseQueue = retainStyleAndSettingsCommands(current.queuedCommands)
+                val nextQueue = if (configureCmd != null) upsertCommand(baseQueue, configureCmd) else baseQueue
                 _phase.value = WebEnginePhase.LoadingDocument(
                     generation = generation,
-                    expectedUrl = url,
+                    expectedUrl = ReaderAssetCache.SHELL_URL,
                     chapterIndex = chapter.index,
                     initialSeekRequestId = seekRequestId,
-                    pendingNavigate = if (targetImagePath != null) dispatch else null,
-                    queuedCommands = retainStyleAndSettingsCommands(current.queuedCommands),
-                    virtualDomain = virtualDomain
+                    pendingNavigate = dispatch,
+                    queuedCommands = nextQueue
                 )
-                activeTransport.loadUrl(url)
+                activeTransport.loadUrl(ReaderAssetCache.SHELL_URL)
             }
             is WebEnginePhase.LoadingDocument -> {
                 val activeTransport = transport ?: return
-                if (urlsMatch(url, current.expectedUrl)) {
-                    // 同 URL 文档仍在加载时复用当前导航并挂起 pendingNavigate，避免重发同 URL loadUrl 引发 onPageFinished 竞态。
-                    activeTransport.updateBoundaryState(isAtFirstPage = isAtFirstPage, isAtLastPage = toEnd)
-                    _phase.value = current.copy(
-                        pendingNavigate = dispatch,
-                        queuedCommands = retainStyleAndSettingsCommands(current.queuedCommands)
-                    )
-                    return
-                }
                 activeTransport.updateBoundaryState(isAtFirstPage = isAtFirstPage, isAtLastPage = toEnd)
-                val generation = allocateGeneration()
-                _phase.value = WebEnginePhase.LoadingDocument(
-                    generation = generation,
-                    expectedUrl = url,
-                    chapterIndex = chapter.index,
-                    initialSeekRequestId = seekRequestId,
-                    pendingNavigate = if (targetImagePath != null) dispatch else null,
-                    queuedCommands = retainStyleAndSettingsCommands(current.queuedCommands),
-                    isPageFinished = false,
-                    isInitReady = false,
-                    virtualDomain = virtualDomain
+                val baseQueue = retainStyleAndSettingsCommands(current.queuedCommands)
+                val nextQueue = if (configureCmd != null) upsertCommand(baseQueue, configureCmd) else baseQueue
+                _phase.value = current.copy(
+                    pendingNavigate = dispatch,
+                    queuedCommands = nextQueue
                 )
-                activeTransport.loadUrl(url)
             }
             is WebEnginePhase.Ready -> {
                 val activeTransport = transport ?: return
-                val direction = resolveDirection(chapter.index, current.activeChapterIndex)
+                val direction = if (current.activeBookUuid == bookUuid) {
+                    resolveDirection(chapter.index, current.activeChapterIndex)
+                } else {
+                    NavigationDirection.JUMP
+                }
                 activeTransport.updateBoundaryState(isAtFirstPage = isAtFirstPage, isAtLastPage = toEnd)
+                if (configureCmd != null) {
+                    activeTransport.sendCommand(configureCmd)
+                }
+                if (current.activeBookUuid != bookUuid) {
+                    _phase.value = current.copy(activeBookUuid = bookUuid)
+                }
                 activeTransport.sendCommand(
                     ReaderInboundCommand.Navigate(
                         requestId = seekRequestId,
@@ -499,21 +568,22 @@ class EpubEngineController(
     }
 
     fun onChapterChanged(
+        bookUuid: String,
         chapter: Chapter,
         chapters: List<Chapter>,
-        virtualDomain: String,
         seekRequestId: Long,
         initialProgress: Float,
         initialCharOffset: Int,
         targetImagePath: String? = null
     ) {
-        if (_phase.value is WebEnginePhase.Ready && seekRequestId <= 0L) {
+        val current = _phase.value
+        if (current is WebEnginePhase.Ready && current.activeBookUuid == bookUuid && seekRequestId <= 0L) {
             return
         }
         performSeek(
+            bookUuid = bookUuid,
             chapter = chapter,
             chapters = chapters,
-            virtualDomain = virtualDomain,
             seekRequestId = seekRequestId,
             initialProgress = initialProgress,
             initialCharOffset = initialCharOffset,
@@ -524,7 +594,9 @@ class EpubEngineController(
     fun turnPage(forward: Boolean) {
         sendCommandOrQueue(ReaderInboundCommand.TurnPage(forward))
     }
+// endregion
 
+// region 4. Outbound Event Handling & Utilities
     fun handleOutboundEvent(event: ReaderOutboundEvent) {
         val bridge = hostBridge
         when (event) {
@@ -541,9 +613,7 @@ class EpubEngineController(
                         _phase.value = current.copy(activeChapterIndex = event.chapterIndex)
                     }
                 } else {
-                    runCatching {
-                        Log.w(TAG, "Navigation failed for requestId=${event.requestId}, chapterIndex=${event.chapterIndex}: ${event.error}")
-                    }
+                    Log.w(TAG, "Navigation failed for requestId=${event.requestId}, chapterIndex=${event.chapterIndex}: ${event.error}")
                 }
                 dispatchNavigationAck(event.requestId, event.chapterIndex, event.success, event.error)
             }
@@ -556,56 +626,38 @@ class EpubEngineController(
                     isAtFirstPage = event.currentPage <= 1,
                     isAtLastPage = event.totalPages > 0 && event.currentPage >= event.totalPages
                 )
-                if (bridge != null) {
-                    bridge.state.onProgressUpdate(
-                        event.chapterIndex, event.blockIndex, event.progress, event.currentPage, event.totalPages, event.epoch
-                    )
-                } else {
-                    onProgressUpdate(event.chapterIndex, event.blockIndex, event.progress, event.currentPage, event.totalPages, event.epoch)
-                }
+                bridge?.state?.onProgressUpdate?.invoke(
+                    event.chapterIndex, event.blockIndex, event.progress, event.currentPage, event.totalPages, event.epoch
+                )
             }
             is ReaderOutboundEvent.TapCenter -> {
-                if (bridge != null) bridge.state.onToggleControls() else onToggleControls()
+                bridge?.state?.onToggleControls?.invoke()
             }
             is ReaderOutboundEvent.DoubleTap -> {
-                if (bridge != null) bridge.state.onDoubleTap?.invoke() else onDoubleTap()
+                bridge?.state?.onDoubleTap?.invoke()
             }
             is ReaderOutboundEvent.ImageLongPress -> {
-                if (bridge != null) {
-                    bridge.state.onImageLongPress?.invoke(event.url, event.alt, event.width, event.height)
-                } else {
-                    onImageLongPress(event.url, event.alt, event.width, event.height)
-                }
+                bridge?.state?.onImageLongPress?.invoke(event.url, event.alt, event.width, event.height)
             }
             is ReaderOutboundEvent.PrevChapter -> {
-                if (bridge != null) bridge.state.onPrevChapter() else onPrevChapter()
+                bridge?.state?.onPrevChapter?.invoke()
             }
             is ReaderOutboundEvent.NextChapter -> {
-                if (bridge != null) bridge.state.onNextChapter() else onNextChapter()
+                bridge?.state?.onNextChapter?.invoke()
             }
             is ReaderOutboundEvent.Haptic -> {
                 val typeStr = when (event.type) {
                     HapticFeedbackType.BOUNDARY -> "boundary"
                     HapticFeedbackType.TURN -> "turn"
                 }
-                if (bridge != null) {
-                    bridge.onHaptic(typeStr)
-                } else {
-                    onHaptic(typeStr)
-                }
+                bridge?.onHaptic(typeStr)
             }
             is ReaderOutboundEvent.TextSelectionChanged -> {
                 transport?.isSelectionActive = event.active
-                if (bridge != null) {
-                    bridge.state.onTextSelectionChanged?.invoke(event)
-                } else {
-                    onTextSelectionChanged(event)
-                }
+                bridge?.state?.onTextSelectionChanged?.invoke(event)
             }
             is ReaderOutboundEvent.Error -> {
-                runCatching {
-                    Log.e(TAG, "Web Reader Error: ${event.message}${event.stack?.let { "\n$it" }.orEmpty()}")
-                }
+                Log.e(TAG, "Web Reader Error: ${event.message}${event.stack?.let { "\n$it" }.orEmpty()}")
             }
             is ReaderOutboundEvent.UnknownEvent -> Unit
         }
@@ -615,48 +667,46 @@ class EpubEngineController(
         if (!loading.isPageFinished || !loading.isInitReady) return
         val activeTransport = transport ?: return
 
-        val resolvedDomain = loading.virtualDomain.ifEmpty { hostBridge?.virtualDomain.orEmpty() }
         lastSettings?.let { settings ->
             dispatchSettings(
                 settings = settings,
                 bgHex = lastBgHex.orEmpty(),
                 fgHex = lastFgHex.orEmpty(),
                 isDark = lastIsDark,
-                force = false,
-                virtualDomain = resolvedDomain
+                force = true,
+                virtualOrigin = READER_VIRTUAL_ORIGIN
             )
         }
 
         val settledLoading = _phase.value as? WebEnginePhase.LoadingDocument ?: return
         if (settledLoading.generation != loading.generation) return
 
-        val pendingNavCommand = settledLoading.pendingNavigate?.let { pending ->
-            val resourcePath = pending.chapter.primaryResourcePath ?: pending.chapter.resourcePath
-            if (resourcePath != null) {
-                val entryPath = resourcePath.substringBefore('#').removePrefix("/")
-                val url = "${pending.virtualDomain}$entryPath"
-                val toEnd = pending.initialCharOffset == Int.MAX_VALUE
-                activeTransport.updateBoundaryState(
-                    isAtFirstPage = !toEnd && pending.initialProgress <= 0.05f,
-                    isAtLastPage = toEnd
-                )
-                ReaderInboundCommand.Navigate(
-                    requestId = pending.seekRequestId,
-                    chapterIndex = pending.chapter.index,
-                    url = url,
-                    direction = resolveDirection(pending.chapter.index, settledLoading.chapterIndex),
-                    toEnd = toEnd,
-                    initialProgress = pending.initialProgress,
-                    initialCharOffset = pending.initialCharOffset,
-                    targetImagePath = pending.targetImagePath
-                )
-            } else {
-                null
-            }
+        val pendingNav = settledLoading.pendingNavigate
+        val pendingNavCommand = pendingNav?.let { pending ->
+            val url = BookAssetProvider.buildChapterUrl(pending.bookUuid, pending.chapter)
+            val toEnd = pending.initialCharOffset == Int.MAX_VALUE
+            ReaderInboundCommand.Navigate(
+                requestId = pending.seekRequestId,
+                chapterIndex = pending.chapter.index,
+                url = url,
+                direction = NavigationDirection.JUMP,
+                toEnd = toEnd,
+                initialProgress = pending.initialProgress,
+                initialCharOffset = pending.initialCharOffset,
+                targetImagePath = pending.targetImagePath
+            )
         }
 
         val commandsToFlush = buildList {
             addAll(settledLoading.queuedCommands)
+            if (pendingNav != null) {
+                val minIdx = ReaderSeekMath.resolveMinChapterIndex(pendingNav.chapters)
+                val configureCmd = buildConfigureCommandIfNeeded(pendingNav.bookUuid, pendingNav.chapters, minIdx)
+                if (configureCmd != null) {
+                    removeAll { it is ReaderInboundCommand.ConfigureBook }
+                    add(configureCmd)
+                }
+            }
             if (pendingNavCommand != null) {
                 removeAll { it is ReaderInboundCommand.Navigate }
                 add(pendingNavCommand)
@@ -665,12 +715,31 @@ class EpubEngineController(
 
         _phase.value = WebEnginePhase.Ready(
             generation = settledLoading.generation,
-            activeChapterIndex = settledLoading.chapterIndex
+            activeChapterIndex = pendingNav?.chapter?.index ?: settledLoading.chapterIndex,
+            activeBookUuid = pendingNav?.bookUuid ?: configuredBookUuid.orEmpty()
         )
 
         for (command in commandsToFlush) {
             activeTransport.sendCommand(command)
         }
+    }
+
+    private fun buildConfigureCommandIfNeeded(
+        bookUuid: String,
+        chapters: List<Chapter>,
+        minIdx: Int
+    ): ReaderInboundCommand.ConfigureBook? {
+        if (configuredBookUuid == bookUuid && configuredChapterCount == chapters.size) {
+            return null
+        }
+        configuredBookUuid = bookUuid
+        configuredChapterCount = chapters.size
+        return ReaderInboundCommand.ConfigureBook(
+            bookUuid = bookUuid,
+            totalChapters = chapters.size,
+            minChapterIndex = minIdx,
+            chapterUrls = BookAssetProvider.resolveChapterUrls(bookUuid, chapters)
+        )
     }
 
     private fun sendCommandOrQueue(command: ReaderInboundCommand) {
@@ -730,14 +799,16 @@ class EpubEngineController(
     }
 
     private fun commandTopologicalOrder(command: ReaderInboundCommand): Int = when (command) {
+        is ReaderInboundCommand.ResetStage -> 0
+        is ReaderInboundCommand.ConfigureBook -> 1
         is ReaderInboundCommand.ApplyCustomCss,
         is ReaderInboundCommand.ApplyPalette,
         is ReaderInboundCommand.ApplyTypography,
         is ReaderInboundCommand.SetPageMode,
-        is ReaderInboundCommand.UpdateGestures -> 0
-        is ReaderInboundCommand.Navigate -> 1
+        is ReaderInboundCommand.UpdateGestures -> 2
+        is ReaderInboundCommand.Navigate -> 3
         is ReaderInboundCommand.TurnPage,
-        is ReaderInboundCommand.ClearSelection -> 2
+        is ReaderInboundCommand.ClearSelection -> 4
     }
 
     private fun urlsMatch(actualUrl: String, expectedUrl: String): Boolean {
@@ -753,15 +824,11 @@ class EpubEngineController(
     }
 
     private fun dispatchNavigationAck(requestId: Long, chapterIndex: Int, success: Boolean, error: String?) {
-        val bridge = hostBridge
-        if (bridge != null) {
-            bridge.state.onNavigationAck?.invoke(requestId, chapterIndex, success, error)
-        } else {
-            onNavigationAck(requestId, chapterIndex, success, error)
-        }
+        hostBridge?.state?.onNavigationAck?.invoke(requestId, chapterIndex, success, error)
     }
 
     companion object {
-        private const val TAG = "EpubEngineController"
+        private const val TAG = "WebEngineController"
     }
 }
+// endregion

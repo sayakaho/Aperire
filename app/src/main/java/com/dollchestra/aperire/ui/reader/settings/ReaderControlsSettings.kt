@@ -91,6 +91,8 @@ import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlin.math.roundToInt
 
+// region 1. 入口与配置契约
+
 private val PageTurnAnimationOptions = listOf(
     PageTurnAnimation.Cover,
     PageTurnAnimation.Slide,
@@ -146,9 +148,9 @@ internal fun ControlsSettingsContent(
     }
 }
 
-// =============================================================================
-// 分区 1: 翻页模式与排版动效 (模式选择 + 专属动态高级配置)
-// =============================================================================
+// endregion
+
+// region 2. 翻页模式与排版动效
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -194,7 +196,6 @@ private fun PageModeAndMotionSection(
                                         PageTurnAnimation.Slide -> stringResource(R.string.reader_settings_anim_slide)
                                         PageTurnAnimation.Fade -> stringResource(R.string.reader_settings_anim_fade)
                                         PageTurnAnimation.None -> stringResource(R.string.reader_settings_anim_none)
-                                        PageTurnAnimation.Curl -> stringResource(R.string.reader_settings_anim_cover)
                                     }
                                 }
                             )
@@ -235,9 +236,9 @@ private fun PageModeAndMotionSection(
     }
 }
 
-// =============================================================================
-// 分区 2: 屏幕热区与点击映射 (卡片画廊 + 辅助开关 + 九宫格自闭环编辑器)
-// =============================================================================
+// endregion
+
+// region 3. 屏幕热区与点击映射
 
 @Composable
 private fun TapZoneGallerySection(
@@ -478,19 +479,19 @@ private fun TapZonePhoneCard(
                             ) {
                                 TapZoneCell(
                                     action = prevAction,
-                                    label = prevAction.displayLabel(isVerticalLayout = true),
+                                    label = prevAction.displayLabel(),
                                     icon = prevAction.displayIcon(isVerticalLayout = true),
                                     modifier = Modifier.weight(0.32f)
                                 )
                                 TapZoneCell(
                                     action = menuAction,
-                                    label = menuAction.displayLabel(isVerticalLayout = true),
+                                    label = menuAction.displayLabel(),
                                     icon = menuAction.displayIcon(isVerticalLayout = true),
                                     modifier = Modifier.weight(0.36f)
                                 )
                                 TapZoneCell(
                                     action = nextAction,
-                                    label = nextAction.displayLabel(isVerticalLayout = true),
+                                    label = nextAction.displayLabel(),
                                     icon = nextAction.displayIcon(isVerticalLayout = true),
                                     modifier = Modifier.weight(0.32f)
                                 )
@@ -634,11 +635,11 @@ private fun CustomTapGridEditorDialog(
     onSave: (x1: Float, x2: Float, y1: Float, y2: Float, actions: List<ReaderTapAction>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var x1 by remember { mutableFloatStateOf(settings.customTapGridX1) }
-    var x2 by remember { mutableFloatStateOf(settings.customTapGridX2) }
-    var y1 by remember { mutableFloatStateOf(settings.customTapGridY1) }
-    var y2 by remember { mutableFloatStateOf(settings.customTapGridY2) }
-    var actions by remember { mutableStateOf(settings.customTapGridActions) }
+    var x1 by remember(settings) { mutableFloatStateOf(settings.customTapGridX1) }
+    var x2 by remember(settings) { mutableFloatStateOf(settings.customTapGridX2) }
+    var y1 by remember(settings) { mutableFloatStateOf(settings.customTapGridY1) }
+    var y2 by remember(settings) { mutableFloatStateOf(settings.customTapGridY2) }
+    var actions by remember(settings) { mutableStateOf(settings.customTapGridActions) }
 
     val haptic = LocalHapticFeedback.current
 
@@ -796,10 +797,10 @@ private fun CustomTapGridEditorDialog(
         dismissButton = {
             TextButton(
                 onClick = {
-                    x1 = 0.33f
-                    x2 = 0.67f
-                    y1 = 0.33f
-                    y2 = 0.67f
+                    x1 = ReadingSettings.DEFAULT.customTapGridX1
+                    x2 = ReadingSettings.DEFAULT.customTapGridX2
+                    y1 = ReadingSettings.DEFAULT.customTapGridY1
+                    y2 = ReadingSettings.DEFAULT.customTapGridY2
                     actions = DEFAULT_CUSTOM_TAP_GRID_ACTIONS
                 }
             ) {
@@ -815,9 +816,9 @@ private fun CustomTapGridEditorDialog(
     )
 }
 
-// =============================================================================
-// 分区 3: 手势交互与硬件反馈 (手势自动化 + 实体按键触感)
-// =============================================================================
+// endregion
+
+// region 4. 手势交互与硬件反馈
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -955,9 +956,9 @@ private fun InteractionAndHardwareSection(
     }
 }
 
-// =============================================================================
-// 热区单元格与交互手柄微组件
-// =============================================================================
+// endregion
+
+// region 5. 热区单元格、手柄与工具函数
 
 @Composable
 private fun TapZoneCell(
@@ -1073,10 +1074,6 @@ private fun GridDividerHandle(
     }
 }
 
-// =============================================================================
-// 热区纯函数与衍生语义扩展
-// =============================================================================
-
 private fun ReaderTapAction.cycleNext(): ReaderTapAction = when (this) {
     ReaderTapAction.NextPage -> ReaderTapAction.PrevPage
     ReaderTapAction.PrevPage -> ReaderTapAction.ToggleControls
@@ -1095,7 +1092,7 @@ private fun resolveEffectiveAction(
 }
 
 @Composable
-private fun ReaderTapAction.displayLabel(isVerticalLayout: Boolean = false): String = when (this) {
+private fun ReaderTapAction.displayLabel(): String = when (this) {
     ReaderTapAction.NextPage -> stringResource(R.string.reader_settings_tap_zone_next)
     ReaderTapAction.PrevPage -> stringResource(R.string.reader_settings_tap_zone_prev)
     ReaderTapAction.ToggleControls -> stringResource(R.string.reader_settings_tap_zone_menu)
@@ -1117,3 +1114,5 @@ private fun ControlsSettingsContentPreview() {
         )
     }
 }
+
+// endregion

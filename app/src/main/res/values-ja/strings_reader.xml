@@ -22,6 +22,7 @@
     <string name="reader_image_save">画像を保存</string>
     <string name="reader_image_saved">アルバムに保存しました</string>
     <string name="reader_image_save_failed">保存に失敗しました</string>
+    <string name="reader_gallery_page_counter">%1$d / %2$d</string>
 
     <!-- リーダー設定カテゴリー (Reader Settings Sheet Categories) -->
     <string name="reader_settings_title">リーダー設定</string>
@@ -53,6 +54,7 @@
     <string name="reader_font_settings_specimen_placeholder">テキストを入力してフォントをプレビュー…</string>
     <string name="reader_font_settings_specimen_reset">標準の試し読みに戻す</string>
     <string name="reader_font_settings_system_section">システムフォント</string>
+    <string name="reader_font_settings_custom_font_fallback">カスタムフォント</string>
     <string name="reader_font_settings_custom_section">マイフォント</string>
     <string name="reader_font_settings_font_serif">システム明朝</string>
     <string name="reader_font_settings_font_serif_desc">システム標準の明朝体</string>
@@ -71,7 +73,7 @@
     <string name="reader_settings_section_layout">間隔と配置</string>
     <string name="reader_settings_override_book_layout">カスタム組版を強制</string>
     <string name="reader_settings_line_height">行間</string>
-    <string name="reader_settings_line_height_val">%1$s</string>
+    <string name="reader_settings_line_height_val">%1$sx</string>
     <string name="reader_settings_line_height_min">1.20x</string>
     <string name="reader_settings_line_height_max">2.40x</string>
     <string name="reader_settings_paragraph_spacing">段落間隔</string>
@@ -79,11 +81,11 @@
     <string name="reader_settings_paragraph_spacing_min">0 dp</string>
     <string name="reader_settings_paragraph_spacing_max">32 dp</string>
     <string name="reader_settings_letter_spacing">字間</string>
-    <string name="reader_settings_letter_spacing_val">%1$s</string>
+    <string name="reader_settings_letter_spacing_val">%1$s sp</string>
     <string name="reader_settings_letter_spacing_min">-1.0 sp</string>
     <string name="reader_settings_letter_spacing_max">5.0 sp</string>
     <string name="reader_settings_word_spacing">欧文単語間隔</string>
-    <string name="reader_settings_word_spacing_val">%1$s</string>
+    <string name="reader_settings_word_spacing_val">%1$s sp</string>
     <string name="reader_settings_word_spacing_min">0.0 sp</string>
     <string name="reader_settings_word_spacing_max">8.0 sp</string>
     <string name="reader_settings_indent_chars">字下げ</string>
@@ -120,6 +122,7 @@
     <string name="status_bar_variant_chapter_title">章タイトル</string>
     <string name="status_bar_chapter_title_only">タイトルのみ</string>
     <string name="status_bar_chapter_title_with_pages">タイトル + 章ページ番号</string>
+    <string name="status_bar_chapter_title_pages_val">%1$s · %2$d / %3$d</string>
     <string name="status_bar_variant_time_battery">時間とバッテリー</string>
     <string name="status_bar_time_battery_time_and_icon">時間 + アイコン</string>
     <string name="status_bar_time_battery_time_and_percentage">時間 + パーセント</string>
@@ -127,6 +130,7 @@
     <string name="status_bar_time_battery_time_only">時間のみ</string>
     <string name="status_bar_time_battery_icon_only">アイコンのみ</string>
     <string name="status_bar_time_battery_percentage_only">パーセントのみ</string>
+    <string name="status_bar_battery_percentage_val">%1$d%%</string>
     <string name="status_bar_variant_progress">読書進捗</string>
     <string name="status_bar_progress_total_percentage">パーセンテージ</string>
     <string name="status_bar_progress_total_chapters">章進捗</string>

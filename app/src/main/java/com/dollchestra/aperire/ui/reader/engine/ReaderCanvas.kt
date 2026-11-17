@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader.canvas
+package com.dollchestra.aperire.ui.reader.engine
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -10,65 +10,53 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntSize
+import com.dollchestra.aperire.data.repository.BookRepository
+import com.dollchestra.aperire.domain.book.BookIllustration
+import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReaderTapZoneMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.reader.BookContentState
-import com.dollchestra.aperire.ui.reader.canvas.epub.EpubNativeCoverCanvas
-import com.dollchestra.aperire.ui.reader.chrome.DampedPullController
-import com.dollchestra.aperire.ui.reader.chrome.DampedPullOverlay
+import com.dollchestra.aperire.ui.reader.ReaderUiState
 
-/**
- * 根据点击坐标与视口尺寸解析点击手势动作。
- */
-fun resolveTapAction(
-    offset: Offset,
-    size: IntSize,
-    settings: ReadingSettings,
-    isRtl: Boolean = false
-): ReaderTapAction {
-    if (!settings.tapSidesToTurn || size.width <= 0 || size.height <= 0) {
-        return ReaderTapAction.ToggleControls
-    }
-
-    val fractionX = offset.x / size.width
-    val fractionY = offset.y / size.height
-
-    return ReaderTapZoneMath.resolveTapAction(
-        fractionX = fractionX,
-        fractionY = fractionY,
-        layout = settings.tapZoneLayout,
-        tapSidesToTurn = settings.tapSidesToTurn,
-        swapTapZones = settings.swapTapZones,
-        oneHandedMode = settings.oneHandedMode,
-        isRtl = isRtl,
-        customGridX1 = settings.customTapGridX1,
-        customGridX2 = settings.customTapGridX2,
-        customGridY1 = settings.customTapGridY1,
-        customGridY2 = settings.customTapGridY2,
-        customGridActions = settings.customTapGridActions
-    )
+fun interface ReaderEngineHandle {
+    fun clearSelection()
 }
 
-/**
- * 阅读器统一排版渲染画布（ReaderCanvas）。
- *
- * 统一承载原生封面层转场与 Web 渲染画布：
- * - 顶层原生封面层：承载首章原生封面并支持共享元素展开；
- * - 核心排版引擎层：承载 Web Reader 正文排版与交互；
- * - 阶梯式激活与转场：处于封面时静默向底层预排版正文第一章，实现封面到正文的平滑转场。
- */
+@Immutable
+data class ReaderCanvasState(
+    val uiState: ReaderUiState,
+    val settings: ReadingSettings,
+    val showControls: Boolean,
+    val onPeekCoverBitmaps: (() -> BookRepository.CoverBitmapBundle?)? = null,
+    val onResolveCoverBitmaps: (suspend (reqWidth: Int, reqHeight: Int) -> BookRepository.CoverBitmapBundle?)? = null,
+    val onToggleControls: () -> Unit,
+    val onDoubleTap: (() -> Unit)? = null,
+    val onImageLongPress: ((url: String, alt: String?, width: Int, height: Int) -> Unit)? = null,
+    val onPrevChapter: () -> Unit,
+    val onNextChapter: () -> Unit,
+    val onSelectChapter: ((Int) -> Unit)? = null,
+    val onProgressUpdate: (chapterIndex: Int, charOffset: Int, chapterProgress: Float, currentPage: Int, totalPages: Int, epoch: Long) -> Unit,
+    val onNavigationAck: ((requestId: Long, chapterIndex: Int, success: Boolean, error: String?) -> Unit)? = null,
+    val onResolveCurrentProgress: (() -> Pair<Int, Float>)? = null,
+    val onChaptersHarvested: ((illustrations: List<BookIllustration>, wordCount: Long) -> Unit)? = null,
+    val onTextSelectionChanged: ((ReaderOutboundEvent.TextSelectionChanged) -> Unit)? = null,
+    val onBindController: ((ReaderEngineHandle) -> Unit)? = null,
+    val onCanvasBoundsChanged: ((Offset) -> Unit)? = null,
+    val onBack: (() -> Unit)? = null
+)
+
 @Composable
 fun ReaderCanvas(
     state: ReaderCanvasState,
@@ -120,20 +108,15 @@ fun ReaderCanvas(
 
     var isWebWarmupReady by remember(book.id) { mutableStateOf(!isCover) }
     LaunchedEffect(book.id, isLoading, isCover, hasChapters) {
-        if (!isWebWarmupReady && hasChapters) {
-            if (!isCover) {
-                isWebWarmupReady = true
-            } else if (!isLoading) {
-                withFrameNanos { }
-                isWebWarmupReady = true
-            }
+        if (!isWebWarmupReady && hasChapters && (!isCover || !isLoading)) {
+            isWebWarmupReady = true
         }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
         pageWrapper {
             if (isWebWarmupReady && hasChapters) {
-                ReaderWebViewCanvas(
+                ReaderWebCanvas(
                     state = state,
                     dampedPullController = webDampedPullController,
                     modifier = Modifier
@@ -150,11 +133,10 @@ fun ReaderCanvas(
             enter = fadeIn(tween(150)),
             exit = fadeOut(tween(durationMillis = 200, easing = FastOutSlowInEasing))
         ) {
-            EpubNativeCoverCanvas(
+            ReaderCoverCanvas(
                 book = book,
                 settings = state.settings,
                 dampedPullController = coverDampedPullController,
-                isSkeuomorphicCover = state.uiState.isSkeuomorphicCover,
                 isInteractive = isCover && hasChapters,
                 onPeekCoverBitmaps = state.onPeekCoverBitmaps,
                 onResolveCoverBitmaps = state.onResolveCoverBitmaps,
@@ -162,7 +144,6 @@ fun ReaderCanvas(
                 onDoubleTap = state.onDoubleTap,
                 onNextChapter = state.onNextChapter,
                 onPrevChapter = state.onPrevChapter,
-                onBack = state.onBack,
                 coverBlurAlphaProvider = coverBlurAlphaProvider,
                 isCoverFlightActive = isCoverFlightActive,
                 modifier = Modifier.fillMaxSize()
@@ -171,4 +152,33 @@ fun ReaderCanvas(
 
         DampedPullOverlay(controller = activeDampedPullController)
     }
+}
+
+fun resolveTapAction(
+    offset: Offset,
+    size: IntSize,
+    settings: ReadingSettings,
+    isRtl: Boolean = false
+): ReaderTapAction {
+    if (!settings.tapSidesToTurn || size.width <= 0 || size.height <= 0) {
+        return ReaderTapAction.ToggleControls
+    }
+
+    val fractionX = offset.x / size.width
+    val fractionY = offset.y / size.height
+
+    return ReaderTapZoneMath.resolveTapAction(
+        fractionX = fractionX,
+        fractionY = fractionY,
+        layout = settings.tapZoneLayout,
+        tapSidesToTurn = settings.tapSidesToTurn,
+        swapTapZones = settings.swapTapZones,
+        oneHandedMode = settings.oneHandedMode,
+        isRtl = isRtl,
+        customGridX1 = settings.customTapGridX1,
+        customGridX2 = settings.customTapGridX2,
+        customGridY1 = settings.customTapGridY1,
+        customGridY2 = settings.customTapGridY2,
+        customGridActions = settings.customTapGridActions
+    )
 }

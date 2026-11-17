@@ -20,7 +20,6 @@ enum class PageTurnAnimation {
     Slide,
     Cover,
     Fade,
-    Curl,
     None
 }
 

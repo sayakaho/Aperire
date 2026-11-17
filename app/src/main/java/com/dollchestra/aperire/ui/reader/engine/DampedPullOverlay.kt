@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader.chrome
+package com.dollchestra.aperire.ui.reader.engine
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -38,12 +38,19 @@ import com.dollchestra.aperire.domain.reader.DampedPullStep
 import com.dollchestra.aperire.domain.reader.DampedPullTracker
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
-/**
- * 阅读器跨画布共享的阻尼拉动切章响应式状态控制器。
- *
- * 委托领域层 [DampedPullTracker] 统一维护原始拉动距离、闭式双曲阻尼映射、
- * 0.85f 施密特触发迟滞回差与 500ms 切章防抖冷却，对外暴露 Compose 响应式状态供顶层 [DampedPullOverlay] 唯一消费。
- */
+private val INDICATOR_EDGE_MARGIN = 32.dp
+private const val BASE_OFFSET_DP = 28f
+private const val ELASTIC_OVERSHOOT_GAIN = 12f
+private const val HIDDEN_OFFSET_DP = 36f
+private val CONTAINER_SIZE = 56.dp
+private val CONTAINER_PADDING = 6.dp
+private val PROGRESS_SIZE = 44.dp
+private val ARROW_SIZE = 20.dp
+private val ELEVATION_ACTIVE = 10.dp
+private val ELEVATION_REST = 6.dp
+private val SHADOW_ACTIVE = 12.dp
+private val SHADOW_REST = 8.dp
+
 @Stable
 class DampedPullController(
     private val tracker: DampedPullTracker = DampedPullTracker()
@@ -100,9 +107,6 @@ class DampedPullController(
     }
 }
 
-/**
- * 顶层统一阻尼拉动切章指示器覆盖层，根据 [DampedPullController.direction] 自动映射四向对齐与系统栏安全边距。
- */
 @Composable
 fun BoxScope.DampedPullOverlay(
     controller: DampedPullController,
@@ -116,10 +120,10 @@ fun BoxScope.DampedPullOverlay(
         DampedPullDirection.Left -> Alignment.CenterEnd
     }
     val edgePaddingModifier = when (dir) {
-        DampedPullDirection.Down -> Modifier.statusBarsPadding().padding(top = 32.dp)
-        DampedPullDirection.Up -> Modifier.navigationBarsPadding().padding(bottom = 32.dp)
-        DampedPullDirection.Right -> Modifier.padding(start = 32.dp)
-        DampedPullDirection.Left -> Modifier.padding(end = 32.dp)
+        DampedPullDirection.Down -> Modifier.statusBarsPadding().padding(top = INDICATOR_EDGE_MARGIN)
+        DampedPullDirection.Up -> Modifier.navigationBarsPadding().padding(bottom = INDICATOR_EDGE_MARGIN)
+        DampedPullDirection.Right -> Modifier.padding(start = INDICATOR_EDGE_MARGIN)
+        DampedPullDirection.Left -> Modifier.padding(end = INDICATOR_EDGE_MARGIN)
     }
 
     DampedPullIndicator(
@@ -132,13 +136,6 @@ fun BoxScope.DampedPullOverlay(
     )
 }
 
-/**
- * 阻尼切章拉动进度指示器。
- *
- * 采用 Material 3 Expressive [CircularWavyProgressIndicator] 波浪环形指示器，
- * 在绘制阶段（Draw-Phase）通过 `graphicsLayer` 实时更新平移、缩放与旋转，避免频繁重组；
- * 支持四向阻尼位移跟随，跨越 100% 触发阈值时触发回弹缩放与箭头 180° 翻转。
- */
 @Composable
 fun DampedPullIndicator(
     progress: Float,
@@ -150,7 +147,6 @@ fun DampedPullIndicator(
     val isVertical = direction.isVertical
     val isPositiveEdge = direction.isPositiveEdge
 
-    // 临界点弹跳与缩放 (SnappyToggle / BouncyInteractive)
     val scaleFactor by animateFloatAsState(
         targetValue = when {
             isThresholdReached -> 1.12f
@@ -164,11 +160,6 @@ fun DampedPullIndicator(
         label = "DampedScale"
     )
 
-    // 箭头基准旋转角度与跨阈值 180° 翻转动画 (KeyboardArrowUp 默认朝上 0°)
-    // Up: 初始朝上 (0°) -> 达到阈值翻转朝下 (180°)
-    // Down: 初始朝下 (180°) -> 达到阈值翻转朝上 (360°)
-    // Left: 初始朝左 (270°) -> 达到阈值翻转朝右 (450°)
-    // Right: 初始朝右 (90°) -> 达到阈值翻转朝左 (270°)
     val baseRotation = when (direction) {
         DampedPullDirection.Up -> 0f
         DampedPullDirection.Down -> 180f
@@ -185,15 +176,14 @@ fun DampedPullIndicator(
         label = "DampedArrowRotation"
     )
 
-    // 阻尼动态弹性位移 (根据拉动轴向与方向计算)
     val visualOffsetDp by animateFloatAsState(
         targetValue = if (visible) {
-            val baseOffset = (1f - progress.coerceIn(0f, 1f)) * 28f
-            val elasticOvershoot = if (progress > 1f) (progress - 1f) * 12f else 0f
+            val baseOffset = (1f - progress.coerceIn(0f, 1f)) * BASE_OFFSET_DP
+            val elasticOvershoot = if (progress > 1f) (progress - 1f) * ELASTIC_OVERSHOOT_GAIN else 0f
             val netOffset = baseOffset - elasticOvershoot
             if (isPositiveEdge) netOffset else -netOffset
         } else {
-            if (isPositiveEdge) 36f else -36f
+            if (isPositiveEdge) HIDDEN_OFFSET_DP else -HIDDEN_OFFSET_DP
         },
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -202,7 +192,6 @@ fun DampedPullIndicator(
         label = "DampedOffset"
     )
 
-    // 跨过阈值后的容器与内容色彩动态跃迁
     val surfaceColor by animateColorAsState(
         targetValue = if (isThresholdReached) {
             MaterialTheme.colorScheme.primaryContainer
@@ -270,28 +259,28 @@ fun DampedPullIndicator(
         Surface(
             shape = CircleShape,
             color = surfaceColor,
-            tonalElevation = if (isThresholdReached) 10.dp else 6.dp,
-            shadowElevation = if (isThresholdReached) 12.dp else 8.dp,
+            tonalElevation = if (isThresholdReached) ELEVATION_ACTIVE else ELEVATION_REST,
+            shadowElevation = if (isThresholdReached) SHADOW_ACTIVE else SHADOW_REST,
             modifier = Modifier.padding(16.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
-                    .padding(6.dp),
+                    .size(CONTAINER_SIZE)
+                    .padding(CONTAINER_PADDING),
                 contentAlignment = Alignment.Center
             ) {
                 CircularWavyProgressIndicator(
                     progress = { progress.coerceIn(0f, 1f) },
                     color = contentColor,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(PROGRESS_SIZE)
                 )
                 Icon(
                     imageVector = Icons.Default.KeyboardArrowUp,
                     contentDescription = null,
                     tint = contentColor,
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(ARROW_SIZE)
                         .graphicsLayer {
                             rotationZ = arrowRotation
                         }

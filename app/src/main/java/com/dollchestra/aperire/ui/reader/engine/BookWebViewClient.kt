@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader.host
+package com.dollchestra.aperire.ui.reader.engine
 
 import android.os.Handler
 import android.os.Looper
@@ -12,8 +12,10 @@ import android.webkit.WebViewClient
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 
+private const val TAG = "BookWebViewClient"
+
 class BookWebViewClient(
-    private val virtualDomain: String,
+    private val bookVirtualBase: String,
     private val chaptersProvider: () -> List<Chapter>,
     private val assetProvider: BookAssetProvider,
     var onSelectChapter: ((Int) -> Unit)? = null,
@@ -26,7 +28,7 @@ class BookWebViewClient(
 
     override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
         val didCrash = detail?.didCrash() ?: true
-        Log.e("BookWebViewClient", "Chromium render process gone (didCrash=$didCrash), self-healing initiated")
+        Log.e(TAG, "Chromium render process gone (didCrash=$didCrash), self-healing initiated")
         (view?.parent as? android.view.ViewGroup)?.removeView(view)
         view?.destroy()
         mainHandler.post {
@@ -37,8 +39,8 @@ class BookWebViewClient(
 
     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
         val url = request?.url?.toString() ?: return false
-        if (url.startsWith(virtualDomain)) {
-            val rawPath = url.removePrefix(virtualDomain)
+        if (url.startsWith(bookVirtualBase, ignoreCase = true)) {
+            val rawPath = url.substring(bookVirtualBase.length)
             val matchedChapter = ReaderPathMath.findChapterByPathOrAnchor(chaptersProvider(), rawPath)
 
             if (matchedChapter != null) {

@@ -22,6 +22,7 @@
     <string name="reader_image_save">保存图片</string>
     <string name="reader_image_saved">已保存至相册</string>
     <string name="reader_image_save_failed">保存失败</string>
+    <string name="reader_gallery_page_counter">%1$d / %2$d</string>
 
     <!-- 阅读器设置面板分类 (Reader Settings Sheet Categories) -->
     <string name="reader_settings_title">阅读设置</string>
@@ -53,6 +54,7 @@
     <string name="reader_font_settings_specimen_placeholder">输入文本以预览字体…</string>
     <string name="reader_font_settings_specimen_reset">恢复默认样张</string>
     <string name="reader_font_settings_system_section">系统字形</string>
+    <string name="reader_font_settings_custom_font_fallback">自定义字体</string>
     <string name="reader_font_settings_custom_section">我的字体</string>
     <string name="reader_font_settings_font_serif">经典衬线</string>
     <string name="reader_font_settings_font_serif_desc">系统衬线印刷体</string>
@@ -71,7 +73,7 @@
     <string name="reader_settings_section_layout">间距与对齐</string>
     <string name="reader_settings_override_book_layout">强制自定义排版</string>
     <string name="reader_settings_line_height">行距</string>
-    <string name="reader_settings_line_height_val">%1$s</string>
+    <string name="reader_settings_line_height_val">%1$sx</string>
     <string name="reader_settings_line_height_min">1.20x</string>
     <string name="reader_settings_line_height_max">2.40x</string>
     <string name="reader_settings_paragraph_spacing">段距</string>
@@ -79,11 +81,11 @@
     <string name="reader_settings_paragraph_spacing_min">0 dp</string>
     <string name="reader_settings_paragraph_spacing_max">32 dp</string>
     <string name="reader_settings_letter_spacing">字距</string>
-    <string name="reader_settings_letter_spacing_val">%1$s</string>
+    <string name="reader_settings_letter_spacing_val">%1$s sp</string>
     <string name="reader_settings_letter_spacing_min">-1.0 sp</string>
     <string name="reader_settings_letter_spacing_max">5.0 sp</string>
     <string name="reader_settings_word_spacing">西文词距</string>
-    <string name="reader_settings_word_spacing_val">%1$s</string>
+    <string name="reader_settings_word_spacing_val">%1$s sp</string>
     <string name="reader_settings_word_spacing_min">0.0 sp</string>
     <string name="reader_settings_word_spacing_max">8.0 sp</string>
     <string name="reader_settings_indent_chars">首行缩进</string>
@@ -120,6 +122,7 @@
     <string name="status_bar_variant_chapter_title">章节标题</string>
     <string name="status_bar_chapter_title_only">仅章节名</string>
     <string name="status_bar_chapter_title_with_pages">章节名 + 本章页码</string>
+    <string name="status_bar_chapter_title_pages_val">%1$s · %2$d / %3$d</string>
     <string name="status_bar_variant_time_battery">时间与电量</string>
     <string name="status_bar_time_battery_time_and_icon">时间 + 电池图标</string>
     <string name="status_bar_time_battery_time_and_percentage">时间 + 电量百分比</string>
@@ -127,6 +130,7 @@
     <string name="status_bar_time_battery_time_only">仅时间</string>
     <string name="status_bar_time_battery_icon_only">仅电池图标</string>
     <string name="status_bar_time_battery_percentage_only">仅电池百分比</string>
+    <string name="status_bar_battery_percentage_val">%1$d%%</string>
     <string name="status_bar_variant_progress">阅读进度</string>
     <string name="status_bar_progress_total_percentage">百分比</string>
     <string name="status_bar_progress_total_chapters">章节进度</string>

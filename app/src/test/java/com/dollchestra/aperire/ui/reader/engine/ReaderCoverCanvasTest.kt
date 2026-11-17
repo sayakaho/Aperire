@@ -1,11 +1,10 @@
-package com.dollchestra.aperire.ui.reader.canvas.epub
+package com.dollchestra.aperire.ui.reader.engine
 
 import com.dollchestra.aperire.domain.reader.DampedOverscrollMath
 import com.dollchestra.aperire.domain.reader.DampedPullDirection
 import com.dollchestra.aperire.domain.reader.DampedPullSensitivity
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.ReadingSettings
-import com.dollchestra.aperire.ui.reader.chrome.DampedPullController
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,7 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
-class EpubNativeCoverCanvasTest {
+class ReaderCoverCanvasTest {
 
     private lateinit var controller: DampedPullController
 

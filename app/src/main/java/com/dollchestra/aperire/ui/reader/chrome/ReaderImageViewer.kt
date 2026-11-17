@@ -1,12 +1,8 @@
 package com.dollchestra.aperire.ui.reader.chrome
 
-import android.content.ContentValues
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.Build
-import android.provider.MediaStore
 import android.util.Base64
 import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
@@ -69,6 +65,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -101,6 +98,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.storage.ReaderResourceStorage
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import com.dollchestra.aperire.ui.designsystem.icons.MyLocationIcon
@@ -110,9 +108,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
-/**
- * 待展示的阅读器插图预览元数据模型。
- */
+// region 1. 入口与对外契约
+
+private const val VIEWER_BACKDROP_MAX_ALPHA = 0.95f
+private const val VIEWER_BACKDROP_DISMISS_FACTOR = 0.75f
+private const val VIEWER_BACKDROP_SCALE_FACTOR = 0.14f
+private val ViewerHudBackground = Color.Black.copy(alpha = 0.55f)
+private val ViewerAltTagBackground = Color.Black.copy(alpha = 0.60f)
+private val ViewerThumbnailBorderColor = Color.White.copy(alpha = 0.25f)
+private val ViewerPageCounterTextColor = Color.White.copy(alpha = 0.90f)
+private val ViewerContentColor = Color.White
+
 @Serializable
 data class ReaderImagePreview(
     val url: String,
@@ -121,18 +127,408 @@ data class ReaderImagePreview(
     val height: Int = 0
 )
 
-internal data class GalleryImageItem(
-    val key: String,
-    val sourceUrlOrPath: String,
-    val chapterIndex: Int,
-    val chapterTitle: String,
-    val alt: String?,
-    val width: Int,
-    val height: Int,
-    val blockIndex: Int = 0
-)
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ReaderImageViewer(
+    preview: ReaderImagePreview?,
+    bookId: Long = 0L,
+    illustrations: List<BookIllustration> = emptyList(),
+    currentChapterIndex: Int = 0,
+    currentChapterTitle: String = "",
+    onLoadImageBytes: (suspend (path: String) -> ByteArray?)?,
+    onJumpToLocation: ((chapterIndex: Int, blockIndex: Int, imagePath: String) -> Unit)? = null,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewerState: GalleryViewerState = rememberGalleryViewerState()
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val thumbnailCache = remember(bookId) { LruCache<String, ImageBitmap>(64) }
 
-private val thumbnailMemoryCache = LruCache<String, ImageBitmap>(64)
+    DisposableEffect(bookId, thumbnailCache) {
+        onDispose {
+            thumbnailCache.evictAll()
+        }
+    }
+
+    LaunchedEffect(preview == null) {
+        if (preview == null) {
+            thumbnailCache.evictAll()
+        }
+    }
+
+    val (galleryItems, initialIndex) = remember(preview, bookId, illustrations, currentChapterIndex, currentChapterTitle) {
+        if (preview == null) {
+            emptyList<GalleryImageItem>() to 0
+        } else {
+            resolveGalleryItems(
+                preview = preview,
+                bookId = bookId,
+                illustrations = illustrations,
+                currentChapterIndex = currentChapterIndex,
+                currentChapterTitle = currentChapterTitle
+            )
+        }
+    }
+
+    val handleDismiss = {
+        viewerState.resetAll()
+        onDismiss()
+    }
+
+    AnimatedVisibility(
+        visible = preview != null && galleryItems.isNotEmpty(),
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(150)),
+        modifier = modifier
+    ) {
+        var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
+        var predictiveSwipeEdge by remember { mutableIntStateOf(0) }
+
+        PredictiveBackHandler(enabled = preview != null) { progress ->
+            var dismissed = false
+            try {
+                progress.collect { backEvent ->
+                    predictiveBackProgress = backEvent.progress
+                    predictiveSwipeEdge = backEvent.swipeEdge
+                }
+                dismissed = true
+                handleDismiss()
+            } finally {
+                if (!dismissed) {
+                    predictiveBackProgress = 0f
+                }
+            }
+        }
+
+        val pagerState = rememberPagerState(
+            initialPage = initialIndex.coerceIn(0, (galleryItems.size - 1).coerceAtLeast(0)),
+            pageCount = { galleryItems.size }
+        )
+        val thumbnailListState = rememberLazyListState()
+
+        var showHud by remember(preview?.url) { mutableStateOf(true) }
+        var hasAlignedFullGallery by remember(preview?.url) { mutableStateOf(false) }
+        val dismissDragY = remember { Animatable(0f) }
+
+        LaunchedEffect(preview?.url, galleryItems.size, initialIndex) {
+            viewerState.resetAll()
+            dismissDragY.snapTo(0f)
+            predictiveBackProgress = 0f
+            if (preview != null && galleryItems.isNotEmpty()) {
+                val isFullList = galleryItems.size > 1
+                if (!hasAlignedFullGallery || isFullList) {
+                    val targetPage = initialIndex.coerceIn(0, galleryItems.size - 1)
+                    val targetItem = galleryItems.getOrNull(targetPage)
+                    if (pagerState.currentPage != targetPage) {
+                        pagerState.scrollToPage(targetPage)
+                    }
+                    if (targetItem != null) {
+                        viewerState.selectPage(targetPage, targetItem.key)
+                    }
+                    if (isFullList) {
+                        hasAlignedFullGallery = true
+                    }
+                }
+            }
+        }
+
+        LaunchedEffect(pagerState.currentPage, galleryItems.size) {
+            val currentItem = galleryItems.getOrNull(pagerState.currentPage)
+            if (currentItem != null) {
+                viewerState.selectPage(pagerState.currentPage, currentItem.key)
+            }
+            if (galleryItems.size > 1) {
+                val targetIndex = (pagerState.currentPage - 2).coerceAtLeast(0)
+                thumbnailListState.animateScrollToItem(targetIndex)
+            }
+        }
+
+        val dismissThresholdPx = with(density) { 110.dp.toPx() }
+        val pullProgress = (dismissDragY.value / dismissThresholdPx).coerceIn(0f, 1f)
+        val combinedDismissProgress = maxOf(pullProgress, predictiveBackProgress)
+        val backdropAlpha = (1f - combinedDismissProgress * VIEWER_BACKDROP_DISMISS_FACTOR).coerceIn(0f, 1f)
+        val currentItem = galleryItems.getOrNull(pagerState.currentPage)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = backdropAlpha * VIEWER_BACKDROP_MAX_ALPHA))
+                .pointerInput(preview?.url) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        var isDraggingDismiss = false
+
+                        do {
+                            val event = awaitPointerEvent()
+                            val count = event.changes.size
+                            if (count > 1 || viewerState.isCurrentPageZoomed || pagerState.isScrollInProgress) {
+                                if (isDraggingDismiss) {
+                                    isDraggingDismiss = false
+                                    scope.launch {
+                                        dismissDragY.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                                    }
+                                }
+                                break
+                            }
+
+                            val change = event.changes.firstOrNull() ?: break
+                            val deltaX = change.position.x - change.previousPosition.x
+                            val deltaY = change.position.y - change.previousPosition.y
+
+                            if (!isDraggingDismiss) {
+                                if (kotlin.math.abs(deltaX) > kotlin.math.abs(deltaY) && kotlin.math.abs(deltaX) > 6f) {
+                                    break
+                                }
+                                if (deltaY > 10f && dismissDragY.value <= 0f) {
+                                    isDraggingDismiss = true
+                                }
+                            }
+
+                            if (isDraggingDismiss) {
+                                change.consume()
+                                val nextDrag = (dismissDragY.value + deltaY).coerceAtLeast(0f)
+                                scope.launch { dismissDragY.snapTo(nextDrag) }
+                            }
+                        } while (event.changes.any { it.pressed })
+
+                        if (isDraggingDismiss) {
+                            if (dismissDragY.value >= dismissThresholdPx) {
+                                handleDismiss()
+                            } else {
+                                scope.launch {
+                                    dismissDragY.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                                }
+                            }
+                        }
+                    }
+                }
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                userScrollEnabled = !viewerState.isCurrentPageZoomed && dismissDragY.value <= 2f && predictiveBackProgress <= 0.01f,
+                beyondViewportPageCount = 1,
+                key = { page -> galleryItems[page].key },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val dragScale = 1f - combinedDismissProgress * VIEWER_BACKDROP_SCALE_FACTOR
+                        scaleX = dragScale
+                        scaleY = dragScale
+                        val edgeDirection = if (predictiveSwipeEdge == 0) 1f else -1f
+                        translationX = edgeDirection * predictiveBackProgress * 36.dp.toPx()
+                        translationY = dismissDragY.value
+                    }
+            ) { pageIndex ->
+                val item = galleryItems[pageIndex]
+                val isSelectedPage = pagerState.currentPage == pageIndex
+                val pageState = viewerState.getPageState(item.key)
+                GalleryZoomablePage(
+                    item = item,
+                    isSelectedPage = isSelectedPage,
+                    pageState = pageState,
+                    onLoadImageBytes = onLoadImageBytes,
+                    onToggleHud = {
+                        if (galleryItems.size > 1) {
+                            showHud = !showHud
+                        } else {
+                            handleDismiss()
+                        }
+                    }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showHud && dismissDragY.value <= 10f && predictiveBackProgress <= 0.05f,
+                enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { -it / 2 },
+                exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 2 },
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(
+                            WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+                        )
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilledTonalIconButton(
+                        onClick = handleDismiss,
+                        shape = CircleShape,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = ViewerHudBackground,
+                            contentColor = ViewerContentColor
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.reader_image_viewer_close)
+                        )
+                    }
+
+                    Text(
+                        text = currentItem?.chapterTitle.orEmpty(),
+                        color = ViewerContentColor,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Start,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 12.dp)
+                    )
+
+                    if (onJumpToLocation != null && currentItem != null) {
+                        FilledTonalIconButton(
+                            onClick = {
+                                onJumpToLocation(
+                                    currentItem.chapterIndex,
+                                    currentItem.blockIndex,
+                                    currentItem.sourceUrlOrPath
+                                )
+                            },
+                            shape = CircleShape,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = ViewerHudBackground,
+                                contentColor = ViewerContentColor
+                            )
+                        ) {
+                            Icon(
+                                imageVector = MyLocationIcon,
+                                contentDescription = stringResource(R.string.reader_image_jump_to_location)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+
+                    FilledTonalIconButton(
+                        onClick = {
+                            val target = currentItem ?: return@FilledTonalIconButton
+                            scope.launch {
+                                val bytes = withContext(Dispatchers.IO) {
+                                    resolveImageBytes(target.sourceUrlOrPath, onLoadImageBytes)
+                                }
+                                if (bytes != null && bytes.isNotEmpty()) {
+                                    val ext = resolveExtension(target.sourceUrlOrPath)
+                                    val success = ReaderResourceStorage.saveImageToGallery(context, bytes, ext)
+                                    val msgRes = if (success) R.string.reader_image_saved else R.string.reader_image_save_failed
+                                    Toast.makeText(context, context.getString(msgRes), Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, context.getString(R.string.reader_image_save_failed), Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        shape = CircleShape,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = ViewerHudBackground,
+                            contentColor = ViewerContentColor
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FileDownload,
+                            contentDescription = stringResource(R.string.reader_image_save)
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showHud && dismissDragY.value <= 10f && predictiveBackProgress <= 0.05f && (!currentItem?.alt.isNullOrBlank() || galleryItems.size > 1),
+                enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { it / 2 },
+                exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 2 },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .displayCutoutPadding()
+                        .padding(bottom = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (galleryItems.size > 1) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .height(18.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(ViewerHudBackground)
+                                .padding(horizontal = 8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.reader_gallery_page_counter,
+                                    pagerState.currentPage + 1,
+                                    galleryItems.size
+                                ),
+                                color = ViewerPageCounterTextColor,
+                                fontSize = 10.sp,
+                                lineHeight = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+
+                    if (!currentItem?.alt.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 24.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(ViewerAltTagBackground)
+                                .padding(horizontal = 16.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = currentItem.alt.orEmpty(),
+                                color = ViewerContentColor,
+                                fontSize = 13.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+
+                    if (galleryItems.size > 1) {
+                        LazyRow(
+                            state = thumbnailListState,
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            itemsIndexed(
+                                items = galleryItems,
+                                key = { _, item -> item.key }
+                            ) { index, item ->
+                                GalleryThumbnailCard(
+                                    item = item,
+                                    isSelected = index == pagerState.currentPage,
+                                    thumbnailCache = thumbnailCache,
+                                    onLoadImageBytes = onLoadImageBytes,
+                                    onClick = {
+                                        scope.launch {
+                                            pagerState.animateScrollToPage(index)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// endregion
+
+// region 2. 状态机与手势控制
 
 data class GalleryTransformTarget(
     val scale: Float,
@@ -305,9 +701,6 @@ class GalleryViewerState(
             false
         }
 
-    val currentPageState: GalleryPageState
-        get() = getPageState(currentPageKey)
-
     fun getPageState(key: String): GalleryPageState {
         return pageTransforms.getOrPut(key) { GalleryPageState() }
     }
@@ -328,10 +721,6 @@ class GalleryViewerState(
         }
     }
 
-    fun resetPage(key: String) {
-        pageTransforms[key]?.reset()
-    }
-
     fun resetAll() {
         pageTransforms.values.forEach { it.reset() }
     }
@@ -350,405 +739,16 @@ fun rememberGalleryViewerState(
     }
 }
 
-/**
- * 原生全屏大图画廊查看浮层。
- *
- * 承担职责：
- * 1. 全书插图聚合浏览：支持 HorizontalPager 左右翻页与底部缩略图卡片条（LazyRow）快速定位；
- * 2. 硬件位图安全解码：主图与缩略图均采用 [Bitmap.Config.HARDWARE] 显存驻留解码，杜绝 Java 堆内存溢出；
- * 3. 手势与防冲突系统：原始比例（1.0x）下支持左右翻页与单指向下拉动退出（Pull-to-dismiss）；双指放大态锁定翻页，支持双轴画布平移；
- * 4. 辅助操作：支持将插图一键保存至系统相册，以及反向定位跳转至正文插图所在位置。
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ReaderImageViewer(
-    preview: ReaderImagePreview?,
-    bookId: Long = 0L,
-    illustrations: List<BookIllustration> = emptyList(),
-    currentChapterIndex: Int = 0,
-    currentChapterTitle: String = "",
-    onLoadImageBytes: ((path: String) -> ByteArray?)?,
-    onJumpToLocation: ((chapterIndex: Int, blockIndex: Int, imagePath: String) -> Unit)? = null,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-    viewerState: GalleryViewerState = rememberGalleryViewerState()
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
+// endregion
 
-    val (galleryItems, initialIndex) = remember(preview, bookId, illustrations, currentChapterIndex, currentChapterTitle) {
-        if (preview == null) {
-            emptyList<GalleryImageItem>() to 0
-        } else {
-            resolveGalleryItems(
-                preview = preview,
-                bookId = bookId,
-                illustrations = illustrations,
-                currentChapterIndex = currentChapterIndex,
-                currentChapterTitle = currentChapterTitle
-            )
-        }
-    }
-
-    val handleDismiss = {
-        viewerState.resetAll()
-        onDismiss()
-    }
-
-    AnimatedVisibility(
-        visible = preview != null && galleryItems.isNotEmpty(),
-        enter = fadeIn(tween(180)),
-        exit = fadeOut(tween(150)),
-        modifier = modifier
-    ) {
-        var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
-        var predictiveSwipeEdge by remember { mutableIntStateOf(0) }
-
-        PredictiveBackHandler(enabled = preview != null) { progress ->
-            var dismissed = false
-            try {
-                progress.collect { backEvent ->
-                    predictiveBackProgress = backEvent.progress
-                    predictiveSwipeEdge = backEvent.swipeEdge
-                }
-                dismissed = true
-                handleDismiss()
-            } finally {
-                if (!dismissed) {
-                    predictiveBackProgress = 0f
-                }
-            }
-        }
-
-        val pagerState = rememberPagerState(
-            initialPage = initialIndex.coerceIn(0, (galleryItems.size - 1).coerceAtLeast(0)),
-            pageCount = { galleryItems.size }
-        )
-        val thumbnailListState = rememberLazyListState()
-
-        var showHud by remember(preview?.url) { mutableStateOf(true) }
-        var hasAlignedFullGallery by remember(preview?.url) { mutableStateOf(false) }
-        val dismissDragY = remember { Animatable(0f) }
-
-        LaunchedEffect(preview?.url, galleryItems.size, initialIndex) {
-            viewerState.resetAll()
-            dismissDragY.snapTo(0f)
-            predictiveBackProgress = 0f
-            if (preview != null && galleryItems.isNotEmpty()) {
-                val isFullList = galleryItems.size > 1
-                if (!hasAlignedFullGallery || isFullList) {
-                    val targetPage = initialIndex.coerceIn(0, galleryItems.size - 1)
-                    val targetItem = galleryItems.getOrNull(targetPage)
-                    if (pagerState.currentPage != targetPage) {
-                        pagerState.scrollToPage(targetPage)
-                    }
-                    if (targetItem != null) {
-                        viewerState.selectPage(targetPage, targetItem.key)
-                    }
-                    if (isFullList) {
-                        hasAlignedFullGallery = true
-                    }
-                }
-            }
-        }
-
-        LaunchedEffect(pagerState.currentPage, galleryItems.size) {
-            val currentItem = galleryItems.getOrNull(pagerState.currentPage)
-            if (currentItem != null) {
-                viewerState.selectPage(pagerState.currentPage, currentItem.key)
-            }
-            if (galleryItems.size > 1) {
-                val targetIndex = (pagerState.currentPage - 2).coerceAtLeast(0)
-                thumbnailListState.animateScrollToItem(targetIndex)
-            }
-        }
-
-        val dismissThresholdPx = with(density) { 110.dp.toPx() }
-        val pullProgress = (dismissDragY.value / dismissThresholdPx).coerceIn(0f, 1f)
-        val combinedDismissProgress = maxOf(pullProgress, predictiveBackProgress)
-        val backdropAlpha = (1f - combinedDismissProgress * 0.75f).coerceIn(0f, 1f)
-        val currentItem = galleryItems.getOrNull(pagerState.currentPage)
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = backdropAlpha * 0.95f))
-                .pointerInput(preview?.url) {
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        var isDraggingDismiss = false
-
-                        do {
-                            val event = awaitPointerEvent()
-                            val count = event.changes.size
-                            if (count > 1 || viewerState.isCurrentPageZoomed || pagerState.isScrollInProgress) {
-                                if (isDraggingDismiss) {
-                                    isDraggingDismiss = false
-                                    scope.launch {
-                                        dismissDragY.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
-                                    }
-                                }
-                                break
-                            }
-
-                            val change = event.changes.firstOrNull() ?: break
-                            val deltaX = change.position.x - change.previousPosition.x
-                            val deltaY = change.position.y - change.previousPosition.y
-
-                            if (!isDraggingDismiss) {
-                                if (kotlin.math.abs(deltaX) > kotlin.math.abs(deltaY) && kotlin.math.abs(deltaX) > 6f) {
-                                    break
-                                }
-                                if (deltaY > 10f && dismissDragY.value <= 0f) {
-                                    isDraggingDismiss = true
-                                }
-                            }
-
-                            if (isDraggingDismiss) {
-                                change.consume()
-                                val nextDrag = (dismissDragY.value + deltaY).coerceAtLeast(0f)
-                                scope.launch { dismissDragY.snapTo(nextDrag) }
-                            }
-                        } while (event.changes.any { it.pressed })
-
-                        if (isDraggingDismiss) {
-                            if (dismissDragY.value >= dismissThresholdPx) {
-                                handleDismiss()
-                            } else {
-                                scope.launch {
-                                    dismissDragY.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
-                                }
-                            }
-                        }
-                    }
-                }
-        ) {
-            // 1. 主图横向画廊视口
-            HorizontalPager(
-                state = pagerState,
-                userScrollEnabled = !viewerState.isCurrentPageZoomed && dismissDragY.value <= 2f && predictiveBackProgress <= 0.01f,
-                beyondViewportPageCount = 1,
-                key = { page -> galleryItems[page].key },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val dragScale = 1f - combinedDismissProgress * 0.14f
-                        scaleX = dragScale
-                        scaleY = dragScale
-                        val edgeDirection = if (predictiveSwipeEdge == 0) 1f else -1f
-                        translationX = edgeDirection * predictiveBackProgress * 36.dp.toPx()
-                        translationY = dismissDragY.value
-                    }
-            ) { pageIndex ->
-                val item = galleryItems[pageIndex]
-                val isSelectedPage = pagerState.currentPage == pageIndex
-                val pageState = viewerState.getPageState(item.key)
-                GalleryZoomablePage(
-                    item = item,
-                    isSelectedPage = isSelectedPage,
-                    pageState = pageState,
-                    onLoadImageBytes = onLoadImageBytes,
-                    onToggleHud = {
-                        if (galleryItems.size > 1) {
-                            showHud = !showHud
-                        } else {
-                            handleDismiss()
-                        }
-                    }
-                )
-            }
-
-            // 2. 顶部悬浮控制栏 (关闭、章节标题与页码、保存原图)
-            AnimatedVisibility(
-                visible = showHud && dismissDragY.value <= 10f && predictiveBackProgress <= 0.05f,
-                enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { -it / 2 },
-                exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 2 },
-                modifier = Modifier.align(Alignment.TopCenter)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(
-                            WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout)
-                        )
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilledTonalIconButton(
-                        onClick = handleDismiss,
-                        shape = CircleShape,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = Color.Black.copy(alpha = 0.55f),
-                            contentColor = Color.White
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.reader_image_viewer_close)
-                        )
-                    }
-
-                    Text(
-                        text = currentItem?.chapterTitle.orEmpty(),
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 12.dp)
-                    )
-
-                    if (onJumpToLocation != null && currentItem != null) {
-                        FilledTonalIconButton(
-                            onClick = {
-                                onJumpToLocation(
-                                    currentItem.chapterIndex,
-                                    currentItem.blockIndex,
-                                    currentItem.sourceUrlOrPath
-                                )
-                            },
-                            shape = CircleShape,
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = Color.Black.copy(alpha = 0.55f),
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Icon(
-                                imageVector = MyLocationIcon,
-                                contentDescription = stringResource(R.string.reader_image_jump_to_location)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
-
-                    FilledTonalIconButton(
-                        onClick = {
-                            val target = currentItem ?: return@FilledTonalIconButton
-                            scope.launch {
-                                val bytes = withContext(Dispatchers.IO) {
-                                    resolveImageBytes(target.sourceUrlOrPath, onLoadImageBytes)
-                                }
-                                if (bytes != null && bytes.isNotEmpty()) {
-                                    val ext = resolveExtension(target.sourceUrlOrPath)
-                                    val success = saveImageToGallery(context, bytes, ext)
-                                    val msgRes = if (success) R.string.reader_image_saved else R.string.reader_image_save_failed
-                                    Toast.makeText(context, context.getString(msgRes), Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(context, context.getString(R.string.reader_image_save_failed), Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                        shape = CircleShape,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = Color.Black.copy(alpha = 0.55f),
-                            contentColor = Color.White
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.FileDownload,
-                            contentDescription = stringResource(R.string.reader_image_save)
-                        )
-                    }
-                }
-            }
-
-            // 3. 底部说明文字与缩略图卡片画廊栏
-            AnimatedVisibility(
-                visible = showHud && dismissDragY.value <= 10f && predictiveBackProgress <= 0.05f && (!currentItem?.alt.isNullOrBlank() || galleryItems.size > 1),
-                enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { it / 2 },
-                exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 2 },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .displayCutoutPadding()
-                        .padding(bottom = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (galleryItems.size > 1) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .height(18.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(Color.Black.copy(alpha = 0.55f))
-                                .padding(horizontal = 8.dp)
-                        ) {
-                            Text(
-                                text = "${pagerState.currentPage + 1} / ${galleryItems.size}",
-                                color = Color.White.copy(alpha = 0.9f),
-                                fontSize = 10.sp,
-                                lineHeight = 10.sp,
-                                fontWeight = FontWeight.Medium,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-
-                    if (!currentItem?.alt.isNullOrBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 24.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(Color.Black.copy(alpha = 0.6f))
-                                .padding(horizontal = 16.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = currentItem?.alt.orEmpty(),
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-
-                    if (galleryItems.size > 1) {
-                        LazyRow(
-                            state = thumbnailListState,
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            itemsIndexed(
-                                items = galleryItems,
-                                key = { _, item -> item.key }
-                            ) { index, item ->
-                                GalleryThumbnailCard(
-                                    item = item,
-                                    isSelected = index == pagerState.currentPage,
-                                    onLoadImageBytes = onLoadImageBytes,
-                                    onClick = {
-                                        scope.launch {
-                                            pagerState.animateScrollToPage(index)
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+// region 3. 画廊页面与缩略图卡片
 
 @Composable
 private fun GalleryZoomablePage(
     item: GalleryImageItem,
     isSelectedPage: Boolean,
     pageState: GalleryPageState,
-    onLoadImageBytes: ((path: String) -> ByteArray?)?,
+    onLoadImageBytes: (suspend (path: String) -> ByteArray?)?,
     onToggleHud: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -870,7 +870,7 @@ private fun GalleryZoomablePage(
         } else if (isLoading) {
             CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.Center),
-                color = Color.White
+                color = ViewerContentColor
             )
         }
     }
@@ -880,7 +880,8 @@ private fun GalleryZoomablePage(
 private fun GalleryThumbnailCard(
     item: GalleryImageItem,
     isSelected: Boolean,
-    onLoadImageBytes: ((path: String) -> ByteArray?)?,
+    thumbnailCache: LruCache<String, ImageBitmap>,
+    onLoadImageBytes: (suspend (path: String) -> ByteArray?)?,
     onClick: () -> Unit
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -896,14 +897,14 @@ private fun GalleryThumbnailCard(
     )
 
     val thumbBitmap by produceState<ImageBitmap?>(
-        initialValue = thumbnailMemoryCache[item.key],
+        initialValue = thumbnailCache[item.key],
         key1 = item.key
     ) {
         if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {
             val bytes = resolveImageBytes(item.sourceUrlOrPath, onLoadImageBytes) ?: return@withContext null
             decodeThumbnailBitmap(bytes, item.width, item.height)?.also { bmp ->
-                thumbnailMemoryCache.put(item.key, bmp)
+                thumbnailCache.put(item.key, bmp)
             }
         }
     }
@@ -921,7 +922,7 @@ private fun GalleryThumbnailCard(
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .border(
                 width = if (isSelected) 2.dp else 1.dp,
-                color = if (isSelected) primaryColor else Color.White.copy(alpha = 0.25f),
+                color = if (isSelected) primaryColor else ViewerThumbnailBorderColor,
                 shape = shape
             )
             .clickable(onClick = onClick),
@@ -938,6 +939,21 @@ private fun GalleryThumbnailCard(
         }
     }
 }
+
+// endregion
+
+// region 4. 数据解析与位图工具
+
+internal data class GalleryImageItem(
+    val key: String,
+    val sourceUrlOrPath: String,
+    val chapterIndex: Int,
+    val chapterTitle: String,
+    val alt: String?,
+    val width: Int,
+    val height: Int,
+    val blockIndex: Int = 0
+)
 
 internal fun resolveGalleryItems(
     preview: ReaderImagePreview,
@@ -1003,13 +1019,12 @@ internal fun resolveGalleryItems(
 
 internal fun extractNormalizedArchivePath(urlOrPath: String): String {
     if (urlOrPath.startsWith("data:", ignoreCase = true)) return ""
-    val rawPath = if (urlOrPath.contains(".epub.local/")) {
-        urlOrPath.substringAfter(".epub.local/").substringBefore('?').substringBefore('#')
+    val clean = if (urlOrPath.contains(".epub.local/")) {
+        urlOrPath.substringAfter(".epub.local/")
     } else {
-        urlOrPath.substringBefore('?').substringBefore('#')
+        urlOrPath
     }
-    val decoded = runCatching { Uri.decode(rawPath) }.getOrNull() ?: rawPath
-    return ReaderPathMath.normalizePath(decoded)
+    return ReaderPathMath.extractBookArchivePath(clean)
 }
 
 private fun decodeThumbnailBitmap(bytes: ByteArray, rawWidth: Int, rawHeight: Int): ImageBitmap? {
@@ -1040,9 +1055,9 @@ private fun decodeThumbnailBitmap(bytes: ByteArray, rawWidth: Int, rawHeight: In
     }.getOrNull()
 }
 
-private fun resolveImageBytes(
+private suspend fun resolveImageBytes(
     urlOrPath: String,
-    onLoadImageBytes: ((String) -> ByteArray?)?
+    onLoadImageBytes: (suspend (String) -> ByteArray?)?
 ): ByteArray? {
     if (urlOrPath.startsWith("data:image/", ignoreCase = true)) {
         val base64Part = urlOrPath.substringAfter("base64,", "")
@@ -1082,85 +1097,4 @@ private fun resolveExtension(url: String?): String {
     }
 }
 
-private suspend fun saveImageToGallery(
-    context: Context,
-    imageBytes: ByteArray,
-    suggestedExt: String = "jpg"
-): Boolean = withContext(Dispatchers.IO) {
-    runCatching {
-        val extension = suggestedExt.lowercase().trim().ifEmpty { "jpg" }
-        val mimeType = when (extension) {
-            "png" -> "image/png"
-            "webp" -> "image/webp"
-            "gif" -> "image/gif"
-            "svg" -> "image/svg+xml"
-            else -> "image/jpeg"
-        }
-        val filename = "Aperire_${System.currentTimeMillis()}.$extension"
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
-            put(MediaStore.Images.Media.MIME_TYPE, mimeType)
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Aperire")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
-        }
-        val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@runCatching false
-        var writeSuccess = false
-        try {
-            val outputStream = resolver.openOutputStream(uri)
-            if (outputStream != null) {
-                outputStream.use { stream ->
-                    stream.write(imageBytes)
-                    stream.flush()
-                }
-                writeSuccess = true
-            }
-        } catch (_: Exception) {
-            writeSuccess = false
-        }
-
-        if (writeSuccess) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                values.clear()
-                values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
-            }
-            true
-        } else {
-            resolver.delete(uri, null, null)
-            false
-        }
-    }.getOrDefault(false)
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun ReaderImageViewerPreview() {
-    AperireTheme {
-        ReaderImageViewer(
-            preview = ReaderImagePreview(
-                url = "preview_art.jpg",
-                alt = "概念插图预览",
-                width = 1200,
-                height = 800
-            ),
-            bookId = 1L,
-            illustrations = listOf(
-                BookIllustration(
-                    path = "preview_art.jpg",
-                    chapterIndex = 0,
-                    chapterTitle = "第一章 初始之地",
-                    alt = "概念插图预览",
-                    width = 1200,
-                    height = 800
-                )
-            ),
-            currentChapterIndex = 0,
-            currentChapterTitle = "第一章 初始之地",
-            onLoadImageBytes = { null },
-            onDismiss = {}
-        )
-    }
-}
+// endregion

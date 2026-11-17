@@ -1,18 +1,14 @@
 package com.dollchestra.aperire.ui.reader
 
-import com.dollchestra.aperire.ui.navigation.findActivity
-import android.content.Intent
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +25,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Toc
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,22 +51,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.serialization.encodeToString
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -68,278 +75,50 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Toc
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BrightnessAuto
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.BorderColor
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.book.matchesOffset
+import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.ReaderDockAction
-import com.dollchestra.aperire.domain.reader.ReaderJson
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
-import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.SelectionAnchorMath
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.components.labelRes
-import com.dollchestra.aperire.ui.designsystem.theme.bookCoverShape
-import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvas
-import com.dollchestra.aperire.ui.reader.canvas.ReaderCanvasState
-import com.dollchestra.aperire.ui.reader.canvas.epub.EpubEngineController
-import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationSheet
-import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationTab
-import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarMetrics
-import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarOverlay
+import com.dollchestra.aperire.ui.navigation.findActivity
 import com.dollchestra.aperire.ui.reader.chrome.DockActionItem
-import com.dollchestra.aperire.ui.reader.chrome.FloatingReaderDock
-import com.dollchestra.aperire.ui.reader.chrome.FloatingReaderTopBar
-import com.dollchestra.aperire.ui.reader.chrome.FloatingSelectionToolbar
 import com.dollchestra.aperire.ui.reader.chrome.ProcessTextHelper
+import com.dollchestra.aperire.ui.reader.chrome.ReaderDock
+import com.dollchestra.aperire.ui.reader.chrome.ReaderDockPanel
 import com.dollchestra.aperire.ui.reader.chrome.ReaderImagePreview
 import com.dollchestra.aperire.ui.reader.chrome.ReaderImageViewer
-import com.dollchestra.aperire.ui.reader.chrome.ReaderSettingsSheet
+import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationSheet
+import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationTab
+import com.dollchestra.aperire.ui.reader.chrome.ReaderSelectionToolbar
+import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarMetrics
+import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarOverlay
+import com.dollchestra.aperire.ui.reader.chrome.ReaderTopBar
+import com.dollchestra.aperire.ui.reader.engine.ReaderCanvas
+import com.dollchestra.aperire.ui.reader.engine.ReaderCanvasState
+import com.dollchestra.aperire.ui.reader.engine.ReaderEngineHandle
+import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsSheet
 
-sealed interface ReaderChromeMode {
-    data object Immersive : ReaderChromeMode
+private val VERTICAL_EDGE_FADE_HEIGHT = 28.dp
+private val TOP_BAR_PARALLAX_OFFSET = 36.dp
+private val DOCK_PARALLAX_OFFSET = 56.dp
+private val DEFAULT_SELECTION_TOOLBAR_WIDTH = 180.dp
+private val DEFAULT_SELECTION_TOOLBAR_HEIGHT = 44.dp
+private const val CONTROLS_BACK_ALPHA_FACTOR = 0.85f
+private const val CONTROLS_TOP_BACK_SCALE_FACTOR = 0.04f
+private const val CONTROLS_BOTTOM_BACK_SCALE_FACTOR = 0.06f
 
-    data class TextSelection(
-        val event: ReaderOutboundEvent.TextSelectionChanged
-    ) : ReaderChromeMode
-
-    data class Controls(
-        val isMoreActionsExpanded: Boolean = false
-    ) : ReaderChromeMode
-
-    sealed interface Modal : ReaderChromeMode {
-        data class Navigation(val tab: ReaderNavigationTab) : Modal
-        data object Settings : Modal
-        data class Gallery(val preview: ReaderImagePreview) : Modal
-    }
-
-    fun reduce(event: ChromeEvent): ReaderChromeMode = when (event) {
-        ChromeEvent.ToggleControls -> when (this) {
-            is Immersive, is TextSelection -> Controls()
-            is Controls -> if (isMoreActionsExpanded) Controls(isMoreActionsExpanded = false) else Immersive
-            is Modal -> this
-        }
-        ChromeEvent.DismissControls -> when (this) {
-            is Controls -> Immersive
-            else -> this
-        }
-        ChromeEvent.ToggleMoreActions -> when (this) {
-            is Controls -> copy(isMoreActionsExpanded = !isMoreActionsExpanded)
-            else -> this
-        }
-        is ChromeEvent.OpenNavigation -> Modal.Navigation(event.tab)
-        ChromeEvent.OpenSettings -> Modal.Settings
-        is ChromeEvent.OpenGallery -> Modal.Gallery(event.preview)
-        ChromeEvent.DismissModal -> when (this) {
-            is Modal -> Immersive
-            else -> this
-        }
-        is ChromeEvent.SelectionChanged -> {
-            if (event.event.active) {
-                when (this) {
-                    is Immersive, is TextSelection -> TextSelection(event.event)
-                    is Controls, is Modal -> this
-                }
-            } else {
-                when (this) {
-                    is TextSelection -> Immersive
-                    else -> this
-                }
-            }
-        }
-        ChromeEvent.ClearSelection,
-        ChromeEvent.ChapterChanged -> when (this) {
-            is TextSelection -> Immersive
-            else -> this
-        }
-        ChromeEvent.HandleBack -> when (this) {
-            is Immersive, is TextSelection -> Immersive
-            is Controls -> if (isMoreActionsExpanded) Controls(isMoreActionsExpanded = false) else Immersive
-            is Modal -> Immersive
-        }
-    }
-}
-
-sealed interface ChromeEvent {
-    data object ToggleControls : ChromeEvent
-    data object DismissControls : ChromeEvent
-    data object ToggleMoreActions : ChromeEvent
-    data class OpenNavigation(val tab: ReaderNavigationTab) : ChromeEvent
-    data object OpenSettings : ChromeEvent
-    data class OpenGallery(val preview: ReaderImagePreview) : ChromeEvent
-    data object DismissModal : ChromeEvent
-    data class SelectionChanged(val event: ReaderOutboundEvent.TextSelectionChanged) : ChromeEvent
-    data object ClearSelection : ChromeEvent
-    data object ChapterChanged : ChromeEvent
-    data object HandleBack : ChromeEvent
-}
-
-internal sealed interface ReaderSystemBarPolicy {
-    data object Restored : ReaderSystemBarPolicy
-
-    data class ImmersiveSynced(
-        val barsVisible: Boolean,
-        val lightSystemIcons: Boolean,
-    ) : ReaderSystemBarPolicy
-}
-
-internal data class ReaderSystemBarsState(
-    val isParentTransitioning: Boolean = false,
-    val isTransitionTargetVisible: Boolean = true,
-    val isControlsVisible: Boolean = false,
-    val isDarkReadingTheme: Boolean = false,
-    val isCoverChapter: Boolean = false,
-    val isResumed: Boolean = true,
-    val hasWindowFocus: Boolean = true,
-    val syncGeneration: Long = 0L,
-) {
-    val policy: ReaderSystemBarPolicy
-        get() = resolveReaderSystemBarPolicy(this)
-
-    // 仅在处于沉浸同步策略时暴露脉冲计数，防止挂起于上层常规页期间被后台恢复事件覆盖外观
-    val effectiveSyncGeneration: Long
-        get() = if (policy is ReaderSystemBarPolicy.ImmersiveSynced) syncGeneration else 0L
-
-    fun onLifecycleResumed(): ReaderSystemBarsState =
-        copy(isResumed = true, syncGeneration = syncGeneration + 1L)
-
-    fun onLifecyclePaused(): ReaderSystemBarsState =
-        copy(isResumed = false)
-
-    fun onWindowFocusChanged(hasFocus: Boolean): ReaderSystemBarsState =
-        if (hasFocus) {
-            copy(hasWindowFocus = true, syncGeneration = syncGeneration + 1L)
-        } else {
-            copy(hasWindowFocus = false)
-        }
-}
-
-internal fun resolveReaderSystemBarPolicy(
-    state: ReaderSystemBarsState,
-): ReaderSystemBarPolicy {
-    if (state.isParentTransitioning || !state.isTransitionTargetVisible) {
-        return ReaderSystemBarPolicy.Restored
-    }
-    return ReaderSystemBarPolicy.ImmersiveSynced(
-        barsVisible = state.isControlsVisible,
-        lightSystemIcons = state.isCoverChapter || state.isDarkReadingTheme,
-    )
-}
-
-private class SystemBarSyncTracker {
-    var lastApplied: Pair<ReaderSystemBarPolicy, Long>? = null
-}
-
-private fun applySystemBarPolicy(
-    insetsController: WindowInsetsControllerCompat?,
-    view: View?,
-    policy: ReaderSystemBarPolicy,
-    prevLightStatusBars: Boolean,
-    prevLightNavBars: Boolean,
-) {
-    insetsController ?: return
-    when (policy) {
-        ReaderSystemBarPolicy.Restored -> {
-            insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-            insetsController.show(WindowInsetsCompat.Type.systemBars())
-            insetsController.isAppearanceLightStatusBars = prevLightStatusBars
-            insetsController.isAppearanceLightNavigationBars = prevLightNavBars
-            view?.requestApplyInsets()
-        }
-        is ReaderSystemBarPolicy.ImmersiveSynced -> {
-            insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-            if (policy.barsVisible) {
-                insetsController.show(WindowInsetsCompat.Type.systemBars())
-            } else {
-                insetsController.hide(WindowInsetsCompat.Type.systemBars())
-            }
-            // WindowInsetsControllerCompat 使用反向语义：isAppearanceLight* = true 表示浅色背景上的深色图标
-            val appearanceLightBars = !policy.lightSystemIcons
-            insetsController.isAppearanceLightStatusBars = appearanceLightBars
-            insetsController.isAppearanceLightNavigationBars = appearanceLightBars
-        }
-    }
-}
-
-// 文本选区依赖 WebView 瞬态 DOM，进程/配置重建后固定回落为 Immersive，避免孤立浮条残留
-private val ReaderChromeModeSaver: Saver<ReaderChromeMode, Any> = listSaver(
-    save = { mode ->
-        when (mode) {
-            is ReaderChromeMode.Immersive,
-            is ReaderChromeMode.TextSelection -> listOf("immersive")
-            is ReaderChromeMode.Controls -> listOf("controls", mode.isMoreActionsExpanded)
-            is ReaderChromeMode.Modal.Navigation -> listOf("navigation", mode.tab.name)
-            is ReaderChromeMode.Modal.Settings -> listOf("settings")
-            is ReaderChromeMode.Modal.Gallery -> listOf(
-                "gallery",
-                mode.preview.url,
-                mode.preview.alt != null,
-                mode.preview.alt.orEmpty(),
-                mode.preview.width,
-                mode.preview.height
-            )
-        }
-    },
-    restore = { saved ->
-        when (saved.firstOrNull() as? String) {
-            "controls" -> ReaderChromeMode.Controls(
-                isMoreActionsExpanded = saved.getOrNull(1) as? Boolean ?: false
-            )
-            "navigation" -> {
-                val tabName = saved.getOrNull(1) as? String
-                val tab = ReaderNavigationTab.entries.firstOrNull { it.name == tabName }
-                if (tab != null) ReaderChromeMode.Modal.Navigation(tab) else ReaderChromeMode.Immersive
-            }
-            "settings" -> ReaderChromeMode.Modal.Settings
-            "gallery" -> {
-                val url = saved.getOrNull(1) as? String
-                if (url != null) {
-                    val hasAlt = saved.getOrNull(2) as? Boolean ?: false
-                    val alt = if (hasAlt) saved.getOrNull(3) as? String else null
-                    val width = saved.getOrNull(4) as? Int ?: 0
-                    val height = saved.getOrNull(5) as? Int ?: 0
-                    ReaderChromeMode.Modal.Gallery(
-                        ReaderImagePreview(url = url, alt = alt, width = width, height = height)
-                    )
-                } else {
-                    ReaderChromeMode.Immersive
-                }
-            }
-            else -> ReaderChromeMode.Immersive
-        }
-    }
-)
-
-/**
- * 阅读器主屏全屏宿主容器。
- *
- * 统筹原生 Compose 交互悬浮镀铬件（[FloatingReaderTopBar]、[FloatingReaderDock]）、
- * 格式自适应排版画布（[ReaderCanvas]）、全屏插图大图查看器（[ReaderImageViewer]）、
- * 状态栏渲染覆盖层（[ReaderStatusBarOverlay]）、以及二级抽屉与设置面板（[ReaderNavigationSheet]、[ReaderSettingsSheet]）。
- * 支持共享元素入场转场、二阶段预测式返回手势与沉浸式系统栏生命周期协同。
- */
+// region 1. Entry & Orchestration
 @Composable
 fun ReaderScreen(
     viewModel: ReaderViewModel,
@@ -368,17 +147,15 @@ fun ReaderScreen(
     val density = LocalDensity.current
     val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
-    val coroutineScope = rememberCoroutineScope()
-    val transitionCoverShape = bookCoverShape(uiState.isSkeuomorphicCover)
 
     var chromeMode by rememberSaveable(stateSaver = ReaderChromeModeSaver) {
         mutableStateOf<ReaderChromeMode>(ReaderChromeMode.Immersive)
     }
-    var engineController by remember { mutableStateOf<EpubEngineController?>(null) }
-    var canvasRootOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var engineController by remember { mutableStateOf<ReaderEngineHandle?>(null) }
+    var canvasRootOffset by remember { mutableStateOf(Offset.Zero) }
 
     val isControlsVisible = chromeMode is ReaderChromeMode.Controls
-    val isMoreActionsExpanded = (chromeMode as? ReaderChromeMode.Controls)?.isMoreActionsExpanded == true
+    val activeDockPanel = (chromeMode as? ReaderChromeMode.Controls)?.activePanel ?: ReaderDockPanel.Progress
     val isNavigationModalOpen = chromeMode is ReaderChromeMode.Modal.Navigation
     val isSettingsModalOpen = chromeMode is ReaderChromeMode.Modal.Settings
     val isGalleryModalOpen = chromeMode is ReaderChromeMode.Modal.Gallery
@@ -392,8 +169,6 @@ fun ReaderScreen(
         }
     }
 
-    // 顶层悬浮控制坞待入场/退场转场完全收敛（Visible 且非 ParentTransitioning）后才闲时预热，
-    // 杜绝早熟唤醒打断共享元素或滑入转场动画；阅读画布则随首帧即刻挂载以消除首帧空白延迟。
     var isControlsPrewarmed by remember { mutableStateOf(false) }
 
     LaunchedEffect(isParentTransitioning) {
@@ -505,7 +280,6 @@ fun ReaderScreen(
         }
     }
 
-    // 屏幕常亮与阅读会话生命周期控制
     val currentView = LocalView.current
     val window = remember(currentView) { currentView.context.findActivity()?.window }
     val insetsController = remember(window, currentView) {
@@ -547,7 +321,6 @@ fun ReaderScreen(
         }
     }
 
-    // 阅读器被书籍详情页挂起时仍留在组合内，需由转场状态显式暂停会话计时
     LaunchedEffect(isParentTransitioning) {
         if (isParentTransitioning) {
             viewModel.pauseReadingSession()
@@ -637,7 +410,6 @@ fun ReaderScreen(
         val latestEffectiveSyncGeneration by rememberUpdatedState(effectiveSyncGeneration)
         val syncTracker = remember(insetsController, currentView) { SystemBarSyncTracker() }
 
-        // 进场同步对齐、生命周期/焦点监听与退场恢复
         DisposableEffect(lifecycleOwner, currentView, insetsController, prevLightStatusBars, prevLightNavBars) {
             if (latestSystemBarPolicy is ReaderSystemBarPolicy.ImmersiveSynced) {
                 applySystemBarPolicy(
@@ -680,7 +452,6 @@ fun ReaderScreen(
             }
         }
 
-        // 单一响应式同步 Effect：同步应用系统栏策略，杜绝物理时钟延迟
         LaunchedEffect(insetsController, systemBarPolicy, effectiveSyncGeneration, prevLightStatusBars, prevLightNavBars) {
             val targetSyncState = systemBarPolicy to effectiveSyncGeneration
             if (syncTracker.lastApplied == targetSyncState) return@LaunchedEffect
@@ -705,47 +476,9 @@ fun ReaderScreen(
             label = "reader_bg"
         )
 
-        val pageTable = remember(
-            uiState.chapters,
-            uiState.currentChapterIndex,
-            uiState.totalPages,
-            uiState.chapterPageCounts,
-            settings.fontSizeSp,
-            settings.lineHeightMultiplier,
-            uiState.book?.wordCount,
-            uiState.totalBytes
-        ) {
-            val effectiveSamples = if (uiState.totalPages > 0 && uiState.currentChapterIndex in uiState.chapters.indices) {
-                if (uiState.chapterPageCounts[uiState.currentChapterIndex] == uiState.totalPages) {
-                    uiState.chapterPageCounts
-                } else {
-                    uiState.chapterPageCounts + (uiState.currentChapterIndex to uiState.totalPages)
-                }
-            } else {
-                uiState.chapterPageCounts
-            }
-            ReaderSeekMath.buildPhysicalPageTable(
-                chapters = uiState.chapters,
-                chapterPageSamples = effectiveSamples,
-                fontSizeSp = settings.fontSizeSp,
-                lineHeightMultiplier = settings.lineHeightMultiplier,
-                wordCount = uiState.book?.wordCount ?: 0L,
-                totalBytes = uiState.totalBytes
-            )
+        val statusBarMetrics = remember(uiState, settings.standardPageCharCount) {
+            ReaderStatusBarMetrics.from(uiState, settings.standardPageCharCount)
         }
-
-        val statusBarMetrics = remember(uiState, pageTable, settings.standardPageCharCount) {
-            ReaderStatusBarMetrics.from(uiState, pageTable, settings.standardPageCharCount)
-        }
-
-        val contentAlpha by animateFloatAsState(
-            targetValue = if (uiState.contentState !is BookContentState.Loading || isCoverChapter) 1f else 0f,
-            animationSpec = tween(
-                durationMillis = 150,
-                easing = LinearOutSlowInEasing
-            ),
-            label = "reader_content_alpha"
-        )
 
         val containerSize = LocalWindowInfo.current.containerSize
         val screenWidthPx = containerSize.width
@@ -764,11 +497,7 @@ fun ReaderScreen(
             )
 
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = contentAlpha
-                    }
+                modifier = Modifier.fillMaxSize()
             ) {
                 if (isTerminalFailure) {
                     ReaderContentFallbackView(
@@ -889,14 +618,12 @@ fun ReaderScreen(
                         ) {
                             pageContent()
 
-                            // 垂直滚动模式边缘渐隐遮罩（贴合内部正文版芯上下边缘）
                             if (settings.pageMode == PageMode.Vertical && settings.edgeFadeMask && !isCoverChapter) {
-                                val fadeHeight = 28.dp
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopCenter)
                                         .fillMaxWidth()
-                                        .height(fadeHeight)
+                                        .height(VERTICAL_EDGE_FADE_HEIGHT)
                                         .background(
                                             Brush.verticalGradient(
                                                 colors = listOf(readingColors.background, Color.Transparent)
@@ -907,7 +634,7 @@ fun ReaderScreen(
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
                                         .fillMaxWidth()
-                                        .height(fadeHeight)
+                                        .height(VERTICAL_EDGE_FADE_HEIGHT)
                                         .background(
                                             Brush.verticalGradient(
                                                 colors = listOf(Color.Transparent, readingColors.background)
@@ -920,7 +647,6 @@ fun ReaderScreen(
                 }
             }
 
-            // 唤醒菜单时轻触正文任意区域收起菜单；当开始退场时即刻放行后续手势，确保用户快速连击可随时打断并重新唤出
             AnimatedVisibility(
                 visible = isControlsVisible && isContentReady,
                 enter = fadeIn(animationSpec = tween(durationMillis = 150)),
@@ -940,9 +666,8 @@ fun ReaderScreen(
                 )
             }
 
-            // 顶部悬浮栏与底部工具坞：闲时二次预热就绪或用户唤起菜单时才挂载，彻底卸下转场期的主线程装配开销
             if (isActionsReady) {
-                FloatingReaderTopBar(
+                ReaderTopBar(
                     visible = isControlsVisible,
                     title = uiState.book?.title ?: "",
                     onBack = handleBack,
@@ -956,16 +681,16 @@ fun ReaderScreen(
                         .align(Alignment.TopCenter)
                         .graphicsLayer {
                             if (controlsBackProgress > 0f) {
-                                alpha = (1f - controlsBackProgress * 0.85f).coerceIn(0f, 1f)
-                                translationY = -controlsBackProgress * 36.dp.toPx()
-                                val s = 1f - controlsBackProgress * 0.04f
+                                alpha = (1f - controlsBackProgress * CONTROLS_BACK_ALPHA_FACTOR).coerceIn(0f, 1f)
+                                translationY = -controlsBackProgress * TOP_BAR_PARALLAX_OFFSET.toPx()
+                                val s = 1f - controlsBackProgress * CONTROLS_TOP_BACK_SCALE_FACTOR
                                 scaleX = s
                                 scaleY = s
                             }
                         }
                 )
 
-                FloatingReaderDock(
+                ReaderDock(
                     visible = isControlsVisible,
                     currentChapterTitle = statusBarMetrics.chapterTitle,
                     currentProgressPercent = statusBarMetrics.progressPercent,
@@ -988,18 +713,18 @@ fun ReaderScreen(
                         }
                     },
                     actions = dockActions,
-                    isMoreActionsOpen = isMoreActionsExpanded,
-                    onToggleMoreActions = {
-                        chromeMode = chromeMode.reduce(ChromeEvent.ToggleMoreActions)
+                    activePanel = activeDockPanel,
+                    onSelectPanel = { panel ->
+                        chromeMode = chromeMode.reduce(ChromeEvent.SelectDockPanel(panel))
                     },
                     onReorderActions = viewModel::updateDockActionOrder,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .graphicsLayer {
                             if (controlsBackProgress > 0f) {
-                                alpha = (1f - controlsBackProgress * 0.85f).coerceIn(0f, 1f)
-                                translationY = controlsBackProgress * 56.dp.toPx()
-                                val s = 1f - controlsBackProgress * 0.06f
+                                alpha = (1f - controlsBackProgress * CONTROLS_BACK_ALPHA_FACTOR).coerceIn(0f, 1f)
+                                translationY = controlsBackProgress * DOCK_PARALLAX_OFFSET.toPx()
+                                val s = 1f - controlsBackProgress * CONTROLS_BOTTOM_BACK_SCALE_FACTOR
                                 scaleX = s
                                 scaleY = s
                             }
@@ -1007,7 +732,6 @@ fun ReaderScreen(
                 )
             }
 
-            // 设置面板弹窗 (全新统一 BottomSheet，支持多档悬停与全量 3 大分类配置)
             if (isContentReady && chromeMode is ReaderChromeMode.Modal.Settings) {
                 ReaderSettingsSheet(
                     onDismiss = { chromeMode = chromeMode.reduce(ChromeEvent.DismissModal) },
@@ -1022,7 +746,6 @@ fun ReaderScreen(
                 )
             }
 
-            // 全书导航抽屉（目录与书签统一双大标题排版式切换）
             val navMode = chromeMode as? ReaderChromeMode.Modal.Navigation
             if (isContentReady && navMode != null) {
                 ReaderNavigationSheet(
@@ -1045,7 +768,6 @@ fun ReaderScreen(
                 )
             }
 
-            // 全屏插图查看器
             val galleryMode = chromeMode as? ReaderChromeMode.Modal.Gallery
             if (isContentReady) {
                 ReaderImageViewer(
@@ -1067,7 +789,6 @@ fun ReaderScreen(
                 )
             }
 
-            // 文本选区悬浮操作胶囊工具栏
             val currentSelection = (chromeMode as? ReaderChromeMode.TextSelection)?.event
             val rawSelectionRect = currentSelection?.rect
             if (isContentReady &&
@@ -1077,7 +798,7 @@ fun ReaderScreen(
                 !currentSelection.isScrolling &&
                 !isCoverChapter
             ) {
-                var measuredToolbarSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+                var measuredToolbarSize by remember { mutableStateOf(IntSize.Zero) }
 
                 val absoluteRect = remember(rawSelectionRect, canvasRootOffset) {
                     rawSelectionRect.copy(
@@ -1097,12 +818,12 @@ fun ReaderScreen(
                 val toolbarWidthPx = if (measuredToolbarSize.width > 0) {
                     measuredToolbarSize.width.toFloat()
                 } else {
-                    with(density) { 180.dp.toPx() }
+                    with(density) { DEFAULT_SELECTION_TOOLBAR_WIDTH.toPx() }
                 }
                 val toolbarHeightPx = if (measuredToolbarSize.height > 0) {
                     measuredToolbarSize.height.toFloat()
                 } else {
-                    with(density) { 44.dp.toPx() }
+                    with(density) { DEFAULT_SELECTION_TOOLBAR_HEIGHT.toPx() }
                 }
 
                 val toolbarPos = remember(absoluteRect, toolbarWidthPx, toolbarHeightPx, screenWidthPx, screenHeightPx, topInset, bottomInset) {
@@ -1117,7 +838,7 @@ fun ReaderScreen(
                     )
                 }
 
-                FloatingSelectionToolbar(
+                ReaderSelectionToolbar(
                     visible = true,
                     position = toolbarPos,
                     onCopy = {
@@ -1156,7 +877,144 @@ fun ReaderScreen(
         }
     }
 }
+// endregion
 
+// region 2. Chrome Mode & System Bar Policies
+sealed interface ReaderChromeMode {
+    data object Immersive : ReaderChromeMode
+
+    data class TextSelection(
+        val event: ReaderOutboundEvent.TextSelectionChanged
+    ) : ReaderChromeMode
+
+    data class Controls(
+        val activePanel: ReaderDockPanel = ReaderDockPanel.Progress
+    ) : ReaderChromeMode
+
+    sealed interface Modal : ReaderChromeMode {
+        data class Navigation(val tab: ReaderNavigationTab) : Modal
+        data object Settings : Modal
+        data class Gallery(val preview: ReaderImagePreview) : Modal
+    }
+
+    fun reduce(event: ChromeEvent): ReaderChromeMode = when (event) {
+        ChromeEvent.ToggleControls -> when (this) {
+            is Immersive, is TextSelection -> Controls()
+            is Controls -> if (activePanel != ReaderDockPanel.Progress) Controls(ReaderDockPanel.Progress) else Immersive
+            is Modal -> this
+        }
+        ChromeEvent.DismissControls -> when (this) {
+            is Controls -> Immersive
+            else -> this
+        }
+        ChromeEvent.ToggleMoreActions -> when (this) {
+            is Controls -> copy(
+                activePanel = if (activePanel == ReaderDockPanel.MoreActions) {
+                    ReaderDockPanel.Progress
+                } else {
+                    ReaderDockPanel.MoreActions
+                }
+            )
+            else -> this
+        }
+        is ChromeEvent.SelectDockPanel -> when (this) {
+            is Controls -> copy(activePanel = event.panel)
+            else -> this
+        }
+        ChromeEvent.CloseDockSubPanel -> when (this) {
+            is Controls -> copy(activePanel = ReaderDockPanel.Progress)
+            else -> this
+        }
+        is ChromeEvent.OpenNavigation -> Modal.Navigation(event.tab)
+        ChromeEvent.OpenSettings -> Modal.Settings
+        is ChromeEvent.OpenGallery -> Modal.Gallery(event.preview)
+        ChromeEvent.DismissModal -> when (this) {
+            is Modal -> Immersive
+            else -> this
+        }
+        is ChromeEvent.SelectionChanged -> {
+            if (event.event.active) {
+                when (this) {
+                    is Immersive, is TextSelection -> TextSelection(event.event)
+                    is Controls, is Modal -> this
+                }
+            } else {
+                when (this) {
+                    is TextSelection -> Immersive
+                    else -> this
+                }
+            }
+        }
+        ChromeEvent.ClearSelection,
+        ChromeEvent.ChapterChanged -> when (this) {
+            is TextSelection -> Immersive
+            else -> this
+        }
+        ChromeEvent.HandleBack -> when (this) {
+            is Immersive, is TextSelection -> Immersive
+            is Controls -> if (activePanel != ReaderDockPanel.Progress) Controls(ReaderDockPanel.Progress) else Immersive
+            is Modal -> Immersive
+        }
+    }
+}
+
+sealed interface ChromeEvent {
+    data object ToggleControls : ChromeEvent
+    data object DismissControls : ChromeEvent
+    data object ToggleMoreActions : ChromeEvent
+    data class SelectDockPanel(val panel: ReaderDockPanel) : ChromeEvent
+    data object CloseDockSubPanel : ChromeEvent
+    data class OpenNavigation(val tab: ReaderNavigationTab) : ChromeEvent
+    data object OpenSettings : ChromeEvent
+    data class OpenGallery(val preview: ReaderImagePreview) : ChromeEvent
+    data object DismissModal : ChromeEvent
+    data class SelectionChanged(val event: ReaderOutboundEvent.TextSelectionChanged) : ChromeEvent
+    data object ClearSelection : ChromeEvent
+    data object ChapterChanged : ChromeEvent
+    data object HandleBack : ChromeEvent
+}
+
+internal sealed interface ReaderSystemBarPolicy {
+    data object Restored : ReaderSystemBarPolicy
+
+    data class ImmersiveSynced(
+        val barsVisible: Boolean,
+        val lightSystemIcons: Boolean,
+    ) : ReaderSystemBarPolicy
+}
+
+internal data class ReaderSystemBarsState(
+    val isParentTransitioning: Boolean = false,
+    val isTransitionTargetVisible: Boolean = true,
+    val isControlsVisible: Boolean = false,
+    val isDarkReadingTheme: Boolean = false,
+    val isCoverChapter: Boolean = false,
+    val isResumed: Boolean = true,
+    val hasWindowFocus: Boolean = true,
+    val syncGeneration: Long = 0L,
+) {
+    val policy: ReaderSystemBarPolicy
+        get() = resolveReaderSystemBarPolicy(this)
+
+    val effectiveSyncGeneration: Long
+        get() = if (policy is ReaderSystemBarPolicy.ImmersiveSynced) syncGeneration else 0L
+
+    fun onLifecycleResumed(): ReaderSystemBarsState =
+        copy(isResumed = true, syncGeneration = syncGeneration + 1L)
+
+    fun onLifecyclePaused(): ReaderSystemBarsState =
+        copy(isResumed = false)
+
+    fun onWindowFocusChanged(hasFocus: Boolean): ReaderSystemBarsState =
+        if (hasFocus) {
+            copy(hasWindowFocus = true, syncGeneration = syncGeneration + 1L)
+        } else {
+            copy(hasWindowFocus = false)
+        }
+}
+// endregion
+
+// region 3. Fallback View
 @Composable
 private fun ReaderContentFallbackView(
     contentState: BookContentState,
@@ -1228,5 +1086,113 @@ private fun ReaderContentFallbackView(
         }
     }
 }
+// endregion
 
+// region 4. Low-Level System Bar & State Savers
+private val ReaderChromeModeSaver: Saver<ReaderChromeMode, Any> = listSaver(
+    save = { mode ->
+        when (mode) {
+            is ReaderChromeMode.Immersive,
+            is ReaderChromeMode.TextSelection -> listOf("immersive")
+            is ReaderChromeMode.Controls -> when (val panel = mode.activePanel) {
+                ReaderDockPanel.Progress -> listOf("controls", "progress")
+                ReaderDockPanel.MoreActions -> listOf("controls", "more_actions")
+                is ReaderDockPanel.ActionConfig -> listOf("controls", "action_config", panel.action.name)
+            }
+            is ReaderChromeMode.Modal.Navigation -> listOf("navigation", mode.tab.name)
+            is ReaderChromeMode.Modal.Settings -> listOf("settings")
+            is ReaderChromeMode.Modal.Gallery -> listOf(
+                "gallery",
+                mode.preview.url,
+                mode.preview.alt != null,
+                mode.preview.alt.orEmpty(),
+                mode.preview.width,
+                mode.preview.height
+            )
+        }
+    },
+    restore = { saved ->
+        when (saved.firstOrNull() as? String) {
+            "controls" -> {
+                val panel = when (saved.getOrNull(1) as? String) {
+                    "more_actions" -> ReaderDockPanel.MoreActions
+                    "action_config" -> {
+                        val actionName = saved.getOrNull(2) as? String
+                        val action = ReaderDockAction.entries.firstOrNull { it.name == actionName }
+                        if (action != null) ReaderDockPanel.ActionConfig(action) else ReaderDockPanel.Progress
+                    }
+                    else -> ReaderDockPanel.Progress
+                }
+                ReaderChromeMode.Controls(activePanel = panel)
+            }
+            "navigation" -> {
+                val tabName = saved.getOrNull(1) as? String
+                val tab = ReaderNavigationTab.entries.firstOrNull { it.name == tabName }
+                if (tab != null) ReaderChromeMode.Modal.Navigation(tab) else ReaderChromeMode.Immersive
+            }
+            "settings" -> ReaderChromeMode.Modal.Settings
+            "gallery" -> {
+                val url = saved.getOrNull(1) as? String
+                if (url != null) {
+                    val hasAlt = saved.getOrNull(2) as? Boolean ?: false
+                    val alt = if (hasAlt) saved.getOrNull(3) as? String else null
+                    val width = saved.getOrNull(4) as? Int ?: 0
+                    val height = saved.getOrNull(5) as? Int ?: 0
+                    ReaderChromeMode.Modal.Gallery(
+                        ReaderImagePreview(url = url, alt = alt, width = width, height = height)
+                    )
+                } else {
+                    ReaderChromeMode.Immersive
+                }
+            }
+            else -> ReaderChromeMode.Immersive
+        }
+    }
+)
 
+internal fun resolveReaderSystemBarPolicy(
+    state: ReaderSystemBarsState,
+): ReaderSystemBarPolicy {
+    if (state.isParentTransitioning || !state.isTransitionTargetVisible) {
+        return ReaderSystemBarPolicy.Restored
+    }
+    return ReaderSystemBarPolicy.ImmersiveSynced(
+        barsVisible = state.isControlsVisible,
+        lightSystemIcons = state.isCoverChapter || state.isDarkReadingTheme,
+    )
+}
+
+private class SystemBarSyncTracker {
+    var lastApplied: Pair<ReaderSystemBarPolicy, Long>? = null
+}
+
+private fun applySystemBarPolicy(
+    insetsController: WindowInsetsControllerCompat?,
+    view: View?,
+    policy: ReaderSystemBarPolicy,
+    prevLightStatusBars: Boolean,
+    prevLightNavBars: Boolean,
+) {
+    insetsController ?: return
+    when (policy) {
+        ReaderSystemBarPolicy.Restored -> {
+            insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            insetsController.show(WindowInsetsCompat.Type.systemBars())
+            insetsController.isAppearanceLightStatusBars = prevLightStatusBars
+            insetsController.isAppearanceLightNavigationBars = prevLightNavBars
+            view?.requestApplyInsets()
+        }
+        is ReaderSystemBarPolicy.ImmersiveSynced -> {
+            insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            if (policy.barsVisible) {
+                insetsController.show(WindowInsetsCompat.Type.systemBars())
+            } else {
+                insetsController.hide(WindowInsetsCompat.Type.systemBars())
+            }
+            val appearanceLightBars = !policy.lightSystemIcons
+            insetsController.isAppearanceLightStatusBars = appearanceLightBars
+            insetsController.isAppearanceLightNavigationBars = appearanceLightBars
+        }
+    }
+}
+// endregion

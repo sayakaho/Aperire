@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader.canvas.epub
+package com.dollchestra.aperire.ui.reader.engine
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,6 +36,7 @@ import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.reader.DampedOverscrollMath
 import com.dollchestra.aperire.domain.reader.DampedPullDirection
+import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
@@ -43,23 +44,15 @@ import com.dollchestra.aperire.ui.components.book.CoverBlurBackdrop
 import com.dollchestra.aperire.ui.components.book.CoverBlurScrim
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.navigation.LocalCoverFlightCoordinator
-import com.dollchestra.aperire.ui.reader.canvas.resolveTapAction
-import com.dollchestra.aperire.ui.reader.chrome.DampedPullController
 
-/**
- * EPUB 原生全屏封面专属画布。
- *
- * 承担职责：
- * 解耦 Chromium WebView，由 Compose 原生高速承接第 0 章封面渲染。
- * 内存直通复用已解码的硬件位图，并支持双侧系统返回手势穿透与进章阻尼拉动手势。
- * 边界声明：仅负责封面展示，正文进入第一章后切换至 WebView 渲染。
- */
+private val SYSTEM_GESTURE_EDGE_SLOP = 36.dp
+private class CoordinatesRef(var coords: LayoutCoordinates? = null)
+
 @Composable
-fun EpubNativeCoverCanvas(
+fun ReaderCoverCanvas(
     book: Book,
     settings: ReadingSettings,
     dampedPullController: DampedPullController,
-    isSkeuomorphicCover: Boolean = true,
     isInteractive: Boolean = true,
     onPeekCoverBitmaps: (() -> BookRepository.CoverBitmapBundle?)? = null,
     onResolveCoverBitmaps: (suspend (reqWidth: Int, reqHeight: Int) -> BookRepository.CoverBitmapBundle?)? = null,
@@ -67,7 +60,6 @@ fun EpubNativeCoverCanvas(
     onDoubleTap: (() -> Unit)? = null,
     onNextChapter: () -> Unit,
     onPrevChapter: () -> Unit,
-    onBack: (() -> Unit)? = null,
     coverBlurAlphaProvider: () -> Float = { 1f },
     isCoverFlightActive: Boolean = false,
     modifier: Modifier = Modifier
@@ -98,7 +90,7 @@ fun EpubNativeCoverCanvas(
 
     val isVertical = settings.pageMode == PageMode.Vertical
     val pullThresholdPx = DampedOverscrollMath.thresholdPx(density.density, settings.dampedPullSensitivity.thresholdDp)
-    val edgeSlopPx = with(density) { 36.dp.toPx() }
+    val edgeSlopPx = with(density) { SYSTEM_GESTURE_EDGE_SLOP.toPx() }
     val forwardPullDirection = if (isVertical) DampedPullDirection.Up else DampedPullDirection.Left
 
     fun performHaptic(type: HapticFeedbackType) {
@@ -145,8 +137,7 @@ fun EpubNativeCoverCanvas(
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val screenWidth = size.width
 
-                // 1. Android 双侧系统手势区（左边缘 <= 32dp 或 右边缘 >= screenWidth - 32dp）彻底放行！
-                // Compose 绝不监听、不拦截、不消费任何事件，完整保障系统原生双侧侧滑返回（含 Predictive Back）
+                // 边缘 36dp 彻底放行，完整保障系统原生双侧侧滑返回（含 Predictive Back）
                 if (down.position.x <= edgeSlopPx || down.position.x >= (screenWidth - edgeSlopPx)) {
                     return@awaitEachGesture
                 }
@@ -167,7 +158,6 @@ fun EpubNativeCoverCanvas(
                             break
                         }
 
-                        // 统一取当前进章主轴位移 (垂直模式取 dy，水平模式取 dx)
                         val primaryDelta = if (isVertical) {
                             change.position.y - change.previousPosition.y
                         } else {
@@ -175,7 +165,6 @@ fun EpubNativeCoverCanvas(
                         }
 
                         if (!isDragging) {
-                            // 仅向进章方向滑动 (向上 dy < 0 或 向左 dx < 0) 累加位移
                             if (primaryDelta > 0f) continue
                             accumulated += primaryDelta
                             if (accumulated < -viewConfiguration.touchSlop) {
@@ -185,7 +174,6 @@ fun EpubNativeCoverCanvas(
                                 handleDragDelta(accumulated)
                             }
                         } else {
-                            // 进入进章阻尼拉动：继续拉动增加进度，回推减少进度
                             change.consume()
                             handleDragDelta(primaryDelta)
                         }
@@ -204,7 +192,7 @@ fun EpubNativeCoverCanvas(
     val tapModifier = if (isInteractive) {
         Modifier.pointerInput(settings) {
             detectTapGestures(
-                onDoubleTap = if (settings.doubleTapAction != com.dollchestra.aperire.domain.reader.DoubleTapAction.None) {
+                onDoubleTap = if (settings.doubleTapAction != DoubleTapAction.None) {
                     { onDoubleTap?.invoke() }
                 } else null,
                 onTap = { offset ->
@@ -229,11 +217,11 @@ fun EpubNativeCoverCanvas(
         Modifier
     }
 
-    val targetCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val targetCoordinates = remember { CoordinatesRef() }
     if (flightCoordinator != null) {
         DisposableEffect(flightCoordinator, book.id) {
             onDispose {
-                val coords = targetCoordinates[0]
+                val coords = targetCoordinates.coords
                 if (coords != null) {
                     flightCoordinator.unregisterTargetAnchor(book.id, coords)
                 }
@@ -277,7 +265,7 @@ fun EpubNativeCoverCanvas(
 
         val targetAnchorModifier = if (flightCoordinator != null) {
             Modifier.onGloballyPositioned { coords ->
-                targetCoordinates[0] = coords
+                targetCoordinates.coords = coords
                 flightCoordinator.registerTargetAnchor(book.id, coords)
             }
         } else {

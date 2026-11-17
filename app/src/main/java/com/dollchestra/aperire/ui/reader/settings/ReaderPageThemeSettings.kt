@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.reader.settings
 
 import com.dollchestra.aperire.ui.reader.rememberBuiltInReaderThemes
+import com.dollchestra.aperire.ui.reader.chrome.StatusBarSlotPreview
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -105,6 +106,8 @@ import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
 import com.dollchestra.aperire.ui.designsystem.theme.toHex
 import kotlin.math.roundToInt
 
+// region 1. 入口与配置契约
+
 private val AllStatusBarComponents = StatusBarComponent.entries
 
 private val HeaderSlots = listOf(
@@ -167,9 +170,9 @@ internal fun PageThemeSettingsContent(
     }
 }
 
-// =============================================================================
-// 分区 1: 阅读器主题与外观 (预设画廊 + 调色盘 + 跟随系统与明暗模式)
-// =============================================================================
+// endregion
+
+// region 2. 阅读器主题与外观
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -180,7 +183,8 @@ private fun ReaderThemeSection(
     val context = LocalContext.current
     val builtInThemes = rememberBuiltInReaderThemes()
     val allThemes = remember(builtInThemes, settings.customThemes) { settings.customThemes + builtInThemes }
-    val currentTheme = allThemes.find { it.id.equals(settings.selectedThemeId, ignoreCase = true) } ?: builtInThemes[1]
+    val defaultBuiltInTheme = builtInThemes.firstOrNull { it.id.equals(ReadingSettings.DEFAULT_THEME_ID, ignoreCase = true) } ?: builtInThemes.first()
+    val currentTheme = allThemes.find { it.id.equals(settings.selectedThemeId, ignoreCase = true) } ?: defaultBuiltInTheme
     val isBuiltIn = currentTheme.isBuiltIn
 
     fun updateThemeColors(newLightBg: String, newLightText: String, newDarkBg: String, newDarkText: String) {
@@ -359,7 +363,7 @@ private fun ReaderThemeSection(
                                     onAction(
                                         PageThemeAction.DeleteCustomTheme(
                                             themeId = currentTheme.id,
-                                            fallbackThemeId = builtInThemes[1].id
+                                            fallbackThemeId = defaultBuiltInTheme.id
                                         )
                                     )
                                 }
@@ -439,11 +443,6 @@ private fun ReaderThemeSection(
             modifier = Modifier.fillMaxWidth()
         )
     }
-}
-
-internal fun isValidHexColor(text: String): Boolean {
-    val clean = text.trim().removePrefix("#")
-    return clean.length == 6 && clean.toLongOrNull(16) != null
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -564,9 +563,9 @@ internal fun ColorSettingSegmentedItem(
     }
 }
 
-// =============================================================================
-// 分区 2: 页面边距 (四向边距滑块)
-// =============================================================================
+// endregion
+
+// region 3. 页面边距
 
 @Composable
 private fun PageMarginsSection(
@@ -637,9 +636,9 @@ private fun PageMarginsSection(
     }
 }
 
-// =============================================================================
-// 分区 3: 阅读状态栏 (标题重置 + 视口画布 + 变体配置 + 全局样式)
-// =============================================================================
+// endregion
+
+// region 4. 阅读状态栏与画布槽位
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -795,10 +794,6 @@ private fun ReaderStatusBarSection(
     }
 }
 
-// =============================================================================
-// 状态栏视口画布与槽位渲染
-// =============================================================================
-
 @Composable
 private fun ViewportMockupCanvas(
     settings: ReadingSettings,
@@ -944,7 +939,7 @@ private fun SlotTargetBox(
                     .padding(horizontal = 8.dp)
             ) {
                 if (component != null) {
-                    SlotPreviewContent(
+                    StatusBarSlotPreview(
                         component = component,
                         settings = settings
                     )
@@ -964,97 +959,6 @@ private fun SlotTargetBox(
                 onDismiss = onDismissPicker,
                 onSelectComponent = onSelectPickerComponent
             )
-        }
-    }
-}
-
-@Composable
-private fun SlotPreviewContent(
-    component: StatusBarComponent,
-    settings: ReadingSettings,
-    modifier: Modifier = Modifier
-) {
-    val contentColor = MaterialTheme.colorScheme.onSurface.copy(
-        alpha = if (settings.statusBarDimmed) 0.6f else 0.95f
-    )
-    val textStyle = MaterialTheme.typography.labelSmall.copy(
-        fontSize = settings.statusBarFontSizeSp.sp,
-        fontWeight = FontWeight.Normal
-    )
-
-    when (component) {
-        StatusBarComponent.ChapterTitle -> {
-            val sample = stringResource(R.string.status_bar_sample_chapter)
-            val titleText = if (settings.chapterTitleVariant == ChapterTitleVariant.TitleAndChapterPages) {
-                "$sample · 1/62"
-            } else {
-                sample
-            }
-            Text(
-                text = titleText,
-                style = textStyle,
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = modifier
-            )
-        }
-        StatusBarComponent.ReadingProgress -> {
-            val progressText = when (settings.progressVariant) {
-                ProgressVariant.TotalPercentage -> "35.2%"
-                ProgressVariant.TotalChapters -> stringResource(R.string.status_bar_progress_chapters_val, 15, 120)
-                ProgressVariant.StandardPages -> {
-                    val sampleChars = 360_000L
-                    val safeCharsPerPage = settings.standardPageCharCount.coerceAtLeast(100)
-                    val sampleTotalPages = ((sampleChars + safeCharsPerPage - 1) / safeCharsPerPage).toInt().coerceAtLeast(1)
-                    val sampleCurrentPage = ((0.275f * sampleTotalPages).toInt() + 1).coerceIn(1, sampleTotalPages)
-                    stringResource(R.string.status_bar_progress_standard_pages_val, sampleCurrentPage, sampleTotalPages)
-                }
-            }
-            Text(
-                text = progressText,
-                style = textStyle,
-                color = contentColor,
-                maxLines = 1,
-                modifier = modifier
-            )
-        }
-        StatusBarComponent.TimeAndBattery -> {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = modifier
-            ) {
-                val sampleTime = remember { getFormattedTime() }
-                val variant = settings.timeBatteryVariant
-                val hasTime = variant != TimeBatteryVariant.IconOnly && variant != TimeBatteryVariant.PercentageOnly
-                val hasIcon = variant == TimeBatteryVariant.TimeAndIcon ||
-                    variant == TimeBatteryVariant.TimeAndIconAndPercentage ||
-                    variant == TimeBatteryVariant.IconOnly
-                val hasPercent = variant == TimeBatteryVariant.TimeAndPercentage ||
-                    variant == TimeBatteryVariant.TimeAndIconAndPercentage ||
-                    variant == TimeBatteryVariant.PercentageOnly
-
-                if (hasTime) {
-                    Text(
-                        text = sampleTime,
-                        style = textStyle,
-                        color = contentColor,
-                        maxLines = 1
-                    )
-                }
-                if (hasIcon) {
-                    MicroBatteryIcon(level = 85, isCharging = false, color = contentColor)
-                }
-                if (hasPercent) {
-                    Text(
-                        text = "85%",
-                        style = textStyle,
-                        color = contentColor,
-                        maxLines = 1
-                    )
-                }
-            }
         }
     }
 }
@@ -1105,6 +1009,10 @@ private fun SlotPickerMenu(
         }
     }
 }
+
+// endregion
+
+// region 5. 状态栏微组件、底层工具与预览
 
 @Composable
 private fun StatusBarComponent.displayName(): String = when (this) {
@@ -1164,6 +1072,11 @@ private fun ThemePresetCircleItem(
     }
 }
 
+internal fun isValidHexColor(text: String): Boolean {
+    val clean = text.trim().removePrefix("#")
+    return clean.length == 6 && clean.toLongOrNull(16) != null
+}
+
 @Preview(name = "Page Theme Settings Preview", showBackground = true)
 @Composable
 private fun PageThemeSettingsContentPreview() {
@@ -1174,3 +1087,5 @@ private fun PageThemeSettingsContentPreview() {
         )
     }
 }
+
+// endregion

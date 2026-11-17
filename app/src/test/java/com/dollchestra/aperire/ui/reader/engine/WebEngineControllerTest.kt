@@ -1,15 +1,14 @@
-package com.dollchestra.aperire.ui.reader
+package com.dollchestra.aperire.ui.reader.engine
 
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.EpubSliceMapper
 import com.dollchestra.aperire.domain.reader.HapticFeedbackType
 import com.dollchestra.aperire.domain.reader.NavigationDirection
+import com.dollchestra.aperire.domain.reader.READER_VIRTUAL_ORIGIN
 import com.dollchestra.aperire.domain.reader.ReaderInboundCommand
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.domain.reader.ReadingSettings
-import com.dollchestra.aperire.ui.reader.canvas.epub.EpubEngineController
-import com.dollchestra.aperire.ui.reader.canvas.epub.WebEnginePhase
-import com.dollchestra.aperire.ui.reader.canvas.epub.WebViewTransport
+import com.dollchestra.aperire.ui.reader.ReaderUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -18,7 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class EpubEngineControllerTest {
+class WebEngineControllerTest {
 
     private class RecordingTransport : WebViewTransport {
         val loadedUrls = mutableListOf<String>()
@@ -57,26 +56,60 @@ class EpubEngineControllerTest {
         Chapter(bookId = 1, index = 3, title = "Chapter 3", resourcePath = "text/ch3.xhtml")
     )
 
+    private fun createTestController(
+        onNavigationAck: ((Long, Int, Boolean, String?) -> Unit)? = null,
+        onProgressUpdate: ((Int, Int, Float, Int, Int, Long) -> Unit)? = null,
+        onToggleControls: () -> Unit = {},
+        onDoubleTap: (() -> Unit)? = null,
+        onImageLongPress: ((String, String?, Int, Int) -> Unit)? = null,
+        onPrevChapter: () -> Unit = {},
+        onNextChapter: () -> Unit = {},
+        onHaptic: (String) -> Unit = {},
+        onTextSelectionChanged: ((ReaderOutboundEvent.TextSelectionChanged) -> Unit)? = null
+    ): WebEngineController {
+        val controller = WebEngineController()
+        val mockState = ReaderCanvasState(
+            uiState = ReaderUiState(),
+            settings = ReadingSettings(),
+            showControls = false,
+            onToggleControls = onToggleControls,
+            onDoubleTap = onDoubleTap,
+            onImageLongPress = onImageLongPress,
+            onPrevChapter = onPrevChapter,
+            onNextChapter = onNextChapter,
+            onProgressUpdate = onProgressUpdate ?: { _, _, _, _, _, _ -> },
+            onNavigationAck = onNavigationAck,
+            onTextSelectionChanged = onTextSelectionChanged
+        )
+        controller.bindHost(object : WebHostBridge {
+            override val state: ReaderCanvasState = mockState
+            override val bgHex: String = "#FFFFFF"
+            override val fgHex: String = "#000000"
+            override val isDark: Boolean = false
+            override fun onHaptic(type: String) = onHaptic(type)
+        })
+        return controller
+    }
+
     private fun bootToReady(
-        controller: EpubEngineController,
+        controller: WebEngineController,
         transport: RecordingTransport,
         chapter: Chapter,
         chapters: List<Chapter>,
-        virtualDomain: String = VIRTUAL_DOMAIN,
+        bookUuid: String = BOOK_UUID,
         seekRequestId: Long = 0L
     ): WebEnginePhase.Ready {
         controller.attachTransport(transport)
         controller.onChapterChanged(
+            bookUuid = bookUuid,
             chapter = chapter,
             chapters = chapters,
-            virtualDomain = virtualDomain,
             seekRequestId = seekRequestId,
             initialProgress = 0f,
             initialCharOffset = 0
         )
-        val loading = controller.currentPhase as WebEnginePhase.LoadingDocument
         controller.handleOutboundEvent(ReaderOutboundEvent.InitReady)
-        controller.onPageFinished(loading.expectedUrl, virtualDomain)
+        controller.onPageFinished(ReaderAssetCache.SHELL_URL, READER_VIRTUAL_ORIGIN)
         return controller.currentPhase as WebEnginePhase.Ready
     }
 
@@ -85,7 +118,7 @@ class EpubEngineControllerTest {
         var ackRequestId = 0L
         var ackChapterIndex = -1
         var ackSuccess = false
-        val controller = EpubEngineController(
+        val controller = createTestController(
             onNavigationAck = { reqId, chIdx, success, _ ->
                 ackRequestId = reqId
                 ackChapterIndex = chIdx
@@ -110,7 +143,7 @@ class EpubEngineControllerTest {
         var ackRequestId = 0L
         var ackChapterIndex = -1
         var ackSuccess = true
-        val controller = EpubEngineController(
+        val controller = createTestController(
             onNavigationAck = { reqId, chIdx, success, _ ->
                 ackRequestId = reqId
                 ackChapterIndex = chIdx
@@ -146,7 +179,7 @@ class EpubEngineControllerTest {
         var totPage = 0
         var progressEpoch = -1L
 
-        val controller = EpubEngineController(
+        val controller = createTestController(
             onProgressUpdate = { chIdx, blkIdx, prog, cur, tot, epoch ->
                 progressChapter = chIdx
                 progressBlock = blkIdx
@@ -190,7 +223,7 @@ class EpubEngineControllerTest {
         var clickedHeight = 0
         var hapticType = ""
 
-        val controller = EpubEngineController(
+        val controller = createTestController(
             onToggleControls = { controlsToggled = true },
             onDoubleTap = { doubleTapped = true },
             onImageLongPress = { url, alt, width, height ->
@@ -206,7 +239,7 @@ class EpubEngineControllerTest {
         controller.handleOutboundEvent(ReaderOutboundEvent.DoubleTap)
         controller.handleOutboundEvent(
             ReaderOutboundEvent.ImageLongPress(
-                url = "https://book-test.epub.local/cover.jpg",
+                url = "https://reader.aperire.local/books/test/cover.jpg",
                 alt = "Alt text",
                 width = 600,
                 height = 800
@@ -216,7 +249,7 @@ class EpubEngineControllerTest {
 
         assertTrue(controlsToggled)
         assertTrue(doubleTapped)
-        assertEquals("https://book-test.epub.local/cover.jpg", clickedUrl)
+        assertEquals("https://reader.aperire.local/books/test/cover.jpg", clickedUrl)
         assertEquals("Alt text", clickedAlt)
         assertEquals(600, clickedWidth)
         assertEquals(800, clickedHeight)
@@ -224,15 +257,15 @@ class EpubEngineControllerTest {
     }
 
     @Test
-    fun testPageFinishedVirtualDomainMatching() {
-        val controller = EpubEngineController()
+    fun testPageFinishedShellUrlMatching() {
+        val controller = WebEngineController()
         val transport = RecordingTransport()
         val chapters = sampleChapters()
         controller.attachTransport(transport)
         controller.onChapterChanged(
+            bookUuid = BOOK_UUID,
             chapter = chapters[1],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 0L,
             initialProgress = 0f,
             initialCharOffset = 0
@@ -240,11 +273,89 @@ class EpubEngineControllerTest {
         controller.handleOutboundEvent(ReaderOutboundEvent.InitReady)
         assertFalse(controller.isReady)
 
-        controller.onPageFinished("about:blank", VIRTUAL_DOMAIN)
+        controller.onPageFinished("about:blank", READER_VIRTUAL_ORIGIN)
         assertFalse(controller.isReady)
 
-        controller.onPageFinished("${VIRTUAL_DOMAIN}text/ch1.xhtml", VIRTUAL_DOMAIN)
+        controller.onPageFinished(ReaderAssetCache.SHELL_URL, READER_VIRTUAL_ORIGIN)
         assertTrue(controller.isReady)
+    }
+
+    @Test
+    fun testWarmPoolHitSkipsLoadUrlAndDispatchesConfigureBookImmediately() {
+        val controller = WebEngineController()
+        val transport = RecordingTransport()
+        val chapters = sampleChapters()
+        controller.seedSettingsSnapshot(
+            settings = ReadingSettings(),
+            bgHex = "#ffffff",
+            fgHex = "#000000",
+            isDark = false
+        )
+
+        controller.attachTransport(
+            transport = transport,
+            isPageFinished = true,
+            isInitReady = true,
+            isShellLoading = true
+        )
+        assertTrue(controller.isReady)
+        assertTrue(transport.loadedUrls.isEmpty())
+
+        controller.onChapterChanged(
+            bookUuid = BOOK_UUID,
+            chapter = chapters[1],
+            chapters = chapters,
+            seekRequestId = 10L,
+            initialProgress = 0.25f,
+            initialCharOffset = 40
+        )
+
+        assertTrue(transport.loadedUrls.isEmpty())
+        val cfgIdx = transport.sentCommands.indexOfFirst { it is ReaderInboundCommand.ConfigureBook }
+        val navIdx = transport.sentCommands.indexOfFirst { it is ReaderInboundCommand.Navigate }
+        assertTrue(cfgIdx >= 0)
+        assertTrue(navIdx > cfgIdx)
+        val cfg = transport.sentCommands[cfgIdx] as ReaderInboundCommand.ConfigureBook
+        assertEquals(BOOK_UUID, cfg.bookUuid)
+        assertEquals(4, cfg.totalChapters)
+        val nav = transport.sentCommands[navIdx] as ReaderInboundCommand.Navigate
+        assertEquals(10L, nav.requestId)
+        assertEquals(1, nav.chapterIndex)
+        assertEquals(BookAssetProvider.buildChapterUrl(BOOK_UUID, chapters[1]), nav.url)
+    }
+
+    @Test
+    fun testInFlightPoolShellWaitsForRemainingSignalWithoutReloading() {
+        val controller = WebEngineController()
+        val transport = RecordingTransport()
+        val chapters = sampleChapters()
+
+        controller.attachTransport(
+            transport = transport,
+            isPageFinished = false,
+            isInitReady = true,
+            isShellLoading = true
+        )
+        assertTrue(controller.currentPhase is WebEnginePhase.LoadingDocument)
+        assertTrue(transport.loadedUrls.isEmpty())
+
+        controller.onChapterChanged(
+            bookUuid = BOOK_UUID,
+            chapter = chapters[1],
+            chapters = chapters,
+            seekRequestId = 15L,
+            initialProgress = 0f,
+            initialCharOffset = 0
+        )
+        assertTrue("Must not re-trigger loadUrl when pooled shell is already loading", transport.loadedUrls.isEmpty())
+        assertTrue(transport.sentCommands.isEmpty())
+
+        controller.onPageFinished(ReaderAssetCache.SHELL_URL, READER_VIRTUAL_ORIGIN)
+        assertTrue(controller.isReady)
+        val cfgIdx = transport.sentCommands.indexOfFirst { it is ReaderInboundCommand.ConfigureBook }
+        val navIdx = transport.sentCommands.indexOfFirst { it is ReaderInboundCommand.Navigate }
+        assertTrue(cfgIdx >= 0)
+        assertTrue(navIdx > cfgIdx)
     }
 
     @Test
@@ -252,7 +363,7 @@ class EpubEngineControllerTest {
         var ackRequestId = 0L
         var ackChapterIndex = -1
         var ackSuccess = false
-        val controller = EpubEngineController(
+        val controller = createTestController(
             onNavigationAck = { reqId, chIdx, success, _ ->
                 ackRequestId = reqId
                 ackChapterIndex = chIdx
@@ -262,9 +373,9 @@ class EpubEngineControllerTest {
         val chapters = sampleChapters()
 
         controller.onChapterChanged(
+            bookUuid = BOOK_UUID,
             chapter = chapters[0],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 999L,
             initialProgress = 0f,
             initialCharOffset = 0
@@ -278,35 +389,36 @@ class EpubEngineControllerTest {
 
     @Test
     fun testDetachedBuffersPendingDispatchAndFlushesOnAttach() {
-        val controller = EpubEngineController()
+        val controller = WebEngineController()
         val chapters = sampleChapters()
 
         controller.onChapterChanged(
+            bookUuid = BOOK_UUID,
             chapter = chapters[1],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 123L,
             initialProgress = 0.5f,
             initialCharOffset = 42
         )
 
         val detached = controller.currentPhase as WebEnginePhase.Detached
-        assertNotNull(detached.pendingDispatch)
-        assertEquals(1, detached.pendingDispatch!!.chapter.index)
-        assertEquals(123L, detached.pendingDispatch!!.seekRequestId)
+        val pending = detached.pendingDispatch
+        assertNotNull(pending)
+        assertEquals(1, pending!!.chapter.index)
+        assertEquals(123L, pending.seekRequestId)
 
         val transport = RecordingTransport()
         controller.attachTransport(transport)
 
-        assertEquals(listOf("${VIRTUAL_DOMAIN}text/ch1.xhtml"), transport.loadedUrls)
+        assertEquals(listOf(ReaderAssetCache.SHELL_URL), transport.loadedUrls)
         val loading = controller.currentPhase as WebEnginePhase.LoadingDocument
         assertEquals(1, loading.chapterIndex)
-        assertEquals("${VIRTUAL_DOMAIN}text/ch1.xhtml", loading.expectedUrl)
+        assertEquals(ReaderAssetCache.SHELL_URL, loading.expectedUrl)
     }
 
     @Test
-    fun testInitReadyBeforePageFinishedFollowedByFastSeekResetsAndFlushesTopologically() {
-        val controller = EpubEngineController()
+    fun testInitReadyBeforePageFinishedFollowedByFastSeekQueuesAndFlushesTopologically() {
+        val controller = WebEngineController()
         val transport = RecordingTransport()
         val chapters = sampleChapters()
         val initialSettings = ReadingSettings()
@@ -314,21 +426,20 @@ class EpubEngineControllerTest {
             settings = initialSettings,
             bgHex = "#ffffff",
             fgHex = "#000000",
-            isDark = false,
-            virtualDomain = VIRTUAL_DOMAIN
+            isDark = false
         )
         controller.attachTransport(transport)
 
         controller.onChapterChanged(
+            bookUuid = BOOK_UUID,
             chapter = chapters[1],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 1L,
             initialProgress = 0f,
             initialCharOffset = 0
         )
         val gen1 = (controller.currentPhase as WebEnginePhase.LoadingDocument).generation
-        assertEquals(listOf("${VIRTUAL_DOMAIN}text/ch1.xhtml"), transport.loadedUrls)
+        assertEquals(listOf(ReaderAssetCache.SHELL_URL), transport.loadedUrls)
 
         // InitReady arrives from DOMContentLoaded before onPageFinished: still LoadingDocument.
         controller.handleOutboundEvent(ReaderOutboundEvent.InitReady)
@@ -337,34 +448,29 @@ class EpubEngineControllerTest {
         assertFalse(stillLoadingGen1.isPageFinished)
         assertFalse(controller.isReady)
 
-        // Fast seek while gen1 is not finished must tear down and load ch2, resetting isInitReady.
+        // Fast seek while shell is loading updates pendingNavigate without re-loading shellUrl.
         controller.performSeek(
+            bookUuid = BOOK_UUID,
             chapter = chapters[2],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 2L,
             initialProgress = 0f,
             initialCharOffset = 0
         )
 
-        val gen2Loading = controller.currentPhase as WebEnginePhase.LoadingDocument
-        assertNotEquals(gen1, gen2Loading.generation)
-        assertEquals("${VIRTUAL_DOMAIN}text/ch2.xhtml", gen2Loading.expectedUrl)
-        assertEquals(2, gen2Loading.chapterIndex)
-        assertFalse(gen2Loading.isInitReady)
-        assertFalse(gen2Loading.isPageFinished)
-        assertEquals(
-            listOf("${VIRTUAL_DOMAIN}text/ch1.xhtml", "${VIRTUAL_DOMAIN}text/ch2.xhtml"),
-            transport.loadedUrls
-        )
+        val loadingAfterSeek = controller.currentPhase as WebEnginePhase.LoadingDocument
+        assertEquals(gen1, loadingAfterSeek.generation)
+        assertEquals(ReaderAssetCache.SHELL_URL, loadingAfterSeek.expectedUrl)
+        assertEquals(2, loadingAfterSeek.pendingNavigate?.chapter?.index)
+        assertEquals(listOf(ReaderAssetCache.SHELL_URL), transport.loadedUrls)
         assertTrue("No commands may be sent while loading", transport.sentCommands.isEmpty())
 
-        // Queue turn page, settings update, and same-URL seek while gen2 is still loading.
+        // Queue turn page, settings update, and seek to ch2 progress 0.6 while shell is loading.
         controller.turnPage(forward = true)
         controller.performSeek(
+            bookUuid = BOOK_UUID,
             chapter = chapters[2],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 3L,
             initialProgress = 0.6f,
             initialCharOffset = 100
@@ -374,30 +480,26 @@ class EpubEngineControllerTest {
             settings = updatedSettings,
             bgHex = "#111111",
             fgHex = "#eeeeee",
-            isDark = true,
-            virtualDomain = VIRTUAL_DOMAIN
+            isDark = true
         )
         controller.turnPage(forward = true)
-        assertTrue("Commands must queue until new generation reaches Ready", transport.sentCommands.isEmpty())
+        assertTrue("Commands must queue until shell reaches Ready", transport.sentCommands.isEmpty())
 
-        // InitReady for gen2 alone must not flush yet.
-        controller.handleOutboundEvent(ReaderOutboundEvent.InitReady)
-        assertFalse(controller.isReady)
-        assertTrue(transport.sentCommands.isEmpty())
-
-        // onPageFinished for gen2 completes the handshake and flushes settings -> Navigate -> TurnPage.
-        controller.onPageFinished("${VIRTUAL_DOMAIN}text/ch2.xhtml", VIRTUAL_DOMAIN)
+        // onPageFinished completes handshake and flushes ConfigureBook -> Settings -> Navigate -> TurnPage.
+        controller.onPageFinished(ReaderAssetCache.SHELL_URL, READER_VIRTUAL_ORIGIN)
         val ready = controller.currentPhase as WebEnginePhase.Ready
-        assertEquals(gen2Loading.generation, ready.generation)
+        assertEquals(gen1, ready.generation)
         assertEquals(2, ready.activeChapterIndex)
 
         assertTrue(transport.sentCommands.isNotEmpty())
+        val cfgIndex = transport.sentCommands.indexOfFirst { it is ReaderInboundCommand.ConfigureBook }
         val navIndex = transport.sentCommands.indexOfFirst { it is ReaderInboundCommand.Navigate }
         val turnIndex = transport.sentCommands.indexOfFirst { it is ReaderInboundCommand.TurnPage }
-        assertTrue(navIndex > 0)
+        assertTrue(cfgIndex == 0)
+        assertTrue(navIndex > cfgIndex)
         assertTrue(turnIndex > navIndex)
         assertTrue(
-            transport.sentCommands.subList(0, navIndex).all {
+            transport.sentCommands.subList(cfgIndex + 1, navIndex).all {
                 it is ReaderInboundCommand.ApplyPalette ||
                     it is ReaderInboundCommand.ApplyTypography ||
                     it is ReaderInboundCommand.SetPageMode ||
@@ -411,65 +513,9 @@ class EpubEngineControllerTest {
     }
 
     @Test
-    fun testStaleOnPageFinishedIgnoredAfterNewerLoadUrlBumpedGeneration() {
-        val controller = EpubEngineController()
-        val transport = RecordingTransport()
-        val chapters = sampleChapters()
-        controller.attachTransport(transport)
-
-        controller.onChapterChanged(
-            chapter = chapters[1],
-            chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
-            seekRequestId = 10L,
-            initialProgress = 0f,
-            initialCharOffset = 0
-        )
-        val gen1 = (controller.currentPhase as WebEnginePhase.LoadingDocument).generation
-
-        controller.performSeek(
-            chapter = chapters[2],
-            chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
-            seekRequestId = 11L,
-            initialProgress = 0f,
-            initialCharOffset = 0
-        )
-        val gen2 = (controller.currentPhase as WebEnginePhase.LoadingDocument).generation
-        assertTrue(gen2 > gen1)
-
-        // Stale callbacks for urlA must be completely ignored.
-        controller.onPageFinished("${VIRTUAL_DOMAIN}text/ch1.xhtml", VIRTUAL_DOMAIN)
-        controller.onMainFrameError("${VIRTUAL_DOMAIN}text/ch1.xhtml")
-        val afterStale = controller.currentPhase as WebEnginePhase.LoadingDocument
-        assertEquals(gen2, afterStale.generation)
-        assertFalse(afterStale.isPageFinished)
-        assertFalse(controller.isReady)
-
-        // Subsequent seek while urlB is half-loaded must still use loadUrl rather than SPA Navigate.
-        controller.performSeek(
-            chapter = chapters[3],
-            chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
-            seekRequestId = 12L,
-            initialProgress = 0f,
-            initialCharOffset = 0
-        )
-        assertEquals(
-            listOf(
-                "${VIRTUAL_DOMAIN}text/ch1.xhtml",
-                "${VIRTUAL_DOMAIN}text/ch2.xhtml",
-                "${VIRTUAL_DOMAIN}text/ch3.xhtml"
-            ),
-            transport.loadedUrls
-        )
-        assertTrue(transport.sentCommands.none { it is ReaderInboundCommand.Navigate })
-    }
-
-    @Test
     fun testNavigationAckAloneDoesNotPromoteLoadingDocumentToReady() {
         var ackReceived = false
-        val controller = EpubEngineController(
+        val controller = createTestController(
             onNavigationAck = { _, _, success, _ -> ackReceived = success }
         )
         val transport = RecordingTransport()
@@ -477,9 +523,9 @@ class EpubEngineControllerTest {
         controller.attachTransport(transport)
 
         controller.onChapterChanged(
+            bookUuid = BOOK_UUID,
             chapter = chapters[1],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 1001L,
             initialProgress = 0f,
             initialCharOffset = 0
@@ -497,7 +543,7 @@ class EpubEngineControllerTest {
     @Test
     fun testMainFrameErrorTransitionsToAwaitingLoadAndNextSeekReloadsCleanly() {
         val acks = mutableListOf<AckRecord>()
-        val controller = EpubEngineController(
+        val controller = createTestController(
             onNavigationAck = { reqId, chIdx, success, error ->
                 acks.add(AckRecord(reqId, chIdx, success, error))
             }
@@ -507,51 +553,48 @@ class EpubEngineControllerTest {
         controller.attachTransport(transport)
 
         controller.onChapterChanged(
+            bookUuid = BOOK_UUID,
             chapter = chapters[1],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 20L,
             initialProgress = 0f,
             initialCharOffset = 0
         )
-        // Same-URL seek attaches pendingNavigate while initial load is in flight.
         controller.performSeek(
+            bookUuid = BOOK_UUID,
             chapter = chapters[1],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 22L,
             initialProgress = 0.4f,
             initialCharOffset = 50
         )
         assertEquals(20L, (controller.currentPhase as WebEnginePhase.LoadingDocument).initialSeekRequestId)
 
-        controller.onMainFrameError("${VIRTUAL_DOMAIN}text/ch1.xhtml")
+        controller.onMainFrameError(ReaderAssetCache.SHELL_URL)
 
         val awaiting = controller.currentPhase as WebEnginePhase.AwaitingLoad
-        assertEquals("${VIRTUAL_DOMAIN}text/ch1.xhtml", awaiting.failureUrl)
+        assertEquals(ReaderAssetCache.SHELL_URL, awaiting.failureUrl)
         assertFalse(controller.isReady)
         assertEquals(2, acks.size)
         assertEquals(AckRecord(20L, 1, false, acks[0].error), acks[0])
         assertEquals(AckRecord(22L, 1, false, acks[1].error), acks[1])
         assertNotNull(acks[0].error)
 
-        // Chromium often fires onPageFinished for the error page right after onReceivedError.
-        controller.onPageFinished("${VIRTUAL_DOMAIN}text/ch1.xhtml", VIRTUAL_DOMAIN)
+        controller.onPageFinished(ReaderAssetCache.SHELL_URL, READER_VIRTUAL_ORIGIN)
         controller.handleOutboundEvent(ReaderOutboundEvent.InitReady)
         assertFalse(controller.isReady)
         assertTrue(controller.currentPhase is WebEnginePhase.AwaitingLoad)
 
-        // Next seek performs a clean loadUrl instead of SPA Navigate to a dead DOM.
         controller.performSeek(
+            bookUuid = BOOK_UUID,
             chapter = chapters[1],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 21L,
             initialProgress = 0f,
             initialCharOffset = 0
         )
         assertEquals(
-            listOf("${VIRTUAL_DOMAIN}text/ch1.xhtml", "${VIRTUAL_DOMAIN}text/ch1.xhtml"),
+            listOf(ReaderAssetCache.SHELL_URL, ReaderAssetCache.SHELL_URL),
             transport.loadedUrls
         )
         assertTrue(transport.sentCommands.none { it is ReaderInboundCommand.Navigate })
@@ -559,16 +602,16 @@ class EpubEngineControllerTest {
 
     @Test
     fun testRecoverFromFailureOnLoadingDocumentVsReadySpaStall() {
-        val controller = EpubEngineController()
+        val controller = WebEngineController()
         val transport = RecordingTransport()
         val chapters = sampleChapters()
         controller.attachTransport(transport)
 
-        // Case 1: initial document load stalled before Ready -> resync recovery must force clean loadUrl.
+        // Case 1: initial shell load stalled before Ready -> resync recovery must force clean loadUrl.
         controller.onChapterChanged(
+            bookUuid = BOOK_UUID,
             chapter = chapters[1],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 30L,
             initialProgress = 0f,
             initialCharOffset = 0
@@ -579,13 +622,13 @@ class EpubEngineControllerTest {
 
         // Late events from stalled generation must be ignored.
         controller.handleOutboundEvent(ReaderOutboundEvent.InitReady)
-        controller.onPageFinished("${VIRTUAL_DOMAIN}text/ch1.xhtml", VIRTUAL_DOMAIN)
+        controller.onPageFinished(ReaderAssetCache.SHELL_URL, READER_VIRTUAL_ORIGIN)
         assertFalse(controller.isReady)
 
         controller.performSeek(
+            bookUuid = BOOK_UUID,
             chapter = chapters[1],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 31L,
             initialProgress = 0f,
             initialCharOffset = 0
@@ -595,18 +638,18 @@ class EpubEngineControllerTest {
         assertEquals(2, transport.loadedUrls.size)
         assertTrue(transport.sentCommands.isEmpty())
 
-        // Finish loading chapter 1 into Ready.
+        // Finish loading shell into Ready.
         controller.handleOutboundEvent(ReaderOutboundEvent.InitReady)
-        controller.onPageFinished("${VIRTUAL_DOMAIN}text/ch1.xhtml", VIRTUAL_DOMAIN)
+        controller.onPageFinished(ReaderAssetCache.SHELL_URL, READER_VIRTUAL_ORIGIN)
         assertTrue(controller.isReady)
 
         // Case 2: Ready SPA stall with forceReload=false stays Ready and issues SPA Navigate.
         controller.recoverFromFailure(fallbackChapterIndex = 2, forceReload = false)
         assertTrue(controller.isReady)
         controller.performSeek(
+            bookUuid = BOOK_UUID,
             chapter = chapters[3],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 32L,
             initialProgress = 0f,
             initialCharOffset = 0
@@ -620,28 +663,27 @@ class EpubEngineControllerTest {
         controller.recoverFromFailure(fallbackChapterIndex = 2, forceReload = true)
         assertTrue(controller.currentPhase is WebEnginePhase.AwaitingLoad)
         controller.performSeek(
+            bookUuid = BOOK_UUID,
             chapter = chapters[2],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 33L,
             initialProgress = 0f,
             initialCharOffset = 0
         )
         assertEquals(3, transport.loadedUrls.size)
-        assertEquals("${VIRTUAL_DOMAIN}text/ch2.xhtml", transport.loadedUrls.last())
+        assertEquals(ReaderAssetCache.SHELL_URL, transport.loadedUrls.last())
     }
 
     @Test
     fun testDetachResetsReadyStateAndClearsCommandSnapshots() {
-        val controller = EpubEngineController()
+        val controller = WebEngineController()
         val transport = RecordingTransport()
         val chapters = sampleChapters()
         controller.seedSettingsSnapshot(
             settings = ReadingSettings(),
             bgHex = "#ffffff",
             fgHex = "#000000",
-            isDark = false,
-            virtualDomain = VIRTUAL_DOMAIN
+            isDark = false
         )
         bootToReady(controller, transport, chapters[1], chapters)
         assertTrue(controller.isReady)
@@ -658,7 +700,7 @@ class EpubEngineControllerTest {
 
     @Test
     fun testSeededSnapshotComputesIdenticalCommands() {
-        val controller = EpubEngineController()
+        val controller = WebEngineController()
         val settings = ReadingSettings()
         val bgHex = "#ffffff"
         val fgHex = "#000000"
@@ -680,7 +722,7 @@ class EpubEngineControllerTest {
             controller.lastTypographyCommand
         )
         assertEquals(
-            EpubSliceMapper.createPageModeCommand(settings, settings.scrollOverlapDp.toFloat()),
+            EpubSliceMapper.createPageModeCommand(settings, settings.scrollOverlapDp),
             controller.lastPageModeCommand
         )
         assertEquals(
@@ -691,7 +733,7 @@ class EpubEngineControllerTest {
 
     @Test
     fun testRecoverFromFailureInDetachedClearsPendingDispatchAndCommands() {
-        val controller = EpubEngineController()
+        val controller = WebEngineController()
         val chapters = sampleChapters()
         controller.dispatchSettings(
             settings = ReadingSettings(),
@@ -701,9 +743,9 @@ class EpubEngineControllerTest {
             force = true
         )
         controller.onChapterChanged(
+            bookUuid = BOOK_UUID,
             chapter = chapters[1],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 123L,
             initialProgress = 0f,
             initialCharOffset = 0
@@ -721,7 +763,7 @@ class EpubEngineControllerTest {
 
     @Test
     fun testBoundaryStateDrivenSolelyByControllerAcrossSingleAndMultiPageChapters() {
-        val controller = EpubEngineController()
+        val controller = WebEngineController()
         val transport = RecordingTransport()
         val chapters = sampleChapters()
         val settings = ReadingSettings()
@@ -729,14 +771,12 @@ class EpubEngineControllerTest {
             settings = settings,
             bgHex = "#ffffff",
             fgHex = "#000000",
-            isDark = false,
-            virtualDomain = VIRTUAL_DOMAIN
+            isDark = false
         )
 
         bootToReady(controller, transport, chapters[1], chapters)
         assertEquals(listOf(true to false), transport.boundaryUpdates)
 
-        // 单页章节上报后必须同时置位首尾页，允许向右与向左双向切章
         controller.handleOutboundEvent(
             ReaderOutboundEvent.ProgressChanged(
                 epoch = 1L,
@@ -750,22 +790,19 @@ class EpubEngineControllerTest {
         assertEquals(true, transport.lastAtFirstPage)
         assertEquals(true, transport.lastAtLastPage)
 
-        // 模拟重组触发的无关设置分发不应覆盖单页章边界状态
         controller.dispatchSettings(
             settings = settings,
             bgHex = "#ffffff",
             fgHex = "#000000",
-            isDark = false,
-            virtualDomain = VIRTUAL_DOMAIN
+            isDark = false
         )
         assertEquals(true, transport.lastAtFirstPage)
         assertEquals(true, transport.lastAtLastPage)
 
-        // 从后一章反向切入单页章节（toEnd）：先置尾页，布局上报后再同时置位首尾页
         controller.performSeek(
+            bookUuid = BOOK_UUID,
             chapter = chapters[1],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 20L,
             initialProgress = 1f,
             initialCharOffset = Int.MAX_VALUE
@@ -786,11 +823,10 @@ class EpubEngineControllerTest {
         assertEquals(true, transport.lastAtFirstPage)
         assertEquals(true, transport.lastAtLastPage)
 
-        // 切换至多页章节后经历首页 -> 中间页 -> 末页状态迁移
         controller.performSeek(
+            bookUuid = BOOK_UUID,
             chapter = chapters[2],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 21L,
             initialProgress = 0f,
             initialCharOffset = 0
@@ -854,15 +890,15 @@ class EpubEngineControllerTest {
 
     @Test
     fun testPendingNavigateFlushInCompleteLoadingIfReadySyncsBoundaryState() {
-        val controller = EpubEngineController()
+        val controller = WebEngineController()
         val transport = RecordingTransport()
         val chapters = sampleChapters()
         controller.attachTransport(transport)
 
         controller.onChapterChanged(
+            bookUuid = BOOK_UUID,
             chapter = chapters[1],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 50L,
             initialProgress = 0f,
             initialCharOffset = 0
@@ -870,11 +906,10 @@ class EpubEngineControllerTest {
         assertEquals(true, transport.lastAtFirstPage)
         assertEquals(false, transport.lastAtLastPage)
 
-        // 加载未完成前复用同 URL 发起末页跳转，需刷新边界并挂起 pendingNavigate
         controller.performSeek(
+            bookUuid = BOOK_UUID,
             chapter = chapters[1],
             chapters = chapters,
-            virtualDomain = VIRTUAL_DOMAIN,
             seekRequestId = 51L,
             initialProgress = 1f,
             initialCharOffset = Int.MAX_VALUE
@@ -883,7 +918,7 @@ class EpubEngineControllerTest {
         assertEquals(true, transport.lastAtLastPage)
 
         controller.handleOutboundEvent(ReaderOutboundEvent.InitReady)
-        controller.onPageFinished("${VIRTUAL_DOMAIN}text/ch1.xhtml", VIRTUAL_DOMAIN)
+        controller.onPageFinished(ReaderAssetCache.SHELL_URL, READER_VIRTUAL_ORIGIN)
         assertTrue(controller.isReady)
         assertEquals(false, transport.lastAtFirstPage)
         assertEquals(true, transport.lastAtLastPage)
@@ -903,6 +938,6 @@ class EpubEngineControllerTest {
     }
 
     companion object {
-        private const val VIRTUAL_DOMAIN = "https://book-1.epub.local/"
+        private const val BOOK_UUID = "book-1"
     }
 }

@@ -80,7 +80,7 @@ class ReadingSettingsTest {
     fun enums_haveCorrectValues() {
         assertEquals(listOf(PageMode.Horizontal, PageMode.Vertical), PageMode.entries)
         assertEquals(
-            listOf(PageTurnAnimation.Slide, PageTurnAnimation.Cover, PageTurnAnimation.Fade, PageTurnAnimation.Curl, PageTurnAnimation.None),
+            listOf(PageTurnAnimation.Slide, PageTurnAnimation.Cover, PageTurnAnimation.Fade, PageTurnAnimation.None),
             PageTurnAnimation.entries
         )
         assertEquals(listOf(TapZoneLayout.LeftRight, TapZoneLayout.UpDown, TapZoneLayout.EdgeOnly, TapZoneLayout.Custom), TapZoneLayout.entries)

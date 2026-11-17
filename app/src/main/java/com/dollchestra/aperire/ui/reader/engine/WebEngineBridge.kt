@@ -1,12 +1,44 @@
-package com.dollchestra.aperire.ui.reader.host
+package com.dollchestra.aperire.ui.reader.engine
 
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import com.dollchestra.aperire.domain.reader.ReaderInboundCommand
 import com.dollchestra.aperire.domain.reader.ReaderJson
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * 原生向 Web Reader 下发控制指令的执行器（Inbound Bridge Commander）。
+ *
+ * 将领域层强类型入站指令直接序列化为 JavaScript 对象字面量注入 `window.onReaderCommand`，
+ * 自动路由至主线程执行。
+ */
+object WebBridgeCommander {
+    private const val TAG = "WebBridgeCommander"
+
+    fun sendCommand(webView: WebView?, command: ReaderInboundCommand) {
+        if (webView == null) return
+        val run = Runnable {
+            runCatching {
+                val json = ReaderJson.encodeToString(ReaderInboundCommand.serializer(), command)
+                val script = "if (typeof window !== 'undefined' && window.onReaderCommand) { window.onReaderCommand($json); }"
+                webView.evaluateJavascript(script, null)
+            }.onFailure { e ->
+                runCatching {
+                    Log.w(TAG, "Failed to send command ${command::class.simpleName} to WebView: ${e.message}", e)
+                }
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            run.run()
+        } else {
+            Handler(Looper.getMainLooper()).post(run)
+        }
+    }
+}
 
 /**
  * Web Reader 出站通信网关（Outbound Bridge Gateway）。
@@ -14,7 +46,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 承担 JavascriptInterface 事件接入、高刷帧 `PROGRESS_CHANGED` 单帧合流与主线程安全派发；
  * 失活瞬间通过 [activeFlag] 与 Looper Token 原子截断一切未决帧与残余主线程回调。
  */
-class EpubBridgeHandler(
+class WebBridgeHandler(
     private val onEvent: (ReaderOutboundEvent) -> Unit,
     private val dispatchToMain: ((() -> Unit) -> Unit)? = null
 ) {
@@ -22,6 +54,10 @@ class EpubBridgeHandler(
     private val activeFlag = AtomicBoolean(true)
     val isActive: Boolean
         get() = activeFlag.get()
+
+    @Volatile
+    var hasSeenInitReady: Boolean = false
+        private set
 
     private val progressLock = Any()
     private var pendingProgressPayload: String? = null
@@ -44,6 +80,10 @@ class EpubBridgeHandler(
     fun onNativeEvent(type: String, payloadJson: String?) {
         if (!activeFlag.get()) return
         val rawType = type.trim()
+
+        if (rawType == EVENT_INIT_READY) {
+            hasSeenInitReady = true
+        }
 
         if (rawType == EVENT_PROGRESS_CHANGED) {
             val shouldSchedule = synchronized(progressLock) {
@@ -121,7 +161,7 @@ class EpubBridgeHandler(
     }
 
     companion object {
-        private const val TAG = "EpubBridgeHandler"
+        private const val TAG = "WebBridgeHandler"
         private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
         const val EVENT_NAV_ACK = "NAV_ACK"

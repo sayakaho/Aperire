@@ -1,8 +1,6 @@
 package com.dollchestra.aperire.ui.reader.chrome
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -33,16 +31,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 
-/**
- * 阅读器顶部悬浮导航与操作条。
- *
- * 采用胶囊药丸造型悬浮于屏幕顶部，支持入场/退场垂直推拉弹簧动效，
- * 提供返回上一页及快速打开图书详情面板的入口。
- */
 @Composable
-fun FloatingReaderTopBar(
+fun ReaderTopBar(
     visible: Boolean,
     title: String,
     onBack: () -> Unit,
@@ -52,13 +45,13 @@ fun FloatingReaderTopBar(
     AnimatedVisibility(
         visible = visible,
         enter = slideInVertically(
-            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+            animationSpec = MotionTokens.smoothPlacement(),
             initialOffsetY = { -it }
-        ) + fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
+        ) + fadeIn(animationSpec = MotionTokens.smoothPlacement()),
         exit = slideOutVertically(
-            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+            animationSpec = MotionTokens.smoothPlacement(),
             targetOffsetY = { -it }
-        ) + fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
+        ) + fadeOut(animationSpec = MotionTokens.smoothPlacement()),
         modifier = modifier
     ) {
         Box(
@@ -111,9 +104,9 @@ fun FloatingReaderTopBar(
 
 @Preview(showBackground = true)
 @Composable
-private fun FloatingReaderTopBarPreview() {
+private fun ReaderTopBarPreview() {
     AperireTheme {
-        FloatingReaderTopBar(
+        ReaderTopBar(
             visible = true,
             title = "魔女之夜 第一章 序幕",
             onBack = {},

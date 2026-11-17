@@ -2,10 +2,8 @@ package com.dollchestra.aperire.ui.reader.chrome
 
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Chapter
-import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.reader.ReaderUiState
-import com.dollchestra.aperire.ui.reader.from
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -13,20 +11,7 @@ import org.junit.Test
 class ReaderStatusBarTest {
 
     private fun buildMetrics(uiState: ReaderUiState, settings: ReadingSettings = ReadingSettings()): ReaderStatusBarMetrics {
-        val effectiveSamples = if (uiState.totalPages > 0 && uiState.currentChapterIndex in uiState.chapters.indices) {
-            uiState.chapterPageCounts + (uiState.currentChapterIndex to uiState.totalPages)
-        } else {
-            uiState.chapterPageCounts
-        }
-        val table = ReaderSeekMath.buildPhysicalPageTable(
-            chapters = uiState.chapters,
-            chapterPageSamples = effectiveSamples,
-            fontSizeSp = settings.fontSizeSp,
-            lineHeightMultiplier = settings.lineHeightMultiplier,
-            wordCount = uiState.book?.wordCount ?: 0L,
-            totalBytes = uiState.totalBytes
-        )
-        return ReaderStatusBarMetrics.from(uiState, table, settings.standardPageCharCount)
+        return ReaderStatusBarMetrics.from(uiState, settings.standardPageCharCount)
     }
 
     @Test
@@ -108,12 +93,10 @@ class ReaderStatusBarTest {
             totalBytes = 1000L
         )
 
-        // 默认 800 字: 80000 / 800 = 100 页; 50% 处为 40000 / 800 + 1 = 51 页
         val metrics800 = buildMetrics(uiState, ReadingSettings(standardPageCharCount = 800))
         assertEquals(100, metrics800.totalStandardPages)
         assertEquals(51, metrics800.currentStandardPage)
 
-        // 调整为 400 字: 80000 / 400 = 200 页; 50% 处为 101 页
         val metrics400 = buildMetrics(uiState, ReadingSettings(standardPageCharCount = 400))
         assertEquals(200, metrics400.totalStandardPages)
         assertEquals(101, metrics400.currentStandardPage)

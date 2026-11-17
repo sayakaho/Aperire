@@ -22,6 +22,7 @@
     <string name="reader_image_save">Save image</string>
     <string name="reader_image_saved">Saved to gallery</string>
     <string name="reader_image_save_failed">Save failed</string>
+    <string name="reader_gallery_page_counter">%1$d / %2$d</string>
 
     <!-- Reader Settings Sheet Categories -->
     <string name="reader_settings_title">Reader Settings</string>
@@ -53,6 +54,7 @@
     <string name="reader_font_settings_specimen_placeholder">Type text to preview font…</string>
     <string name="reader_font_settings_specimen_reset">Reset to default specimen</string>
     <string name="reader_font_settings_system_section">System Fonts</string>
+    <string name="reader_font_settings_custom_font_fallback">Custom Font</string>
     <string name="reader_font_settings_custom_section">Custom Fonts</string>
     <string name="reader_font_settings_font_serif">System Serif</string>
     <string name="reader_font_settings_font_serif_desc">System generic serif font</string>
@@ -71,7 +73,7 @@
     <string name="reader_settings_section_layout">Spacing &amp; Alignment</string>
     <string name="reader_settings_override_book_layout">Force Custom Layout</string>
     <string name="reader_settings_line_height">Line Height</string>
-    <string name="reader_settings_line_height_val">%1$s</string>
+    <string name="reader_settings_line_height_val">%1$sx</string>
     <string name="reader_settings_line_height_min">1.20x</string>
     <string name="reader_settings_line_height_max">2.40x</string>
     <string name="reader_settings_paragraph_spacing">Paragraph Spacing</string>
@@ -79,11 +81,11 @@
     <string name="reader_settings_paragraph_spacing_min">0 dp</string>
     <string name="reader_settings_paragraph_spacing_max">32 dp</string>
     <string name="reader_settings_letter_spacing">Letter Spacing</string>
-    <string name="reader_settings_letter_spacing_val">%1$s</string>
+    <string name="reader_settings_letter_spacing_val">%1$s sp</string>
     <string name="reader_settings_letter_spacing_min">-1.0 sp</string>
     <string name="reader_settings_letter_spacing_max">5.0 sp</string>
     <string name="reader_settings_word_spacing">Latin Word Spacing</string>
-    <string name="reader_settings_word_spacing_val">%1$s</string>
+    <string name="reader_settings_word_spacing_val">%1$s sp</string>
     <string name="reader_settings_word_spacing_min">0.0 sp</string>
     <string name="reader_settings_word_spacing_max">8.0 sp</string>
     <string name="reader_settings_indent_chars">First-line Indent</string>
@@ -120,6 +122,7 @@
     <string name="status_bar_variant_chapter_title">Chapter Title</string>
     <string name="status_bar_chapter_title_only">Title Only</string>
     <string name="status_bar_chapter_title_with_pages">Title + Chapter Pages</string>
+    <string name="status_bar_chapter_title_pages_val">%1$s · %2$d / %3$d</string>
     <string name="status_bar_variant_time_battery">Time &amp; Battery</string>
     <string name="status_bar_time_battery_time_and_icon">Time + Battery Icon</string>
     <string name="status_bar_time_battery_time_and_percentage">Time + Battery %</string>
@@ -127,6 +130,7 @@
     <string name="status_bar_time_battery_time_only">Time Only</string>
     <string name="status_bar_time_battery_icon_only">Battery Icon Only</string>
     <string name="status_bar_time_battery_percentage_only">Battery Percentage Only</string>
+    <string name="status_bar_battery_percentage_val">%1$d%%</string>
     <string name="status_bar_variant_progress">Progress</string>
     <string name="status_bar_progress_total_percentage">Percentage</string>
     <string name="status_bar_progress_total_chapters">Chapter Progress</string>

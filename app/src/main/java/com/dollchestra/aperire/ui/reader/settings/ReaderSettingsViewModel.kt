@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.parser.font.OpenTypeParser
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
+import com.dollchestra.aperire.data.storage.ReaderResourceStorage
 import com.dollchestra.aperire.domain.reader.ChapterTitleVariant
 import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.DampedPullSensitivity
@@ -35,13 +36,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-// =============================================================================
-// 阅读器设置动作契约 (Action Contracts)
-// =============================================================================
+// region 1. 动作契约
 
 sealed interface TypographyAction {
     data class ToggleOverrideBookFont(val enabled: Boolean) : TypographyAction
@@ -116,9 +116,9 @@ sealed interface PageThemeAction {
     data object CommitStatusBarChanges : PageThemeAction
 }
 
-// =============================================================================
-// 防抖持久化执行器 (Debounced Persistence Pipeline)
-// =============================================================================
+// endregion
+
+// region 2. 防抖持久化执行器
 
 private class DebouncedCommitter(
     private val scope: CoroutineScope,
@@ -149,13 +149,8 @@ private class DebouncedCommitter(
         withContext(NonCancellable) {
             mutex.withLock {
                 if (targetEpoch <= committedEpoch) return@withLock
-                try {
-                    onFlush()
-                    committedEpoch = maxOf(committedEpoch, targetEpoch)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                }
+                onFlush()
+                committedEpoch = maxOf(committedEpoch, targetEpoch)
             }
         }
     }
@@ -174,20 +169,22 @@ private class DebouncedCommitter(
     }
 }
 
-// =============================================================================
-// 阅读器设置 ViewModel
-// =============================================================================
+// endregion
+
+// region 3. ViewModel 核心状态流与构造
 
 class ReaderSettingsViewModel internal constructor(
     application: Application,
     private val settingsStore: ReadingSettingsStore,
-    private val flushScope: CoroutineScope
+    private val flushScope: CoroutineScope,
+    private val ownsFlushScope: Boolean = false
 ) : AndroidViewModel(application) {
 
     constructor(application: Application) : this(
         application = application,
         settingsStore = AppDataRegistry.readingSettingsStore(application),
-        flushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        flushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        ownsFlushScope = true
     )
 
     private val _settings = MutableStateFlow(settingsStore.settingsState.value)
@@ -285,9 +282,9 @@ class ReaderSettingsViewModel internal constructor(
         }
     }
 
-    // =========================================================================
-    // Typography 领域处理与双模持久化
-    // =========================================================================
+    // endregion
+
+    // region 4. 领域动作调度 (Typography / Controls / PageTheme)
 
     fun onTypographyAction(action: TypographyAction) {
         when (action) {
@@ -331,10 +328,6 @@ class ReaderSettingsViewModel internal constructor(
     }
 
     fun commitPendingTypography(): Job = typographyCommitter.commit()
-
-    // =========================================================================
-    // Controls 领域处理与双模持久化
-    // =========================================================================
 
     fun onControlsAction(action: ControlsAction) {
         when (action) {
@@ -427,10 +420,6 @@ class ReaderSettingsViewModel internal constructor(
     }
 
     fun commitPendingControls(): Job = controlsCommitter.commit()
-
-    // =========================================================================
-    // Page & Theme 领域处理与双模持久化
-    // =========================================================================
 
     fun onPageThemeAction(action: PageThemeAction) {
         when (action) {
@@ -592,9 +581,9 @@ class ReaderSettingsViewModel internal constructor(
         }
     }
 
-    // =========================================================================
-    // 独立业务方法（自定义字体管理与 CSS 变更通知）
-    // =========================================================================
+    // endregion
+
+    // region 5. 独立业务方法与生命周期管理
 
     fun setFontPreset(preset: String) {
         viewModelScope.launch {
@@ -621,35 +610,20 @@ class ReaderSettingsViewModel internal constructor(
             val uuid = java.util.UUID.randomUUID().toString().replace("-", "").take(12)
 
             var displayName: String? = null
-            var fileSize: Long = 0L
             val queryCursor = runCatching {
-                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             }.getOrNull()
             queryCursor?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                     if (nameIdx >= 0) displayName = cursor.getString(nameIdx)
-                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                    if (sizeIdx >= 0) fileSize = cursor.getLong(sizeIdx)
                 }
             }
             val ext = displayName?.substringAfterLast('.', "")?.lowercase().takeIf { it in listOf("ttf", "otf", "woff", "woff2") } ?: "ttf"
             val fileName = "font_$uuid.$ext"
 
-            val fontsDir = context.filesDir.resolve("fonts")
-            if (!fontsDir.exists()) fontsDir.mkdirs()
-            val targetFile = fontsDir.resolve(fileName)
-
-            val copySuccess = runCatching {
-                contentResolver.openInputStream(uri)?.use { input ->
-                    targetFile.outputStream().use { output ->
-                        input.copyTo(output)
-                    }
-                }
-            }.isSuccess
-
-            if (!copySuccess || !targetFile.exists() || targetFile.length() == 0L) {
-                targetFile.delete()
+            val targetFile = ReaderResourceStorage.importFontFromUri(context, uri, fileName)
+            if (targetFile == null) {
                 withContext(Dispatchers.Main) {
                     onResult(false, null)
                 }
@@ -657,7 +631,8 @@ class ReaderSettingsViewModel internal constructor(
             }
 
             val metadata = OpenTypeParser.parse(targetFile)
-            val fontName = metadata.familyName ?: metadata.fullName ?: displayName?.substringBeforeLast('.') ?: "Custom Font"
+            val fallbackFontName = context.getString(com.dollchestra.aperire.R.string.reader_font_settings_custom_font_fallback)
+            val fontName = metadata.familyName ?: metadata.fullName ?: displayName?.substringBeforeLast('.') ?: fallbackFontName
             val fontId = "custom_$uuid"
             val item = CustomFontItem(
                 id = fontId,
@@ -686,8 +661,7 @@ class ReaderSettingsViewModel internal constructor(
             val currentFonts = settings.value.customFonts
             val target = currentFonts.find { it.id == fontId }
             if (target != null) {
-                val file = context.filesDir.resolve("fonts").resolve(target.fileName)
-                if (file.exists()) file.delete()
+                ReaderResourceStorage.deleteFontFile(context, target.fileName)
                 val updatedFonts = currentFonts.filterNot { it.id == fontId }
                 val fallbackPreset = if (settings.value.fontPreset == fontId) "system" else null
                 settingsStore.updateCustomFonts(updatedFonts, fontPreset = fallbackPreset)
@@ -699,7 +673,15 @@ class ReaderSettingsViewModel internal constructor(
         super.onCleared()
         cancelAllDebounceJobs()
         flushScope.launch(NonCancellable) {
-            flushAllInternal()
+            try {
+                flushAllInternal()
+            } finally {
+                if (ownsFlushScope) {
+                    flushScope.cancel()
+                }
+            }
         }
     }
+
+    // endregion
 }

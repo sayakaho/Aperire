@@ -1,6 +1,6 @@
 package com.dollchestra.aperire.domain.reader
 
-import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler
+import com.dollchestra.aperire.ui.reader.engine.WebBridgeHandler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -19,10 +19,27 @@ class EpubBridgeProtocolTest {
 
     @Test
     fun testInboundCommandSerialization() {
+        val configure = ReaderInboundCommand.ConfigureBook(
+            bookUuid = "uuid-42",
+            totalChapters = 12,
+            minChapterIndex = 1,
+            chapterUrls = listOf(
+                "https://reader.aperire.local/books/uuid-42/cover.xhtml?__chapter=0",
+                "https://reader.aperire.local/books/uuid-42/text/ch1.xhtml?__chapter=1"
+            )
+        )
+        val configureJson = ReaderJson.encodeToString<ReaderInboundCommand>(configure)
+        assertTrue(configureJson.contains("\"type\":\"CONFIGURE_BOOK\""))
+        assertTrue(configureJson.contains("\"bookUuid\":\"uuid-42\""))
+        assertTrue(configureJson.contains("\"totalChapters\":12"))
+
+        val resetJson = ReaderJson.encodeToString<ReaderInboundCommand>(ReaderInboundCommand.ResetStage)
+        assertTrue(resetJson.contains("\"type\":\"RESET_STAGE\""))
+
         val navigate = ReaderInboundCommand.Navigate(
             requestId = 1001L,
             chapterIndex = 3,
-            url = "https://book.epub.local/text/ch3.xhtml",
+            url = "https://reader.aperire.local/books/uuid-42/text/ch3.xhtml?__chapter=3",
             direction = NavigationDirection.JUMP,
             toEnd = false,
             initialProgress = 0.5f,
@@ -84,35 +101,17 @@ class EpubBridgeProtocolTest {
         assertTrue(gesturesJson.contains("\"type\":\"UPDATE_GESTURES\""))
         assertTrue(gesturesJson.contains("\"tapZoneLayout\":\"edge_only\""))
         assertTrue(gesturesJson.contains("\"doubleTapAction\":\"toggle_bookmark\""))
-
-        val initialConfig = InitialReaderConfig(
-            chapterIndex = 1,
-            initialProgress = 0.25f,
-            initialCharOffset = 50,
-            bgHex = "#FAF8F5",
-            fgHex = "#2B2927",
-            fontSizePx = 19f,
-            lineHeightMultiplier = 1.65f,
-            pageMode = ReaderPageMode.PAGED,
-            pageTurnAnimation = ReaderPageTurnAnimation.SLIDE,
-            paraSpacingPx = 12f,
-            imgBrightness = 1.0f
-        )
-        val initJson = ReaderJson.encodeToString(initialConfig)
-        assertTrue(initJson.contains("\"chapterIndex\":1"))
-        assertTrue(initJson.contains("\"fontSizePx\":19.0"))
-        assertTrue(initJson.contains("\"pageMode\":\"paged\""))
     }
 
     @Test
     fun testOutboundEventParsing() {
-        val ackEvent = EpubBridgeHandler.parseEvent("NAV_ACK", """{"requestId":1001,"chapterIndex":3}""")
+        val ackEvent = WebBridgeHandler.parseEvent("NAV_ACK", """{"requestId":1001,"chapterIndex":3}""")
         assertNotNull(ackEvent)
         assertTrue(ackEvent is ReaderOutboundEvent.NavigationAck)
         assertEquals(1001L, (ackEvent as ReaderOutboundEvent.NavigationAck).requestId)
         assertEquals(3, ackEvent.chapterIndex)
 
-        val progEvent = EpubBridgeHandler.parseEvent(
+        val progEvent = WebBridgeHandler.parseEvent(
             "PROGRESS_CHANGED",
             """{"chapterIndex":3,"progress":0.42,"blockIndex":15}"""
         )
@@ -124,7 +123,7 @@ class EpubBridgeProtocolTest {
         assertEquals(1, progEvent.currentPage)
         assertEquals(0, progEvent.totalPages)
 
-        val mergedProgEvent = EpubBridgeHandler.parseEvent(
+        val mergedProgEvent = WebBridgeHandler.parseEvent(
             "PROGRESS_CHANGED",
             """{"chapterIndex":3,"progress":0.42,"blockIndex":15,"currentPage":2,"totalPages":8}"""
         )
@@ -134,10 +133,10 @@ class EpubBridgeProtocolTest {
         assertEquals(2, merged.currentPage)
         assertEquals(8, merged.totalPages)
 
-        val tapCenterEvent = EpubBridgeHandler.parseEvent("TAP_CENTER", "")
+        val tapCenterEvent = WebBridgeHandler.parseEvent("TAP_CENTER", "")
         assertSame(ReaderOutboundEvent.TapCenter, tapCenterEvent)
 
-        val doubleTapEvent = EpubBridgeHandler.parseEvent("DOUBLE_TAP", "")
+        val doubleTapEvent = WebBridgeHandler.parseEvent("DOUBLE_TAP", "")
         assertSame(ReaderOutboundEvent.DoubleTap, doubleTapEvent)
     }
 
@@ -206,7 +205,6 @@ class EpubBridgeProtocolTest {
         assertEquals(ReaderPageTurnAnimation.SLIDE, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Slide))
         assertEquals(ReaderPageTurnAnimation.COVER, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Cover))
         assertEquals(ReaderPageTurnAnimation.FADE, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Fade))
-        assertEquals(ReaderPageTurnAnimation.COVER, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Curl))
         assertEquals(ReaderPageTurnAnimation.NONE, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.None))
     }
 
@@ -262,51 +260,17 @@ class EpubBridgeProtocolTest {
     }
 
     @Test
-    fun testCreateInitialReaderConfig() {
-        val settings = ReadingSettings(
-            fontSizeSp = 18f,
-            lineHeightMultiplier = 1.5f,
-            paragraphSpacingDp = 10f,
-            fontPreset = "noto_sans",
-            pageMode = PageMode.Horizontal,
-            pageTurnAnimation = PageTurnAnimation.Slide,
-            tapSidesToTurn = true
-        )
-
-        val config = EpubSliceMapper.createInitialReaderConfig(
+    fun testChapterBundlePayloadSerialization() {
+        val payload = ChapterBundlePayload(
             chapterIndex = 2,
-            initialProgress = 0.35f,
-            initialCharOffset = 120,
-            settings = settings,
-            bgHex = "#FFFFFF",
-            fgHex = "#000000",
-            isDark = false,
-            scrollOverlapPx = 40f,
-            totalChapters = 10,
-            minChapterIndex = 0,
-            chapterUrls = listOf("url1", "url2"),
-            requestId = 1002L
+            externalCssUrls = listOf("/books/uuid-42/Styles/main.css"),
+            inlineCss = ".title { color: red; }",
+            bodyClasses = listOf("calibre"),
+            sectionHtml = "<section id=\"chapter-2\" class=\"mr-chapter\" data-chapter-index=\"2\"><p>Text</p></section>"
         )
-
-        assertEquals(2, config.chapterIndex)
-        assertEquals(0.35f, config.initialProgress, 0.001f)
-        assertEquals(120, config.initialCharOffset)
-        assertEquals("#FFFFFF", config.bgHex)
-        assertEquals("#000000", config.fgHex)
-        assertEquals(18f, config.fontSizePx, 0.001f)
-        assertEquals(1.5f, config.lineHeightMultiplier, 0.001f)
-        assertEquals(10f, config.paraSpacingPx, 0.001f)
-        assertEquals(ReaderPageMode.PAGED, config.pageMode)
-        assertEquals(ReaderPageTurnAnimation.SLIDE, config.pageTurnAnimation)
-        assertEquals("sans-serif", config.fontFamily)
-        assertEquals(1.0f, config.imgBrightness, 0.001f)
-        assertEquals(10, config.totalChapters)
-        assertEquals(0, config.minChapterIndex)
-        assertEquals(listOf("url1", "url2"), config.chapterUrls)
-        assertEquals(1002L, config.requestId)
-        assertTrue(config.styleClasses.isEmpty())
-        assertNotNull(config.tapConfig)
-        assertTrue(config.tapConfig!!.tapSidesToTurn)
+        val encoded = ReaderJson.encodeToString(payload)
+        val decoded = ReaderJson.decodeFromString<ChapterBundlePayload>(encoded)
+        assertEquals(payload, decoded)
     }
 
     @Test
@@ -351,7 +315,7 @@ class EpubBridgeProtocolTest {
             }
         """.trimIndent()
 
-        val parsed = EpubBridgeHandler.parseEvent("TEXT_SELECTION_CHANGED", eventJson)
+        val parsed = WebBridgeHandler.parseEvent("TEXT_SELECTION_CHANGED", eventJson)
         assertTrue(parsed is ReaderOutboundEvent.TextSelectionChanged)
         val sel = parsed as ReaderOutboundEvent.TextSelectionChanged
         assertTrue(sel.active)

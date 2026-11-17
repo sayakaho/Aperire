@@ -13,21 +13,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.storage.ReaderResourceStorage
 import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
 
-// =============================================================================
-// 阅读器纸张与排版色彩体系 (Reading Colors)
-// =============================================================================
+private const val SURFACE_LIGHTNESS_OFFSET = 0.05f
+private const val ON_SURFACE_FG_RATIO = 0.7f
+private const val ON_SURFACE_BG_RATIO = 0.3f
 
-/**
- * 阅读器正文渲染专用色彩方案。
- *
- * 独立于全局 Material 3 动态色彩体系，专职负责纸张背景、文字排版、状态栏遮罩与页脚色阶。
- */
 @Immutable
 data class ReadingColors(
     val background: Color,
@@ -37,9 +33,6 @@ data class ReadingColors(
     val isDark: Boolean
 )
 
-/**
- * 内置阅读器主题模板规范定义（单一事实源 SSOT）。
- */
 data class BuiltInReaderTheme(
     val id: String,
     @get:StringRes val nameRes: Int,
@@ -48,18 +41,13 @@ data class BuiltInReaderTheme(
     val darkBgHex: String,
     val darkTextHex: String
 ) {
-    /** 将内置模板转换为领域层持久化主题模型。 */
     fun toReaderThemeItem(name: String): ReaderThemeItem =
         ReaderThemeItem(id, name, true, lightBgHex, lightTextHex, darkBgHex, darkTextHex)
 
-    /** 根据明暗模式将当前内置主题模板解析为 [ReadingColors] 运行时模型。 */
     fun toReadingColors(isDark: Boolean): ReadingColors =
         computeReadingColors(if (isDark) darkBgHex else lightBgHex, if (isDark) darkTextHex else lightTextHex, isDark)
 }
 
-/**
- * 官方 5 大经典内置阅读器预设主题单一事实源（纸张 Paper、麦芒 Wheat、初草 Grass、深海 Deep Sea、落日 Sunset）。
- */
 val BuiltInReaderThemes: List<BuiltInReaderTheme> = listOf(
     BuiltInReaderTheme("paper", R.string.theme_paper, "#F9F9FA", "#18191B", "#000000", "#ADADAD"),
     BuiltInReaderTheme(ReadingSettings.DEFAULT_THEME_ID, R.string.theme_wheat, "#F5EEDC", "#382B1E", "#181512", "#C8BEB0"),
@@ -68,12 +56,20 @@ val BuiltInReaderThemes: List<BuiltInReaderTheme> = listOf(
     BuiltInReaderTheme("sunset", R.string.theme_sunset, "#FBF0E6", "#3D2618", "#1B1410", "#D1BAA8")
 )
 
-private fun defaultBuiltInTheme(): BuiltInReaderTheme =
-    BuiltInReaderThemes.firstOrNull { it.id == ReadingSettings.DEFAULT_THEME_ID } ?: BuiltInReaderThemes[1]
+val LocalReadingColors = staticCompositionLocalOf { defaultBuiltInTheme().toReadingColors(isDark = false) }
 
-/**
- * 供 Compose UI 快速获取带当前语言本地化名称的内置主题列表。
- */
+data class ReaderFontOption(
+    val id: String,
+    @get:StringRes val titleRes: Int,
+    @get:StringRes val descRes: Int? = null,
+    val fontFamily: FontFamily
+)
+
+val DefaultReaderFontOptions: List<ReaderFontOption> = listOf(
+    ReaderFontOption("system", R.string.reader_settings_font_system, R.string.reader_font_settings_font_sans_desc, FontFamily.Default),
+    ReaderFontOption("serif", R.string.reader_font_settings_font_serif, R.string.reader_font_settings_font_serif_desc, FontFamily.Serif)
+)
+
 @Composable
 fun rememberBuiltInReaderThemes(): List<ReaderThemeItem> {
     val resources = LocalContext.current.resources
@@ -82,57 +78,20 @@ fun rememberBuiltInReaderThemes(): List<ReaderThemeItem> {
     }
 }
 
-/**
- * 将领域层通用主题配置项根据当前明暗状态解析为完整的 [ReadingColors] 运行时模型。
- */
-fun ReaderThemeItem.toReadingColors(isDark: Boolean): ReadingColors =
-    computeReadingColors(if (isDark) darkBgHex else lightBgHex, if (isDark) darkTextHex else lightTextHex, isDark)
-
-/**
- * 根据背景色与前景色计算纸张、表面阶调与正文色值的单一事实源纯函数。
- */
-internal fun computeReadingColors(
-    bgHex: String,
-    fgHex: String,
-    isDark: Boolean
-): ReadingColors {
-    val bg = parseHexColor(bgHex)
-    val fg = parseHexColor(fgHex)
-
-    val surface = if (isDark) {
-        Color(
-            red = (bg.red + 0.05f).coerceAtMost(1f),
-            green = (bg.green + 0.05f).coerceAtMost(1f),
-            blue = (bg.blue + 0.05f).coerceAtMost(1f),
-            alpha = 1f
-        )
-    } else {
-        Color(
-            red = (bg.red - 0.05f).coerceAtLeast(0f),
-            green = (bg.green - 0.05f).coerceAtLeast(0f),
-            blue = (bg.blue - 0.05f).coerceAtLeast(0f),
-            alpha = 1f
-        )
+@Composable
+fun ReadingThemeProvider(
+    settings: ReadingSettings,
+    content: @Composable () -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    val readingColors = remember(settings, isDark) {
+        settings.resolveColors(isDark)
     }
-    val onSurface = Color(
-        red = (fg.red * 0.7f + bg.red * 0.3f),
-        green = (fg.green * 0.7f + bg.green * 0.3f),
-        blue = (fg.blue * 0.7f + bg.blue * 0.3f),
-        alpha = 1f
-    )
-
-    return ReadingColors(
-        background = bg,
-        onBackground = fg,
-        surface = surface,
-        onSurface = onSurface,
-        isDark = isDark
-    )
+    CompositionLocalProvider(LocalReadingColors provides readingColors) {
+        content()
+    }
 }
 
-/**
- * 从阅读器偏好与系统深色模式状态中解析当前应生效的 [ReadingColors]。
- */
 fun ReadingSettings.resolveColors(isSystemInDark: Boolean): ReadingColors {
     val isDark = when (themeMode) {
         DarkModePreference.System -> isSystemInDark
@@ -148,49 +107,9 @@ fun ReadingSettings.resolveColors(isSystemInDark: Boolean): ReadingColors {
     return builtIn.toReadingColors(isDark)
 }
 
-/** 全局阅读色彩方案 CompositionLocal，默认使用麦芒小麦色（Wheat）。 */
-val LocalReadingColors = staticCompositionLocalOf { defaultBuiltInTheme().toReadingColors(isDark = false) }
+fun ReaderThemeItem.toReadingColors(isDark: Boolean): ReadingColors =
+    computeReadingColors(if (isDark) darkBgHex else lightBgHex, if (isDark) darkTextHex else lightTextHex, isDark)
 
-/**
- * 阅读器专属色彩上下文提供器（基于阅读设置动态解析）。
- */
-@Composable
-fun ReadingThemeProvider(
-    settings: ReadingSettings,
-    content: @Composable () -> Unit
-) {
-    val isDark = isSystemInDarkTheme()
-    val readingColors = remember(settings, isDark) {
-        settings.resolveColors(isDark)
-    }
-    CompositionLocalProvider(LocalReadingColors provides readingColors) {
-        content()
-    }
-}
-
-// =============================================================================
-// 阅读器正文字体体系 (Reader Typography)
-// =============================================================================
-
-/**
- * 阅读器内置字体选项数据规范模型。
- */
-data class ReaderFontOption(
-    val id: String,
-    @get:StringRes val titleRes: Int,
-    @get:StringRes val descRes: Int? = null,
-    val fontFamily: FontFamily
-)
-
-/** 内置默认系统字体选项列表。 */
-val DefaultReaderFontOptions: List<ReaderFontOption> = listOf(
-    ReaderFontOption("system", R.string.reader_settings_font_system, R.string.reader_font_settings_font_sans_desc, FontFamily.Default),
-    ReaderFontOption("serif", R.string.reader_font_settings_font_serif, R.string.reader_font_settings_font_serif_desc, FontFamily.Serif)
-)
-
-/**
- * 将偏好配置项中的字体 ID 安全转换为对应的 Compose [FontFamily]。
- */
 fun String?.toReaderFontFamily(): FontFamily = when (this) {
     "serif", "noto_serif" -> FontFamily.Serif
     "noto_sans" -> FontFamily.SansSerif
@@ -198,9 +117,6 @@ fun String?.toReaderFontFamily(): FontFamily = when (this) {
     else -> FontFamily.Default
 }
 
-/**
- * 统一解析阅读器字体族，优先匹配本地导入字体，其次匹配内置选项与通用回退。
- */
 fun resolveReaderFontFamily(
     context: Context,
     fontPreset: String,
@@ -208,7 +124,7 @@ fun resolveReaderFontFamily(
 ): FontFamily {
     val custom = customFonts.find { it.id == fontPreset }
     if (custom != null) {
-        val file = context.filesDir.resolve("fonts").resolve(custom.fileName)
+        val file = ReaderResourceStorage.resolveFontFile(context, custom.fileName)
         if (file.exists()) {
             runCatching {
                 val typeface = Typeface.createFromFile(file)
@@ -219,3 +135,45 @@ fun resolveReaderFontFamily(
     return DefaultReaderFontOptions.find { it.id == fontPreset }?.fontFamily
         ?: fontPreset.toReaderFontFamily()
 }
+
+internal fun computeReadingColors(
+    bgHex: String,
+    fgHex: String,
+    isDark: Boolean
+): ReadingColors {
+    val bg = parseHexColor(bgHex)
+    val fg = parseHexColor(fgHex)
+
+    val surface = if (isDark) {
+        Color(
+            red = (bg.red + SURFACE_LIGHTNESS_OFFSET).coerceAtMost(1f),
+            green = (bg.green + SURFACE_LIGHTNESS_OFFSET).coerceAtMost(1f),
+            blue = (bg.blue + SURFACE_LIGHTNESS_OFFSET).coerceAtMost(1f),
+            alpha = 1f
+        )
+    } else {
+        Color(
+            red = (bg.red - SURFACE_LIGHTNESS_OFFSET).coerceAtLeast(0f),
+            green = (bg.green - SURFACE_LIGHTNESS_OFFSET).coerceAtLeast(0f),
+            blue = (bg.blue - SURFACE_LIGHTNESS_OFFSET).coerceAtLeast(0f),
+            alpha = 1f
+        )
+    }
+    val onSurface = Color(
+        red = (fg.red * ON_SURFACE_FG_RATIO + bg.red * ON_SURFACE_BG_RATIO),
+        green = (fg.green * ON_SURFACE_FG_RATIO + bg.green * ON_SURFACE_BG_RATIO),
+        blue = (fg.blue * ON_SURFACE_FG_RATIO + bg.blue * ON_SURFACE_BG_RATIO),
+        alpha = 1f
+    )
+
+    return ReadingColors(
+        background = bg,
+        onBackground = fg,
+        surface = surface,
+        onSurface = onSurface,
+        isDark = isDark
+    )
+}
+
+private fun defaultBuiltInTheme(): BuiltInReaderTheme =
+    BuiltInReaderThemes.firstOrNull { it.id == ReadingSettings.DEFAULT_THEME_ID } ?: BuiltInReaderThemes[1]

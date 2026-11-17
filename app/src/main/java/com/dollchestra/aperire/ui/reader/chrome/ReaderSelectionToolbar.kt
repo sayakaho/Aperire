@@ -1,8 +1,11 @@
 package com.dollchestra.aperire.ui.reader.chrome
 
+import android.app.SearchManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -38,28 +41,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.SelectionAnchorMath
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 
-/**
- * 选中文本时的瞬态悬浮操作工具栏。
- *
- * 专注于小说阅读场景下的即时动作（查词/翻译、复制、书内搜索、系统分享），
- * 不维护任何持久化状态，随选区释放即刻销毁。
- */
 @Composable
-fun FloatingSelectionToolbar(
+fun ReaderSelectionToolbar(
     visible: Boolean,
     position: SelectionAnchorMath.ToolbarPosition,
     onCopy: () -> Unit,
@@ -93,29 +94,13 @@ fun FloatingSelectionToolbar(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
-        ) + scaleIn(
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            ),
+        enter = fadeIn(animationSpec = MotionTokens.smoothPlacement()) + scaleIn(
+            animationSpec = MotionTokens.bouncyInteractive(),
             transformOrigin = transformOrigin,
             initialScale = 0.85f
         ),
-        exit = fadeOut(
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessHigh
-            )
-        ) + scaleOut(
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessHigh
-            ),
+        exit = fadeOut(animationSpec = MotionTokens.smoothPlacement()) + scaleOut(
+            animationSpec = MotionTokens.smoothPlacement(),
             transformOrigin = transformOrigin,
             targetScale = 0.9f
         ),
@@ -139,7 +124,6 @@ fun FloatingSelectionToolbar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                // 1. 复制
                 IconButton(
                     onClick = onCopy,
                     modifier = Modifier.size(36.dp)
@@ -152,7 +136,6 @@ fun FloatingSelectionToolbar(
                     )
                 }
 
-                // 2. 首选查词/翻译应用快捷方式（若设备上存在）
                 if (primaryAction != null) {
                     IconButton(
                         onClick = { onProcessTextAction(primaryAction) },
@@ -177,7 +160,6 @@ fun FloatingSelectionToolbar(
                     }
                 }
 
-                // 3. 书内搜索
                 IconButton(
                     onClick = onSearch,
                     modifier = Modifier.size(36.dp)
@@ -197,7 +179,6 @@ fun FloatingSelectionToolbar(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                 )
 
-                // 4. 更多菜单（展开其他三方查词翻译、网页搜索、系统分享）
                 Box {
                     IconButton(
                         onClick = { showMoreMenu = true },
@@ -283,6 +264,77 @@ fun FloatingSelectionToolbar(
                     }
                 }
             }
+        }
+    }
+}
+
+data class ProcessTextAction(
+    val id: String,
+    val label: String,
+    val icon: ImageBitmap?,
+    val component: ComponentName
+)
+
+object ProcessTextHelper {
+
+    fun queryProcessTextActions(context: Context): List<ProcessTextAction> {
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain")
+        val resolvedList = pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        val selfPackage = context.packageName
+
+        return resolvedList.mapNotNull { info ->
+            val activityInfo = info.activityInfo ?: return@mapNotNull null
+            if (activityInfo.packageName == selfPackage) return@mapNotNull null
+
+            val label = info.loadLabel(pm).toString().takeIf { it.isNotBlank() }
+                ?: activityInfo.name.substringAfterLast('.')
+            val iconBitmap = runCatching {
+                info.loadIcon(pm)?.toBitmap(48, 48)?.asImageBitmap()
+            }.getOrNull()
+
+            ProcessTextAction(
+                id = "${activityInfo.packageName}/${activityInfo.name}",
+                label = label,
+                icon = iconBitmap,
+                component = ComponentName(activityInfo.packageName, activityInfo.name)
+            )
+        }
+    }
+
+    fun executeProcessText(context: Context, text: String, component: ComponentName) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_PROCESS_TEXT).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_PROCESS_TEXT, text)
+                putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+                this.component = component
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun executeWebSearch(context: Context, text: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_WEB_SEARCH).apply {
+                putExtra(SearchManager.QUERY, text)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun executeShare(context: Context, text: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                putExtra(Intent.EXTRA_TEXT, text)
+                type = "text/plain"
+            }
+            val chooser = Intent.createChooser(intent, null).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            context.startActivity(chooser)
         }
     }
 }

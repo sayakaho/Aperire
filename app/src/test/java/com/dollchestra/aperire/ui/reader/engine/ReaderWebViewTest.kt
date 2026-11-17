@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader.host
+package com.dollchestra.aperire.ui.reader.engine
 
 import android.content.Context
 import android.os.SystemClock
@@ -7,7 +7,6 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.webkit.ValueCallback
 import com.dollchestra.aperire.domain.reader.DampedPullDirection
-import com.dollchestra.aperire.ui.reader.chrome.DampedPullController
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

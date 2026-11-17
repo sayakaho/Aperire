@@ -64,6 +64,30 @@ object ReaderPathMath {
     }
 
     /**
+     * 从虚拟域名 URL（`https://reader.aperire.local/books/{uuid}/...`）或站内绝对/相对路径剥离出归档内部相对路径。
+     */
+    fun extractBookArchivePath(urlOrPath: String): String {
+        if (urlOrPath.startsWith("data:", ignoreCase = true)) return ""
+        val withoutQueryOrHash = urlOrPath.substringBefore('?').substringBefore('#')
+        val decoded = safeDecodeUrl(withoutQueryOrHash)
+        val bookRelative = when {
+            decoded.startsWith(READER_VIRTUAL_ORIGIN, ignoreCase = true) -> {
+                val afterOrigin = decoded.substring(READER_VIRTUAL_ORIGIN.length)
+                if (afterOrigin.startsWith("books/", ignoreCase = true)) {
+                    afterOrigin.substringAfter("books/", "").substringAfter('/', "")
+                } else {
+                    afterOrigin
+                }
+            }
+            decoded.startsWith("/books/", ignoreCase = true) -> {
+                decoded.substring("/books/".length).substringAfter('/', "")
+            }
+            else -> decoded
+        }
+        return normalizePath(bookRelative)
+    }
+
+    /**
      * 根据目标相对路径或带 `#` 锚点的 URL 在章节列表中定位目标章节。
      * 包含锚点时优先精确匹配 `filePath#anchor`，未命中特定锚点时回退匹配基准文件路径。
      */

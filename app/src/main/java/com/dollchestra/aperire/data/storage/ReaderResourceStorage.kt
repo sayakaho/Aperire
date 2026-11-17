@@ -1,0 +1,160 @@
+package com.dollchestra.aperire.data.storage
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * 阅读器全局定制资产（自定义 CSS、导入字体）与插图相册导出存储网关。
+ */
+object ReaderResourceStorage {
+
+    const val CUSTOM_CSS_FILE_NAME = "custom_reader.css"
+    const val FONTS_DIR = "fonts"
+
+    private const val GALLERY_ALBUM_RELATIVE_PATH = "Pictures/Aperire"
+    private const val GALLERY_FILE_PREFIX = "Aperire_"
+    private const val FONT_WARMUP_BYTES = 65536
+
+    @Volatile
+    private var cachedCustomCss: String? = null
+
+    fun customCssFile(context: Context): File =
+        context.filesDir.resolve(CUSTOM_CSS_FILE_NAME)
+
+    fun hasCustomCss(context: Context): Boolean =
+        readCustomCss(context).isNotEmpty()
+
+    fun readCustomCss(context: Context): String {
+        cachedCustomCss?.let { return it }
+        return synchronized(this) {
+            cachedCustomCss ?: run {
+                val file = customCssFile(context)
+                val content = if (file.exists() && file.length() > 0L) file.readText() else ""
+                cachedCustomCss = content
+                content
+            }
+        }
+    }
+
+    fun writeCustomCss(context: Context, cssText: String) {
+        synchronized(this) {
+            customCssFile(context).writeText(cssText)
+            cachedCustomCss = cssText
+        }
+    }
+
+    fun deleteCustomCss(context: Context) {
+        synchronized(this) {
+            val file = customCssFile(context)
+            if (file.exists()) {
+                file.delete()
+            }
+            cachedCustomCss = ""
+        }
+    }
+
+    fun fontsDir(context: Context): File =
+        context.filesDir.resolve(FONTS_DIR)
+
+    fun resolveFontFile(context: Context, fileName: String): File =
+        fontsDir(context).resolve(fileName)
+
+    fun importFontFromUri(context: Context, uri: Uri, fileName: String): File? {
+        val dir = fontsDir(context)
+        if (!dir.exists()) dir.mkdirs()
+        val targetFile = dir.resolve(fileName)
+        val copySuccess = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                targetFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+        }.isSuccess
+
+        if (!copySuccess || !targetFile.exists() || targetFile.length() == 0L) {
+            targetFile.delete()
+            return null
+        }
+        return targetFile
+    }
+
+    fun deleteFontFile(context: Context, fileName: String) {
+        val file = resolveFontFile(context, fileName)
+        if (file.exists()) {
+            file.delete()
+        }
+    }
+
+    fun warmupFontFiles(context: Context) {
+        runCatching {
+            val dir = fontsDir(context)
+            if (dir.exists() && dir.isDirectory) {
+                val fontFiles = dir.listFiles()?.filter { it.isFile } ?: return
+                val buf = ByteArray(FONT_WARMUP_BYTES)
+                for (file in fontFiles) {
+                    file.inputStream().use { it.read(buf, 0, buf.size) }
+                }
+            }
+        }
+    }
+
+    suspend fun saveImageToGallery(
+        context: Context,
+        imageBytes: ByteArray,
+        suggestedExt: String = "jpg"
+    ): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val extension = suggestedExt.lowercase().trim().ifEmpty { "jpg" }
+            val mimeType = when (extension) {
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                "gif" -> "image/gif"
+                "svg" -> "image/svg+xml"
+                else -> "image/jpeg"
+            }
+            val filename = "$GALLERY_FILE_PREFIX${System.currentTimeMillis()}.$extension"
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+                put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+                put(MediaStore.Images.Media.RELATIVE_PATH, GALLERY_ALBUM_RELATIVE_PATH)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return@runCatching false
+            var writeSuccess = false
+            try {
+                val outputStream = resolver.openOutputStream(uri)
+                if (outputStream != null) {
+                    outputStream.use { stream ->
+                        stream.write(imageBytes)
+                        stream.flush()
+                    }
+                    writeSuccess = true
+                }
+            } catch (_: Exception) {
+                writeSuccess = false
+            }
+
+            if (writeSuccess) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                }
+                true
+            } else {
+                resolver.delete(uri, null, null)
+                false
+            }
+        }.getOrDefault(false)
+    }
+}

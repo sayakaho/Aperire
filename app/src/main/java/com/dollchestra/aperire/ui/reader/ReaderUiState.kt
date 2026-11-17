@@ -4,9 +4,6 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
-import com.dollchestra.aperire.domain.reader.PhysicalPageTable
-import com.dollchestra.aperire.domain.reader.ReadingSettings
-import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarMetrics
 
 sealed interface ReaderNavigationPhase {
     val confirmedChapterIndex: Int
@@ -35,12 +32,6 @@ sealed interface BookContentState {
     data class Error(val reason: BookContentErrorReason) : BookContentState
 }
 
-/**
- * 阅读器主界面不可变 UI 状态载体。
- *
- * 作为阅读器单向数据流的单真实源视图映射，由 [ReaderViewModel] 统一发布；
- * 寻址周期与代际唯一收敛于 [navigationPhase]，[seekRequestId] 仅作为对外派生投影。
- */
 data class ReaderUiState(
     val book: Book? = null,
     val chapters: List<Chapter> = emptyList(),
@@ -66,6 +57,9 @@ data class ReaderUiState(
 ) {
     val seekRequestId: Long
         get() = (navigationPhase as? ReaderNavigationPhase.Seeking)?.epoch ?: 0L
+
+    val targetChapterIndex: Int
+        get() = (navigationPhase as? ReaderNavigationPhase.Seeking)?.targetChapterIndex ?: currentChapterIndex
 
     fun isChapterCover(chapterIndex: Int): Boolean {
         val activeBook = book ?: return false
@@ -132,44 +126,3 @@ data class ReaderUiState(
         return result
     }
 }
-
-/**
- * 阅读界面顶部与底部状态栏的业务度量数据快照。
- */
-fun ReaderStatusBarMetrics.Companion.from(
-    uiState: ReaderUiState,
-    pageTable: PhysicalPageTable,
-    standardPageCharCount: Int = ReadingSettings.DEFAULT.standardPageCharCount
-): ReaderStatusBarMetrics {
-    val totalChapters = uiState.chapters.size.coerceAtLeast(1)
-    val currentChapterTitle = uiState.chapters.getOrNull(uiState.currentChapterIndex)?.title ?: ""
-    val currentProgressPercent = uiState.currentProgressPercent
-    val currentChapterProgress = uiState.currentChapterProgress
-    val chapterNumber = (uiState.currentChapterIndex + 1).coerceIn(1, totalChapters)
-
-    val totalChars = if ((uiState.book?.wordCount ?: 0L) > 0L) {
-        uiState.book!!.wordCount
-    } else if (uiState.totalBytes > 1L) {
-        uiState.totalBytes / 2L
-    } else {
-        pageTable.totalPhysicalPages.toLong() * standardPageCharCount
-    }.coerceAtLeast(1L)
-
-    val safeCharsPerPage = standardPageCharCount.coerceAtLeast(100)
-    val totalStandardPages = ((totalChars + safeCharsPerPage - 1) / safeCharsPerPage).toInt().coerceAtLeast(1)
-    val currentReadChars = (totalChars.toDouble() * currentProgressPercent.toDouble()).toLong()
-    val currentStandardPage = ((currentReadChars / safeCharsPerPage).toInt() + 1).coerceIn(1, totalStandardPages)
-
-    return ReaderStatusBarMetrics(
-        chapterTitle = currentChapterTitle,
-        chapterNumber = chapterNumber,
-        totalChapters = totalChapters,
-        currentPage = uiState.currentPage,
-        totalPages = uiState.totalPages,
-        progressPercent = currentProgressPercent,
-        chapterProgress = currentChapterProgress,
-        currentStandardPage = currentStandardPage,
-        totalStandardPages = totalStandardPages
-    )
-}
-

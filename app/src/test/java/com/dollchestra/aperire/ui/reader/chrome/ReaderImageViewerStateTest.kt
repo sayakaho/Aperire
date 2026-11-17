@@ -2,6 +2,7 @@ package com.dollchestra.aperire.ui.reader.chrome
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import com.dollchestra.aperire.domain.book.BookIllustration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -192,5 +193,32 @@ class ReaderImageViewerStateTest {
         assertEquals(2.0f, pageState.scale, 0.0001f)
         assertEquals(300f, pageState.offsetX, 0.0001f)
         assertEquals(-400f, pageState.offsetY, 0.0001f)
+    }
+
+    @Test
+    fun testResolveGalleryItemsMatchesClickedUrlToBookIllustrations() {
+        val illustrations = listOf(
+            BookIllustration("OEBPS/Images/p1.jpg", 0, "序章", "图1", 800, 1200),
+            BookIllustration("OEBPS/Images/p2.jpg", 1, "第一章", "图2", 800, 1200),
+            BookIllustration("OEBPS/Images/p3.jpg", 2, "第二章", "图3", 800, 1200)
+        )
+        val preview = ReaderImagePreview(
+            url = "https://reader.aperire.local/books/book-abc/OEBPS/Images/p2.jpg",
+            alt = "图2",
+            width = 800,
+            height = 1200
+        )
+
+        val (items, initialIdx) = resolveGalleryItems(
+            preview = preview,
+            bookId = 1L,
+            illustrations = illustrations,
+            currentChapterIndex = 1,
+            currentChapterTitle = "第一章"
+        )
+        assertEquals(3, items.size)
+        assertEquals(1, initialIdx)
+        assertEquals("第一章", items[initialIdx].chapterTitle)
+        assertTrue(items[initialIdx].key.startsWith("1_"))
     }
 }

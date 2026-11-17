@@ -70,19 +70,11 @@ import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** 阅读器全书导航 Tab（目录与书签） */
 enum class ReaderNavigationTab {
     Toc,
     Bookmarks
 }
 
-/**
- * 阅读器统一全书导航底部抽屉。
- *
- * 采用同轴字阶升降梯与两行式排版 Header：
- * - 第一行：主标题左对齐，数量右对齐；
- * - 第二行：次级标题正下方放置（支持按压微回弹与流转提示，点击升格为主标题）。
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReaderNavigationSheet(
@@ -276,15 +268,6 @@ fun ReaderNavigationSheetContent(
     }
 }
 
-/**
- * 同轴字阶升降梯两行式 Header。
- *
- * 核心动效：
- * - 目录与书签两个词项共用垂直轴轨道，通过 GPU 加速的 [graphicsLayer] 平滑执行位移与字阶缩放；
- * - 激活项升格至第一行（22sp Bold，100% 实色），未激活项降格至第二行（15sp SemiBold，48% 灰度）；
- * - 次位项按下时伴随弹簧微缩回弹（Scale 0.94f），右侧优雅伴随微型指示箭号；
- * - 第一行右侧数量采用垂直流式切换，永不产生水平折行挤压。
- */
 @Composable
 private fun TypographicLiftOrbitHeader(
     currentTab: ReaderNavigationTab,
@@ -354,9 +337,6 @@ private fun TypographicLiftOrbitHeader(
     }
 }
 
-/**
- * 升降梯词项节点。
- */
 @Composable
 private fun OrbitTitleNode(
     title: String,

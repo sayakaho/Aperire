@@ -44,6 +44,8 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import java.util.Locale
 import kotlin.math.roundToInt
 
+// region 1. 入口与配置契约
+
 private val TextAlignOptions = listOf("justify", "left")
 
 @Composable
@@ -117,6 +119,10 @@ internal fun TypographySettingsContent(
         )
     }
 }
+
+// endregion
+
+// region 2. 状态流与分区视图
 
 @Composable
 private fun FontAndStylesSection(
@@ -224,7 +230,7 @@ private fun LayoutAndSpacingSection(
             item(key = "lineHeight") {
                 SegmentedSliderItem(
                     title = stringResource(R.string.reader_settings_line_height),
-                    valueBadgeText = stringResource(R.string.reader_settings_line_height_val, String.format(Locale.US, "%.2fx", settings.lineHeightMultiplier)),
+                    valueBadgeText = stringResource(R.string.reader_settings_line_height_val, String.format(Locale.US, "%.2f", settings.lineHeightMultiplier)),
                     value = settings.lineHeightMultiplier,
                     onValueChange = { onAction(TypographyAction.SetLineHeightMultiplier(it)) },
                     onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
@@ -254,7 +260,7 @@ private fun LayoutAndSpacingSection(
             item(key = "letterSpacing") {
                 SegmentedSliderItem(
                     title = stringResource(R.string.reader_settings_letter_spacing),
-                    valueBadgeText = stringResource(R.string.reader_settings_letter_spacing_val, String.format(Locale.US, "%.1f sp", settings.letterSpacingSp)),
+                    valueBadgeText = stringResource(R.string.reader_settings_letter_spacing_val, String.format(Locale.US, "%.1f", settings.letterSpacingSp)),
                     value = settings.letterSpacingSp,
                     onValueChange = { onAction(TypographyAction.SetLetterSpacingSp(it)) },
                     onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
@@ -269,7 +275,7 @@ private fun LayoutAndSpacingSection(
             item(key = "wordSpacing") {
                 SegmentedSliderItem(
                     title = stringResource(R.string.reader_settings_word_spacing),
-                    valueBadgeText = stringResource(R.string.reader_settings_word_spacing_val, String.format(Locale.US, "%.1f sp", settings.wordSpacingSp)),
+                    valueBadgeText = stringResource(R.string.reader_settings_word_spacing_val, String.format(Locale.US, "%.1f", settings.wordSpacingSp)),
                     value = settings.wordSpacingSp,
                     onValueChange = { onAction(TypographyAction.SetWordSpacingSp(it)) },
                     onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
@@ -365,6 +371,10 @@ private fun AdvancedTypographySection(
     }
 }
 
+// endregion
+
+// region 3. 弹窗与高级交互
+
 @Composable
 private fun DisabledCssFiltersDialog(
     disabledFilters: Set<String>,
@@ -398,6 +408,10 @@ private fun DisabledCssFiltersDialog(
     )
 }
 
+// endregion
+
+// region 4. 预览与底层工具
+
 @Preview(name = "Typography Settings Content Preview", showBackground = true)
 @Composable
 private fun TypographySettingsContentPreview() {
@@ -410,3 +424,5 @@ private fun TypographySettingsContentPreview() {
         )
     }
 }
+
+// endregion

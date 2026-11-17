@@ -9,20 +9,38 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.dollchestra.aperire.ui.reader.LocalVolumeKeyDispatcher
-import com.dollchestra.aperire.ui.reader.VolumeKeyDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
-/**
- * 物理音量键翻页生命周期监听与副作用绑定组件。
- *
- * 监听全局 [VolumeKeyDispatcher] 分发的硬件音量加减按键，根据 [reverse]
- * 方向反转配置，向当前活动画布派发向后或向前翻页意图。
- */
+private const val MIN_AUTO_TURN_INTERVAL_SECONDS = 3
+private const val MAX_AUTO_TURN_INTERVAL_SECONDS = 30
+private const val MILLIS_PER_SECOND = 1000L
+
+fun interface VolumeKeyDispatcher {
+    fun setListener(listener: ((keyCode: Int, isDown: Boolean) -> Boolean)?)
+}
+
+val LocalVolumeKeyDispatcher = staticCompositionLocalOf<VolumeKeyDispatcher?> { null }
+
+class VolumeKeyManager : VolumeKeyDispatcher {
+    private var listener: ((keyCode: Int, isDown: Boolean) -> Boolean)? = null
+
+    override fun setListener(listener: ((keyCode: Int, isDown: Boolean) -> Boolean)?) {
+        this.listener = listener
+    }
+
+    fun handleKeyEvent(keyCode: Int, isDown: Boolean): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            return listener?.invoke(keyCode, isDown) == true
+        }
+        return false
+    }
+}
+
 @Composable
 fun ReaderVolumeKeyEffect(
     enabled: Boolean,
@@ -57,13 +75,6 @@ fun ReaderVolumeKeyEffect(
     }
 }
 
-/**
- * 定时自动翻页生命周期副作用组件。
- *
- * 当自动翻页功能开启、未处于临时暂停态（如正在呼出控制栏或未完成初始化），
- * 且页面生命周期处于 [Lifecycle.State.RESUMED] 活跃前台时，按设定间隔时间循环触发向后翻页。
- * 离开前台时自动挂起协程，杜绝后台空转。
- */
 @Composable
 fun ReaderAutoTurnEffect(
     enabled: Boolean,
@@ -90,7 +101,10 @@ fun ReaderAutoTurnEffect(
 
     LaunchedEffect(enabled, intervalSeconds, paused, isResumed) {
         if (enabled && !paused && isResumed) {
-            val intervalMs = intervalSeconds.coerceIn(3, 30) * 1000L
+            val intervalMs = intervalSeconds.coerceIn(
+                MIN_AUTO_TURN_INTERVAL_SECONDS,
+                MAX_AUTO_TURN_INTERVAL_SECONDS
+            ) * MILLIS_PER_SECOND
             while (isActive) {
                 delay(intervalMs)
                 currentOnTurnPage()

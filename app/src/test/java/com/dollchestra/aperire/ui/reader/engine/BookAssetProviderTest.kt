@@ -1,12 +1,28 @@
-package com.dollchestra.aperire.ui.reader.host
+package com.dollchestra.aperire.ui.reader.engine
 
+import android.content.ComponentCallbacks2
 import android.content.Context
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
-import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.ChapterBundlePayload
+import com.dollchestra.aperire.domain.reader.READER_VIRTUAL_ORIGIN
+import com.dollchestra.aperire.domain.reader.ReaderJson
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.nio.channels.FileChannel
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,19 +40,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
-import java.nio.channels.FileChannel
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -52,12 +55,13 @@ class BookAssetProviderTest {
 
     @After
     fun tearDown() {
+        BookSessionPool.trimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
         tempFiles.forEach { it.delete() }
         tempFiles.clear()
     }
 
     @Test
-    fun close_beforeAnyAccess_neverOpensHandlesAndReturns404ForVirtualDomain() = runBlocking {
+    fun close_beforeAnyAccess_neverOpensHandlesAndReturns404ForVirtualOrigin() = runBlocking {
         val epubFile = createTempEpubFile(chapterCount = 2)
         val epubChapters = createEpubChapters(bookId = 1L, count = 2)
         val epubOpenCount = AtomicInteger(0)
@@ -74,13 +78,13 @@ class BookAssetProviderTest {
         assertTrue(epubProvider.closed)
         assertFalse(epubProvider.hasOpenArchive())
 
-        val chapterResp = epubProvider.provideAsset("${epubProvider.virtualDomain}Text/ch0.xhtml")
+        val chapterResp = epubProvider.provideAsset("${epubProvider.virtualDomain}Text/ch0.xhtml?__chapter=0")
         assertNotNull(chapterResp)
         assertEquals(404, chapterResp?.statusCode)
 
-        val themeResp = epubProvider.provideAsset("${epubProvider.virtualDomain}__aperire_theme.css")
-        assertNotNull(themeResp)
-        assertEquals(404, themeResp?.statusCode)
+        val shellResp = epubProvider.provideAsset(ReaderAssetCache.SHELL_URL)
+        assertNotNull(shellResp)
+        assertEquals(404, shellResp?.statusCode)
 
         assertNull(epubProvider.provideAsset("https://example.com/outside.html"))
         assertNull(epubProvider.provideAsset(null))
@@ -119,7 +123,7 @@ class BookAssetProviderTest {
         assertTrue(txtProvider.closed)
         assertFalse(txtProvider.hasOpenTxtChannel())
 
-        val txtResp = txtProvider.provideAsset("${txtProvider.virtualDomain}chapter_0.html")
+        val txtResp = txtProvider.provideAsset("${txtProvider.virtualDomain}chapter_0.html?__chapter=0")
         assertNotNull(txtResp)
         assertEquals(404, txtResp?.statusCode)
 
@@ -140,6 +144,41 @@ class BookAssetProviderTest {
     }
 
     @Test
+    fun globalShellAndImmutableAssets_returnExpectedCacheHeaders() {
+        val version = ReaderAssetCache.getAssetVersion(context)
+        assertTrue(version.isNotEmpty())
+
+        val shellResp = ReaderAssetCache.provideGlobalAsset(context, ReaderAssetCache.SHELL_URL)
+        assertNotNull(shellResp)
+        assertEquals(200, shellResp?.statusCode)
+        assertEquals("text/html", shellResp?.mimeType)
+        assertEquals("no-cache", shellResp?.responseHeaders?.get("Cache-Control"))
+        val shellText = shellResp?.data?.bufferedReader()?.use { it.readText() }.orEmpty()
+        assertTrue(shellText.contains("/__aperire/v$version/theme.css"))
+        assertTrue(shellText.contains("/__aperire/v$version/bridge.js"))
+
+        val cssResp = ReaderAssetCache.provideGlobalAsset(
+            context,
+            "${READER_VIRTUAL_ORIGIN}__aperire/v$version/theme.css"
+        )
+        assertNotNull(cssResp)
+        assertEquals(200, cssResp?.statusCode)
+        assertEquals("text/css", cssResp?.mimeType)
+        assertEquals("public, max-age=31536000, immutable", cssResp?.responseHeaders?.get("Cache-Control"))
+        cssResp?.data?.close()
+
+        val jsResp = ReaderAssetCache.provideGlobalAsset(
+            context,
+            "${READER_VIRTUAL_ORIGIN}__aperire/v$version/bridge.js"
+        )
+        assertNotNull(jsResp)
+        assertEquals(200, jsResp?.statusCode)
+        assertEquals("application/javascript", jsResp?.mimeType)
+        assertEquals("public, max-age=31536000, immutable", jsResp?.responseHeaders?.get("Cache-Control"))
+        jsResp?.data?.close()
+    }
+
+    @Test
     fun close_afterOpen_closesEpubArchiveIsIdempotentAndPreventsReopening() {
         val epubFile = createTempEpubFile(chapterCount = 1)
         val chapters = createEpubChapters(bookId = 10L, count = 1)
@@ -155,10 +194,14 @@ class BookAssetProviderTest {
             }
         )
 
-        val initialResp = provider.provideAsset("${provider.virtualDomain}Text/ch0.xhtml")
+        val initialResp = provider.provideAsset("${provider.virtualDomain}Text/ch0.xhtml?__chapter=0")
         assertNotNull(initialResp)
         assertEquals(200, initialResp?.statusCode)
-        initialResp?.data?.close()
+        assertEquals("application/json", initialResp?.mimeType)
+        val jsonBody = initialResp?.data?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val payload = ReaderJson.decodeFromString<ChapterBundlePayload>(jsonBody)
+        assertEquals(0, payload.chapterIndex)
+        assertTrue(payload.sectionHtml.contains("Chapter 0 body content."))
         assertEquals(1, openCount.get())
         assertTrue(provider.hasOpenArchive())
 
@@ -170,7 +213,7 @@ class BookAssetProviderTest {
         val openedArchive = requireNotNull(openedArchiveRef.get())
         assertArchiveClosed(openedArchive)
 
-        val postCloseHtmlResp = provider.provideAsset("${provider.virtualDomain}Text/ch0.xhtml")
+        val postCloseHtmlResp = provider.provideAsset("${provider.virtualDomain}Text/ch0.xhtml?__chapter=0")
         assertNotNull(postCloseHtmlResp)
         assertEquals(404, postCloseHtmlResp?.statusCode)
 
@@ -201,11 +244,14 @@ class BookAssetProviderTest {
             }
         )
 
-        val initialResp = provider.provideAsset("${provider.virtualDomain}chapter_0.html")
+        val initialResp = provider.provideAsset("${provider.virtualDomain}chapter_0.html?__chapter=0")
         assertNotNull(initialResp)
         assertEquals(200, initialResp?.statusCode)
-        val htmlBody = initialResp?.data?.bufferedReader()?.use { it.readText() }.orEmpty()
-        assertTrue(htmlBody.contains("这是本地 TXT 阅读器关闭态测试内容"))
+        assertEquals("application/json", initialResp?.mimeType)
+        val jsonBody = initialResp?.data?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val payload = ReaderJson.decodeFromString<ChapterBundlePayload>(jsonBody)
+        assertEquals(0, payload.chapterIndex)
+        assertTrue(payload.sectionHtml.contains("这是本地 TXT 阅读器关闭态测试内容"))
         assertEquals(1, openCount.get())
         assertTrue(provider.hasOpenTxtChannel())
         assertTrue(requireNotNull(openedChannelRef.get()).isOpen)
@@ -217,11 +263,66 @@ class BookAssetProviderTest {
         assertFalse(provider.hasOpenTxtChannel())
         assertFalse(requireNotNull(openedChannelRef.get()).isOpen)
 
-        val postCloseResp = provider.provideAsset("${provider.virtualDomain}chapter_0.html")
+        val postCloseResp = provider.provideAsset("${provider.virtualDomain}chapter_0.html?__chapter=0")
         assertNotNull(postCloseResp)
         assertEquals(404, postCloseResp?.statusCode)
         assertEquals(1, openCount.get())
         assertFalse(provider.hasOpenTxtChannel())
+    }
+
+    @Test
+    fun preloadChaptersAsync_skipsFullBookHarvestWhenAlreadyPersisted() = runBlocking {
+        val epubFile = createTempEpubFile(chapterCount = 10)
+        val chapters = createEpubChapters(bookId = 25L, count = 10)
+        val provider = createProvider(
+            book = createBook(
+                id = 25L,
+                uuid = "skip-harvest-epub",
+                file = epubFile,
+                format = BookFormat.EPUB,
+                totalChapters = 10,
+                wordCount = 5000L,
+                illustrationsJson = "[]"
+            ),
+            chapters = chapters,
+            archiveFactory = { EpubArchive.open(epubFile) }
+        )
+        val harvestCalled = AtomicBoolean(false)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val job = provider.preloadChaptersAsync(scope, centerChapterIndex = 2) { _, _ ->
+                harvestCalled.set(true)
+            }
+            job.join()
+        } finally {
+            provider.close()
+            scope.cancel()
+        }
+
+        assertFalse(harvestCalled.get())
+    }
+
+    @Test
+    fun bookSessionPool_reusesWarmSessionAcrossCloseAndReopen() {
+        val epubFile = createTempEpubFile(chapterCount = 3)
+        val chapters = createEpubChapters(bookId = 26L, count = 3)
+        val book = createBook(id = 26L, uuid = "pooled-epub", file = epubFile, format = BookFormat.EPUB, totalChapters = 3)
+
+        val provider1 = BookAssetProvider(context, book, { chapters })
+        val resp1 = provider1.provideAsset("${provider1.virtualDomain}Text/ch0.xhtml?__chapter=0")
+        assertEquals(200, resp1?.statusCode)
+        resp1?.data?.close()
+        assertTrue(provider1.hasOpenArchive())
+        provider1.close()
+
+        // Reopening same book reuses warm session and its open archive
+        val provider2 = BookAssetProvider(context, book, { chapters })
+        assertTrue(provider2.hasOpenArchive())
+        val resp2 = provider2.provideAsset("${provider2.virtualDomain}Text/ch0.xhtml?__chapter=0")
+        assertEquals(200, resp2?.statusCode)
+        resp2?.data?.close()
+        provider2.close()
+        BookSessionPool.evict(book.id)
     }
 
     @Test
@@ -248,7 +349,7 @@ class BookAssetProviderTest {
 
         val workerThread = Thread {
             try {
-                responseRef.set(provider.provideAsset("${provider.virtualDomain}Text/ch0.xhtml"))
+                responseRef.set(provider.provideAsset("${provider.virtualDomain}Text/ch0.xhtml?__chapter=0"))
             } catch (t: Throwable) {
                 workerError.set(t)
             }
@@ -311,7 +412,7 @@ class BookAssetProviderTest {
 
         val workerThread = Thread {
             try {
-                responseRef.set(provider.provideAsset("${provider.virtualDomain}chapter_0.html"))
+                responseRef.set(provider.provideAsset("${provider.virtualDomain}chapter_0.html?__chapter=0"))
             } catch (t: Throwable) {
                 workerError.set(t)
             }
@@ -377,7 +478,7 @@ class BookAssetProviderTest {
                     startGate.await(5, TimeUnit.SECONDS)
                     for (i in 0 until 20) {
                         val targetChapter = (workerIdx + i) % chapterCount
-                        val resp = provider.provideAsset("${provider.virtualDomain}Text/ch$targetChapter.xhtml")
+                        val resp = provider.provideAsset("${provider.virtualDomain}Text/ch$targetChapter.xhtml?__chapter=$targetChapter")
                         assertNotNull(resp)
                         resp?.data?.close()
                     }
@@ -414,7 +515,7 @@ class BookAssetProviderTest {
         openedArchives.forEach { assertArchiveClosed(it) }
 
         val opensBeforePostClose = openCount.get()
-        val postCloseResp = provider.provideAsset("${provider.virtualDomain}Text/ch0.xhtml")
+        val postCloseResp = provider.provideAsset("${provider.virtualDomain}Text/ch0.xhtml?__chapter=0")
         assertNotNull(postCloseResp)
         assertEquals(404, postCloseResp?.statusCode)
         assertEquals(opensBeforePostClose, openCount.get())
@@ -460,6 +561,21 @@ class BookAssetProviderTest {
         openedArchives.forEach { assertArchiveClosed(it) }
     }
 
+    @Test
+    fun testAssetProviderMimeTypeMapping() {
+        assertEquals("image/avif", BookAssetProvider.getMimeType("cover.avif"))
+        assertEquals("image/bmp", BookAssetProvider.getMimeType("pic.bmp"))
+        assertEquals("image/x-icon", BookAssetProvider.getMimeType("favicon.ico"))
+        assertEquals("audio/mpeg", BookAssetProvider.getMimeType("voice.mp3"))
+        assertEquals("audio/mp4", BookAssetProvider.getMimeType("audio.m4a"))
+        assertEquals("video/mp4", BookAssetProvider.getMimeType("movie.mp4"))
+        assertEquals("application/vnd.ms-fontobject", BookAssetProvider.getMimeType("font.eot"))
+        assertEquals("font/sfnt", BookAssetProvider.getMimeType("font.sfnt"))
+        assertEquals("font/otf", BookAssetProvider.getMimeType("font.otf"))
+        assertEquals("font/ttf", BookAssetProvider.getMimeType("font.ttf"))
+        assertEquals("font/woff2", BookAssetProvider.getMimeType("font.woff2"))
+    }
+
     private fun createProvider(
         book: Book,
         chapters: List<Chapter>,
@@ -470,14 +586,6 @@ class BookAssetProviderTest {
             context = context,
             book = book,
             chaptersProvider = { chapters },
-            paramsProvider = {
-                BookRenderParams(
-                    settings = ReadingSettings.DEFAULT,
-                    chapter = chapters.first(),
-                    bgHex = "#FFFFFF",
-                    fgHex = "#000000"
-                )
-            },
             archiveFactory = archiveFactory,
             txtChannelFactory = txtChannelFactory
         )
@@ -488,7 +596,9 @@ class BookAssetProviderTest {
         uuid: String,
         file: File,
         format: BookFormat,
-        totalChapters: Int
+        totalChapters: Int,
+        wordCount: Long = 0L,
+        illustrationsJson: String? = null
     ): Book {
         return Book(
             id = id,
@@ -498,7 +608,9 @@ class BookAssetProviderTest {
             fileSize = file.length(),
             format = format.extension,
             charset = "UTF-8",
-            totalChapters = totalChapters
+            totalChapters = totalChapters,
+            wordCount = wordCount,
+            illustrationsJson = illustrationsJson
         )
     }
 

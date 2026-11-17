@@ -1,19 +1,18 @@
-package com.dollchestra.aperire.ui.reader
+package com.dollchestra.aperire.ui.reader.engine
 
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
-import com.dollchestra.aperire.ui.reader.host.EpubBridgeHandler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class EpubBridgeHandlerTest {
+class WebBridgeHandlerTest {
 
     @Test
     fun testNavigationAckEventDispatch() {
         var receivedEvent: ReaderOutboundEvent? = null
-        val handler = EpubBridgeHandler(
+        val handler = WebBridgeHandler(
             onEvent = { receivedEvent = it },
             dispatchToMain = { it() }
         )
@@ -33,7 +32,7 @@ class EpubBridgeHandlerTest {
     @Test
     fun testProgressChangedEventDispatch() {
         var receivedEvent: ReaderOutboundEvent? = null
-        val handler = EpubBridgeHandler(
+        val handler = WebBridgeHandler(
             onEvent = { receivedEvent = it },
             dispatchToMain = { it() }
         )
@@ -55,7 +54,7 @@ class EpubBridgeHandlerTest {
     @Test
     fun testDeactivatedHandlerDropsEvents() {
         var receivedEvent: ReaderOutboundEvent? = null
-        val handler = EpubBridgeHandler(
+        val handler = WebBridgeHandler(
             onEvent = { receivedEvent = it },
             dispatchToMain = { it() }
         )
@@ -71,7 +70,7 @@ class EpubBridgeHandlerTest {
     @Test
     fun testTapCenterEventDispatch() {
         var receivedEvent: ReaderOutboundEvent? = null
-        val handler = EpubBridgeHandler(
+        val handler = WebBridgeHandler(
             onEvent = { receivedEvent = it },
             dispatchToMain = { it() }
         )
@@ -85,7 +84,7 @@ class EpubBridgeHandlerTest {
     @Test
     fun testNavigationAckSuccessAndFailureDispatch() {
         var receivedEvent: ReaderOutboundEvent? = null
-        val handler = EpubBridgeHandler(
+        val handler = WebBridgeHandler(
             onEvent = { receivedEvent = it },
             dispatchToMain = { it() }
         )
@@ -115,7 +114,7 @@ class EpubBridgeHandlerTest {
     @Test
     fun testMalformedJsonDoesNotDispatchEvent() {
         var eventDispatched = false
-        val handler = EpubBridgeHandler(
+        val handler = WebBridgeHandler(
             onEvent = { eventDispatched = true },
             dispatchToMain = { it() }
         )
@@ -131,7 +130,7 @@ class EpubBridgeHandlerTest {
     @Test
     fun testNegativeChapterIndexDoesNotDispatchEvent() {
         var eventDispatched = false
-        val handler = EpubBridgeHandler(
+        val handler = WebBridgeHandler(
             onEvent = { eventDispatched = true },
             dispatchToMain = { it() }
         )
@@ -146,20 +145,20 @@ class EpubBridgeHandlerTest {
     @Test
     fun testImageLongPressEventDispatch() {
         var receivedEvent: ReaderOutboundEvent? = null
-        val handler = EpubBridgeHandler(
+        val handler = WebBridgeHandler(
             onEvent = { receivedEvent = it },
             dispatchToMain = { it() }
         )
 
         handler.onNativeEvent(
             type = "IMAGE_LONG_PRESS",
-            payloadJson = """{"url":"https://book-123.epub.local/images/pic.png","alt":"Illustration","width":1080,"height":1920}"""
+            payloadJson = """{"url":"https://reader.aperire.local/books/book-123/images/pic.png","alt":"Illustration","width":1080,"height":1920}"""
         )
 
         assertNotNull(receivedEvent)
         assertTrue(receivedEvent is ReaderOutboundEvent.ImageLongPress)
         val img = receivedEvent as ReaderOutboundEvent.ImageLongPress
-        assertEquals("https://book-123.epub.local/images/pic.png", img.url)
+        assertEquals("https://reader.aperire.local/books/book-123/images/pic.png", img.url)
         assertEquals("Illustration", img.alt)
         assertEquals(1080, img.width)
         assertEquals(1920, img.height)
@@ -168,7 +167,7 @@ class EpubBridgeHandlerTest {
     @Test
     fun testUnknownEventDispatch() {
         var receivedEvent: ReaderOutboundEvent? = null
-        val handler = EpubBridgeHandler(
+        val handler = WebBridgeHandler(
             onEvent = { receivedEvent = it },
             dispatchToMain = { it() }
         )
@@ -187,7 +186,7 @@ class EpubBridgeHandlerTest {
         val dispatchedEvents = mutableListOf<ReaderOutboundEvent>()
         val mainTasks = mutableListOf<() -> Unit>()
 
-        val handler = EpubBridgeHandler(
+        val handler = WebBridgeHandler(
             onEvent = { dispatchedEvents.add(it) },
             dispatchToMain = { task -> mainTasks.add(task) }
         )

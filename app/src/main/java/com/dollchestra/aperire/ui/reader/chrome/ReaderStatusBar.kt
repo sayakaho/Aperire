@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -19,7 +20,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -30,7 +33,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -46,16 +53,19 @@ import com.dollchestra.aperire.domain.reader.ProgressVariant
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.reader.TimeBatteryVariant
-import com.dollchestra.aperire.ui.reader.LocalReadingColors
-import com.dollchestra.aperire.ui.reader.settings.MicroBatteryIcon
-import com.dollchestra.aperire.ui.reader.settings.getFormattedTime
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.reader.LocalReadingColors
+import com.dollchestra.aperire.ui.reader.ReaderUiState
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/**
- * 阅读状态栏插槽数据模型。
- */
+// region 1. 入口与对外契约
+
+private val STATUS_BAR_CORNER_SAFETY_PADDING = 10.dp
+private val TimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
 data class ReaderStatusBarMetrics(
     val chapterTitle: String,
     val chapterNumber: Int,
@@ -67,38 +77,53 @@ data class ReaderStatusBarMetrics(
     val currentStandardPage: Int,
     val totalStandardPages: Int
 ) {
-    companion object
-}
+    companion object {
+        fun from(
+            uiState: ReaderUiState,
+            standardPageCharCount: Int = ReadingSettings.DEFAULT.standardPageCharCount
+        ): ReaderStatusBarMetrics {
+            val totalChapters = uiState.chapters.size.coerceAtLeast(1)
+            val currentChapterTitle = uiState.chapters.getOrNull(uiState.currentChapterIndex)?.title ?: ""
+            val currentProgressPercent = uiState.currentProgressPercent
+            val currentChapterProgress = uiState.currentChapterProgress
+            val chapterNumber = (uiState.currentChapterIndex + 1).coerceIn(1, totalChapters)
 
-private data class SystemBarState(
-    val time: String,
-    val batteryLevel: Int,
-    val isCharging: Boolean
-)
+            val totalChars = if ((uiState.book?.wordCount ?: 0L) > 0L) {
+                uiState.book!!.wordCount
+            } else if (uiState.totalBytes > 1L) {
+                uiState.totalBytes / 2L
+            } else {
+                0L
+            }
 
-internal data class BatteryState(
-    val level: Int,
-    val isCharging: Boolean
-)
+            val safeCharsPerPage = standardPageCharCount.coerceAtLeast(100)
+            val totalStandardPages = if (totalChars > 0L) {
+                ((totalChars + safeCharsPerPage - 1) / safeCharsPerPage).toInt().coerceAtLeast(1)
+            } else {
+                1
+            }
+            val currentReadChars = (totalChars.toDouble() * currentProgressPercent.toDouble()).toLong()
+            val currentStandardPage = if (totalChars > 0L) {
+                ((currentReadChars / safeCharsPerPage).toInt() + 1).coerceIn(1, totalStandardPages)
+            } else {
+                1
+            }
 
-internal fun parseBatteryState(intent: Intent?): BatteryState {
-    if (intent == null) return BatteryState(level = 100, isCharging = false)
-    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-    val batteryLevel = if (level >= 0 && scale > 0) {
-        (level * 100f / scale).roundToInt().coerceIn(0, 100)
-    } else {
-        100
+            return ReaderStatusBarMetrics(
+                chapterTitle = currentChapterTitle,
+                chapterNumber = chapterNumber,
+                totalChapters = totalChapters,
+                currentPage = uiState.currentPage,
+                totalPages = uiState.totalPages,
+                progressPercent = currentProgressPercent,
+                chapterProgress = currentChapterProgress,
+                currentStandardPage = currentStandardPage,
+                totalStandardPages = totalStandardPages
+            )
+        }
     }
-    val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-    val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-        status == BatteryManager.BATTERY_STATUS_FULL
-    return BatteryState(level = batteryLevel, isCharging = isCharging)
 }
 
-/**
- * 阅读器原生 Compose 页面版芯与页眉页脚骨架遮罩层。
- */
 @Composable
 fun ReaderStatusBarOverlay(
     visible: Boolean,
@@ -110,7 +135,6 @@ fun ReaderStatusBarOverlay(
     val context = LocalContext.current
     val readingColors = LocalReadingColors.current
 
-    // 系统时钟（基于 ACTION_TIME_TICK 广播，仅当状态栏可见时注册监听）
     var currentTime by remember { mutableStateOf(getFormattedTime()) }
 
     DisposableEffect(visible, context) {
@@ -131,7 +155,6 @@ fun ReaderStatusBarOverlay(
         }
     }
 
-    // 系统电量广播监听（首帧同步读取 stickyIntent 完整状态，仅当状态栏可见时注册监听）
     val initialBatteryState = remember(context) {
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
         val stickyIntent = context.registerReceiver(null, filter)
@@ -181,98 +204,6 @@ fun ReaderStatusBarOverlay(
 }
 
 @Composable
-internal fun ReaderStatusBarContent(
-    visible: Boolean,
-    metrics: ReaderStatusBarMetrics,
-    settings: ReadingSettings,
-    time: String,
-    batteryLevel: Int,
-    isCharging: Boolean,
-    contentColor: Color,
-    modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit
-) {
-    val systemState = SystemBarState(
-        time = time,
-        batteryLevel = batteryLevel,
-        isCharging = isCharging
-    )
-
-    val fontSize = settings.statusBarFontSizeSp.sp
-    val statusBarAlpha by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = 150),
-        label = "reader_status_bar_alpha"
-    )
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .displayCutoutPadding()
-    ) {
-        // 顶部页眉行 (Native 上页边距区 + 页眉槽位，高度严格由 pagePaddingTopDp 控制)
-        ReaderStatusBarRow(
-            leftComponent = settings.headerLeftComponent,
-            centerComponent = settings.headerCenterComponent,
-            rightComponent = settings.headerRightComponent,
-            metrics = metrics,
-            settings = settings,
-            contentColor = contentColor,
-            fontSize = fontSize,
-            time = time,
-            batteryLevel = batteryLevel,
-            isCharging = isCharging,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(settings.pagePaddingTopDp.dp)
-                .padding(
-                    start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
-                    end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
-                )
-                .graphicsLayer { this.alpha = statusBarAlpha }
-        )
-
-        // 中央正文版芯容器 (扣除左右页边距后，内部画布直接铺满)
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(
-                    start = settings.pagePaddingLeftDp.dp,
-                    end = settings.pagePaddingRightDp.dp
-                )
-        ) {
-            content()
-        }
-
-        // 底部页脚行 (Native 下页边距区 + 页脚槽位，高度严格由 pagePaddingBottomDp 控制)
-        ReaderStatusBarRow(
-            leftComponent = settings.footerLeftComponent,
-            centerComponent = settings.footerCenterComponent,
-            rightComponent = settings.footerRightComponent,
-            metrics = metrics,
-            settings = settings,
-            contentColor = contentColor,
-            fontSize = fontSize,
-            time = time,
-            batteryLevel = batteryLevel,
-            isCharging = isCharging,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(settings.pagePaddingBottomDp.dp)
-                .padding(
-                    start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
-                    end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
-                )
-                .graphicsLayer { this.alpha = statusBarAlpha }
-        )
-    }
-}
-
-/**
- * 通用状态栏行组件，专供阅读器主界面状态栏遮罩渲染。
- */
-@Composable
 fun ReaderStatusBarRow(
     leftComponent: StatusBarComponent?,
     centerComponent: StatusBarComponent?,
@@ -309,8 +240,138 @@ fun ReaderStatusBarRow(
     }
 }
 
-// 现代全面屏圆角与边角防裁切安全间距
-private val STATUS_BAR_CORNER_SAFETY_PADDING = 10.dp
+@Composable
+fun StatusBarSlotPreview(
+    component: StatusBarComponent,
+    settings: ReadingSettings,
+    modifier: Modifier = Modifier,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface.copy(
+        alpha = if (settings.statusBarDimmed) 0.6f else 0.95f
+    ),
+    textAlign: TextAlign = TextAlign.Start
+) {
+    val sampleChapter = stringResource(R.string.status_bar_sample_chapter)
+    val safeCharsPerPage = settings.standardPageCharCount.coerceAtLeast(100)
+    val sampleTotalPages = ((360_000L + safeCharsPerPage - 1) / safeCharsPerPage).toInt().coerceAtLeast(1)
+    val sampleCurrentPage = ((0.275f * sampleTotalPages).toInt() + 1).coerceIn(1, sampleTotalPages)
+
+    val previewMetrics = remember(sampleChapter, sampleCurrentPage, sampleTotalPages) {
+        ReaderStatusBarMetrics(
+            chapterTitle = sampleChapter,
+            chapterNumber = 15,
+            totalChapters = 120,
+            currentPage = 1,
+            totalPages = 62,
+            progressPercent = 0.352f,
+            currentStandardPage = sampleCurrentPage,
+            totalStandardPages = sampleTotalPages
+        )
+    }
+
+    val previewSystemState = remember {
+        SystemBarState(
+            time = getFormattedTime(),
+            batteryLevel = 85,
+            isCharging = false
+        )
+    }
+
+    Box(modifier = modifier) {
+        RenderSlotComponent(
+            component = component,
+            metrics = previewMetrics,
+            systemState = previewSystemState,
+            settings = settings,
+            contentColor = contentColor,
+            fontSize = settings.statusBarFontSizeSp.sp,
+            textAlign = textAlign
+        )
+    }
+}
+
+// endregion
+
+// region 2. 状态流与行容器
+
+@Composable
+internal fun ReaderStatusBarContent(
+    visible: Boolean,
+    metrics: ReaderStatusBarMetrics,
+    settings: ReadingSettings,
+    time: String,
+    batteryLevel: Int,
+    isCharging: Boolean,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val fontSize = settings.statusBarFontSizeSp.sp
+    val statusBarAlpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 150),
+        label = "reader_status_bar_alpha"
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .displayCutoutPadding()
+    ) {
+        ReaderStatusBarRow(
+            leftComponent = settings.headerLeftComponent,
+            centerComponent = settings.headerCenterComponent,
+            rightComponent = settings.headerRightComponent,
+            metrics = metrics,
+            settings = settings,
+            contentColor = contentColor,
+            fontSize = fontSize,
+            time = time,
+            batteryLevel = batteryLevel,
+            isCharging = isCharging,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(settings.pagePaddingTopDp.dp)
+                .padding(
+                    start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
+                    end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
+                )
+                .graphicsLayer { this.alpha = statusBarAlpha }
+        )
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(
+                    start = settings.pagePaddingLeftDp.dp,
+                    end = settings.pagePaddingRightDp.dp
+                )
+        ) {
+            content()
+        }
+
+        ReaderStatusBarRow(
+            leftComponent = settings.footerLeftComponent,
+            centerComponent = settings.footerCenterComponent,
+            rightComponent = settings.footerRightComponent,
+            metrics = metrics,
+            settings = settings,
+            contentColor = contentColor,
+            fontSize = fontSize,
+            time = time,
+            batteryLevel = batteryLevel,
+            isCharging = isCharging,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(settings.pagePaddingBottomDp.dp)
+                .padding(
+                    start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
+                    end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
+                )
+                .graphicsLayer { this.alpha = statusBarAlpha }
+        )
+    }
+}
 
 @Composable
 private fun RowScope.StatusBarRowContent(
@@ -400,6 +461,10 @@ private fun RowScope.StatusBarRowContent(
     }
 }
 
+// endregion
+
+// region 3. 插槽渲染与矢量图标
+
 @Composable
 private fun RenderSlotComponent(
     component: StatusBarComponent?,
@@ -418,7 +483,12 @@ private fun RenderSlotComponent(
                 ChapterTitleVariant.TitleOnly -> metrics.chapterTitle
                 ChapterTitleVariant.TitleAndChapterPages -> {
                     if (metrics.totalPages > 0) {
-                        "${metrics.chapterTitle} · ${metrics.currentPage}/${metrics.totalPages}"
+                        stringResource(
+                            R.string.status_bar_chapter_title_pages_val,
+                            metrics.chapterTitle,
+                            metrics.currentPage,
+                            metrics.totalPages
+                        )
                     } else {
                         metrics.chapterTitle
                     }
@@ -452,6 +522,7 @@ private fun RenderSlotComponent(
             )
         }
         StatusBarComponent.TimeAndBattery -> {
+            val formattedBattery = stringResource(R.string.status_bar_battery_percentage_val, systemState.batteryLevel)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -462,12 +533,12 @@ private fun RenderSlotComponent(
                         MicroBatteryIcon(level = systemState.batteryLevel, isCharging = systemState.isCharging, color = contentColor)
                     }
                     TimeBatteryVariant.TimeAndPercentage -> {
-                        Text(text = "${systemState.time} ${systemState.batteryLevel}%", color = contentColor, fontSize = fontSize, maxLines = 1)
+                        Text(text = "${systemState.time} $formattedBattery", color = contentColor, fontSize = fontSize, maxLines = 1)
                     }
                     TimeBatteryVariant.TimeAndIconAndPercentage -> {
                         Text(text = systemState.time, color = contentColor, fontSize = fontSize, maxLines = 1)
                         MicroBatteryIcon(level = systemState.batteryLevel, isCharging = systemState.isCharging, color = contentColor)
-                        Text(text = "${systemState.batteryLevel}%", color = contentColor, fontSize = fontSize, maxLines = 1)
+                        Text(text = formattedBattery, color = contentColor, fontSize = fontSize, maxLines = 1)
                     }
                     TimeBatteryVariant.TimeOnly -> {
                         Text(text = systemState.time, color = contentColor, fontSize = fontSize, maxLines = 1)
@@ -476,13 +547,92 @@ private fun RenderSlotComponent(
                         MicroBatteryIcon(level = systemState.batteryLevel, isCharging = systemState.isCharging, color = contentColor)
                     }
                     TimeBatteryVariant.PercentageOnly -> {
-                        Text(text = "${systemState.batteryLevel}%", color = contentColor, fontSize = fontSize, maxLines = 1)
+                        Text(text = formattedBattery, color = contentColor, fontSize = fontSize, maxLines = 1)
                     }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun MicroBatteryIcon(
+    level: Int,
+    color: Color,
+    isCharging: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(width = 18.dp, height = 9.dp)) {
+        val strokeWidthPx = 1.dp.toPx()
+        val cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+        val bodyWidth = size.width - 2.5.dp.toPx()
+        val bodyHeight = size.height
+
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(0f, 0f),
+            size = Size(bodyWidth, bodyHeight),
+            cornerRadius = cornerRadius,
+            style = Stroke(width = strokeWidthPx)
+        )
+
+        val capWidth = 1.5.dp.toPx()
+        val capHeight = bodyHeight * 0.45f
+        val capTop = (bodyHeight - capHeight) / 2f
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(bodyWidth + 0.5.dp.toPx(), capTop),
+            size = Size(capWidth, capHeight),
+            cornerRadius = CornerRadius(0.8.dp.toPx(), 0.8.dp.toPx())
+        )
+
+        val fillPadding = 1.5.dp.toPx()
+        val maxFillWidth = (bodyWidth - fillPadding * 2f).coerceAtLeast(0f)
+        val fillWidth = (maxFillWidth * (level / 100f)).coerceIn(0f, maxFillWidth)
+        val fillHeight = (bodyHeight - fillPadding * 2f).coerceAtLeast(0f)
+
+        if (fillWidth > 0f && fillHeight > 0f) {
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(fillPadding, fillPadding),
+                size = Size(fillWidth, fillHeight),
+                cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+            )
+        }
+    }
+}
+
+// endregion
+
+// region 4. 辅助状态与系统广播解析
+
+private data class SystemBarState(
+    val time: String,
+    val batteryLevel: Int,
+    val isCharging: Boolean
+)
+
+internal data class BatteryState(
+    val level: Int,
+    val isCharging: Boolean
+)
+
+internal fun parseBatteryState(intent: Intent?): BatteryState {
+    if (intent == null) return BatteryState(level = 100, isCharging = false)
+    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+    val batteryLevel = if (level >= 0 && scale > 0) {
+        (level * 100f / scale).roundToInt().coerceIn(0, 100)
+    } else {
+        100
+    }
+    val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+    val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+        status == BatteryManager.BATTERY_STATUS_FULL
+    return BatteryState(level = batteryLevel, isCharging = isCharging)
+}
+
+private fun getFormattedTime(): String = LocalTime.now().format(TimeFormatter)
 
 @Preview(showBackground = true)
 @Composable
@@ -515,3 +665,5 @@ private fun ReaderStatusBarOverlayPreview() {
         }
     }
 }
+
+// endregion

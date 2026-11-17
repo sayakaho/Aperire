@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader.canvas
+package com.dollchestra.aperire.ui.reader.engine
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize

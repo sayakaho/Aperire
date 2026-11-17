@@ -8,6 +8,10 @@ import kotlinx.serialization.json.Json
  * 跨端跳转至章节末尾的哨兵常量（取 [Int.MAX_VALUE]），与 Web Reader L0 JUMP_TO_END_SENTINEL 严格对齐。
  */
 const val JUMP_TO_END_SENTINEL: Int = Int.MAX_VALUE
+const val READER_VIRTUAL_ORIGIN: String = "https://reader.aperire.local/"
+const val READER_INTERNAL_PREFIX: String = "__aperire/"
+const val READER_FONTS_PREFIX: String = "${READER_INTERNAL_PREFIX}fonts/"
+const val READER_CHAPTER_QUERY_PARAM: String = "__chapter"
 
 private val DEFAULT_TAP_GRID_ACTIONS_STR: List<String> = listOf(
     "prev", "prev", "next",
@@ -107,41 +111,15 @@ data class CustomFontDto(
 )
 
 /**
- * 首屏注入给 WebView 的全局初始配置实体 (window.__INITIAL_CONFIG__)，实现首帧零闪烁秒开排版。
- *
- * 尺度契约：字段名中 `*Px` 指代 W3C CSS 逻辑像素 (CSS px)。
- * 在 WebView `textZoom = 100` 与 `width=device-width` 契约下，CSS px 与 Android 逻辑像素 `dp`
- * 严格 1:1 等价，禁止未经 density 转换直接传入屏幕物理设备像素。
+ * 数据层输出给 Web Reader 舞台的终态章节结构化载荷，消除客户端 HTML 拼接与正则二次拆包。
  */
 @Serializable
-data class InitialReaderConfig(
+data class ChapterBundlePayload(
     val chapterIndex: Int,
-    val initialProgress: Float,
-    val initialCharOffset: Int,
-    val bgHex: String,
-    val fgHex: String,
-    val fontSizePx: Float,
-    val lineHeightMultiplier: Float,
-    val pageMode: ReaderPageMode,
-    val pageTurnAnimation: ReaderPageTurnAnimation,
-    val paraSpacingPx: Float,
-    val imgBrightness: Float,
-    val isDark: Boolean = false,
-    val fontFamily: String? = null,
-    val fontWeight: Int? = null,
-    val letterSpacingPx: Float? = null,
-    val wordSpacingPx: Float? = null,
-    val indentEm: Float? = null,
-    val textAlign: ReaderTextAlign? = null,
-    val hyphens: ReaderHyphens? = null,
-    val scrollOverlapPx: Float? = null,
-    val styleClasses: List<String> = emptyList(),
-    val customFonts: List<CustomFontDto> = emptyList(),
-    val totalChapters: Int? = null,
-    val minChapterIndex: Int? = null,
-    val chapterUrls: List<String?>? = null,
-    val tapConfig: TapConfig? = null,
-    val requestId: Long = 0L
+    val externalCssUrls: List<String> = emptyList(),
+    val inlineCss: String = "",
+    val bodyClasses: List<String> = emptyList(),
+    val sectionHtml: String
 )
 
 /**
@@ -149,6 +127,19 @@ data class InitialReaderConfig(
  */
 @Serializable
 sealed class ReaderInboundCommand {
+
+    @Serializable
+    @SerialName("CONFIGURE_BOOK")
+    data class ConfigureBook(
+        val bookUuid: String,
+        val totalChapters: Int,
+        val minChapterIndex: Int,
+        val chapterUrls: List<String?>
+    ) : ReaderInboundCommand()
+
+    @Serializable
+    @SerialName("RESET_STAGE")
+    data object ResetStage : ReaderInboundCommand()
 
     @Serializable
     @SerialName("APPLY_PALETTE")
@@ -372,7 +363,6 @@ object EpubSliceMapper {
         PageTurnAnimation.Slide -> ReaderPageTurnAnimation.SLIDE
         PageTurnAnimation.Cover -> ReaderPageTurnAnimation.COVER
         PageTurnAnimation.Fade -> ReaderPageTurnAnimation.FADE
-        PageTurnAnimation.Curl -> ReaderPageTurnAnimation.COVER
         PageTurnAnimation.None -> ReaderPageTurnAnimation.NONE
     }
 
@@ -392,7 +382,7 @@ object EpubSliceMapper {
 
     fun mapCustomFonts(
         customFonts: List<CustomFontItem>,
-        virtualDomain: String
+        virtualOrigin: String = READER_VIRTUAL_ORIGIN
     ): List<CustomFontDto> = customFonts.map { font ->
         val formatStr = when {
             font.fileName.endsWith(".otf", ignoreCase = true) -> "opentype"
@@ -402,7 +392,7 @@ object EpubSliceMapper {
         }
         CustomFontDto(
             id = font.id,
-            url = "${virtualDomain}__aperire_fonts/${font.fileName}",
+            url = "${virtualOrigin}${READER_FONTS_PREFIX}${font.fileName}",
             format = formatStr,
             isVariable = font.isVariable,
             minWeight = font.minWeight,
@@ -413,7 +403,7 @@ object EpubSliceMapper {
 
     fun createTypographyCommand(
         settings: ReadingSettings,
-        virtualDomain: String = ""
+        virtualOrigin: String = READER_VIRTUAL_ORIGIN
     ): ReaderInboundCommand.ApplyTypography = ReaderInboundCommand.ApplyTypography(
         fontSizePx = settings.fontSizeSp,
         lineHeight = settings.lineHeightMultiplier,
@@ -430,7 +420,7 @@ object EpubSliceMapper {
             overrideLayout = settings.overrideBookLayout,
             disabledCssFilters = settings.disabledCssFilters
         ),
-        customFonts = if (virtualDomain.isNotEmpty()) mapCustomFonts(settings.customFonts, virtualDomain) else emptyList()
+        customFonts = if (virtualOrigin.isNotEmpty()) mapCustomFonts(settings.customFonts, virtualOrigin) else emptyList()
     )
 
     fun createPageModeCommand(
@@ -449,54 +439,6 @@ object EpubSliceMapper {
 
     fun computeLayoutSignature(settings: ReadingSettings): Int =
         settings.computeLayoutSignature()
-
-    fun createInitialReaderConfig(
-        chapterIndex: Int,
-        initialProgress: Float,
-        initialCharOffset: Int,
-        settings: ReadingSettings,
-        bgHex: String,
-        fgHex: String,
-        isDark: Boolean,
-        scrollOverlapPx: Float = 40f,
-        totalChapters: Int? = null,
-        minChapterIndex: Int? = null,
-        chapterUrls: List<String?>? = null,
-        requestId: Long = 0L,
-        virtualDomain: String = ""
-    ): InitialReaderConfig = InitialReaderConfig(
-        chapterIndex = chapterIndex,
-        initialProgress = initialProgress,
-        initialCharOffset = initialCharOffset,
-        bgHex = bgHex,
-        fgHex = fgHex,
-        fontSizePx = settings.fontSizeSp,
-        lineHeightMultiplier = settings.lineHeightMultiplier,
-        pageMode = mapPageMode(settings.pageMode),
-        pageTurnAnimation = mapPageTurnAnimation(settings.pageTurnAnimation),
-        paraSpacingPx = settings.paragraphSpacingDp,
-        imgBrightness = mapImageBrightness(isDark),
-        isDark = isDark,
-        fontFamily = mapFontFamily(settings.fontPreset),
-        fontWeight = settings.fontWeight,
-        letterSpacingPx = settings.letterSpacingSp,
-        wordSpacingPx = settings.wordSpacingSp,
-        indentEm = settings.indentChars,
-        textAlign = mapTextAlign(settings.textAlign),
-        hyphens = mapHyphens(settings.isHyphenationEnabled),
-        scrollOverlapPx = scrollOverlapPx,
-        styleClasses = mapStyleClasses(
-            overrideFont = settings.overrideBookFont,
-            overrideLayout = settings.overrideBookLayout,
-            disabledCssFilters = settings.disabledCssFilters
-        ),
-        customFonts = if (virtualDomain.isNotEmpty()) mapCustomFonts(settings.customFonts, virtualDomain) else emptyList(),
-        totalChapters = totalChapters,
-        minChapterIndex = minChapterIndex,
-        chapterUrls = chapterUrls,
-        tapConfig = settings.toTapConfig(),
-        requestId = requestId
-    )
 }
 
 fun ReadingSettings.toTapConfig(): TapConfig {

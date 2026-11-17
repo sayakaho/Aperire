@@ -6,6 +6,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import com.dollchestra.aperire.domain.reader.ReaderDockAction
+import com.dollchestra.aperire.ui.reader.ChromeEvent
+import com.dollchestra.aperire.ui.reader.ReaderChromeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,7 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 
 @RunWith(RobolectricTestRunner::class)
-class FloatingReaderDockStateTest {
+class ReaderDockStateTest {
 
     private class TestFrameClock : MonotonicFrameClock {
         override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R =
@@ -378,5 +380,26 @@ class FloatingReaderDockStateTest {
         state.syncExternal(newActions)
         assertEquals(ReorderPhase.Idle, state.phase)
         assertEquals(newActions, state.order)
+    }
+
+    @Test
+    fun testControlsDockPanelTransitionsAndBackNavigation() {
+        var mode: ReaderChromeMode = ReaderChromeMode.Controls()
+        assertEquals(ReaderDockPanel.Progress, (mode as ReaderChromeMode.Controls).activePanel)
+
+        mode = mode.reduce(ChromeEvent.ToggleMoreActions)
+        assertEquals(ReaderDockPanel.MoreActions, (mode as ReaderChromeMode.Controls).activePanel)
+
+        mode = mode.reduce(ChromeEvent.SelectDockPanel(ReaderDockPanel.ActionConfig(ReaderDockAction.AutoTurn)))
+        assertEquals(
+            ReaderDockPanel.ActionConfig(ReaderDockAction.AutoTurn),
+            (mode as ReaderChromeMode.Controls).activePanel
+        )
+
+        mode = mode.reduce(ChromeEvent.HandleBack)
+        assertEquals(ReaderDockPanel.Progress, (mode as ReaderChromeMode.Controls).activePanel)
+
+        mode = mode.reduce(ChromeEvent.HandleBack)
+        assertEquals(ReaderChromeMode.Immersive, mode)
     }
 }
