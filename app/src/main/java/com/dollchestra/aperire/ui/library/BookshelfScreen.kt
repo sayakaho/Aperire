@@ -40,7 +40,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -79,7 +81,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -107,7 +108,6 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -143,6 +143,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireHeaderFeatherOverlay
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffoldDefaults
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
+import com.dollchestra.aperire.ui.designsystem.kit.headerFeatherScrollOffsetPx
 import com.dollchestra.aperire.ui.components.book.BookCard
 import com.dollchestra.aperire.ui.components.book.BookCardDefaults
 import com.dollchestra.aperire.ui.components.book.BookCardStyle
@@ -192,7 +193,7 @@ sealed interface BookshelfAction {
 
 internal sealed interface BookshelfModal {
     data object None : BookshelfModal
-    data object SortBottomSheet : BookshelfModal
+    data object ViewOptionsBottomSheet : BookshelfModal
 
     data class AddCategoryDialog(val returnToSelectionIds: Set<Long>? = null) : BookshelfModal {
         init {
@@ -232,8 +233,8 @@ internal fun BookshelfInteractionState.reconcile(
     val prunedSelection = selectedBookIds.intersect(validBookIds)
     val reconciledModal = when (val modal = activeModal) {
         BookshelfModal.None -> BookshelfModal.None
-        BookshelfModal.SortBottomSheet -> {
-            if (prunedSelection.isNotEmpty()) BookshelfModal.None else BookshelfModal.SortBottomSheet
+        BookshelfModal.ViewOptionsBottomSheet -> {
+            if (prunedSelection.isNotEmpty()) BookshelfModal.None else BookshelfModal.ViewOptionsBottomSheet
         }
         is BookshelfModal.AddCategoryDialog -> {
             val returnIds = modal.returnToSelectionIds
@@ -277,7 +278,7 @@ private fun BookshelfInteractionState.withUpdatedSelection(
 ): BookshelfInteractionState {
     val nextModal = when (val modal = activeModal) {
         BookshelfModal.None -> BookshelfModal.None
-        BookshelfModal.SortBottomSheet -> BookshelfModal.None
+        BookshelfModal.ViewOptionsBottomSheet -> BookshelfModal.None
         is BookshelfModal.AddCategoryDialog -> {
             if (modal.returnToSelectionIds == null) modal else BookshelfModal.None
         }
@@ -322,9 +323,9 @@ internal fun BookshelfInteractionState.toggleSelectAll(targetBooks: List<Book>):
 internal fun BookshelfInteractionState.clearSelection(): BookshelfInteractionState =
     withUpdatedSelection(emptySet())
 
-internal fun BookshelfInteractionState.openSortBottomSheet(): BookshelfInteractionState {
+internal fun BookshelfInteractionState.openViewOptionsBottomSheet(): BookshelfInteractionState {
     if (isInSelectionMode) return this
-    return copy(activeModal = BookshelfModal.SortBottomSheet)
+    return copy(activeModal = BookshelfModal.ViewOptionsBottomSheet)
 }
 
 internal fun BookshelfInteractionState.openAddCategoryDialog(): BookshelfInteractionState {
@@ -641,15 +642,11 @@ fun BookshelfContent(
         }
     }
 
-    val activeDetailGroup = currentActiveGroup ?: cachedDetailGroup
-    val masterScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-    val detailScrollBehavior = key(activeDetailGroup?.type, activeDetailGroup?.name) {
-        TopAppBarDefaults.pinnedScrollBehavior()
-    }
-    val activeScrollBehavior = if (currentActiveGroup != null) detailScrollBehavior else masterScrollBehavior
     var drillDownGestureProgress by remember { mutableFloatStateOf(0f) }
 
     val isContentEmpty = isInitialDataLoaded && books.isEmpty()
+    val currentViewMode by rememberUpdatedState(settings.viewMode)
+    val currentInitialDataLoaded by rememberUpdatedState(isInitialDataLoaded)
 
     AperireScaffold(
         title = {
@@ -693,13 +690,12 @@ fun BookshelfContent(
                 onOpenDeleteConfirm = {
                     interactionState = currentInteractionState.openDeleteConfirm(currentValidBookIds)
                 },
-                onOpenSort = { interactionState = currentInteractionState.openSortBottomSheet() },
+                onOpenViewOptions = { interactionState = currentInteractionState.openViewOptionsBottomSheet() },
                 onNavigateToImport = onNavigateToImport,
                 actions = actions,
             )
         },
-        scrollBehavior = activeScrollBehavior,
-        // 外层仅固定纯顶栏，羽化由 Master/Detail 各自绑定自身滚动与扩展头边界绘制，避免跨层高度耦合。
+        // 外层仅固定纯顶栏，羽化由 Master/Detail 各自绑定自身真实滚动偏移绘制，避免跨层高度耦合。
         featherEnabled = false,
         bottomInset = AperireBottomInset.MainFloatingBar,
         contentTopSpacing = 0.dp,
@@ -750,6 +746,15 @@ fun BookshelfContent(
                 onGestureProgressChange = { drillDownGestureProgress = it },
                 modifier = Modifier.fillMaxSize(),
                 masterContent = {
+                        val masterGridState = rememberLazyGridState()
+                        val masterListState = rememberLazyListState()
+                        val masterFeatherScrollOffsetProvider = remember(masterGridState, masterListState) {
+                            {
+                                if (!currentInitialDataLoaded) 0f
+                                else if (currentViewMode == BookshelfViewMode.Grid) masterGridState.headerFeatherScrollOffsetPx()
+                                else masterListState.headerFeatherScrollOffsetPx()
+                            }
+                        }
                         val defaultCategoryDockHeightPx = with(density) { CategoryDockMetrics.SlotHeight.roundToPx() }
                         var categoryDockHeightPx by remember { mutableIntStateOf(defaultCategoryDockHeightPx) }
                         val categoryDockHeightDp = with(density) { categoryDockHeightPx.toDp() }
@@ -772,11 +777,7 @@ fun BookshelfContent(
                             topBarBottomDp + categoryDockHeightDp
                         }
 
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .nestedScroll(masterScrollBehavior.nestedScrollConnection)
-                        ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
                             PullToRefreshBox(
                                 isRefreshing = isRefreshing,
                                 onRefresh = { onAction(BookshelfAction.Refresh) },
@@ -819,6 +820,8 @@ fun BookshelfContent(
                                         isInSelectionMode = isInSelectionMode,
                                         directReading = settings.directReading,
                                         contentPadding = masterContentPadding,
+                                        gridState = masterGridState,
+                                        listState = masterListState,
                                         onBookClick = { book, lastChapter, isOpeningAsCover ->
                                             if (isInSelectionMode) {
                                                 toggleBookSelection(book.id)
@@ -838,14 +841,13 @@ fun BookshelfContent(
                                         onGroupLongClick = onGroupLongClick,
                                         onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
                                         onPinchingChange = { isPinchingGrid = it },
-                                        onScrolledToTop = { masterScrollBehavior.state.contentOffset = 0f }
                                     )
                                 }
                             }
 
                             if (!isContentEmpty) {
                                 AperireHeaderFeatherOverlay(
-                                    scrollBehavior = masterScrollBehavior,
+                                    scrollOffsetPxProvider = masterFeatherScrollOffsetProvider,
                                     headerHeightPxProvider = { topBarHeightPx + categoryDockHeightPx },
                                     topBarHeightPxProvider = { topBarHeightPx },
                                 )
@@ -877,6 +879,15 @@ fun BookshelfContent(
                         if (groupToRender != null) {
                             key(groupToRender.type, groupToRender.name) {
                                 val detailPullRefreshState = rememberPullToRefreshState()
+                                val detailGridState = rememberLazyGridState()
+                                val detailListState = rememberLazyListState()
+                                val detailFeatherScrollOffsetProvider = remember(detailGridState, detailListState) {
+                                    {
+                                        if (!currentInitialDataLoaded) 0f
+                                        else if (currentViewMode == BookshelfViewMode.Grid) detailGridState.headerFeatherScrollOffsetPx()
+                                        else detailListState.headerFeatherScrollOffsetPx()
+                                    }
+                                }
                                 val detailContentPadding = remember(horizontalPadding, topBarBottomDp, contentBottomPadding) {
                                     PaddingValues(
                                         start = horizontalPadding,
@@ -886,11 +897,7 @@ fun BookshelfContent(
                                     )
                                 }
 
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .nestedScroll(detailScrollBehavior.nestedScrollConnection)
-                                ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
                                     PullToRefreshBox(
                                         isRefreshing = isRefreshing,
                                         onRefresh = { onAction(BookshelfAction.Refresh) },
@@ -918,6 +925,8 @@ fun BookshelfContent(
                                             isInSelectionMode = isInSelectionMode,
                                             directReading = settings.directReading,
                                             contentPadding = detailContentPadding,
+                                            gridState = detailGridState,
+                                            listState = detailListState,
                                             onBookClick = { book, lastChapter, isOpeningAsCover ->
                                                 if (isInSelectionMode) {
                                                     toggleBookSelection(book.id)
@@ -937,12 +946,11 @@ fun BookshelfContent(
                                             onGroupLongClick = null,
                                             onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
                                             onPinchingChange = { isPinchingGrid = it },
-                                            onScrolledToTop = { detailScrollBehavior.state.contentOffset = 0f }
                                         )
                                     }
 
                                     AperireHeaderFeatherOverlay(
-                                        scrollBehavior = detailScrollBehavior,
+                                        scrollOffsetPxProvider = detailFeatherScrollOffsetProvider,
                                         headerHeightPxProvider = { topBarHeightPx },
                                     )
                                 }
@@ -1021,8 +1029,8 @@ fun BookshelfContent(
                 }
             )
         }
-        BookshelfModal.SortBottomSheet -> {
-            BookshelfSortBottomSheet(
+        BookshelfModal.ViewOptionsBottomSheet -> {
+            ViewOptionsBottomSheet(
                 groupBy = settings.groupBy,
                 sortBy = settings.sortBy,
                 sortOrder = settings.sortOrder,
@@ -1202,7 +1210,7 @@ private fun BookshelfTopBarActions(
     onOpenBookDetail: (Long) -> Unit,
     onOpenCategoryAssignment: () -> Unit,
     onOpenDeleteConfirm: () -> Unit,
-    onOpenSort: () -> Unit,
+    onOpenViewOptions: () -> Unit,
     onNavigateToImport: () -> Unit,
     actions: @Composable RowScope.() -> Unit,
 ) {
@@ -1336,7 +1344,7 @@ private fun BookshelfTopBarActions(
                     },
                     state = rememberTooltipState()
                 ) {
-                    IconButton(onClick = onOpenSort) {
+                    IconButton(onClick = onOpenViewOptions) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Sort,
                             contentDescription = stringResource(R.string.bookshelf_action_sort)
@@ -1905,6 +1913,8 @@ private fun BookshelfItemCanvas(
     isInSelectionMode: Boolean,
     directReading: Boolean,
     contentPadding: PaddingValues,
+    gridState: LazyGridState,
+    listState: LazyListState,
     onBookClick: (Book, lastChapter: Int, isOpeningAsCover: Boolean) -> Unit,
     onBookPrewarm: ((Book, isOpeningAsCover: Boolean) -> Unit)? = null,
     onBookLongClick: (Long) -> Unit,
@@ -1912,7 +1922,6 @@ private fun BookshelfItemCanvas(
     onGroupLongClick: ((BookGroup) -> Unit)? = null,
     onColumnsChange: (Int) -> Unit,
     onPinchingChange: (Boolean) -> Unit,
-    onScrolledToTop: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1922,7 +1931,6 @@ private fun BookshelfItemCanvas(
     val currentColumnCount by rememberUpdatedState(gridColumns)
     val currentOnColumnsChange by rememberUpdatedState(onColumnsChange)
     val currentOnPinchingChange by rememberUpdatedState(onPinchingChange)
-    val currentOnScrolledToTop by rememberUpdatedState(onScrolledToTop)
     val currentOnBookClick by rememberUpdatedState(onBookClick)
     val currentOnBookPrewarm by rememberUpdatedState(onBookPrewarm)
     val currentOnBookLongClick by rememberUpdatedState(onBookLongClick)
@@ -1947,22 +1955,6 @@ private fun BookshelfItemCanvas(
             .coerceAtLeast(1)
         val widthPx = (heightPx * BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
         IntSize(widthPx, heightPx)
-    }
-
-    val gridState = rememberLazyGridState()
-    val listState = rememberLazyListState()
-    val isAtTop by remember(viewMode, isInitialDataLoaded) {
-        derivedStateOf {
-            if (!isInitialDataLoaded) true
-            else if (viewMode == BookshelfViewMode.Grid) !gridState.canScrollBackward
-            else !listState.canScrollBackward
-        }
-    }
-    LaunchedEffect(Unit) {
-        snapshotFlow { isAtTop }
-            .collect { atTop ->
-                if (atTop) currentOnScrolledToTop()
-            }
     }
 
     LaunchedEffect(items, viewMode, gridColumns, gridCoverSizePx, listCoverSizePx, isInitialDataLoaded) {

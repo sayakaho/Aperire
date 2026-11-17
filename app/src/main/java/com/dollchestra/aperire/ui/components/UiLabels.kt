@@ -1,11 +1,17 @@
 package com.dollchestra.aperire.ui.components
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
+import com.dollchestra.aperire.domain.library.ReadingMilestoneKind
+import com.dollchestra.aperire.domain.library.ReadingTimeOfDay
+import com.dollchestra.aperire.domain.stats.StatsPeriod
+import com.dollchestra.aperire.domain.stats.StatsRankDimension
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
 import com.dollchestra.aperire.domain.system.AppLanguage
 import com.dollchestra.aperire.domain.system.DarkModePreference
@@ -63,6 +69,7 @@ val BookshelfGroupBy.labelRes: Int
         BookshelfGroupBy.None -> R.string.bookshelf_group_by_none
         BookshelfGroupBy.Author -> R.string.bookshelf_group_by_author
         BookshelfGroupBy.Series -> R.string.bookshelf_group_by_series
+        BookshelfGroupBy.Directory -> R.string.bookshelf_group_by_directory
     }
 
 @get:StringRes
@@ -107,3 +114,58 @@ val BookCssStyleFilter.descRes: Int
         BookCssStyleFilter.Alignment -> R.string.reader_settings_disable_css_opt_align_desc
         BookCssStyleFilter.Decorations -> R.string.reader_settings_disable_css_opt_decorations_desc
     }
+
+/* =========================================================================
+ * 4. 阅读历史与统计 (History & Statistics)
+ * ========================================================================= */
+
+@get:StringRes
+val StatsPeriod.labelRes: Int
+    get() = when (this) {
+        StatsPeriod.Day -> R.string.stats_period_day
+        StatsPeriod.Week -> R.string.stats_period_week
+        StatsPeriod.Month -> R.string.stats_period_month
+        StatsPeriod.Year -> R.string.stats_period_year
+        StatsPeriod.All -> R.string.stats_period_all
+    }
+
+@get:StringRes
+val StatsRankDimension.labelRes: Int
+    get() = when (this) {
+        StatsRankDimension.Books -> R.string.stats_rank_tab_books
+        StatsRankDimension.Creators -> R.string.stats_rank_tab_creators
+        StatsRankDimension.Series -> R.string.stats_rank_tab_series
+    }
+
+@get:StringRes
+val ReadingMilestoneKind.labelRes: Int
+    get() = when (this) {
+        ReadingMilestoneKind.FirstOpen -> R.string.history_milestone_first_open
+        ReadingMilestoneKind.Completed -> R.string.history_milestone_completed
+        ReadingMilestoneKind.DeepImmersion -> R.string.history_milestone_deep_immersion
+    }
+
+@get:StringRes
+val ReadingTimeOfDay.personaRes: Int
+    get() = when (this) {
+        ReadingTimeOfDay.Dawn -> R.string.stats_clock_persona_dawn
+        ReadingTimeOfDay.Day -> R.string.stats_clock_persona_day
+        ReadingTimeOfDay.Dusk -> R.string.stats_clock_persona_dusk
+        ReadingTimeOfDay.Night -> R.string.stats_clock_persona_night
+    }
+
+private const val DURATION_MINUTE_MS = 60_000L
+
+@Composable
+fun formatReadingDuration(durationMs: Long): String {
+    if (durationMs <= 0L) return stringResource(R.string.history_duration_minutes_only, 0)
+    if (durationMs < DURATION_MINUTE_MS) return stringResource(R.string.history_duration_under_minute)
+    val totalMinutes = (durationMs / DURATION_MINUTE_MS).toInt()
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return when {
+        hours > 0 && minutes > 0 -> stringResource(R.string.history_duration_hours_minutes, hours, minutes)
+        hours > 0 -> stringResource(R.string.history_duration_hours_only, hours)
+        else -> stringResource(R.string.history_duration_minutes_only, minutes)
+    }
+}

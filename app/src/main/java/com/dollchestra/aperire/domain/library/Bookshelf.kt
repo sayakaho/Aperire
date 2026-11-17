@@ -61,7 +61,8 @@ sealed interface BookshelfCategory {
 enum class BookshelfGroupBy {
     None,
     Author,
-    Series
+    Series,
+    Directory
 }
 
 /**

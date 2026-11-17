@@ -156,3 +156,35 @@ fun Long.formatFileSize(decimals: Int = 1): String {
     }
 }
 
+/**
+ * 从原始来源 URI 或文件路径中提取书籍所属的上一级目录名称。
+ * 支持 SAF Tree/Document URI 与标准文件系统路径；若无有效父目录则返回 null。
+ */
+fun Book.extractOriginalDirectoryName(): String? {
+    val raw = sourceUri?.takeIf { it.isNotBlank() } ?: fileUri.takeIf { it.isNotBlank() } ?: return null
+    return extractParentDirectoryName(raw)
+}
+
+internal fun extractParentDirectoryName(rawPath: String): String? {
+    val decoded = rawPath
+        .replace("%2F", "/", ignoreCase = true)
+        .replace("%20", " ")
+        .replace("%3A", ":", ignoreCase = true)
+
+    val pathPart = when {
+        decoded.contains("/document/") -> decoded.substringAfter("/document/")
+        decoded.contains("/tree/") -> decoded.substringAfter("/tree/")
+        decoded.startsWith("file://", ignoreCase = true) -> decoded.substringAfter("file://")
+        else -> decoded.substringAfter("://", decoded)
+    }
+
+    if (pathPart.startsWith("media/", ignoreCase = true)) return null
+
+    val cleaned = if (pathPart.contains(':')) pathPart.substringAfter(':') else pathPart
+    val segments = cleaned.split('/').map { it.trim() }.filter { it.isNotEmpty() }
+    return if (segments.size >= 2) {
+        segments[segments.size - 2].takeIf { it.isNotBlank() }
+    } else {
+        null
+    }
+}

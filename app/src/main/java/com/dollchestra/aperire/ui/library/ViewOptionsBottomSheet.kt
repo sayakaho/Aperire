@@ -4,18 +4,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedListMenu
 import com.dollchestra.aperire.ui.designsystem.kit.SortOptionsSection
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -30,11 +35,11 @@ import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 
 /**
- * 书架快速排序与分组底部弹窗，支持分组模式切换、升降序切换与排序依据选择。
+ * 书架视图选项底部弹窗，提供分组维度切换、排序字段与升降序配置。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BookshelfSortBottomSheet(
+fun ViewOptionsBottomSheet(
     groupBy: BookshelfGroupBy,
     sortBy: BookshelfSortBy,
     sortOrder: BookshelfSortOrder,
@@ -57,29 +62,39 @@ fun BookshelfSortBottomSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
-            Text(
-                text = stringResource(R.string.bookshelf_group_by_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 10.dp)
-            )
-
-            val groupOptions = BookshelfGroupBy.entries
-            ButtonGroup(
-                items = groupOptions,
-                selectedItem = groupBy,
-                onItemSelected = onGroupByChange,
-                itemLabel = { stringResource(it.labelRes) },
-                itemIcon = { option ->
-                    when (option) {
-                        BookshelfGroupBy.None -> Icons.Default.GridView
-                        BookshelfGroupBy.Author -> Icons.Default.Person
-                        BookshelfGroupBy.Series -> Icons.AutoMirrored.Filled.LibraryBooks
-                    }
-                },
+            SegmentedGroup(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth()
-            )
+            ) {
+                item {
+                    SegmentedListMenu(
+                        title = stringResource(R.string.bookshelf_group_by_title),
+                        selectedValue = groupBy,
+                        options = BookshelfGroupBy.entries,
+                        onOptionSelected = onGroupByChange,
+                        icon = when (groupBy) {
+                            BookshelfGroupBy.None -> Icons.Default.GridView
+                            BookshelfGroupBy.Author -> Icons.Default.Person
+                            BookshelfGroupBy.Series -> Icons.AutoMirrored.Filled.LibraryBooks
+                            BookshelfGroupBy.Directory -> Icons.Default.Folder
+                        },
+                        labelProvider = { stringResource(it.labelRes) },
+                        itemLeadingContent = { option ->
+                            Icon(
+                                imageVector = when (option) {
+                                    BookshelfGroupBy.None -> Icons.Default.GridView
+                                    BookshelfGroupBy.Author -> Icons.Default.Person
+                                    BookshelfGroupBy.Series -> Icons.AutoMirrored.Filled.LibraryBooks
+                                    BookshelfGroupBy.Directory -> Icons.Default.Folder
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 68.dp)
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(20.dp))
 

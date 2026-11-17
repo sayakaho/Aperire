@@ -85,21 +85,21 @@ class BookshelfModalStateTest {
     }
 
     @Test
-    fun sortBottomSheetAndAddCategoryDialog_areMutuallyExclusive() {
-        var state = BookshelfInteractionState().openSortBottomSheet()
-        assertEquals(BookshelfModal.SortBottomSheet, state.activeModal)
+    fun viewOptionsBottomSheetAndAddCategoryDialog_areMutuallyExclusive() {
+        var state = BookshelfInteractionState().openViewOptionsBottomSheet()
+        assertEquals(BookshelfModal.ViewOptionsBottomSheet, state.activeModal)
 
         state = state.openAddCategoryDialog()
         assertEquals(BookshelfModal.AddCategoryDialog(returnToSelectionIds = null), state.activeModal)
 
-        state = state.openSortBottomSheet()
-        assertEquals(BookshelfModal.SortBottomSheet, state.activeModal)
+        state = state.openViewOptionsBottomSheet()
+        assertEquals(BookshelfModal.ViewOptionsBottomSheet, state.activeModal)
 
         state = state.toggleBookSelection(1L)
         assertEquals(setOf(1L), state.selectedBookIds)
         assertEquals(BookshelfModal.None, state.activeModal)
 
-        val blockedSort = state.openSortBottomSheet()
+        val blockedSort = state.openViewOptionsBottomSheet()
         assertEquals(BookshelfModal.None, blockedSort.activeModal)
     }
 
@@ -158,8 +158,8 @@ class BookshelfModalStateTest {
 
     @Test
     fun reconcile_preservesDockAddCategoryAndSortSheetWhenBooksChange() {
-        val sortState = BookshelfInteractionState().openSortBottomSheet()
-        assertEquals(BookshelfModal.SortBottomSheet, sortState.reconcile(emptySet()).activeModal)
+        val sortState = BookshelfInteractionState().openViewOptionsBottomSheet()
+        assertEquals(BookshelfModal.ViewOptionsBottomSheet, sortState.reconcile(emptySet()).activeModal)
 
         val addCategoryState = BookshelfInteractionState().openAddCategoryDialog()
         assertEquals(

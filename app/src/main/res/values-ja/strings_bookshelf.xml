@@ -14,6 +14,7 @@
     <string name="bookshelf_group_by_none">なし</string>
     <string name="bookshelf_group_by_author">作者別</string>
     <string name="bookshelf_group_by_series">シリーズ別</string>
+    <string name="bookshelf_group_by_directory">ディレクトリ別</string>
     <string name="bookshelf_group_unknown_author">作者不明</string>
     <string name="bookshelf_group_unknown_series">シリーズなし</string>
     <string name="bookshelf_group_book_count">全 %1$d 冊</string>
@@ -48,18 +49,9 @@
     <string name="bookshelf_refresh_cloud_failed">クラウド同期に失敗しました</string>
     <string name="bookshelf_refresh_up_to_date">本棚は最新です</string>
 
-    <!-- 読書履歴 (Reading History) -->
-    <string name="history_title">読書履歴</string>
-    <string name="history_empty_title">履歴がありません</string>
-    <string name="history_empty_desc">読んだ本がここに表示されます</string>
-    <string name="history_section_within_hour">1 時間以内</string>
-    <string name="history_section_within_day">1 日以内</string>
-    <string name="history_section_within_week">1 週間以内</string>
-    <string name="history_section_within_month">1 か月以内</string>
+    <!-- 書籍の詳細 (Book Details) -->
     <string name="book_status_unread">未読</string>
     <string name="book_progress_percent_format">%1$d%% 読了</string>
-
-    <!-- 書籍の詳細 (Book Details) -->
     <string name="book_detail_title">書籍の詳細</string>
     <string name="bookshelf_action_detail">詳細</string>
     <string name="book_detail_section_metadata">出版情報</string>

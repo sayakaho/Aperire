@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
@@ -20,8 +21,7 @@ import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
-import com.dollchestra.aperire.domain.library.ReadingHistoryEntry
-import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import androidx.compose.runtime.Immutable
 import com.dollchestra.aperire.ui.designsystem.kit.preloadAvatarBitmap
 import kotlinx.coroutines.CancellationException
@@ -263,10 +263,10 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         initialValue = BookManagementSettings.DEFAULT
     )
 
-    val readingHistory: StateFlow<List<ReadingHistoryEntry>> = bookRepository.observeReadingHistory().stateIn(
+    val readingProgressMap: StateFlow<Map<Long, ReadingProgress>> = bookRepository.getAllProgress().stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
-        initialValue = emptyList()
+        initialValue = emptyMap()
     )
 
     private fun filterAndSortBooks(
@@ -318,12 +318,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         return counts
     }
 
-    val readingProgressMap: StateFlow<Map<Long, ReadingProgress>> = bookRepository.getAllProgress().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = emptyMap()
-    )
-
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
@@ -367,6 +361,18 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 val sortedGroups = sortBookGroups(groups, settings)
                 sortedGroups.map { BookshelfDisplayItem.Group(it) } + noSeries.map { BookshelfDisplayItem.SingleBook(it) }
+            }
+            BookshelfGroupBy.Directory -> {
+                val (withDir, noDir) = books.partition { !it.extractOriginalDirectoryName().isNullOrBlank() }
+                val groups = withDir.groupBy { it.extractOriginalDirectoryName()!!.trim() }.map { (dir, groupBooks) ->
+                    BookGroup(
+                        type = BookshelfGroupBy.Directory,
+                        name = dir,
+                        books = groupBooks
+                    )
+                }
+                val sortedGroups = sortBookGroups(groups, settings)
+                sortedGroups.map { BookshelfDisplayItem.Group(it) } + noDir.map { BookshelfDisplayItem.SingleBook(it) }
             }
         }
     }

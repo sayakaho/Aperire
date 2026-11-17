@@ -2,6 +2,7 @@ package com.dollchestra.aperire.domain.library
 
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import com.dollchestra.aperire.ui.components.labelRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -89,6 +90,50 @@ class BookshelfTest {
         assertEquals(R.string.bookshelf_group_by_none, BookshelfGroupBy.None.labelRes)
         assertEquals(R.string.bookshelf_group_by_author, BookshelfGroupBy.Author.labelRes)
         assertEquals(R.string.bookshelf_group_by_series, BookshelfGroupBy.Series.labelRes)
+        assertEquals(R.string.bookshelf_group_by_directory, BookshelfGroupBy.Directory.labelRes)
+    }
+
+    @Test
+    fun extractOriginalDirectoryName_resolvesCorrectDirectoryOrNull() {
+        val treeBook = Book(
+            title = "Tree Book",
+            sourceUri = "content://com.android.externalstorage.documents/tree/primary%3ABooks/document/primary%3ABooks%2FNovel%2FVol1%2Fbook.epub",
+            fileUri = "file:///data/user/0/com.dollchestra.aperire/files/books/uuid.epub",
+            fileSize = 100,
+            charset = "UTF-8",
+            totalChapters = 1
+        )
+        assertEquals("Vol1", treeBook.extractOriginalDirectoryName())
+
+        val downloadBook = Book(
+            title = "Download Book",
+            sourceUri = "content://com.android.externalstorage.documents/document/primary%3ADownload%2Fbook.epub",
+            fileUri = "",
+            fileSize = 100,
+            charset = "UTF-8",
+            totalChapters = 1
+        )
+        assertEquals("Download", downloadBook.extractOriginalDirectoryName())
+
+        val fileBook = Book(
+            title = "File Book",
+            sourceUri = null,
+            fileUri = "file:///storage/emulated/0/Books/MyLibrary/book.epub",
+            fileSize = 100,
+            charset = "UTF-8",
+            totalChapters = 1
+        )
+        assertEquals("MyLibrary", fileBook.extractOriginalDirectoryName())
+
+        val rootBook = Book(
+            title = "Root Book",
+            sourceUri = "primary%3Abook.epub",
+            fileUri = "",
+            fileSize = 100,
+            charset = "UTF-8",
+            totalChapters = 1
+        )
+        assertEquals(null, rootBook.extractOriginalDirectoryName())
     }
 
     @Test

@@ -14,6 +14,7 @@
     <string name="bookshelf_group_by_none">None</string>
     <string name="bookshelf_group_by_author">Author</string>
     <string name="bookshelf_group_by_series">Series</string>
+    <string name="bookshelf_group_by_directory">Directory</string>
     <string name="bookshelf_group_unknown_author">Unknown Author</string>
     <string name="bookshelf_group_unknown_series">Standalone</string>
     <string name="bookshelf_group_book_count">%1$d books</string>
@@ -48,18 +49,9 @@
     <string name="bookshelf_refresh_cloud_failed">Cloud sync failed</string>
     <string name="bookshelf_refresh_up_to_date">Bookshelf is up to date</string>
 
-    <!-- Reading History -->
-    <string name="history_title">History</string>
-    <string name="history_empty_title">No reading history</string>
-    <string name="history_empty_desc">Read books will appear here</string>
-    <string name="history_section_within_hour">Within an hour</string>
-    <string name="history_section_within_day">Within a day</string>
-    <string name="history_section_within_week">Within a week</string>
-    <string name="history_section_within_month">Within a month</string>
+    <!-- Book Details -->
     <string name="book_status_unread">Unread</string>
     <string name="book_progress_percent_format">Read %1$d%%</string>
-
-    <!-- Book Details -->
     <string name="book_detail_title">Book Details</string>
     <string name="bookshelf_action_detail">Details</string>
     <string name="book_detail_section_metadata">Publication Info</string>

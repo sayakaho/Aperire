@@ -14,6 +14,7 @@
     <string name="bookshelf_group_by_none">不分组</string>
     <string name="bookshelf_group_by_author">按作者</string>
     <string name="bookshelf_group_by_series">按系列</string>
+    <string name="bookshelf_group_by_directory">按目录</string>
     <string name="bookshelf_group_unknown_author">未知作者</string>
     <string name="bookshelf_group_unknown_series">未归入系列</string>
     <string name="bookshelf_group_book_count">共 %1$d 册</string>
@@ -48,18 +49,9 @@
     <string name="bookshelf_refresh_cloud_failed">云端同步失败</string>
     <string name="bookshelf_refresh_up_to_date">书架已是最新</string>
 
-    <!-- 阅读历史 (Reading History) -->
-    <string name="history_title">阅读历史</string>
-    <string name="history_empty_title">暂无阅读记录</string>
-    <string name="history_empty_desc">阅读过的书籍将显示在这里</string>
-    <string name="history_section_within_hour">1 小时内</string>
-    <string name="history_section_within_day">1 天内</string>
-    <string name="history_section_within_week">1 周内</string>
-    <string name="history_section_within_month">1 月内</string>
+    <!-- 书籍详情 (Book Details) -->
     <string name="book_status_unread">未读</string>
     <string name="book_progress_percent_format">已读 %1$d%%</string>
-
-    <!-- 书籍详情 (Book Details) -->
     <string name="book_detail_title">书籍详情</string>
     <string name="bookshelf_action_detail">详情</string>
     <string name="book_detail_section_metadata">出版信息</string>
