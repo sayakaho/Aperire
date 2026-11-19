@@ -498,14 +498,17 @@ private fun StatsTrendingYearLegend(
                         .drawWithCache {
                             val corner = CornerRadius(size.minDimension * 0.28f)
                             val emptyStroke = Stroke(width = 0.85.dp.toPx())
-                            val diamondPath = if (level == HEATMAP_MAX_LEVEL) {
-                                buildBotanicalDiamondPath(size.minDimension * 0.25f)
+                            val blossomRadius = size.minDimension * 0.31f
+                            val blossomPath = if (level == HEATMAP_MAX_LEVEL) {
+                                buildRoundedBlossomPath(blossomRadius)
                             } else {
                                 null
                             }
+                            val stamenRadius = blossomRadius * 0.27f
+                            val levelFillColor = colors.fillForLevel(level)
                             onDrawBehind {
                                 drawRoundRect(
-                                    color = colors.fillForLevel(level),
+                                    color = levelFillColor,
                                     cornerRadius = corner,
                                 )
                                 if (level == 0) {
@@ -514,9 +517,10 @@ private fun StatsTrendingYearLegend(
                                         cornerRadius = corner,
                                         style = emptyStroke,
                                     )
-                                } else if (diamondPath != null) {
+                                } else if (blossomPath != null) {
                                     translate(left = size.width * 0.5f, top = size.height * 0.5f) {
-                                        drawPath(path = diamondPath, color = colors.level4Diamond.copy(alpha = 0.92f))
+                                        drawPath(path = blossomPath, color = colors.level4Blossom.copy(alpha = 0.92f))
+                                        drawCircle(color = levelFillColor, radius = stamenRadius, center = Offset.Zero)
                                     }
                                 }
                             }
@@ -695,7 +699,7 @@ private data class HerbariumColors(
     val level2Fill: Color,
     val level3Fill: Color,
     val level4Fill: Color,
-    val level4Diamond: Color,
+    val level4Blossom: Color,
     val todayOutline: Color,
     val selectedOuterRing: Color,
     val selectedInnerGap: Color,
@@ -733,19 +737,19 @@ private fun createHerbariumColors(
     val lv2: Color
     val lv3: Color
     val lv4: Color
-    val lv4Diamond: Color
+    val lv4Blossom: Color
     if (isDark) {
         lv1 = lerpColor(bg, softAmber, 0.52f)
         lv2 = softAmber
         lv3 = lerpColor(softAmber, deepOrBrightAmber, 0.54f)
         lv4 = deepOrBrightAmber
-        lv4Diamond = lerpColor(bg, softAmber, 0.35f)
+        lv4Blossom = lerpColor(bg, softAmber, 0.35f)
     } else {
         lv1 = lerpColor(bg, softAmber, 0.68f)
         lv2 = softAmber
         lv3 = lerpColor(softAmber, deepOrBrightAmber, 0.36f)
         lv4 = lerpColor(softAmber, deepOrBrightAmber, 0.64f)
-        lv4Diamond = softAmber
+        lv4Blossom = softAmber
     }
 
     return HerbariumColors(
@@ -755,7 +759,7 @@ private fun createHerbariumColors(
         level2Fill = lv2,
         level3Fill = lv3,
         level4Fill = lv4,
-        level4Diamond = lv4Diamond,
+        level4Blossom = lv4Blossom,
         todayOutline = deepOrBrightAmber.copy(alpha = 0.75f),
         selectedOuterRing = colorScheme.onSurface,
         selectedInnerGap = bg,
@@ -824,7 +828,8 @@ private class YearHerbariumCache(
     val strokes: YearHerbariumStrokes,
     val cellCorner: CornerRadius,
     val bridgeCorner: CornerRadius,
-    val diamondPath: Path,
+    val blossomPath: Path,
+    val blossomStamenRadius: Float,
     val selectedGlowRadius: Float,
     val selectedGlowBrush: Brush,
     val monthLabels: List<CachedMonthLabel>,
@@ -969,6 +974,7 @@ private fun buildYearHerbariumCache(
     }
 
     val selectedGlowRadius = cellSize * 0.95f
+    val blossomRadius = cellSize * 0.30f
     return YearHerbariumCache(
         metrics = metrics,
         strokes = YearHerbariumStrokes(
@@ -979,7 +985,8 @@ private fun buildYearHerbariumCache(
         ),
         cellCorner = CornerRadius(cellSize * 0.28f),
         bridgeCorner = CornerRadius(bridgeWidth * 0.5f),
-        diamondPath = buildBotanicalDiamondPath(cellSize * 0.24f),
+        blossomPath = buildRoundedBlossomPath(blossomRadius),
+        blossomStamenRadius = blossomRadius * 0.27f,
         selectedGlowRadius = selectedGlowRadius,
         selectedGlowBrush = Brush.radialGradient(
             0.0f to colors.selectedGlow,
@@ -1047,7 +1054,7 @@ private fun DrawScope.drawYearHerbarium(
         }
     }
 
-    // 3. 热力格块与 Lv.4 金箔菱形星芒
+    // 3. 热力格块与 Lv.4 压花小花
     for (cell in cache.cells) {
         if (cell.flatIndex == selectedIndex) continue
         if (cell.left + cellSize < visibleLeftPx || cell.left > visibleRightPx) continue
@@ -1141,8 +1148,13 @@ private fun DrawScope.drawSpecimenCell(
     if (cell.level == HEATMAP_MAX_LEVEL) {
         translate(left = cell.centerX, top = cell.centerY) {
             drawPath(
-                path = cache.diamondPath,
-                color = colors.level4Diamond.copy(alpha = 0.92f * alpha),
+                path = cache.blossomPath,
+                color = colors.level4Blossom.copy(alpha = 0.92f * alpha),
+            )
+            drawCircle(
+                color = cell.fillColor.copy(alpha = cell.fillColor.alpha * alpha),
+                radius = cache.blossomStamenRadius,
+                center = Offset.Zero,
             )
         }
     }
@@ -1160,17 +1172,5 @@ private fun DrawScope.drawSpecimenCell(
 // endregion
 
 // region 4. 压花几何图元与图例绘制
-
-private fun buildBotanicalDiamondPath(radius: Float): Path {
-    val waist = radius * 0.28f
-    return Path().apply {
-        moveTo(0f, -radius)
-        quadraticTo(waist, -waist, radius, 0f)
-        quadraticTo(waist, waist, 0f, radius)
-        quadraticTo(-waist, waist, -radius, 0f)
-        quadraticTo(-waist, -waist, 0f, -radius)
-        close()
-    }
-}
 
 // endregion

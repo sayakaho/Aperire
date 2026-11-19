@@ -1,11 +1,18 @@
 package com.dollchestra.aperire.ui.components.stats
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,14 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,10 +36,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,41 +56,40 @@ import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
-import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
-import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedColors
-import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedShapes
+import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
+import com.dollchestra.aperire.ui.designsystem.kit.segmentedShape
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import kotlin.math.roundToInt
 
-// region 1. LazyColumn 原生懒加载排行项入口
-
-private const val PERCENT_SCALE = 100f
+// region 1. 排行区块入口
 
 private object StatsTopRankDefaults {
     val HorizontalPadding = 16.dp
-    val SectionTopGap = 14.dp
-    val HeaderGap = 10.dp
-    val ListTopGap = 12.dp
-    val CoverWidth = 38.dp
-    val SubBookCoverWidth = 32.dp
+    val SectionTopGap = 10.dp
+    val HeaderGap = 4.dp
+    val ListTopGap = 10.dp
+    val CoverWidth = 46.dp
+    val SubBookCoverWidth = 38.dp
+    val CoverTextSpacing = 12.dp
+    val MainRowPadding = PaddingValues(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 16.dp)
+    val SubRowPadding = PaddingValues(start = 8.dp, top = 7.dp, bottom = 7.dp, end = 16.dp)
     val CollageTilePadding = 2.dp
     val CollageTileSpacing = 2.dp
     val CollageTileCorner = 2.dp
     val OuterCorner = 16.dp
     val InnerCorner = 4.dp
     val MinTabWidth = 56.dp
+    const val TabSlideRatio = 0.12f
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun LazyListScope.statsTopRankItems(
     rankings: PeriodReadingRankings,
     selectedDimension: StatsRankDimension,
     onSelectDimension: (StatsRankDimension) -> Unit,
-    expandedGroupKey: String?,
-    onToggleGroup: (String) -> Unit,
+    expandedGroupKeyFor: (StatsRankDimension) -> String?,
+    onToggleGroup: (StatsRankDimension, String) -> Unit,
     skeuomorphicCover: Boolean,
     onOpenBookDetail: (Long) -> Unit,
 ) {
@@ -108,67 +114,99 @@ fun LazyListScope.statsTopRankItems(
         }
     }
 
-    when (selectedDimension) {
-        StatsRankDimension.Books -> {
-            val books = rankings.topBooks
-            if (books.isEmpty()) {
-                item(key = "stats_rank_empty_books", contentType = "stats_rank_empty") {
-                    StatsRankEmptyCard(
-                        message = stringResource(R.string.stats_rank_empty_books),
-                        modifier = Modifier.padding(horizontal = StatsTopRankDefaults.HorizontalPadding),
+    item(key = "stats_rank_content", contentType = "stats_rank_content") {
+        AnimatedContent(
+            targetState = selectedDimension,
+            transitionSpec = {
+                val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                MotionTokens.horizontalSlideTransition(
+                    direction = direction,
+                    slideRatio = StatsTopRankDefaults.TabSlideRatio,
+                    clip = true,
+                )
+            },
+            contentKey = { it },
+            label = "stats_rank_dimension_transition",
+            modifier = Modifier.fillMaxWidth(),
+        ) { dimension ->
+            when (dimension) {
+                StatsRankDimension.Books -> {
+                    BookRankList(
+                        books = rankings.topBooks,
+                        skeuomorphicCover = skeuomorphicCover,
+                        onOpenBookDetail = onOpenBookDetail,
                     )
                 }
-            } else {
-                val totalCount = books.size
-                itemsIndexed(
-                    items = books,
-                    key = { _, item -> "stats_rank_book_${item.book.id}" },
-                    contentType = { _, _ -> "stats_rank_book" },
-                ) { index, item ->
-                    BookRankRow(
-                        item = item,
-                        shapes = ListItemDefaults.expressiveSegmentedShapes(index = index, count = totalCount),
+
+                StatsRankDimension.Creators -> {
+                    GroupRankList(
+                        groups = rankings.topCreators,
+                        emptyMessageRes = R.string.stats_rank_empty_creators,
+                        isSeries = false,
+                        expandedGroupKey = expandedGroupKeyFor(StatsRankDimension.Creators),
+                        onToggleGroup = { key -> onToggleGroup(StatsRankDimension.Creators, key) },
                         skeuomorphicCover = skeuomorphicCover,
-                        onClick = { onOpenBookDetail(item.book.id) },
-                        modifier = Modifier
-                            .padding(horizontal = StatsTopRankDefaults.HorizontalPadding)
-                            .padding(bottom = if (index < totalCount - 1) ListItemDefaults.SegmentedGap else 0.dp),
+                        onOpenBookDetail = onOpenBookDetail,
+                    )
+                }
+
+                StatsRankDimension.Series -> {
+                    GroupRankList(
+                        groups = rankings.topSeries,
+                        emptyMessageRes = R.string.stats_rank_empty_series,
+                        isSeries = true,
+                        expandedGroupKey = expandedGroupKeyFor(StatsRankDimension.Series),
+                        onToggleGroup = { key -> onToggleGroup(StatsRankDimension.Series, key) },
+                        skeuomorphicCover = skeuomorphicCover,
+                        onOpenBookDetail = onOpenBookDetail,
                     )
                 }
             }
         }
+    }
+}
 
-        StatsRankDimension.Creators -> {
-            groupRankLazyItems(
-                dimensionTag = "creator",
-                groups = rankings.topCreators,
-                emptyMessageRes = R.string.stats_rank_empty_creators,
-                isSeries = false,
-                expandedGroupKey = expandedGroupKey,
-                onToggleGroup = onToggleGroup,
-                skeuomorphicCover = skeuomorphicCover,
-                onOpenBookDetail = onOpenBookDetail,
-            )
-        }
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun BookRankList(
+    books: List<BookReadingRankItem>,
+    skeuomorphicCover: Boolean,
+    onOpenBookDetail: (Long) -> Unit,
+) {
+    if (books.isEmpty()) {
+        StatsRankEmptyCard(
+            message = stringResource(R.string.stats_rank_empty_books),
+            modifier = Modifier.padding(horizontal = StatsTopRankDefaults.HorizontalPadding),
+        )
+        return
+    }
 
-        StatsRankDimension.Series -> {
-            groupRankLazyItems(
-                dimensionTag = "series",
-                groups = rankings.topSeries,
-                emptyMessageRes = R.string.stats_rank_empty_series,
-                isSeries = true,
-                expandedGroupKey = expandedGroupKey,
-                onToggleGroup = onToggleGroup,
+    val totalCount = books.size
+    Column(
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = StatsTopRankDefaults.HorizontalPadding),
+    ) {
+        books.forEachIndexed { index, item ->
+            BookRankRow(
+                item = item,
+                shape = segmentedShape(
+                    index = index,
+                    count = totalCount,
+                    outerCorner = StatsTopRankDefaults.OuterCorner,
+                    innerCorner = StatsTopRankDefaults.InnerCorner,
+                ),
                 skeuomorphicCover = skeuomorphicCover,
-                onOpenBookDetail = onOpenBookDetail,
+                onClick = { onOpenBookDetail(item.book.id) },
             )
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-private fun LazyListScope.groupRankLazyItems(
-    dimensionTag: String,
+@Composable
+private fun GroupRankList(
     groups: List<GroupReadingRankItem>,
     emptyMessageRes: Int,
     isSeries: Boolean,
@@ -178,67 +216,76 @@ private fun LazyListScope.groupRankLazyItems(
     onOpenBookDetail: (Long) -> Unit,
 ) {
     if (groups.isEmpty()) {
-        item(key = "stats_rank_empty_$dimensionTag", contentType = "stats_rank_empty") {
-            StatsRankEmptyCard(
-                message = stringResource(emptyMessageRes),
-                modifier = Modifier.padding(horizontal = StatsTopRankDefaults.HorizontalPadding),
-            )
-        }
+        StatsRankEmptyCard(
+            message = stringResource(emptyMessageRes),
+            modifier = Modifier.padding(horizontal = StatsTopRankDefaults.HorizontalPadding),
+        )
         return
     }
 
     val expandedIndex = groups.indexOfFirst { it.key == expandedGroupKey && it.books.isNotEmpty() }
     val lastGroupIndex = groups.lastIndex
 
-    groups.forEachIndexed { index, group ->
-        val isExpanded = index == expandedIndex
-        val isSegmentTop = isExpanded || index == 0 || (expandedIndex != -1 && index - 1 == expandedIndex)
-        val isSegmentBottom = !isExpanded &&
-            (index == lastGroupIndex || (expandedIndex != -1 && index + 1 == expandedIndex))
-        val hasTrailingGap = isExpanded || index < lastGroupIndex
+    Column(
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = StatsTopRankDefaults.HorizontalPadding),
+    ) {
+        groups.forEachIndexed { index, group ->
+            val isExpanded = index == expandedIndex
+            val isSegmentTop = isExpanded || index == 0 || (expandedIndex != -1 && index - 1 == expandedIndex)
+            val isSegmentBottom = !isExpanded &&
+                (index == lastGroupIndex || (expandedIndex != -1 && index + 1 == expandedIndex))
 
-        item(
-            key = "stats_rank_group_${dimensionTag}_${group.key}",
-            contentType = "stats_rank_group",
-        ) {
-            GroupRankHeaderRow(
-                group = group,
-                isSeries = isSeries,
-                isExpanded = isExpanded,
-                isSegmentTop = isSegmentTop,
-                isSegmentBottom = isSegmentBottom,
-                skeuomorphicCover = skeuomorphicCover,
-                onClick = { onToggleGroup(group.key) },
-                modifier = Modifier
-                    .animateItem(placementSpec = MotionTokens.SmoothPlacementIntOffset)
-                    .padding(horizontal = StatsTopRankDefaults.HorizontalPadding)
-                    .padding(bottom = if (hasTrailingGap) ListItemDefaults.SegmentedGap else 0.dp),
-            )
-        }
-
-        if (isExpanded) {
-            val segmentCount = 1 + group.books.size
-            val lastSubIndex = group.books.lastIndex
-            itemsIndexed(
-                items = group.books,
-                key = { _, sub -> "stats_rank_sub_${dimensionTag}_${group.key}_${sub.book.id}" },
-                contentType = { _, _ -> "stats_rank_sub_book" },
-            ) { subIndex, subBook ->
-                val needsBottomGap = subIndex < lastSubIndex || index < lastGroupIndex
-                GroupExpandedBookRow(
-                    item = subBook,
+            Column(modifier = Modifier.fillMaxWidth()) {
+                GroupRankHeaderRow(
+                    group = group,
                     isSeries = isSeries,
-                    shapes = ListItemDefaults.expressiveSegmentedShapes(
-                        index = subIndex + 1,
-                        count = segmentCount,
-                    ),
+                    isExpanded = isExpanded,
+                    isSegmentTop = isSegmentTop,
+                    isSegmentBottom = isSegmentBottom,
                     skeuomorphicCover = skeuomorphicCover,
-                    onClick = { onOpenBookDetail(subBook.book.id) },
-                    modifier = Modifier
-                        .animateItem(placementSpec = MotionTokens.SmoothPlacementIntOffset)
-                        .padding(horizontal = StatsTopRankDefaults.HorizontalPadding)
-                        .padding(bottom = if (needsBottomGap) ListItemDefaults.SegmentedGap else 0.dp),
+                    onClick = { onToggleGroup(group.key) },
                 )
+
+                if (group.books.isNotEmpty()) {
+                    // 由 AnimatedVisibility 在父级 Column 内逐帧收缩真实高度，避免 LazyColumn 增删项引发的滚回与图层遮盖
+                    AnimatedVisibility(
+                        visible = isExpanded,
+                        enter = expandVertically(
+                            animationSpec = MotionTokens.smoothPlacement(),
+                            expandFrom = Alignment.Top,
+                        ) + fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat),
+                        exit = shrinkVertically(
+                            animationSpec = MotionTokens.smoothPlacement(),
+                            shrinkTowards = Alignment.Top,
+                        ) + fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat),
+                    ) {
+                        val segmentCount = 1 + group.books.size
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = ListItemDefaults.SegmentedGap),
+                        ) {
+                            group.books.forEachIndexed { subIndex, subBook ->
+                                GroupExpandedBookRow(
+                                    item = subBook,
+                                    isSeries = isSeries,
+                                    shape = segmentedShape(
+                                        index = subIndex + 1,
+                                        count = segmentCount,
+                                        outerCorner = StatsTopRankDefaults.OuterCorner,
+                                        innerCorner = StatsTopRankDefaults.InnerCorner,
+                                    ),
+                                    skeuomorphicCover = skeuomorphicCover,
+                                    onClick = { onOpenBookDetail(subBook.book.id) },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -248,26 +295,19 @@ private fun LazyListScope.groupRankLazyItems(
 
 // region 2. 排行条目组件
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun BookRankRow(
     item: BookReadingRankItem,
-    shapes: ListItemShapes,
+    shape: Shape,
     skeuomorphicCover: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-    val interactionSource = remember { MutableInteractionSource() }
-    val progressPct = (item.progressPercent * PERCENT_SCALE).roundToInt()
-
-    ExpressiveSegmentedListItem(
-        selected = false,
+    RankRowSurface(
+        shape = shape,
+        contentPadding = StatsTopRankDefaults.MainRowPadding,
         onClick = onClick,
-        interactionSource = interactionSource,
-        shapes = shapes,
-        colors = ListItemDefaults.expressiveSegmentedColors(),
-        leadingContent = {
+        leading = {
             BookCover(
                 book = item.book,
                 skeuomorphic = skeuomorphicCover,
@@ -275,30 +315,14 @@ private fun BookRankRow(
                 modifier = Modifier.width(StatsTopRankDefaults.CoverWidth),
             )
         },
-        content = {
-            Text(
-                text = item.book.title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        supportingContent = {
-            Text(
-                text = formatRankMeta(item.totalDurationMs, item.sessionCount),
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.onSurfaceVariant,
-            )
-        },
-        trailingContent = {
-            ProgressPercentPill(progressPct = progressPct)
-        },
+        title = item.book.title,
+        titleStyle = MaterialTheme.typography.bodyLarge,
+        titleWeight = FontWeight.SemiBold,
+        meta = formatRankMeta(item.totalDurationMs, item.sessionCount),
         modifier = modifier,
     )
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun GroupRankHeaderRow(
     group: GroupReadingRankItem,
@@ -312,19 +336,7 @@ private fun GroupRankHeaderRow(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val interactionSource = remember { MutableInteractionSource() }
     val coverBooks = remember(group.books) { group.books.map { it.book } }
-    val defaultShapes = ListItemDefaults.shapes()
-    // 底层交付直角并在 Draw 阶段执行动态圆角裁剪，避免默认圆角与动态分组切分冲突
-    val unclippedShapes = remember(defaultShapes) {
-        defaultShapes.copy(
-            shape = RectangleShape,
-            selectedShape = PillShape,
-            focusedShape = RectangleShape,
-            hoveredShape = RectangleShape,
-            pressedShape = RectangleShape,
-        )
-    }
 
     val topCornerDp by animateDpAsState(
         targetValue = if (isSegmentTop) StatsTopRankDefaults.OuterCorner else StatsTopRankDefaults.InnerCorner,
@@ -346,13 +358,12 @@ private fun GroupRankHeaderRow(
         group.libraryBookCount > 0 &&
         group.completedBookCount >= group.libraryBookCount
 
-    ExpressiveSegmentedListItem(
-        selected = false,
+    RankRowSurface(
+        // 底层交付直角并在 Draw 阶段执行动态圆角裁剪，避免动态分组切换时产生重组闪烁
+        shape = RectangleShape,
+        contentPadding = StatsTopRankDefaults.MainRowPadding,
         onClick = onClick,
-        interactionSource = interactionSource,
-        shapes = unclippedShapes,
-        colors = ListItemDefaults.expressiveSegmentedColors(),
-        leadingContent = {
+        leading = {
             BookCoverCollage(
                 books = coverBooks,
                 skeuomorphic = skeuomorphicCover,
@@ -362,23 +373,11 @@ private fun GroupRankHeaderRow(
                 modifier = Modifier.width(StatsTopRankDefaults.CoverWidth),
             )
         },
-        content = {
-            Text(
-                text = group.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        supportingContent = {
-            Text(
-                text = formatRankMeta(group.totalDurationMs, group.sessionCount),
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.onSurfaceVariant,
-            )
-        },
-        trailingContent = {
+        title = group.name,
+        titleStyle = MaterialTheme.typography.bodyLarge,
+        titleWeight = FontWeight.SemiBold,
+        meta = formatRankMeta(group.totalDurationMs, group.sessionCount),
+        trailing = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -437,19 +436,15 @@ private fun GroupRankHeaderRow(
     )
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun GroupExpandedBookRow(
     item: BookReadingRankItem,
     isSeries: Boolean,
-    shapes: ListItemShapes,
+    shape: Shape,
     skeuomorphicCover: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-    val interactionSource = remember { MutableInteractionSource() }
-    val progressPct = (item.progressPercent * PERCENT_SCALE).roundToInt()
     val displayTitle = if (isSeries) {
         val pos = item.book.seriesPosition
         if (pos != null && pos > 0f) {
@@ -462,13 +457,11 @@ private fun GroupExpandedBookRow(
         item.book.title
     }
 
-    ExpressiveSegmentedListItem(
-        selected = false,
+    RankRowSurface(
+        shape = shape,
+        contentPadding = StatsTopRankDefaults.SubRowPadding,
         onClick = onClick,
-        interactionSource = interactionSource,
-        shapes = shapes,
-        colors = ListItemDefaults.expressiveSegmentedColors(),
-        leadingContent = {
+        leading = {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.width(StatsTopRankDefaults.CoverWidth),
@@ -481,46 +474,75 @@ private fun GroupExpandedBookRow(
                 )
             }
         },
-        content = {
-            Text(
-                text = displayTitle,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        supportingContent = {
-            Text(
-                text = formatRankMeta(item.totalDurationMs, item.sessionCount),
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.onSurfaceVariant,
-            )
-        },
-        trailingContent = {
-            ProgressPercentPill(progressPct = progressPct)
-        },
+        title = displayTitle,
+        titleStyle = MaterialTheme.typography.bodyMedium,
+        titleWeight = FontWeight.Medium,
+        meta = formatRankMeta(item.totalDurationMs, item.sessionCount),
         modifier = modifier,
     )
+}
+
+@Composable
+private fun RankRowSurface(
+    shape: Shape,
+    contentPadding: PaddingValues,
+    onClick: () -> Unit,
+    leading: @Composable () -> Unit,
+    title: String,
+    titleStyle: TextStyle,
+    titleWeight: FontWeight,
+    meta: String,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = defaultSegmentedContainerColor(),
+        contentColor = colorScheme.onSurface,
+        interactionSource = interactionSource,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(StatsTopRankDefaults.CoverTextSpacing),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(contentPadding),
+        ) {
+            leading()
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    text = title,
+                    style = titleStyle,
+                    fontWeight = titleWeight,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (trailing != null) {
+                trailing()
+            }
+        }
+    }
 }
 
 // endregion
 
 // region 3. 辅助微组件与空状态
-
-@Composable
-private fun ProgressPercentPill(progressPct: Int) {
-    val colorScheme = MaterialTheme.colorScheme
-    Surface(shape = PillShape, color = colorScheme.primaryContainer) {
-        Text(
-            text = stringResource(R.string.stats_progress_percent, progressPct),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = colorScheme.onPrimaryContainer,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-        )
-    }
-}
 
 @Composable
 private fun StatsRankEmptyCard(

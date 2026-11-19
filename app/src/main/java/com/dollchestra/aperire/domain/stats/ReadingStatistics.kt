@@ -4,6 +4,7 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.COMPLETED_PROGRESS_THRESHOLD
 import com.dollchestra.aperire.domain.library.BUD_UPPER_MS
+import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.DEEP_IMMERSION_MS
 import com.dollchestra.aperire.domain.library.DaySessionSlice
 import com.dollchestra.aperire.domain.library.ReadingSession
@@ -31,6 +32,40 @@ enum class StatsRankDimension {
     Books,
     Creators,
     Series
+}
+
+enum class StatsDistributionDimension {
+    Category,
+    Subject
+}
+
+data class ReadingDistributionSlice(
+    val key: String,
+    val name: String,
+    val durationMs: Long,
+    val shareRatio: Float,
+    val bookCount: Int,
+    val isFallbackBucket: Boolean = false,
+    val isOtherBucket: Boolean = false
+)
+
+data class PeriodReadingDistribution(
+    val categorySlices: List<ReadingDistributionSlice> = emptyList(),
+    val subjectSlices: List<ReadingDistributionSlice> = emptyList(),
+    val totalDurationMs: Long = 0L,
+    val totalBooksCount: Int = 0,
+    val categorizedCategoryCount: Int = 0,
+    val taggedSubjectCount: Int = 0
+) {
+    fun slicesFor(dimension: StatsDistributionDimension): List<ReadingDistributionSlice> = when (dimension) {
+        StatsDistributionDimension.Category -> categorySlices
+        StatsDistributionDimension.Subject -> subjectSlices
+    }
+
+    fun activeCountFor(dimension: StatsDistributionDimension): Int = when (dimension) {
+        StatsDistributionDimension.Category -> categorizedCategoryCount
+        StatsDistributionDimension.Subject -> taggedSubjectCount
+    }
 }
 
 data class WeeklyActivityBar(
@@ -113,6 +148,9 @@ data class ReadingStatisticsSummary(
     val yearTrend: List<TrendBarPoint> = emptyList(),
     val allTrend: List<TrendBarPoint> = emptyList(),
     val periodRankings: Map<StatsPeriod, PeriodReadingRankings> = emptyMap(),
+    val periodDistributions: Map<StatsPeriod, PeriodReadingDistribution> = emptyMap(),
+    val previousPeriodDurationsMs: Map<StatsPeriod, Long> = emptyMap(),
+    val heroSparklines: Map<StatsPeriod, List<Long>> = emptyMap(),
     val todaySessions: List<DayReadingSessionSpan> = emptyList(),
     val activeEpochDays: Set<Long> = emptySet(),
     val activeYearMonths: Set<Int> = emptySet(),
@@ -120,12 +158,19 @@ data class ReadingStatisticsSummary(
 ) {
     fun rankingsFor(period: StatsPeriod): PeriodReadingRankings =
         periodRankings[period] ?: PeriodReadingRankings()
+
+    fun distributionFor(period: StatsPeriod): PeriodReadingDistribution =
+        periodDistributions[period] ?: PeriodReadingDistribution()
 }
 
 private const val DAYS_PER_WEEK = 7
 private const val HOURS_PER_DAY = 24
 private const val MONTHS_PER_YEAR = 12
 private const val TOP_RANKINGS_LIMIT = 10
+private const val MAX_DISTRIBUTION_SLICES = 5
+private const val FALLBACK_CATEGORY_KEY = "__uncategorized__"
+private const val FALLBACK_SUBJECT_KEY = "__no_subject__"
+private const val OTHER_SLICE_KEY = "__other__"
 
 fun stepStatsAnchorDate(
     anchorDate: LocalDate,
@@ -169,7 +214,9 @@ fun calculateReadingStatistics(
     progressMap: Map<Long, ReadingProgress>,
     nowMillis: Long,
     zone: ZoneId,
-    anchorDate: LocalDate? = null
+    anchorDate: LocalDate? = null,
+    categories: List<Category> = emptyList(),
+    categoryBookIds: Map<Long, Set<Long>> = emptyMap()
 ): ReadingStatisticsSummary {
     val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
     val todayEpochDay = today.toEpochDay()
@@ -356,11 +403,53 @@ fun calculateReadingStatistics(
         StatsPeriod.Year to (yearFirstDay.toEpochDay()..yearLastDay.toEpochDay()),
         StatsPeriod.All to (Long.MIN_VALUE..Long.MAX_VALUE)
     )
-    val periodRankings = buildAllPeriodRankings(
+    val bookCategoriesMap = buildBookCategoriesMap(categories, categoryBookIds)
+    val (periodRankings, periodDistributions) = buildAllPeriodAggregations(
         validSessions = validSessions,
         booksById = booksById,
         progressMap = progressMap,
-        periodRanges = periodRanges
+        periodRanges = periodRanges,
+        bookCategoriesMap = bookCategoriesMap
+    )
+
+    val prevWeekStart = weekStart.minusWeeks(1)
+    val prevMonth = anchorYearMonth.minusMonths(1)
+    val previousPeriodDurationsMs = mapOf(
+        StatsPeriod.Day to (durationByEpochDay[anchorEpochDay - 1L] ?: 0L),
+        StatsPeriod.Week to sumEpochDayRange(
+            durationByEpochDay,
+            prevWeekStart.toEpochDay(),
+            weekStart.minusDays(1).toEpochDay()
+        ),
+        StatsPeriod.Month to sumEpochDayRange(
+            durationByEpochDay,
+            prevMonth.atDay(1).toEpochDay(),
+            prevMonth.atEndOfMonth().toEpochDay()
+        ),
+        StatsPeriod.Year to sumEpochDayRange(
+            durationByEpochDay,
+            LocalDate.of(anchorYear - 1, 1, 1).toEpochDay(),
+            LocalDate.of(anchorYear - 1, 12, 31).toEpochDay()
+        )
+    )
+
+    val currentYmKey = currentYearMonth.year.toLong() * 100L + currentYearMonth.monthValue.toLong()
+    val allSparkline = if (allTrend.size >= 2) {
+        allTrend.map { it.durationMs }
+    } else {
+        (MONTHS_PER_YEAR - 1 downTo 0).map { offset ->
+            val ym = currentYearMonth.minusMonths(offset.toLong())
+            sumEpochDayRange(durationByEpochDay, ym.atDay(1).toEpochDay(), ym.atEndOfMonth().toEpochDay())
+        }
+    }
+    val heroSparklines = mapOf(
+        StatsPeriod.Day to (DAYS_PER_WEEK - 1 downTo 0).map { offset ->
+            durationByEpochDay[effectiveAnchor.minusDays(offset.toLong()).toEpochDay()] ?: 0L
+        },
+        StatsPeriod.Week to weekTrend.filter { it.labelKey <= todayEpochDay }.ifEmpty { weekTrend }.map { it.durationMs },
+        StatsPeriod.Month to monthTrend.filter { it.labelKey <= todayEpochDay }.ifEmpty { monthTrend }.map { it.durationMs },
+        StatsPeriod.Year to yearTrend.filter { it.labelKey <= currentYmKey }.ifEmpty { yearTrend }.map { it.durationMs },
+        StatsPeriod.All to allSparkline
     )
 
     val dominantTimeOfDay = resolveDominantTimeOfDay(hourlyBuckets)
@@ -389,6 +478,9 @@ fun calculateReadingStatistics(
         yearTrend = yearTrend,
         allTrend = allTrend,
         periodRankings = periodRankings,
+        periodDistributions = periodDistributions,
+        previousPeriodDurationsMs = previousPeriodDurationsMs,
+        heroSparklines = heroSparklines,
         todaySessions = anchorDaySessions,
         activeEpochDays = activeEpochDays,
         activeYearMonths = activeYearMonths,
@@ -431,40 +523,109 @@ private val CREATOR_ROLE_SUFFIX_REGEX = Regex(
     RegexOption.IGNORE_CASE
 )
 
-private fun buildAllPeriodRankings(
+private val SUBJECT_SPLIT_REGEX = Regex("""\s*[,，、;；/|｜]\s*""")
+
+private data class PeriodAggregationResult(
+    val rankings: PeriodReadingRankings,
+    val distribution: PeriodReadingDistribution
+)
+
+private data class MutableDistributionBucket(
+    val key: String,
+    val name: String,
+    var durationMs: Long = 0L,
+    val bookIds: HashSet<Long> = HashSet()
+)
+
+private data class DistributionBuildResult(
+    val slices: List<ReadingDistributionSlice>,
+    val activeNamedCount: Int
+)
+
+private fun sumEpochDayRange(
+    durationByEpochDay: Map<Long, Long>,
+    startEpoch: Long,
+    endEpoch: Long
+): Long {
+    var sum = 0L
+    for (day in startEpoch..endEpoch) {
+        sum += durationByEpochDay[day] ?: 0L
+    }
+    return sum
+}
+
+private fun buildBookCategoriesMap(
+    categories: List<Category>,
+    categoryBookIds: Map<Long, Set<Long>>
+): Map<Long, List<Pair<String, String>>> {
+    if (categories.isEmpty() || categoryBookIds.isEmpty()) return emptyMap()
+    val result = HashMap<Long, MutableList<Pair<String, String>>>()
+    for (category in categories) {
+        val bookIds = categoryBookIds[category.id] ?: continue
+        val key = "cat:${category.id}"
+        for (bookId in bookIds) {
+            result.getOrPut(bookId) { ArrayList() }.add(key to category.name)
+        }
+    }
+    return result
+}
+
+private fun extractBookSubjectPairs(book: Book): List<Pair<String, String>> {
+    val raw = book.subjects?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+    val seenLower = HashSet<String>()
+    val result = ArrayList<Pair<String, String>>()
+    for (part in raw.split(SUBJECT_SPLIT_REGEX)) {
+        val cleaned = part.trim()
+        if (cleaned.isNotEmpty() && seenLower.add(cleaned.lowercase(Locale.ROOT))) {
+            result.add("sub:${cleaned.lowercase(Locale.ROOT)}" to cleaned)
+        }
+    }
+    return result
+}
+
+private fun buildAllPeriodAggregations(
     validSessions: List<ValidSessionWithSlices>,
     booksById: Map<Long, Book>,
     progressMap: Map<Long, ReadingProgress>,
-    periodRanges: Map<StatsPeriod, LongRange>
-): Map<StatsPeriod, PeriodReadingRankings> {
+    periodRanges: Map<StatsPeriod, LongRange>,
+    bookCategoriesMap: Map<Long, List<Pair<String, String>>>
+): Pair<Map<StatsPeriod, PeriodReadingRankings>, Map<StatsPeriod, PeriodReadingDistribution>> {
     if (validSessions.isEmpty() || booksById.isEmpty()) {
-        return StatsPeriod.entries.associateWith { PeriodReadingRankings() }
+        return StatsPeriod.entries.associateWith { PeriodReadingRankings() } to
+            StatsPeriod.entries.associateWith { PeriodReadingDistribution() }
     }
 
     val creatorMeta = buildLibraryGroupMeta(booksById, progressMap, ::extractBookCreators)
     val seriesMeta = buildLibraryGroupMeta(booksById, progressMap, ::extractBookSeries)
 
-    return StatsPeriod.entries.associateWith { period ->
+    val rankingsMap = LinkedHashMap<StatsPeriod, PeriodReadingRankings>(StatsPeriod.entries.size)
+    val distributionsMap = LinkedHashMap<StatsPeriod, PeriodReadingDistribution>(StatsPeriod.entries.size)
+    for (period in StatsPeriod.entries) {
         val range = periodRanges.getValue(period)
-        buildSinglePeriodRankings(
+        val result = buildSinglePeriodAggregation(
             validSessions = validSessions,
             booksById = booksById,
             progressMap = progressMap,
             epochDayRange = range,
             creatorMeta = creatorMeta,
-            seriesMeta = seriesMeta
+            seriesMeta = seriesMeta,
+            bookCategoriesMap = bookCategoriesMap
         )
+        rankingsMap[period] = result.rankings
+        distributionsMap[period] = result.distribution
     }
+    return rankingsMap to distributionsMap
 }
 
-private fun buildSinglePeriodRankings(
+private fun buildSinglePeriodAggregation(
     validSessions: List<ValidSessionWithSlices>,
     booksById: Map<Long, Book>,
     progressMap: Map<Long, ReadingProgress>,
     epochDayRange: LongRange,
     creatorMeta: Map<String, LibraryGroupMeta>,
-    seriesMeta: Map<String, LibraryGroupMeta>
-): PeriodReadingRankings {
+    seriesMeta: Map<String, LibraryGroupMeta>,
+    bookCategoriesMap: Map<Long, List<Pair<String, String>>>
+): PeriodAggregationResult {
     val durationByBook = HashMap<Long, Long>()
     val sessionCountByBook = HashMap<Long, Int>()
     val lastReadByBook = HashMap<Long, Long>()
@@ -490,7 +651,12 @@ private fun buildSinglePeriodRankings(
         }
     }
 
-    if (durationByBook.isEmpty()) return PeriodReadingRankings()
+    if (durationByBook.isEmpty()) {
+        return PeriodAggregationResult(
+            rankings = PeriodReadingRankings(),
+            distribution = PeriodReadingDistribution()
+        )
+    }
 
     val allBookItems = durationByBook.entries
         .mapNotNull { (bookId, duration) ->
@@ -506,25 +672,149 @@ private fun buildSinglePeriodRankings(
         .sortedWith(BOOK_RANK_COMPARATOR)
 
     val completedCount = allBookItems.count { it.progressPercent >= COMPLETED_PROGRESS_THRESHOLD }
+    val totalPeriodDuration = allBookItems.sumOf { it.totalDurationMs }
+    val categoryResult = buildDistributionSlices(allBookItems, FALLBACK_CATEGORY_KEY) { book ->
+        bookCategoriesMap[book.id].orEmpty()
+    }
+    val subjectResult = buildDistributionSlices(allBookItems, FALLBACK_SUBJECT_KEY, ::extractBookSubjectPairs)
 
-    return PeriodReadingRankings(
-        booksReadCount = allBookItems.size,
-        booksCompletedCount = completedCount,
-        topBooks = allBookItems.take(TOP_RANKINGS_LIMIT),
-        topCreators = buildGroupRankings(
-            allBookItems = allBookItems,
-            keyPrefix = "creator",
-            metaMap = creatorMeta,
-            sortSeriesOrder = false,
-            keysSelector = ::extractBookCreators
+    return PeriodAggregationResult(
+        rankings = PeriodReadingRankings(
+            booksReadCount = allBookItems.size,
+            booksCompletedCount = completedCount,
+            topBooks = allBookItems.take(TOP_RANKINGS_LIMIT),
+            topCreators = buildGroupRankings(
+                allBookItems = allBookItems,
+                keyPrefix = "creator",
+                metaMap = creatorMeta,
+                sortSeriesOrder = false,
+                keysSelector = ::extractBookCreators
+            ),
+            topSeries = buildGroupRankings(
+                allBookItems = allBookItems,
+                keyPrefix = "series",
+                metaMap = seriesMeta,
+                sortSeriesOrder = true,
+                keysSelector = ::extractBookSeries
+            )
         ),
-        topSeries = buildGroupRankings(
-            allBookItems = allBookItems,
-            keyPrefix = "series",
-            metaMap = seriesMeta,
-            sortSeriesOrder = true,
-            keysSelector = ::extractBookSeries
+        distribution = PeriodReadingDistribution(
+            categorySlices = categoryResult.slices,
+            subjectSlices = subjectResult.slices,
+            totalDurationMs = totalPeriodDuration,
+            totalBooksCount = allBookItems.size,
+            categorizedCategoryCount = categoryResult.activeNamedCount,
+            taggedSubjectCount = subjectResult.activeNamedCount
         )
+    )
+}
+
+private fun buildDistributionSlices(
+    allBookItems: List<BookReadingRankItem>,
+    fallbackKey: String,
+    labelsSelector: (Book) -> List<Pair<String, String>>
+): DistributionBuildResult {
+    if (allBookItems.isEmpty()) return DistributionBuildResult(emptyList(), 0)
+
+    val namedBuckets = LinkedHashMap<String, MutableDistributionBucket>()
+    var fallbackDurationMs = 0L
+    val fallbackBookIds = HashSet<Long>()
+    var totalDurationMs = 0L
+
+    for (item in allBookItems) {
+        val duration = item.totalDurationMs
+        if (duration <= 0L) continue
+        totalDurationMs += duration
+
+        val labels = labelsSelector(item.book)
+        if (labels.isEmpty()) {
+            fallbackDurationMs += duration
+            fallbackBookIds.add(item.book.id)
+        } else {
+            val count = labels.size
+            val baseShare = duration / count
+            val remainder = duration % count
+            labels.forEachIndexed { idx, (key, name) ->
+                val share = baseShare + if (idx.toLong() < remainder) 1L else 0L
+                val bucket = namedBuckets.getOrPut(key) { MutableDistributionBucket(key = key, name = name) }
+                bucket.durationMs += share
+                bucket.bookIds.add(item.book.id)
+            }
+        }
+    }
+
+    if (totalDurationMs <= 0L) return DistributionBuildResult(emptyList(), 0)
+
+    val sortedNamed = namedBuckets.values
+        .filter { it.durationMs > 0L }
+        .sortedWith(
+            compareByDescending<MutableDistributionBucket> { it.durationMs }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+        )
+
+    val hasFallback = fallbackDurationMs > 0L
+    val totalDistinctSlices = sortedNamed.size + if (hasFallback) 1 else 0
+    val finalSlices = ArrayList<ReadingDistributionSlice>()
+
+    if (totalDistinctSlices <= MAX_DISTRIBUTION_SLICES) {
+        for (bucket in sortedNamed) {
+            finalSlices.add(
+                ReadingDistributionSlice(
+                    key = bucket.key,
+                    name = bucket.name,
+                    durationMs = bucket.durationMs,
+                    shareRatio = bucket.durationMs.toFloat() / totalDurationMs.toFloat(),
+                    bookCount = bucket.bookIds.size
+                )
+            )
+        }
+    } else {
+        val maxNamed = if (hasFallback) MAX_DISTRIBUTION_SLICES - 2 else MAX_DISTRIBUTION_SLICES - 1
+        for (bucket in sortedNamed.take(maxNamed)) {
+            finalSlices.add(
+                ReadingDistributionSlice(
+                    key = bucket.key,
+                    name = bucket.name,
+                    durationMs = bucket.durationMs,
+                    shareRatio = bucket.durationMs.toFloat() / totalDurationMs.toFloat(),
+                    bookCount = bucket.bookIds.size
+                )
+            )
+        }
+        val tail = sortedNamed.drop(maxNamed)
+        val otherDuration = tail.sumOf { it.durationMs }
+        val otherBooks = HashSet<Long>()
+        for (bucket in tail) otherBooks.addAll(bucket.bookIds)
+        if (otherDuration > 0L) {
+            finalSlices.add(
+                ReadingDistributionSlice(
+                    key = OTHER_SLICE_KEY,
+                    name = "",
+                    durationMs = otherDuration,
+                    shareRatio = otherDuration.toFloat() / totalDurationMs.toFloat(),
+                    bookCount = otherBooks.size,
+                    isOtherBucket = true
+                )
+            )
+        }
+    }
+
+    if (hasFallback) {
+        finalSlices.add(
+            ReadingDistributionSlice(
+                key = fallbackKey,
+                name = "",
+                durationMs = fallbackDurationMs,
+                shareRatio = fallbackDurationMs.toFloat() / totalDurationMs.toFloat(),
+                bookCount = fallbackBookIds.size,
+                isFallbackBucket = true
+            )
+        )
+    }
+
+    return DistributionBuildResult(
+        slices = finalSlices,
+        activeNamedCount = sortedNamed.size
     )
 }
 

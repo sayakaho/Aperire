@@ -324,6 +324,54 @@ internal fun appendBotanicalBud(
     target.close()
 }
 
+internal fun buildRoundedBlossomPath(
+    outerRadius: Float,
+    petalCount: Int = 5,
+): Path {
+    val step = BOTANICAL_TWO_PI / petalCount
+    val halfStep = step * 0.5f
+    val valleyRadius = outerRadius * 0.54f
+    val shoulderOffset = halfStep * 0.62f
+    val shoulderRadius = outerRadius * 0.98f
+    val tipControlSpan = outerRadius * 0.30f
+
+    return Path().apply {
+        for (i in 0 until petalCount) {
+            val centerAngle = -BOTANICAL_HALF_PI + i * step
+            val startAngle = centerAngle - halfStep
+            val endAngle = centerAngle + halfStep
+            val cosC = cos(centerAngle)
+            val sinC = sin(centerAngle)
+
+            if (i == 0) {
+                moveTo(cos(startAngle) * valleyRadius, sin(startAngle) * valleyRadius)
+            }
+            val tipX = cosC * outerRadius
+            val tipY = sinC * outerRadius
+            val tanX = -sinC
+            val tanY = cosC
+
+            cubicTo(
+                cos(centerAngle - shoulderOffset) * shoulderRadius,
+                sin(centerAngle - shoulderOffset) * shoulderRadius,
+                tipX - tanX * tipControlSpan,
+                tipY - tanY * tipControlSpan,
+                tipX,
+                tipY,
+            )
+            cubicTo(
+                tipX + tanX * tipControlSpan,
+                tipY + tanY * tipControlSpan,
+                cos(centerAngle + shoulderOffset) * shoulderRadius,
+                sin(centerAngle + shoulderOffset) * shoulderRadius,
+                cos(endAngle) * valleyRadius,
+                sin(endAngle) * valleyRadius,
+            )
+        }
+        close()
+    }
+}
+
 internal fun appendTendril(
     targetPath: Path,
     origin: Offset,

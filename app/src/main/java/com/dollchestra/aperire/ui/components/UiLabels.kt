@@ -10,6 +10,7 @@ import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.ReadingMilestoneKind
 import com.dollchestra.aperire.domain.library.ReadingTimeOfDay
+import com.dollchestra.aperire.domain.stats.StatsDistributionDimension
 import com.dollchestra.aperire.domain.stats.StatsPeriod
 import com.dollchestra.aperire.domain.stats.StatsRankDimension
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
@@ -135,6 +136,13 @@ val StatsRankDimension.labelRes: Int
         StatsRankDimension.Books -> R.string.stats_rank_tab_books
         StatsRankDimension.Creators -> R.string.stats_rank_tab_creators
         StatsRankDimension.Series -> R.string.stats_rank_tab_series
+    }
+
+@get:StringRes
+val StatsDistributionDimension.labelRes: Int
+    get() = when (this) {
+        StatsDistributionDimension.Category -> R.string.stats_dist_tab_category
+        StatsDistributionDimension.Subject -> R.string.stats_dist_tab_subject
     }
 
 @get:StringRes
