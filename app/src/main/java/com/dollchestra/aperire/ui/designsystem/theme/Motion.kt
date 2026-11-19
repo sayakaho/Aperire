@@ -1,10 +1,16 @@
 package com.dollchestra.aperire.ui.designsystem.theme
 
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -30,6 +36,10 @@ object MotionTokens {
 
     val BouncyInteractiveFloat = bouncyInteractive<Float>()
     val SmoothPlacementFloat = smoothPlacement<Float>()
+    val SnappyNoBounceFloat = spring<Float>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = 900f,
+    )
     val SmoothPlacementIntOffset = smoothPlacement<IntOffset>()
     val SmoothPlacementIntSize = smoothPlacement<IntSize>()
     val SmoothPlacementOffset = spring<Offset>(
@@ -42,4 +52,26 @@ object MotionTokens {
     val M3EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     val M3DecelerateEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
     val M3AccelerateEasing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+
+    /** 无回弹先快后慢的轻微横向切换，适用于同级内容翻页与日期切页。 */
+    fun horizontalSlideTransition(
+        direction: Int,
+        slideRatio: Float = 0.15f,
+        clip: Boolean = false,
+    ): ContentTransform = ContentTransform(
+        targetContentEnter = fadeIn(animationSpec = SmoothPlacementFloat) +
+            slideInHorizontally(
+                animationSpec = SmoothPlacementIntOffset,
+                initialOffsetX = { (it * slideRatio * direction).toInt() },
+            ),
+        initialContentExit = fadeOut(animationSpec = SmoothPlacementFloat) +
+            slideOutHorizontally(
+                animationSpec = SmoothPlacementIntOffset,
+                targetOffsetX = { (-it * slideRatio * direction).toInt() },
+            ),
+        sizeTransform = SizeTransform(
+            clip = clip,
+            sizeAnimationSpec = { _, _ -> SmoothPlacementIntSize },
+        ),
+    )
 }

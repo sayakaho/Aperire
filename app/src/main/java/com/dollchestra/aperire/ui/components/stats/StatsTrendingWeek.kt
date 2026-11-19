@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -28,6 +29,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -37,7 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.stats.TrendBarPoint
 import com.dollchestra.aperire.ui.components.formatReadingDuration
-import com.dollchestra.aperire.ui.designsystem.kit.currentJavaLocale
+import com.dollchestra.aperire.ui.designsystem.theme.currentJavaLocale
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import java.time.LocalDate
@@ -74,12 +76,14 @@ private object StatsTrendingWeekDefaults {
 @Composable
 internal fun StatsTrendingWeekSection(
     weekTrend: List<TrendBarPoint>,
+    anchorEpochDay: Long,
     periodAccent: ExpressiveAccentPair,
+    hudState: MutableState<HudPillContent?>,
+    textMeasurer: TextMeasurer = rememberTextMeasurer(),
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val textMeasurer = rememberTextMeasurer()
 
     val slotCount = weekTrend.size
     val weekStartKey = weekTrend.firstOrNull()?.labelKey ?: 0L
@@ -153,7 +157,7 @@ internal fun StatsTrendingWeekSection(
         growAnimatables.forEachIndexed { index, anim ->
             launch {
                 delay(GROW_STAGGER * index)
-                anim.animateTo(1f, MotionTokens.BouncyInteractiveFloat)
+                anim.animateTo(1f, MotionTokens.SnappyNoBounceFloat)
             }
         }
     }
@@ -182,41 +186,38 @@ internal fun StatsTrendingWeekSection(
 
     val sectionDesc = stringResource(R.string.stats_period_week)
 
+    BindStatsHud(hudState = hudState) {
+        if (slotCount <= 0) {
+            null
+        } else {
+            val idx = selectedIndexState.intValue
+            val point = weekTrend.getOrNull(idx)
+            val dayName = dayShortNames.getOrElse(idx) { "" }
+            if (point != null && point.durationMs > 0L) {
+                HudPillContent(
+                    text = stringResource(
+                        R.string.stats_week_bookshelf_slot,
+                        dayName,
+                        formatReadingDuration(point.durationMs),
+                    ),
+                    orderKey = anchorEpochDay,
+                    isActive = true,
+                )
+            } else {
+                HudPillContent(
+                    text = stringResource(R.string.stats_week_bookshelf_slot_empty, dayName),
+                    orderKey = anchorEpochDay,
+                    isActive = false,
+                )
+            }
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(horizontal = 16.dp),
     ) {
-        if (slotCount > 0) {
-            val activeIdx = selectedIndexState.intValue
-            val isSelectedActive = (weekTrend.getOrNull(activeIdx)?.durationMs ?: 0L) > 0L
-            StatsTrendingHudPill(
-                targetState = activeIdx,
-                isActive = isSelectedActive,
-                periodAccent = periodAccent,
-                animationLabel = "week_bookshelf_hud_anim",
-            ) { idx ->
-                val point = weekTrend.getOrNull(idx)
-                val dayName = dayShortNames.getOrElse(idx) { "" }
-                if (point != null && point.durationMs > 0L) {
-                    HudPillContent(
-                        text = stringResource(
-                            R.string.stats_week_bookshelf_slot,
-                            dayName,
-                            formatReadingDuration(point.durationMs),
-                        ),
-                        isActive = true,
-                    )
-                } else {
-                    HudPillContent(
-                        text = stringResource(R.string.stats_week_bookshelf_slot_empty, dayName),
-                        isActive = false,
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-        }
 
         fun resolveSlot(localX: Float, totalWidthPx: Float): Int {
             if (slotCount <= 0) return 0
@@ -338,15 +339,14 @@ internal fun StatsTrendingWeekSection(
                                         scaleY = scaleY,
                                         pivot = Offset(centerX, shelfBottomPx),
                                     ) {
-                                        spinePath.reset()
-                                        spinePath.addRoundRect(
-                                            RoundRect(
-                                                rect = Rect(left, top, left + bookWidth, shelfBottomPx),
-                                                topLeft = topCorner,
-                                                topRight = topCorner,
-                                                bottomRight = bottomCorner,
-                                                bottomLeft = bottomCorner,
-                                            ),
+                                        appendBookSpineContour(
+                                            path = spinePath,
+                                            left = left,
+                                            top = top,
+                                            right = left + bookWidth,
+                                            bottom = shelfBottomPx,
+                                            topRadius = topCorner.x,
+                                            bottomRadius = bottomCorner.x
                                         )
                                         drawPath(spinePath, color = baseBg)
 
@@ -422,4 +422,27 @@ internal fun StatsTrendingWeekSection(
                 },
         )
     }
+}
+
+private fun appendBookSpineContour(
+    path: Path,
+    left: Float,
+    top: Float,
+    right: Float,
+    bottom: Float,
+    topRadius: Float,
+    bottomRadius: Float,
+) {
+    path.reset()
+    val rTop = topRadius.coerceAtMost((right - left) * 0.5f).coerceAtMost((bottom - top) * 0.5f)
+    val rBottom = bottomRadius.coerceAtMost((right - left) * 0.5f).coerceAtMost((bottom - top) * 0.5f)
+    path.moveTo(left, top + rTop)
+    path.quadraticTo(left, top, left + rTop, top)
+    path.lineTo(right - rTop, top)
+    path.quadraticTo(right, top, right, top + rTop)
+    path.lineTo(right, bottom - rBottom)
+    path.quadraticTo(right, bottom, right - rBottom, bottom)
+    path.lineTo(left + rBottom, bottom)
+    path.quadraticTo(left, bottom, left, bottom - rBottom)
+    path.close()
 }

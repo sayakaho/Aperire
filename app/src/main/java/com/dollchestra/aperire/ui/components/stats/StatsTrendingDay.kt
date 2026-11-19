@@ -2,9 +2,11 @@ package com.dollchestra.aperire.ui.components.stats
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.calculateTargetValue
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollScope
@@ -27,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -46,8 +49,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -80,7 +86,6 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Job
@@ -109,64 +114,79 @@ private object StatsTrendingDayDefaults {
     val MagneticSnapMargin = 14.dp
     val MagneticSnapMinHalfWidth = 18.dp
     val TickCollisionGap = 8.dp
-    val CanopyEntranceDrop = 10.dp
+    val CanopyEntranceDrop = 8.dp
     val AxisEntranceRise = 6.dp
-    val CanopyLeadDelay = 60.milliseconds
-    val CurtainGrowInterval = 42.milliseconds
-    const val CurtainEntranceMinScaleX = 0.55f
+    val CanopyLeadDelay = 90.milliseconds
+    val CurtainGrowInterval = 110.milliseconds
+    const val CanopyRevealDurationMs = 720
+    const val CurtainGrowDurationMs = 1_450
     const val ReferenceCanopyWidthDp = 360f
-    const val MaxRacemeSpanHalfMediumDp = 34f
-    const val MaxRacemeSpanHalfWideDp = 46f
-    const val MaxLeafSpreadDp = 36f
+    const val MaxRacemeSpanHalfMediumDp = 38f
+    const val MaxRacemeSpanHalfWideDp = 50f
+    const val MaxLeafSpreadDp = 38f
     const val MaxGravitySagDp = 24f
     const val SagHighlightThreshold = 0.02f
-    const val HighlightScaleX = 0.06f
-    const val HighlightScaleY = 0.04f
-    const val BlossomDensityPerDp = 0.22f
-    const val MinBlossomsPerRaceme = 8
-    const val MaxBlossomsPerRaceme = 28
+    const val BlossomDensityPerDp = 0.44f
+    const val MinBlossomsPerRaceme = 14
+    const val MaxBlossomsPerRaceme = 48
+    const val CurtainStemGrowEnd = 0.58f
+    const val CurtainSwayDegrees = 6.5f
+    const val BlossomStagger = 0.34f
 }
 
 @Composable
 internal fun StatsTrendingDaySection(
     summary: ReadingStatisticsSummary,
     periodAccent: ExpressiveAccentPair,
+    hudState: MutableState<HudPillContent?>,
+    textMeasurer: TextMeasurer = rememberTextMeasurer(),
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val textMeasurer = rememberTextMeasurer()
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
 
+    val anchorEpochDay = summary.anchorEpochDay
+    val isAnchorToday = summary.todayEpochDay <= 0L || anchorEpochDay == summary.todayEpochDay
     val todaySessions = summary.todaySessions
-    val initialActiveIdx = remember(todaySessions) {
+    val initialActiveIdx = remember(anchorEpochDay, todaySessions) {
         if (todaySessions.isNotEmpty()) todaySessions.lastIndex else -1
     }
-    val initialCursorMinute = remember(todaySessions) {
+    val initialCursorMinute = remember(anchorEpochDay, todaySessions, isAnchorToday) {
         if (initialActiveIdx in todaySessions.indices) {
             (todaySessions[initialActiveIdx].startMinute + todaySessions[initialActiveIdx].endMinute) * 0.5f
-        } else {
+        } else if (isAnchorToday) {
             val now = LocalTime.now()
             (now.hour * 60 + now.minute).toFloat()
+        } else {
+            MINUTES_PER_DAY * 0.5f
         }
     }
-    val activeSessionIdxState = remember(todaySessions) { mutableIntStateOf(initialActiveIdx) }
-    val cursorMinuteState = remember(todaySessions) { mutableFloatStateOf(initialCursorMinute) }
-    var hasScrolledInitially by remember(todaySessions.isNotEmpty()) { mutableStateOf(false) }
+    val activeSessionIdxState = remember(anchorEpochDay, todaySessions) { mutableIntStateOf(initialActiveIdx) }
+    val cursorMinuteState = remember(anchorEpochDay, todaySessions) { mutableFloatStateOf(initialCursorMinute) }
+    var hasScrolledInitially by remember(anchorEpochDay, todaySessions.isNotEmpty()) { mutableStateOf(false) }
 
-    val canopyRevealAnim = remember { Animatable(0f) }
-    var animatedSessionCount by remember { mutableIntStateOf(0) }
-    val curtainGrowAnimatables = remember(todaySessions.size) {
+    val canopyRevealAnim = remember(anchorEpochDay) { Animatable(0f) }
+    var animatedSessionCount by remember(anchorEpochDay) { mutableIntStateOf(0) }
+    val curtainGrowAnimatables = remember(anchorEpochDay, todaySessions.size) {
         List(todaySessions.size) { idx ->
             Animatable(if (idx < animatedSessionCount) 1f else 0f)
         }
     }
-    LaunchedEffect(hasScrolledInitially, todaySessions.size) {
+    LaunchedEffect(anchorEpochDay, hasScrolledInitially, todaySessions.size) {
         if (!hasScrolledInitially) return@LaunchedEffect
         if (canopyRevealAnim.targetValue < 1f) {
-            launch { canopyRevealAnim.animateTo(1f, MotionTokens.SmoothPlacementFloat) }
+            launch {
+                canopyRevealAnim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = StatsTrendingDayDefaults.CanopyRevealDurationMs,
+                        easing = LinearEasing,
+                    ),
+                )
+            }
         }
         val startIdx = animatedSessionCount.coerceIn(0, curtainGrowAnimatables.size)
         if (startIdx < curtainGrowAnimatables.size) {
@@ -181,7 +201,13 @@ internal fun StatsTrendingDaySection(
                             StatsTrendingDayDefaults.CanopyLeadDelay +
                                 StatsTrendingDayDefaults.CurtainGrowInterval * rank,
                         )
-                        anim.animateTo(1f, MotionTokens.BouncyInteractiveFloat)
+                        anim.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(
+                                durationMillis = StatsTrendingDayDefaults.CurtainGrowDurationMs,
+                                easing = LinearEasing,
+                            ),
+                        )
                     }
                 }
             }
@@ -220,46 +246,46 @@ internal fun StatsTrendingDaySection(
     }
     val idleMinuteCache = remember { IdleMinuteMeasureCache() }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-    ) {
-        if (todaySessions.isNotEmpty()) {
-            val activeIdx = activeSessionIdxState.intValue
-            StatsTrendingHudPill(
-                targetState = activeIdx,
-                isActive = activeIdx in todaySessions.indices,
-                periodAccent = periodAccent,
-                animationLabel = "stats_trending_day_hud_anim",
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .graphicsLayer { alpha = canopyRevealAnim.value.coerceIn(0f, 1f) },
-            ) { idx ->
-                val session = todaySessions.getOrNull(idx)
-                if (session != null) {
-                    val durText = formatReadingDuration(session.durationMinutes * STATS_MINUTE_MS)
-                    HudPillContent(
-                        text = stringResource(
-                            R.string.stats_day_track_hud_reading,
-                            session.startTimeFormatted,
-                            session.endTimeFormatted,
-                            durText,
-                        ),
-                        isActive = true,
-                    )
-                } else {
-                    val formattedMinute by remember(cursorMinuteState) {
-                        derivedStateOf { formatMinuteOfDay(cursorMinuteState.floatValue) }
-                    }
-                    HudPillContent(
-                        text = stringResource(R.string.stats_day_track_hud_empty, formattedMinute),
-                        isActive = false,
-                    )
-                }
+    BindStatsHud(hudState = hudState) {
+        val activeIdx = activeSessionIdxState.intValue
+        val session = todaySessions.getOrNull(activeIdx)
+        when {
+            session != null -> {
+                val durText = formatReadingDuration(session.durationMinutes * STATS_MINUTE_MS)
+                HudPillContent(
+                    text = stringResource(
+                        R.string.stats_day_track_hud_reading,
+                        session.startTimeFormatted,
+                        session.endTimeFormatted,
+                        durText,
+                    ),
+                    orderKey = anchorEpochDay,
+                    isActive = true,
+                )
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            todaySessions.isEmpty() -> {
+                HudPillContent(
+                    text = stringResource(R.string.stats_day_track_empty_summary),
+                    orderKey = anchorEpochDay,
+                    isActive = false,
+                )
+            }
+            else -> {
+                val formattedMinute by remember(cursorMinuteState) {
+                    derivedStateOf { formatMinuteOfDay(cursorMinuteState.floatValue) }
+                }
+                HudPillContent(
+                    text = stringResource(R.string.stats_day_track_hud_empty, formattedMinute),
+                    orderKey = anchorEpochDay,
+                    isActive = false,
+                )
+            }
         }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+    ) {
 
         val densityValue = density.density
         var nonScrollSnapJob by remember(todaySessions) { mutableStateOf<Job?>(null) }
@@ -507,9 +533,25 @@ internal fun StatsTrendingDaySection(
                                 val selectedIdx = activeSessionIdxState.intValue
                                 val cursorMinute = cursorMinuteState.floatValue
                                 val canopyReveal = canopyRevealAnim.value
+                                val cullMarginPx = 96.dp.toPx()
+                                val visibleLeftPx = if (isScrollable) {
+                                    (scrollState.value.toFloat() - cullMarginPx).coerceAtLeast(0f)
+                                } else {
+                                    0f
+                                }
+                                val visibleRightPx = if (isScrollable) {
+                                    scrollState.value.toFloat() + viewportWidthPx + cullMarginPx
+                                } else {
+                                    size.width
+                                }
 
                                 cache.curtains.forEachIndexed { idx, curtain ->
                                     if (idx != selectedIdx) {
+                                        val cx = curtain.anchorPivot.x
+                                        val reach = maxOf(curtain.cullReachPx, cullMarginPx)
+                                        if (cx + reach < visibleLeftPx || cx - reach > visibleRightPx) {
+                                            return@forEachIndexed
+                                        }
                                         val w = selectionAnimatables.getOrNull(idx)?.value ?: 0f
                                         val g = curtainGrowAnimatables.getOrNull(idx)?.value ?: 1f
                                         drawCachedSessionCurtain(curtain, cache, w, g, colors)
@@ -521,6 +563,9 @@ internal fun StatsTrendingDaySection(
                                     selectionAnimatables = selectionAnimatables,
                                     curtainGrowAnimatables = curtainGrowAnimatables,
                                     canopyReveal = canopyReveal,
+                                    focusX = mapper.minuteToX(initialCursorMinute),
+                                    visibleLeftPx = visibleLeftPx,
+                                    visibleRightPx = visibleRightPx,
                                     cursorMinute = cursorMinute,
                                     hasSessions = todaySessions.isNotEmpty(),
                                     isIdleSelected = selectedIdx == -1,
@@ -529,9 +574,13 @@ internal fun StatsTrendingDaySection(
 
                                 if (selectedIdx in cache.curtains.indices) {
                                     val curtain = cache.curtains[selectedIdx]
-                                    val w = selectionAnimatables.getOrNull(selectedIdx)?.value ?: 1f
-                                    val g = curtainGrowAnimatables.getOrNull(selectedIdx)?.value ?: 1f
-                                    drawCachedSessionCurtain(curtain, cache, w, g, colors)
+                                    val cx = curtain.anchorPivot.x
+                                    val reach = maxOf(curtain.cullReachPx, cullMarginPx)
+                                    if (cx + reach >= visibleLeftPx && cx - reach <= visibleRightPx) {
+                                        val w = selectionAnimatables.getOrNull(selectedIdx)?.value ?: 1f
+                                        val g = curtainGrowAnimatables.getOrNull(selectedIdx)?.value ?: 1f
+                                        drawCachedSessionCurtain(curtain, cache, w, g, colors)
+                                    }
                                 }
 
                                 drawCachedTimeAxis(
@@ -695,8 +744,6 @@ private data class DayBotanicalColors(
     val floretBannerUnselected: Color,
     val floretFrontBannerUnselected: Color,
     val budUnselected: Color,
-    val berryUnselected: Color,
-    val dewdropUnselected: Color,
     val floretBackSelected: Color,
     val floretWingSelected: Color,
     val floretBannerSelected: Color,
@@ -713,7 +760,6 @@ private class StatsTrendingDayStrokes(
     val pedicel: Stroke,
     val petalOutline: Stroke,
     val crease: Stroke,
-    val berryStem: Stroke,
 )
 
 private class IdleMinuteMeasureCache {
@@ -746,7 +792,6 @@ private fun createStatsTrendingDayStrokes(density: Float): StatsTrendingDayStrok
     pedicel = Stroke(width = 0.55f * density, cap = StrokeCap.Round),
     petalOutline = Stroke(width = 0.46f * density),
     crease = Stroke(width = 0.45f * density, cap = StrokeCap.Round),
-    berryStem = Stroke(width = 0.40f * density),
 )
 
 // 日级紫藤保留四段花瓣层次与时间轴碰撞配色，其余共用 BotanicalPalette
@@ -768,8 +813,6 @@ private fun createDayBotanicalColors(
         floretBannerUnselected = lerpColor(bg, colorScheme.onSurfaceVariant, 0.52f),
         floretFrontBannerUnselected = lerpColor(bg, colorScheme.onSurface, 0.62f),
         budUnselected = lerpColor(bg, colorScheme.onSurfaceVariant, 0.46f),
-        berryUnselected = lerpColor(bg, colorScheme.onSurfaceVariant, 0.40f),
-        dewdropUnselected = lerpColor(bg, colorScheme.onSurface, 0.68f),
         floretBackSelected = lerpColor(bg, accent, 0.45f),
         floretWingSelected = lerpColor(bg, accent, 0.78f),
         floretBannerSelected = accent,
@@ -786,6 +829,9 @@ private fun DrawScope.drawCachedCanopy(
     selectionAnimatables: List<Animatable<Float, *>>,
     curtainGrowAnimatables: List<Animatable<Float, *>>,
     canopyReveal: Float,
+    focusX: Float,
+    visibleLeftPx: Float,
+    visibleRightPx: Float,
     cursorMinute: Float,
     hasSessions: Boolean,
     isIdleSelected: Boolean,
@@ -796,51 +842,93 @@ private fun DrawScope.drawCachedCanopy(
     val canopy = cache.canopy
     val strokes = cache.strokes
     val b = colors.botanical
-    val dropPx = (1f - reveal) * StatsTrendingDayDefaults.CanopyEntranceDrop.toPx()
-    val canopyScaleY = (0.25f + 0.75f * reveal).coerceAtLeast(0.01f)
-    val canopyPivot = Offset(size.width * 0.5f, StatsTrendingDayDefaults.CanopyBaseY.toPx())
+    val dropPx = (1f - easeOutCubic(reveal)) * StatsTrendingDayDefaults.CanopyEntranceDrop.toPx()
+    val maxReachX = maxOf(focusX, size.width - focusX).coerceAtLeast(1f)
+    val vineProgress = easeOutCubic(botanicalStage(reveal, 0f, 0.72f))
+    val vineLeft = (focusX - maxReachX * vineProgress).coerceAtLeast(0f)
+    val vineRight = (focusX + maxReachX * vineProgress).coerceAtMost(size.width)
 
     translate(top = -dropPx) {
-        scale(scaleX = 1f, scaleY = canopyScaleY, pivot = canopyPivot) {
-            drawPath(canopy.deepPath, color = b.vineDeep)
-            drawPath(canopy.twinePath, color = b.vineSecondary)
-            drawPath(canopy.primaryPath, color = b.vinePrimary)
-            drawPath(canopy.highlightPath, color = b.vinePrimaryHighlight, style = strokes.canopyHighlight)
-            drawPath(canopy.runnerPath, color = b.vineRunner)
+        if (vineRight > vineLeft) {
+            clipRect(left = vineLeft, right = vineRight) {
+                drawPath(canopy.deepPath, color = b.vineDeep)
+                drawPath(canopy.twinePath, color = b.vineSecondary)
+                drawPath(canopy.primaryPath, color = b.vinePrimary)
+                drawPath(canopy.highlightPath, color = b.vinePrimaryHighlight, style = strokes.canopyHighlight)
+                drawPath(canopy.runnerPath, color = b.vineRunner)
 
-            canopy.sessionSagPaths.forEachIndexed { idx, sagPath ->
-                val selW = selectionAnimatables.getOrNull(idx)?.value ?: 0f
-                val growW = (curtainGrowAnimatables.getOrNull(idx)?.value ?: 1f).coerceIn(0f, 1f)
-                val w = selW * growW
-                if (sagPath != null && w > StatsTrendingDayDefaults.SagHighlightThreshold) {
-                    drawPath(sagPath, color = lerpColor(b.vinePrimary, colors.vineSelectedSag, w))
+                canopy.sessionSagPaths.forEachIndexed { idx, sagPath ->
+                    val selW = selectionAnimatables.getOrNull(idx)?.value ?: 0f
+                    val growW = (curtainGrowAnimatables.getOrNull(idx)?.value ?: 1f).coerceIn(0f, 1f)
+                    val w = selW * growW
+                    if (sagPath != null && w > StatsTrendingDayDefaults.SagHighlightThreshold) {
+                        drawPath(sagPath, color = lerpColor(b.vinePrimary, colors.vineSelectedSag, w))
+                    }
                 }
             }
+        }
 
-            drawPath(canopy.tendrilsPath, color = b.tendril)
-            drawPath(canopy.canopyLeavesEvenPath, color = b.leafMidUnselected)
-            drawPath(canopy.canopyLeavesOddPath, color = b.leafBackUnselected)
-            drawPath(canopy.canopyLeafVeinsPath, color = colors.leafVein, style = strokes.leafVein)
+        for (tendril in canopy.tendrils) {
+            if (tendril.origin.x < visibleLeftPx || tendril.origin.x > visibleRightPx) continue
+            val distRatio = (abs(tendril.origin.x - focusX) / maxReachX).coerceIn(0f, 1f)
+            val start = 0.22f + distRatio * 0.42f
+            val tg = botanicalStage(reveal, start, start + 0.36f)
+            if (tg <= 0f) continue
+            val tScale = easeOutBack(tg, 1.35f).coerceAtLeast(0.01f)
+            val uncurl = tendril.curlSign * (1f - easeOutCubic(tg)) * 28f
+            withTransform({
+                rotate(degrees = uncurl, pivot = tendril.origin)
+                scale(scaleX = tScale, scaleY = tScale, pivot = tendril.origin)
+            }) {
+                drawPath(tendril.path, color = b.tendril)
+            }
+        }
+
+        for (leaf in canopy.canopyLeaves) {
+            if (leaf.origin.x < visibleLeftPx || leaf.origin.x > visibleRightPx) continue
+            val distRatio = (abs(leaf.origin.x - focusX) / maxReachX).coerceIn(0f, 1f)
+            val start = 0.14f + distRatio * 0.42f
+            val lg = botanicalStage(reveal, start, start + 0.36f)
+            if (lg <= 0f) continue
+            val lScale = easeOutBack(lg, 1.25f).coerceAtLeast(0.01f)
+            val lean = (if (leaf.origin.x >= focusX) 1f else -1f) * (1f - easeOutCubic(lg)) * 14f
+            withTransform({
+                rotate(degrees = lean, pivot = leaf.origin)
+                scale(scaleX = 0.20f + 0.80f * lScale, scaleY = lScale, pivot = leaf.origin)
+            }) {
+                drawPath(leaf.leafPath, color = if (leaf.isEven) b.leafMidUnselected else b.leafBackUnselected)
+                val veinAlpha = botanicalStage(lg, 0.30f, 1f)
+                if (veinAlpha > 0f) {
+                    drawPath(
+                        leaf.veinPath,
+                        color = colors.leafVein.copy(alpha = colors.leafVein.alpha * veinAlpha),
+                        style = strokes.leafVein,
+                    )
+                }
+            }
         }
 
         if (hasSessions) {
-            val topCx = cache.mapper.minuteToX(cursorMinute)
-            val topPt = canopy.strandPrimary.sampleAtX(topCx).first
-            val topGlowColor = if (isIdleSelected) colors.axisActiveEmptyText else b.periodAccent.onContainer
-            val glowBrush = if (isIdleSelected) cache.canopyCursorGlowIdleBrush else cache.canopyCursorGlowReadingBrush
-            translate(left = topPt.x, top = topPt.y) {
+            val cursorReveal = easeOutBack(botanicalStage(reveal, 0.35f, 1f), 1.3f).coerceAtLeast(0f)
+            if (cursorReveal > 0.01f) {
+                val topCx = cache.mapper.minuteToX(cursorMinute)
+                val topPt = canopy.strandPrimary.sampleAtX(topCx).first
+                val topGlowColor = if (isIdleSelected) colors.axisActiveEmptyText else b.periodAccent.onContainer
+                val glowBrush = if (isIdleSelected) cache.canopyCursorGlowIdleBrush else cache.canopyCursorGlowReadingBrush
+                translate(left = topPt.x, top = topPt.y) {
+                    drawCircle(
+                        brush = glowBrush,
+                        radius = cache.canopyCursorGlowRadius * cursorReveal,
+                        center = Offset.Zero,
+                        alpha = cursorReveal.coerceAtMost(1f),
+                    )
+                }
                 drawCircle(
-                    brush = glowBrush,
-                    radius = cache.canopyCursorGlowRadius * reveal,
-                    center = Offset.Zero,
-                    alpha = reveal,
+                    color = topGlowColor.copy(alpha = topGlowColor.alpha * cursorReveal.coerceAtMost(1f)),
+                    radius = 2.dp.toPx() * cursorReveal,
+                    center = topPt,
                 )
             }
-            drawCircle(
-                color = topGlowColor.copy(alpha = topGlowColor.alpha * reveal),
-                radius = 2.dp.toPx() * reveal,
-                center = topPt,
-            )
         }
     }
 }
@@ -852,24 +940,9 @@ private fun DrawScope.drawCachedSessionCurtain(
     growProgress: Float,
     colors: DayBotanicalColors,
 ) {
-    val g = growProgress.coerceAtLeast(0f)
-    if (g <= 0.01f) return
-    val gClamped = g.coerceIn(0f, 1f)
+    val g = growProgress.coerceIn(0f, 1f)
+    if (g <= 0.001f) return
     val w = selectionWeight.coerceIn(0f, 1f)
-    if (w > 0.02f) {
-        drawCircle(
-            brush = curtain.auraBrush,
-            radius = curtain.auraRadius,
-            center = curtain.auraCenter,
-            alpha = w * gClamped,
-        )
-    }
-
-    val bloomScaleX = (StatsTrendingDayDefaults.CurtainEntranceMinScaleX + (1f - StatsTrendingDayDefaults.CurtainEntranceMinScaleX) * g)
-        .coerceAtLeast(0.01f)
-    val bloomScaleY = g.coerceAtLeast(0.01f)
-    val scaleX = (1f + StatsTrendingDayDefaults.HighlightScaleX * w) * bloomScaleX
-    val scaleY = (1f + StatsTrendingDayDefaults.HighlightScaleY * w) * bloomScaleY
 
     val b = colors.botanical
     val stemColor = lerpColor(b.stemUnselected, b.stemSelected, w)
@@ -878,114 +951,216 @@ private fun DrawScope.drawCachedSessionCurtain(
     val bannerColor = lerpColor(colors.floretBannerUnselected, colors.floretBannerSelected, w)
     val frontBannerColor = lerpColor(colors.floretFrontBannerUnselected, colors.floretFrontBannerSelected, w)
     val budColor = lerpColor(colors.budUnselected, b.budSelected, w)
-    val berryColor = lerpColor(colors.berryUnselected, b.berrySelected, w)
-    val dewdropColor = lerpColor(colors.dewdropUnselected, b.dewdropSelected, w)
-    val dewHighlightColor = lerpColor(b.dewHighlightUnselected, b.dewHighlightSelected, w)
     val petalOutlineColor = if (w > 0.5f) b.petalOutlineSelected else b.petalOutlineUnselected
     val showCrease = w > 0.5f
 
     val strokes = cache.strokes
     val leafPrimaryColor = lerpColor(colors.leafFront, colors.leafSelected, w)
     val leafShadowColor = lerpColor(b.leafMidUnselected, b.periodAccent.onContainer.copy(alpha = 0.75f), w)
+    val calyxColor = lerpColor(stemColor, leafShadowColor, 0.42f)
+    val settlingSway = dampedSway(
+        progress = g,
+        cycles = 1.6f,
+        decay = 2.4f,
+        maxDegrees = curtain.swaySign * StatsTrendingDayDefaults.CurtainSwayDegrees,
+    )
 
-    scale(scaleX = scaleX, scaleY = scaleY, pivot = curtain.anchorPivot) {
-        for (raceme in curtain.racemes) {
-            drawPath(raceme.pedicelsPath, color = stemColor, style = strokes.pedicel)
-            drawPath(raceme.backBlossomsPath, color = floretBackColor)
-            drawPath(raceme.backBlossomsPath, color = petalOutlineColor, style = strokes.petalOutline)
-            drawPath(raceme.stemPath, color = stemColor)
-
-            for (f in raceme.midBlossoms) {
-                drawCachedBlossom(
-                    blossom = f,
-                    wingColor = wingColor,
-                    bannerColor = bannerColor,
-                    budColor = budColor,
-                    outlineColor = petalOutlineColor,
-                    creaseColor = if (showCrease) b.creaseSelected else null,
-                    outlineStroke = strokes.petalOutline,
-                    creaseStroke = strokes.crease,
+    rotate(degrees = settlingSway, pivot = curtain.anchorPivot) {
+        scale(scaleX = 1f + 0.035f * w, scaleY = 1f + 0.02f * w, pivot = curtain.anchorPivot) {
+            for (raceme in curtain.racemes) {
+                val rg = botanicalStage(g, raceme.growthDelay, 1f)
+                if (rg <= 0f) continue
+                val stemGrowth = botanicalStage(rg, 0f, StatsTrendingDayDefaults.CurtainStemGrowEnd)
+                val stemEase = easeOutCubic(stemGrowth)
+                val racemeSway = dampedSway(
+                    progress = rg,
+                    cycles = 1.5f,
+                    decay = 2.1f,
+                    maxDegrees = raceme.swaySign * 4.5f,
                 )
-            }
 
-            for (f in raceme.frontBlossoms) {
-                val topBanner = if (w > 0.05f && f.u < 0.5f) {
-                    lerpColor(frontBannerColor, b.floretTipTint, w * 0.45f * (1f - f.u))
-                } else {
-                    frontBannerColor
+                rotate(degrees = racemeSway, pivot = raceme.anchor) {
+                    clipRect(
+                        top = raceme.anchor.y - 2.dp.toPx(),
+                        bottom = lerpFloat(raceme.anchor.y, raceme.growthBottomY, stemEase),
+                    ) {
+                        drawPath(raceme.stemPath, color = stemColor)
+                        drawPath(raceme.pedicelsPath, color = stemColor, style = strokes.pedicel)
+                    }
+
+                    val bractScale = easeOutBack(botanicalStage(rg, 0f, 0.28f), 1.25f).coerceAtLeast(0f)
+                    if (bractScale > 0.01f) {
+                        scale(scaleX = bractScale, scaleY = bractScale, pivot = raceme.anchor) {
+                            drawPath(raceme.bractPath, color = calyxColor)
+                        }
+                    }
+
+                    fun drawBloom(
+                        blossom: CachedBlossom,
+                        baseWing: Color,
+                        baseBanner: Color,
+                    ) {
+                        val bloomStart = 0.24f + blossom.u * StatsTrendingDayDefaults.BlossomStagger
+                        val bloom = botanicalStage(rg, bloomStart, bloomStart + 0.30f)
+                        val upperLift = ((0.45f - blossom.u) / 0.45f).coerceIn(0f, 1f) * lerpFloat(0.10f, 0.38f, w)
+                        val lowerShade = ((blossom.u - 0.48f) / 0.52f).coerceIn(0f, 1f) * 0.32f
+                        val shadedWing = lerpColor(baseWing, floretBackColor, lowerShade)
+                        val tintedBanner = lerpColor(
+                            lerpColor(baseBanner, floretBackColor, lowerShade * 0.72f),
+                            b.floretTipTint,
+                            upperLift,
+                        )
+                        val tintedBud = lerpColor(budColor, shadedWing, (1f - blossom.u).coerceIn(0f, 0.35f))
+                        drawCachedBlossom(
+                            blossom = blossom,
+                            calyxColor = calyxColor,
+                            wingColor = shadedWing,
+                            bannerColor = tintedBanner,
+                            budColor = tintedBud,
+                            outlineColor = petalOutlineColor,
+                            creaseColor = if (showCrease) b.creaseSelected else null,
+                            growth = bloom,
+                            selectionWeight = w,
+                            cache = cache,
+                        )
+                    }
+
+                    raceme.backBlossoms.forEach { drawBloom(it, floretBackColor, floretBackColor) }
+                    raceme.midBlossoms.forEach { drawBloom(it, wingColor, bannerColor) }
+                    raceme.frontBlossoms.forEach { drawBloom(it, bannerColor, frontBannerColor) }
+
+                    drawBotanicalPollenMotes(raceme.pollen, rg, b.floretTipTint)
                 }
-                drawCachedBlossom(
-                    blossom = f,
-                    wingColor = bannerColor,
-                    bannerColor = topBanner,
-                    budColor = budColor,
-                    outlineColor = petalOutlineColor,
-                    creaseColor = if (showCrease) b.creaseSelected else null,
-                    outlineStroke = strokes.petalOutline,
-                    creaseStroke = strokes.crease,
-                )
             }
 
-            drawPath(raceme.berryStemsPath, color = stemColor.copy(alpha = 0.52f), style = strokes.berryStem)
-            for (berry in raceme.berries) {
-                drawCircle(color = berryColor, radius = berry.radius, center = berry.pos)
-            }
-
-            if (w > 0.01f) {
-                val glowScale = 0.65f + 0.35f * w
-                translate(left = raceme.dewdrop.center.x, top = raceme.dewdrop.center.y) {
-                    scale(scale = glowScale, pivot = Offset.Zero) {
-                        drawCircle(
-                            brush = cache.dewGlowBrush,
-                            radius = cache.dewGlowBaseRadius,
-                            center = Offset.Zero,
-                            alpha = w * gClamped,
+            curtain.leaves.forEachIndexed { index, leaf ->
+                val leafStart = 0.10f + index * 0.025f
+                val leafGrowth = botanicalStage(g, leafStart, leafStart + 0.42f)
+                if (leafGrowth <= 0f) return@forEachIndexed
+                val leafScale = easeOutBack(leafGrowth, 1.25f).coerceAtLeast(0.01f)
+                val direction = if (leaf.origin.x < curtain.anchorPivot.x) -1f else 1f
+                withTransform({
+                    rotate(degrees = direction * (1f - easeOutCubic(leafGrowth)) * 18f, pivot = leaf.origin)
+                    scale(
+                        scaleX = 0.14f + 0.86f * leafScale,
+                        scaleY = 0.42f + 0.58f * leafScale,
+                        pivot = leaf.origin,
+                    )
+                }) {
+                    drawPath(leaf.leafPath, color = if (leaf.isPrimary) leafPrimaryColor else leafShadowColor)
+                    val veinAlpha = botanicalStage(leafGrowth, 0.35f, 1f)
+                    if (veinAlpha > 0f) {
+                        drawPath(
+                            leaf.veinPath,
+                            color = colors.leafVein.copy(alpha = colors.leafVein.alpha * veinAlpha),
+                            style = strokes.leafVein,
                         )
                     }
                 }
             }
-            drawPath(raceme.dewdrop.path, color = dewdropColor)
-            drawCircle(
-                color = dewHighlightColor.copy(alpha = 0.65f + 0.25f * w),
-                radius = raceme.dewdrop.glintRadius,
-                center = raceme.dewdrop.glintPos,
-            )
-        }
-
-        for (leaf in curtain.leaves) {
-            drawPath(leaf.leafPath, color = if (leaf.isPrimary) leafPrimaryColor else leafShadowColor)
-            drawPath(leaf.veinPath, color = colors.leafVein, style = strokes.leafVein)
         }
     }
 }
 
 private fun DrawScope.drawCachedBlossom(
     blossom: CachedBlossom,
+    calyxColor: Color,
     wingColor: Color,
     bannerColor: Color,
     budColor: Color,
     outlineColor: Color,
     creaseColor: Color?,
-    outlineStroke: Stroke,
-    creaseStroke: Stroke,
+    growth: Float,
+    selectionWeight: Float,
+    cache: StatsTrendingDayCache,
 ) {
+    if (growth <= 0f) return
+    val bloom = growth.coerceIn(0f, 1f)
+    val strokes = cache.strokes
+
     val bud = blossom.budPath
     if (bud != null) {
-        drawPath(bud, color = budColor)
-        drawPath(bud, color = outlineColor, style = outlineStroke)
+        if (bloom >= 1f) {
+            drawPath(bud, color = budColor)
+            drawPath(bud, color = outlineColor, style = strokes.petalOutline)
+            blossom.calyxPath?.let { drawPath(it, color = calyxColor) }
+            return
+        }
+        val budScale = easeOutBack(bloom, 1.35f).coerceAtLeast(0.01f)
+        withTransform({
+            rotate(degrees = (1f - easeOutCubic(bloom)) * -8f * blossom.bloomSide, pivot = blossom.pivot)
+            scale(scaleX = budScale, scaleY = budScale, pivot = blossom.pivot)
+        }) {
+            drawPath(bud, color = budColor)
+            drawPath(bud, color = outlineColor, style = strokes.petalOutline)
+            blossom.calyxPath?.let { drawPath(it, color = calyxColor) }
+        }
         return
     }
-    blossom.keelPath?.let { keel ->
-        drawPath(keel, color = wingColor)
-        drawPath(keel, color = outlineColor, style = outlineStroke)
+
+    if (bloom >= 1f) {
+        blossom.keelPath?.let { keel ->
+            drawPath(keel, color = wingColor)
+            drawPath(keel, color = outlineColor, style = strokes.petalOutline)
+        }
+        blossom.bannerPath?.let { banner ->
+            drawPath(banner, color = bannerColor)
+            drawPath(banner, color = outlineColor, style = strokes.petalOutline)
+        }
+        blossom.calyxPath?.let { drawPath(it, color = calyxColor) }
+        if (creaseColor != null) {
+            blossom.creasePath?.let { crease ->
+                drawPath(crease, color = creaseColor, style = strokes.crease)
+            }
+        }
+        return
     }
-    blossom.bannerPath?.let { banner ->
-        drawPath(banner, color = bannerColor)
-        drawPath(banner, color = outlineColor, style = outlineStroke)
-    }
-    if (creaseColor != null) {
-        blossom.creasePath?.let { crease ->
-            drawPath(crease, color = creaseColor, style = creaseStroke)
+
+    val open = easeOutCubic(bloom)
+    val back = easeOutBack(bloom, 1.15f).coerceAtLeast(0.01f)
+    val flareWave = if (bloom >= 1f) 0f else sin(bloom * PI.toFloat()) * (1f - bloom) * 0.30f
+
+    withTransform({
+        rotate(degrees = (1f - open) * -14f * blossom.bloomSide, pivot = blossom.pivot)
+        scale(
+            scaleX = (back * (1f + flareWave)).coerceAtLeast(0.01f),
+            scaleY = (back * (1f - flareWave * 0.65f)).coerceAtLeast(0.01f),
+            pivot = blossom.pivot,
+        )
+    }) {
+        if (selectionWeight > 0.05f && bloom < 0.98f) {
+            drawCircle(
+                brush = cache.blossomGlowBrush,
+                radius = cache.blossomGlowRadius,
+                center = blossom.pivot,
+                alpha = sin(bloom * PI.toFloat()) * 0.42f * selectionWeight,
+            )
+        }
+        blossom.keelPath?.let { keel ->
+            drawPath(keel, color = wingColor)
+            drawPath(keel, color = outlineColor, style = strokes.petalOutline)
+        }
+        blossom.bannerPath?.let { banner ->
+            val bannerStage = easeOutCubic(botanicalStage(bloom, 0.10f, 1f))
+            if (bannerStage > 0.01f) {
+                scale(scaleX = bannerStage, scaleY = bannerStage, pivot = blossom.pivot) {
+                    drawPath(banner, color = bannerColor)
+                    drawPath(banner, color = outlineColor, style = strokes.petalOutline)
+                }
+            }
+        }
+        blossom.calyxPath?.let { drawPath(it, color = calyxColor) }
+        if (creaseColor != null) {
+            val creaseAlpha = botanicalStage(bloom, 0.58f, 1f)
+            if (creaseAlpha > 0f) {
+                blossom.creasePath?.let { crease ->
+                    drawPath(
+                        crease,
+                        color = creaseColor.copy(alpha = creaseColor.alpha * creaseAlpha),
+                        style = strokes.crease,
+                    )
+                }
+            }
         }
     }
 }
@@ -1069,7 +1244,8 @@ private fun DrawScope.drawCachedTimeAxis(
             val w = selectionAnimatables.getOrNull(i)?.value ?: 0f
             val grow = (curtainGrowAnimatables.getOrNull(i)?.value ?: 1f).coerceIn(0f, 1f)
             if (grow <= 0.01f) continue
-            val lineW = maxOf(StatsTrendingDayDefaults.SessionMinVisualWidth.toPx(), s.intervalPx) * grow
+            val lineW = maxOf(StatsTrendingDayDefaults.SessionMinVisualWidth.toPx(), s.intervalPx) *
+                easeOutCubic(botanicalStage(grow, 0f, 0.45f))
             val x0 = s.xMid - lineW * 0.5f
             val x1 = s.xMid + lineW * 0.5f
             val baseColor = lerpColor(colors.axisSessionIdle, colors.axisActiveReadingText, w)
@@ -1140,37 +1316,56 @@ private data class StrandSample(
 )
 
 private class CachedBlossom(
+    val calyxPath: Path?,
     val keelPath: Path?,
     val bannerPath: Path?,
     val creasePath: Path?,
     val budPath: Path?,
     val u: Float,
+    val pivot: Offset,
+    val bloomSide: Float,
 )
 
 private class CachedRaceme(
+    val bractPath: Path,
     val pedicelsPath: Path,
-    val backBlossomsPath: Path,
+    val backBlossoms: List<CachedBlossom>,
     val stemPath: Path,
     val midBlossoms: List<CachedBlossom>,
     val frontBlossoms: List<CachedBlossom>,
-    val berryStemsPath: Path,
-    val berries: List<BotanicalDot>,
-    val dewdrop: DewdropGeometry,
+    val anchor: Offset,
+    val growthBottomY: Float,
+    val growthDelay: Float,
+    val swaySign: Float,
+    val pollen: List<BotanicalPollenMote>,
 )
 
 private class CachedLeaf(
     val leafPath: Path,
     val veinPath: Path,
     val isPrimary: Boolean,
+    val origin: Offset,
+)
+
+private class CachedCanopyTendril(
+    val path: Path,
+    val origin: Offset,
+    val curlSign: Float,
+)
+
+private class CachedCanopyLeaf(
+    val leafPath: Path,
+    val veinPath: Path,
+    val origin: Offset,
+    val isEven: Boolean,
 )
 
 private class CachedSessionCurtain(
     val anchorPivot: Offset,
-    val auraCenter: Offset,
-    val auraRadius: Float,
-    val auraBrush: Brush,
+    val cullReachPx: Float,
     val racemes: List<CachedRaceme>,
     val leaves: List<CachedLeaf>,
+    val swaySign: Float,
     val measuredTimeRange: TextLayoutResult,
 )
 
@@ -1182,10 +1377,8 @@ private class CachedCanopy(
     val runnerPath: Path,
     val strandPrimary: StrandSample,
     val sessionSagPaths: List<Path?>,
-    val tendrilsPath: Path,
-    val canopyLeavesEvenPath: Path,
-    val canopyLeavesOddPath: Path,
-    val canopyLeafVeinsPath: Path,
+    val tendrils: List<CachedCanopyTendril>,
+    val canopyLeaves: List<CachedCanopyLeaf>,
 )
 
 private class CachedAxisTick(
@@ -1199,8 +1392,8 @@ private class StatsTrendingDayCache(
     val curtains: List<CachedSessionCurtain>,
     val axisTicks: List<CachedAxisTick>,
     val strokes: StatsTrendingDayStrokes,
-    val dewGlowBrush: Brush,
-    val dewGlowBaseRadius: Float,
+    val blossomGlowBrush: Brush,
+    val blossomGlowRadius: Float,
     val canopyCursorGlowRadius: Float,
     val canopyCursorGlowReadingBrush: Brush,
     val canopyCursorGlowIdleBrush: Brush,
@@ -1245,7 +1438,6 @@ private fun buildStatsTrendingDayCache(
             density = density,
             layout = layout,
             strandPrimary = strandPrimary,
-            accentColor = accentColor,
             activeReadingStyle = activeReadingStyle,
             textMeasurer = textMeasurer,
         )
@@ -1260,7 +1452,7 @@ private fun buildStatsTrendingDayCache(
         )
     }
 
-    val dewGlowBaseRadius = 13.5f * density
+    val blossomGlowRadius = 7.5f * density
     val canopyCursorGlowRadius = 8f * density
     val axisCursorGlowReadingRadius = 9f * density
     val axisCursorGlowIdleRadius = 6f * density
@@ -1271,14 +1463,14 @@ private fun buildStatsTrendingDayCache(
         curtains = curtains,
         axisTicks = axisTicks,
         strokes = createStatsTrendingDayStrokes(density),
-        dewGlowBrush = Brush.radialGradient(
-            0.0f to accentColor.copy(alpha = 0.34f),
-            0.45f to accentColor.copy(alpha = 0.11f),
+        blossomGlowBrush = Brush.radialGradient(
+            0.0f to accentColor.copy(alpha = 0.24f),
+            0.50f to accentColor.copy(alpha = 0.08f),
             1.0f to Color.Transparent,
             center = Offset.Zero,
-            radius = dewGlowBaseRadius,
+            radius = blossomGlowRadius,
         ),
-        dewGlowBaseRadius = dewGlowBaseRadius,
+        blossomGlowRadius = blossomGlowRadius,
         canopyCursorGlowRadius = canopyCursorGlowRadius,
         canopyCursorGlowReadingBrush = Brush.radialGradient(
             0.0f to accentColor.copy(alpha = 0.50f),
@@ -1347,8 +1539,8 @@ private fun buildCachedCanopy(
     }
 
     val widthScale = (widthPx / (StatsTrendingDayDefaults.ReferenceCanopyWidthDp * density)).coerceAtLeast(1f)
-    val tendrilCount = (6f * widthScale).roundToInt().coerceIn(5, 22)
-    val tendrilsPath = Path()
+    val tendrilCount = (9f * widthScale).roundToInt().coerceIn(8, 30)
+    val tendrils = ArrayList<CachedCanopyTendril>(tendrilCount)
     for (i in 0 until tendrilCount) {
         val u = 0.06f + (i.toFloat() / (tendrilCount - 1)) * 0.88f + (botanicalHash01(i, 71) - 0.5f) * 0.03f
         val src = if (i % 2 == 0) strandRunner else strandPrimary
@@ -1360,13 +1552,13 @@ private fun buildCachedCanopy(
         val reach = (10f + botanicalHash01(i, 97) * 8f) * density
         val turns = 1.4f + botanicalHash01(i, 101) * 0.6f
         val curlSign = if (dirX >= 0f) 1f else -1f
-        appendTendril(tendrilsPath, origin, Offset(dirX, dirY), reach, turns, curlSign, 0.8f * density, density)
+        val tendrilPath = Path()
+        appendTendril(tendrilPath, origin, Offset(dirX, dirY), reach, turns, curlSign, 0.8f * density, density)
+        tendrils.add(CachedCanopyTendril(tendrilPath, origin, curlSign))
     }
 
-    val leafCount = (7f * widthScale).roundToInt().coerceIn(6, 26)
-    val evenLeavesPath = Path()
-    val oddLeavesPath = Path()
-    val veinsPath = Path()
+    val leafCount = (12f * widthScale).roundToInt().coerceIn(11, 44)
+    val canopyLeaves = ArrayList<CachedCanopyLeaf>(leafCount)
     for (i in 0 until leafCount) {
         val u = 0.05f + (i.toFloat() / (leafCount - 1)) * 0.90f + (botanicalHash01(i, 107) - 0.5f) * 0.03f
         val idx = (u * (strandPrimary.points.size - 1)).toInt().coerceIn(2, srcIndexMax(strandPrimary))
@@ -1375,7 +1567,7 @@ private fun buildCachedCanopy(
         val m = mapper.xToMinute(origin.x)
         val inSession = mapper.sessionLayouts.any { s ->
             val mid = (s.session.startMinute + s.session.endMinute) * 0.5f
-            abs(m - mid) < 26f
+            abs(m - mid) < 18f
         }
         if (inSession) continue
 
@@ -1384,15 +1576,18 @@ private fun buildCachedCanopy(
         val leafLen = (12f + botanicalHash01(i, 137) * 7f) * density
         val leafW = (1.9f + botanicalHash01(i, 149) * 1.0f) * density
         val bend = (botanicalHash01(i, 151) - 0.5f) * 3.2f * density
+        val leafPath = Path()
+        val veinPath = Path()
         appendLanceolateLeaf(
-            leafPath = if (i % 2 == 0) evenLeavesPath else oddLeavesPath,
-            veinPath = veinsPath,
+            leafPath = leafPath,
+            veinPath = veinPath,
             origin = origin,
             dir = leafDir,
             length = leafLen,
             halfWidth = leafW,
             bend = bend,
         )
+        canopyLeaves.add(CachedCanopyLeaf(leafPath, veinPath, origin, isEven = i % 2 == 0))
     }
 
     return CachedCanopy(
@@ -1403,10 +1598,8 @@ private fun buildCachedCanopy(
         runnerPath = runnerPath,
         strandPrimary = strandPrimary,
         sessionSagPaths = sessionSagPaths,
-        tendrilsPath = tendrilsPath,
-        canopyLeavesEvenPath = evenLeavesPath,
-        canopyLeavesOddPath = oddLeavesPath,
-        canopyLeafVeinsPath = veinsPath,
+        tendrils = tendrils,
+        canopyLeaves = canopyLeaves,
     )
 }
 
@@ -1415,64 +1608,91 @@ private fun buildCachedSessionCurtain(
     density: Float,
     layout: SessionLayout,
     strandPrimary: StrandSample,
-    accentColor: Color,
     activeReadingStyle: TextStyle,
     textMeasurer: TextMeasurer,
 ): CachedSessionCurtain {
     val durationMinutes = layout.session.durationMinutes
     val spreadScale = (widthPx / (420f * density)).coerceIn(0.68f, 1.05f)
-    val primaryLen = ((36f + (durationMinutes / 70f) * 98f) * density).coerceIn(48f * density, 138f * density)
-    val primaryHalfW = ((4.6f + (durationMinutes / 70f) * 3.4f) * density)
-        .coerceIn(4.6f * density, 8.0f * density) * spreadScale
+    val primaryLen = ((38f + (durationMinutes / 70f) * 98f) * density).coerceIn(50f * density, 140f * density)
+    val primaryHalfW = ((5.4f + (durationMinutes / 70f) * 3.8f) * density)
+        .coerceIn(5.2f * density, 9.2f * density) * spreadScale
 
     val edgeMargin = 8f * density
     val maxSafeX = (widthPx - edgeMargin).coerceAtLeast(edgeMargin)
-
     val centerAnchor = strandPrimary.sampleAtX(layout.xMid).first
-    val auraCenter = Offset(layout.xMid, centerAnchor.y + primaryLen * 0.45f)
-    val auraRadius = maxOf(32f * density, primaryLen * 0.65f)
-    val auraBrush = Brush.radialGradient(
-        0.0f to accentColor.copy(alpha = 0.09f),
-        1.0f to Color.Transparent,
-        center = auraCenter,
-        radius = auraRadius,
-    )
+    val tiltSign = if (layout.index % 2 == 0) 1f else -1f
+    val primaryDx = tiltSign * (1.2f + botanicalHash01(layout.index, 2) * 2.2f) * density
 
-    val racemeConfigs = ArrayList<RacemeConfig>(5)
+    val racemeConfigs = ArrayList<RacemeConfig>(6)
     if (durationMinutes < 30) {
+        val sideSpan = maxOf(layout.intervalPx * 0.48f, 10f * density * spreadScale)
+        if (durationMinutes >= 15) {
+            racemeConfigs.add(
+                RacemeConfig(
+                    dx = -tiltSign * sideSpan * 0.92f,
+                    len = primaryLen * (0.56f + botanicalHash01(layout.index, 5) * 0.10f),
+                    halfW = primaryHalfW * 0.76f,
+                    isBudHeavy = false,
+                    seed = layout.index * 31 + 3,
+                ),
+            )
+            racemeConfigs.add(
+                RacemeConfig(
+                    dx = tiltSign * sideSpan * 0.82f,
+                    len = primaryLen * (0.36f + botanicalHash01(layout.index, 9) * 0.08f),
+                    halfW = primaryHalfW * 0.64f,
+                    isBudHeavy = true,
+                    seed = layout.index * 31 + 11,
+                ),
+            )
+        } else {
+            racemeConfigs.add(
+                RacemeConfig(
+                    dx = -tiltSign * sideSpan * 0.72f,
+                    len = primaryLen * (0.46f + botanicalHash01(layout.index, 5) * 0.08f),
+                    halfW = primaryHalfW * 0.68f,
+                    isBudHeavy = true,
+                    seed = layout.index * 31 + 3,
+                ),
+            )
+        }
         racemeConfigs.add(
             RacemeConfig(
-                dx = 0f,
+                dx = primaryDx * 0.6f,
                 len = primaryLen,
-                halfW = primaryHalfW * 0.92f,
-                isBudHeavy = true,
+                halfW = primaryHalfW * 0.96f,
+                isBudHeavy = durationMinutes < 15,
                 seed = layout.index * 31 + 7,
             ),
         )
     } else if (durationMinutes < 45) {
-        val spanHalf = maxOf(layout.intervalPx * 0.56f, 11f * density * spreadScale)
+        val spanHalf = maxOf(layout.intervalPx * 0.58f, 13f * density * spreadScale)
             .coerceAtMost(StatsTrendingDayDefaults.MaxRacemeSpanHalfMediumDp * density)
-        racemeConfigs.add(RacemeConfig(-spanHalf * 0.92f, primaryLen * 0.54f, primaryHalfW * 0.72f, true, layout.index * 31 + 3))
-        racemeConfigs.add(RacemeConfig(spanHalf * 0.95f, primaryLen * 0.46f, primaryHalfW * 0.68f, true, layout.index * 31 + 11))
-        racemeConfigs.add(RacemeConfig(0f, primaryLen, primaryHalfW, false, layout.index * 31 + 7))
+        racemeConfigs.add(RacemeConfig(-tiltSign * spanHalf * 1.02f, primaryLen * (0.46f + botanicalHash01(layout.index, 7) * 0.08f), primaryHalfW * 0.72f, true, layout.index * 31 + 1))
+        racemeConfigs.add(RacemeConfig(-tiltSign * spanHalf * 0.46f, primaryLen * (0.68f + botanicalHash01(layout.index, 11) * 0.08f), primaryHalfW * 0.84f, false, layout.index * 31 + 3))
+        racemeConfigs.add(RacemeConfig(tiltSign * spanHalf * 0.84f, primaryLen * (0.54f + botanicalHash01(layout.index, 13) * 0.08f), primaryHalfW * 0.76f, false, layout.index * 31 + 11))
+        racemeConfigs.add(RacemeConfig(primaryDx, primaryLen, primaryHalfW, false, layout.index * 31 + 7))
     } else {
         val isDeepLong = durationMinutes >= 60
-        val spanHalf = maxOf(layout.intervalPx * 0.62f, (if (isDeepLong) 20f else 14f) * density * spreadScale)
+        val spanHalf = maxOf(layout.intervalPx * 0.64f, (if (isDeepLong) 22f else 15f) * density * spreadScale)
             .coerceAtMost(StatsTrendingDayDefaults.MaxRacemeSpanHalfWideDp * density)
         if (isDeepLong) {
-            racemeConfigs.add(RacemeConfig(-spanHalf * 1.05f, primaryLen * 0.38f, primaryHalfW * 0.62f, true, layout.index * 37 + 1))
-            racemeConfigs.add(RacemeConfig(spanHalf * 1.08f, primaryLen * 0.34f, primaryHalfW * 0.60f, true, layout.index * 37 + 19))
-            racemeConfigs.add(RacemeConfig(-spanHalf * 0.50f, primaryLen * 0.68f, primaryHalfW * 0.82f, false, layout.index * 37 + 5))
-            racemeConfigs.add(RacemeConfig(spanHalf * 0.52f, primaryLen * 0.58f, primaryHalfW * 0.78f, false, layout.index * 37 + 13))
-            racemeConfigs.add(RacemeConfig(0f, primaryLen, primaryHalfW, false, layout.index * 37 + 9))
+            racemeConfigs.add(RacemeConfig(-tiltSign * spanHalf * 1.06f, primaryLen * (0.36f + botanicalHash01(layout.index, 13) * 0.08f), primaryHalfW * 0.64f, true, layout.index * 37 + 1))
+            racemeConfigs.add(RacemeConfig(tiltSign * spanHalf * 1.00f, primaryLen * (0.30f + botanicalHash01(layout.index, 17) * 0.08f), primaryHalfW * 0.60f, true, layout.index * 37 + 19))
+            racemeConfigs.add(RacemeConfig(-tiltSign * spanHalf * 0.62f, primaryLen * (0.76f + botanicalHash01(layout.index, 23) * 0.08f), primaryHalfW * 0.86f, false, layout.index * 37 + 5))
+            racemeConfigs.add(RacemeConfig(tiltSign * spanHalf * 0.56f, primaryLen * (0.62f + botanicalHash01(layout.index, 29) * 0.08f), primaryHalfW * 0.80f, false, layout.index * 37 + 13))
+            racemeConfigs.add(RacemeConfig(-tiltSign * spanHalf * 0.24f, primaryLen * (0.48f + botanicalHash01(layout.index, 41) * 0.08f), primaryHalfW * 0.74f, false, layout.index * 37 + 23))
+            racemeConfigs.add(RacemeConfig(primaryDx, primaryLen, primaryHalfW, false, layout.index * 37 + 9))
         } else {
-            racemeConfigs.add(RacemeConfig(-spanHalf * 0.90f, primaryLen * 0.60f, primaryHalfW * 0.76f, false, layout.index * 37 + 5))
-            racemeConfigs.add(RacemeConfig(spanHalf * 0.94f, primaryLen * 0.50f, primaryHalfW * 0.72f, true, layout.index * 37 + 13))
-            racemeConfigs.add(RacemeConfig(0f, primaryLen, primaryHalfW, false, layout.index * 37 + 9))
+            racemeConfigs.add(RacemeConfig(-tiltSign * spanHalf * 1.02f, primaryLen * (0.42f + botanicalHash01(layout.index, 31) * 0.08f), primaryHalfW * 0.70f, true, layout.index * 37 + 1))
+            racemeConfigs.add(RacemeConfig(tiltSign * spanHalf * 0.94f, primaryLen * (0.34f + botanicalHash01(layout.index, 37) * 0.08f), primaryHalfW * 0.66f, true, layout.index * 37 + 19))
+            racemeConfigs.add(RacemeConfig(-tiltSign * spanHalf * 0.48f, primaryLen * (0.72f + botanicalHash01(layout.index, 43) * 0.08f), primaryHalfW * 0.84f, false, layout.index * 37 + 5))
+            racemeConfigs.add(RacemeConfig(tiltSign * spanHalf * 0.44f, primaryLen * (0.58f + botanicalHash01(layout.index, 47) * 0.08f), primaryHalfW * 0.78f, false, layout.index * 37 + 13))
+            racemeConfigs.add(RacemeConfig(primaryDx, primaryLen, primaryHalfW, false, layout.index * 37 + 9))
         }
     }
 
-    val racemes = racemeConfigs.map { r ->
+    val racemes = racemeConfigs.mapIndexed { racemeIndex, r ->
         val rx = (layout.xMid + r.dx).coerceIn(edgeMargin, maxSafeX)
         val anchor = strandPrimary.sampleAtX(rx).first
         buildCachedRaceme(
@@ -1484,6 +1704,7 @@ private fun buildCachedSessionCurtain(
             density = density,
             seed = r.seed,
             isBudHeavy = r.isBudHeavy,
+            growthDelay = racemeIndex * 0.045f,
         )
     }
 
@@ -1508,12 +1729,12 @@ private fun buildCachedSessionCurtain(
         val leftLeaf = Path()
         val leftVein = Path()
         appendLanceolateLeaf(leftLeaf, leftVein, lAnchor, Offset(-0.68f - p * 0.08f, 0.58f + p * 0.10f), lLen, lWid, -2.0f * density * spreadScale)
-        leaves.add(CachedLeaf(leftLeaf, leftVein, isPrimary))
+        leaves.add(CachedLeaf(leftLeaf, leftVein, isPrimary, lAnchor))
 
         val rightLeaf = Path()
         val rightVein = Path()
         appendLanceolateLeaf(rightLeaf, rightVein, rAnchor, Offset(0.68f + p * 0.08f, 0.58f + p * 0.10f), lLen * 0.94f, lWid, 1.9f * density * spreadScale)
-        leaves.add(CachedLeaf(rightLeaf, rightVein, isPrimary))
+        leaves.add(CachedLeaf(rightLeaf, rightVein, isPrimary, rAnchor))
     }
 
     val measuredTimeRange = textMeasurer.measure(
@@ -1521,13 +1742,13 @@ private fun buildCachedSessionCurtain(
         style = activeReadingStyle,
     )
 
+    val cullReachPx = maxOf(36f * density, StatsTrendingDayDefaults.MaxRacemeSpanHalfWideDp * density + 24f * density)
     return CachedSessionCurtain(
         anchorPivot = centerAnchor,
-        auraCenter = auraCenter,
-        auraRadius = auraRadius,
-        auraBrush = auraBrush,
+        cullReachPx = cullReachPx,
         racemes = racemes,
         leaves = leaves,
+        swaySign = tiltSign,
         measuredTimeRange = measuredTimeRange,
     )
 }
@@ -1549,12 +1770,6 @@ private data class RacemeItem(
     val u: Float,
 )
 
-private data class BerryItem(
-    val pos: Offset,
-    val anchor: Offset,
-    val radius: Float,
-)
-
 private data class RacemeConfig(
     val dx: Float,
     val len: Float,
@@ -1572,42 +1787,50 @@ private fun buildCachedRaceme(
     density: Float,
     seed: Int,
     isBudHeavy: Boolean,
+    growthDelay: Float,
 ): CachedRaceme {
     val swayDir = if (seed % 2 == 0) 1f else -1f
     val lengthDp = lengthPx / density
-    val swayAmp = (2.2f + (lengthDp / 140f) * 4.4f) * density * swayDir * spreadScale
+    val swayAmp = (2.0f + (lengthDp / 140f) * 3.8f) * density * swayDir * spreadScale
+    val windLean = (botanicalHash01(seed, 11) - 0.5f) * 7.5f * density * spreadScale
 
     val p0 = Offset(x, startY)
-    val p1 = Offset(x + swayAmp * 0.36f, startY + lengthPx * 0.32f)
-    val p2 = Offset(x - swayAmp * 0.52f, startY + lengthPx * 0.68f)
-    val p3 = Offset(x + swayAmp * 0.22f, startY + lengthPx)
+    val p1 = Offset(x + swayAmp * 0.34f + windLean * 0.18f, startY + lengthPx * 0.32f)
+    val p2 = Offset(x - swayAmp * 0.44f + windLean * 0.62f, startY + lengthPx * 0.68f)
+    val p3 = Offset(x + swayAmp * 0.16f + windLean, startY + lengthPx)
+
+    val bractPath = Path()
+    val bractLen = (4.2f + (lengthDp / 140f) * 1.4f) * density * spreadScale
+    val bractHalfW = 1.35f * density * spreadScale
+    appendBotanicalBud(bractPath, p0, Offset(-0.55f, 0.84f), bractLen, bractHalfW)
+    appendBotanicalBud(bractPath, p0, Offset(0.55f, 0.84f), bractLen * 0.92f, bractHalfW * 0.92f)
 
     // 按 dp 密度无关计算花朵数量，防止高分屏花朵密度过载与粘连
     val blossomCount = (lengthDp * StatsTrendingDayDefaults.BlossomDensityPerDp)
         .roundToInt()
         .coerceIn(StatsTrendingDayDefaults.MinBlossomsPerRaceme, StatsTrendingDayDefaults.MaxBlossomsPerRaceme)
     val tStart = 0.045f
-    val tEnd = 0.962f
+    val tEnd = 0.985f
 
     val backBlossoms = ArrayList<RacemeItem>()
     val midBlossoms = ArrayList<RacemeItem>()
     val frontBlossoms = ArrayList<RacemeItem>()
-    val berries = ArrayList<BerryItem>()
 
     fun coneEnvelope(u: Float): Float {
-        if (u < 0.14f) return lerpFloat(0.75f, 1.0f, u / 0.14f)
-        val falloff = (u - 0.14f) / 0.86f
-        return 0.29f + 0.71f * (1f - falloff).coerceAtLeast(0f).pow(1.18f)
+        if (u < 0.15f) return lerpFloat(0.68f, 1.02f, u / 0.15f)
+        val falloff = (u - 0.15f) / 0.85f
+        val wave = 0.93f + 0.07f * sin(u * 19f + seed * 0.3f)
+        return (0.18f + 0.82f * (1f - falloff).coerceAtLeast(0f).pow(1.08f)) * wave
     }
 
     val goldenAngle = 2.39996323.toFloat()
     val baseAzimuth = botanicalHash01(seed, 5) * BOTANICAL_TWO_PI
-    val budThreshold = if (isBudHeavy) 0.35f else 0.64f
+    val budThreshold = if (isBudHeavy) 0.38f else 0.66f
 
     for (i in 0 until blossomCount) {
         val u = if (blossomCount == 1) 0.3f else i.toFloat() / (blossomCount - 1)
-        val jitterT = (botanicalHash01(seed, i, 1) - 0.5f) * 0.010f
-        val t = (lerpFloat(tStart, tEnd, u) + jitterT).coerceIn(0.042f, 0.965f)
+        val jitterT = (botanicalHash01(seed, i, 1) - 0.5f) * 0.008f
+        val t = (lerpFloat(tStart, tEnd, u) + jitterT).coerceIn(0.040f, 0.988f)
 
         val spinePt = evalCubic(p0, p1, p2, p3, t)
         val spineTan = evalCubicTangent(p0, p1, p2, p3, t)
@@ -1620,14 +1843,18 @@ private fun buildCachedRaceme(
         val isBud = u > budThreshold
         val sizeJitter = 0.90f + botanicalHash01(seed, i, 3) * 0.20f
         val radialSpan = maxHalfW * env * sizeJitter
-        val pedicelReach = radialSpan * (if (isBud) 0.14f else 0.30f)
-        val minBudW = 1.7f * density * spreadScale
+        val pedicelReach = if (isBud) {
+            radialSpan * (0.06f + 0.08f * (1f - u))
+        } else {
+            radialSpan * 0.28f
+        }
+        val minBudW = 1.45f * density * spreadScale
         val blossomW = maxOf(
-            if (isBud) minBudW else 2.35f * density * spreadScale,
-            radialSpan * (if (isBud) 0.56f else 0.72f),
+            if (isBud) minBudW else 2.55f * density * spreadScale,
+            radialSpan * (if (isBud) 0.54f else 0.78f),
         )
-        val blossomH = blossomW * (if (isBud) 1.72f else 1.38f)
-        val flare = (if (isBud) 0.12f else lerpFloat(0.36f, 0.18f, u)).coerceIn(0.10f, 0.44f)
+        val blossomH = blossomW * (if (isBud) 1.82f else 1.38f)
+        val flare = (if (isBud) lerpFloat(0.14f, 0.04f, u) else lerpFloat(0.38f, 0.18f, u)).coerceIn(0.04f, 0.44f)
 
         val item = RacemeItem(spinePt, spineTan, side, depthFactor, pedicelReach, blossomW, blossomH, flare, isBud, u)
         when {
@@ -1635,22 +1862,10 @@ private fun buildCachedRaceme(
             depthFactor > 0.30f && u < 0.74f -> frontBlossoms.add(item)
             else -> midBlossoms.add(item)
         }
-
-        if (u > 0.12f && u < 0.68f && abs(rawSide) > 0.74f && botanicalHash01(seed, i, 13) > 0.80f) {
-            val bDist = radialSpan * 0.98f + (0.9f + botanicalHash01(seed, i, 19) * 1.1f) * density
-            berries.add(
-                BerryItem(
-                    pos = Offset(spinePt.x + tiltSign * bDist, spinePt.y + (1.8f + botanicalHash01(seed, i, 23) * 2.0f) * density),
-                    anchor = spinePt,
-                    radius = (0.55f + botanicalHash01(seed, i, 29) * 0.42f) * density * spreadScale,
-                ),
-            )
-        }
     }
 
     val pedicelsPath = Path()
-    val backBlossomsPath = Path()
-    for (f in backBlossoms) {
+    val cachedBack = backBlossoms.map { f ->
         appendWisteriaBlossomGeometry(
             pedicelPath = pedicelsPath,
             origin = f.origin,
@@ -1662,15 +1877,15 @@ private fun buildCachedRaceme(
             flare = f.flare,
             isBud = f.isBud,
             density = density,
-            combinedTarget = backBlossomsPath,
+            u = f.u,
         )
     }
 
     val stemPts = ArrayList<Offset>(17)
     val stemRadii = ArrayList<Float>(17)
     val stemSegs = 16
-    val stemBaseR = (0.78f + (lengthDp / 140f) * 0.34f) * density * spreadScale
-    val stemTipR = 0.28f * density * spreadScale
+    val stemBaseR = (0.82f + (lengthDp / 140f) * 0.34f) * density * spreadScale
+    val stemTipR = 0.22f * density * spreadScale
     for (s in 0..stemSegs) {
         val t = s.toFloat() / stemSegs
         stemPts.add(evalCubic(p0, p1, p2, p3, t))
@@ -1690,7 +1905,6 @@ private fun buildCachedRaceme(
             flare = f.flare,
             isBud = f.isBud,
             density = density,
-            combinedTarget = null,
             u = f.u,
         )
     }
@@ -1707,32 +1921,35 @@ private fun buildCachedRaceme(
             flare = f.flare,
             isBud = f.isBud,
             density = density,
-            combinedTarget = null,
             u = f.u,
         )
     }
 
-    val berryStemsPath = Path()
-    val cachedBerries = berries.map { b ->
-        berryStemsPath.moveTo(b.anchor.x + sign(b.pos.x - b.anchor.x) * 1.8f * density, b.anchor.y + 1f * density)
-        berryStemsPath.quadraticTo((b.anchor.x + b.pos.x) * 0.5f, b.pos.y - 0.8f * density, b.pos.x, b.pos.y)
-        BotanicalDot(b.pos, b.radius)
-    }
-
-    val tipPt = evalCubic(p0, p1, p2, p3, 1.0f)
-    val tipTan = evalCubicTangent(p0, p1, p2, p3, 1.0f)
-    val dewRadius = (1.35f + (lengthDp / 140f) * 0.72f) * density * spreadScale
-    val dewdrop = buildDewdropGeometry(tipPt, tipTan, dewRadius, lengthRatio = 2.65f)
+    val pollen = (cachedBack + cachedMid + cachedFront)
+        .filter { it.budPath == null }
+        .filterIndexed { index, _ -> index % 4 == 0 }
+        .mapIndexed { index, blossom ->
+            val angle = botanicalHash01(seed, index, 43) * BOTANICAL_TWO_PI
+            BotanicalPollenMote(
+                origin = blossom.pivot,
+                drift = Offset(cos(angle), sin(angle) * 0.65f) * (3.2f * density),
+                radius = (0.32f + botanicalHash01(seed, index, 47) * 0.24f) * density,
+                delay = 0.30f + blossom.u * StatsTrendingDayDefaults.BlossomStagger,
+            )
+        }
 
     return CachedRaceme(
+        bractPath = bractPath,
         pedicelsPath = pedicelsPath,
-        backBlossomsPath = backBlossomsPath,
+        backBlossoms = cachedBack,
         stemPath = stemPath,
         midBlossoms = cachedMid,
         frontBlossoms = cachedFront,
-        berryStemsPath = berryStemsPath,
-        berries = cachedBerries,
-        dewdrop = dewdrop,
+        anchor = p0,
+        growthBottomY = p3.y + maxHalfW * 2.2f + 4f * density,
+        growthDelay = growthDelay,
+        swaySign = swayDir,
+        pollen = pollen,
     )
 }
 
@@ -1747,13 +1964,12 @@ private fun appendWisteriaBlossomGeometry(
     flare: Float,
     isBud: Boolean,
     density: Float,
-    combinedTarget: Path?,
     u: Float = 0f,
 ): CachedBlossom {
     val outSign = if (side >= 0f) 1f else -1f
     val attachPt = Offset(
         origin.x + side * pedicelReach,
-        origin.y + maxOf(0.6f, abs(side) * pedicelReach * 0.48f + 0.5f),
+        origin.y + maxOf(0.5f, abs(side) * pedicelReach * 0.45f + 0.4f),
     )
 
     if (abs(side) * pedicelReach > 0.5f) {
@@ -1767,6 +1983,29 @@ private fun appendWisteriaBlossomGeometry(
     val outNrm = rightNrm * outSign
     val inNrm = outNrm * -1f
 
+    val calyxLen = blossomH * 0.24f
+    val calyxW = blossomW * 0.34f
+    val calyxPath = Path().apply {
+        val cLeft = attachPt + axisDir * (calyxLen * 0.85f) + outNrm * calyxW
+        val cRight = attachPt + axisDir * (calyxLen * 0.85f) + inNrm * (calyxW * 0.82f)
+        val cMid = attachPt + axisDir * (calyxLen * 1.05f)
+        moveTo(attachPt.x, attachPt.y)
+        quadraticTo(
+            attachPt.x + outNrm.x * calyxW * 0.9f,
+            attachPt.y + outNrm.y * calyxW * 0.9f,
+            cLeft.x,
+            cLeft.y,
+        )
+        quadraticTo(cMid.x, cMid.y, cRight.x, cRight.y)
+        quadraticTo(
+            attachPt.x + inNrm.x * calyxW * 0.78f,
+            attachPt.y + inNrm.y * calyxW * 0.78f,
+            attachPt.x,
+            attachPt.y,
+        )
+        close()
+    }
+
     if (isBud) {
         val bLen = blossomH
         val bWid = blossomW
@@ -1774,7 +2013,7 @@ private fun appendWisteriaBlossomGeometry(
         val tip = top + axisDir * bLen + inNrm * (bWid * 0.22f)
         val midOut = top + axisDir * (bLen * 0.52f) + outNrm * (bWid * 0.54f)
         val midIn = top + axisDir * (bLen * 0.50f) + inNrm * (bWid * 0.40f)
-        val budPath = combinedTarget ?: Path()
+        val budPath = Path()
         budPath.moveTo(top.x, top.y)
         budPath.cubicTo(
             top.x + axisDir.x * bLen * 0.18f + outNrm.x * bWid * 0.36f,
@@ -1809,7 +2048,16 @@ private fun appendWisteriaBlossomGeometry(
             top.y,
         )
         budPath.close()
-        return CachedBlossom(keelPath = null, bannerPath = null, creasePath = null, budPath = if (combinedTarget == null) budPath else null, u = u)
+        return CachedBlossom(
+            calyxPath = calyxPath,
+            keelPath = null,
+            bannerPath = null,
+            creasePath = null,
+            budPath = budPath,
+            u = u,
+            pivot = attachPt,
+            bloomSide = outSign,
+        )
     }
 
     val kLen = blossomH * 1.06f
@@ -1817,7 +2065,7 @@ private fun appendWisteriaBlossomGeometry(
     val kTip = attachPt + axisDir * kLen + inNrm * (kWid * 0.30f)
     val kOut = attachPt + axisDir * (kLen * 0.54f) + outNrm * (kWid * 0.42f)
     val kIn = attachPt + axisDir * (kLen * 0.56f) + inNrm * (kWid * 0.58f)
-    val keelTarget = combinedTarget ?: Path()
+    val keelTarget = Path()
     keelTarget.moveTo(attachPt.x, attachPt.y)
     keelTarget.cubicTo(
         attachPt.x + axisDir.x * kLen * 0.20f + outNrm.x * kWid * 0.34f,
@@ -1860,7 +2108,7 @@ private fun appendWisteriaBlossomGeometry(
     val bTip = attachPt + bDir * bLen + axisDir * (bLen * 0.18f)
     val bUpper = attachPt + bDir * (bLen * 0.48f) + bLat * (bWid * 0.64f)
     val bLower = attachPt + bDir * (bLen * 0.50f) + bLat * (-bWid * 0.42f)
-    val bannerTarget = combinedTarget ?: Path()
+    val bannerTarget = Path()
     bannerTarget.moveTo(attachPt.x, attachPt.y)
     bannerTarget.cubicTo(
         attachPt.x + bDir.x * bLen * 0.16f + bLat.x * bWid * 0.50f,
@@ -1896,7 +2144,7 @@ private fun appendWisteriaBlossomGeometry(
     )
     bannerTarget.close()
 
-    val creasePath = if (combinedTarget == null && blossomW > 3.0f * density) {
+    val creasePath = if (blossomW > 3.0f * density) {
         val c0 = attachPt + bDir * (bLen * 0.14f)
         val cCtrl = attachPt + bDir * (bLen * 0.42f) + bLat * (bWid * 0.26f)
         val c1 = attachPt + bDir * (bLen * 0.72f) + bLat * (bWid * 0.08f)
@@ -1908,11 +2156,16 @@ private fun appendWisteriaBlossomGeometry(
         null
     }
 
-    return if (combinedTarget == null) {
-        CachedBlossom(keelPath = keelTarget, bannerPath = bannerTarget, creasePath = creasePath, budPath = null, u = u)
-    } else {
-        CachedBlossom(keelPath = null, bannerPath = null, creasePath = null, budPath = null, u = u)
-    }
+    return CachedBlossom(
+        calyxPath = calyxPath,
+        keelPath = keelTarget,
+        bannerPath = bannerTarget,
+        creasePath = creasePath,
+        budPath = null,
+        u = u,
+        pivot = attachPt,
+        bloomSide = outSign,
+    )
 }
 
 private fun buildStrand(

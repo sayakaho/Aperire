@@ -1,29 +1,47 @@
 package com.dollchestra.aperire.ui.components.stats
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.IntState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,26 +52,41 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.domain.stats.StatsPeriod
+import com.dollchestra.aperire.domain.stats.canStepStatsForward
+import com.dollchestra.aperire.ui.components.personaRes
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccent
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.accentColors
+import com.dollchestra.aperire.ui.designsystem.theme.rememberDateFormatter
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -64,106 +97,513 @@ internal const val STATS_MINUTE_MS = 60_000L
 internal const val STATS_HOUR_MS = 3_600_000L
 internal const val STATS_DAYS_PER_WEEK = 7
 internal const val STATS_PERCENT_SCALE = 100f
+internal val STATS_HUD_ROW_MIN_HEIGHT = 30.dp
+private const val SHARED_TEXT_MEASURER_CACHE_SIZE = 96
 
-internal data class DurationAxisScale(
-    val ceilingMs: Long,
-    val ticksMs: List<Long>,
-)
+// region 1. 趋势分析总览入口与 HUD 指示器 (Layer 1 - Public Entry Points & HUD)
 
-internal fun normalizeDurationSqrtRatio(durationMs: Long, ceilingMs: Long): Float {
-    if (durationMs <= 0L || ceilingMs <= 0L) return 0f
-    return sqrt((durationMs.toFloat() / ceilingMs.toFloat()).coerceIn(0f, 1f))
+@Composable
+fun StatsTrendingSection(
+    selectedPeriod: StatsPeriod,
+    summary: ReadingStatisticsSummary,
+    anchorDate: LocalDate,
+    onStepPeriod: (StatsPeriod, Int) -> Unit,
+    onSelectAnchorDate: (LocalDate) -> Unit,
+    onResetAnchorToToday: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accents = MaterialTheme.accentColors
+    val sharedTextMeasurer = rememberTextMeasurer(cacheSize = SHARED_TEXT_MEASURER_CACHE_SIZE)
+    val periodAccent = remember(selectedPeriod, accents) {
+        when (selectedPeriod) {
+            StatsPeriod.Day -> accents[ExpressiveAccent.Coral]
+            StatsPeriod.Week -> accents[ExpressiveAccent.Teal]
+            StatsPeriod.Month -> accents[ExpressiveAccent.Blue]
+            StatsPeriod.Year -> accents[ExpressiveAccent.Amber]
+            StatsPeriod.All -> accents[ExpressiveAccent.Purple]
+        }
+    }
+    val today = remember(summary.todayEpochDay) {
+        if (summary.todayEpochDay > 0L) LocalDate.ofEpochDay(summary.todayEpochDay) else LocalDate.now()
+    }
+    val hasAnyReading = remember(summary.hourlyDistributionMs) {
+        summary.hourlyDistributionMs.any { it > 0L }
+    }
+    val allPersonaLabel = if (selectedPeriod == StatsPeriod.All && hasAnyReading) {
+        stringResource(summary.dominantTimeOfDay.personaRes)
+    } else {
+        null
+    }
+    val hudHost = remember { StatsTrendingHudHost() }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+    ) {
+        StatsTrendingHeaderRow(
+            selectedPeriod = selectedPeriod,
+            anchorDate = anchorDate,
+            today = today,
+            periodAccent = periodAccent,
+            allPersonaLabel = allPersonaLabel,
+            hudHost = hudHost,
+            onStepPrev = { onStepPeriod(selectedPeriod, -1) },
+            onStepNext = { onStepPeriod(selectedPeriod, 1) },
+            onOpenPicker = { showDatePicker = true },
+            onResetToToday = onResetAnchorToToday,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        AnimatedContent(
+            targetState = selectedPeriod,
+            transitionSpec = {
+                fadeIn(
+                    animationSpec = tween(
+                        durationMillis = 140,
+                        easing = MotionTokens.M3DecelerateEasing,
+                    ),
+                ) togetherWith fadeOut(
+                    animationSpec = tween(
+                        durationMillis = 80,
+                        easing = MotionTokens.M3AccelerateEasing,
+                    ),
+                )
+            },
+            label = "stats_trending_anim",
+            modifier = Modifier.fillMaxWidth(),
+        ) { period ->
+            val branchAccent = when (period) {
+                StatsPeriod.Day -> accents[ExpressiveAccent.Coral]
+                StatsPeriod.Week -> accents[ExpressiveAccent.Teal]
+                StatsPeriod.Month -> accents[ExpressiveAccent.Blue]
+                StatsPeriod.Year -> accents[ExpressiveAccent.Amber]
+                StatsPeriod.All -> accents[ExpressiveAccent.Purple]
+            }
+            val periodHudState = hudHost.stateFor(period)
+            when (period) {
+                StatsPeriod.Day -> {
+                    StatsTrendingDaySection(
+                        summary = summary,
+                        periodAccent = branchAccent,
+                        textMeasurer = sharedTextMeasurer,
+                        hudState = periodHudState,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                StatsPeriod.Week -> {
+                    StatsTrendingWeekSection(
+                        weekTrend = summary.weekTrend,
+                        anchorEpochDay = summary.anchorEpochDay,
+                        periodAccent = branchAccent,
+                        textMeasurer = sharedTextMeasurer,
+                        hudState = periodHudState,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                StatsPeriod.Month -> {
+                    StatsTrendingMonthSection(
+                        monthTrend = summary.monthTrend,
+                        anchorEpochDay = summary.anchorEpochDay,
+                        todayEpochDay = summary.todayEpochDay,
+                        periodAccent = branchAccent,
+                        textMeasurer = sharedTextMeasurer,
+                        hudState = periodHudState,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                StatsPeriod.Year -> {
+                    StatsTrendingYearSection(
+                        days = summary.annualHeatmapDays,
+                        anchorEpochDay = summary.anchorEpochDay,
+                        periodAccent = branchAccent,
+                        textMeasurer = sharedTextMeasurer,
+                        hudState = periodHudState,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                StatsPeriod.All -> {
+                    StatsTrendingAllSection(
+                        summary = summary,
+                        periodAccent = branchAccent,
+                        textMeasurer = sharedTextMeasurer,
+                        hudState = periodHudState,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+
+    if (showDatePicker && selectedPeriod != StatsPeriod.All) {
+        StatsDatePickerSheet(
+            selectedPeriod = selectedPeriod,
+            anchorDate = anchorDate,
+            today = today,
+            summary = summary,
+            periodAccent = periodAccent,
+            onSelectDate = onSelectAnchorDate,
+            onJumpToCurrent = onResetAnchorToToday,
+            onDismissRequest = { showDatePicker = false },
+        )
+    }
 }
 
-internal fun calculateDurationAxisScale(maxDurationMs: Long): DurationAxisScale {
-    val m = maxDurationMs
-    return when {
-        m <= 0L -> DurationAxisScale(
-            ceilingMs = STATS_HOUR_MS,
-            ticksMs = listOf(15 * STATS_MINUTE_MS, 30 * STATS_MINUTE_MS, STATS_HOUR_MS),
-        )
-        m <= 15 * STATS_MINUTE_MS -> DurationAxisScale(
-            ceilingMs = 15 * STATS_MINUTE_MS,
-            ticksMs = listOf(5 * STATS_MINUTE_MS, 15 * STATS_MINUTE_MS),
-        )
-        m <= 30 * STATS_MINUTE_MS -> DurationAxisScale(
-            ceilingMs = 30 * STATS_MINUTE_MS,
-            ticksMs = listOf(10 * STATS_MINUTE_MS, 30 * STATS_MINUTE_MS),
-        )
-        m <= 45 * STATS_MINUTE_MS -> DurationAxisScale(
-            ceilingMs = 45 * STATS_MINUTE_MS,
-            ticksMs = listOf(15 * STATS_MINUTE_MS, 45 * STATS_MINUTE_MS),
-        )
-        m <= STATS_HOUR_MS -> DurationAxisScale(
-            ceilingMs = STATS_HOUR_MS,
-            ticksMs = listOf(15 * STATS_MINUTE_MS, 30 * STATS_MINUTE_MS, STATS_HOUR_MS),
-        )
-        m <= 90 * STATS_MINUTE_MS -> DurationAxisScale(
-            ceilingMs = 90 * STATS_MINUTE_MS,
-            ticksMs = listOf(15 * STATS_MINUTE_MS, 45 * STATS_MINUTE_MS, 90 * STATS_MINUTE_MS),
-        )
-        m <= 2 * STATS_HOUR_MS -> DurationAxisScale(
-            ceilingMs = 2 * STATS_HOUR_MS,
-            ticksMs = listOf(30 * STATS_MINUTE_MS, STATS_HOUR_MS, 2 * STATS_HOUR_MS),
-        )
-        m <= 3 * STATS_HOUR_MS -> DurationAxisScale(
-            ceilingMs = 3 * STATS_HOUR_MS,
-            ticksMs = listOf(30 * STATS_MINUTE_MS, STATS_HOUR_MS, 3 * STATS_HOUR_MS),
-        )
-        m <= 4 * STATS_HOUR_MS -> DurationAxisScale(
-            ceilingMs = 4 * STATS_HOUR_MS,
-            ticksMs = listOf(STATS_HOUR_MS, 2 * STATS_HOUR_MS, 4 * STATS_HOUR_MS),
-        )
-        m <= 5 * STATS_HOUR_MS -> DurationAxisScale(
-            ceilingMs = 5 * STATS_HOUR_MS,
-            ticksMs = listOf(STATS_HOUR_MS, 2 * STATS_HOUR_MS, 5 * STATS_HOUR_MS),
-        )
-        m <= 6 * STATS_HOUR_MS -> DurationAxisScale(
-            ceilingMs = 6 * STATS_HOUR_MS,
-            ticksMs = listOf(STATS_HOUR_MS, 3 * STATS_HOUR_MS, 6 * STATS_HOUR_MS),
-        )
-        m <= 8 * STATS_HOUR_MS -> DurationAxisScale(
-            ceilingMs = 8 * STATS_HOUR_MS,
-            ticksMs = listOf(STATS_HOUR_MS, 4 * STATS_HOUR_MS, 8 * STATS_HOUR_MS),
-        )
-        m <= 12 * STATS_HOUR_MS -> DurationAxisScale(
-            ceilingMs = 12 * STATS_HOUR_MS,
-            ticksMs = listOf(STATS_HOUR_MS, 4 * STATS_HOUR_MS, 12 * STATS_HOUR_MS),
-        )
-        else -> {
-            val totalHours = (m + STATS_HOUR_MS - 1L) / STATS_HOUR_MS
-            val ceiling = totalHours * STATS_HOUR_MS
-            val quarterHours = (totalHours / 4L).coerceAtLeast(1L)
-            val halfHours = (totalHours / 2L).coerceAtLeast(2L)
-            DurationAxisScale(
-                ceilingMs = ceiling,
-                ticksMs = listOf(quarterHours * STATS_HOUR_MS, halfHours * STATS_HOUR_MS, ceiling),
+@Composable
+private fun StatsTrendingHeaderRow(
+    selectedPeriod: StatsPeriod,
+    anchorDate: LocalDate,
+    today: LocalDate,
+    periodAccent: ExpressiveAccentPair,
+    allPersonaLabel: String?,
+    hudHost: StatsTrendingHudHost,
+    onStepPrev: () -> Unit,
+    onStepNext: () -> Unit,
+    onOpenPicker: () -> Unit,
+    onResetToToday: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier.heightIn(min = STATS_HUD_ROW_MIN_HEIGHT),
+    ) {
+        if (selectedPeriod != StatsPeriod.All) {
+            StatsDateNavigator(
+                period = selectedPeriod,
+                anchorDate = anchorDate,
+                today = today,
+                onStepPrev = onStepPrev,
+                onStepNext = onStepNext,
+                onOpenPicker = onOpenPicker,
+                onResetToToday = onResetToToday,
+            )
+        } else if (allPersonaLabel != null) {
+            Surface(
+                shape = PillShape,
+                color = colorScheme.surfaceContainerHigh,
+                modifier = Modifier.height(STATS_HUD_ROW_MIN_HEIGHT),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                ) {
+                    Text(
+                        text = allPersonaLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        } else {
+            Spacer(modifier = Modifier.width(0.dp))
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Box(
+            contentAlignment = Alignment.CenterEnd,
+            modifier = Modifier.weight(1f, fill = false),
+        ) {
+            HudTrailingSurface(
+                selectedPeriod = selectedPeriod,
+                hudHost = hudHost,
+                periodAccent = periodAccent,
             )
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun formatDurationScaleTick(tickMs: Long): String {
-    val totalMinutes = (tickMs / STATS_MINUTE_MS).toInt()
-    val hours = totalMinutes / 60
-    val minutes = totalMinutes % 60
-    return when {
-        hours > 0 && minutes > 0 -> stringResource(R.string.history_duration_hours_minutes, hours, minutes)
-        hours > 0 -> stringResource(R.string.history_duration_hours_only, hours)
-        else -> stringResource(R.string.history_duration_minutes_only, minutes)
+private fun StatsDateNavigator(
+    period: StatsPeriod,
+    anchorDate: LocalDate,
+    today: LocalDate,
+    onStepPrev: () -> Unit,
+    onStepNext: () -> Unit,
+    onOpenPicker: () -> Unit,
+    onResetToToday: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val canStepForward = remember(anchorDate, period, today) {
+        canStepStatsForward(anchorDate, period, today)
+    }
+    val dateLabel = formatStatsNavigatorLabel(period = period, anchorDate = anchorDate, today = today)
+    val prevDesc = stringResource(R.string.stats_date_nav_prev)
+    val nextDesc = stringResource(R.string.stats_date_nav_next)
+    val pickDesc = stringResource(R.string.stats_date_nav_pick)
+
+    Surface(
+        shape = PillShape,
+        color = colorScheme.surfaceContainerHigh,
+        modifier = modifier.height(STATS_HUD_ROW_MIN_HEIGHT),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 2.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = prevDesc
+                    }
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onStepPrev()
+                    },
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                    contentDescription = null,
+                    tint = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(PillShape)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = pickDesc
+                    }
+                    .combinedClickable(
+                        onClick = onOpenPicker,
+                        onLongClick = if (canStepForward) {
+                            {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onResetToToday()
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+            ) {
+                StatsDirectionalPillText(
+                    state = DirectionalPillTextState(
+                        text = dateLabel,
+                        orderKey = anchorDate.toEpochDay(),
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.onSurface,
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    label = "stats_date_nav_label_anim",
+                )
+            }
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = nextDesc
+                    }
+                    .clickable(enabled = canStepForward) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onStepNext()
+                    },
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colorScheme.onSurfaceVariant.copy(alpha = if (canStepForward) 1f else 0.30f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
     }
 }
 
-internal enum class ScrubGestureMode {
-    Pending,
-    Horizontal,
-    Vertical,
+@Composable
+private fun formatStatsNavigatorLabel(
+    period: StatsPeriod,
+    anchorDate: LocalDate,
+    today: LocalDate,
+): String = when (period) {
+    StatsPeriod.Day -> when (anchorDate) {
+        today -> stringResource(R.string.history_day_today)
+        today.minusDays(1) -> stringResource(R.string.history_day_yesterday)
+        else -> {
+            val formatter = rememberDateFormatter(if (anchorDate.year == today.year) "MMMd" else "yMMMd")
+            formatter.format(anchorDate)
+        }
+    }
+    StatsPeriod.Week -> {
+        val mdFormatter = rememberDateFormatter("Md")
+        val weekStart = anchorDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val weekEnd = weekStart.plusDays((STATS_DAYS_PER_WEEK - 1).toLong())
+        stringResource(
+            R.string.stats_date_range_format,
+            mdFormatter.format(weekStart),
+            mdFormatter.format(weekEnd),
+        )
+    }
+    StatsPeriod.Month -> rememberDateFormatter("yMMM").format(anchorDate)
+    StatsPeriod.Year -> rememberDateFormatter("y").format(anchorDate)
+    StatsPeriod.All -> ""
 }
 
-/**
- * 水平导向滑动与点击检测：垂直意图超 slop 时立即退出让渡给父级 LazyColumn，防止劫持页面滚动。
- */
+@Immutable
+internal data class HudPillContent(
+    val text: String,
+    val orderKey: Long,
+    val isActive: Boolean,
+    val textAlpha: Float = 1f,
+)
+
+@Stable
+internal class StatsTrendingHudHost {
+    private val states = StatsPeriod.entries.associateWith { mutableStateOf<HudPillContent?>(null) }
+
+    fun stateFor(period: StatsPeriod): MutableState<HudPillContent?> = states.getValue(period)
+}
+
+@Composable
+internal fun BindStatsHud(
+    hudState: MutableState<HudPillContent?>,
+    resolve: @Composable () -> HudPillContent?,
+) {
+    val content = resolve()
+    SideEffect {
+        if (hudState.value != content) {
+            hudState.value = content
+        }
+    }
+}
+
+@Immutable
+private data class DirectionalPillTextState(
+    val text: String,
+    val orderKey: Long,
+    val fontWeight: FontWeight,
+    val color: Color,
+)
+
+@Composable
+private fun StatsDirectionalPillText(
+    state: DirectionalPillTextState,
+    style: TextStyle,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedContent(
+        targetState = state,
+        contentKey = { it.orderKey to it.text },
+        contentAlignment = Alignment.Center,
+        transitionSpec = {
+            if (targetState.orderKey == initialState.orderKey) {
+                fadeIn(
+                    animationSpec = tween(
+                        durationMillis = 100,
+                        easing = MotionTokens.M3DecelerateEasing,
+                    ),
+                ) togetherWith fadeOut(
+                    animationSpec = tween(
+                        durationMillis = 60,
+                        easing = MotionTokens.M3AccelerateEasing,
+                    ),
+                ) using SizeTransform(
+                    clip = true,
+                    sizeAnimationSpec = { _, _ -> MotionTokens.SmoothPlacementIntSize },
+                )
+            } else {
+                val direction = if (targetState.orderKey > initialState.orderKey) 1 else -1
+                MotionTokens.horizontalSlideTransition(
+                    direction = direction,
+                    slideRatio = 0.18f,
+                    clip = true,
+                )
+            }
+        },
+        label = label,
+        modifier = modifier,
+    ) { current ->
+        Text(
+            text = current.text,
+            style = style,
+            fontWeight = current.fontWeight,
+            color = current.color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun HudTrailingSurface(
+    selectedPeriod: StatsPeriod,
+    hudHost: StatsTrendingHudHost,
+    periodAccent: ExpressiveAccentPair,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val currentHud = hudHost.stateFor(selectedPeriod).value
+    var displayedHud by remember { mutableStateOf<HudPillContent?>(null) }
+    if (currentHud != null) {
+        displayedHud = currentHud
+    }
+    val activeHud = currentHud ?: displayedHud ?: return
+
+    val containerColor by animateColorAsState(
+        targetValue = if (activeHud.isActive) periodAccent.container else colorScheme.surfaceContainerHighest,
+        animationSpec = tween(
+            durationMillis = 140,
+            easing = MotionTokens.M3DecelerateEasing,
+        ),
+        label = "stats_hud_container_color",
+    )
+    val contentColor = if (activeHud.isActive) {
+        periodAccent.onContainer
+    } else {
+        colorScheme.onSurfaceVariant.copy(alpha = activeHud.textAlpha)
+    }
+
+    Surface(
+        shape = PillShape,
+        color = containerColor,
+        modifier = Modifier.heightIn(min = STATS_HUD_ROW_MIN_HEIGHT),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        ) {
+            StatsDirectionalPillText(
+                state = DirectionalPillTextState(
+                    text = activeHud.text,
+                    orderKey = activeHud.orderKey,
+                    fontWeight = if (activeHud.isActive) FontWeight.Bold else FontWeight.Medium,
+                    color = contentColor,
+                ),
+                style = MaterialTheme.typography.labelLarge,
+                label = "stats_trending_hud_text_anim",
+            )
+        }
+    }
+}
+
+// endregion
+
+// region 2. 交互手势与视口调度算子 (Layer 2 - Scrubbing & Viewport Operators)
+
 internal fun Modifier.horizontalScrubGesture(
     key1: Any?,
     key2: Any? = Unit,
@@ -270,130 +710,6 @@ internal fun Modifier.horizontalScrollEdgeFade(
     }
 }
 
-@Composable
-fun StatsTrendingSection(
-    selectedPeriod: StatsPeriod,
-    summary: ReadingStatisticsSummary,
-    modifier: Modifier = Modifier,
-) {
-    val accents = MaterialTheme.accentColors
-    val periodAccent = remember(selectedPeriod, accents) {
-        when (selectedPeriod) {
-            StatsPeriod.Day -> accents[ExpressiveAccent.Coral]
-            StatsPeriod.Week -> accents[ExpressiveAccent.Teal]
-            StatsPeriod.Month -> accents[ExpressiveAccent.Blue]
-            StatsPeriod.Year -> accents[ExpressiveAccent.Amber]
-            StatsPeriod.All -> accents[ExpressiveAccent.Purple]
-        }
-    }
-
-    AnimatedContent(
-        targetState = selectedPeriod,
-        transitionSpec = { fadeIn().togetherWith(fadeOut()) },
-        label = "stats_trending_anim",
-        modifier = modifier.fillMaxWidth(),
-    ) { period ->
-        when (period) {
-            StatsPeriod.Day -> {
-                StatsTrendingDaySection(
-                    summary = summary,
-                    periodAccent = periodAccent,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            StatsPeriod.Week -> {
-                StatsTrendingWeekSection(
-                    weekTrend = summary.weekTrend,
-                    periodAccent = periodAccent,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            StatsPeriod.Month -> {
-                StatsTrendingMonthSection(
-                    monthTrend = summary.monthTrend,
-                    periodAccent = periodAccent,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            StatsPeriod.Year -> {
-                StatsTrendingYearSection(
-                    days = summary.annualHeatmapDays,
-                    periodAccent = periodAccent,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            StatsPeriod.All -> {
-                StatsTrendingAllSection(
-                    summary = summary,
-                    periodAccent = periodAccent,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
-}
-
-internal data class HudPillContent(
-    val text: String,
-    val isActive: Boolean,
-    val textAlpha: Float = 1f,
-)
-
-@Composable
-internal fun <T> StatsTrendingHudPill(
-    targetState: T,
-    isActive: Boolean,
-    periodAccent: ExpressiveAccentPair,
-    animationLabel: String,
-    modifier: Modifier = Modifier,
-    leadingSlot: (@Composable () -> Unit)? = null,
-    resolveContent: @Composable (T) -> HudPillContent,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (leadingSlot != null) Arrangement.SpaceBetween else Arrangement.End,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        if (leadingSlot != null) {
-            Box(modifier = Modifier.weight(1f, fill = false)) {
-                leadingSlot()
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-        }
-        Surface(
-            shape = PillShape,
-            color = if (isActive) periodAccent.container else colorScheme.surfaceContainerHighest,
-        ) {
-            AnimatedContent(
-                targetState = targetState,
-                transitionSpec = {
-                    (slideInVertically(animationSpec = MotionTokens.snappyToggle()) { it / 2 } +
-                        fadeIn(animationSpec = MotionTokens.snappyToggle())) togetherWith
-                        (slideOutVertically(animationSpec = MotionTokens.snappyToggle()) { -it / 2 } +
-                            fadeOut(animationSpec = MotionTokens.snappyToggle()))
-                },
-                label = animationLabel,
-            ) { state ->
-                val content = resolveContent(state)
-                Text(
-                    text = content.text,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (content.isActive) FontWeight.Bold else FontWeight.Medium,
-                    color = if (content.isActive) {
-                        periodAccent.onContainer
-                    } else {
-                        colorScheme.onSurfaceVariant.copy(alpha = content.textAlpha)
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                )
-            }
-        }
-    }
-}
-
 internal inline fun <T> resolveDefaultSlotIndex(
     items: List<T>,
     isActive: (T) -> Boolean,
@@ -413,17 +729,18 @@ internal fun rememberSlotSelectionAnimatables(
     key2: Any?,
     slotCount: Int,
     selectedIndexState: IntState,
+    animationSpec: AnimationSpec<Float> = MotionTokens.SnappyNoBounceFloat,
 ): List<Animatable<Float, *>> {
     val initialIdx = selectedIndexState.intValue
     val animatables = remember(key1, key2, slotCount) {
         List(slotCount) { idx -> Animatable(if (idx == initialIdx) 1f else 0f) }
     }
-    LaunchedEffect(animatables, selectedIndexState) {
+    LaunchedEffect(animatables, selectedIndexState, animationSpec) {
         snapshotFlow { selectedIndexState.intValue }.collect { targetIdx ->
             animatables.forEachIndexed { idx, anim ->
                 val target = if (idx == targetIdx) 1f else 0f
                 if (anim.targetValue != target) {
-                    launch { anim.animateTo(target, MotionTokens.BouncyInteractiveFloat) }
+                    launch { anim.animateTo(target, animationSpec) }
                 }
             }
         }
@@ -506,3 +823,109 @@ internal fun HorizontalEdgeAutoScrollEffect(
         }
     }
 }
+
+// endregion
+
+// region 3. 统计轴刻度与数值推导工具 (Layer 4 - Axis Scale & Math Utilities)
+
+internal data class DurationAxisScale(
+    val ceilingMs: Long,
+    val ticksMs: List<Long>,
+)
+
+internal fun normalizeDurationSqrtRatio(durationMs: Long, ceilingMs: Long): Float {
+    if (durationMs <= 0L || ceilingMs <= 0L) return 0f
+    return sqrt((durationMs.toFloat() / ceilingMs.toFloat()).coerceIn(0f, 1f))
+}
+
+internal fun calculateDurationAxisScale(maxDurationMs: Long): DurationAxisScale {
+    val m = maxDurationMs
+    return when {
+        m <= 0L -> DurationAxisScale(
+            ceilingMs = STATS_HOUR_MS,
+            ticksMs = listOf(15 * STATS_MINUTE_MS, 30 * STATS_MINUTE_MS, STATS_HOUR_MS),
+        )
+        m <= 15 * STATS_MINUTE_MS -> DurationAxisScale(
+            ceilingMs = 15 * STATS_MINUTE_MS,
+            ticksMs = listOf(5 * STATS_MINUTE_MS, 15 * STATS_MINUTE_MS),
+        )
+        m <= 30 * STATS_MINUTE_MS -> DurationAxisScale(
+            ceilingMs = 30 * STATS_MINUTE_MS,
+            ticksMs = listOf(10 * STATS_MINUTE_MS, 30 * STATS_MINUTE_MS),
+        )
+        m <= 45 * STATS_MINUTE_MS -> DurationAxisScale(
+            ceilingMs = 45 * STATS_MINUTE_MS,
+            ticksMs = listOf(15 * STATS_MINUTE_MS, 45 * STATS_MINUTE_MS),
+        )
+        m <= STATS_HOUR_MS -> DurationAxisScale(
+            ceilingMs = STATS_HOUR_MS,
+            ticksMs = listOf(15 * STATS_MINUTE_MS, 30 * STATS_MINUTE_MS, STATS_HOUR_MS),
+        )
+        m <= 90 * STATS_MINUTE_MS -> DurationAxisScale(
+            ceilingMs = 90 * STATS_MINUTE_MS,
+            ticksMs = listOf(15 * STATS_MINUTE_MS, 45 * STATS_MINUTE_MS, 90 * STATS_MINUTE_MS),
+        )
+        m <= 2 * STATS_HOUR_MS -> DurationAxisScale(
+            ceilingMs = 2 * STATS_HOUR_MS,
+            ticksMs = listOf(30 * STATS_MINUTE_MS, STATS_HOUR_MS, 2 * STATS_HOUR_MS),
+        )
+        m <= 3 * STATS_HOUR_MS -> DurationAxisScale(
+            ceilingMs = 3 * STATS_HOUR_MS,
+            ticksMs = listOf(30 * STATS_MINUTE_MS, STATS_HOUR_MS, 3 * STATS_HOUR_MS),
+        )
+        m <= 4 * STATS_HOUR_MS -> DurationAxisScale(
+            ceilingMs = 4 * STATS_HOUR_MS,
+            ticksMs = listOf(STATS_HOUR_MS, 2 * STATS_HOUR_MS, 4 * STATS_HOUR_MS),
+        )
+        m <= 5 * STATS_HOUR_MS -> DurationAxisScale(
+            ceilingMs = 5 * STATS_HOUR_MS,
+            ticksMs = listOf(STATS_HOUR_MS, 2 * STATS_HOUR_MS, 5 * STATS_HOUR_MS),
+        )
+        m <= 6 * STATS_HOUR_MS -> DurationAxisScale(
+            ceilingMs = 6 * STATS_HOUR_MS,
+            ticksMs = listOf(STATS_HOUR_MS, 3 * STATS_HOUR_MS, 6 * STATS_HOUR_MS),
+        )
+        m <= 8 * STATS_HOUR_MS -> DurationAxisScale(
+            ceilingMs = 8 * STATS_HOUR_MS,
+            ticksMs = listOf(STATS_HOUR_MS, 4 * STATS_HOUR_MS, 8 * STATS_HOUR_MS),
+        )
+        m <= 12 * STATS_HOUR_MS -> DurationAxisScale(
+            ceilingMs = 12 * STATS_HOUR_MS,
+            ticksMs = listOf(STATS_HOUR_MS, 4 * STATS_HOUR_MS, 12 * STATS_HOUR_MS),
+        )
+        else -> {
+            val totalHours = (m + STATS_HOUR_MS - 1L) / STATS_HOUR_MS
+            val ceiling = totalHours * STATS_HOUR_MS
+            val quarterHours = (totalHours / 4L).coerceAtLeast(1L)
+            val halfHours = (totalHours / 2L).coerceAtLeast(2L)
+            DurationAxisScale(
+                ceilingMs = ceiling,
+                ticksMs = listOf(quarterHours * STATS_HOUR_MS, halfHours * STATS_HOUR_MS, ceiling),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun formatDurationScaleTick(tickMs: Long): String {
+    val totalMinutes = (tickMs / STATS_MINUTE_MS).toInt()
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return when {
+        hours > 0 && minutes > 0 -> stringResource(R.string.history_duration_hours_minutes, hours, minutes)
+        hours > 0 -> stringResource(R.string.history_duration_hours_only, hours)
+        else -> stringResource(R.string.history_duration_minutes_only, minutes)
+    }
+}
+
+internal enum class ScrubGestureMode {
+    Pending,
+    Horizontal,
+    Vertical,
+}
+
+/**
+ * 水平导向滑动与点击检测：垂直意图超 slop 时立即退出让渡给父级 LazyColumn，防止劫持页面滚动。
+ */
+
+// endregion

@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -68,10 +70,8 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.domain.stats.TrendBarPoint
 import com.dollchestra.aperire.ui.components.formatReadingDuration
-import com.dollchestra.aperire.ui.components.personaRes
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
-import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import java.time.LocalTime
 import java.util.Locale
 import kotlin.math.PI
@@ -111,12 +111,13 @@ private object StatsTrendingAllDefaults {
 internal fun StatsTrendingAllSection(
     summary: ReadingStatisticsSummary,
     periodAccent: ExpressiveAccentPair,
+    hudState: MutableState<HudPillContent?>,
+    textMeasurer: TextMeasurer = rememberTextMeasurer(),
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val textMeasurer = rememberTextMeasurer()
 
     val hourlyDurations = remember(summary.hourlyDistributionMs) {
         List(HOURS_PER_DAY) { h -> summary.hourlyDistributionMs.getOrElse(h) { 0L }.coerceAtLeast(0L) }
@@ -163,6 +164,7 @@ internal fun StatsTrendingAllSection(
         key2 = Unit,
         slotCount = HOURS_PER_DAY,
         selectedIndexState = selectedHourState,
+        animationSpec = MotionTokens.BouncyInteractiveFloat,
     )
     val cursorAngleAnim = remember { Animatable(hourToCenterAngleRad(selectedHourState.intValue)) }
     LaunchedEffect(selectedHourState) {
@@ -192,60 +194,32 @@ internal fun StatsTrendingAllSection(
 
     val sectionDesc = stringResource(R.string.stats_period_all)
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-    ) {
-        val selectedHour = selectedHourState.intValue
-        val selectedDurationMs = hourlyDurations.getOrElse(selectedHour) { 0L }
-        StatsTrendingHudPill(
-            targetState = selectedHour,
-            isActive = selectedDurationMs > 0L,
-            periodAccent = periodAccent,
-            animationLabel = "all_clock_hud_anim",
-            modifier = Modifier.padding(horizontal = 16.dp),
-            leadingSlot = if (hasAnyReading) {
-                {
-                    Surface(
-                        shape = PillShape,
-                        color = colorScheme.surfaceContainerHigh,
-                    ) {
-                        Text(
-                            text = stringResource(summary.dominantTimeOfDay.personaRes),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                }
-            } else {
-                null
-            },
-        ) { hour ->
-            val durationMs = hourlyDurations.getOrElse(hour) { 0L }
-            if (durationMs > 0L) {
-                HudPillContent(
-                    text = stringResource(
-                        R.string.stats_clock_hour_slot,
-                        hour,
-                        hour + 1,
-                        formatReadingDuration(durationMs),
-                    ),
-                    isActive = true,
-                )
-            } else {
-                HudPillContent(
-                    text = stringResource(R.string.stats_all_clock_slot_empty, hour, hour + 1),
-                    isActive = false,
-                )
-            }
+    BindStatsHud(hudState = hudState) {
+        val hour = selectedHourState.intValue
+        val durationMs = hourlyDurations.getOrElse(hour) { 0L }
+        if (durationMs > 0L) {
+            HudPillContent(
+                text = stringResource(
+                    R.string.stats_clock_hour_slot,
+                    hour,
+                    hour + 1,
+                    formatReadingDuration(durationMs),
+                ),
+                orderKey = summary.anchorEpochDay,
+                isActive = true,
+            )
+        } else {
+            HudPillContent(
+                text = stringResource(R.string.stats_all_clock_slot_empty, hour, hour + 1),
+                orderKey = summary.anchorEpochDay,
+                isActive = false,
+            )
         }
+    }
 
-        Spacer(modifier = Modifier.height(4.dp))
+    Column(
+        modifier = modifier.fillMaxWidth(),
+    ) {
 
         BoxWithConstraints(
             contentAlignment = Alignment.Center,
@@ -399,7 +373,7 @@ private fun StatsTrendingAllChronicleRow(
             val sessionsLabel = pluralStringResource(R.plurals.stats_all_clock_sessions, totalSessions, totalSessions)
             val streakLabel = stringResource(R.string.stats_kpi_longest_streak_sub, longestStreakDays)
             Text(
-                text = "$sessionsLabel · $streakLabel",
+                text = stringResource(R.string.stats_all_clock_chronicle_subtitle, sessionsLabel, streakLabel),
                 style = MaterialTheme.typography.labelSmall,
                 color = colorScheme.onSurfaceVariant,
                 maxLines = 1,

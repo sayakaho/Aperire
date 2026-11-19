@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -64,8 +66,8 @@ import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.stats.HeatmapDayCell
 import com.dollchestra.aperire.ui.components.formatReadingDuration
-import com.dollchestra.aperire.ui.designsystem.kit.currentJavaLocale
-import com.dollchestra.aperire.ui.designsystem.kit.rememberDateFormatter
+import com.dollchestra.aperire.ui.designsystem.theme.currentJavaLocale
+import com.dollchestra.aperire.ui.designsystem.theme.rememberDateFormatter
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import java.time.DayOfWeek
@@ -107,13 +109,15 @@ private val VISIBLE_WEEKDAY_ROWS = intArrayOf(0, 2, 4, 6)
 @Composable
 internal fun StatsTrendingYearSection(
     days: List<HeatmapDayCell>,
+    anchorEpochDay: Long,
     periodAccent: ExpressiveAccentPair,
+    hudState: MutableState<HudPillContent?>,
+    textMeasurer: TextMeasurer = rememberTextMeasurer(),
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val textMeasurer = rememberTextMeasurer()
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
 
@@ -136,9 +140,6 @@ internal fun StatsTrendingYearSection(
 
     val locale = currentJavaLocale
     val dateFormatter = rememberDateFormatter("yMMMd")
-    val formattedDates = remember(days, dateFormatter) {
-        days.map { cell -> dateFormatter.format(LocalDate.ofEpochDay(cell.dateEpochDay)) }
-    }
 
     val colors = remember(colorScheme, periodAccent) { createHerbariumColors(colorScheme, periodAccent) }
     val weekdayTextStyle = remember(colors.axisText) {
@@ -217,41 +218,33 @@ internal fun StatsTrendingYearSection(
 
     val sectionDesc = stringResource(R.string.stats_period_year)
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-    ) {
-        val selectedCell = days.getOrNull(selectedIndexState.intValue)
-        if (selectedCell != null) {
-            StatsTrendingHudPill(
-                targetState = selectedIndexState.intValue,
-                isActive = selectedCell.durationMs > 0L,
-                periodAccent = periodAccent,
-                animationLabel = "year_herbarium_hud_anim",
-                modifier = Modifier.padding(horizontal = 16.dp),
-            ) { idx ->
-                val cell = days.getOrNull(idx)
-                val dateText = formattedDates.getOrElse(idx) { "" }
-                if (cell != null && cell.durationMs > 0L) {
-                    HudPillContent(
-                        text = stringResource(
-                            R.string.stats_year_herbarium_slot,
-                            dateText,
-                            formatReadingDuration(cell.durationMs),
-                        ),
-                        isActive = true,
-                    )
-                } else {
-                    HudPillContent(
-                        text = stringResource(R.string.stats_year_herbarium_slot_empty, dateText),
-                        isActive = false,
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
+    BindStatsHud(hudState = hudState) {
+        val cell = days.getOrNull(selectedIndexState.intValue) ?: return@BindStatsHud null
+        val dateText = remember(cell.dateEpochDay, dateFormatter) {
+            dateFormatter.format(LocalDate.ofEpochDay(cell.dateEpochDay))
         }
+        if (cell.durationMs > 0L) {
+            HudPillContent(
+                text = stringResource(
+                    R.string.stats_year_herbarium_slot,
+                    dateText,
+                    formatReadingDuration(cell.durationMs),
+                ),
+                orderKey = anchorEpochDay,
+                isActive = true,
+            )
+        } else {
+            HudPillContent(
+                text = stringResource(R.string.stats_year_herbarium_slot_empty, dateText),
+                orderKey = anchorEpochDay,
+                isActive = false,
+            )
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+    ) {
 
         Row(
             modifier = Modifier
@@ -441,11 +434,24 @@ internal fun StatsTrendingYearSection(
 
                                 onDrawBehind {
                                     if (size.width <= 0f || size.height <= 0f) return@onDrawBehind
+                                    val marginPx = cache.metrics.rowPitch
+                                    val visibleLeftPx = if (isScrollable) {
+                                        (scrollState.value.toFloat() - marginPx).coerceAtLeast(0f)
+                                    } else {
+                                        0f
+                                    }
+                                    val visibleRightPx = if (isScrollable) {
+                                        scrollState.value.toFloat() + viewportWidthPx + marginPx
+                                    } else {
+                                        size.width
+                                    }
                                     drawYearHerbarium(
                                         cache = cache,
                                         selectedIndex = selectedIndexState.intValue,
                                         selectBounce = selectBounceAnim.value,
                                         growAnimatables = growAnimatables,
+                                        visibleLeftPx = visibleLeftPx,
+                                        visibleRightPx = visibleRightPx,
                                         colors = colors,
                                     )
                                 }
@@ -992,21 +998,26 @@ private fun DrawScope.drawYearHerbarium(
     selectedIndex: Int,
     selectBounce: Float,
     growAnimatables: List<Animatable<Float, *>>,
+    visibleLeftPx: Float,
+    visibleRightPx: Float,
     colors: HerbariumColors,
 ) {
     val cellSize = cache.metrics.cellSize
     val cellSizeObj = Size(cellSize, cellSize)
 
-    // 1. 顶部月份边界刻度
+    // 1. 顶部月份边界刻度（仅绘制当前水平视口内）
     for (label in cache.monthLabels) {
+        val labelRight = label.x + label.layout.size.width
+        if (labelRight < visibleLeftPx || label.x > visibleRightPx) continue
         drawText(
             textLayoutResult = label.layout,
             topLeft = Offset(label.x, label.y),
         )
     }
 
-    // 2. 连续阅读链连桥与跨周衔接耳片（置于格块下方无缝融接）
+    // 2. 连续阅读链连桥与跨周衔接耳片（仅绘制视口内格块）
     for (cell in cache.cells) {
+        if (cell.left + cellSize < visibleLeftPx || cell.left > visibleRightPx) continue
         val grow = (growAnimatables.getOrNull(cell.columnIndex)?.value ?: 1f).coerceIn(0f, 1f)
         if (grow <= 0.05f) continue
 
@@ -1039,6 +1050,7 @@ private fun DrawScope.drawYearHerbarium(
     // 3. 热力格块与 Lv.4 金箔菱形星芒
     for (cell in cache.cells) {
         if (cell.flatIndex == selectedIndex) continue
+        if (cell.left + cellSize < visibleLeftPx || cell.left > visibleRightPx) continue
         val grow = (growAnimatables.getOrNull(cell.columnIndex)?.value ?: 1f).coerceAtLeast(0f)
         if (grow <= 0.01f) continue
         val cellScale = (0.62f + 0.38f * grow).coerceAtLeast(0.01f)
@@ -1057,7 +1069,10 @@ private fun DrawScope.drawYearHerbarium(
 
     // 4. 选中日高亮浮雕、双环轮廓与星芒聚焦
     val selectedCell = cache.flatIndexToCellPos[selectedIndex]
-    if (selectedCell != null) {
+    if (selectedCell != null &&
+        selectedCell.left + cellSize >= visibleLeftPx &&
+        selectedCell.left <= visibleRightPx
+    ) {
         val grow = (growAnimatables.getOrNull(selectedCell.columnIndex)?.value ?: 1f).coerceAtLeast(0f)
         if (grow > 0.01f) {
             val bounce = selectBounce.coerceAtLeast(0f)

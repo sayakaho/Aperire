@@ -3,10 +3,8 @@
     <string name="history_title">History</string>
     <string name="history_empty_title">No reading footprints yet</string>
     <string name="history_empty_desc">Open a book to record your first reading journey</string>
-    <string name="history_hero_today_label">Today\'s Reading</string>
+    <string name="history_hero_today_label">Today</string>
     <string name="history_hero_streak_days">%1$d-day streak</string>
-    <string name="history_hero_streak_seed">Read today</string>
-    <string name="history_hero_summary">%1$d books · %2$s total</string>
     <string name="history_hero_view_garden">Statistics</string>
     <string name="history_day_today">Today</string>
     <string name="history_day_yesterday">Yesterday</string>
@@ -47,7 +45,7 @@
     <string name="stats_clock_persona_night">Night Owl Reader</string>
     <string name="stats_clock_hour_slot">%1$02d:00 – %2$02d:00 · %3$s</string>
     <string name="stats_day_track_summary_count">%1$d reading sessions · %2$s in total</string>
-    <string name="stats_day_track_empty_summary">No reading sessions today</string>
+    <string name="stats_day_track_empty_summary">No reading sessions on this day</string>
     <string name="stats_day_track_hud_reading">%1$s – %2$s · Read for %3$s</string>
     <string name="stats_day_track_hud_empty">%1$s · Idle</string>
     <string name="stats_week_bookshelf_slot">%1$s · %2$s</string>
@@ -59,6 +57,7 @@
     <string name="stats_year_herbarium_slot_empty">%1$s · No reading</string>
     <string name="stats_all_clock_slot_empty">%1$02d:00 – %2$02d:00 · No reading</string>
     <string name="stats_all_clock_chronicle_title">Annual Chronicle</string>
+    <string name="stats_all_clock_chronicle_subtitle">%1$s · %2$s</string>
     <plurals name="stats_all_clock_sessions">
         <item quantity="one">%1$d session</item>
         <item quantity="other">%1$d sessions</item>
@@ -87,4 +86,20 @@
     <string name="stats_rank_empty_creators">No creator metadata in this period</string>
     <string name="stats_rank_empty_series">No series metadata in this period</string>
     <string name="stats_progress_percent">%1$d%%</string>
+    <string name="stats_date_nav_prev">Previous period</string>
+    <string name="stats_date_nav_next">Next period</string>
+    <string name="stats_date_nav_pick">Select date</string>
+    <string name="stats_date_range_format">%1$s – %2$s</string>
+    <string name="stats_date_picker_title_day">Select Date</string>
+    <string name="stats_date_picker_title_week">Select Week</string>
+    <string name="stats_date_picker_title_month">Select Month</string>
+    <string name="stats_date_picker_title_year">Select Year</string>
+    <string name="stats_date_picker_jump_today">Today</string>
+    <string name="stats_date_picker_jump_this_week">This Week</string>
+    <string name="stats_date_picker_jump_this_month">This Month</string>
+    <string name="stats_date_picker_jump_this_year">This Year</string>
+    <string name="stats_date_picker_prev_month">Previous month</string>
+    <string name="stats_date_picker_next_month">Next month</string>
+    <string name="stats_date_picker_jump_month">Jump to month</string>
+    <string name="stats_date_picker_no_reading">No reading</string>
 </resources>

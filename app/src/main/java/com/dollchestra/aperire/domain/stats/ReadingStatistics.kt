@@ -13,6 +13,7 @@ import com.dollchestra.aperire.domain.library.resolveTimeOfDay
 import com.dollchestra.aperire.domain.library.sliceSessionByLocalDay
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
@@ -90,6 +91,8 @@ data class PeriodReadingRankings(
 )
 
 data class ReadingStatisticsSummary(
+    val anchorEpochDay: Long = 0L,
+    val todayEpochDay: Long = 0L,
     val todayDurationMs: Long = 0L,
     val weekDurationMs: Long = 0L,
     val totalDurationMs: Long = 0L,
@@ -110,35 +113,73 @@ data class ReadingStatisticsSummary(
     val yearTrend: List<TrendBarPoint> = emptyList(),
     val allTrend: List<TrendBarPoint> = emptyList(),
     val periodRankings: Map<StatsPeriod, PeriodReadingRankings> = emptyMap(),
-    val todaySessions: List<DayReadingSessionSpan> = emptyList()
+    val todaySessions: List<DayReadingSessionSpan> = emptyList(),
+    val activeEpochDays: Set<Long> = emptySet(),
+    val activeYearMonths: Set<Int> = emptySet(),
+    val yearlyDurationsMs: Map<Int, Long> = emptyMap()
 ) {
     fun rankingsFor(period: StatsPeriod): PeriodReadingRankings =
         periodRankings[period] ?: PeriodReadingRankings()
 }
 
-private const val HEATMAP_WEEKS = 52
 private const val DAYS_PER_WEEK = 7
 private const val HOURS_PER_DAY = 24
 private const val MONTHS_PER_YEAR = 12
 private const val TOP_RANKINGS_LIMIT = 10
 
+fun stepStatsAnchorDate(
+    anchorDate: LocalDate,
+    period: StatsPeriod,
+    delta: Int,
+    today: LocalDate
+): LocalDate {
+    if (delta == 0) return anchorDate.coerceAtMost(today)
+    val stepped = when (period) {
+        StatsPeriod.Day -> anchorDate.plusDays(delta.toLong())
+        StatsPeriod.Week -> anchorDate.plusWeeks(delta.toLong())
+        StatsPeriod.Month -> anchorDate.plusMonths(delta.toLong())
+        StatsPeriod.Year -> anchorDate.plusYears(delta.toLong())
+        StatsPeriod.All -> anchorDate
+    }
+    return stepped.coerceAtMost(today)
+}
+
+fun canStepStatsForward(
+    anchorDate: LocalDate,
+    period: StatsPeriod,
+    today: LocalDate
+): Boolean = when (period) {
+    StatsPeriod.Day -> anchorDate.isBefore(today)
+    StatsPeriod.Week -> {
+        val anchorWeekStart = anchorDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val todayWeekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        anchorWeekStart.isBefore(todayWeekStart)
+    }
+    StatsPeriod.Month -> YearMonth.from(anchorDate).isBefore(YearMonth.from(today))
+    StatsPeriod.Year -> anchorDate.year < today.year
+    StatsPeriod.All -> false
+}
+
 /**
- * 聚合计算多维阅读统计摘要（周节奏、连续天数、52 周热力图、24 小时分布、周期趋势与排行）。
+ * 聚合计算多维阅读统计摘要；[anchorDate] 决定日/周/月/自然年各维度的趋势与排行窗口，全局统计与连续阅读仍以 [nowMillis] 为准。
  */
 fun calculateReadingStatistics(
     sessions: List<ReadingSession>,
     booksById: Map<Long, Book>,
     progressMap: Map<Long, ReadingProgress>,
     nowMillis: Long,
-    zone: ZoneId
+    zone: ZoneId,
+    anchorDate: LocalDate? = null
 ): ReadingStatisticsSummary {
     val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
     val todayEpochDay = today.toEpochDay()
+    val effectiveAnchor = (anchorDate ?: today).coerceAtMost(today)
+    val anchorEpochDay = effectiveAnchor.toEpochDay()
 
     val durationByEpochDay = HashMap<Long, Long>()
     val hourlyBuckets = LongArray(HOURS_PER_DAY)
-    val todayHourlyBuckets = LongArray(HOURS_PER_DAY)
-    val todaySlices = mutableListOf<Pair<Long, Long>>()
+    val anchorDayHourlyBuckets = LongArray(HOURS_PER_DAY)
+    val anchorDaySlices = mutableListOf<Pair<Long, Long>>()
     val durationByBook = HashMap<Long, Long>()
     val validSessions = ArrayList<ValidSessionWithSlices>(sessions.size)
     var validSessionCount = 0
@@ -159,9 +200,9 @@ fun calculateReadingStatistics(
             durationByEpochDay[slice.epochDay] = (durationByEpochDay[slice.epochDay] ?: 0L) + slice.durationMs
             sessionAccumulated += slice.durationMs
             accumulateHourlyBuckets(slice.sliceStartMs, slice.sliceEndMs, zone, hourlyBuckets)
-            if (slice.epochDay == todayEpochDay) {
-                accumulateHourlyBuckets(slice.sliceStartMs, slice.sliceEndMs, zone, todayHourlyBuckets)
-                todaySlices.add(slice.sliceStartMs to slice.sliceEndMs)
+            if (slice.epochDay == anchorEpochDay) {
+                accumulateHourlyBuckets(slice.sliceStartMs, slice.sliceEndMs, zone, anchorDayHourlyBuckets)
+                anchorDaySlices.add(slice.sliceStartMs to slice.sliceEndMs)
             }
         }
 
@@ -171,9 +212,9 @@ fun calculateReadingStatistics(
     }
 
     val totalDurationMs = durationByEpochDay.values.sum()
-    val todayDurationMs = durationByEpochDay[todayEpochDay] ?: 0L
+    val anchorDayDurationMs = durationByEpochDay[anchorEpochDay] ?: 0L
 
-    val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    val weekStart = effectiveAnchor.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     val weekDays = (0 until DAYS_PER_WEEK).map { offset -> weekStart.plusDays(offset.toLong()) }
     val weekDurations = weekDays.map { date -> durationByEpochDay[date.toEpochDay()] ?: 0L }
     val weekDurationMs = weekDurations.sum()
@@ -194,18 +235,27 @@ fun calculateReadingStatistics(
         .filter { it.value > 0L }
         .map { it.key }
         .sorted()
+    val activeEpochDays = activeDaysSorted.toHashSet()
+    val activeYearMonths = HashSet<Int>()
+    val yearlyDurationsMs = HashMap<Int, Long>()
+    for ((epochDay, ms) in durationByEpochDay) {
+        if (ms <= 0L) continue
+        val date = LocalDate.ofEpochDay(epochDay)
+        activeYearMonths.add(date.year * 100 + date.monthValue)
+        yearlyDurationsMs[date.year] = (yearlyDurationsMs[date.year] ?: 0L) + ms
+    }
 
     val (currentStreak, longestStreak) = computeStreaks(activeDaysSorted, todayEpochDay)
     val activeDaysCount = activeDaysSorted.size
     val dailyAverageMs = if (activeDaysCount > 0) totalDurationMs / activeDaysCount else 0L
 
-    val currentWeekSunday = weekStart.plusDays((DAYS_PER_WEEK - 1).toLong())
-    val heatmapStart = currentWeekSunday.minusDays((HEATMAP_WEEKS * DAYS_PER_WEEK - 1).toLong())
-    val totalHeatmapCells = HEATMAP_WEEKS * DAYS_PER_WEEK
-    val annualHeatmapDays = (0 until totalHeatmapCells).mapNotNull { offset ->
-        val date = heatmapStart.plusDays(offset.toLong())
-        val epochDay = date.toEpochDay()
-        if (epochDay > todayEpochDay) return@mapNotNull null
+    val anchorYear = effectiveAnchor.year
+    val yearFirstDay = LocalDate.of(anchorYear, 1, 1)
+    val yearLastDay = LocalDate.of(anchorYear, 12, 31)
+    val heatmapEndDay = if (anchorYear == today.year) today else yearLastDay
+    val heatmapStartEpoch = yearFirstDay.toEpochDay()
+    val heatmapEndEpoch = heatmapEndDay.toEpochDay()
+    val annualHeatmapDays = (heatmapStartEpoch..heatmapEndEpoch).map { epochDay ->
         val ms = durationByEpochDay[epochDay] ?: 0L
         HeatmapDayCell(
             dateEpochDay = epochDay,
@@ -215,6 +265,7 @@ fun calculateReadingStatistics(
         )
     }
 
+    val anchorWeekSunday = weekStart.plusDays((DAYS_PER_WEEK - 1).toLong())
     val weekTrend = weekDays.mapIndexed { index, date ->
         val ms = weekDurations[index]
         TrendBarPoint(
@@ -225,10 +276,11 @@ fun calculateReadingStatistics(
         )
     }
 
+    val anchorYearMonth = YearMonth.from(effectiveAnchor)
     val currentYearMonth = YearMonth.from(today)
-    val daysInMonth = currentYearMonth.lengthOfMonth()
+    val daysInMonth = anchorYearMonth.lengthOfMonth()
     val monthRaw = (1..daysInMonth).map { dayOfMonth ->
-        val date = currentYearMonth.atDay(dayOfMonth)
+        val date = anchorYearMonth.atDay(dayOfMonth)
         date.toEpochDay() to (durationByEpochDay[date.toEpochDay()] ?: 0L)
     }
     val maxMonthMs = monthRaw.maxOfOrNull { it.second }?.coerceAtLeast(1L) ?: 1L
@@ -241,8 +293,8 @@ fun calculateReadingStatistics(
         )
     }
 
-    val yearRaw = (MONTHS_PER_YEAR - 1 downTo 0).map { monthsBack ->
-        val ym = currentYearMonth.minusMonths(monthsBack.toLong())
+    val yearRaw = (1..MONTHS_PER_YEAR).map { monthValue ->
+        val ym = YearMonth.of(anchorYear, monthValue)
         val startEpoch = ym.atDay(1).toEpochDay()
         val endEpoch = ym.atEndOfMonth().toEpochDay()
         var sum = 0L
@@ -262,31 +314,26 @@ fun calculateReadingStatistics(
     }
 
     val currentHour = Instant.ofEpochMilli(nowMillis).atZone(zone).hour
-    val maxDayHourMs = todayHourlyBuckets.maxOrNull()?.coerceAtLeast(1L) ?: 1L
+    val maxDayHourMs = anchorDayHourlyBuckets.maxOrNull()?.coerceAtLeast(1L) ?: 1L
     val dayTrend = (0 until HOURS_PER_DAY).map { hour ->
-        val ms = todayHourlyBuckets[hour]
+        val ms = anchorDayHourlyBuckets[hour]
         TrendBarPoint(
             labelKey = hour.toLong(),
             durationMs = ms,
             normalizedRatio = if (ms > 0L) (ms.toFloat() / maxDayHourMs).coerceIn(0.08f, 1f) else 0f,
-            isCurrent = hour == currentHour
+            isCurrent = anchorEpochDay == todayEpochDay && hour == currentHour
         )
     }
 
     val years = if (durationByEpochDay.isEmpty()) {
         listOf(today.year)
     } else {
-        val minYear = durationByEpochDay.keys.minOf { java.time.LocalDate.ofEpochDay(it).year }
+        val minYear = durationByEpochDay.keys.minOf { LocalDate.ofEpochDay(it).year }
         val maxYear = today.year
         (minYear..maxYear).toList()
     }
     val allYearRaw = years.map { yr ->
-        val startDay = java.time.LocalDate.of(yr, 1, 1).toEpochDay()
-        val endDay = java.time.LocalDate.of(yr, 12, 31).toEpochDay()
-        val sum = durationByEpochDay.entries
-            .filter { it.key in startDay..endDay }
-            .sumOf { it.value }
-        yr to sum
+        yr to (yearlyDurationsMs[yr] ?: 0L)
     }
     val maxAllMs = allYearRaw.maxOfOrNull { it.second }?.coerceAtLeast(1L) ?: 1L
     val allTrend = allYearRaw.map { (yr, ms) ->
@@ -303,13 +350,10 @@ fun calculateReadingStatistics(
     }
 
     val periodRanges = mapOf(
-        StatsPeriod.Day to (todayEpochDay..todayEpochDay),
-        StatsPeriod.Week to (weekStart.toEpochDay()..currentWeekSunday.toEpochDay()),
-        StatsPeriod.Month to (currentYearMonth.atDay(1).toEpochDay()..currentYearMonth.atEndOfMonth().toEpochDay()),
-        StatsPeriod.Year to (
-            currentYearMonth.minusMonths((MONTHS_PER_YEAR - 1).toLong()).atDay(1).toEpochDay()..
-                currentYearMonth.atEndOfMonth().toEpochDay()
-            ),
+        StatsPeriod.Day to (anchorEpochDay..anchorEpochDay),
+        StatsPeriod.Week to (weekStart.toEpochDay()..anchorWeekSunday.toEpochDay()),
+        StatsPeriod.Month to (anchorYearMonth.atDay(1).toEpochDay()..anchorYearMonth.atEndOfMonth().toEpochDay()),
+        StatsPeriod.Year to (yearFirstDay.toEpochDay()..yearLastDay.toEpochDay()),
         StatsPeriod.All to (Long.MIN_VALUE..Long.MAX_VALUE)
     )
     val periodRankings = buildAllPeriodRankings(
@@ -320,10 +364,12 @@ fun calculateReadingStatistics(
     )
 
     val dominantTimeOfDay = resolveDominantTimeOfDay(hourlyBuckets)
-    val todaySessions = buildTodayReadingSessions(todaySlices, zone)
+    val anchorDaySessions = buildTodayReadingSessions(anchorDaySlices, zone)
 
     return ReadingStatisticsSummary(
-        todayDurationMs = todayDurationMs,
+        anchorEpochDay = anchorEpochDay,
+        todayEpochDay = todayEpochDay,
+        todayDurationMs = anchorDayDurationMs,
         weekDurationMs = weekDurationMs,
         totalDurationMs = totalDurationMs,
         totalSessions = validSessionCount,
@@ -343,7 +389,10 @@ fun calculateReadingStatistics(
         yearTrend = yearTrend,
         allTrend = allTrend,
         periodRankings = periodRankings,
-        todaySessions = todaySessions
+        todaySessions = anchorDaySessions,
+        activeEpochDays = activeEpochDays,
+        activeYearMonths = activeYearMonths,
+        yearlyDurationsMs = yearlyDurationsMs
     )
 }
 

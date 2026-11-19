@@ -3,11 +3,9 @@
     <string name="history_title">阅读历史</string>
     <string name="history_empty_title">尚无阅读足迹</string>
     <string name="history_empty_desc">翻开一本书，开启你的阅读旅程</string>
-    <string name="history_hero_today_label">今日阅读</string>
-    <string name="history_hero_streak_days">连续阅读 %1$d 天</string>
-    <string name="history_hero_streak_seed">开启今日阅读</string>
-    <string name="history_hero_summary">在读 %1$d 册 · 累计 %2$s</string>
-    <string name="history_hero_view_garden">阅读统计</string>
+    <string name="history_hero_today_label">今日</string>
+    <string name="history_hero_streak_days">连续 %1$d 天</string>
+    <string name="history_hero_view_garden">统计</string>
     <string name="history_day_today">今日</string>
     <string name="history_day_yesterday">昨日</string>
     <string name="history_year_month_format">%1$d · %2$s</string>
@@ -31,8 +29,8 @@
     <string name="stats_kpi_year_active_badge">%1$d 天阅读</string>
     <string name="stats_kpi_total_active_badge">累计 %1$d 天</string>
     <string name="stats_kpi_day_benchmark">日均 %1$s · 达成 %2$d%%</string>
-    <string name="stats_kpi_week_daily_avg">本周日均 %1$s</string>
-    <string name="stats_kpi_month_daily_avg">本月日均 %1$s</string>
+    <string name="stats_kpi_week_daily_avg">周内日均 %1$s</string>
+    <string name="stats_kpi_month_daily_avg">月内日均 %1$s</string>
     <string name="stats_kpi_year_monthly_avg">月均阅读 %1$s</string>
     <string name="stats_kpi_all_daily_avg">历史日均 %1$s</string>
     <string name="stats_kpi_books_read">已读书籍</string>
@@ -47,7 +45,7 @@
     <string name="stats_clock_persona_night">深夜书客</string>
     <string name="stats_clock_hour_slot">%1$02d:00 – %2$02d:00 · %3$s</string>
     <string name="stats_day_track_summary_count">共 %1$d 段连续阅读 · 累计 %2$s</string>
-    <string name="stats_day_track_empty_summary">今日暂无连续阅读</string>
+    <string name="stats_day_track_empty_summary">当日暂无连续阅读</string>
     <string name="stats_day_track_hud_reading">%1$s – %2$s · 连续阅读 %3$s</string>
     <string name="stats_day_track_hud_empty">%1$s · 未阅读</string>
     <string name="stats_week_bookshelf_slot">%1$s · %2$s</string>
@@ -59,6 +57,7 @@
     <string name="stats_year_herbarium_slot_empty">%1$s · 无阅读记录</string>
     <string name="stats_all_clock_slot_empty">%1$02d:00 – %2$02d:00 · 无阅读记录</string>
     <string name="stats_all_clock_chronicle_title">历年沉淀</string>
+    <string name="stats_all_clock_chronicle_subtitle">%1$s · %2$s</string>
     <plurals name="stats_all_clock_sessions">
         <item quantity="other">累计 %1$d 次</item>
     </plurals>
@@ -84,4 +83,20 @@
     <string name="stats_rank_empty_creators">该时段暂无创作者信息</string>
     <string name="stats_rank_empty_series">该时段暂无系列信息</string>
     <string name="stats_progress_percent">%1$d%%</string>
+    <string name="stats_date_nav_prev">上一周期</string>
+    <string name="stats_date_nav_next">下一周期</string>
+    <string name="stats_date_nav_pick">选择日期</string>
+    <string name="stats_date_range_format">%1$s – %2$s</string>
+    <string name="stats_date_picker_title_day">选择日期</string>
+    <string name="stats_date_picker_title_week">选择周</string>
+    <string name="stats_date_picker_title_month">选择月份</string>
+    <string name="stats_date_picker_title_year">选择年份</string>
+    <string name="stats_date_picker_jump_today">回到今天</string>
+    <string name="stats_date_picker_jump_this_week">回到本周</string>
+    <string name="stats_date_picker_jump_this_month">回到本月</string>
+    <string name="stats_date_picker_jump_this_year">回到今年</string>
+    <string name="stats_date_picker_prev_month">上个月</string>
+    <string name="stats_date_picker_next_month">下个月</string>
+    <string name="stats_date_picker_jump_month">跳转月份</string>
+    <string name="stats_date_picker_no_reading">无阅读记录</string>
 </resources>

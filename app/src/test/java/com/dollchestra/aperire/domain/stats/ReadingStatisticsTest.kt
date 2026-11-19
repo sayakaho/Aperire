@@ -5,9 +5,9 @@ import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.ReadingSession
 import com.dollchestra.aperire.domain.library.ReadingTimeOfDay
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -113,7 +113,7 @@ class ReadingStatisticsTest {
     }
 
     @Test
-    fun `annual heatmap spans 52 weeks ending on today and preserves reading levels`() {
+    fun `annual heatmap spans calendar year from Jan 1 to today and preserves reading levels`() {
         val books = mapOf(1L to book(1))
         val now = timestamp(2026, 11, 11, 20, 0) // Wednesday
         val sessions = listOf(
@@ -126,9 +126,9 @@ class ReadingStatisticsTest {
         val firstDate = LocalDate.ofEpochDay(cells.first().dateEpochDay)
         val lastDate = LocalDate.ofEpochDay(cells.last().dateEpochDay)
 
-        assertEquals(DayOfWeek.MONDAY, firstDate.dayOfWeek)
+        assertEquals(LocalDate.of(2026, 1, 1), firstDate)
         assertEquals(LocalDate.of(2026, 11, 11), lastDate)
-        assertEquals(51 * 7 + 3, cells.size)
+        assertEquals(LocalDate.of(2026, 11, 11).dayOfYear, cells.size)
         assertTrue(cells.last().isToday)
         assertEquals(2, cells.last().level)
         assertEquals(4, cells[cells.lastIndex - 1].level)
@@ -140,8 +140,8 @@ class ReadingStatisticsTest {
             1L to book(1, title = "Today Book"),
             2L to book(2, title = "Week Book"),
             3L to book(3, title = "Month Book"),
-            4L to book(4, title = "Rolling Year Book"),
-            5L to book(5, title = "Older Book")
+            4L to book(4, title = "Calendar Year Book"),
+            5L to book(5, title = "Previous Year Book")
         )
         val now = timestamp(2026, 11, 11, 18, 0) // Wednesday
         val sessions = listOf(
@@ -149,8 +149,8 @@ class ReadingStatisticsTest {
             ReadingSession(1L, timestamp(2026, 11, 10, 23, 40), timestamp(2026, 11, 11, 0, 20), 0, 1),
             ReadingSession(2L, timestamp(2026, 11, 9, 20, 0), timestamp(2026, 11, 9, 21, 0), 0, 2),
             ReadingSession(3L, timestamp(2026, 11, 2, 10, 0), timestamp(2026, 11, 2, 11, 30), 0, 3),
-            ReadingSession(4L, timestamp(2025, 12, 15, 19, 0), timestamp(2025, 12, 15, 21, 0), 0, 4),
-            ReadingSession(5L, timestamp(2025, 11, 20, 19, 0), timestamp(2025, 11, 20, 22, 0), 0, 5)
+            ReadingSession(4L, timestamp(2026, 3, 15, 19, 0), timestamp(2026, 3, 15, 21, 0), 0, 4),
+            ReadingSession(5L, timestamp(2025, 12, 20, 19, 0), timestamp(2025, 12, 20, 22, 0), 0, 5)
         )
 
         val stats = calculateReadingStatistics(sessions, books, emptyMap(), now, zone)
@@ -176,6 +176,61 @@ class ReadingStatisticsTest {
 
         val allRankings = stats.rankingsFor(StatsPeriod.All)
         assertEquals(listOf(5L, 4L, 3L, 2L, 1L), allRankings.topBooks.map { it.book.id })
+    }
+
+    @Test
+    fun `anchorDate scopes day, week, month, and full calendar year while preserving global metadata`() {
+        val books = mapOf(
+            1L to book(1, title = "Book 2025"),
+            2L to book(2, title = "Book 2026")
+        )
+        val now = timestamp(2026, 11, 18, 18, 0)
+        val sessions = listOf(
+            ReadingSession(1L, timestamp(2025, 6, 10, 20, 0), timestamp(2025, 6, 10, 21, 0), 0, 4), // 60m
+            ReadingSession(2L, timestamp(2026, 11, 18, 9, 0), timestamp(2026, 11, 18, 9, 30), 0, 2)  // 30m
+        )
+
+        val anchor = LocalDate.of(2025, 6, 10)
+        val stats = calculateReadingStatistics(sessions, books, emptyMap(), now, zone, anchorDate = anchor)
+
+        assertEquals(anchor.toEpochDay(), stats.anchorEpochDay)
+        assertEquals(LocalDate.of(2026, 11, 18).toEpochDay(), stats.todayEpochDay)
+        assertEquals(60L * 60_000L, stats.todayDurationMs)
+        assertEquals(1, stats.todaySessions.size)
+        assertEquals(90L * 60_000L, stats.totalDurationMs)
+        assertEquals(365, stats.annualHeatmapDays.size)
+        assertEquals(LocalDate.of(2025, 1, 1).toEpochDay(), stats.annualHeatmapDays.first().dateEpochDay)
+        assertEquals(LocalDate.of(2025, 12, 31).toEpochDay(), stats.annualHeatmapDays.last().dateEpochDay)
+        assertEquals(12, stats.yearTrend.size)
+        assertEquals(listOf(1L), stats.rankingsFor(StatsPeriod.Year).topBooks.map { it.book.id })
+        assertTrue(anchor.toEpochDay() in stats.activeEpochDays)
+        assertTrue(LocalDate.of(2026, 11, 18).toEpochDay() in stats.activeEpochDays)
+        assertTrue(202506 in stats.activeYearMonths)
+        assertEquals(60L * 60_000L, stats.yearlyDurationsMs[2025])
+        assertEquals(30L * 60_000L, stats.yearlyDurationsMs[2026])
+    }
+
+    @Test
+    fun `period anchor stepping clamps to today and gates forward navigation accurately`() {
+        val today = LocalDate.of(2026, 11, 18) // Wednesday
+        val mondaySameWeek = LocalDate.of(2026, 11, 16)
+        val lastSunday = LocalDate.of(2026, 11, 15)
+
+        assertFalse(canStepStatsForward(today, StatsPeriod.Day, today))
+        assertFalse(canStepStatsForward(mondaySameWeek, StatsPeriod.Week, today))
+        assertTrue(canStepStatsForward(lastSunday, StatsPeriod.Week, today))
+        assertFalse(canStepStatsForward(LocalDate.of(2026, 11, 1), StatsPeriod.Month, today))
+        assertTrue(canStepStatsForward(LocalDate.of(2026, 10, 31), StatsPeriod.Month, today))
+        assertFalse(canStepStatsForward(LocalDate.of(2026, 1, 1), StatsPeriod.Year, today))
+        assertTrue(canStepStatsForward(LocalDate.of(2025, 12, 31), StatsPeriod.Year, today))
+        assertFalse(canStepStatsForward(lastSunday, StatsPeriod.All, today))
+
+        assertEquals(LocalDate.of(2026, 11, 17), stepStatsAnchorDate(today, StatsPeriod.Day, -1, today))
+        assertEquals(today, stepStatsAnchorDate(today, StatsPeriod.Day, 1, today))
+        assertEquals(LocalDate.of(2026, 11, 11), stepStatsAnchorDate(today, StatsPeriod.Week, -1, today))
+        assertEquals(LocalDate.of(2026, 10, 18), stepStatsAnchorDate(today, StatsPeriod.Month, -1, today))
+        assertEquals(LocalDate.of(2025, 11, 18), stepStatsAnchorDate(today, StatsPeriod.Year, -1, today))
+        assertEquals(today, stepStatsAnchorDate(LocalDate.of(2026, 10, 31), StatsPeriod.Month, 1, today))
     }
 
     @Test

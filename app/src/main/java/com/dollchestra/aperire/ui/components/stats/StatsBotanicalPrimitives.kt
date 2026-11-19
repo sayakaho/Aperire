@@ -3,13 +3,18 @@ package com.dollchestra.aperire.ui.components.stats
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp as lerpColor
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sin
@@ -22,7 +27,15 @@ internal class BotanicalDot(
     val radius: Float,
 )
 
+internal class BotanicalPollenMote(
+    val origin: Offset,
+    val drift: Offset,
+    val radius: Float,
+    val delay: Float,
+)
+
 internal class DewdropGeometry(
+    val origin: Offset,
     val path: Path,
     val center: Offset,
     val glintPos: Offset,
@@ -164,6 +177,7 @@ internal fun buildDewdropGeometry(
         close()
     }
     return DewdropGeometry(
+        origin = origin,
         path = path,
         center = center,
         glintPos = glintPos,
@@ -400,4 +414,82 @@ internal fun evalCubicTangent(p0: Offset, p1: Offset, p2: Offset, p3: Offset, t:
     val dx = 3f * u * u * (p1.x - p0.x) + 6f * u * t * (p2.x - p1.x) + 3f * t * t * (p3.x - p2.x)
     val dy = 3f * u * u * (p1.y - p0.y) + 6f * u * t * (p2.y - p1.y) + 3f * t * t * (p3.y - p2.y)
     return Offset(dx, dy).norm()
+}
+
+internal fun botanicalStage(progress: Float, start: Float, end: Float): Float {
+    val span = (end - start).coerceAtLeast(1e-4f)
+    return ((progress - start) / span).coerceIn(0f, 1f)
+}
+
+internal fun easeOutCubic(t: Float): Float {
+    val inv = 1f - t.coerceIn(0f, 1f)
+    return 1f - inv * inv * inv
+}
+
+internal fun easeOutBack(t: Float, overshoot: Float = 1.75f): Float {
+    val clamped = t.coerceIn(0f, 1f)
+    val c = clamped - 1f
+    return 1f + (overshoot + 1f) * c * c * c + overshoot * c * c
+}
+
+internal fun dampedSway(
+    progress: Float,
+    cycles: Float,
+    decay: Float,
+    maxDegrees: Float,
+): Float {
+    val p = progress.coerceIn(0f, 1f)
+    if (p <= 0f || p >= 1f) return 0f
+    return sin(p * BOTANICAL_TWO_PI * cycles) * exp(-decay * p) * (1f - p) * maxDegrees
+}
+
+internal fun DrawScope.drawBotanicalPollenMotes(
+    pollen: List<BotanicalPollenMote>,
+    progress: Float,
+    color: Color,
+) {
+    for (mote in pollen) {
+        val stage = botanicalStage(progress, mote.delay, mote.delay + 0.34f)
+        if (stage <= 0f || stage >= 1f) continue
+        val eased = easeOutCubic(stage)
+        drawCircle(
+            color = color.copy(alpha = sin(stage * PI.toFloat()) * 0.72f),
+            radius = mote.radius,
+            center = mote.origin + mote.drift * eased,
+        )
+    }
+}
+
+internal fun DrawScope.drawBotanicalDewdrop(
+    dewdrop: DewdropGeometry,
+    dewGrowth: Float,
+    selectionWeight: Float,
+    glowBrush: Brush,
+    glowRadius: Float,
+    dewdropColor: Color,
+    dewHighlightColor: Color,
+) {
+    if (dewGrowth <= 0f) return
+    val eased = easeOutBack(dewGrowth, overshoot = 1.35f).coerceAtLeast(0.01f)
+    if (selectionWeight > 0.01f) {
+        val glowScale = (0.65f + 0.35f * selectionWeight) * eased
+        translate(left = dewdrop.center.x, top = dewdrop.center.y) {
+            scale(scale = glowScale, pivot = Offset.Zero) {
+                drawCircle(
+                    brush = glowBrush,
+                    radius = glowRadius,
+                    center = Offset.Zero,
+                    alpha = selectionWeight * dewGrowth.coerceIn(0f, 1f),
+                )
+            }
+        }
+    }
+    scale(scale = eased, pivot = dewdrop.origin) {
+        drawPath(dewdrop.path, color = dewdropColor)
+        drawCircle(
+            color = dewHighlightColor.copy(alpha = (0.65f + 0.25f * selectionWeight) * dewGrowth.coerceIn(0f, 1f)),
+            radius = dewdrop.glintRadius,
+            center = dewdrop.glintPos,
+        )
+    }
 }
