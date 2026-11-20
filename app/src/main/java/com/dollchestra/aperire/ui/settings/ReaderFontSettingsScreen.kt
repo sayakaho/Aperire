@@ -1,15 +1,11 @@
 package com.dollchestra.aperire.ui.settings
 
-import android.app.Application
-import android.graphics.Typeface
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,29 +31,28 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.book.formatFileSize
 import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.FontClassification
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
@@ -66,16 +61,31 @@ import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.reader.DefaultReaderFontOptions
-import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsViewModel
 import com.dollchestra.aperire.ui.reader.resolveReaderFontFamily
-import com.dollchestra.aperire.ui.reader.toReaderFontFamily
+import com.dollchestra.aperire.ui.reader.settings.FontImportEvent
+import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsViewModel
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import java.io.File
-import java.util.Locale
 
-/**
- * 阅读器正文字体管理与本地字体导入独立设置页面。
- */
+// region 0. Constants
+
+private val FONT_MIME_TYPES = arrayOf(
+    "font/ttf",
+    "font/otf",
+    "font/woff",
+    "font/woff2",
+    "application/x-font-ttf",
+    "application/x-font-opentype"
+)
+
+private const val MIN_SPECIMEN_FONT_SIZE_SP = 16f
+private const val MAX_SPECIMEN_FONT_SIZE_SP = 22f
+private const val MIN_SPECIMEN_LINE_HEIGHT_MULT = 1.3f
+private const val MAX_SPECIMEN_LINE_HEIGHT_MULT = 1.8f
+
+// endregion
+
+// region 1. Screen Entry Point
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ReaderFontSettingsScreen(
@@ -83,32 +93,27 @@ fun ReaderFontSettingsScreen(
     viewModel: ReaderSettingsViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
-    val settings by viewModel.settings.collectAsState()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     var fontToDelete by remember { mutableStateOf<CustomFontItem?>(null) }
-
-    val fontMimeTypes = remember {
-        arrayOf(
-            "font/ttf",
-            "font/otf",
-            "font/woff",
-            "font/woff2",
-            "application/x-font-ttf",
-            "application/x-font-opentype",
-            "application/octet-stream"
-        )
-    }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            viewModel.importCustomFont(uri) { success, fontName ->
-                if (success) {
-                    val msg = context.getString(R.string.reader_font_settings_import_success, fontName.orEmpty())
+            viewModel.importCustomFont(uri)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.fontImportEvent.collect { event ->
+            when (event) {
+                is FontImportEvent.Success -> {
+                    val msg = context.getString(R.string.reader_font_settings_import_success, event.fontName)
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                } else {
+                }
+                FontImportEvent.Failed -> {
                     Toast.makeText(context, context.getString(R.string.reader_font_settings_import_failed), Toast.LENGTH_SHORT).show()
                 }
             }
@@ -126,16 +131,10 @@ fun ReaderFontSettingsScreen(
         modifier = modifier
     ) { contentPadding ->
         LazyColumn(
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = contentPadding.calculateTopPadding(),
-                bottom = contentPadding.calculateBottomPadding() + 48.dp
-            ),
+            contentPadding = contentPadding,
             verticalArrangement = Arrangement.Top,
             modifier = Modifier.fillMaxSize()
         ) {
-            // 1. 国际标准排版试字样张看板
             item(key = "specimen_hero") {
                 Box(modifier = Modifier.padding(bottom = 16.dp)) {
                     FontSpecimenCard(
@@ -150,7 +149,6 @@ fun ReaderFontSettingsScreen(
                 }
             }
 
-            // 2. 系统字形分区
             item(key = "system_fonts_header") {
                 SectionHeader(title = stringResource(R.string.reader_font_settings_system_section))
             }
@@ -189,10 +187,9 @@ fun ReaderFontSettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                val tagText = if (option.id == "serif") {
-                                    stringResource(R.string.reader_font_settings_tag_serif)
-                                } else {
-                                    stringResource(R.string.reader_font_settings_tag_sans)
+                                val tagText = when (option.id) {
+                                    "serif" -> stringResource(R.string.reader_font_settings_tag_serif)
+                                    else -> stringResource(R.string.reader_font_settings_tag_sans)
                                 }
                                 FontClassificationChip(tag = tagText)
 
@@ -206,7 +203,6 @@ fun ReaderFontSettingsScreen(
                 }
             }
 
-            // 3. 我的字体分区
             item(key = "custom_fonts_header") {
                 SectionHeader(title = stringResource(R.string.reader_font_settings_custom_section))
             }
@@ -222,14 +218,6 @@ fun ReaderFontSettingsScreen(
                         contentType = { "custom_font_item" },
                     ) { fontItem ->
                         val isSelected = settings.fontPreset == fontItem.id
-                        val customFamily = remember(fontItem.fileName) {
-                            val fontFile = context.filesDir.resolve("fonts").resolve(fontItem.fileName)
-                            if (fontFile.exists()) {
-                                runCatching {
-                                    FontFamily(Typeface.createFromFile(fontFile))
-                                }.getOrNull()
-                            } else null
-                        }
 
                         ExpressiveSegmentedListItem(
                             onClick = { viewModel.setFontPreset(fontItem.id) },
@@ -238,7 +226,6 @@ fun ReaderFontSettingsScreen(
                                     text = fontItem.name,
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Medium,
-                                    fontFamily = customFamily ?: FontFamily.Default,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             },
@@ -248,7 +235,7 @@ fun ReaderFontSettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = formatFileSize(fontItem.fileSize),
+                                        text = fontItem.fileSize.formatFileSize(),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -291,10 +278,9 @@ fun ReaderFontSettingsScreen(
                 }
             }
 
-            // 全宽导入本地字体胶囊按钮
             item(key = "import_font_action") {
                 OutlinedButton(
-                    onClick = { importLauncher.launch(fontMimeTypes) },
+                    onClick = { importLauncher.launch(FONT_MIME_TYPES) },
                     shape = PillShape,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -316,7 +302,6 @@ fun ReaderFontSettingsScreen(
         }
     }
 
-    // 删除字体防误触确认弹窗
     fontToDelete?.let { font ->
         AperireConfirmDialog(
             title = stringResource(R.string.reader_font_settings_delete_title),
@@ -333,12 +318,10 @@ fun ReaderFontSettingsScreen(
     }
 }
 
-/**
- * 国际标准排版试字样张展示看板。
- *
- * 保持统一字级与行韵，以单一段落流式排版；
- * 支持读者点击直接编辑自定义试字文段，并提供一键恢复本地化默认样张。
- */
+// endregion
+
+// region 2. Specimen & Supporting Components
+
 @Composable
 private fun FontSpecimenCard(
     activeFontFamily: FontFamily,
@@ -351,22 +334,25 @@ private fun FontSpecimenCard(
     modifier: Modifier = Modifier
 ) {
     val defaultSpecimen = stringResource(R.string.reader_font_settings_specimen_default)
-    var textValue by remember(customSpecimenText, defaultSpecimen) {
+    var textValue by rememberSaveable {
         mutableStateOf(if (customSpecimenText.isNotEmpty()) customSpecimenText else defaultSpecimen)
     }
 
     LaunchedEffect(textValue) {
-        if (textValue != defaultSpecimen && textValue != customSpecimenText) {
+        val targetToSave = if (textValue == defaultSpecimen) "" else textValue
+        if (targetToSave != customSpecimenText) {
             delay(300.milliseconds)
-            onUpdateSpecimenText(textValue)
+            onUpdateSpecimenText(targetToSave)
         }
     }
 
-    val isCustomized = customSpecimenText.isNotEmpty() || textValue != defaultSpecimen
-    val currentDensity = LocalDensity.current
-    val specimenDensity = remember(currentDensity.density) {
-        Density(density = currentDensity.density, fontScale = 1.0f)
+    LaunchedEffect(defaultSpecimen) {
+        if (customSpecimenText.isEmpty()) {
+            textValue = defaultSpecimen
+        }
     }
+
+    val isCustomized = textValue != defaultSpecimen
 
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -374,12 +360,12 @@ private fun FontSpecimenCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
         modifier = modifier.fillMaxWidth()
     ) {
-        CompositionLocalProvider(LocalDensity provides specimenDensity) {
-            Box(
-                modifier = Modifier.padding(18.dp)
-            ) {
-                val specimenFontSize = fontSizeSp.coerceIn(16f, 22f).sp
-                val specimenLineHeight = (fontSizeSp.coerceIn(16f, 22f) * lineHeightMultiplier.coerceIn(1.3f, 1.8f)).sp
+        Box(
+            modifier = Modifier.padding(18.dp)
+        ) {
+                val specimenFontSize = fontSizeSp.coerceIn(MIN_SPECIMEN_FONT_SIZE_SP, MAX_SPECIMEN_FONT_SIZE_SP).sp
+                val specimenLineHeight = (fontSizeSp.coerceIn(MIN_SPECIMEN_FONT_SIZE_SP, MAX_SPECIMEN_FONT_SIZE_SP) *
+                    lineHeightMultiplier.coerceIn(MIN_SPECIMEN_LINE_HEIGHT_MULT, MAX_SPECIMEN_LINE_HEIGHT_MULT)).sp
 
                 BasicTextField(
                     value = textValue,
@@ -433,11 +419,7 @@ private fun FontSpecimenCard(
             }
         }
     }
-}
 
-/**
- * 依据 OpenType OS/2 国际标准呈现的字体分类 Chip 标签。
- */
 @Composable
 private fun FontClassificationChip(
     tag: String,
@@ -459,13 +441,4 @@ private fun FontClassificationChip(
     }
 }
 
-private fun formatFileSize(bytes: Long): String {
-    if (bytes <= 0) return "0 B"
-    val kb = bytes / 1024f
-    val mb = kb / 1024f
-    return if (mb >= 1f) {
-        String.format(Locale.US, "%.1f MB", mb)
-    } else {
-        String.format(Locale.US, "%.0f KB", kb)
-    }
-}
+// endregion

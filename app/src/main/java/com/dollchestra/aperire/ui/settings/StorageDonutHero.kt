@@ -31,38 +31,39 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,18 +71,13 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedColors
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-import androidx.compose.ui.tooling.preview.Preview
-import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
-
-/**
- * 存储细分项数据结构。
- */
 data class StorageCategoryItem(
     val id: String,
     @get:StringRes val nameRes: Int,
@@ -90,51 +86,81 @@ data class StorageCategoryItem(
     val icon: ImageVector
 )
 
+@Composable
+fun defaultThemedStorageCategories(): List<StorageCategoryItem> {
+    val colorScheme = MaterialTheme.colorScheme
+    return listOf(
+        StorageCategoryItem(
+            id = "books",
+            nameRes = R.string.storage_category_books,
+            bytes = 200L * 1024L * 1024L,
+            color = colorScheme.primary,
+            icon = Icons.AutoMirrored.Filled.MenuBook
+        ),
+        StorageCategoryItem(
+            id = "covers",
+            nameRes = R.string.storage_category_covers,
+            bytes = 122L * 1024L * 1024L,
+            color = colorScheme.tertiary,
+            icon = Icons.Default.Image
+        ),
+        StorageCategoryItem(
+            id = "records",
+            nameRes = R.string.storage_category_records,
+            bytes = 70L * 1024L * 1024L,
+            color = colorScheme.secondary,
+            icon = Icons.Default.Bookmark
+        ),
+        StorageCategoryItem(
+            id = "app_data",
+            nameRes = R.string.storage_category_app_data,
+            bytes = 44L * 1024L * 1024L,
+            color = colorScheme.outline,
+            icon = Icons.Default.Settings
+        )
+    )
+}
+
 fun defaultStorageCategories(): List<StorageCategoryItem> = listOf(
     StorageCategoryItem(
         id = "books",
         nameRes = R.string.storage_category_books,
         bytes = 200L * 1024L * 1024L,
-        color = Color(0xFF6B9B62), // 雅致生机绿 (46%)
+        color = Color.Unspecified,
         icon = Icons.AutoMirrored.Filled.MenuBook
     ),
     StorageCategoryItem(
         id = "covers",
         nameRes = R.string.storage_category_covers,
         bytes = 122L * 1024L * 1024L,
-        color = Color(0xFF5A8E94), // 湖水青瓷蓝 (28%)
+        color = Color.Unspecified,
         icon = Icons.Default.Image
     ),
     StorageCategoryItem(
         id = "records",
         nameRes = R.string.storage_category_records,
         bytes = 70L * 1024L * 1024L,
-        color = Color(0xFF546F52), // 沉稳苔藓绿 (16%)
+        color = Color.Unspecified,
         icon = Icons.Default.Bookmark
     ),
     StorageCategoryItem(
         id = "app_data",
         nameRes = R.string.storage_category_app_data,
         bytes = 44L * 1024L * 1024L,
-        color = Color(0xFF7A8673), // 灰卡其色 (10%)
+        color = Color.Unspecified,
         icon = Icons.Default.Settings
     )
 )
 
-/**
- * 存储与数据统计 Hero 总成组件。
- */
 @Composable
 fun StorageDonutHero(
-    items: List<StorageCategoryItem> = remember { defaultStorageCategories() },
+    items: List<StorageCategoryItem> = defaultThemedStorageCategories(),
     modifier: Modifier = Modifier
 ) {
-    // 默认这 4 项全部处于勾选状态
-    var selectedIds by remember { mutableStateOf(items.map { it.id }.toSet()) }
+    var selectedIds by remember(items) { mutableStateOf(items.map { it.id }.toSet()) }
 
     val onToggleItem: (String) -> Unit = { id ->
         selectedIds = if (id in selectedIds) {
-            // 保证至少保留 1 项选中，避免除以零或无图可画
             if (selectedIds.size > 1) selectedIds - id else selectedIds
         } else {
             selectedIds + id
@@ -145,7 +171,6 @@ fun StorageDonutHero(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // 1. 动态重绘环形统计图（基于 PixelMotion BouncyInteractive 弹簧物理按选中项重绘整个圆环）
         StorageDonutChart(
             items = items,
             selectedIds = selectedIds,
@@ -154,7 +179,6 @@ fun StorageDonutHero(
             modifier = Modifier.padding(top = 16.dp, bottom = 24.dp)
         )
 
-        // 2. 存储明细标题
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -169,7 +193,6 @@ fun StorageDonutHero(
             )
         }
 
-        // 3. 底部轻量图例组（无第 0 项，4 项标准序列，每项最右侧为 Radio 勾选框）
         StorageSegmentedLegendList(
             items = items,
             selectedIds = selectedIds,
@@ -178,9 +201,6 @@ fun StorageDonutHero(
     }
 }
 
-/**
- * 环形存储统计图。
- */
 @Composable
 fun StorageDonutChart(
     items: List<StorageCategoryItem>,
@@ -194,8 +214,9 @@ fun StorageDonutChart(
 ) {
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val percentageLayoutCache = remember(textMeasurer, density) { mutableMapOf<Int, TextLayoutResult>() }
 
-    // 计算当前勾选项的实际有效总容量
     val activeItems = remember(items, selectedIds) {
         items.filter { it.id in selectedIds }
     }
@@ -206,24 +227,31 @@ fun StorageDonutChart(
         if (activeTotalBytes > 0) (activeTotalBytes / (1024 * 1024)).toInt() else 0
     }
 
-    // 为每个分类计算并绑定基于 BouncyInteractive 弹簧的连续动态占比
     val animatedFractions = items.map { item ->
         val targetFraction = if (item.id in selectedIds && activeTotalBytes > 0) {
             item.bytes.toFloat() / activeTotalBytes
         } else {
             0f
         }
-        animateFloatAsState(
-            targetValue = targetFraction,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            ),
-            label = "fraction_${item.id}"
-        ).value
+        androidx.compose.runtime.key(item.id) {
+            animateFloatAsState(
+                targetValue = targetFraction,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "fraction_${item.id}"
+            ).value
+        }
     }
 
     val sumFractions = animatedFractions.sum().coerceAtLeast(0.0001f)
+    val currentFractions by rememberUpdatedState(animatedFractions)
+    val currentSumFractions by rememberUpdatedState(sumFractions)
+    val currentItems by rememberUpdatedState(items)
+    val currentOnToggleSector by rememberUpdatedState(onToggleSector)
+    val currentOnResetAll by rememberUpdatedState(onResetAll)
+
     val isAllSelected = selectedIds.size == items.size
     val innerHoleDiameter = chartDiameter - (strokeThickness * 2)
 
@@ -234,8 +262,7 @@ fun StorageDonutChart(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                .pointerInput(items, selectedIds) {
+                .pointerInput(Unit) {
                     detectTapGestures { offset ->
                         val cx = size.width / 2f
                         val cy = size.height / 2f
@@ -253,17 +280,19 @@ fun StorageDonutChart(
 
                             val normalizedAngle = (angleDeg - 270f + 360f) % 360f
                             var accAngle = 0f
-                            for (i in items.indices) {
-                                val currentSweep = (animatedFractions[i] / sumFractions) * 360f
+                            val fractions = currentFractions
+                            val sum = currentSumFractions
+                            val itms = currentItems
+                            for (i in itms.indices) {
+                                val currentSweep = (fractions[i] / sum) * 360f
                                 if (currentSweep > 1f && normalizedAngle in accAngle..(accAngle + currentSweep)) {
-                                    onToggleSector(items[i].id)
+                                    currentOnToggleSector(itms[i].id)
                                     break
                                 }
                                 accAngle += currentSweep
                             }
                         } else if (distance < innerR) {
-                            // 点击内圈随时恢复全部勾选
-                            onResetAll()
+                            currentOnResetAll()
                         }
                     }
                 }
@@ -273,27 +302,30 @@ fun StorageDonutChart(
             val gapWidthPx = gapWidth.toPx()
 
             val rMid = (sizePx - strokePx) / 2f
-            val rInner = rMid - (strokePx / 2f)
-            val rOuter = rMid + (strokePx / 2f)
             val cx = sizePx / 2f
             val cy = sizePx / 2f
 
-            var currentAngle = -90f
-            val startAngles = mutableListOf<Float>()
-            val sweeps = mutableListOf<Float>()
+            val circumference = 2f * Math.PI.toFloat() * rMid
+            val gapAngle = if (circumference > 0f) (gapWidthPx / circumference) * 360f else 0f
 
-            // 1. 动态绘制当前选择构成的整个圆环（各扇区首尾相接，总计 360 度）
+            val visibleSectorCount = items.indices.count { (animatedFractions[it] / sumFractions) * 360f > 1.5f }
+
+            var currentAngle = -90f
             items.forEachIndexed { i, item ->
                 val fraction = animatedFractions[i] / sumFractions
                 val sweep = fraction * 360f
-                startAngles.add(currentAngle)
-                sweeps.add(sweep)
 
                 if (sweep > 0.5f) {
+                    val (drawStart, drawSweep) = if (visibleSectorCount > 1 && sweep > gapAngle) {
+                        (currentAngle + gapAngle / 2f) to (sweep - gapAngle)
+                    } else {
+                        currentAngle to sweep
+                    }
+
                     drawArc(
                         color = item.color,
-                        startAngle = currentAngle,
-                        sweepAngle = sweep,
+                        startAngle = drawStart,
+                        sweepAngle = drawSweep,
                         useCenter = false,
                         topLeft = Offset(strokePx / 2f, strokePx / 2f),
                         size = Size(sizePx - strokePx, sizePx - strokePx),
@@ -303,51 +335,32 @@ fun StorageDonutChart(
                 currentAngle += sweep
             }
 
-            // 2. 在多扇区交界线上，使用 BlendMode.Clear 冲切出等宽透明矩形切口
-            val visibleSectorCount = sweeps.count { it > 1.5f }
-            if (visibleSectorCount > 1) {
-                startAngles.forEachIndexed { index, boundaryAngle ->
-                    if (sweeps[index] > 1.5f) {
-                        val rad = Math.toRadians(boundaryAngle.toDouble())
-                        val cosVal = cos(rad).toFloat()
-                        val sinVal = sin(rad).toFloat()
-
-                        val start = Offset(cx + (rInner - 4f) * cosVal, cy + (rInner - 4f) * sinVal)
-                        val end = Offset(cx + (rOuter + 4f) * cosVal, cy + (rOuter + 4f) * sinVal)
-
-                        drawLine(
-                            color = Color.Transparent,
-                            start = start,
-                            end = end,
-                            strokeWidth = gapWidthPx,
-                            cap = StrokeCap.Butt,
-                            blendMode = BlendMode.Clear
-                        )
-                    }
-                }
-            }
-
-            // 3. 在各扇区几何中心绘制加粗白色百分比标签（基于当前圆环重新计算占比）
-            items.forEachIndexed { i, _ ->
+            var textStartAngle = -90f
+            items.forEachIndexed { i, item ->
                 val fraction = animatedFractions[i] / sumFractions
-                val sweep = sweeps[i]
-                val boundaryAngle = startAngles[i]
+                val sweep = fraction * 360f
 
                 if (fraction >= 0.06f && sweep >= 20f) {
-                    val midAngleDeg = boundaryAngle + sweep / 2f
+                    val midAngleDeg = textStartAngle + sweep / 2f
                     val midAngleRad = Math.toRadians(midAngleDeg.toDouble())
                     val textCenterX = cx + (rMid * cos(midAngleRad)).toFloat()
                     val textCenterY = cy + (rMid * sin(midAngleRad)).toFloat()
 
                     val percentage = (fraction * 100f).roundToInt()
-                    val textResult = textMeasurer.measure(
-                        text = "$percentage%",
-                        style = TextStyle(
-                            color = Color.White,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
+                    val isLight = item.color.luminance() > 0.45f
+                    val cacheKey = (percentage shl 1) or (if (isLight) 1 else 0)
+                    val labelColor = if (isLight) onSurfaceColor else Color.White
+
+                    val textResult = percentageLayoutCache.getOrPut(cacheKey) {
+                        textMeasurer.measure(
+                            text = "$percentage%",
+                            style = TextStyle(
+                                color = labelColor,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         )
-                    )
+                    }
                     drawText(
                         textLayoutResult = textResult,
                         topLeft = Offset(
@@ -356,10 +369,10 @@ fun StorageDonutChart(
                         )
                     )
                 }
+                textStartAngle += sweep
             }
         }
 
-        // 中心圆形容器：依据当前动态选择的总容量与选择数实时弹性响应
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -432,9 +445,6 @@ fun StorageDonutChart(
     }
 }
 
-/**
- * 底部轻量图例列表。
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StorageSegmentedLegendList(
@@ -489,8 +499,9 @@ fun StorageSegmentedLegendList(
                     )
                 },
                 supportingContent = {
+                    val unitMb = stringResource(R.string.data_backup_unit_mb)
                     Text(
-                        text = "$mbFormatted MB",
+                        text = "$mbFormatted $unitMb",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -500,7 +511,6 @@ fun StorageSegmentedLegendList(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // 百分比胶囊徽标
                         Surface(
                             shape = CircleShape,
                             color = if (isSelected) {
@@ -522,13 +532,12 @@ fun StorageSegmentedLegendList(
                             )
                         }
 
-                        // 最右侧 RadioButton 呈现当前勾选状态
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = { onToggle(item.id) },
-                            colors = RadioButtonDefaults.colors(
-                                selectedColor = item.color,
-                                unselectedColor = MaterialTheme.colorScheme.outline
+                        Checkbox(
+                            checked = isSelected,
+                            onCheckedChange = null,
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = item.color,
+                                uncheckedColor = MaterialTheme.colorScheme.outline
                             )
                         )
                     }

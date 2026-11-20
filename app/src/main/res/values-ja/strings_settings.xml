@@ -31,7 +31,16 @@
     <string name="appearance_language_zh_hans">簡体中国語</string>
     <string name="appearance_language_ja">日本語</string>
     <string name="appearance_seed_color_custom">カスタムカラー</string>
+    <string name="appearance_seed_color_system_dynamic">システム動的カラー</string>
     <string name="appearance_seed_color_dialog_title">カスタムテーマカラー</string>
+    <string name="color_preset_green">グリーン</string>
+    <string name="color_preset_coral">コーラル</string>
+    <string name="color_preset_pink">ピンク</string>
+    <string name="color_preset_purple">パープル</string>
+    <string name="color_preset_cyan">シアン</string>
+    <string name="color_preset_amber">アンバー</string>
+    <string name="color_preset_blue">ブルー</string>
+    <string name="color_preset_teal">ティール</string>
     <string name="appearance_color_system_title">カラースタイル</string>
     <string name="appearance_palette_style">パレットスタイル</string>
     <string name="appearance_palette_tonal_spot">Tonal Spot</string>
@@ -53,7 +62,74 @@
     <string name="palette_preview_tonal_desc">テーマカラーから生成された 14 段階の明度階調 (0–100)</string>
     <string name="palette_preview_roles_title">セマンティックカラー (Color Roles)</string>
     <string name="palette_preview_roles_desc">サーフェスコンテナ、アクセント、固定色のマッピング</string>
+    <string name="palette_preview_fixed_roles">固定ロール (Fixed Roles)</string>
+    <string name="palette_preview_surfaces_containers">サーフェスとコンテナ (Surfaces &amp; Containers)</string>
+    <string name="palette_preview_inverse_utilities">反転色とユーティリティ (Inverse &amp; Utilities)</string>
+    <string name="palette_preview_spec_2025">Spec 2025 (MD3E)</string>
+    <string name="palette_preview_spec_2021">Spec 2021 (M3)</string>
     <string name="palette_preview_copied">%1$s をコピーしました</string>
+    <string name="palette_preview_clipboard_label">カラーコード</string>
+
+    <!-- カラーロールとパレット -->
+    <string name="color_role_palette_primary">プライマリ</string>
+    <string name="color_role_palette_secondary">セカンダリ</string>
+    <string name="color_role_palette_tertiary">ターシャリ</string>
+    <string name="color_role_palette_neutral">ニュートラル</string>
+    <string name="color_role_palette_neutral_variant">ニュートラル バリアント</string>
+
+    <string name="color_role_primary">プライマリ</string>
+    <string name="color_role_on_primary">オン プライマリ</string>
+    <string name="color_role_primary_container">プライマリ コンテナ</string>
+    <string name="color_role_on_primary_container">オン プライマリ コンテナ</string>
+
+    <string name="color_role_secondary">セカンダリ</string>
+    <string name="color_role_on_secondary">オン セカンダリ</string>
+    <string name="color_role_secondary_container">セカンダリ コンテナ</string>
+    <string name="color_role_on_secondary_container">オン セカンダリ コンテナ</string>
+
+    <string name="color_role_tertiary">ターシャリ</string>
+    <string name="color_role_on_tertiary">オン ターシャリ</string>
+    <string name="color_role_tertiary_container">ターシャリ コンテナ</string>
+    <string name="color_role_on_tertiary_container">オン ターシャリ コンテナ</string>
+
+    <string name="color_role_error">エラー</string>
+    <string name="color_role_on_error">オン エラー</string>
+    <string name="color_role_error_container">エラー コンテナ</string>
+    <string name="color_role_on_error_container">オン エラー コンテナ</string>
+
+    <string name="color_role_primary_fixed">プライマリ フィックス</string>
+    <string name="color_role_primary_fixed_dim">プライマリ フィックス ディム</string>
+    <string name="color_role_on_primary_fixed">オン プライマリ フィックス</string>
+    <string name="color_role_on_primary_fixed_variant">オン プライマリ フィックス バリアント</string>
+
+    <string name="color_role_secondary_fixed">セカンダリ フィックス</string>
+    <string name="color_role_secondary_fixed_dim">セカンダリ フィックス ディム</string>
+    <string name="color_role_on_secondary_fixed">オン セカンダリ フィックス</string>
+    <string name="color_role_on_secondary_fixed_variant">オン セカンダリ フィックス バリアント</string>
+
+    <string name="color_role_tertiary_fixed">ターシャリ フィックス</string>
+    <string name="color_role_tertiary_fixed_dim">ターシャリ フィックス ディム</string>
+    <string name="color_role_on_tertiary_fixed">オン ターシャリ フィックス</string>
+    <string name="color_role_on_tertiary_fixed_variant">オン ターシャリ フィックス バリアント</string>
+
+    <string name="color_role_surface_dim">サーフェス ディム</string>
+    <string name="color_role_surface">サーフェス</string>
+    <string name="color_role_surface_bright">サーフェス ブライト</string>
+    <string name="color_role_surface_container_lowest">コンテナ 最低</string>
+    <string name="color_role_surface_container_low">コンテナ 低</string>
+    <string name="color_role_surface_container">コンテナ</string>
+    <string name="color_role_surface_container_high">コンテナ 高</string>
+    <string name="color_role_surface_container_highest">コンテナ 最高</string>
+    <string name="color_role_on_surface">オン サーフェス</string>
+    <string name="color_role_on_surface_variant">オン サーフェス バリアント</string>
+    <string name="color_role_outline">アウトライン</string>
+    <string name="color_role_outline_variant">アウトライン バリアント</string>
+
+    <string name="color_role_inverse_surface">反転サーフェス</string>
+    <string name="color_role_inverse_on_surface">反転オン サーフェス</string>
+    <string name="color_role_inverse_primary">反転プライマリ</string>
+    <string name="color_role_scrim">スクリム</string>
+    <string name="color_role_shadow">シャドウ</string>
 
     <!-- ストレージとキャッシュ明細 (Storage & Cache Breakdown) -->
     <string name="data_backup_title">ストレージとキャッシュ</string>
@@ -101,12 +177,13 @@
     <string name="data_backup_export_scope_title">バックアップ範囲を選択</string>
     <string name="data_backup_action_export">エクスポートして保存</string>
     <string name="data_backup_restore_scope_title">データを復元</string>
+    <string name="data_backup_restore_scope_title_with_summary">%1$s（%2$s）</string>
     <string name="data_backup_action_restore">復元を実行</string>
     <string name="data_backup_restore_summary_desc">進捗 %1$d 冊・ノート %2$d 件・カテゴリ %3$d 件</string>
     <string name="data_backup_clear_cache_title">一時キャッシュを削除</string>
     <string name="data_backup_clear_cache_desc">%1$s MB の一時ファイルと描画キャッシュ</string>
     <string name="data_backup_clear_cache_confirm">一時ファイルと Web キャッシュを削除します。書籍本体や読書記録には影響しません。</string>
-    <string name="data_backup_cache_cleared">%1$s のキャッシュを削除しました</string>
+    <string name="data_backup_cache_cleared">%1$s MB のキャッシュを削除しました</string>
     <string name="data_backup_clean_orphan_covers_title">不要な表紙を削除</string>
     <string name="data_backup_clean_orphan_covers_desc">削除された書籍の不要な表紙画像をクリーンアップ</string>
     <string name="data_backup_clean_covers_confirm">本棚から削除された書籍の表紙画像をスキャンして削除します。</string>
@@ -143,6 +220,7 @@
     <string name="accounts_test_connection">接続テスト</string>
     <string name="accounts_save_config">設定を保存</string>
     <string name="accounts_clear_config">切断して設定をクリア</string>
+    <string name="accounts_clear_config_confirm">現在のWebDAVアカウント設定を切断してクリアしてもよろしいですか？</string>
     <string name="accounts_section_sync_content">同期項目</string>
     <string name="accounts_sync_progress">読書進捗</string>
     <string name="accounts_sync_progress_desc">再開位置と完了パーセンテージ</string>
@@ -194,6 +272,9 @@
     <string name="about_check_update">アップデートを確認</string>
     <string name="about_check_update_desc">GitHub の最新リリースを確認</string>
     <string name="about_checking_update">アップデートを確認中…</string>
+    <string name="about_check_update_latest">すでに最新バージョンです</string>
+    <string name="about_check_update_failed">アップデートの確認に失敗しました</string>
+    <string name="about_error_open_browser">ウェブブラウザを開けません</string>
     <string name="about_update_available">新バージョン %1$s が利用可能（タップしてダウンロード）</string>
     <string name="about_changelog">変更履歴</string>
     <string name="about_changelog_desc">リリースノートとバージョン履歴を確認</string>
@@ -204,6 +285,8 @@
     <string name="about_project_license_desc">Apache License 2.0</string>
     <string name="about_licenses">オープンソースライセンス</string>
     <string name="about_licenses_desc">使用しているサードパーティ製ライブラリ</string>
+    <string name="about_licenses_error">ライセンス情報を読み込めませんでした</string>
+    <string name="about_licenses_retry">再試行</string>
     <string name="about_privacy_policy">プライバシーポリシー</string>
     <string name="about_privacy_policy_desc">データ保存とプライバシー保護に関する声明</string>
     <string name="about_tagline">Jetpack Compose と Material 3 Expressive で構築</string>
@@ -224,4 +307,7 @@
     <string name="accounts_msg_sync_google_failed">Google Drive からの同期に失敗しました: %1$s</string>
     <string name="accounts_msg_sync_ok">クラウドから同期しました</string>
     <string name="accounts_msg_sync_failed">同期に失敗しました: %1$s</string>
+    <string name="accounts_error_unknown">不明なエラー</string>
+    <string name="accounts_error_google_auth_incomplete">Google ドライブの認証が完了していません</string>
+    <string name="about_version_label">Aperire バージョン</string>
 </resources>

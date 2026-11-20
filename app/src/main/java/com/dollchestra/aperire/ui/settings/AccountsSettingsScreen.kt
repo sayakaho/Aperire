@@ -6,41 +6,31 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
@@ -56,14 +46,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,9 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -84,34 +70,34 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.system.AutoSyncInterval
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.SyncSettings
 import com.dollchestra.aperire.domain.system.toDataScopeOptions
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
-import com.dollchestra.aperire.ui.settings.DataScopeBottomSheet
+import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveUserAvatar
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.StandardButtonGroupRow
-import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
-import com.dollchestra.aperire.ui.designsystem.theme.CardShape
-import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import kotlinx.coroutines.NonCancellable
-import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-
-import androidx.compose.ui.tooling.preview.Preview
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.CardShape
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+
+// region 1. 入口与交互契约
 
 sealed interface AccountsAction {
     data class SelectCloudService(val service: CloudServiceType) : AccountsAction
@@ -137,23 +123,38 @@ sealed interface AccountsAction {
     data class UpdateAutoSyncInterval(val interval: AutoSyncInterval) : AccountsAction
     data object UploadSnapshot : AccountsAction
     data object SyncSnapshot : AccountsAction
-    data object DismissUserMessage : AccountsAction
     data object NavigateBack : AccountsAction
 }
 
-/**
- * 账号与云端同步设置页面。
- */
 @Composable
 fun AccountsSettingsScreen(
     onBack: () -> Unit,
     viewModel: AccountsSettingsViewModel = viewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val googleAuthManager = remember(context) { AppDataRegistry.googleAuthManager(context) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is AccountsUiEvent.ShowSnackbar -> {
+                    val text = if (event.arg != null) {
+                        context.getString(event.messageRes, event.arg)
+                    } else {
+                        context.getString(event.messageRes)
+                    }
+                    snackbarHostState.showSnackbar(text)
+                }
+            }
+        }
+    }
 
     AccountsSettingsContent(
         uiState = uiState,
+        snackbarHostState = snackbarHostState,
         onAction = { action ->
             when (action) {
                 AccountsAction.NavigateBack -> onBack()
@@ -165,7 +166,20 @@ fun AccountsSettingsScreen(
                 AccountsAction.TestConnection -> viewModel.testConnection()
                 AccountsAction.SaveConfig -> viewModel.saveConfig()
                 AccountsAction.ClearConfig -> viewModel.clearConfig()
-                AccountsAction.SignInGoogle -> viewModel.signInGoogle(context)
+                AccountsAction.SignInGoogle -> {
+                    val activity = context.findActivity()
+                    if (activity == null) {
+                        viewModel.onGoogleSignInResult(
+                            Result.failure(IllegalStateException("Activity context is not available for Google Sign-In"))
+                        )
+                    } else {
+                        viewModel.onGoogleSignInStarted()
+                        coroutineScope.launch {
+                            val result = googleAuthManager.signIn(activity)
+                            viewModel.onGoogleSignInResult(result)
+                        }
+                    }
+                }
                 AccountsAction.SignOutGoogle -> viewModel.signOutGoogle()
                 is AccountsAction.DriveAuthorizationResult -> viewModel.onDriveAuthorizationResult(action.isSuccess)
                 AccountsAction.PendingAuthIntentConsumed -> viewModel.onPendingAuthIntentConsumed()
@@ -180,7 +194,6 @@ fun AccountsSettingsScreen(
                 is AccountsAction.UpdateAutoSyncInterval -> viewModel.setAutoSyncInterval(action.interval)
                 AccountsAction.UploadSnapshot -> viewModel.uploadSnapshot()
                 AccountsAction.SyncSnapshot -> viewModel.syncSnapshot()
-                AccountsAction.DismissUserMessage -> viewModel.clearUserMessage()
             }
         }
     )
@@ -191,10 +204,10 @@ fun AccountsSettingsScreen(
 fun AccountsSettingsContent(
     uiState: AccountsUiState,
     onAction: (AccountsAction) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val context = LocalContext.current
-    val snackbarHostState = remember { SnackbarHostState() }
     var showUploadScopeSheet by remember { mutableStateOf(false) }
     var showRestoreScopeSheet by remember { mutableStateOf(false) }
     var showAutoSyncScopeSheet by remember { mutableStateOf(false) }
@@ -212,18 +225,6 @@ fun AccountsSettingsContent(
         }
     }
 
-    LaunchedEffect(uiState.userMessage) {
-        uiState.userMessage?.let { msg ->
-            val text = if (msg.arg != null) {
-                context.getString(msg.resId, msg.arg)
-            } else {
-                context.getString(msg.resId)
-            }
-            snackbarHostState.showSnackbar(text)
-            onAction(AccountsAction.DismissUserMessage)
-        }
-    }
-
     AperireScaffold(
         title = stringResource(R.string.accounts_title),
         collapsingTitle = true,
@@ -233,18 +234,20 @@ fun AccountsSettingsContent(
     ) { contentPadding ->
         LazyColumn(
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.Top
         ) {
-            // 1. 顶部用户头像与已连接云服务 Hero 区域
-            item {
+            item(key = "account_hero", contentType = "hero") {
                 AccountProfileHero(
-                    uiState = uiState
+                    uiState = uiState,
+                    modifier = Modifier.padding(bottom = 16.dp)
                 )
             }
 
-            // 2. 云服务选择行
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            item(key = "service_type_selector", contentType = "service_selector") {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(bottom = 16.dp)
+                ) {
                     SectionHeader(title = stringResource(R.string.accounts_section_services))
                     StandardButtonGroupRow(
                         items = CloudServiceType.entries,
@@ -280,81 +283,148 @@ fun AccountsSettingsContent(
                 }
             }
 
-            // 3. 选中的云服务配置详情表单卡片
-            item {
-                CloudServiceConfigurationCard(
-                    uiState = uiState,
-                    onServerUrlChange = { onAction(AccountsAction.UpdateServerUrl(it)) },
-                    onUsernameChange = { onAction(AccountsAction.UpdateUsername(it)) },
-                    onPasswordChange = { onAction(AccountsAction.UpdatePassword(it)) },
-                    onRootDirChange = { onAction(AccountsAction.UpdateRootDir(it)) },
-                    onTestConnection = { onAction(AccountsAction.TestConnection) },
-                    onSaveConfig = { onAction(AccountsAction.SaveConfig) },
-                    onClearConfig = { onAction(AccountsAction.ClearConfig) },
-                    onSignInGoogle = { onAction(AccountsAction.SignInGoogle) },
-                    onSignOutGoogle = { onAction(AccountsAction.SignOutGoogle) }
+            item(key = "service_config_card", contentType = "config_card") {
+                Box(modifier = Modifier.padding(bottom = 16.dp)) {
+                    CloudServiceConfigurationCard(
+                        uiState = uiState,
+                        onServerUrlChange = { onAction(AccountsAction.UpdateServerUrl(it)) },
+                        onUsernameChange = { onAction(AccountsAction.UpdateUsername(it)) },
+                        onPasswordChange = { onAction(AccountsAction.UpdatePassword(it)) },
+                        onRootDirChange = { onAction(AccountsAction.UpdateRootDir(it)) },
+                        onTestConnection = { onAction(AccountsAction.TestConnection) },
+                        onSaveConfig = { onAction(AccountsAction.SaveConfig) },
+                        onClearConfig = { onAction(AccountsAction.ClearConfig) },
+                        onSignInGoogle = { onAction(AccountsAction.SignInGoogle) },
+                        onSignOutGoogle = { onAction(AccountsAction.SignOutGoogle) }
+                    )
+                }
+            }
+
+            item(key = "cloud_actions_header") {
+                SectionHeader(
+                    title = stringResource(R.string.accounts_section_actions),
+                    modifier = Modifier.padding(bottom = 6.dp)
                 )
             }
-
-            // 4. 云端数据管理动作区块
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SectionHeader(title = stringResource(R.string.accounts_section_actions))
-                    CloudActionsGroup(
-                        taskState = uiState.taskState,
-                        onUploadSnapshot = { showUploadScopeSheet = true },
-                        onSyncSnapshot = { showRestoreScopeSheet = true }
+            segmentedGroup(
+                keyPrefix = "accounts_cloud_actions",
+                bottomSpacing = 16.dp
+            ) {
+                item(key = "cloud_action_upload") {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.accounts_action_upload_title),
+                        subtitle = stringResource(R.string.accounts_action_upload_desc),
+                        icon = Icons.Default.CloudUpload,
+                        enabled = uiState.taskState == AccountTaskState.Idle,
+                        onClick = { showUploadScopeSheet = true }
+                    )
+                }
+                item(key = "cloud_action_sync") {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.accounts_action_sync_title),
+                        subtitle = stringResource(R.string.accounts_action_sync_desc),
+                        icon = Icons.Default.CloudDownload,
+                        enabled = uiState.taskState == AccountTaskState.Idle,
+                        onClick = { showRestoreScopeSheet = true }
                     )
                 }
             }
 
-            // 5. 自动同步策略（页内平铺，常驻可见并支持提前预配置）
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SectionHeader(title = stringResource(R.string.accounts_auto_sync_title))
-                    AutoSyncSectionGroup(
-                        syncSettings = uiState.syncSettings,
-                        onToggleEnabled = { onAction(AccountsAction.ToggleAutoSyncEnabled(it)) },
-                        onEditScope = { showAutoSyncScopeSheet = true },
-                        onToggleOnAppStart = { onAction(AccountsAction.ToggleAutoSyncOnAppStart(it)) },
-                        onToggleOnExitReader = { onAction(AccountsAction.ToggleAutoSyncOnExitReader(it)) },
-                        onToggleWifiOnly = { onAction(AccountsAction.ToggleAutoSyncWifiOnly(it)) },
-                        onSelectInterval = { onAction(AccountsAction.UpdateAutoSyncInterval(it)) }
+            item(key = "auto_sync_header") {
+                SectionHeader(
+                    title = stringResource(R.string.accounts_auto_sync_title),
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+            }
+            segmentedGroup(
+                keyPrefix = "accounts_auto_sync",
+                bottomSpacing = 16.dp
+            ) {
+                item(key = "auto_sync_enabled") {
+                    SegmentedSwitchItem(
+                        title = stringResource(R.string.accounts_auto_sync_switch),
+                        subtitle = stringResource(R.string.accounts_auto_sync_switch_desc),
+                        icon = Icons.Default.Sync,
+                        checked = uiState.syncSettings.autoSyncEnabled,
+                        onCheckedChange = { onAction(AccountsAction.ToggleAutoSyncEnabled(it)) }
+                    )
+                }
+                item(key = "auto_sync_scope") {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.accounts_auto_sync_scope),
+                        subtitle = formatDataScopeSummary(uiState.syncSettings.autoSyncScope),
+                        icon = Icons.Default.Tune,
+                        onClick = { showAutoSyncScopeSheet = true }
+                    )
+                }
+                item(key = "auto_sync_on_start") {
+                    SegmentedSwitchItem(
+                        title = stringResource(R.string.accounts_auto_sync_on_start),
+                        subtitle = stringResource(R.string.accounts_auto_sync_on_start_desc),
+                        icon = Icons.Default.CloudDownload,
+                        checked = uiState.syncSettings.autoSyncOnAppStart,
+                        onCheckedChange = { onAction(AccountsAction.ToggleAutoSyncOnAppStart(it)) }
+                    )
+                }
+                item(key = "auto_sync_on_exit") {
+                    SegmentedSwitchItem(
+                        title = stringResource(R.string.accounts_auto_sync_on_exit_reader),
+                        subtitle = stringResource(R.string.accounts_auto_sync_on_exit_reader_desc),
+                        icon = Icons.Default.CloudUpload,
+                        checked = uiState.syncSettings.autoSyncOnExitReader,
+                        onCheckedChange = { onAction(AccountsAction.ToggleAutoSyncOnExitReader(it)) }
+                    )
+                }
+                item(key = "auto_sync_wifi_only") {
+                    SegmentedSwitchItem(
+                        title = stringResource(R.string.accounts_auto_sync_wifi_only),
+                        subtitle = stringResource(R.string.accounts_auto_sync_wifi_only_desc),
+                        icon = Icons.Default.Wifi,
+                        checked = uiState.syncSettings.autoSyncWifiOnly,
+                        onCheckedChange = { onAction(AccountsAction.ToggleAutoSyncWifiOnly(it)) }
+                    )
+                }
+                item(key = "auto_sync_interval") {
+                    SegmentedDropdownItem(
+                        title = stringResource(R.string.accounts_auto_sync_interval),
+                        selectedValue = uiState.syncSettings.autoSyncInterval,
+                        options = AutoSyncInterval.entries,
+                        onOptionSelected = { onAction(AccountsAction.UpdateAutoSyncInterval(it)) },
+                        icon = Icons.Default.Schedule,
+                        labelProvider = { it.label() }
                     )
                 }
             }
 
-            // 6. 书籍大文件同步选项
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SectionHeader(title = stringResource(R.string.accounts_sync_books))
-                    SegmentedGroup(
-                        outerCorner = 22.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        item(key = "sync_books") {
-                            SegmentedSwitchItem(
-                                title = stringResource(R.string.accounts_sync_books),
-                                subtitle = stringResource(R.string.accounts_sync_books_desc),
-                                icon = Icons.AutoMirrored.Filled.MenuBook,
-                                checked = uiState.syncSettings.syncBookFiles,
-                                onCheckedChange = { onAction(AccountsAction.ToggleSyncBookFiles(it)) }
-                            )
-                        }
-
-                        item(
-                            key = "sync_books_wifi_only",
-                            visible = uiState.syncSettings.syncBookFiles
-                        ) {
-                            SegmentedSwitchItem(
-                                title = stringResource(R.string.accounts_sync_books_wifi_only),
-                                subtitle = stringResource(R.string.accounts_sync_books_wifi_only_desc),
-                                icon = Icons.Default.Wifi,
-                                checked = uiState.syncSettings.syncBookFilesWifiOnly,
-                                onCheckedChange = { onAction(AccountsAction.ToggleSyncBookFilesWifiOnly(it)) }
-                            )
-                        }
-                    }
+            item(key = "sync_books_header") {
+                SectionHeader(
+                    title = stringResource(R.string.accounts_sync_books),
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+            }
+            segmentedGroup(
+                keyPrefix = "accounts_sync_books"
+            ) {
+                item(key = "sync_books") {
+                    SegmentedSwitchItem(
+                        title = stringResource(R.string.accounts_sync_books),
+                        subtitle = stringResource(R.string.accounts_sync_books_desc),
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
+                        checked = uiState.syncSettings.syncBookFiles,
+                        onCheckedChange = { onAction(AccountsAction.ToggleSyncBookFiles(it)) }
+                    )
+                }
+                item(
+                    key = "sync_books_wifi_only",
+                    visible = uiState.syncSettings.syncBookFiles
+                ) {
+                    SegmentedSwitchItem(
+                        title = stringResource(R.string.accounts_sync_books_wifi_only),
+                        subtitle = stringResource(R.string.accounts_sync_books_wifi_only_desc),
+                        icon = Icons.Default.Wifi,
+                        checked = uiState.syncSettings.syncBookFilesWifiOnly,
+                        onCheckedChange = { onAction(AccountsAction.ToggleSyncBookFilesWifiOnly(it)) }
+                    )
                 }
             }
         }
@@ -398,30 +468,23 @@ fun AccountsSettingsContent(
     }
 }
 
-private data class AccountStatusBadge(
-    val containerColor: Color,
-    val contentColor: Color,
-    val text: String,
-    val icon: ImageVector? = null,
-    val isGoogle: Boolean = false
-)
+// endregion
+
+// region 2. 状态卡片与主交互骨架
 
 @Composable
 private fun AccountProfileHero(
     uiState: AccountsUiState,
-    onAvatarClick: () -> Unit = {}
+    modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val username = uiState.userProfile.displayName.ifBlank {
         stringResource(R.string.accounts_user_guest)
     }
 
-    val coroutineScope = rememberCoroutineScope()
-    val haptic = LocalHapticFeedback.current
-    var isManualHeartbeat by remember { mutableStateOf(false) }
-
     val isSystemBusy = uiState.taskState != AccountTaskState.Idle
     val isHeartbeating = when (uiState.taskState) {
-        AccountTaskState.Idle -> isManualHeartbeat
+        AccountTaskState.Idle -> false
         AccountTaskState.TestingConnection,
         AccountTaskState.Uploading,
         AccountTaskState.Syncing,
@@ -476,34 +539,21 @@ private fun AccountProfileHero(
     }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(top = 16.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // 1. 居中单容器动态心跳头像 (使用通用的 ExpressiveUserAvatar)
         ExpressiveUserAvatar(
             avatarUri = uiState.userProfile.avatarUri,
             size = 92.dp,
             isHeartbeating = isHeartbeating,
             enableCookieShape = true,
-            isConfigured = uiState.userProfile.isConfigured,
-            onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onAvatarClick()
-                if (!isManualHeartbeat && !isSystemBusy) {
-                    coroutineScope.launch {
-                        isManualHeartbeat = true
-                        delay(2200.milliseconds)
-                        isManualHeartbeat = false
-                    }
-                }
-            }
+            isConfigured = uiState.userProfile.isConfigured
         )
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 2. 居中主昵称 / 状态标题
         Text(
             text = username,
             style = MaterialTheme.typography.titleLarge,
@@ -512,7 +562,6 @@ private fun AccountProfileHero(
             textAlign = TextAlign.Center
         )
 
-        // 3. 仅在未连接或进行中时展示轻量提示胶囊 (已连接时彻底去胶囊化保持纯净)
         if (badge != null) {
             Spacer(modifier = Modifier.height(8.dp))
             Surface(
@@ -522,15 +571,15 @@ private fun AccountProfileHero(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     if (isSystemBusy) {
                         CircularProgressIndicator(
-                            strokeWidth = 1.8.dp,
+                            strokeWidth = 2.dp,
                             color = badge.contentColor,
                             trackColor = Color.Transparent,
                             strokeCap = StrokeCap.Round,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     } else if (badge.icon != null) {
                         Icon(
@@ -551,17 +600,20 @@ private fun AccountProfileHero(
             }
         }
 
-        // 4. 辅助安全感副文本 (最后同步/上传时间，技术性 URL 下沉到下方配置卡片)
-        val syncSubtext = when {
-            uiState.lastSyncTime > 0 && uiState.lastSyncTime >= uiState.lastUploadTime -> {
-                val syncAgo = DateUtils.getRelativeTimeSpanString(uiState.lastSyncTime).toString()
-                stringResource(R.string.accounts_last_sync, syncAgo)
+        val lastSyncTime = uiState.lastSyncTime
+        val lastUploadTime = uiState.lastUploadTime
+        val syncSubtext = remember(lastSyncTime, lastUploadTime) {
+            when {
+                lastSyncTime > 0 && lastSyncTime >= lastUploadTime -> {
+                    val syncAgo = DateUtils.getRelativeTimeSpanString(lastSyncTime).toString()
+                    context.getString(R.string.accounts_last_sync, syncAgo)
+                }
+                lastUploadTime > 0 -> {
+                    val uploadAgo = DateUtils.getRelativeTimeSpanString(lastUploadTime).toString()
+                    context.getString(R.string.accounts_last_upload, uploadAgo)
+                }
+                else -> null
             }
-            uiState.lastUploadTime > 0 -> {
-                val uploadAgo = DateUtils.getRelativeTimeSpanString(uiState.lastUploadTime).toString()
-                stringResource(R.string.accounts_last_upload, uploadAgo)
-            }
-            else -> null
         }
 
         if (syncSubtext != null) {
@@ -603,17 +655,14 @@ private fun CloudServiceConfigurationCard(
                 (fadeIn(animationSpec = MotionTokens.smoothPlacement()) +
                     slideInHorizontally(
                         animationSpec = MotionTokens.smoothPlacement(),
-                        initialOffsetX = { (it * 0.15f * slideDirection).toInt() }
+                        initialOffsetX = { (it * 0.12f * slideDirection).toInt() }
                     )).togetherWith(
                         fadeOut(animationSpec = MotionTokens.smoothPlacement()) +
                             slideOutHorizontally(
                                 animationSpec = MotionTokens.smoothPlacement(),
-                                targetOffsetX = { (-it * 0.15f * slideDirection).toInt() }
+                                targetOffsetX = { (-it * 0.12f * slideDirection).toInt() }
                             )
-                ) using SizeTransform(
-                    clip = false,
-                    sizeAnimationSpec = { _, _ -> MotionTokens.smoothPlacement() }
-                )
+                    )
             },
             label = "cloud_service_card_transition",
             modifier = Modifier.fillMaxWidth()
@@ -643,6 +692,12 @@ private fun CloudServiceConfigurationCard(
     }
 }
 
+
+
+// endregion
+
+// region 3. 核心表单与服务内容
+
 @Composable
 private fun WebDavConfigurationContent(
     uiState: AccountsUiState,
@@ -660,7 +715,7 @@ private fun WebDavConfigurationContent(
     if (showClearConfirmDialog) {
         AperireConfirmDialog(
             title = stringResource(R.string.accounts_clear_config),
-            message = uiState.draftConfig.serverUrl.ifBlank { stringResource(R.string.accounts_service_webdav) },
+            message = stringResource(R.string.accounts_clear_config_confirm),
             isDestructive = true,
             confirmText = stringResource(R.string.action_confirm),
             dismissText = stringResource(R.string.action_cancel),
@@ -680,7 +735,6 @@ private fun WebDavConfigurationContent(
             .fillMaxWidth()
             .padding(16.dp)
     ) {
-        // 服务器地址
         OutlinedTextField(
             value = uiState.draftConfig.serverUrl,
             onValueChange = onServerUrlChange,
@@ -692,7 +746,6 @@ private fun WebDavConfigurationContent(
             modifier = Modifier.fillMaxWidth()
         )
 
-        // 账号/用户名
         OutlinedTextField(
             value = uiState.draftConfig.username,
             onValueChange = onUsernameChange,
@@ -703,7 +756,6 @@ private fun WebDavConfigurationContent(
             modifier = Modifier.fillMaxWidth()
         )
 
-        // 密码
         OutlinedTextField(
             value = uiState.draftConfig.password,
             onValueChange = onPasswordChange,
@@ -724,7 +776,6 @@ private fun WebDavConfigurationContent(
             modifier = Modifier.fillMaxWidth()
         )
 
-        // 远端工作目录
         OutlinedTextField(
             value = uiState.draftConfig.rootDirectory,
             onValueChange = onRootDirChange,
@@ -744,19 +795,21 @@ private fun WebDavConfigurationContent(
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        // 底部操作按钮行
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            OutlinedButton(
-                onClick = onTestConnection,
-                enabled = uiState.taskState == AccountTaskState.Idle && uiState.draftConfig.isValid,
-                shape = PillShape
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                when (uiState.taskState) {
-                    AccountTaskState.TestingConnection -> {
+                OutlinedButton(
+                    onClick = onTestConnection,
+                    enabled = uiState.taskState == AccountTaskState.Idle && uiState.draftConfig.isValid,
+                    shape = PillShape
+                ) {
+                    if (uiState.taskState == AccountTaskState.TestingConnection) {
                         CircularProgressIndicator(
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(16.dp),
@@ -765,38 +818,28 @@ private fun WebDavConfigurationContent(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                     }
-                    else -> Unit
+                    Text(stringResource(R.string.accounts_test_connection))
                 }
-                Text(stringResource(R.string.accounts_test_connection))
+
+                if (uiState.savedConfig.isValid) {
+                    OutlinedButton(
+                        onClick = { showClearConfirmDialog = true },
+                        shape = PillShape,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        )
+                    ) {
+                        Text(stringResource(R.string.accounts_clear_config))
+                    }
+                }
             }
 
-            val isSavedAndMatching = uiState.savedConfig.isValid && uiState.draftConfig == uiState.savedConfig
-
             Button(
-                onClick = {
-                    if (isSavedAndMatching) {
-                        showClearConfirmDialog = true
-                    } else {
-                        onSaveConfig()
-                    }
-                },
-                enabled = if (isSavedAndMatching) true else uiState.draftConfig.isValid,
-                shape = PillShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isSavedAndMatching) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    contentColor = if (isSavedAndMatching) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
-                )
+                onClick = onSaveConfig,
+                enabled = uiState.draftConfig.isValid && uiState.draftConfig != uiState.savedConfig,
+                shape = PillShape
             ) {
-                AnimatedContent(
-                    targetState = isSavedAndMatching,
-                    label = "webdav_save_clear_button_text"
-                ) { isMatching ->
-                    Text(
-                        text = stringResource(
-                            if (isMatching) R.string.accounts_clear_config else R.string.accounts_save_config
-                        )
-                    )
-                }
+                Text(stringResource(R.string.accounts_save_config))
             }
         }
     }
@@ -817,7 +860,6 @@ private fun GoogleDriveConfigurationContent(
             .padding(20.dp)
     ) {
         if (isConnected) {
-            // 1. 登录账号条目
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = stringResource(R.string.accounts_google_account_label),
@@ -832,7 +874,6 @@ private fun GoogleDriveConfigurationContent(
                 )
             }
 
-            // 2. 存储路径说明条目
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = stringResource(R.string.accounts_google_scope_label),
@@ -847,23 +888,21 @@ private fun GoogleDriveConfigurationContent(
                 )
             }
 
-            // 3. 账号管理退出操作
             Row(
                 horizontalArrangement = Arrangement.End,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 OutlinedButton(
                     onClick = onSignOut,
-                    shape = PillShape
-                ) {
-                    Text(
-                        text = stringResource(R.string.accounts_google_sign_out),
-                        color = MaterialTheme.colorScheme.error
+                    shape = PillShape,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
                     )
+                ) {
+                    Text(text = stringResource(R.string.accounts_google_sign_out))
                 }
             }
         } else {
-            // 未连接状态：极简单动作卡 (去除大 Logo 装饰，排版靠左通透)
             Text(
                 text = stringResource(R.string.accounts_google_desc),
                 style = MaterialTheme.typography.bodyMedium,
@@ -916,6 +955,17 @@ private fun GoogleDriveConfigurationContent(
     }
 }
 
+// endregion
+
+// region 4. 辅助模型与扩展工具
+
+private data class AccountStatusBadge(
+    val containerColor: Color,
+    val contentColor: Color,
+    val text: String,
+    val icon: ImageVector? = null
+)
+
 @Composable
 private fun AutoSyncInterval.label(): String = when (this) {
     AutoSyncInterval.EVERY_6_HOURS -> stringResource(R.string.accounts_auto_sync_interval_6h)
@@ -924,115 +974,10 @@ private fun AutoSyncInterval.label(): String = when (this) {
     AutoSyncInterval.WEEKLY -> stringResource(R.string.accounts_auto_sync_interval_weekly)
 }
 
-@Composable
-private fun AutoSyncSectionGroup(
-    syncSettings: SyncSettings,
-    onToggleEnabled: (Boolean) -> Unit,
-    onEditScope: () -> Unit,
-    onToggleOnAppStart: (Boolean) -> Unit,
-    onToggleOnExitReader: (Boolean) -> Unit,
-    onToggleWifiOnly: (Boolean) -> Unit,
-    onSelectInterval: (AutoSyncInterval) -> Unit
-) {
-    SegmentedGroup(
-        outerCorner = 22.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        item(key = "auto_sync_enabled") {
-            SegmentedSwitchItem(
-                title = stringResource(R.string.accounts_auto_sync_switch),
-                subtitle = stringResource(R.string.accounts_auto_sync_switch_desc),
-                icon = Icons.Default.Sync,
-                checked = syncSettings.autoSyncEnabled,
-                onCheckedChange = onToggleEnabled
-            )
-        }
-
-        item(key = "auto_sync_scope") {
-            SegmentedNavigationItem(
-                title = stringResource(R.string.accounts_auto_sync_scope),
-                subtitle = formatDataScopeSummary(syncSettings.autoSyncScope),
-                icon = Icons.Default.Tune,
-                onClick = onEditScope
-            )
-        }
-
-        item(key = "auto_sync_on_start") {
-            SegmentedSwitchItem(
-                title = stringResource(R.string.accounts_auto_sync_on_start),
-                subtitle = stringResource(R.string.accounts_auto_sync_on_start_desc),
-                icon = Icons.Default.CloudDownload,
-                checked = syncSettings.autoSyncOnAppStart,
-                onCheckedChange = onToggleOnAppStart
-            )
-        }
-
-        item(key = "auto_sync_on_exit") {
-            SegmentedSwitchItem(
-                title = stringResource(R.string.accounts_auto_sync_on_exit_reader),
-                subtitle = stringResource(R.string.accounts_auto_sync_on_exit_reader_desc),
-                icon = Icons.Default.CloudUpload,
-                checked = syncSettings.autoSyncOnExitReader,
-                onCheckedChange = onToggleOnExitReader
-            )
-        }
-
-        item(key = "auto_sync_wifi_only") {
-            SegmentedSwitchItem(
-                title = stringResource(R.string.accounts_auto_sync_wifi_only),
-                subtitle = stringResource(R.string.accounts_auto_sync_wifi_only_desc),
-                icon = Icons.Default.Wifi,
-                checked = syncSettings.autoSyncWifiOnly,
-                onCheckedChange = onToggleWifiOnly
-            )
-        }
-
-        item(key = "auto_sync_interval") {
-            SegmentedDropdownItem(
-                title = stringResource(R.string.accounts_auto_sync_interval),
-                selectedValue = syncSettings.autoSyncInterval,
-                options = AutoSyncInterval.entries,
-                onOptionSelected = onSelectInterval,
-                icon = Icons.Default.Schedule,
-                labelProvider = { it.label() }
-            )
-        }
-    }
-}
-
-@Composable
-private fun CloudActionsGroup(
-    taskState: AccountTaskState,
-    onUploadSnapshot: () -> Unit,
-    onSyncSnapshot: () -> Unit
-) {
-    val actionsEnabled = taskState == AccountTaskState.Idle
-    SegmentedGroup(
-        outerCorner = 22.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        // 动作 1：上传快照到云端
-        item {
-            SegmentedNavigationItem(
-                title = stringResource(R.string.accounts_action_upload_title),
-                subtitle = stringResource(R.string.accounts_action_upload_desc),
-                icon = Icons.Default.CloudUpload,
-                enabled = actionsEnabled,
-                onClick = onUploadSnapshot
-            )
-        }
-
-        // 动作 2：从云端同步/拉取数据
-        item {
-            SegmentedNavigationItem(
-                title = stringResource(R.string.accounts_action_sync_title),
-                subtitle = stringResource(R.string.accounts_action_sync_desc),
-                icon = Icons.Default.CloudDownload,
-                enabled = actionsEnabled,
-                onClick = onSyncSnapshot
-            )
-        }
-    }
+private tailrec fun android.content.Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 @Preview(name = "Accounts Settings Preview", showBackground = true)
@@ -1045,3 +990,5 @@ private fun AccountsSettingsContentPreview() {
         )
     }
 }
+
+// endregion

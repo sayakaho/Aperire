@@ -5,48 +5,47 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
-import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
-import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
-import androidx.compose.runtime.remember
-import com.dollchestra.aperire.domain.system.resolveUserProfile
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
+import com.dollchestra.aperire.domain.system.resolveUserProfile
+import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
+import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveUserAvatar
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
-import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import androidx.compose.ui.tooling.preview.Preview
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 
-/**
- * 设置主界面顶级导航分类枚举。
- */
 enum class SettingsCategory(
     @get:StringRes val titleRes: Int,
     @get:StringRes val descRes: Int,
@@ -86,35 +85,30 @@ enum class SettingsCategory(
 
 sealed interface SettingsAction {
     data class NavigateToCategory(val category: SettingsCategory) : SettingsAction
-    data class PrewarmCategory(val category: SettingsCategory) : SettingsAction
     data object OpenAccount : SettingsAction
-    data object PrewarmAccount : SettingsAction
 }
 
-/**
- * 设置一级枢纽主页面。
- */
 @Composable
 fun SettingsScreen(
     googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
     webDavConfig: WebDavConfig = WebDavConfig(),
     onNavigateToCategory: (SettingsCategory) -> Unit = {},
-    onPrewarmCategory: (SettingsCategory) -> Unit = {},
     onAccountClick: () -> Unit = {},
-    onPrewarmAccount: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val handleAction = remember(onNavigateToCategory, onAccountClick) {
+        { action: SettingsAction ->
+            when (action) {
+                is SettingsAction.NavigateToCategory -> onNavigateToCategory(action.category)
+                SettingsAction.OpenAccount -> onAccountClick()
+            }
+        }
+    }
+
     SettingsContent(
         googleProfile = googleProfile,
         webDavConfig = webDavConfig,
-        onAction = { action ->
-            when (action) {
-                is SettingsAction.NavigateToCategory -> onNavigateToCategory(action.category)
-                is SettingsAction.PrewarmCategory -> onPrewarmCategory(action.category)
-                SettingsAction.OpenAccount -> onAccountClick()
-                SettingsAction.PrewarmAccount -> onPrewarmAccount()
-            }
-        },
+        onAction = handleAction,
         actions = actions,
     )
 }
@@ -141,14 +135,12 @@ fun SettingsContent(
         ) {
             segmentedGroup(
                 keyPrefix = "account_section",
-                outerCorner = 22.dp,
-                bottomSpacing = 14.dp,
+                bottomSpacing = 16.dp,
             ) {
                 item(key = "account_card", contentType = "account_card") {
                     SettingsAccountCard(
                         googleProfile = googleProfile,
                         webDavConfig = webDavConfig,
-                        onPressDown = { onAction(SettingsAction.PrewarmAccount) },
                         onClick = { onAction(SettingsAction.OpenAccount) }
                     )
                 }
@@ -156,7 +148,6 @@ fun SettingsContent(
 
             segmentedGroup(
                 keyPrefix = "settings_categories",
-                outerCorner = 22.dp,
             ) {
                 items(
                     items = SettingsCategory.entries,
@@ -167,7 +158,6 @@ fun SettingsContent(
                         title = stringResource(category.titleRes),
                         subtitle = stringResource(category.descRes),
                         icon = category.icon,
-                        onPressDown = { onAction(SettingsAction.PrewarmCategory(category)) },
                         onClick = { onAction(SettingsAction.NavigateToCategory(category)) }
                     )
                 }
@@ -180,7 +170,6 @@ fun SettingsContent(
 private fun SettingsAccountCard(
     googleProfile: GoogleAccountProfile,
     webDavConfig: WebDavConfig,
-    onPressDown: () -> Unit,
     onClick: () -> Unit
 ) {
     val userProfile = remember(googleProfile, webDavConfig) {
@@ -196,7 +185,6 @@ private fun SettingsAccountCard(
     }
 
     ExpressiveSegmentedListItem(
-        onPressDown = onPressDown,
         onClick = onClick,
         leadingContent = {
             ExpressiveUserAvatar(
@@ -228,27 +216,60 @@ private fun SettingsAccountCard(
                             shape = PillShape,
                             color = MaterialTheme.colorScheme.primaryContainer
                         ) {
-                            Text(
-                                text = "Google Drive",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Cloud,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.accounts_service_google_drive),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
                         }
                     }
                     if (webDavConfig.isValid) {
+                        val isDual = googleProfile.isConfigured
+                        val containerColor = if (isDual) {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        }
+                        val contentColor = if (isDual) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        }
                         Surface(
                             shape = PillShape,
-                            color = MaterialTheme.colorScheme.primaryContainer
+                            color = containerColor
                         ) {
-                            Text(
-                                text = "WebDAV",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Dns,
+                                    contentDescription = null,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.accounts_service_webdav),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = contentColor
+                                )
+                            }
                         }
                     }
                 }

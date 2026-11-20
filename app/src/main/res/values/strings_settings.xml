@@ -31,7 +31,16 @@
     <string name="appearance_language_zh_hans">Simplified Chinese</string>
     <string name="appearance_language_ja">Japanese</string>
     <string name="appearance_seed_color_custom">Custom Color</string>
+    <string name="appearance_seed_color_system_dynamic">System Dynamic Color</string>
     <string name="appearance_seed_color_dialog_title">Custom Theme Color</string>
+    <string name="color_preset_green">Green</string>
+    <string name="color_preset_coral">Coral</string>
+    <string name="color_preset_pink">Pink</string>
+    <string name="color_preset_purple">Purple</string>
+    <string name="color_preset_cyan">Cyan</string>
+    <string name="color_preset_amber">Amber</string>
+    <string name="color_preset_blue">Blue</string>
+    <string name="color_preset_teal">Teal</string>
     <string name="appearance_color_system_title">Color Style</string>
     <string name="appearance_palette_style">Palette Style</string>
     <string name="appearance_palette_tonal_spot">Tonal Spot</string>
@@ -53,7 +62,74 @@
     <string name="palette_preview_tonal_desc">14-level lightness tonal scale (0–100) generated from theme color</string>
     <string name="palette_preview_roles_title">Semantic Color Roles</string>
     <string name="palette_preview_roles_desc">Surface containers, accents, and fixed role mappings</string>
+    <string name="palette_preview_fixed_roles">Fixed Roles</string>
+    <string name="palette_preview_surfaces_containers">Surfaces &amp; Containers</string>
+    <string name="palette_preview_inverse_utilities">Inverse &amp; Utilities</string>
+    <string name="palette_preview_spec_2025">Spec 2025 (MD3E)</string>
+    <string name="palette_preview_spec_2021">Spec 2021 (M3)</string>
     <string name="palette_preview_copied">Copied %1$s</string>
+    <string name="palette_preview_clipboard_label">Color Code</string>
+
+    <!-- Color Roles & Palettes -->
+    <string name="color_role_palette_primary">Primary</string>
+    <string name="color_role_palette_secondary">Secondary</string>
+    <string name="color_role_palette_tertiary">Tertiary</string>
+    <string name="color_role_palette_neutral">Neutral</string>
+    <string name="color_role_palette_neutral_variant">Neutral Variant</string>
+
+    <string name="color_role_primary">Primary</string>
+    <string name="color_role_on_primary">On Primary</string>
+    <string name="color_role_primary_container">Primary Container</string>
+    <string name="color_role_on_primary_container">On Primary Container</string>
+
+    <string name="color_role_secondary">Secondary</string>
+    <string name="color_role_on_secondary">On Secondary</string>
+    <string name="color_role_secondary_container">Secondary Container</string>
+    <string name="color_role_on_secondary_container">On Secondary Container</string>
+
+    <string name="color_role_tertiary">Tertiary</string>
+    <string name="color_role_on_tertiary">On Tertiary</string>
+    <string name="color_role_tertiary_container">Tertiary Container</string>
+    <string name="color_role_on_tertiary_container">On Tertiary Container</string>
+
+    <string name="color_role_error">Error</string>
+    <string name="color_role_on_error">On Error</string>
+    <string name="color_role_error_container">Error Container</string>
+    <string name="color_role_on_error_container">On Error Container</string>
+
+    <string name="color_role_primary_fixed">Primary Fixed</string>
+    <string name="color_role_primary_fixed_dim">Primary Fixed Dim</string>
+    <string name="color_role_on_primary_fixed">On Primary Fixed</string>
+    <string name="color_role_on_primary_fixed_variant">On Primary Fixed Variant</string>
+
+    <string name="color_role_secondary_fixed">Secondary Fixed</string>
+    <string name="color_role_secondary_fixed_dim">Secondary Fixed Dim</string>
+    <string name="color_role_on_secondary_fixed">On Secondary Fixed</string>
+    <string name="color_role_on_secondary_fixed_variant">On Secondary Fixed Variant</string>
+
+    <string name="color_role_tertiary_fixed">Tertiary Fixed</string>
+    <string name="color_role_tertiary_fixed_dim">Tertiary Fixed Dim</string>
+    <string name="color_role_on_tertiary_fixed">On Tertiary Fixed</string>
+    <string name="color_role_on_tertiary_fixed_variant">On Tertiary Fixed Variant</string>
+
+    <string name="color_role_surface_dim">Surface Dim</string>
+    <string name="color_role_surface">Surface</string>
+    <string name="color_role_surface_bright">Surface Bright</string>
+    <string name="color_role_surface_container_lowest">Lowest</string>
+    <string name="color_role_surface_container_low">Low</string>
+    <string name="color_role_surface_container">Container</string>
+    <string name="color_role_surface_container_high">High</string>
+    <string name="color_role_surface_container_highest">Highest</string>
+    <string name="color_role_on_surface">On Surface</string>
+    <string name="color_role_on_surface_variant">On Surface Variant</string>
+    <string name="color_role_outline">Outline</string>
+    <string name="color_role_outline_variant">Outline Variant</string>
+
+    <string name="color_role_inverse_surface">Inverse Surface</string>
+    <string name="color_role_inverse_on_surface">Inverse On Surface</string>
+    <string name="color_role_inverse_primary">Inverse Primary</string>
+    <string name="color_role_scrim">Scrim</string>
+    <string name="color_role_shadow">Shadow</string>
 
     <!-- Storage & Cache Breakdown -->
     <string name="data_backup_title">Storage &amp; Cache</string>
@@ -101,12 +177,13 @@
     <string name="data_backup_export_scope_title">Select Backup Dimensions</string>
     <string name="data_backup_action_export">Export &amp; Save</string>
     <string name="data_backup_restore_scope_title">Restore Data</string>
+    <string name="data_backup_restore_scope_title_with_summary">%1$s (%2$s)</string>
     <string name="data_backup_action_restore">Confirm Restore</string>
     <string name="data_backup_restore_summary_desc">%1$d books, %2$d notes, %3$d categories</string>
     <string name="data_backup_clear_cache_title">Clear Temporary Cache</string>
     <string name="data_backup_clear_cache_desc">%1$s MB temporary and rendering cache</string>
     <string name="data_backup_clear_cache_confirm">This will clear temporary files and web cache without affecting books or reading progress.</string>
-    <string name="data_backup_cache_cleared">Cleared %1$s cache</string>
+    <string name="data_backup_cache_cleared">Cleared %1$s MB cache</string>
     <string name="data_backup_clean_orphan_covers_title">Clean Orphan Covers</string>
     <string name="data_backup_clean_orphan_covers_desc">Scan and remove unused cover caches</string>
     <string name="data_backup_clean_covers_confirm">This will scan your cover cache and delete images belonging to removed books.</string>
@@ -143,6 +220,7 @@
     <string name="accounts_test_connection">Test Connection</string>
     <string name="accounts_save_config">Save Configuration</string>
     <string name="accounts_clear_config">Disconnect &amp; Clear Settings</string>
+    <string name="accounts_clear_config_confirm">Are you sure you want to disconnect and clear your WebDAV account configuration?</string>
     <string name="accounts_section_sync_content">Sync Content</string>
     <string name="accounts_sync_progress">Reading Progress</string>
     <string name="accounts_sync_progress_desc">Resume position and completion percentage</string>
@@ -194,6 +272,9 @@
     <string name="about_check_update">Check for Updates</string>
     <string name="about_check_update_desc">Click to check for latest release</string>
     <string name="about_checking_update">Checking for updates…</string>
+    <string name="about_check_update_latest">Already the latest version</string>
+    <string name="about_check_update_failed">Failed to check for updates</string>
+    <string name="about_error_open_browser">Unable to open web browser</string>
     <string name="about_update_available">New release %1$s available (Tap to download)</string>
     <string name="about_changelog">Changelog</string>
     <string name="about_changelog_desc">View release notes and version history</string>
@@ -204,6 +285,8 @@
     <string name="about_project_license_desc">Apache License 2.0</string>
     <string name="about_licenses">Open Source Licenses</string>
     <string name="about_licenses_desc">Third-party software libraries and dependencies</string>
+    <string name="about_licenses_error">Unable to load licenses</string>
+    <string name="about_licenses_retry">Retry</string>
     <string name="about_privacy_policy">Privacy Policy</string>
     <string name="about_privacy_policy_desc">Data storage and privacy protection statement</string>
     <string name="about_tagline">Built with Jetpack Compose &amp; Material 3 Expressive</string>
@@ -224,4 +307,7 @@
     <string name="accounts_msg_sync_google_failed">Sync from Google Drive failed: %1$s</string>
     <string name="accounts_msg_sync_ok">Synced from cloud</string>
     <string name="accounts_msg_sync_failed">Sync failed: %1$s</string>
+    <string name="accounts_error_unknown">Unknown error</string>
+    <string name="accounts_error_google_auth_incomplete">Google Drive authorization was not completed</string>
+    <string name="about_version_label">Aperire Version</string>
 </resources>

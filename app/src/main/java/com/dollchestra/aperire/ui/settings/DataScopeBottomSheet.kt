@@ -35,31 +35,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 
-@Composable
-internal fun formatDataScopeSummary(scope: DataScopeOptions): String {
-    if (scope.isAllSelected) return stringResource(R.string.backup_scope_summary_all)
-    if (!scope.hasAnySelected) return stringResource(R.string.backup_scope_summary_none)
-    val labels = buildList {
-        if (scope.readingProgress) add(stringResource(R.string.accounts_sync_progress))
-        if (scope.annotations) add(stringResource(R.string.accounts_sync_annotations))
-        if (scope.categories) add(stringResource(R.string.accounts_sync_categories))
-        if (scope.readingHistory) add(stringResource(R.string.accounts_sync_history))
-        if (scope.settings) add(stringResource(R.string.accounts_sync_settings))
-    }
-    return labels.joinToString(separator = stringResource(R.string.backup_scope_summary_separator))
-}
-
-/**
- * 数据维度范围选择模态抽屉（支持云端同步与本地数据备份/恢复）。
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DataScopeBottomSheet(
@@ -129,7 +114,6 @@ fun DataScopeBottomSheet(
             }
 
             SegmentedGroup(
-                outerCorner = 22.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 item(key = "scope_progress") {
@@ -212,5 +196,32 @@ fun DataScopeBottomSheet(
 
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+}
+
+@Composable
+internal fun formatDataScopeSummary(scope: DataScopeOptions): String {
+    if (scope.isAllSelected) return stringResource(R.string.backup_scope_summary_all)
+    if (!scope.hasAnySelected) return stringResource(R.string.backup_scope_summary_none)
+    val labels = buildList {
+        if (scope.readingProgress) add(stringResource(R.string.accounts_sync_progress))
+        if (scope.annotations) add(stringResource(R.string.accounts_sync_annotations))
+        if (scope.categories) add(stringResource(R.string.accounts_sync_categories))
+        if (scope.readingHistory) add(stringResource(R.string.accounts_sync_history))
+        if (scope.settings) add(stringResource(R.string.accounts_sync_settings))
+    }
+    return labels.joinToString(separator = stringResource(R.string.backup_scope_summary_separator))
+}
+
+@Preview(name = "Data Scope Bottom Sheet Preview", showBackground = true)
+@Composable
+private fun DataScopeBottomSheetPreview() {
+    AperireTheme {
+        DataScopeBottomSheet(
+            scope = DataScopeOptions.ALL,
+            onScopeChange = {},
+            onDismissRequest = {},
+            confirmText = stringResource(R.string.data_backup_action_export)
+        )
     }
 }

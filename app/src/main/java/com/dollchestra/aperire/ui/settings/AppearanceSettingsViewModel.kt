@@ -8,12 +8,12 @@ import android.os.LocaleList
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
-import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.domain.system.AppLanguage
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,7 +29,7 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
     val settings: StateFlow<AppearanceSettings> = appearanceStore.settingsFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = AppearanceSettingsStore.getInitialSettingsSync(application)
+        initialValue = AppearanceSettings.DEFAULT
     )
 
     private val _currentLanguage = MutableStateFlow(getCurrentAppLanguage(application))
@@ -37,31 +37,56 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
 
     fun setDarkMode(mode: DarkModePreference) {
         viewModelScope.launch {
-            appearanceStore.updateDarkMode(mode)
+            try {
+                appearanceStore.updateDarkMode(mode)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
         }
     }
 
     fun setAmoledDark(enabled: Boolean) {
         viewModelScope.launch {
-            appearanceStore.updateAmoledDark(enabled)
+            try {
+                appearanceStore.updateAmoledDark(enabled)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
         }
     }
 
     fun setSeedColor(hex: String) {
         viewModelScope.launch {
-            appearanceStore.updateSeedColor(hex)
+            try {
+                appearanceStore.updateSeedColor(hex)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
         }
     }
 
     fun setPaletteStyle(style: PaletteStylePreference) {
         viewModelScope.launch {
-            appearanceStore.updatePaletteStyle(style)
+            try {
+                appearanceStore.updatePaletteStyle(style)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
         }
     }
 
     fun setSpecVersion(version: ColorSpecVersion) {
         viewModelScope.launch {
-            appearanceStore.updateSpecVersion(version)
+            try {
+                appearanceStore.updateSpecVersion(version)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -71,16 +96,27 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
     }
 }
 
+private const val LANGUAGE_PREFS_NAME = "app_language_settings"
+private const val KEY_APP_LANGUAGE = "app_language_tag"
+
 internal fun getCurrentAppLanguage(context: Context): AppLanguage {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val localeManager = context.getSystemService(LocaleManager::class.java)
         val tags = localeManager?.applicationLocales?.toLanguageTags()
-        return AppLanguage.fromTag(tags)
+        val lang = AppLanguage.fromTag(tags)
+        if (lang != AppLanguage.System) return lang
     }
-    return AppLanguage.System
+    val prefs = context.getSharedPreferences(LANGUAGE_PREFS_NAME, Context.MODE_PRIVATE)
+    val savedTag = prefs.getString(KEY_APP_LANGUAGE, null)
+    return AppLanguage.fromTag(savedTag)
 }
 
 internal fun applyAppLanguage(context: Context, language: AppLanguage) {
+    context.getSharedPreferences(LANGUAGE_PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putString(KEY_APP_LANGUAGE, language.tag)
+        .apply()
+
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val localeManager = context.getSystemService(LocaleManager::class.java)
         localeManager?.applicationLocales = if (language.tag.isEmpty()) {
@@ -89,15 +125,26 @@ internal fun applyAppLanguage(context: Context, language: AppLanguage) {
             LocaleList.forLanguageTags(language.tag)
         }
     } else {
-        val locale = if (language.tag.isEmpty()) {
-            Locale.getDefault()
-        } else {
-            Locale.forLanguageTag(language.tag)
+        try {
+            val appCompatDelegateClass = Class.forName("androidx.appcompat.app.AppCompatDelegate")
+            val localeListCompatClass = Class.forName("androidx.core.os.LocaleListCompat")
+            val forLanguageTags = localeListCompatClass.getMethod("forLanguageTags", String::class.java)
+            val emptyLocaleList = localeListCompatClass.getMethod("getEmptyLocaleList")
+            val setApplicationLocales = appCompatDelegateClass.getMethod("setApplicationLocales", localeListCompatClass)
+
+            val locales = if (language.tag.isEmpty()) {
+                emptyLocaleList.invoke(null)
+            } else {
+                forLanguageTags.invoke(null, language.tag)
+            }
+            setApplicationLocales.invoke(null, locales)
+        } catch (_: Throwable) {
+            val locale = if (language.tag.isEmpty()) Locale.getDefault() else Locale.forLanguageTag(language.tag)
+            val res = context.resources
+            val config = res.configuration
+            config.setLocale(locale)
+            @Suppress("DEPRECATION")
+            res.updateConfiguration(config, res.displayMetrics)
         }
-        val resources = context.resources
-        val config = resources.configuration
-        config.setLocale(locale)
-        @Suppress("DEPRECATION")
-        resources.updateConfiguration(config, resources.displayMetrics)
     }
 }

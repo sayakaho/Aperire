@@ -31,7 +31,16 @@
     <string name="appearance_language_zh_hans">简体中文</string>
     <string name="appearance_language_ja">日本語</string>
     <string name="appearance_seed_color_custom">自定义颜色</string>
+    <string name="appearance_seed_color_system_dynamic">系统动态壁纸色彩</string>
     <string name="appearance_seed_color_dialog_title">自定义主题色</string>
+    <string name="color_preset_green">森林绿</string>
+    <string name="color_preset_coral">珊瑚粉</string>
+    <string name="color_preset_pink">蔷薇红</string>
+    <string name="color_preset_purple">罗兰紫</string>
+    <string name="color_preset_cyan">青空蓝</string>
+    <string name="color_preset_amber">琥珀黄</string>
+    <string name="color_preset_blue">深海蓝</string>
+    <string name="color_preset_teal">冷杉青</string>
     <string name="appearance_color_system_title">色彩风格</string>
     <string name="appearance_palette_style">配色风格</string>
     <string name="appearance_palette_tonal_spot">Tonal Spot</string>
@@ -53,7 +62,74 @@
     <string name="palette_preview_tonal_desc">由主题色生成的 14 级明度色阶 (0–100)</string>
     <string name="palette_preview_roles_title">语义角色 (Color Roles)</string>
     <string name="palette_preview_roles_desc">表面容器、强调色与固定角色映射</string>
+    <string name="palette_preview_fixed_roles">固定角色 (Fixed Roles)</string>
+    <string name="palette_preview_surfaces_containers">表面与容器 (Surfaces &amp; Containers)</string>
+    <string name="palette_preview_inverse_utilities">反色与工具 (Inverse &amp; Utilities)</string>
+    <string name="palette_preview_spec_2025">Spec 2025 (MD3E)</string>
+    <string name="palette_preview_spec_2021">Spec 2021 (M3)</string>
     <string name="palette_preview_copied">已复制 %1$s</string>
+    <string name="palette_preview_clipboard_label">颜色代码</string>
+
+    <!-- 色彩角色与调色板 -->
+    <string name="color_role_palette_primary">主色调 (Primary)</string>
+    <string name="color_role_palette_secondary">次色调 (Secondary)</string>
+    <string name="color_role_palette_tertiary">第三色调 (Tertiary)</string>
+    <string name="color_role_palette_neutral">中性色 (Neutral)</string>
+    <string name="color_role_palette_neutral_variant">中性变体 (Neutral Variant)</string>
+
+    <string name="color_role_primary">主色 (Primary)</string>
+    <string name="color_role_on_primary">主色前景色</string>
+    <string name="color_role_primary_container">主色容器</string>
+    <string name="color_role_on_primary_container">主色容器前景色</string>
+
+    <string name="color_role_secondary">次色 (Secondary)</string>
+    <string name="color_role_on_secondary">次色前景色</string>
+    <string name="color_role_secondary_container">次色容器</string>
+    <string name="color_role_on_secondary_container">次色容器前景色</string>
+
+    <string name="color_role_tertiary">第三色 (Tertiary)</string>
+    <string name="color_role_on_tertiary">第三色前景色</string>
+    <string name="color_role_tertiary_container">第三色容器</string>
+    <string name="color_role_on_tertiary_container">第三色容器前景色</string>
+
+    <string name="color_role_error">错误色 (Error)</string>
+    <string name="color_role_on_error">错误前景色</string>
+    <string name="color_role_error_container">错误容器</string>
+    <string name="color_role_on_error_container">错误容器前景色</string>
+
+    <string name="color_role_primary_fixed">固定主色</string>
+    <string name="color_role_primary_fixed_dim">固定暗主色</string>
+    <string name="color_role_on_primary_fixed">固定主色前景色</string>
+    <string name="color_role_on_primary_fixed_variant">固定主色变体前景色</string>
+
+    <string name="color_role_secondary_fixed">固定次色</string>
+    <string name="color_role_secondary_fixed_dim">固定暗次色</string>
+    <string name="color_role_on_secondary_fixed">固定次色前景色</string>
+    <string name="color_role_on_secondary_fixed_variant">固定次色变体前景色</string>
+
+    <string name="color_role_tertiary_fixed">固定第三色</string>
+    <string name="color_role_tertiary_fixed_dim">固定暗第三色</string>
+    <string name="color_role_on_tertiary_fixed">固定第三色前景色</string>
+    <string name="color_role_on_tertiary_fixed_variant">固定第三色变体前景色</string>
+
+    <string name="color_role_surface_dim">暗表面 (Surface Dim)</string>
+    <string name="color_role_surface">标准表面 (Surface)</string>
+    <string name="color_role_surface_bright">亮表面 (Surface Bright)</string>
+    <string name="color_role_surface_container_lowest">极低容器 (Lowest)</string>
+    <string name="color_role_surface_container_low">低容器 (Low)</string>
+    <string name="color_role_surface_container">标准容器 (Container)</string>
+    <string name="color_role_surface_container_high">高容器 (High)</string>
+    <string name="color_role_surface_container_highest">极高容器 (Highest)</string>
+    <string name="color_role_on_surface">表面前景色</string>
+    <string name="color_role_on_surface_variant">表面变体前景色</string>
+    <string name="color_role_outline">轮廓线 (Outline)</string>
+    <string name="color_role_outline_variant">弱轮廓线 (Outline Variant)</string>
+
+    <string name="color_role_inverse_surface">反转表面</string>
+    <string name="color_role_inverse_on_surface">反转表面前景色</string>
+    <string name="color_role_inverse_primary">反转主色</string>
+    <string name="color_role_scrim">半透明遮罩 (Scrim)</string>
+    <string name="color_role_shadow">阴影 (Shadow)</string>
 
     <!-- 存储与缓存明细 (Storage & Cache Breakdown) -->
     <string name="data_backup_title">存储与缓存</string>
@@ -101,12 +177,13 @@
     <string name="data_backup_export_scope_title">选择备份范围</string>
     <string name="data_backup_action_export">导出并保存</string>
     <string name="data_backup_restore_scope_title">恢复备份数据</string>
+    <string name="data_backup_restore_scope_title_with_summary">%1$s（%2$s）</string>
     <string name="data_backup_action_restore">确认恢复</string>
     <string name="data_backup_restore_summary_desc">%1$d 本书进度、%2$d 条笔记、%3$d 个分类</string>
     <string name="data_backup_clear_cache_title">清理临时缓存</string>
     <string name="data_backup_clear_cache_desc">%1$s MB 临时与渲染缓存</string>
     <string name="data_backup_clear_cache_confirm">将清理应用临时文件与 Web 缓存，不影响书籍本体与阅读记录。</string>
-    <string name="data_backup_cache_cleared">已释放 %1$s 缓存空间</string>
+    <string name="data_backup_cache_cleared">已释放 %1$s MB 缓存空间</string>
     <string name="data_backup_clean_orphan_covers_title">清理孤立封面</string>
     <string name="data_backup_clean_orphan_covers_desc">扫描并移除已被删除图书遗留的封面图片</string>
     <string name="data_backup_clean_covers_confirm">将扫描封面目录并删除已移出书架的图书遗留封面。</string>
@@ -143,6 +220,7 @@
     <string name="accounts_test_connection">测试连接</string>
     <string name="accounts_save_config">保存配置</string>
     <string name="accounts_clear_config">断开并清除配置</string>
+    <string name="accounts_clear_config_confirm">确定要断开连接并清除当前 WebDAV 账户配置吗？</string>
     <string name="accounts_section_sync_content">同步内容</string>
     <string name="accounts_sync_progress">阅读进度</string>
     <string name="accounts_sync_progress_desc">断点续读位置与完成百分比</string>
@@ -194,6 +272,9 @@
     <string name="about_check_update">检查更新</string>
     <string name="about_check_update_desc">点击检查 GitHub 最新发布版本</string>
     <string name="about_checking_update">正在检查更新…</string>
+    <string name="about_check_update_latest">当前已是最新版本</string>
+    <string name="about_check_update_failed">检查更新失败</string>
+    <string name="about_error_open_browser">无法打开网页浏览器</string>
     <string name="about_update_available">发现新版本 %1$s（点击前往下载）</string>
     <string name="about_changelog">更新日志</string>
     <string name="about_changelog_desc">查看版本发布说明与变更历史</string>
@@ -204,6 +285,8 @@
     <string name="about_project_license_desc">Apache License 2.0</string>
     <string name="about_licenses">开源许可</string>
     <string name="about_licenses_desc">第三方开源库与组件依赖</string>
+    <string name="about_licenses_error">加载开源许可失败</string>
+    <string name="about_licenses_retry">重试</string>
     <string name="about_privacy_policy">隐私政策</string>
     <string name="about_privacy_policy_desc">数据存储与隐私保护声明</string>
     <string name="about_tagline">基于 Jetpack Compose 与 Material 3 Expressive 构建</string>
@@ -224,4 +307,7 @@
     <string name="accounts_msg_sync_google_failed">Google Drive 同步失败：%1$s</string>
     <string name="accounts_msg_sync_ok">已从云端同步</string>
     <string name="accounts_msg_sync_failed">同步失败：%1$s</string>
+    <string name="accounts_error_unknown">未知错误</string>
+    <string name="accounts_error_google_auth_incomplete">Google Drive 授权未完成</string>
+    <string name="about_version_label">Aperire 版本</string>
 </resources>

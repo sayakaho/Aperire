@@ -3,7 +3,9 @@ package com.dollchestra.aperire.ui.settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,7 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,12 +30,9 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
-import com.dollchestra.aperire.ui.components.labelRes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,6 +50,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,27 +60,28 @@ import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
+import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.getSystemDynamicSwatch
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
 import com.dollchestra.aperire.ui.designsystem.theme.toMaterialKolorStyle
 import com.materialkolor.MaterialKolors
 import com.materialkolor.ktx.toDynamicScheme
-import com.materialkolor.palettes.TonalPalette
 import com.materialkolor.scheme.DynamicScheme
-import androidx.compose.ui.tooling.preview.Preview
-import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import java.util.Locale
 
-/**
- * 调色板与语义色彩角色全景预览界面。
- */
+// region 1. 入口与配置契约
+
+private val StandardTones = listOf(0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 98, 99, 100)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PalettePreviewScreen(
     settings: AppearanceSettings,
-    onUpdateDarkMode: (DarkModePreference) -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -94,10 +94,6 @@ fun PalettePreviewScreen(
         }
     }
 
-    // 允许用户在预览界面实时调试调色盘风格与色彩规范版本
-    var previewStyle by remember(settings.paletteStyle) { mutableStateOf(settings.paletteStyle) }
-    var previewSpec by remember(settings.specVersion) { mutableStateOf(settings.specVersion) }
-
     val systemInDark = isSystemInDarkTheme()
     val isAppDark = when (settings.darkMode) {
         DarkModePreference.System -> systemInDark
@@ -105,103 +101,178 @@ fun PalettePreviewScreen(
         DarkModePreference.Dark -> true
     }
 
-    // 计算当前动态色彩方案（随全局明暗模式实时响应）
-    val dynamicScheme = remember(currentSeedColor, previewStyle, isAppDark) {
+    var previewDark by remember(isAppDark) { mutableStateOf(isAppDark) }
+    var previewStyle by remember(settings.paletteStyle) { mutableStateOf(settings.paletteStyle) }
+    var previewSpec by remember(settings.specVersion) { mutableStateOf(settings.specVersion) }
+
+    val dynamicScheme = remember(currentSeedColor, previewStyle, previewDark) {
         currentSeedColor.toDynamicScheme(
-            isDark = isAppDark,
+            isDark = previewDark,
             style = previewStyle.toMaterialKolorStyle(),
             contrastLevel = 0.0
         )
     }
 
-    val colors = remember(dynamicScheme, previewSpec) {
+    val colors = remember(dynamicScheme, previewSpec, previewDark, settings.amoledDark) {
         MaterialKolors(
             scheme = dynamicScheme,
-            isAmoled = false,
+            isAmoled = settings.amoledDark && previewDark,
             isExtendedFidelity = (previewSpec == ColorSpecVersion.Spec2025)
         )
     }
 
-    AperireScaffold(
-        title = stringResource(R.string.palette_preview_title),
-        onBack = onBack,
-        actions = {
-            // 明暗模式切换（真正控制全局 App 的主题模式）
-            IconButton(
-                onClick = {
-                    val newMode = if (isAppDark) DarkModePreference.Light else DarkModePreference.Dark
-                    onUpdateDarkMode(newMode)
+    val tonalPalettes = remember(dynamicScheme) {
+        listOf(
+            R.string.color_role_palette_primary to dynamicScheme.primaryPalette,
+            R.string.color_role_palette_secondary to dynamicScheme.secondaryPalette,
+            R.string.color_role_palette_tertiary to dynamicScheme.tertiaryPalette,
+            R.string.color_role_palette_neutral to dynamicScheme.neutralPalette,
+            R.string.color_role_palette_neutral_variant to dynamicScheme.neutralVariantPalette
+        ).map { (nameRes, palette) ->
+            TonalPaletteData(
+                nameRes = nameRes,
+                tones = StandardTones.map { tone ->
+                    val colorArgb = palette.tone(tone)
+                    ToneSwatch(
+                        tone = tone,
+                        color = Color(colorArgb),
+                        hex = String.format(Locale.US, "#%06X", 0xFFFFFF and colorArgb)
+                    )
                 }
-            ) {
-                Icon(
-                    imageVector = if (isAppDark) Icons.Default.DarkMode else Icons.Default.LightMode,
-                    contentDescription = if (isAppDark) {
-                        stringResource(R.string.appearance_theme_mode_dark)
-                    } else {
-                        stringResource(R.string.appearance_theme_mode_light)
-                    },
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-        },
-        featherBleed = 0.dp,
-        contentHorizontalPadding = 0.dp,
-        contentTopSpacing = 0.dp,
-        contentBottomSpacing = 24.dp,
-    ) { innerPadding ->
-        LazyColumn(
-            contentPadding = PaddingValues(
-                bottom = innerPadding.calculateBottomPadding()
-            ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = innerPadding.calculateTopPadding())
-        ) {
-            // 种子色标识区域（普通项，随列表正常滑出）
-            item {
-                SeedColorHeader(
-                    seedColor = currentSeedColor,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp)
-                        .padding(top = 10.dp)
-                )
-            }
+            )
+        }
+    }
 
-            // 控制面板区域：调色盘风格与色彩规范版本（紧凑吸顶控制坞）
-            stickyHeader {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isWide = maxWidth >= 600.dp
+        val isRolesLandscape = maxWidth >= 680.dp
+
+        AperireScaffold(
+            title = stringResource(R.string.palette_preview_title),
+            onBack = onBack,
+            actions = {
+                IconButton(
+                    onClick = { previewDark = !previewDark }
+                ) {
+                    Icon(
+                        imageVector = if (previewDark) Icons.Default.DarkMode else Icons.Default.LightMode,
+                        contentDescription = stringResource(
+                            if (previewDark) R.string.appearance_theme_mode_dark else R.string.appearance_theme_mode_light
+                        ),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            extendedHeader = {
                 StickyPreviewControlsBar(
                     selectedStyle = previewStyle,
                     onStyleSelected = { previewStyle = it },
                     selectedSpec = previewSpec,
-                    onSpecSelected = { previewSpec = it }
+                    onSpecSelected = { previewSpec = it },
+                    isWide = isWide
                 )
             }
+        ) { contentPadding ->
+            LazyColumn(
+                contentPadding = contentPadding,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                item(key = "seed_color_header") {
+                    SeedColorHeader(seedColor = currentSeedColor)
+                }
 
-            // 模块 1：五大色调色阶全景 (图一)
-            item {
-                TonalPalettesSection(
-                    dynamicScheme = dynamicScheme,
-                    onCopyColor = { hex -> copyColorToClipboard(context, hex) },
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
+                item(key = "tonal_palettes") {
+                    TonalPalettesSection(
+                        tonalPalettes = tonalPalettes,
+                        isWide = isWide,
+                        onCopyColor = { hex -> copyColorToClipboard(context, hex) }
+                    )
+                }
 
-            // 模块 2：全套语义色彩角色映射 (图二)
-            item {
-                SemanticColorRolesSection(
-                    colors = colors,
-                    onCopyColor = { hex -> copyColorToClipboard(context, hex) },
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
+                item(key = "semantic_roles_header") {
+                    Column(modifier = Modifier.padding(horizontal = 4.dp)) {
+                        Text(
+                            text = stringResource(R.string.palette_preview_roles_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.palette_preview_roles_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                item(key = "semantic_roles_accent") {
+                    Surface(shape = CardShape, modifier = Modifier.fillMaxWidth()) {
+                        Box(modifier = Modifier.padding(16.dp)) {
+                            if (isRolesLandscape) {
+                                SemanticTonalRolesLandscapeRow(colors = colors, onCopyColor = { copyColorToClipboard(context, it) })
+                            } else {
+                                SemanticTonalRolesPortraitColumn(colors = colors, onCopyColor = { copyColorToClipboard(context, it) })
+                            }
+                        }
+                    }
+                }
+
+                item(key = "semantic_roles_fixed") {
+                    Surface(shape = CardShape, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = stringResource(R.string.palette_preview_fixed_roles),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            SemanticFixedRolesRow(colors = colors, isLandscape = isRolesLandscape, onCopyColor = { copyColorToClipboard(context, it) })
+                        }
+                    }
+                }
+
+                item(key = "semantic_roles_surfaces") {
+                    Surface(shape = CardShape, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = stringResource(R.string.palette_preview_surfaces_containers),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (isRolesLandscape) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    SemanticSurfacesBlock(colors = colors, onCopyColor = { copyColorToClipboard(context, it) }, modifier = Modifier.weight(3f))
+                                    SemanticInverseAndUtilitiesBlock(colors = colors, onCopyColor = { copyColorToClipboard(context, it) }, modifier = Modifier.weight(1f))
+                                }
+                            } else {
+                                SemanticSurfacesBlock(colors = colors, onCopyColor = { copyColorToClipboard(context, it) }, modifier = Modifier.fillMaxWidth())
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = stringResource(R.string.palette_preview_inverse_utilities),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                SemanticInverseAndUtilitiesBlock(colors = colors, onCopyColor = { copyColorToClipboard(context, it) }, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-/**
- * 种子色展示标头（普通滚动项）
- */
+// endregion
+
+// region 2. 状态流与交互骨架
+
 @Composable
 private fun SeedColorHeader(
     seedColor: Color,
@@ -220,7 +291,7 @@ private fun SeedColorHeader(
         )
         Spacer(modifier = Modifier.width(10.dp))
         Text(
-            text = String.format("#%06X", 0xFFFFFF and seedColor.toArgb()),
+            text = String.format(Locale.US, "#%06X", 0xFFFFFF and seedColor.toArgb()),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
@@ -228,31 +299,31 @@ private fun SeedColorHeader(
     }
 }
 
-/**
- * 紧凑吸顶控制坞（Sticky Preview Controls Bar）
- *
- * 剥离大标题以最高空间效率承载“色彩规范版本”与“调色盘风格”按键组。
- * 支持自适应屏幕：窄屏双行紧凑叠放，宽屏/平板单行横向并排。
- */
 @Composable
 private fun StickyPreviewControlsBar(
     selectedStyle: PaletteStylePreference,
     onStyleSelected: (PaletteStylePreference) -> Unit,
     selectedSpec: ColorSpecVersion,
     onSpecSelected: (ColorSpecVersion) -> Unit,
+    isWide: Boolean,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier.fillMaxWidth()
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            BoxWithConstraints(
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                val isWide = maxWidth >= 600.dp
                 if (isWide) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -266,7 +337,13 @@ private fun StickyPreviewControlsBar(
                             variant = ButtonGroupVariant.Connected,
                             modifier = Modifier.width(280.dp),
                             itemLabel = { spec ->
-                                if (spec == ColorSpecVersion.Spec2025) "Spec 2025 (MD3E)" else "Spec 2021 (M3)"
+                                stringResource(
+                                    if (spec == ColorSpecVersion.Spec2025) {
+                                        R.string.palette_preview_spec_2025
+                                    } else {
+                                        R.string.palette_preview_spec_2021
+                                    }
+                                )
                             }
                         )
 
@@ -290,7 +367,13 @@ private fun StickyPreviewControlsBar(
                             onItemSelected = onSpecSelected,
                             variant = ButtonGroupVariant.Connected,
                             itemLabel = { spec ->
-                                if (spec == ColorSpecVersion.Spec2025) "Spec 2025 (MD3E)" else "Spec 2021 (M3)"
+                                stringResource(
+                                    if (spec == ColorSpecVersion.Spec2025) {
+                                        R.string.palette_preview_spec_2025
+                                    } else {
+                                        R.string.palette_preview_spec_2021
+                                    }
+                                )
                             }
                         )
 
@@ -304,27 +387,18 @@ private fun StickyPreviewControlsBar(
                     }
                 }
             }
-
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                thickness = 0.5.dp
-            )
         }
     }
 }
 
-/**
- * 标准色阶阶度（0 到 100）
- */
-private val StandardTones = listOf(0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 98, 99, 100)
+// endregion
 
-/**
- * 模块 1：五大色调色系与色阶全景（对应图一）
- * 支持自适应屏幕：竖屏 5 列垂直并行叠放；横屏 5 行横向舒展展开。
- */
+// region 3. 渲染主干与全景模块
+
 @Composable
 private fun TonalPalettesSection(
-    dynamicScheme: DynamicScheme,
+    tonalPalettes: List<TonalPaletteData>,
+    isWide: Boolean,
     onCopyColor: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -348,54 +422,35 @@ private fun TonalPalettesSection(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            val palettes = remember(dynamicScheme) {
-                listOf(
-                    "Primary" to dynamicScheme.primaryPalette,
-                    "Secondary" to dynamicScheme.secondaryPalette,
-                    "Tertiary" to dynamicScheme.tertiaryPalette,
-                    "Neutral" to dynamicScheme.neutralPalette,
-                    "Neutral variant" to dynamicScheme.neutralVariantPalette
+            if (isWide) {
+                TonalPalettesLandscapeLayout(
+                    palettes = tonalPalettes,
+                    onCopyColor = onCopyColor
                 )
-            }
-
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val isWide = maxWidth >= 600.dp
-                if (isWide) {
-                    // 横屏/平板模式：每行一个色系，从左到右 14 阶（完全贴合图一）
-                    TonalPalettesLandscapeLayout(
-                        palettes = palettes,
-                        onCopyColor = onCopyColor
-                    )
-                } else {
-                    // 竖屏/窄屏模式：各色系作为纵列并排，从上到下由深至浅 14 阶自适应填充
-                    TonalPalettesPortraitLayout(
-                        palettes = palettes,
-                        onCopyColor = onCopyColor
-                    )
-                }
+            } else {
+                TonalPalettesPortraitLayout(
+                    palettes = tonalPalettes,
+                    onCopyColor = onCopyColor
+                )
             }
         }
     }
 }
 
-/**
- * 竖屏模式：纵向列排列色调阶度（5 列平铺）
- */
 @Composable
 private fun TonalPalettesPortraitLayout(
-    palettes: List<Pair<String, TonalPalette>>,
+    palettes: List<TonalPaletteData>,
     onCopyColor: (String) -> Unit
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        palettes.forEach { (name, palette) ->
+        palettes.forEach { palette ->
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.weight(1f)
             ) {
-                // 顶部标题：直接居中写在卡片底色上，无需多余包裹层
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -404,7 +459,7 @@ private fun TonalPalettesPortraitLayout(
                         .padding(horizontal = 2.dp)
                 ) {
                     Text(
-                        text = name.replace(" ", "\n"),
+                        text = stringResource(palette.nameRes),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
@@ -417,28 +472,28 @@ private fun TonalPalettesPortraitLayout(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // 14 个垂直叠放的色阶块整体圆角裁剪（Tone 0 到 Tone 100）
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(6.dp))
                 ) {
-                    StandardTones.forEach { tone ->
-                        val colorArgb = palette.tone(tone)
-                        val color = Color(colorArgb)
-                        val hex = String.format("#%06X", 0xFFFFFF and colorArgb)
-                        val textColor = if (tone <= 50) Color.White else Color(0xFF1E2329)
+                    palette.tones.forEach { swatch ->
+                        val textColor = if (swatch.tone <= 50) {
+                            MaterialTheme.colorScheme.surfaceBright
+                        } else {
+                            MaterialTheme.colorScheme.surfaceDim
+                        }
 
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(26.dp)
-                                .background(color)
-                                .clickable { onCopyColor(hex) }
+                                .background(swatch.color)
+                                .clickable { onCopyColor(swatch.hex) }
                         ) {
                             Text(
-                                text = tone.toString(),
+                                text = swatch.tone.toString(),
                                 color = textColor,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium
@@ -451,54 +506,50 @@ private fun TonalPalettesPortraitLayout(
     }
 }
 
-/**
- * 横屏模式：横向行排列色调阶度（完全贴合图一）
- */
 @Composable
 private fun TonalPalettesLandscapeLayout(
-    palettes: List<Pair<String, TonalPalette>>,
+    palettes: List<TonalPaletteData>,
     onCopyColor: (String) -> Unit
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        palettes.forEach { (name, palette) ->
+        palettes.forEach { palette ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                // 左侧标题
                 Text(
-                    text = name,
+                    text = stringResource(palette.nameRes),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.width(115.dp)
                 )
 
-                // 右侧横向 14 阶颜色排（连续无缝）
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(6.dp))
                 ) {
-                    StandardTones.forEach { tone ->
-                        val colorArgb = palette.tone(tone)
-                        val color = Color(colorArgb)
-                        val hex = String.format("#%06X", 0xFFFFFF and colorArgb)
-                        val textColor = if (tone <= 50) Color.White else Color(0xFF1E2329)
+                    palette.tones.forEach { swatch ->
+                        val textColor = if (swatch.tone <= 50) {
+                            MaterialTheme.colorScheme.surfaceBright
+                        } else {
+                            MaterialTheme.colorScheme.surfaceDim
+                        }
 
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(38.dp)
-                                .background(color)
-                                .clickable { onCopyColor(hex) }
+                                .background(swatch.color)
+                                .clickable { onCopyColor(swatch.hex) }
                         ) {
                             Text(
-                                text = tone.toString(),
+                                text = swatch.tone.toString(),
                                 color = textColor,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium
@@ -511,162 +562,68 @@ private fun TonalPalettesLandscapeLayout(
     }
 }
 
-/**
- * 模块 2：全套语义色彩角色映射（完全贴合图二布局与自适应）
- */
 @Composable
-private fun SemanticColorRolesSection(
-    colors: MaterialKolors,
-    onCopyColor: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = CardShape,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = stringResource(R.string.palette_preview_roles_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.palette_preview_roles_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val isWide = maxWidth >= 680.dp
-                if (isWide) {
-                    SemanticRolesLandscapeLayout(colors = colors, onCopyColor = onCopyColor)
-                } else {
-                    SemanticRolesPortraitLayout(colors = colors, onCopyColor = onCopyColor)
-                }
-            }
-        }
-    }
-}
-
-/**
- * 宽屏/横屏模式：高度还原图二的三大层级排布
- */
-@Composable
-private fun SemanticRolesLandscapeLayout(
+private fun SemanticTonalRolesLandscapeRow(
     colors: MaterialKolors,
     onCopyColor: (String) -> Unit
 ) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        // 第一层：Primary, Secondary, Tertiary 核心三列 + 右侧 Error
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            SemanticTonalStack(
-                role = "Primary",
-                color = colors.primary(),
-                onColor = colors.onPrimary(),
-                containerColor = colors.primaryContainer(),
-                onContainerColor = colors.onPrimaryContainer(),
-                onCopyColor = onCopyColor,
-                modifier = Modifier.weight(1f)
-            )
-            SemanticTonalStack(
-                role = "Secondary",
-                color = colors.secondary(),
-                onColor = colors.onSecondary(),
-                containerColor = colors.secondaryContainer(),
-                onContainerColor = colors.onSecondaryContainer(),
-                onCopyColor = onCopyColor,
-                modifier = Modifier.weight(1f)
-            )
-            SemanticTonalStack(
-                role = "Tertiary",
-                color = colors.tertiary(),
-                onColor = colors.onTertiary(),
-                containerColor = colors.tertiaryContainer(),
-                onContainerColor = colors.onTertiaryContainer(),
-                onCopyColor = onCopyColor,
-                modifier = Modifier.weight(1f)
-            )
-            SemanticTonalStack(
-                role = "Error",
-                color = colors.error(),
-                onColor = colors.onError(),
-                containerColor = colors.errorContainer(),
-                onContainerColor = colors.onErrorContainer(),
-                onCopyColor = onCopyColor,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        // 第二层：Fixed 角色组（Primary Fixed, Secondary Fixed, Tertiary Fixed 三列，与上方列对齐）
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            SemanticFixedStack(
-                role = "Primary",
-                fixedColor = colors.primaryFixed(),
-                fixedDimColor = colors.primaryFixedDim(),
-                onFixedColor = colors.onPrimaryFixed(),
-                onFixedVariantColor = colors.onPrimaryFixedVariant(),
-                onCopyColor = onCopyColor,
-                modifier = Modifier.weight(1f)
-            )
-            SemanticFixedStack(
-                role = "Secondary",
-                fixedColor = colors.secondaryFixed(),
-                fixedDimColor = colors.secondaryFixedDim(),
-                onFixedColor = colors.onSecondaryFixed(),
-                onFixedVariantColor = colors.onSecondaryFixedVariant(),
-                onCopyColor = onCopyColor,
-                modifier = Modifier.weight(1f)
-            )
-            SemanticFixedStack(
-                role = "Tertiary",
-                fixedColor = colors.tertiaryFixed(),
-                fixedDimColor = colors.tertiaryFixedDim(),
-                onFixedColor = colors.onTertiaryFixed(),
-                onFixedVariantColor = colors.onTertiaryFixedVariant(),
-                onCopyColor = onCopyColor,
-                modifier = Modifier.weight(1f)
-            )
-            // 右侧第四列占位，保持与上方 Error 对应宽度对齐
-            Spacer(modifier = Modifier.weight(1f))
-        }
-
-        // 第三层：左侧 Surface 与 Container 层级阶梯 + 右侧 Inverse & Utilities
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            SemanticSurfacesBlock(
-                colors = colors,
-                onCopyColor = onCopyColor,
-                modifier = Modifier.weight(3f)
-            )
-            SemanticInverseAndUtilitiesBlock(
-                colors = colors,
-                onCopyColor = onCopyColor,
-                modifier = Modifier.weight(1f)
-            )
-        }
+        SemanticTonalStack(
+            roleRes = R.string.color_role_primary,
+            onRoleRes = R.string.color_role_on_primary,
+            containerRoleRes = R.string.color_role_primary_container,
+            onContainerRoleRes = R.string.color_role_on_primary_container,
+            color = colors.primary(),
+            onColor = colors.onPrimary(),
+            containerColor = colors.primaryContainer(),
+            onContainerColor = colors.onPrimaryContainer(),
+            onCopyColor = onCopyColor,
+            modifier = Modifier.weight(1f)
+        )
+        SemanticTonalStack(
+            roleRes = R.string.color_role_secondary,
+            onRoleRes = R.string.color_role_on_secondary,
+            containerRoleRes = R.string.color_role_secondary_container,
+            onContainerRoleRes = R.string.color_role_on_secondary_container,
+            color = colors.secondary(),
+            onColor = colors.onSecondary(),
+            containerColor = colors.secondaryContainer(),
+            onContainerColor = colors.onSecondaryContainer(),
+            onCopyColor = onCopyColor,
+            modifier = Modifier.weight(1f)
+        )
+        SemanticTonalStack(
+            roleRes = R.string.color_role_tertiary,
+            onRoleRes = R.string.color_role_on_tertiary,
+            containerRoleRes = R.string.color_role_tertiary_container,
+            onContainerRoleRes = R.string.color_role_on_tertiary_container,
+            color = colors.tertiary(),
+            onColor = colors.onTertiary(),
+            containerColor = colors.tertiaryContainer(),
+            onContainerColor = colors.onTertiaryContainer(),
+            onCopyColor = onCopyColor,
+            modifier = Modifier.weight(1f)
+        )
+        SemanticTonalStack(
+            roleRes = R.string.color_role_error,
+            onRoleRes = R.string.color_role_on_error,
+            containerRoleRes = R.string.color_role_error_container,
+            onContainerRoleRes = R.string.color_role_on_error_container,
+            color = colors.error(),
+            onColor = colors.onError(),
+            containerColor = colors.errorContainer(),
+            onContainerColor = colors.onErrorContainer(),
+            onCopyColor = onCopyColor,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
-/**
- * 竖屏模式：自适应 2 列与紧凑阶梯排布
- */
 @Composable
-private fun SemanticRolesPortraitLayout(
+private fun SemanticTonalRolesPortraitColumn(
     colors: MaterialKolors,
     onCopyColor: (String) -> Unit
 ) {
@@ -674,13 +631,15 @@ private fun SemanticRolesPortraitLayout(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        // 核心与强调色组 (2x2 网格)
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             SemanticTonalStack(
-                role = "Primary",
+                roleRes = R.string.color_role_primary,
+                onRoleRes = R.string.color_role_on_primary,
+                containerRoleRes = R.string.color_role_primary_container,
+                onContainerRoleRes = R.string.color_role_on_primary_container,
                 color = colors.primary(),
                 onColor = colors.onPrimary(),
                 containerColor = colors.primaryContainer(),
@@ -689,7 +648,10 @@ private fun SemanticRolesPortraitLayout(
                 modifier = Modifier.weight(1f)
             )
             SemanticTonalStack(
-                role = "Secondary",
+                roleRes = R.string.color_role_secondary,
+                onRoleRes = R.string.color_role_on_secondary,
+                containerRoleRes = R.string.color_role_secondary_container,
+                onContainerRoleRes = R.string.color_role_on_secondary_container,
                 color = colors.secondary(),
                 onColor = colors.onSecondary(),
                 containerColor = colors.secondaryContainer(),
@@ -698,13 +660,15 @@ private fun SemanticRolesPortraitLayout(
                 modifier = Modifier.weight(1f)
             )
         }
-
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             SemanticTonalStack(
-                role = "Tertiary",
+                roleRes = R.string.color_role_tertiary,
+                onRoleRes = R.string.color_role_on_tertiary,
+                containerRoleRes = R.string.color_role_tertiary_container,
+                onContainerRoleRes = R.string.color_role_on_tertiary_container,
                 color = colors.tertiary(),
                 onColor = colors.onTertiary(),
                 containerColor = colors.tertiaryContainer(),
@@ -713,7 +677,10 @@ private fun SemanticRolesPortraitLayout(
                 modifier = Modifier.weight(1f)
             )
             SemanticTonalStack(
-                role = "Error",
+                roleRes = R.string.color_role_error,
+                onRoleRes = R.string.color_role_on_error,
+                containerRoleRes = R.string.color_role_error_container,
+                onContainerRoleRes = R.string.color_role_on_error_container,
                 color = colors.error(),
                 onColor = colors.onError(),
                 containerColor = colors.errorContainer(),
@@ -722,84 +689,71 @@ private fun SemanticRolesPortraitLayout(
                 modifier = Modifier.weight(1f)
             )
         }
-
-        // Fixed 固定角色
-        Text(
-            text = "Fixed Roles",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            SemanticFixedStack(
-                role = "Primary",
-                fixedColor = colors.primaryFixed(),
-                fixedDimColor = colors.primaryFixedDim(),
-                onFixedColor = colors.onPrimaryFixed(),
-                onFixedVariantColor = colors.onPrimaryFixedVariant(),
-                onCopyColor = onCopyColor,
-                modifier = Modifier.weight(1f)
-            )
-            SemanticFixedStack(
-                role = "Secondary",
-                fixedColor = colors.secondaryFixed(),
-                fixedDimColor = colors.secondaryFixedDim(),
-                onFixedColor = colors.onSecondaryFixed(),
-                onFixedVariantColor = colors.onSecondaryFixedVariant(),
-                onCopyColor = onCopyColor,
-                modifier = Modifier.weight(1f)
-            )
-            SemanticFixedStack(
-                role = "Tertiary",
-                fixedColor = colors.tertiaryFixed(),
-                fixedDimColor = colors.tertiaryFixedDim(),
-                onFixedColor = colors.onTertiaryFixed(),
-                onFixedVariantColor = colors.onTertiaryFixedVariant(),
-                onCopyColor = onCopyColor,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        // 表面与容器层级阶梯
-        Text(
-            text = "Surfaces & Containers",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-
-        SemanticSurfacesBlock(
-            colors = colors,
-            onCopyColor = onCopyColor,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        // 反色与工具角色
-        Text(
-            text = "Inverse & Utilities",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-
-        SemanticInverseAndUtilitiesBlock(
-            colors = colors,
-            onCopyColor = onCopyColor,
-            modifier = Modifier.fillMaxWidth()
-        )
     }
 }
 
-/**
- * 4 阶色彩堆叠单元（Role, On Role, Role Container, On Role Container）
- */
+@Composable
+private fun SemanticFixedRolesRow(
+    colors: MaterialKolors,
+    isLandscape: Boolean,
+    onCopyColor: (String) -> Unit
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 6.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        SemanticFixedStack(
+            fixedRoleRes = R.string.color_role_primary_fixed,
+            fixedDimRoleRes = R.string.color_role_primary_fixed_dim,
+            onFixedRoleRes = R.string.color_role_on_primary_fixed,
+            onFixedVariantRoleRes = R.string.color_role_on_primary_fixed_variant,
+            fixedColor = colors.primaryFixed(),
+            fixedDimColor = colors.primaryFixedDim(),
+            onFixedColor = colors.onPrimaryFixed(),
+            onFixedVariantColor = colors.onPrimaryFixedVariant(),
+            onCopyColor = onCopyColor,
+            modifier = Modifier.weight(1f)
+        )
+        SemanticFixedStack(
+            fixedRoleRes = R.string.color_role_secondary_fixed,
+            fixedDimRoleRes = R.string.color_role_secondary_fixed_dim,
+            onFixedRoleRes = R.string.color_role_on_secondary_fixed,
+            onFixedVariantRoleRes = R.string.color_role_on_secondary_fixed_variant,
+            fixedColor = colors.secondaryFixed(),
+            fixedDimColor = colors.secondaryFixedDim(),
+            onFixedColor = colors.onSecondaryFixed(),
+            onFixedVariantColor = colors.onSecondaryFixedVariant(),
+            onCopyColor = onCopyColor,
+            modifier = Modifier.weight(1f)
+        )
+        SemanticFixedStack(
+            fixedRoleRes = R.string.color_role_tertiary_fixed,
+            fixedDimRoleRes = R.string.color_role_tertiary_fixed_dim,
+            onFixedRoleRes = R.string.color_role_on_tertiary_fixed,
+            onFixedVariantRoleRes = R.string.color_role_on_tertiary_fixed_variant,
+            fixedColor = colors.tertiaryFixed(),
+            fixedDimColor = colors.tertiaryFixedDim(),
+            onFixedColor = colors.onTertiaryFixed(),
+            onFixedVariantColor = colors.onTertiaryFixedVariant(),
+            onCopyColor = onCopyColor,
+            modifier = Modifier.weight(1f)
+        )
+        if (isLandscape) {
+            Spacer(modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+// endregion
+
+// region 4. 底层单元组件与工具实现
+
 @Composable
 private fun SemanticTonalStack(
-    role: String,
+    @StringRes roleRes: Int,
+    @StringRes onRoleRes: Int,
+    @StringRes containerRoleRes: Int,
+    @StringRes onContainerRoleRes: Int,
     color: Color,
     onColor: Color,
     containerColor: Color,
@@ -812,19 +766,19 @@ private fun SemanticTonalStack(
             .clip(RoundedCornerShape(8.dp))
             .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
     ) {
-        SemanticTile(name = role, bgColor = color, contentColor = onColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
-        SemanticTile(name = "On $role", bgColor = onColor, contentColor = color, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
-        SemanticTile(name = "$role Container", bgColor = containerColor, contentColor = onContainerColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
-        SemanticTile(name = "On $role Container", bgColor = onContainerColor, contentColor = containerColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
+        SemanticTile(name = stringResource(roleRes), bgColor = color, contentColor = onColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
+        SemanticTile(name = stringResource(onRoleRes), bgColor = onColor, contentColor = color, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
+        SemanticTile(name = stringResource(containerRoleRes), bgColor = containerColor, contentColor = onContainerColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
+        SemanticTile(name = stringResource(onContainerRoleRes), bgColor = onContainerColor, contentColor = containerColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
     }
 }
 
-/**
- * Fixed 固定色组单元（双格横排 [Fixed | Fixed Dim]，下接 [On Fixed] 和 [On Fixed Variant]）
- */
 @Composable
 private fun SemanticFixedStack(
-    role: String,
+    @StringRes fixedRoleRes: Int,
+    @StringRes fixedDimRoleRes: Int,
+    @StringRes onFixedRoleRes: Int,
+    @StringRes onFixedVariantRoleRes: Int,
     fixedColor: Color,
     fixedDimColor: Color,
     onFixedColor: Color,
@@ -837,16 +791,13 @@ private fun SemanticFixedStack(
             .clip(RoundedCornerShape(8.dp))
             .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
     ) {
-        SemanticTile(name = "$role Fixed", bgColor = fixedColor, contentColor = onFixedColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
-        SemanticTile(name = "$role Fixed Dim", bgColor = fixedDimColor, contentColor = onFixedColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
-        SemanticTile(name = "On $role Fixed", bgColor = onFixedColor, contentColor = fixedColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
-        SemanticTile(name = "On $role Fixed Variant", bgColor = onFixedVariantColor, contentColor = fixedColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
+        SemanticTile(name = stringResource(fixedRoleRes), bgColor = fixedColor, contentColor = onFixedColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
+        SemanticTile(name = stringResource(fixedDimRoleRes), bgColor = fixedDimColor, contentColor = onFixedColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
+        SemanticTile(name = stringResource(onFixedRoleRes), bgColor = onFixedColor, contentColor = fixedColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
+        SemanticTile(name = stringResource(onFixedVariantRoleRes), bgColor = onFixedVariantColor, contentColor = fixedColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
     }
 }
 
-/**
- * 表面与容器阶梯块（Surface Dim/Surface/Bright，Lowest..Highest，OnSurface..OutlineVariant）
- */
 @Composable
 private fun SemanticSurfacesBlock(
     colors: MaterialKolors,
@@ -857,50 +808,44 @@ private fun SemanticSurfacesBlock(
         verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = modifier
     ) {
-        // Row 1: Surface Dim, Surface, Surface Bright
         Row(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
         ) {
-            SemanticTile(name = "Surface Dim", bgColor = colors.surfaceDim(), contentColor = colors.onSurface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
-            SemanticTile(name = "Surface", bgColor = colors.surface(), contentColor = colors.onSurface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
-            SemanticTile(name = "Surface Bright", bgColor = colors.surfaceBright(), contentColor = colors.onSurface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
+            SemanticTile(name = stringResource(R.string.color_role_surface_dim), bgColor = colors.surfaceDim(), contentColor = colors.onSurface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
+            SemanticTile(name = stringResource(R.string.color_role_surface), bgColor = colors.surface(), contentColor = colors.onSurface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
+            SemanticTile(name = stringResource(R.string.color_role_surface_bright), bgColor = colors.surfaceBright(), contentColor = colors.onSurface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
         }
 
-        // Row 2: 容器 5 级阶梯 (Lowest, Low, Container, High, Highest)
         Row(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
         ) {
-            SemanticTile(name = "Lowest", bgColor = colors.surfaceContainerLowest(), contentColor = colors.onSurface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
-            SemanticTile(name = "Low", bgColor = colors.surfaceContainerLow(), contentColor = colors.onSurface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
-            SemanticTile(name = "Container", bgColor = colors.surfaceContainer(), contentColor = colors.onSurface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
-            SemanticTile(name = "High", bgColor = colors.surfaceContainerHigh(), contentColor = colors.onSurface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
-            SemanticTile(name = "Highest", bgColor = colors.surfaceContainerHighest(), contentColor = colors.onSurface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
+            SemanticTile(name = stringResource(R.string.color_role_surface_container_lowest), bgColor = colors.surfaceContainerLowest(), contentColor = colors.onSurface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
+            SemanticTile(name = stringResource(R.string.color_role_surface_container_low), bgColor = colors.surfaceContainerLow(), contentColor = colors.onSurface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
+            SemanticTile(name = stringResource(R.string.color_role_surface_container), bgColor = colors.surfaceContainer(), contentColor = colors.onSurface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
+            SemanticTile(name = stringResource(R.string.color_role_surface_container_high), bgColor = colors.surfaceContainerHigh(), contentColor = colors.onSurface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
+            SemanticTile(name = stringResource(R.string.color_role_surface_container_highest), bgColor = colors.surfaceContainerHighest(), contentColor = colors.onSurface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
         }
 
-        // Row 3: On Surface, On Surface Variant, Outline, Outline Variant
         Row(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
         ) {
-            SemanticTile(name = "On Surface", bgColor = colors.onSurface(), contentColor = colors.surface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
-            SemanticTile(name = "On Surface Variant", bgColor = colors.onSurfaceVariant(), contentColor = colors.surface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
-            SemanticTile(name = "Outline", bgColor = colors.outline(), contentColor = colors.surface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
-            SemanticTile(name = "Outline Variant", bgColor = colors.outlineVariant(), contentColor = colors.surface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
+            SemanticTile(name = stringResource(R.string.color_role_on_surface), bgColor = colors.onSurface(), contentColor = colors.surface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
+            SemanticTile(name = stringResource(R.string.color_role_on_surface_variant), bgColor = colors.onSurfaceVariant(), contentColor = colors.surface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
+            SemanticTile(name = stringResource(R.string.color_role_outline), bgColor = colors.outline(), contentColor = colors.surface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
+            SemanticTile(name = stringResource(R.string.color_role_outline_variant), bgColor = colors.outlineVariant(), contentColor = colors.surface(), onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
         }
     }
 }
 
-/**
- * 反色与工具角色块（Inverse Surface, Inverse On Surface, Inverse Primary, Scrim | Shadow）
- */
 @Composable
 private fun SemanticInverseAndUtilitiesBlock(
     colors: MaterialKolors,
@@ -913,19 +858,16 @@ private fun SemanticInverseAndUtilitiesBlock(
             .clip(RoundedCornerShape(8.dp))
             .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
     ) {
-        SemanticTile(name = "Inverse Surface", bgColor = colors.inverseSurface(), contentColor = colors.inverseOnSurface(), onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
-        SemanticTile(name = "Inverse On Surface", bgColor = colors.inverseOnSurface(), contentColor = colors.inverseSurface(), onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
-        SemanticTile(name = "Inverse Primary", bgColor = colors.inversePrimary(), contentColor = colors.inverseSurface(), onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
+        SemanticTile(name = stringResource(R.string.color_role_inverse_surface), bgColor = colors.inverseSurface(), contentColor = colors.inverseOnSurface(), onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
+        SemanticTile(name = stringResource(R.string.color_role_inverse_on_surface), bgColor = colors.inverseOnSurface(), contentColor = colors.inverseSurface(), onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
+        SemanticTile(name = stringResource(R.string.color_role_inverse_primary), bgColor = colors.inversePrimary(), contentColor = colors.inverseSurface(), onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())
         Row(modifier = Modifier.fillMaxWidth()) {
-            SemanticTile(name = "Scrim", bgColor = colors.scrim(), contentColor = Color.White, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
-            SemanticTile(name = "Shadow", bgColor = colors.shadow(), contentColor = Color.White, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
+            SemanticTile(name = stringResource(R.string.color_role_scrim), bgColor = colors.scrim(), contentColor = MaterialTheme.colorScheme.surfaceBright, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
+            SemanticTile(name = stringResource(R.string.color_role_shadow), bgColor = colors.shadow(), contentColor = MaterialTheme.colorScheme.surfaceBright, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))
         }
     }
 }
 
-/**
- * 单个语义色块单元
- */
 @Composable
 private fun SemanticTile(
     name: String,
@@ -936,7 +878,7 @@ private fun SemanticTile(
     height: Dp = 46.dp
 ) {
     val hex = remember(bgColor) {
-        String.format("#%06X", 0xFFFFFF and bgColor.toArgb())
+        String.format(Locale.US, "#%06X", 0xFFFFFF and bgColor.toArgb())
     }
 
     Box(
@@ -967,19 +909,31 @@ private fun SemanticTile(
     }
 }
 
-/**
- * 复制 HEX 颜色到系统剪贴板并提示 Toast
- */
 private fun copyColorToClipboard(context: Context, hex: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-    val clip = ClipData.newPlainText("Color Code", hex)
-    clipboard?.setPrimaryClip(clip)
-    Toast.makeText(
-        context,
-        context.getString(R.string.palette_preview_copied, hex),
-        Toast.LENGTH_SHORT
-    ).show()
+    runCatching {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val clip = ClipData.newPlainText(context.getString(R.string.palette_preview_clipboard_label), hex)
+        clipboard?.setPrimaryClip(clip)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.palette_preview_copied, hex),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 }
+
+data class ToneSwatch(
+    val tone: Int,
+    val color: Color,
+    val hex: String
+)
+
+data class TonalPaletteData(
+    @get:StringRes val nameRes: Int,
+    val tones: List<ToneSwatch>
+)
 
 @Preview(name = "Palette Preview Screen Preview", showBackground = true)
 @Composable
@@ -987,8 +941,9 @@ private fun PalettePreviewScreenPreview() {
     AperireTheme {
         PalettePreviewScreen(
             settings = AppearanceSettings(),
-            onUpdateDarkMode = {},
             onBack = {}
         )
     }
 }
+
+// endregion
