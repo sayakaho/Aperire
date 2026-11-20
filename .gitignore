@@ -50,16 +50,10 @@ test_split.kt
 # Room generated schema snapshots
 app/schemas/
 
-# Private docs & agent configs
+# Local/ephemeral Claude Code, agent & pending docs
 docs/
-ARCHITECTURE.md
-AGENTS.md
-CLAUDE.md
-CLAUDE.local.md
-*local.md
-.agents/
-.claude/
-skills-lock.json
+.claude/worktrees/
+.claude/settings.local.json
 
 # Local sample & test books
 sample-books/

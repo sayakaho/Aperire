@@ -1,0 +1,60 @@
+package com.dollchestra.aperire.ui.motion.references
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.Card
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+
+/**
+ * 3D Parallax Carousel with Progressive Scaling.
+ * Extracted from RoundedParallaxCarousell in PixelPlayer.
+ *
+ * Foreground cards scale down smoothly as they leave center,
+ * while inner elements apply inverse parallax translation.
+ */
+@Composable
+fun <T> ParallaxCarousel(
+    items: List<T>,
+    modifier: Modifier = Modifier,
+    pagerState: PagerState = rememberPagerState(pageCount = { items.size }),
+    content: @Composable (item: T, pageOffset: Float) -> Unit
+) {
+    HorizontalPager(
+        state = pagerState,
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 48.dp),
+        pageSpacing = 16.dp
+    ) { page ->
+        // Calculate signed page offset: 0.0 at center, -1.0 left, +1.0 right
+        val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(240.dp)
+                .graphicsLayer {
+                    // Non-linear scale curve: 1.0f at center down to 0.88f at edges
+                    val scale = 1f - (abs(pageOffset) * 0.12f).coerceIn(0f, 0.25f)
+                    scaleX = scale
+                    scaleY = scale
+
+                    // Subtle alpha attenuation on adjacent pages
+                    alpha = 1f - (abs(pageOffset) * 0.35f).coerceIn(0f, 0.6f)
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            content(items[page], pageOffset)
+        }
+    }
+}

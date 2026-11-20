@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Bash(adb shell monkey *)",
+      "Bash(adb shell input *)",
+      "Bash(adb *screencap*)",
+      "Bash(adb exec-out screencap *)",
+      "Bash(just run*)",
+      "Bash(just build*)",
+      "Bash(./gradlew installDebug*)",
+      "Bash(./gradlew assemble*)",
+      "Bash(./gradlew clean*)",
+      "Read(**/*.jks)",
+      "Read(**/*.keystore)",
+      "Read(**/google-services.json)"
+    ],
+    "allow": [
+      "Bash(just check*)",
+      "Bash(just check-web*)",
+      "Bash(just build-web*)",
+      "Bash(just test-web*)",
+      "Bash(just test-class *)",
+      "Bash(just test*)",
+      "Bash(just wt-ls*)",
+      "Bash(./gradlew compileDebugKotlin*)",
+      "Bash(./gradlew testDebugUnitTest*)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git branch*)",
+      "Bash(git rev-parse*)",
+      "Bash(git show*)"
+    ],
+    "ask": [
+      "Bash(git push*)",
+      "Bash(git reset*)",
+      "Bash(git checkout -- *)"
+    ]
+  },
+  "respectGitignore": true
+}

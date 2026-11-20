@@ -1,0 +1,82 @@
+package com.dollchestra.aperire.ui.motion.references
+
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/**
+ * Edge-Faded Text with Demand-Driven Marquee.
+ * Extracted from MarqueeText in PixelPlayer.
+ *
+ * Feathered edges prevent hard visual clipping when long titles scroll horizontally.
+ * Uses BlendMode.DstIn to create a transparent alpha gradient on both borders.
+ */
+@Composable
+fun EdgeFadedMarqueeText(
+    text: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    color: Color = Color.Unspecified,
+    fadeWidth: Dp = 16.dp,
+    canMarquee: Boolean = true
+) {
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                // CompositingStrategy.Offscreen is required for DstIn alpha masking
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+            .drawWithContent {
+                drawContent()
+
+                val fadePx = fadeWidth.toPx()
+                val width = size.width
+
+                if (width > fadePx * 2 && canMarquee) {
+                    // Left and right gradient fade brush
+                    val fadeBrush = Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        (fadePx / width) to Color.Black,
+                        (1f - fadePx / width) to Color.Black,
+                        1f to Color.Transparent
+                    )
+
+                    drawRect(
+                        brush = fadeBrush,
+                        blendMode = BlendMode.DstIn
+                    )
+                }
+            }
+    ) {
+        val marqueeModifier = if (canMarquee) {
+            Modifier.basicMarquee(
+                iterations = Int.MAX_VALUE,
+                initialDelayMillis = 1200,
+                delayMillis = 800,
+                velocity = 40.dp
+            )
+        } else {
+            Modifier
+        }
+
+        Text(
+            text = text,
+            style = style,
+            color = color,
+            maxLines = 1,
+            modifier = marqueeModifier
+        )
+    }
+}

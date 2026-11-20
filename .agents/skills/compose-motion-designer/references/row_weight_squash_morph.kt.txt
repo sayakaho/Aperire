@@ -1,0 +1,98 @@
+package com.dollchestra.aperire.ui.motion.references
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+
+/**
+ * Row Weight Squash & Stretch with Dynamic Corner Morphing.
+ * Extracted from AnimatedPlaybackControls in PixelPlayer.
+ *
+ * When an item becomes active, it expands its weight (1.1f) and squashes adjacent items (0.65f).
+ * Simultaneously, corner radius morphs smoothly between a pill and rounded rectangle.
+ */
+@Composable
+fun InteractiveMorphingButtonGroup(
+    selectedIndex: Int,
+    options: List<String>,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        options.forEachIndexed { index, title ->
+            val isSelected = index == selectedIndex
+
+            // Weight animation creates physical squash & stretch against neighboring elements
+            val weight by animateFloatAsState(
+                targetValue = if (isSelected) 1.25f else 0.75f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "ButtonWeight_$index"
+            )
+
+            // Shape morphing: 50dp pill -> 16dp rounded card
+            val cornerRadius by animateDpAsState(
+                targetValue = if (isSelected) 28.dp else 14.dp,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                ),
+                label = "CornerRadius_$index"
+            )
+
+            val backgroundColor by animateColorAsState(
+                targetValue = if (isSelected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                label = "ButtonBg_$index"
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(weight)
+                    .height(56.dp)
+                    .clip(RoundedCornerShape(cornerRadius))
+                    .background(backgroundColor)
+                    .clickable { onSelect(index) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+        }
+    }
+}

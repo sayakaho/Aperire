@@ -1,0 +1,80 @@
+package com.dollchestra.aperire.ui.motion.references
+
+import android.os.Build
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+
+/**
+ * Dynamic Gaussian Blur and Depth Focus.
+ * Extracted from LyricsSheet in PixelPlayer.
+ *
+ * Items further away from the active focus index receive progressive Gaussian blur,
+ * alpha reduction, and subtle scale-down to produce cinema-grade optical depth.
+ */
+@Composable
+fun DepthFocusList(
+    items: List<String>,
+    focusedIndex: Int,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(vertical = 120.dp)
+    ) {
+        itemsIndexed(items) { index, text ->
+            val distance = abs(focusedIndex - index)
+            val isFocused = distance == 0
+
+            val animatedScale by animateFloatAsState(
+                targetValue = if (isFocused) 1.05f else (1f - (distance * 0.03f).coerceAtMost(0.15f)),
+                animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow),
+                label = "FocusScale_$index"
+            )
+
+            val animatedAlpha by animateFloatAsState(
+                targetValue = if (isFocused) 1f else (1f - (distance * 0.25f)).coerceIn(0.2f, 0.7f),
+                animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow),
+                label = "FocusAlpha_$index"
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp, horizontal = 24.dp)
+                    .graphicsLayer {
+                        scaleX = animatedScale
+                        scaleY = animatedScale
+                        alpha = animatedAlpha
+
+                        // Apply progressive Gaussian blur on API 31+
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && distance > 0) {
+                            val blurRadiusPx = (distance * 5.dp.toPx()).coerceAtMost(25.dp.toPx())
+                            renderEffect = BlurEffect(
+                                radiusX = blurRadiusPx,
+                                radiusY = blurRadiusPx,
+                                edgeTreatment = TileMode.Decal
+                            )
+                        }
+                    }
+            ) {
+                Text(text = text)
+            }
+        }
+    }
+}

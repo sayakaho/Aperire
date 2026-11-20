@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "skills": {
+    "code-optimizer": {
+      "source": "../../../.agents/skills",
+      "sourceType": "local",
+      "computedHash": "dadbbb62f50736c568021eef1a29574c6ba5eb5e329e7a97908bbbd447886b0d"
+    },
+    "safe-commit": {
+      "source": "../../../.agents/skills/safe-commit",
+      "sourceType": "local",
+      "computedHash": ""
+    }
+  }
+}

@@ -1,0 +1,126 @@
+package com.dollchestra.aperire.ui.motion.references
+
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
+
+/**
+ * Optimistic Drag Reordering Pattern with Placement Spec.
+ * Verified and hardened across Aperire & PixelPlayer.
+ *
+ * Key guarantees:
+ * 1. An optimistic in-memory mirror buffers user reorders instantly.
+ * 2. An active drag lock suppresses incoming asynchronous DataStore/Room updates to prevent flash jitter.
+ * 3. animateItem(placementSpec = spring(NoBouncy, StiffnessMediumLow)) ensures smooth item settlements.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun <T> OptimisticReorderableList(
+    persistedItems: List<T>,
+    onCommitReorder: (List<T>) -> Unit,
+    key: (T) -> Any,
+    itemContent: @Composable (item: T, isDragging: Boolean) -> Unit
+) {
+    // 1. Optimistic local state buffer
+    var localItems by remember { mutableStateOf(persistedItems) }
+    var draggingIndex by remember { mutableIntStateOf(-1) }
+    var draggingItemDeltaY by remember { mutableFloatStateOf(0f) }
+
+    // 2. Suppress external state push during active gesture
+    LaunchedEffect(persistedItems) {
+        if (draggingIndex == -1) {
+            localItems = persistedItems
+        }
+    }
+
+    val listState = rememberLazyListState()
+
+    LazyColumn(state = listState) {
+        itemsIndexed(
+            items = localItems,
+            key = { _, item -> key(item) }
+        ) { index, item ->
+            val isCurrentDragging = draggingIndex == index
+
+            val itemModifier = Modifier
+                .fillMaxWidth()
+                .animateItem(
+                    placementSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+                .zIndex(if (isCurrentDragging) 10f else 1f)
+                .graphicsLayer {
+                    if (isCurrentDragging) {
+                        translationY = draggingItemDeltaY
+                        scaleX = 1.02f
+                        scaleY = 1.02f
+                        shadowElevation = 8f
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = {
+                            draggingIndex = index
+                            draggingItemDeltaY = 0f
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            draggingItemDeltaY += dragAmount.y
+
+                            // Dynamic index swapping logic
+                            val currentIdx = draggingIndex
+                            if (currentIdx != -1) {
+                                val itemHeight = 72.dp.toPx() // Approximate item height
+                                val targetIdx = (currentIdx + (draggingItemDeltaY / itemHeight).roundToInt())
+                                    .coerceIn(0, localItems.lastIndex)
+
+                                if (targetIdx != currentIdx) {
+                                    val mutable = localItems.toMutableList()
+                                    val moved = mutable.removeAt(currentIdx)
+                                    mutable.add(targetIdx, moved)
+                                    localItems = mutable
+                                    draggingIndex = targetIdx
+                                    draggingItemDeltaY -= (targetIdx - currentIdx) * itemHeight
+                                }
+                            }
+                        },
+                        onDragEnd = {
+                            // 3. Commit only on gesture release
+                            val finalOrder = localItems
+                            draggingIndex = -1
+                            draggingItemDeltaY = 0f
+                            onCommitReorder(finalOrder)
+                        },
+                        onDragCancel = {
+                            draggingIndex = -1
+                            draggingItemDeltaY = 0f
+                            localItems = persistedItems
+                        }
+                    )
+                }
+
+            itemContent(item, isCurrentDragging)
+        }
+    }
+}

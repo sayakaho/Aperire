@@ -1,0 +1,126 @@
+package com.dollchestra.aperire.ui.motion.references
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Three-Stage Tension Gesture Handler.
+ * Extracted from QueueItemDismissGestureHandler in PixelPlayer.
+ *
+ * Stage 1 (0..thresholdDp): Visual offset is damped to 33% to prevent scroll conflicts.
+ * Stage 2 (Threshold): Crossing trigger sends a crisp haptic tick (Snapping point).
+ * Stage 3 (> thresholdDp): 1:1 direct follow-through drag.
+ * Release: Evaluates velocity and position to either dismiss or spring back.
+ */
+@Composable
+fun Modifier.threeStageDismissGesture(
+    thresholdDp: Float = 60f,
+    dismissThresholdDp: Float = 160f,
+    velocityThresholdPx: Float = 1000f,
+    onDismiss: () -> Unit
+): Modifier {
+    val coroutineScope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+
+    val thresholdPx = with(density) { thresholdDp.dp.toPx() }
+    val dismissPx = with(density) { dismissThresholdDp.dp.toPx() }
+
+    val offsetX = remember { Animatable(0f) }
+    var rawDragX by remember { mutableFloatStateOf(0f) }
+    var hasHapticTriggered by remember { mutableStateOf(false) }
+
+    return this
+        .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+        .pointerInput(Unit) {
+            val velocityTracker = VelocityTracker()
+
+            detectHorizontalDragGestures(
+                onDragStart = {
+                    rawDragX = 0f
+                    hasHapticTriggered = false
+                    velocityTracker.resetTracking()
+                },
+                onHorizontalDrag = { change, dragAmount ->
+                    change.consume()
+                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                    rawDragX += dragAmount
+
+                    // Calculate visual offset based on dynamic resistance
+                    val currentRaw = rawDragX
+                    val visualOffset = if (abs(currentRaw) <= thresholdPx) {
+                        // Stage 1: Tension Damping (33% follow)
+                        currentRaw * 0.33f
+                    } else {
+                        // Stage 2: Trigger haptic at the snapping threshold
+                        if (!hasHapticTriggered) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            hasHapticTriggered = true
+                        }
+                        // Stage 3: Free drag minus initial absorbed tension
+                        val sign = if (currentRaw > 0) 1f else -1f
+                        val baseDamped = thresholdPx * 0.33f * sign
+                        val freeDragDelta = currentRaw - (thresholdPx * sign)
+                        baseDamped + freeDragDelta
+                    }
+
+                    coroutineScope.launch {
+                        offsetX.snapTo(visualOffset)
+                    }
+                },
+                onDragEnd = {
+                    val velocity = velocityTracker.calculateVelocity().x
+
+                    coroutineScope.launch {
+                        val shouldDismiss = abs(offsetX.value) >= dismissPx || abs(velocity) >= velocityThresholdPx
+                        if (shouldDismiss) {
+                            val targetOffset = if (offsetX.value > 0 || velocity > 0) 1200f else -1200f
+                            offsetX.animateTo(
+                                targetValue = targetOffset,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            )
+                            onDismiss()
+                        } else {
+                            // Spring back with Bouncy feedback
+                            offsetX.animateTo(
+                                targetValue = 0f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            )
+                        }
+                    }
+                },
+                onDragCancel = {
+                    coroutineScope.launch {
+                        offsetX.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+                    }
+                }
+            )
+        }
+}
