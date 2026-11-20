@@ -7,11 +7,8 @@ package com.dollchestra.aperire.ui.designsystem.kit
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -25,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,15 +30,14 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -52,12 +49,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import kotlin.math.PI
 import kotlin.math.sin
 
-/**
- * 分段列表排序顺序（升序/降序）切换条目。
- */
+private val LeadingIconContainerSize = 38.dp
+private val LeadingIconSize = 20.dp
+private val DefaultSectionSpacing = 8.dp
+
 @Composable
 fun SegmentedSortOrderItem(
     isAscending: Boolean,
@@ -82,26 +81,22 @@ fun SegmentedSortOrderItem(
 
     val progressState = animateFloatAsState(
         targetValue = if (isAscending) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 320f),
+        animationSpec = MotionTokens.SnappyToggleFloat,
         label = "sortOrderProgress"
     )
 
     val pressScaleState = animateFloatAsState(
         targetValue = if (isPressed && enabled) 0.88f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = MotionTokens.BouncyInteractiveFloat,
         label = "sortOrderPressScale"
     )
 
     val leadingAlphaState = animateFloatAsState(
         targetValue = if (enabled) 1f else 0.38f,
-        animationSpec = tween(durationMillis = 200),
+        animationSpec = MotionTokens.SmoothPlacementFloat,
         label = "sortOrderLeadingAlpha"
     )
 
-    // 升序采用 Primary 体系，降序采用 Tertiary 体系；颜色根据目标状态静态解析，避免在 Composition 阶段读取动画浮点数引发级联重组
     val activeContainerColor = if (useAccentContainer) {
         if (isAscending) colorScheme.primaryContainer else colorScheme.tertiaryContainer
     } else {
@@ -131,37 +126,34 @@ fun SegmentedSortOrderItem(
             containerColor = activeContainerColor
         ),
         leadingContent = {
-            Box(
+            Surface(
+                shape = CircleShape,
+                color = iconContainerColor,
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(LeadingIconContainerSize)
                     .graphicsLayer {
                         val pressScale = pressScaleState.value
                         scaleX = pressScale
                         scaleY = pressScale
                         alpha = leadingAlphaState.value
                     }
-                    .drawBehind {
-                        drawCircle(
-                            color = iconContainerColor,
-                            radius = size.minDimension / 2f
-                        )
-                    },
-                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.ArrowDownward,
-                    contentDescription = null,
-                    tint = activeContentColor,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .graphicsLayer {
-                            val p = progressState.value
-                            rotationZ = 180f * p
-                            val pop = 1f + 0.16f * sin(PI.toFloat() * p.coerceIn(0f, 1f))
-                            scaleX = pop
-                            scaleY = pop
-                        }
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowDownward,
+                        contentDescription = null,
+                        tint = activeContentColor,
+                        modifier = Modifier
+                            .size(LeadingIconSize)
+                            .graphicsLayer {
+                                val p = progressState.value
+                                rotationZ = 180f * p
+                                val pop = 1f + 0.16f * sin(PI.toFloat() * p.coerceIn(0f, 1f))
+                                scaleX = pop
+                                scaleY = pop
+                            }
+                    )
+                }
             }
         },
         content = {
@@ -181,19 +173,13 @@ fun SegmentedSortOrderItem(
                     transitionSpec = {
                         val up = targetState.first
                         val enter = slideInVertically(
-                            animationSpec = spring(
-                                dampingRatio = 0.85f,
-                                stiffness = Spring.StiffnessMediumLow
-                            ),
+                            animationSpec = MotionTokens.SmoothPlacementIntOffset,
                             initialOffsetY = { if (up) it / 2 else -it / 2 }
-                        ) + fadeIn(tween(durationMillis = 180, delayMillis = 40))
+                        ) + fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat)
                         val exit = slideOutVertically(
-                            animationSpec = spring(
-                                dampingRatio = 0.85f,
-                                stiffness = Spring.StiffnessMediumLow
-                            ),
+                            animationSpec = MotionTokens.SmoothPlacementIntOffset,
                             targetOffsetY = { if (up) -it / 2 else it / 2 }
-                        ) + fadeOut(tween(durationMillis = 100))
+                        ) + fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat)
                         (enter togetherWith exit).using(
                             SizeTransform(clip = true) { _, _ -> snap() }
                         )
@@ -218,59 +204,6 @@ fun SegmentedSortOrderItem(
     )
 }
 
-/**
- * 排序依据单选分段条目。
- * 借鉴 PixelPlayer 色彩体系并保持 Aperire 浮岛规范：
- * - 选中态：容器色采用柔和协调的 secondaryContainer，文字采用 onSecondaryContainer（SemiBold）；
- * - 未选中态：容器色保持 surfaceBright（或注入的容器色），文字保持 onSurface（Medium）；
- * - 右侧保留标准单选组件 RadioButton。
- */
-@Composable
-fun SortOptionRadioItem(
-    title: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    unselectedContainerColor: Color = defaultSegmentedContainerColor(),
-    selectedContainerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
-    selectedContentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
-    unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface,
-    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() }
-) {
-    ExpressiveSegmentedListItem(
-        onClick = if (enabled) onClick else null,
-        selected = selected,
-        interactionSource = interactionSource,
-        colors = ListItemDefaults.segmentedColors(
-            containerColor = unselectedContainerColor,
-            contentColor = unselectedContentColor,
-            selectedContainerColor = selectedContainerColor,
-            selectedContentColor = selectedContentColor,
-            disabledContainerColor = unselectedContainerColor.copy(alpha = 0.38f),
-            disabledContentColor = unselectedContentColor.copy(alpha = 0.38f)
-        ),
-        content = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-            )
-        },
-        trailingContent = {
-            RadioButton(
-                selected = selected,
-                onClick = null,
-                enabled = enabled
-            )
-        },
-        modifier = modifier.fillMaxWidth()
-    )
-}
-
-/**
- * 排序顺序切换条目与排序依据单选列表的聚合业务组件。
- */
 @Composable
 fun <T> SortOptionsSection(
     isAscending: Boolean,
@@ -289,7 +222,7 @@ fun <T> SortOptionsSection(
     useAccentContainer: Boolean = true,
     orderItemContainerColor: Color = defaultSegmentedContainerColor(),
     groupContainerColor: Color = defaultSegmentedContainerColor(),
-    spacing: Dp = 10.dp,
+    spacing: Dp = DefaultSectionSpacing,
     enabled: Boolean = true
 ) {
     Column(
@@ -314,11 +247,10 @@ fun <T> SortOptionsSection(
                 items = sortByOptions,
                 key = { it.toString() }
             ) { option ->
-                SortOptionRadioItem(
+                SegmentedRadioItem(
                     title = sortByLabel(option),
                     selected = option == selectedSortBy,
                     onClick = { onSortByChange(option) },
-                    unselectedContainerColor = groupContainerColor,
                     enabled = enabled
                 )
             }

@@ -5,7 +5,6 @@
 
 package com.dollchestra.aperire.ui.designsystem.kit
 
-import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -23,14 +22,10 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,6 +58,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -80,351 +76,49 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-// =============================================================================
-// 常量
-// =============================================================================
-
-/** Material 3 规范中禁用状态的内容透明度。 */
 private const val DisabledAlpha = 0.38f
-
-/** 分段条目之间的纵向间距。 */
 private val SegmentedItemSpacing = 2.dp
-
-/** 独立（非分组）使用时的默认单项形状，等价于 `segmentedShape(0, 1)`。 */
 private val StandaloneShape: CornerBasedShape = segmentedShape(0, 1)
 
-// =============================================================================
-// CompositionLocal 上下文与形状扩展
-// =============================================================================
-
-/**
- * 注入当前分段项动态 [ListItemShapes] 的 CompositionLocal。
- * 由 [SegmentedGroup] 依据子项索引与总数自动计算并注入，子条目自动继承。
- */
 val LocalSegmentedListItemShapes = compositionLocalOf<ListItemShapes?> { null }
-
-/**
- * 注入当前分段项基础切分圆角 [CornerBasedShape] 的 CompositionLocal。
- * 用于非 ListItem 组件（如 [SegmentedSliderItem]）自绘分段边界。
- */
 val LocalSegmentedShape = compositionLocalOf<CornerBasedShape?> { null }
-
-/**
- * 注入当前分段项容器底色的 CompositionLocal，默认为 [ColorScheme.surfaceBright]。
- */
 val LocalSegmentedContainerColor = compositionLocalOf<Color?> { null }
 
-/**
- * 获取当前分段项的标准容器底色（优先读取外层 [SegmentedGroup] 注入的 [LocalSegmentedContainerColor]，默认回退为 [ColorScheme.surfaceBright]）。
- */
 @Composable
 fun defaultSegmentedContainerColor(): Color =
     LocalSegmentedContainerColor.current ?: MaterialTheme.colorScheme.surfaceBright
 
-// =============================================================================
-// 内部通用工具
-// =============================================================================
-
-/**
- * 包装长按回调：触发时先执行 [HapticFeedbackType.LongPress] 物理微震动，再调用最新的 [onLongClick]。
- *
- * - 返回的 lambda 在 [onLongClick] 是否为空不变的前提下保持引用稳定（通过 [rememberUpdatedState] 读取最新回调），
- *   避免每次重组都分配新的闭包并触发下游重组；
- * - [onLongClick] 为空时返回 null，使下游组件不注册长按手势。
- */
-@Composable
-internal fun rememberHapticLongClick(onLongClick: (() -> Unit)?): (() -> Unit)? {
-    val haptic = LocalHapticFeedback.current
-    val latest by rememberUpdatedState(onLongClick)
-    val hasAction = onLongClick != null
-    return remember(haptic, hasAction) {
-        if (hasAction) {
-            val action: () -> Unit = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                latest?.invoke()
-            }
-            action
-        } else {
-            null
-        }
-    }
-}
-
-private const val SCROLL_GUARD_PREWARM_WINDOW_MS = 55L
-
-/**
- * 监听非消费式的初始按下（ACTION_DOWN）事件，在手指抬起触发点击前执行投机预热，
- * 不消耗任何触摸事件，完全保留水波纹与列表滚动手势。
- * [guardScroll] 为 true 时适用于可滚动列表项：在窗口内若检测到手指移动超过系统 touchSlop 则判定为滑动并跳过预热，
- * 若提前抬手点击或静止超过窗口阈值则立即触发。
- */
-fun Modifier.onPressDownPrewarm(
-    onPressDown: (() -> Unit)?,
-    key: Any? = onPressDown,
-    guardScroll: Boolean = false,
-): Modifier = if (onPressDown == null) {
-    this
-} else {
-    pointerInput(key, guardScroll) {
-        val touchSlopSq = viewConfiguration.touchSlop * viewConfiguration.touchSlop
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            if (down.isConsumed) return@awaitEachGesture
-            if (!guardScroll) {
-                onPressDown()
-                return@awaitEachGesture
-            }
-
-            var isScroll = false
-            var lifted = false
-            val downPos = down.position
-            withTimeoutOrNull(SCROLL_GUARD_PREWARM_WINDOW_MS) {
-                while (true) {
-                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                    val pointer = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
-                    if (pointer == null || !pointer.pressed) {
-                        lifted = true
-                        break
-                    }
-                    if (pointer.isConsumed) {
-                        isScroll = true
-                        break
-                    }
-                    val delta = pointer.position - downPos
-                    if (delta.getDistanceSquared() > touchSlopSq) {
-                        isScroll = true
-                        break
-                    }
-                }
-            }
-            if (!isScroll && (lifted || currentEvent.changes.any { it.pressed })) {
-                onPressDown()
-            }
-        }
-    }
-}
-
-/** 读取外层注入的分段形状，未处于 [SegmentedGroup] 内时回退为单项形状。 */
-@Composable
-internal fun currentSegmentedShapes(): ListItemShapes =
-    LocalSegmentedListItemShapes.current ?: segmentedListItemShapes(0, 1)
-
-/** 在基础切分圆角上叠加 Expressive 交互形变（选中时变为胶囊）。 */
-@Composable
-private fun rememberExpressiveShapes(
-    baseShape: CornerBasedShape,
-    defaultShapes: ListItemShapes = ListItemDefaults.shapes()
-): ListItemShapes = remember(baseShape, defaultShapes) {
-    defaultShapes.copy(
-        shape = baseShape,
-        selectedShape = PillShape,
-        focusedShape = baseShape,
-        hoveredShape = baseShape,
-        pressedShape = baseShape
-    )
-}
+// region 1. 契约与分段条目
 
 @Composable
-internal fun titleColor(enabled: Boolean): Color =
-    if (enabled) MaterialTheme.colorScheme.onSurface
-    else MaterialTheme.colorScheme.onSurface.copy(alpha = DisabledAlpha)
-
-@Composable
-internal fun subtitleColor(enabled: Boolean): Color =
-    if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
-    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DisabledAlpha)
-
-/** 分段条目标准主标题。传入 [Color.Unspecified] 表示沿用 ListItem 注入的内容色。 */
-@Composable
-internal fun SegmentedItemTitle(
-    text: String,
-    enabled: Boolean,
-    fontWeight: FontWeight = FontWeight.Medium,
-    color: Color = titleColor(enabled)
+fun SectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
 ) {
     Text(
-        text = text,
-        style = MaterialTheme.typography.bodyLarge,
-        fontWeight = fontWeight,
-        color = color
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier.padding(start = 6.dp, top = 8.dp, bottom = 4.dp),
     )
 }
 
-/** 分段条目标准副标题。 */
-@Composable
-private fun SegmentedItemSubtitle(
-    text: String,
-    enabled: Boolean,
-    color: Color = subtitleColor(enabled)
-) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = color
-    )
-}
-
-/** 分段条目标准圆形前置图标（纯装饰，无障碍朗读由标题承担）。 */
-@Composable
-fun SegmentedLeadingIcon(
-    icon: ImageVector,
-    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
-    contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer
-) {
-    Surface(
-        shape = CircleShape,
-        color = containerColor,
-        modifier = Modifier.size(38.dp)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-    }
-}
-
-// =============================================================================
-// 形状与色彩
-// =============================================================================
-
-private val DefaultSingleSegmentShape = RoundedCornerShape(16.dp)
-private val DefaultTopSegmentShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
-private val DefaultBottomSegmentShape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
-private val DefaultMiddleSegmentShape = RoundedCornerShape(4.dp)
-
-/**
- * 按照 Material 3 Expressive 规范生成单项分段形状。
- * 容器两端外边缘为 16dp 大圆角，条目间接缝处为 4dp 微内圆角。
- */
-fun segmentedItemShape(
-    isTop: Boolean,
-    isBottom: Boolean,
-    outerCorner: Dp = 16.dp,
-    innerCorner: Dp = 4.dp
-): CornerBasedShape {
-    if (outerCorner == 16.dp && innerCorner == 4.dp) {
-        return when {
-            isTop && isBottom -> DefaultSingleSegmentShape
-            isTop -> DefaultTopSegmentShape
-            isBottom -> DefaultBottomSegmentShape
-            else -> DefaultMiddleSegmentShape
-        }
-    }
-    return when {
-        isTop && isBottom -> RoundedCornerShape(outerCorner)
-        isTop -> RoundedCornerShape(
-            topStart = outerCorner,
-            topEnd = outerCorner,
-            bottomStart = innerCorner,
-            bottomEnd = innerCorner
-        )
-        isBottom -> RoundedCornerShape(
-            topStart = innerCorner,
-            topEnd = innerCorner,
-            bottomStart = outerCorner,
-            bottomEnd = outerCorner
-        )
-        else -> RoundedCornerShape(innerCorner)
-    }
-}
-
-/**
- * 根据条目在分段列表中的索引和总数计算对应的分段形状。
- */
-fun segmentedShape(
-    index: Int,
-    count: Int,
-    outerCorner: Dp = 16.dp,
-    innerCorner: Dp = 4.dp
-): CornerBasedShape = segmentedItemShape(
-    isTop = (index == 0),
-    isBottom = (count <= 1 || index == count - 1),
-    outerCorner = outerCorner,
-    innerCorner = innerCorner
-)
-
-/**
- * 提供符合动态分段圆角规范的 [ListItemShapes]，支持在交互时向胶囊形变。
- */
-@Composable
-fun ListItemDefaults.expressiveSegmentedShapes(
-    index: Int,
-    count: Int,
-    outerCorner: Dp = 16.dp,
-    innerCorner: Dp = 4.dp,
-    defaultShapes: ListItemShapes = shapes()
-): ListItemShapes {
-    val baseShape = remember(index, count, outerCorner, innerCorner) {
-        segmentedShape(index, count, outerCorner, innerCorner)
-    }
-    return rememberExpressiveShapes(baseShape, defaultShapes)
-}
-
-/**
- * 便捷顶层函数，等价于调用 [ListItemDefaults.expressiveSegmentedShapes]。
- */
-@Composable
-fun segmentedListItemShapes(
-    index: Int,
-    count: Int,
-    outerCorner: Dp = 16.dp,
-    innerCorner: Dp = 4.dp,
-    defaultShapes: ListItemShapes = ListItemDefaults.shapes()
-): ListItemShapes = ListItemDefaults.expressiveSegmentedShapes(
-    index = index,
-    count = count,
-    outerCorner = outerCorner,
-    innerCorner = innerCorner,
-    defaultShapes = defaultShapes
-)
-
-/**
- * 默认以 [ColorScheme.surfaceBright] 作为容器底色，与 [ColorScheme.surfaceContainer] 画布形成浮岛视觉层级。
- */
-@Composable
-fun ListItemDefaults.expressiveSegmentedColors(
-    containerColor: Color = defaultSegmentedContainerColor(),
-    contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    selectedContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
-    selectedContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
-    selectedLeadingContentColor: Color = selectedContentColor,
-    selectedTrailingContentColor: Color = MaterialTheme.colorScheme.primary,
-): ListItemColors = segmentedColors(
-    containerColor = containerColor,
-    contentColor = contentColor,
-    selectedContainerColor = selectedContainerColor,
-    selectedContentColor = selectedContentColor,
-    selectedLeadingContentColor = selectedLeadingContentColor,
-    selectedTrailingContentColor = selectedTrailingContentColor,
-    disabledContainerColor = containerColor.copy(alpha = DisabledAlpha),
-    disabledContentColor = contentColor.copy(alpha = DisabledAlpha)
-)
-
-// =============================================================================
-// 高层分段业务条目
-// =============================================================================
-
-/**
- * 分段列表导航/跳转条目。
- */
 @Composable
 fun SegmentedNavigationItem(
     title: String,
@@ -466,9 +160,6 @@ fun SegmentedNavigationItem(
     )
 }
 
-/**
- * 分段列表开关条目。
- */
 @Composable
 fun SegmentedSwitchItem(
     title: String,
@@ -506,41 +197,6 @@ fun SegmentedSwitchItem(
     )
 }
 
-/**
- * 分段列表菜单条目（[SegmentedDropdownItem] 别名组件）。
- */
-@Composable
-fun <T> SegmentedListMenu(
-    title: String,
-    selectedValue: T,
-    options: List<T>,
-    onOptionSelected: (T) -> Unit,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    icon: ImageVector? = null,
-    enabled: Boolean = true,
-    labelProvider: @Composable (T) -> String = { it.toString() },
-    pillLeadingContent: (@Composable () -> Unit)? = null,
-    itemLeadingContent: (@Composable (T) -> Unit)? = null
-) {
-    SegmentedDropdownItem(
-        title = title,
-        selectedValue = selectedValue,
-        options = options,
-        onOptionSelected = onOptionSelected,
-        modifier = modifier,
-        subtitle = subtitle,
-        icon = icon,
-        enabled = enabled,
-        labelProvider = labelProvider,
-        pillLeadingContent = pillLeadingContent,
-        itemLeadingContent = itemLeadingContent
-    )
-}
-
-/**
- * 分段列表下拉选择条目。
- */
 @Composable
 fun <T> SegmentedDropdownItem(
     title: String,
@@ -551,6 +207,7 @@ fun <T> SegmentedDropdownItem(
     subtitle: String? = null,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    menuWidth: Dp = 200.dp,
     labelProvider: @Composable (T) -> String = { it.toString() },
     pillLeadingContent: (@Composable () -> Unit)? = null,
     itemLeadingContent: (@Composable (T) -> Unit)? = null
@@ -584,8 +241,6 @@ fun <T> SegmentedDropdownItem(
 
                 Box {
                     Surface(
-                        onClick = openMenu,
-                        enabled = enabled,
                         shape = PillShape,
                         color = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer
@@ -614,7 +269,7 @@ fun <T> SegmentedDropdownItem(
                         expanded = expanded,
                         onDismissRequest = { expanded = false },
                         alignment = PopoverAlignment.End,
-                        width = 200.dp
+                        width = menuWidth
                     ) {
                         options.forEach { option ->
                             AperireMenuItem(
@@ -636,9 +291,6 @@ fun <T> SegmentedDropdownItem(
     )
 }
 
-/**
- * 分段列表单选条目。
- */
 @Composable
 fun SegmentedRadioItem(
     title: String,
@@ -648,6 +300,7 @@ fun SegmentedRadioItem(
     subtitle: String? = null,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    colors: ListItemColors = ListItemDefaults.expressiveSegmentedColors(),
     onLongClick: (() -> Unit)? = null
 ) {
     val hapticLongClick = rememberHapticLongClick(onLongClick)
@@ -660,7 +313,7 @@ fun SegmentedRadioItem(
         interactionSource = interactionSource,
         shapes = currentSegmentedShapes(),
         verticalAlignment = Alignment.CenterVertically,
-        colors = ListItemDefaults.expressiveSegmentedColors(),
+        colors = colors,
         leadingContent = icon?.let {
             {
                 SegmentedLeadingIcon(
@@ -673,7 +326,6 @@ fun SegmentedRadioItem(
             }
         },
         content = {
-            // 颜色沿用 ListItem 按选中/禁用状态注入的内容色。
             SegmentedItemTitle(
                 text = title,
                 enabled = enabled,
@@ -706,9 +358,6 @@ fun SegmentedRadioItem(
     )
 }
 
-/**
- * 分段列表滑块条目。
- */
 @Composable
 fun SegmentedSliderItem(
     title: String,
@@ -803,13 +452,15 @@ fun SegmentedSliderItem(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier
+                            .size(32.dp)
+                            .minimumInteractiveComponentSize()
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.RestartAlt,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp)
+                                contentDescription = stringResource(R.string.action_reset),
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -869,13 +520,6 @@ fun SegmentedSliderItem(
     }
 }
 
-// =============================================================================
-// 底层包装与容器
-// =============================================================================
-
-/**
- * 预设 Material 3 Expressive 浮岛底色 [ColorScheme.surfaceBright] 的 [SegmentedListItem] 封装。
- */
 @Composable
 fun ExpressiveSegmentedListItem(
     modifier: Modifier = Modifier,
@@ -912,10 +556,10 @@ fun ExpressiveSegmentedListItem(
     )
 }
 
-/**
- * 分段列容器。
- * 依据子项位置自动计算首尾外边缘与接缝内边缘圆角，并通过 CompositionLocal 隐式注入形状与底色。
- */
+// endregion
+
+// region 2. 容器与作用域
+
 @Composable
 fun SegmentedGroup(
     modifier: Modifier = Modifier,
@@ -962,10 +606,6 @@ fun SegmentedGroup(
     }
 }
 
-/**
- * 单个分段条目的承载容器：计算圆角/形状/底色并注入 CompositionLocal。
- * [SegmentedGroup] 的静态条目与动画条目共用这一份逻辑。
- */
 @Composable
 private fun SegmentedItemHost(
     itemData: SegmentedGroupItemData,
@@ -997,10 +637,6 @@ private fun SegmentedItemHost(
     }
 }
 
-/**
- * 在 [LazyColumn] 中直接展开分段卡片条目，将每行作为独立惰性槽位（`item` + `contentType`）进行虚拟化与复用，
- * 避免整组 `Column` 在首帧同步全量构建与测量屏外条目。
- */
 fun LazyListScope.segmentedGroup(
     keyPrefix: String,
     outerCorner: Dp = 16.dp,
@@ -1090,28 +726,96 @@ internal data class SegmentedLazyEntry(
     val data: SegmentedGroupItemData,
 )
 
-/** 默认的分段条目转场：水平推拉 + 淡入淡出（枚举状态按序号判定方向），尺寸变化不裁剪。 */
-private fun <S> AnimatedContentTransitionScope<S>.defaultSegmentedTransition(): ContentTransform {
-    val target = targetState
-    val initial = initialState
-    val isForward = if (target is Enum<*> && initial is Enum<*>) {
-        target.ordinal > initial.ordinal
-    } else {
-        true
-    }
-    val direction = if (isForward) 1 else -1
-    val slideRatio = 0.15f
+class SegmentedGroupScope {
+    internal val elements = mutableListOf<SegmentedGroupElement>()
 
-    return (fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) + slideInHorizontally(
-        animationSpec = MotionTokens.SmoothPlacementIntOffset,
-        initialOffsetX = { (it * slideRatio * direction).toInt() }
-    )).togetherWith(
-        fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat) + slideOutHorizontally(
-            animationSpec = MotionTokens.SmoothPlacementIntOffset,
-            targetOffsetX = { (-it * slideRatio * direction).toInt() }
+    internal fun visibleItems(): List<SegmentedGroupItemData> =
+        elements.mapNotNull { (it as? SingleSegmentedGroupItem)?.data?.takeIf { data -> data.visible } }
+
+    fun item(
+        key: Any? = null,
+        visible: Boolean = true,
+        containerColor: Color? = null,
+        content: @Composable () -> Unit
+    ) {
+        elements.add(
+            SingleSegmentedGroupItem(
+                SegmentedGroupItemData(
+                    key = key,
+                    visible = visible,
+                    containerColor = containerColor,
+                    content = content
+                )
+            )
         )
-    ) using SizeTransform(clip = false)
+    }
+
+    fun <T> items(
+        items: List<T>,
+        key: ((T) -> Any)? = null,
+        visible: (T) -> Boolean = { true },
+        containerColor: ((T) -> Color?)? = null,
+        itemContent: @Composable (T) -> Unit
+    ) {
+        items.forEach { data ->
+            item(
+                key = key?.invoke(data),
+                visible = visible(data),
+                containerColor = containerColor?.invoke(data),
+                content = { itemContent(data) }
+            )
+        }
+    }
+
+    fun <S> animatedItems(
+        targetState: S,
+        key: ((S) -> Any)? = null,
+        transitionSpec: (AnimatedContentTransitionScope<S>.() -> ContentTransform)? = null,
+        content: SegmentedGroupScope.(S) -> Unit
+    ) {
+        elements.add(
+            AnimatedSegmentedGroupItems(
+                targetState = targetState,
+                key = key,
+                transitionSpec = transitionSpec,
+                content = content
+            )
+        )
+    }
 }
+
+internal sealed interface SegmentedGroupElement {
+    fun hasVisibleItems(): Boolean
+}
+
+internal data class SingleSegmentedGroupItem(
+    val data: SegmentedGroupItemData
+) : SegmentedGroupElement {
+    override fun hasVisibleItems(): Boolean = data.visible
+}
+
+internal class AnimatedSegmentedGroupItems<S>(
+    val targetState: S,
+    val key: ((S) -> Any)? = null,
+    val transitionSpec: (AnimatedContentTransitionScope<S>.() -> ContentTransform)? = null,
+    val content: SegmentedGroupScope.(S) -> Unit
+) : SegmentedGroupElement {
+    private var cachedTargetItems: List<SegmentedGroupItemData>? = null
+
+    fun getTargetItems(): List<SegmentedGroupItemData> =
+        cachedTargetItems ?: build(targetState).visibleItems().also { cachedTargetItems = it }
+
+    fun build(state: S): SegmentedGroupScope = SegmentedGroupScope().apply { content(this, state) }
+
+    override fun hasVisibleItems(): Boolean = getTargetItems().isNotEmpty()
+}
+
+internal data class SegmentedGroupItemData(
+    val key: Any? = null,
+    val visible: Boolean,
+    val containerColor: Color? = null,
+    val content: @Composable () -> Unit
+)
 
 @Composable
 private fun <S> RenderAnimatedSegmentedItems(
@@ -1161,111 +865,213 @@ private fun <S> RenderAnimatedSegmentedItems(
     }
 }
 
-internal sealed interface SegmentedGroupElement {
-    fun hasVisibleItems(): Boolean
-}
-
-internal data class SingleSegmentedGroupItem(
-    val data: SegmentedGroupItemData
-) : SegmentedGroupElement {
-    override fun hasVisibleItems(): Boolean = data.visible
-}
-
-internal class AnimatedSegmentedGroupItems<S>(
-    val targetState: S,
-    val key: ((S) -> Any)? = null,
-    val transitionSpec: (AnimatedContentTransitionScope<S>.() -> ContentTransform)? = null,
-    val content: SegmentedGroupScope.(S) -> Unit
-) : SegmentedGroupElement {
-    private var cachedTargetItems: List<SegmentedGroupItemData>? = null
-
-    fun getTargetItems(): List<SegmentedGroupItemData> =
-        cachedTargetItems ?: build(targetState).visibleItems().also { cachedTargetItems = it }
-
-    /** 以指定状态执行 DSL，得到该状态对应的条目作用域。 */
-    fun build(state: S): SegmentedGroupScope = SegmentedGroupScope().apply { content(this, state) }
-
-    // 与渲染逻辑（仅渲染可见的单项）保持一致，避免出现“被判定可见却渲染为空”的情况。
-    override fun hasVisibleItems(): Boolean = getTargetItems().isNotEmpty()
-}
-
-/**
- * [SegmentedGroup] 分段列内容构建作用域 DSL。
- */
-class SegmentedGroupScope {
-    internal val elements = mutableListOf<SegmentedGroupElement>()
-
-    /** 仅返回当前可见的单项条目。 */
-    internal fun visibleItems(): List<SegmentedGroupItemData> =
-        elements.mapNotNull { (it as? SingleSegmentedGroupItem)?.data?.takeIf { data -> data.visible } }
-
-    /**
-     * 添加单个分段项。
-     */
-    fun item(
-        key: Any? = null,
-        visible: Boolean = true,
-        containerColor: Color? = null,
-        content: @Composable () -> Unit
-    ) {
-        elements.add(
-            SingleSegmentedGroupItem(
-                SegmentedGroupItemData(
-                    key = key,
-                    visible = visible,
-                    containerColor = containerColor,
-                    content = content
-                )
-            )
-        )
+private fun <S> AnimatedContentTransitionScope<S>.defaultSegmentedTransition(): ContentTransform {
+    val target = targetState
+    val initial = initialState
+    val isForward = if (target is Enum<*> && initial is Enum<*>) {
+        target.ordinal > initial.ordinal
+    } else {
+        true
     }
+    val direction = if (isForward) 1 else -1
+    val slideRatio = 0.15f
 
-    /**
-     * 批量添加分段项。
-     */
-    fun <T> items(
-        items: List<T>,
-        key: ((T) -> Any)? = null,
-        visible: (T) -> Boolean = { true },
-        containerColor: ((T) -> Color?)? = null,
-        itemContent: @Composable (T) -> Unit
+    return (fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) + slideInHorizontally(
+        animationSpec = MotionTokens.SmoothPlacementIntOffset,
+        initialOffsetX = { (it * slideRatio * direction).toInt() }
+    )).togetherWith(
+        fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat) + slideOutHorizontally(
+            animationSpec = MotionTokens.SmoothPlacementIntOffset,
+            targetOffsetX = { (-it * slideRatio * direction).toInt() }
+        )
+    ) using SizeTransform(clip = false)
+}
+
+// endregion
+
+// region 3. 形状与配色
+
+@Composable
+internal fun rememberHapticLongClick(onLongClick: (() -> Unit)?): (() -> Unit)? {
+    val haptic = LocalHapticFeedback.current
+    val latest by rememberUpdatedState(onLongClick)
+    val hasAction = onLongClick != null
+    return remember(haptic, hasAction) {
+        if (hasAction) {
+            val action: () -> Unit = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                latest?.invoke()
+            }
+            action
+        } else {
+            null
+        }
+    }
+}
+
+@Composable
+internal fun currentSegmentedShapes(): ListItemShapes =
+    LocalSegmentedListItemShapes.current ?: ListItemDefaults.expressiveSegmentedShapes(0, 1)
+
+@Composable
+private fun rememberExpressiveShapes(
+    baseShape: CornerBasedShape,
+    defaultShapes: ListItemShapes = ListItemDefaults.shapes(),
+): ListItemShapes = remember(baseShape, defaultShapes) {
+    defaultShapes.copy(
+        shape = baseShape,
+        selectedShape = PillShape,
+        focusedShape = baseShape,
+        hoveredShape = baseShape,
+        pressedShape = baseShape,
+    )
+}
+
+@Composable
+internal fun titleColor(enabled: Boolean): Color =
+    if (enabled) MaterialTheme.colorScheme.onSurface
+    else MaterialTheme.colorScheme.onSurface.copy(alpha = DisabledAlpha)
+
+@Composable
+internal fun subtitleColor(enabled: Boolean): Color =
+    if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
+    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DisabledAlpha)
+
+@Composable
+internal fun SegmentedItemTitle(
+    text: String,
+    enabled: Boolean,
+    fontWeight: FontWeight = FontWeight.Medium,
+    color: Color = titleColor(enabled)
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyLarge,
+        fontWeight = fontWeight,
+        color = color
+    )
+}
+
+@Composable
+private fun SegmentedItemSubtitle(
+    text: String,
+    enabled: Boolean,
+    color: Color = subtitleColor(enabled)
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = color
+    )
+}
+
+@Composable
+fun SegmentedLeadingIcon(
+    icon: ImageVector,
+    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer
+) {
+    Surface(
+        shape = CircleShape,
+        color = containerColor,
+        modifier = Modifier.size(38.dp)
     ) {
-        items.forEach { data ->
-            item(
-                key = key?.invoke(data),
-                visible = visible(data),
-                containerColor = containerColor?.invoke(data),
-                content = { itemContent(data) }
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(20.dp)
             )
         }
     }
+}
 
-    /**
-     * 在分段组内添加随状态动态切换的分段条目插槽。
-     */
-    fun <S> animatedItems(
-        targetState: S,
-        key: ((S) -> Any)? = null,
-        transitionSpec: (AnimatedContentTransitionScope<S>.() -> ContentTransform)? = null,
-        content: SegmentedGroupScope.(S) -> Unit
-    ) {
-        elements.add(
-            AnimatedSegmentedGroupItems(
-                targetState = targetState,
-                key = key,
-                transitionSpec = transitionSpec,
-                content = content
-            )
+private val DefaultSingleSegmentShape = RoundedCornerShape(16.dp)
+private val DefaultTopSegmentShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
+private val DefaultBottomSegmentShape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
+private val DefaultMiddleSegmentShape = RoundedCornerShape(4.dp)
+
+fun segmentedItemShape(
+    isTop: Boolean,
+    isBottom: Boolean,
+    outerCorner: Dp = 16.dp,
+    innerCorner: Dp = 4.dp
+): CornerBasedShape {
+    if (outerCorner == 16.dp && innerCorner == 4.dp) {
+        return when {
+            isTop && isBottom -> DefaultSingleSegmentShape
+            isTop -> DefaultTopSegmentShape
+            isBottom -> DefaultBottomSegmentShape
+            else -> DefaultMiddleSegmentShape
+        }
+    }
+    return when {
+        isTop && isBottom -> RoundedCornerShape(outerCorner)
+        isTop -> RoundedCornerShape(
+            topStart = outerCorner,
+            topEnd = outerCorner,
+            bottomStart = innerCorner,
+            bottomEnd = innerCorner
         )
+        isBottom -> RoundedCornerShape(
+            topStart = innerCorner,
+            topEnd = innerCorner,
+            bottomStart = outerCorner,
+            bottomEnd = outerCorner
+        )
+        else -> RoundedCornerShape(innerCorner)
     }
 }
 
-internal data class SegmentedGroupItemData(
-    val key: Any? = null,
-    val visible: Boolean,
-    val containerColor: Color? = null,
-    val content: @Composable () -> Unit
+fun segmentedShape(
+    index: Int,
+    count: Int,
+    outerCorner: Dp = 16.dp,
+    innerCorner: Dp = 4.dp
+): CornerBasedShape = segmentedItemShape(
+    isTop = (index == 0),
+    isBottom = (count <= 1 || index == count - 1),
+    outerCorner = outerCorner,
+    innerCorner = innerCorner
 )
+
+@Composable
+fun ListItemDefaults.expressiveSegmentedShapes(
+    index: Int,
+    count: Int,
+    outerCorner: Dp = 16.dp,
+    innerCorner: Dp = 4.dp,
+    defaultShapes: ListItemShapes = shapes(),
+): ListItemShapes {
+    val baseShape = remember(index, count, outerCorner, innerCorner) {
+        segmentedShape(index, count, outerCorner, innerCorner)
+    }
+    return rememberExpressiveShapes(baseShape, defaultShapes)
+}
+
+@Composable
+fun ListItemDefaults.expressiveSegmentedColors(
+    containerColor: Color = defaultSegmentedContainerColor(),
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    selectedContainerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    selectedContentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
+    selectedLeadingContentColor: Color = selectedContentColor,
+    selectedTrailingContentColor: Color = MaterialTheme.colorScheme.primary,
+): ListItemColors = segmentedColors(
+    containerColor = containerColor,
+    contentColor = contentColor,
+    selectedContainerColor = selectedContainerColor,
+    selectedContentColor = selectedContentColor,
+    selectedLeadingContentColor = selectedLeadingContentColor,
+    selectedTrailingContentColor = selectedTrailingContentColor,
+    disabledContainerColor = containerColor.copy(alpha = DisabledAlpha),
+    disabledContentColor = contentColor.copy(alpha = DisabledAlpha)
+)
+
+// endregion
+
+// region 4. 预览
 
 @Preview(name = "Segmented Group - Normal", showBackground = true)
 @Composable
@@ -1343,3 +1149,5 @@ private fun SegmentedGroupDarkPreview() {
         }
     }
 }
+
+// endregion

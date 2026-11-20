@@ -76,4 +76,17 @@ class ButtonGroupTest {
         assertNull(item.icon)
         assertTrue(item.enabled)
     }
+
+    @Test
+    fun testButtonGroupScopeCustomIcon() {
+        val scope = ButtonGroupScope()
+        scope.item(
+            label = "Custom",
+            selected = false,
+            onClick = {},
+            customIcon = {}
+        )
+        assertEquals(1, scope.items.size)
+        assertTrue(scope.items.first().customIcon != null)
+    }
 }

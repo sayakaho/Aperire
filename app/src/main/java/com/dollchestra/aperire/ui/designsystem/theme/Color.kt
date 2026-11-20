@@ -17,6 +17,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import androidx.annotation.StringRes
+import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
 import com.materialkolor.PaletteStyle
@@ -27,20 +29,20 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 data class SeedColorPreset(
-    val name: String,
+    @get:StringRes val nameRes: Int,
     val color: Color,
     val hex: String
 )
 
 val DefaultSeedColorPresets = listOf(
-    SeedColorPreset("Green", Color(0xFF2E6B47), "#2E6B47"),
-    SeedColorPreset("Coral", Color(0xFF9C4146), "#9C4146"),
-    SeedColorPreset("Pink", Color(0xFF8C4A60), "#8C4A60"),
-    SeedColorPreset("Purple", Color(0xFF6750A4), "#6750A4"),
-    SeedColorPreset("Cyan", Color(0xFF00677F), "#00677F"),
-    SeedColorPreset("Amber", Color(0xFF8A5100), "#8A5100"),
-    SeedColorPreset("Blue", Color(0xFF2B5B9E), "#2B5B9E"),
-    SeedColorPreset("Teal", Color(0xFF006A60), "#006A60")
+    SeedColorPreset(R.string.color_preset_green, Color(0xFF2E6B47), "#2E6B47"),
+    SeedColorPreset(R.string.color_preset_coral, Color(0xFF9C4146), "#9C4146"),
+    SeedColorPreset(R.string.color_preset_pink, Color(0xFF8C4A60), "#8C4A60"),
+    SeedColorPreset(R.string.color_preset_purple, Color(0xFF6750A4), "#6750A4"),
+    SeedColorPreset(R.string.color_preset_cyan, Color(0xFF00677F), "#00677F"),
+    SeedColorPreset(R.string.color_preset_amber, Color(0xFF8A5100), "#8A5100"),
+    SeedColorPreset(R.string.color_preset_blue, Color(0xFF2B5B9E), "#2B5B9E"),
+    SeedColorPreset(R.string.color_preset_teal, Color(0xFF006A60), "#006A60")
 )
 
 /**

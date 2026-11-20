@@ -23,12 +23,12 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,35 +56,116 @@ import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import kotlinx.coroutines.isActive
 
-/**
- * 智能重写 Google 头像 URL 尺寸参数，将小图升级为点对点高清规格（默认 384px）。
- */
-internal fun normalizeAvatarUrl(url: String, targetSizePx: Int = 384): String {
-    if (!url.contains("googleusercontent.com")) return url
-    val regex = Regex("=s\\d+.*$")
-    return if (regex.containsMatchIn(url)) {
-        url.replace(regex, "=s$targetSizePx-c")
-    } else if (!url.contains("=")) {
-        "$url=s$targetSizePx-c"
+private const val AVATAR_ICON_RATIO = 0.62f
+private val AvatarRotationEasing = CubicBezierEasing(0.333f, 0.0f, 0.833f, 0.809f)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private val AvatarCookieMorph by lazy {
+    Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided)
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ExpressiveUserAvatar(
+    avatarUri: String?,
+    modifier: Modifier = Modifier,
+    size: Dp = 48.dp,
+    isHeartbeating: Boolean = false,
+    enableCookieShape: Boolean = true,
+    isConfigured: Boolean = false,
+    onClick: (() -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val normalizedUri = remember(avatarUri) {
+        avatarUri?.takeIf { it.isNotBlank() }?.let { normalizeAvatarUrl(it) }
+    }
+    var loadFailed by remember(normalizedUri) { mutableStateOf(false) }
+
+    val imageRequest = remember(context, normalizedUri) {
+        normalizedUri?.let {
+            ImageRequest.Builder(context)
+                .data(it)
+                .crossfade(true)
+                .build()
+        }
+    }
+
+    val animProgress = remember { Animatable(0f) }
+
+    LaunchedEffect(isHeartbeating, enableCookieShape) {
+        if (isHeartbeating && enableCookieShape) {
+            while (isActive) {
+                animProgress.snapTo(0f)
+                animProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 2200, easing = LinearEasing)
+                )
+            }
+        } else {
+            animProgress.snapTo(0f)
+        }
+    }
+
+    val avatarShape = remember {
+        DynamicExpressiveCookieShape(AvatarCookieMorph, AvatarRotationEasing) { animProgress.value }
+    }
+
+    val containerColor = if (isConfigured) {
+        MaterialTheme.colorScheme.primaryContainer
     } else {
-        url
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val clickableModifier = if (onClick != null) {
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = ripple(bounded = false, radius = size / 2),
+            onClick = onClick
+        )
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                clip = true
+                shape = if (enableCookieShape && animProgress.value in 0.001f..0.999f) {
+                    avatarShape
+                } else {
+                    CircleShape
+                }
+            }
+            .background(containerColor)
+            .then(clickableModifier),
+        contentAlignment = Alignment.Center
+    ) {
+        if (imageRequest != null && !loadFailed) {
+            AsyncImage(
+                model = imageRequest,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.Medium,
+                onError = { loadFailed = true },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Default.AccountCircle,
+                contentDescription = null,
+                tint = if (isConfigured) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(size * AVATAR_ICON_RATIO)
+            )
+        }
     }
 }
 
-/**
- * 触发用户头像位图预热加载（直接接入全局 Coil 3 管线）。
- */
-internal suspend fun preloadAvatarBitmap(context: Context, avatarUri: String?) {
-    val normalizedUri = avatarUri?.takeIf { it.isNotBlank() }?.let { normalizeAvatarUrl(it) } ?: return
-    val request = ImageRequest.Builder(context)
-        .data(normalizedUri)
-        .build()
-    context.imageLoader.execute(request)
-}
-
-/**
- * 封装 9 瓣 Cookie 动态蒙版形状，在 Render 阶段计算以消除重组开销。
- */
 private class DynamicExpressiveCookieShape(
     private val morph: Morph,
     private val rotationEasing: CubicBezierEasing,
@@ -132,119 +213,25 @@ private class DynamicExpressiveCookieShape(
     }
 }
 
-/**
- * Material 3 Expressive 用户头像通用组件。
- *
- * 采用全局单例 Coil 3 加载网络与本地图片；动画期间状态读取推迟至 Render 阶段，心跳动效 0 重组开销。
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun ExpressiveUserAvatar(
-    avatarUri: String?,
-    modifier: Modifier = Modifier,
-    size: Dp = 48.dp,
-    isHeartbeating: Boolean = false,
-    enableCookieShape: Boolean = true,
-    isConfigured: Boolean = false,
-    onClick: (() -> Unit)? = null
-) {
-    val context = LocalContext.current
-    val currentOnClick by rememberUpdatedState(onClick)
-    val normalizedUri = remember(avatarUri) {
-        avatarUri?.takeIf { it.isNotBlank() }?.let { normalizeAvatarUrl(it) }
-    }
-    var loadFailed by remember(normalizedUri) { mutableStateOf(false) }
+private val GOOGLE_AVATAR_SIZE_REGEX = Regex("=s\\d+.*$")
 
-    val imageRequest = remember(context, normalizedUri) {
-        normalizedUri?.let {
-            ImageRequest.Builder(context)
-                .data(it)
-                .crossfade(true)
-                .build()
-        }
-    }
-
-    val cookieMorph = remember {
-        Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided)
-    }
-
-    val rotationEasing = remember {
-        CubicBezierEasing(0.333f, 0.0f, 0.833f, 0.809f)
-    }
-
-    val animProgress = remember { Animatable(0f) }
-
-    LaunchedEffect(isHeartbeating, enableCookieShape) {
-        if (isHeartbeating && enableCookieShape) {
-            while (isActive) {
-                animProgress.snapTo(0f)
-                animProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 2200, easing = LinearEasing)
-                )
-                if (!isHeartbeating) break
-            }
-        } else {
-            animProgress.snapTo(0f)
-        }
-    }
-
-    val avatarShape = remember(cookieMorph, rotationEasing) {
-        DynamicExpressiveCookieShape(cookieMorph, rotationEasing) { animProgress.value }
-    }
-
-    val containerColor = if (isConfigured) {
-        MaterialTheme.colorScheme.primaryContainer
+fun normalizeAvatarUrl(url: String, targetSizePx: Int = 384): String {
+    if (!url.contains("googleusercontent.com")) return url
+    return if (GOOGLE_AVATAR_SIZE_REGEX.containsMatchIn(url)) {
+        url.replace(GOOGLE_AVATAR_SIZE_REGEX, "=s$targetSizePx-c")
+    } else if (!url.contains("=")) {
+        "$url=s$targetSizePx-c"
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+        url
     }
+}
 
-    val clickableModifier = if (onClick != null) {
-        Modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null
-        ) { currentOnClick?.invoke() }
-    } else {
-        Modifier
-    }
-
-    Box(
-        modifier = modifier
-            .size(size)
-            .graphicsLayer {
-                clip = true
-                shape = if (enableCookieShape && animProgress.value in 0.001f..0.999f) {
-                    avatarShape
-                } else {
-                    CircleShape
-                }
-            }
-            .background(containerColor)
-            .then(clickableModifier),
-        contentAlignment = Alignment.Center
-    ) {
-        if (imageRequest != null && !loadFailed) {
-            AsyncImage(
-                model = imageRequest,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.Medium,
-                onError = { loadFailed = true },
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Default.AccountCircle,
-                contentDescription = null,
-                tint = if (isConfigured) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.size(size * 0.62f)
-            )
-        }
-    }
+suspend fun preloadAvatarBitmap(context: Context, avatarUri: String?) {
+    val normalizedUri = avatarUri?.takeIf { it.isNotBlank() }?.let { normalizeAvatarUrl(it) } ?: return
+    val request = ImageRequest.Builder(context)
+        .data(normalizedUri)
+        .build()
+    context.imageLoader.execute(request)
 }
 
 @Preview(name = "Expressive User Avatar - Unconfigured", showBackground = true)

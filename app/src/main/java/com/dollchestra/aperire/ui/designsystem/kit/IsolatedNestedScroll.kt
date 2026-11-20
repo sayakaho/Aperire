@@ -15,8 +15,8 @@ import androidx.compose.ui.unit.Velocity
  */
 @Composable
 fun rememberIsolatedNestedScrollConnection(
-    overscrollEffect: OverscrollEffect?,
-    isolateNestedScroll: Boolean
+    overscrollEffect: OverscrollEffect? = null,
+    isolateNestedScroll: Boolean = true,
 ): NestedScrollConnection {
     val currentOverscrollEffect by rememberUpdatedState(overscrollEffect)
     val currentIsolateNestedScroll by rememberUpdatedState(isolateNestedScroll)
@@ -26,9 +26,9 @@ fun rememberIsolatedNestedScrollConnection(
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
-                source: NestedScrollSource
+                source: NestedScrollSource,
             ): Offset {
-                if (available.y != 0f && (currentIsolateNestedScroll || source == NestedScrollSource.SideEffect)) {
+                if (available.y != 0f && currentIsolateNestedScroll) {
                     currentOverscrollEffect?.applyToScroll(available, source) { Offset.Zero }
                     return Offset(x = 0f, y = available.y)
                 }

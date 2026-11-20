@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.designsystem.kit
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -13,17 +14,23 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,34 +40,25 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.domain.system.AppearanceSettings
+import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.DockShape
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 
-/**
- * 悬浮导航与控制坞统一物理度量常量。
- */
 object DockMetrics {
-    /** 导航坞标准物理高度（58dp）。 */
     val Height: Dp = 58.dp
-
-    /** 导航坞离屏幕底部/系统导航条（小白条）的标准悬浮间隙（12dp）。 */
     val BottomMargin: Dp = 12.dp
-
-    /** 导航坞顶部与上方浮层之间的标准垂直间隙（12dp）。 */
     val ContentGap: Dp = 12.dp
-
-    /** 导航坞与屏幕左右边缘的标准水平留白（12dp）。 */
     val HorizontalMargin: Dp = 12.dp
 }
 
-/**
- * Material 3 Expressive 标准悬浮胶囊外壳容器。
- *
- * 统一全应用悬浮 Dock 的几何轮廓（[DockShape]）、默认半透明表面色与物理海拔阴影。
- */
 @Composable
 fun FloatingDockSurface(
     modifier: Modifier = Modifier,
@@ -79,12 +77,6 @@ fun FloatingDockSurface(
     }
 }
 
-/**
- * Material 3 Expressive 悬浮导航坞通用 Tab 胶囊项。
- *
- * 采用单浮点状态动画驱动，在 Draw 阶段直接插值背景色，消除重组开销；
- * 选中态触发文字水平展开与加粗。
- */
 @Composable
 fun ExpressiveDockTabItem(
     icon: ImageVector,
@@ -94,6 +86,7 @@ fun ExpressiveDockTabItem(
     modifier: Modifier = Modifier,
     onPressDown: (() -> Unit)? = null,
 ) {
+    val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
 
     val selectionProgressState = animateFloatAsState(
@@ -104,7 +97,6 @@ fun ExpressiveDockTabItem(
 
     val colors = MaterialTheme.colorScheme
     val activeBg = colors.secondaryContainer
-    val inactiveBg = colors.surfaceContainerHighest.copy(alpha = 0f)
     val activeContent = colors.onSecondaryContainer
     val inactiveContent = colors.onSurfaceVariant
 
@@ -116,16 +108,19 @@ fun ExpressiveDockTabItem(
             .drawBehind {
                 val progress = selectionProgressState.value
                 if (progress > 0f) {
-                    drawRect(lerp(inactiveBg, activeBg, progress))
+                    drawRect(color = activeBg, alpha = progress)
                 }
             }
             .onPressDownPrewarm(onPressDown)
             .clickable(
                 interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
+                indication = ripple(color = activeContent),
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
             )
-            .padding(horizontal = if (isSelected) 16.dp else 12.dp)
+            .padding(horizontal = 14.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -143,13 +138,77 @@ fun ExpressiveDockTabItem(
                 enter = fadeIn() + expandHorizontally(),
                 exit = fadeOut() + shrinkHorizontally()
             ) {
-                Row {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = activeContent
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = activeContent,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Floating Dock - Light", showBackground = true)
+@Composable
+private fun FloatingDockPreview() {
+    AperireTheme {
+        var selectedIndex by remember { mutableIntStateOf(0) }
+        Box(modifier = Modifier.padding(16.dp)) {
+            FloatingDockSurface {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                ) {
+                    ExpressiveDockTabItem(
+                        icon = Icons.Default.Book,
+                        title = "书架",
+                        isSelected = selectedIndex == 0,
+                        onClick = { selectedIndex = 0 }
+                    )
+                    ExpressiveDockTabItem(
+                        icon = Icons.Default.History,
+                        title = "足迹",
+                        isSelected = selectedIndex == 1,
+                        onClick = { selectedIndex = 1 }
+                    )
+                    ExpressiveDockTabItem(
+                        icon = Icons.Default.Settings,
+                        title = "设置",
+                        isSelected = selectedIndex == 2,
+                        onClick = { selectedIndex = 2 }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Preview(name = "Floating Dock - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun FloatingDockDarkPreview() {
+    AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
+        var selectedIndex by remember { mutableIntStateOf(1) }
+        Box(modifier = Modifier.padding(16.dp)) {
+            FloatingDockSurface {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                ) {
+                    ExpressiveDockTabItem(
+                        icon = Icons.Default.Book,
+                        title = "书架",
+                        isSelected = selectedIndex == 0,
+                        onClick = { selectedIndex = 0 }
+                    )
+                    ExpressiveDockTabItem(
+                        icon = Icons.Default.History,
+                        title = "足迹",
+                        isSelected = selectedIndex == 1,
+                        onClick = { selectedIndex = 1 }
                     )
                 }
             }

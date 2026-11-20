@@ -36,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -46,63 +48,31 @@ import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
-// =============================================================================
-// 形状计算与核心规范
-// =============================================================================
-
-/**
- * MD3E 连结按钮组形状计算（首项、末项与中间项自适应切分外圆角与内直角）。
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun connectedButtonShapes(index: Int, count: Int): ToggleButtonShapes = when {
-    count <= 1 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-    index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-    index == count - 1 -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+object AperireButtonGroupDefaults {
+    val ItemHeight: Dp = 40.dp
 }
 
-/**
- * 按钮组展现形式规范枚举。
- */
 enum class ButtonGroupVariant {
-    /** 连结按键组：按钮紧密相连无缝隙，轮廓自适应切分，适用于固定互斥选项。 */
     Connected,
-
-    /** 标准按键组：独立药丸胶囊，按 MD3E 标准间距（8dp）水平排列，具备邻项联动挤压动效。 */
     Standard,
-
-    /** 水平滚动胶囊按键组：横向滑动承载药丸胶囊，适用于长文本或动态多项。 */
     Scrollable
 }
 
-/**
- * 按钮组单项数据契约。
- */
 data class ButtonGroupItem(
     val label: String,
     val icon: ImageVector? = null,
     val enabled: Boolean = true
 )
 
-// =============================================================================
-// Scope DSL
-// =============================================================================
-
-/**
- * 按钮组构建作用域 DSL。
- */
 class ButtonGroupScope {
     internal val items = mutableListOf<ButtonGroupItemData>()
 
-    /**
-     * 添加单个按键项。
-     */
     fun item(
         label: String,
         selected: Boolean,
         onClick: () -> Unit,
         icon: ImageVector? = null,
+        customIcon: (@Composable () -> Unit)? = null,
         enabled: Boolean = true,
         weight: Float = Float.NaN,
         key: Any? = null
@@ -113,6 +83,7 @@ class ButtonGroupScope {
                 selected = selected,
                 onClick = onClick,
                 icon = icon,
+                customIcon = customIcon,
                 enabled = enabled,
                 weight = weight,
                 key = key
@@ -120,15 +91,13 @@ class ButtonGroupScope {
         )
     }
 
-    /**
-     * 批量添加按键项。
-     */
     fun <T> items(
         items: List<T>,
         isSelected: (T) -> Boolean,
         onSelect: (T) -> Unit,
         label: (T) -> String,
         icon: ((T) -> ImageVector?)? = null,
+        customIcon: (@Composable (T) -> Unit)? = null,
         enabled: (T) -> Boolean = { true },
         key: ((T) -> Any)? = null
     ) {
@@ -138,6 +107,7 @@ class ButtonGroupScope {
                 selected = isSelected(data),
                 onClick = { onSelect(data) },
                 icon = icon?.invoke(data),
+                customIcon = customIcon?.let { { it(data) } },
                 enabled = enabled(data),
                 key = key?.invoke(data)
             )
@@ -145,24 +115,6 @@ class ButtonGroupScope {
     }
 }
 
-internal data class ButtonGroupItemData(
-    val label: String,
-    val selected: Boolean,
-    val onClick: () -> Unit,
-    val icon: ImageVector? = null,
-    val customIcon: (@Composable () -> Unit)? = null,
-    val enabled: Boolean = true,
-    val weight: Float = Float.NaN,
-    val key: Any? = null
-)
-
-// =============================================================================
-// 高层 ButtonGroup 组件与重载
-// =============================================================================
-
-/**
- * 通用 Material 3 Expressive 按钮组。
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ButtonGroup(
@@ -182,9 +134,6 @@ fun ButtonGroup(
     )
 }
 
-/**
- * 泛型数据驱动的 [ButtonGroup]。
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun <T> ButtonGroup(
@@ -197,16 +146,22 @@ fun <T> ButtonGroup(
     enabled: Boolean = true,
     minItemWidth: Dp? = null,
     itemIcon: ((T) -> ImageVector?)? = null,
+    customIcon: (@Composable (T) -> Unit)? = null,
     itemLabel: @Composable (T) -> String = { it.toString() }
 ) {
-    val itemDataList = items.map { item ->
-        ButtonGroupItemData(
-            label = itemLabel(item),
-            selected = item == selectedItem,
-            onClick = { onItemSelected(item) },
-            icon = itemIcon?.invoke(item),
-            enabled = enabled
-        )
+    val labels = items.map { itemLabel(it) }
+    val itemDataList = remember(items, selectedItem, enabled, labels) {
+        items.mapIndexed { index, item ->
+            ButtonGroupItemData(
+                label = labels[index],
+                selected = item == selectedItem,
+                onClick = { onItemSelected(item) },
+                icon = itemIcon?.invoke(item),
+                customIcon = customIcon?.let { { it(item) } },
+                enabled = enabled,
+                key = item
+            )
+        }
     }
     ButtonGroupContainer(
         items = itemDataList,
@@ -217,9 +172,6 @@ fun <T> ButtonGroup(
     )
 }
 
-/**
- * 索引驱动的 [ButtonGroup]。
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ButtonGroup(
@@ -232,14 +184,17 @@ fun ButtonGroup(
     enabled: Boolean = true,
     minItemWidth: Dp? = null
 ) {
-    val itemDataList = items.mapIndexed { index, item ->
-        ButtonGroupItemData(
-            label = item.label,
-            selected = index == selectedIndex,
-            onClick = { onSelectIndex(index) },
-            icon = item.icon,
-            enabled = enabled && item.enabled
-        )
+    val itemDataList = remember(items, selectedIndex, enabled) {
+        items.mapIndexed { index, item ->
+            ButtonGroupItemData(
+                label = item.label,
+                selected = index == selectedIndex,
+                onClick = { onSelectIndex(index) },
+                icon = item.icon,
+                enabled = enabled && item.enabled,
+                key = item
+            )
+        }
     }
     ButtonGroupContainer(
         items = itemDataList,
@@ -250,9 +205,43 @@ fun ButtonGroup(
     )
 }
 
-// =============================================================================
-// 底层布局容器与渲染
-// =============================================================================
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun <T> StandardButtonGroupRow(
+    items: List<T>,
+    selectedItem: T?,
+    onItemSelected: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    expandedRatio: Float = ButtonGroupDefaults.ExpandedRatio,
+    scrollable: Boolean = false,
+    enabled: Boolean = true,
+    minItemWidth: Dp? = null,
+    itemIcon: ((T) -> ImageVector?)? = null,
+    customIcon: (@Composable (T) -> Unit)? = null,
+    itemLabel: @Composable (T) -> String = { it.toString() }
+) {
+    val labels = items.map { itemLabel(it) }
+    val itemDataList = remember(items, selectedItem, enabled, labels) {
+        items.mapIndexed { index, item ->
+            ButtonGroupItemData(
+                label = labels[index],
+                selected = item == selectedItem,
+                onClick = { onItemSelected(item) },
+                icon = itemIcon?.invoke(item),
+                customIcon = customIcon?.let { { it(item) } },
+                enabled = enabled,
+                key = item
+            )
+        }
+    }
+    StandardButtonGroupRow(
+        items = itemDataList,
+        scrollable = scrollable,
+        expandedRatio = expandedRatio,
+        minItemWidth = minItemWidth,
+        modifier = modifier
+    )
+}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -300,10 +289,20 @@ private fun ConnectedButtonGroupRow(
     minItemWidth: Dp? = null
 ) {
     val count = items.size
+    val haptic = LocalHapticFeedback.current
     val containerColor = MaterialTheme.colorScheme.surfaceBright
     val contentColor = MaterialTheme.colorScheme.onSurface
     val selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
     val selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+
+    val toggleColors = ToggleButtonDefaults.toggleButtonColors(
+        containerColor = containerColor,
+        contentColor = contentColor,
+        checkedContainerColor = selectedContainerColor,
+        checkedContentColor = selectedContentColor,
+        disabledContainerColor = containerColor.copy(alpha = 0.12f),
+        disabledContentColor = contentColor.copy(alpha = 0.38f)
+    )
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -316,25 +315,23 @@ private fun ConnectedButtonGroupRow(
             val itemModifier = Modifier
                 .then(if (minItemWidth != null) Modifier.defaultMinSize(minWidth = minItemWidth) else Modifier)
                 .weight(weight)
-                .height(44.dp)
+                .height(AperireButtonGroupDefaults.ItemHeight)
 
-            val stableKey = item.key ?: (index to item.label)
-            val interactionSource = remember(stableKey) { MutableInteractionSource() }
+            val stableKey = item.key ?: index
+            val interactionSource = remember(stableKey, item.label) { MutableInteractionSource() }
 
             ToggleButton(
                 checked = item.selected,
-                onCheckedChange = { if (item.enabled) item.onClick() },
+                onCheckedChange = {
+                    if (item.enabled) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        item.onClick()
+                    }
+                },
                 shapes = shapes,
                 interactionSource = interactionSource,
                 enabled = item.enabled,
-                colors = ToggleButtonDefaults.toggleButtonColors(
-                    containerColor = containerColor,
-                    contentColor = contentColor,
-                    checkedContainerColor = selectedContainerColor,
-                    checkedContentColor = selectedContentColor,
-                    disabledContainerColor = containerColor.copy(alpha = 0.38f),
-                    disabledContentColor = contentColor.copy(alpha = 0.38f)
-                ),
+                colors = toggleColors,
                 modifier = itemModifier
             ) {
                 if (item.customIcon != null) {
@@ -365,43 +362,6 @@ private fun ConnectedButtonGroupRow(
     }
 }
 
-/**
- * 泛型数据驱动的标准药丸胶囊按钮组行布局。
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun <T> StandardButtonGroupRow(
-    items: List<T>,
-    selectedItem: T?,
-    onItemSelected: (T) -> Unit,
-    modifier: Modifier = Modifier,
-    expandedRatio: Float = ButtonGroupDefaults.ExpandedRatio,
-    scrollable: Boolean = false,
-    enabled: Boolean = true,
-    minItemWidth: Dp? = null,
-    itemIcon: ((T) -> ImageVector?)? = null,
-    customIcon: (@Composable (T) -> Unit)? = null,
-    itemLabel: @Composable (T) -> String = { it.toString() }
-) {
-    val itemDataList = items.map { item ->
-        ButtonGroupItemData(
-            label = itemLabel(item),
-            selected = item == selectedItem,
-            onClick = { onItemSelected(item) },
-            icon = itemIcon?.invoke(item),
-            customIcon = customIcon?.let { { it(item) } },
-            enabled = enabled
-        )
-    }
-    StandardButtonGroupRow(
-        items = itemDataList,
-        scrollable = scrollable,
-        expandedRatio = expandedRatio,
-        minItemWidth = minItemWidth,
-        modifier = modifier
-    )
-}
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun StandardButtonGroupRow(
@@ -411,10 +371,20 @@ internal fun StandardButtonGroupRow(
     minItemWidth: Dp? = null,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
     val containerColor = MaterialTheme.colorScheme.surfaceBright
     val contentColor = MaterialTheme.colorScheme.onSurface
     val selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
     val selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+
+    val toggleColors = ToggleButtonDefaults.toggleButtonColors(
+        containerColor = containerColor,
+        contentColor = contentColor,
+        checkedContainerColor = selectedContainerColor,
+        checkedContentColor = selectedContentColor,
+        disabledContainerColor = containerColor.copy(alpha = 0.12f),
+        disabledContentColor = contentColor.copy(alpha = 0.38f)
+    )
 
     val content: @Composable (Modifier) -> Unit = { groupModifier ->
         M3ButtonGroup(
@@ -426,8 +396,8 @@ internal fun StandardButtonGroupRow(
             items.forEachIndexed { index, item ->
                 customItem(
                     buttonGroupContent = {
-                        val stableKey = item.key ?: (index to item.label)
-                        val interactionSource = remember(stableKey) { MutableInteractionSource() }
+                        val stableKey = item.key ?: index
+                        val interactionSource = remember(stableKey, item.label) { MutableInteractionSource() }
                         val hasAnyIcon = item.icon != null || item.customIcon != null
                         val compressionLimit = if (hasAnyIcon) {
                             ButtonDefaults.ButtonWithIconContentPadding
@@ -450,22 +420,21 @@ internal fun StandardButtonGroupRow(
                                     Modifier
                                 }
                             )
+                            .height(AperireButtonGroupDefaults.ItemHeight)
 
                         ToggleButton(
                             checked = item.selected,
-                            onCheckedChange = { if (item.enabled) item.onClick() },
+                            onCheckedChange = {
+                                if (item.enabled) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    item.onClick()
+                                }
+                            },
                             modifier = itemModifier,
                             interactionSource = interactionSource,
                             enabled = item.enabled,
                             contentPadding = compressionLimit,
-                            colors = ToggleButtonDefaults.toggleButtonColors(
-                                containerColor = containerColor,
-                                contentColor = contentColor,
-                                checkedContainerColor = selectedContainerColor,
-                                checkedContentColor = selectedContentColor,
-                                disabledContainerColor = containerColor.copy(alpha = 0.38f),
-                                disabledContentColor = contentColor.copy(alpha = 0.38f)
-                            )
+                            colors = toggleColors
                         ) {
                             if (item.customIcon != null) {
                                 Box(
@@ -489,7 +458,7 @@ internal fun StandardButtonGroupRow(
                                 fontWeight = if (item.selected) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1,
                                 softWrap = false,
-                                overflow = TextOverflow.Visible
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     },
@@ -510,6 +479,28 @@ internal fun StandardButtonGroupRow(
         content(modifier)
     }
 }
+
+// region 4. 辅助契约与形状计算
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun connectedButtonShapes(index: Int, count: Int): ToggleButtonShapes = when {
+    count <= 1 -> ToggleButtonDefaults.shapes()
+    index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+    index == count - 1 -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+}
+
+internal data class ButtonGroupItemData(
+    val label: String,
+    val selected: Boolean,
+    val onClick: () -> Unit,
+    val icon: ImageVector? = null,
+    val customIcon: (@Composable () -> Unit)? = null,
+    val enabled: Boolean = true,
+    val weight: Float = Float.NaN,
+    val key: Any? = null
+)
+// endregion
 
 @Preview(name = "Connected Button Group - Normal", showBackground = true)
 @Composable
@@ -546,4 +537,3 @@ private fun StandardButtonGroupDarkPreview() {
         }
     }
 }
-

@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -40,14 +41,18 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
-import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 
-/**
- * Aperire 统一确认与警示对话框。
- */
+object AperireConfirmDialogDefaults {
+    val IconContainerSize = 56.dp
+    val IconSize = 28.dp
+    const val IconInitialScale = 0.72f
+    val ContentSpacing = 16.dp
+}
+
 @Composable
 fun AperireConfirmDialog(
     title: String,
@@ -66,45 +71,9 @@ fun AperireConfirmDialog(
 
     AlertDialog(
         onDismissRequest = currentOnDismiss,
-        icon = icon?.let { imageVector ->
-            {
-                val scale = remember { Animatable(0.72f) }
-                LaunchedEffect(Unit) {
-                    scale.animateTo(
-                        targetValue = 1f,
-                        animationSpec = MotionTokens.BouncyInteractiveFloat
-                    )
-                }
-
-                Surface(
-                    shape = PillShape,
-                    color = if (isDestructive) {
-                        MaterialTheme.colorScheme.errorContainer
-                    } else {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    },
-                    modifier = Modifier
-                        .size(56.dp)
-                        .graphicsLayer {
-                            scaleX = scale.value
-                            scaleY = scale.value
-                        }
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = imageVector,
-                            contentDescription = null,
-                            modifier = Modifier.size(28.dp),
-                            tint = if (isDestructive) {
-                                MaterialTheme.colorScheme.onErrorContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            }
-                        )
-                    }
-                }
-            }
-        },
+        icon = if (icon != null) {
+            { DialogIconContainer(icon = icon, isDestructive = isDestructive) }
+        } else null,
         title = {
             Text(
                 text = title,
@@ -126,32 +95,36 @@ fun AperireConfirmDialog(
                     textAlign = if (icon != null) TextAlign.Center else TextAlign.Start
                 )
                 if (content != null) {
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(AperireConfirmDialogDefaults.ContentSpacing))
                     content()
                 }
             }
         },
         confirmButton = {
-            Button(
-                onClick = currentOnConfirm,
-                shape = PillShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isDestructive) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.primaryContainer
-                    },
-                    contentColor = if (isDestructive) {
-                        MaterialTheme.colorScheme.onError
-                    } else {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    }
-                )
-            ) {
-                Text(
-                    text = confirmText,
-                    fontWeight = FontWeight.SemiBold
-                )
+            if (isDestructive) {
+                Button(
+                    onClick = currentOnConfirm,
+                    shape = PillShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text(
+                        text = confirmText,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            } else {
+                FilledTonalButton(
+                    onClick = currentOnConfirm,
+                    shape = PillShape
+                ) {
+                    Text(
+                        text = confirmText,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         },
         dismissButton = {
@@ -172,9 +145,6 @@ fun AperireConfirmDialog(
     )
 }
 
-/**
- * Aperire 统一单行文本输入对话框。
- */
 @Composable
 fun AperireInputDialog(
     title: String,
@@ -214,7 +184,7 @@ fun AperireInputDialog(
             )
         },
         confirmButton = {
-            TextButton(
+            FilledTonalButton(
                 onClick = {
                     currentOnConfirm(trimmed)
                     currentOnDismiss()
@@ -246,22 +216,46 @@ fun AperireInputDialog(
     )
 }
 
-/**
- * 新建/添加书架分类对话框。
- */
 @Composable
-fun CreateCategoryDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (categoryName: String) -> Unit,
-    modifier: Modifier = Modifier
+private fun DialogIconContainer(
+    icon: ImageVector,
+    isDestructive: Boolean
 ) {
-    AperireInputDialog(
-        title = stringResource(R.string.bookshelf_add_category_title),
-        label = stringResource(R.string.bookshelf_add_category_hint),
-        onConfirm = onConfirm,
-        onDismiss = onDismiss,
-        modifier = modifier
-    )
+    val scale = remember { Animatable(AperireConfirmDialogDefaults.IconInitialScale) }
+    LaunchedEffect(Unit) {
+        scale.animateTo(
+            targetValue = 1f,
+            animationSpec = MotionTokens.BouncyInteractiveFloat
+        )
+    }
+
+    Surface(
+        shape = PillShape,
+        color = if (isDestructive) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            MaterialTheme.colorScheme.secondaryContainer
+        },
+        modifier = Modifier
+            .size(AperireConfirmDialogDefaults.IconContainerSize)
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(AperireConfirmDialogDefaults.IconSize),
+                tint = if (isDestructive) {
+                    MaterialTheme.colorScheme.onErrorContainer
+                } else {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                }
+            )
+        }
+    }
 }
 
 @Preview(name = "Confirm Dialog - Normal", showBackground = true)
@@ -307,4 +301,3 @@ private fun AperireConfirmDialogDarkPreview() {
         )
     }
 }
-
