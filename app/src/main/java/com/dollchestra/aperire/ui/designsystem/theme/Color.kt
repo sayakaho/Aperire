@@ -26,6 +26,7 @@ import com.materialkolor.dynamicColorScheme
 import com.materialkolor.ktx.harmonize
 import com.materialkolor.palettes.TonalPalette
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 data class SeedColorPreset(
@@ -238,19 +239,36 @@ fun getSystemDynamicSwatch(context: Context): FourZoneColors {
     )
 }
 
+private const val MAX_SWATCH_PREVIEW_CACHE_SIZE = 256
+private val swatchPreviewCache = ConcurrentHashMap<Long, FourZoneColors>()
+
 fun previewColorsForStyle(seed: Color, style: PaletteStylePreference): FourZoneColors {
+    val cacheKey = (seed.toArgb().toLong() shl 32) or (style.ordinal.toLong() and 0xFFFF_FFFFL)
+    swatchPreviewCache[cacheKey]?.let { return it }
+
     val scheme = dynamicColorScheme(
         seedColor = seed,
         isDark = false,
         isAmoled = false,
         style = style.toMaterialKolorStyle()
     )
-    return FourZoneColors(
+    val swatch = FourZoneColors(
         primary = scheme.primary,
         secondary = scheme.secondary,
         tertiary = scheme.tertiary,
         container = scheme.surfaceContainer
     )
+    if (swatchPreviewCache.size >= MAX_SWATCH_PREVIEW_CACHE_SIZE) {
+        swatchPreviewCache.clear()
+    }
+    swatchPreviewCache.putIfAbsent(cacheKey, swatch)
+    return swatch
+}
+
+fun warmupSeedPresetSwatches(style: PaletteStylePreference) {
+    DefaultSeedColorPresets.forEach { preset ->
+        previewColorsForStyle(preset.color, style)
+    }
 }
 
 @Composable

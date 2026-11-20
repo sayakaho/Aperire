@@ -23,7 +23,10 @@ import com.dollchestra.aperire.ui.navigation.AperireNavigation
 import com.dollchestra.aperire.ui.reader.LocalVolumeKeyDispatcher
 import com.dollchestra.aperire.ui.reader.VolumeKeyManager
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
+import com.dollchestra.aperire.ui.settings.AboutSettingsViewModel
+import com.dollchestra.aperire.ui.settings.warmupCurrentAppLanguage
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.warmupSeedPresetSwatches
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -86,6 +89,10 @@ class MainActivity : ComponentActivity() {
         ReaderEngineWarmup.warmupOnIdle(applicationContext)
 
         lifecycleScope.launch(Dispatchers.IO) {
+            appearanceStore.warmup()
+            warmupCurrentAppLanguage(applicationContext)
+            warmupSeedPresetSwatches(initialAppearanceSettings.paletteStyle)
+            AboutSettingsViewModel.warmupVersionInfo(applicationContext)
             AppDataRegistry.bookshelfSettingsStore(applicationContext).warmup()
             AppDataRegistry.bookManagementSettingsStore(applicationContext).warmup()
             AppDataRegistry.readingSettingsStore(applicationContext).warmup()

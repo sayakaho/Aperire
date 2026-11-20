@@ -102,7 +102,6 @@ sealed interface AppearanceAction {
     data class SelectSpecVersion(val spec: ColorSpecVersion) : AppearanceAction
     data class SelectLanguage(val language: AppLanguage) : AppearanceAction
     data object NavigateToPalettePreview : AppearanceAction
-    data object PrewarmPalettePreview : AppearanceAction
     data object NavigateBack : AppearanceAction
 }
 
@@ -111,7 +110,6 @@ fun AppearanceSettingsScreen(
     viewModel: AppearanceSettingsViewModel,
     onBack: () -> Unit,
     onNavigateToPalettePreview: () -> Unit = {},
-    onPrewarmPalettePreview: () -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val currentLanguage by viewModel.currentLanguage.collectAsStateWithLifecycle()
@@ -123,7 +121,6 @@ fun AppearanceSettingsScreen(
             when (action) {
                 AppearanceAction.NavigateBack -> onBack()
                 AppearanceAction.NavigateToPalettePreview -> onNavigateToPalettePreview()
-                AppearanceAction.PrewarmPalettePreview -> onPrewarmPalettePreview()
                 is AppearanceAction.SelectSeedColor -> viewModel.setSeedColor(action.hex)
                 is AppearanceAction.SelectDarkMode -> viewModel.setDarkMode(action.mode)
                 is AppearanceAction.ToggleAmoledDark -> viewModel.setAmoledDark(action.enabled)
@@ -320,7 +317,6 @@ fun AppearanceSettingsContent(
                         title = stringResource(R.string.appearance_palette_preview_entry),
                         subtitle = stringResource(R.string.appearance_palette_preview_entry_desc),
                         icon = Icons.Default.Palette,
-                        onPressDown = { onAction(AppearanceAction.PrewarmPalettePreview) },
                         onClick = { onAction(AppearanceAction.NavigateToPalettePreview) }
                     )
                 }

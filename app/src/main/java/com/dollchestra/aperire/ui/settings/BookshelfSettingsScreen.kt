@@ -51,7 +51,6 @@ sealed interface BookshelfSettingsAction {
     data class ToggleRefreshCloudSync(val enabled: Boolean) : BookshelfSettingsAction
     data class ToggleShowCategoryCount(val enabled: Boolean) : BookshelfSettingsAction
     data object NavigateToCategoryManagement : BookshelfSettingsAction
-    data object PrewarmCategoryManagement : BookshelfSettingsAction
     data object NavigateBack : BookshelfSettingsAction
 }
 
@@ -60,7 +59,6 @@ fun BookshelfSettingsScreen(
     viewModel: BookshelfSettingsViewModel,
     onBack: () -> Unit,
     onNavigateToCategoryManagement: () -> Unit,
-    onPrewarmCategoryManagement: () -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
@@ -70,7 +68,6 @@ fun BookshelfSettingsScreen(
             when (action) {
                 BookshelfSettingsAction.NavigateBack -> onBack()
                 BookshelfSettingsAction.NavigateToCategoryManagement -> onNavigateToCategoryManagement()
-                BookshelfSettingsAction.PrewarmCategoryManagement -> onPrewarmCategoryManagement()
                 is BookshelfSettingsAction.SelectViewMode -> viewModel.setViewMode(action.mode)
                 is BookshelfSettingsAction.ToggleDirectReading -> viewModel.setDirectReading(action.enabled)
                 is BookshelfSettingsAction.ToggleSkeuomorphicCover -> viewModel.setSkeuomorphicCover(action.enabled)
@@ -246,7 +243,6 @@ fun BookshelfSettingsContent(
                         title = stringResource(R.string.bookshelf_settings_manage_categories),
                         subtitle = stringResource(R.string.bookshelf_settings_manage_categories_desc),
                         icon = Icons.Default.Category,
-                        onPressDown = { onAction(BookshelfSettingsAction.PrewarmCategoryManagement) },
                         onClick = { onAction(BookshelfSettingsAction.NavigateToCategoryManagement) }
                     )
                 }

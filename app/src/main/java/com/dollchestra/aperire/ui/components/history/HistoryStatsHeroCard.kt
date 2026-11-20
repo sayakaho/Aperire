@@ -62,7 +62,6 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.domain.stats.WeeklyActivityBar
 import com.dollchestra.aperire.ui.components.formatReadingDuration
-import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccent
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -94,7 +93,6 @@ fun HistoryStatsHeroCard(
     summary: ReadingStatisticsSummary,
     scrollParallaxPx: () -> Float,
     onOpenStats: () -> Unit,
-    onPrewarmStats: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     isAmbientActive: Boolean = true,
 ) {
@@ -156,7 +154,6 @@ fun HistoryStatsHeroCard(
                 scaleY = pressScale
             }
             .clip(ExpressiveShapes.extraLarge)
-            .onPressDownPrewarm(onPrewarmStats, key = onPrewarmStats, guardScroll = true)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

@@ -15,7 +15,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -33,7 +32,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
@@ -45,7 +43,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
@@ -72,7 +69,6 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.ui.MainScreen
-import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.library.BookDetailScreen
 import com.dollchestra.aperire.ui.library.BookDetailViewModel
 import com.dollchestra.aperire.ui.library.BookImportScreen
@@ -103,8 +99,6 @@ import com.dollchestra.aperire.ui.settings.StorageSettingsScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 
-private const val WARM_POOL_CAPACITY = 2
-
 /**
  * 强类型导航条目容器，负责生命周期与状态保存隔离。
  */
@@ -113,12 +107,10 @@ internal class AperireNavEntry<out R : AperireRoute>(
     val route: R,
     private val application: Application,
     restoredState: Bundle? = null,
-    initialHydrated: Boolean = true,
 ) : ViewModelStoreOwner, HasDefaultViewModelProviderFactory, SavedStateRegistryOwner, LifecycleOwner {
     override val viewModelStore: ViewModelStore = ViewModelStore()
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateRegistryController = SavedStateRegistryController.create(this)
-    var isHydrated: Boolean by mutableStateOf(initialHydrated)
 
     init {
         savedStateRegistryController.performAttach()
@@ -238,8 +230,6 @@ internal class NavigationState(
         get() = readerStageState is ReaderStageState.OpeningCover ||
             readerStageState is ReaderStageState.CoverPredictiveBack ||
             readerStageState is ReaderStageState.ClosingCover
-
-    val warmRegularEntries = mutableStateListOf<AperireNavEntry<RegularRoute>>()
 
     init {
         val restoredRoute = resolveInitialReaderRoute(initialReaderRouteString)
@@ -531,34 +521,6 @@ internal class NavigationState(
         }
     }
 
-    fun prewarm(route: AperireRoute) {
-        val regularRoute = route as? RegularRoute ?: return
-        if (!regularRoute.supportsSpeculativePrewarm()) return
-        if (regularStack.any { it.route == regularRoute }) return
-        val existingIndex = warmRegularEntries.indexOfFirst { it.route == regularRoute }
-        if (existingIndex >= 0) {
-            if (existingIndex != warmRegularEntries.lastIndex) {
-                val entry = warmRegularEntries.removeAt(existingIndex)
-                warmRegularEntries.add(entry)
-            }
-            return
-        }
-        while (warmRegularEntries.size >= WARM_POOL_CAPACITY) {
-            val evicted = warmRegularEntries.removeAt(0)
-            saveableStateHolder.removeState(evicted.key)
-            evicted.clear()
-        }
-        val id = onNextEntryId()
-        warmRegularEntries.add(
-            AperireNavEntry(
-                key = "entry_${id}_${regularRoute::class.simpleName}",
-                route = regularRoute,
-                application = application,
-                initialHydrated = regularRoute.shellTitleRes() == null,
-            )
-        )
-    }
-
     fun navigateTo(
         route: AperireRoute,
         containerWidthPx: Float,
@@ -580,19 +542,12 @@ internal class NavigationState(
             is RegularRoute -> {
                 if (regularStack.lastOrNull()?.route == route) return
                 val previousTop = regularStack.last()
-                val warmedEntry = warmRegularEntries.firstOrNull { it.route == route }
-                val newEntry = if (warmedEntry != null) {
-                    warmRegularEntries.remove(warmedEntry)
-                    warmedEntry
-                } else {
-                    val id = onNextEntryId()
-                    AperireNavEntry(
-                        key = "entry_${id}_${route::class.simpleName}",
-                        route = route,
-                        application = application,
-                        initialHydrated = route.shellTitleRes() == null,
-                    )
-                }
+                val id = onNextEntryId()
+                val newEntry = AperireNavEntry(
+                    key = "entry_${id}_${route::class.simpleName}",
+                    route = route,
+                    application = application,
+                )
                 regularStack.add(newEntry)
                 val suspendedState = readerStageState as? ReaderStageState.SuspendedUnderRegular
                 val exitingKey = suspendedState?.entry?.key ?: previousTop.key
@@ -820,8 +775,6 @@ internal class NavigationState(
     fun disposeAll() {
         coverController.cancel()
         stageController.reset()
-        warmRegularEntries.forEach { it.clear() }
-        warmRegularEntries.clear()
         regularStack.forEach { it.clear() }
         visibleEntry?.clear()
         readerStageState = ReaderStageState.Closed
@@ -993,15 +946,12 @@ fun AperireNavigation(
     val isMainScreenTopActiveProvider: () -> Boolean = remember(navigator) {
         { navigator.isMainScreenTopActive }
     }
-    val prewarmRoute: (RegularRoute) -> Unit = remember(navigator) {
-        { route -> navigator.prewarm(route) }
-    }
     val prewarmBook: (Long, Boolean) -> Unit = remember(application) {
         { bookId, isOpeningAsCover ->
             ReaderEngineWarmup.prewarmBook(application, bookId, isOpeningAsCover)
         }
     }
-    val onMainAction: (MainNavAction) -> Unit = remember(navigateTo, prewarmRoute, prewarmBook) {
+    val onMainAction: (MainNavAction) -> Unit = remember(navigateTo, prewarmBook) {
         { action ->
             when (action) {
                 is MainNavAction.OpenBook -> navigateTo(
@@ -1013,7 +963,6 @@ fun AperireNavigation(
                 MainNavAction.OpenCategoryManagement -> navigateTo(CategoryManagementRoute)
                 MainNavAction.OpenAccounts -> navigateTo(AccountsSettingsRoute)
                 is MainNavAction.OpenSettingsCategory -> navigateTo(action.category.toRoute())
-                is MainNavAction.PrewarmRoute -> prewarmRoute(action.route)
                 is MainNavAction.PrewarmBook -> prewarmBook(action.bookId, action.isOpeningAsCover)
             }
         }
@@ -1240,9 +1189,8 @@ fun AperireNavigation(
                 }
             }
 
-            // 所有非根二级常规页及离屏预温槽位：共享同一 forEach 调用点（key 迁移保留完整子树）
-            val pooledSubEntries = (navigator.warmRegularEntries + subEntries).distinctBy { it.key }
-            pooledSubEntries.forEach { entry ->
+            // 非根二级常规页面渲染
+            subEntries.forEach { entry ->
                 key(entry.key) {
                     if (stageController.isActive && entry.key == stageController.topKey) {
                         StageScrim(stageController)
@@ -1283,7 +1231,6 @@ fun AperireNavigation(
                             onMainAction = onMainAction,
                             navigateTo = navigateTo,
                             popBackStack = popBackStack,
-                            prewarmRoute = prewarmRoute,
                         )
                     }
                 }
@@ -1384,27 +1331,6 @@ fun AperireNavigation(
     }
 }
 
-@Composable
-private fun StageHydrationHost(
-    entry: AperireNavEntry<RegularRoute>,
-    onBack: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    val titleRes = entry.route.shellTitleRes()
-    if (entry.isHydrated || titleRes == null) {
-        content()
-    } else {
-        LaunchedEffect(entry.key) {
-            withFrameNanos { }
-            entry.isHydrated = true
-        }
-        AperireScaffold(
-            title = stringResource(titleRes),
-            onBack = onBack,
-        ) { }
-    }
-}
-
 /**
  * 渲染常规页面栈中的单个目的地。
  */
@@ -1422,7 +1348,6 @@ private fun RenderRegularDestination(
     onMainAction: (MainNavAction) -> Unit,
     navigateTo: (AperireRoute) -> Unit,
     popBackStack: () -> Unit,
-    prewarmRoute: (RegularRoute) -> Unit = {},
 ) {
     CompositionLocalProvider(
         LocalViewModelStoreOwner provides entry,
@@ -1430,134 +1355,130 @@ private fun RenderRegularDestination(
         LocalSavedStateRegistryOwner provides entry,
     ) {
         saveableStateHolder.SaveableStateProvider(key = entry.key) {
-            StageHydrationHost(entry = entry, onBack = popBackStack) {
-                when (val route = entry.route) {
-                    BookshelfRoute -> {
-                        MainScreen(
-                            onAction = onMainAction,
-                            bookshelfViewModel = bookshelfViewModel,
-                            historyViewModel = historyViewModel,
-                            appearanceSettings = appearanceSettings,
-                            isTopActiveProvider = isMainScreenTopActiveProvider,
-                            mainScreenAlphaProvider = mainScreenAlphaProvider,
-                            navBarHideProgressProvider = navBarHideProgressProvider,
-                        )
-                    }
+            when (val route = entry.route) {
+                BookshelfRoute -> {
+                    MainScreen(
+                        onAction = onMainAction,
+                        bookshelfViewModel = bookshelfViewModel,
+                        historyViewModel = historyViewModel,
+                        appearanceSettings = appearanceSettings,
+                        isTopActiveProvider = isMainScreenTopActiveProvider,
+                        mainScreenAlphaProvider = mainScreenAlphaProvider,
+                        navBarHideProgressProvider = navBarHideProgressProvider,
+                    )
+                }
 
-                    BookshelfImportRoute -> {
-                        val importViewModel: BookImportViewModel = viewModel()
-                        BookImportScreen(
-                            viewModel = importViewModel,
-                            onBack = popBackStack,
-                            onNavigateToSettings = { navigateTo(BookManagementSettingsRoute) }
-                        )
-                    }
+                BookshelfImportRoute -> {
+                    val importViewModel: BookImportViewModel = viewModel()
+                    BookImportScreen(
+                        viewModel = importViewModel,
+                        onBack = popBackStack,
+                        onNavigateToSettings = { navigateTo(BookManagementSettingsRoute) }
+                    )
+                }
 
-                    ReadingStatsRoute -> {
-                        ReadingStatsScreen(
-                            viewModel = historyViewModel,
-                            onBack = popBackStack,
-                            onOpenBookDetail = { bookId -> navigateTo(BookDetailRoute(bookId)) }
-                        )
-                    }
+                ReadingStatsRoute -> {
+                    ReadingStatsScreen(
+                        viewModel = historyViewModel,
+                        onBack = popBackStack,
+                        onOpenBookDetail = { bookId -> navigateTo(BookDetailRoute(bookId)) }
+                    )
+                }
 
-                    is BookDetailRoute -> {
-                        val detailViewModel: BookDetailViewModel = viewModel(
-                            key = "BookDetailViewModel_${route.bookId}",
-                            factory = BookDetailViewModel.provideFactory(application, route.bookId),
-                        )
-                        BookDetailScreen(
-                            viewModel = detailViewModel,
-                            onBack = popBackStack,
-                            onOpenReader = { bookId, chapterIndex ->
-                                navigateTo(ReaderRoute(bookId, chapterIndex))
-                            },
-                        )
-                    }
+                is BookDetailRoute -> {
+                    val detailViewModel: BookDetailViewModel = viewModel(
+                        key = "BookDetailViewModel_${route.bookId}",
+                        factory = BookDetailViewModel.provideFactory(application, route.bookId),
+                    )
+                    BookDetailScreen(
+                        viewModel = detailViewModel,
+                        onBack = popBackStack,
+                        onOpenReader = { bookId, chapterIndex ->
+                            navigateTo(ReaderRoute(bookId, chapterIndex))
+                        },
+                    )
+                }
 
-                    AppearanceSettingsRoute -> {
-                        val appearanceViewModel: AppearanceSettingsViewModel = viewModel()
-                        AppearanceSettingsScreen(
-                            viewModel = appearanceViewModel,
-                            onBack = popBackStack,
-                            onNavigateToPalettePreview = { navigateTo(PalettePreviewRoute) },
-                            onPrewarmPalettePreview = { prewarmRoute(PalettePreviewRoute) },
-                        )
-                    }
+                AppearanceSettingsRoute -> {
+                    val appearanceViewModel: AppearanceSettingsViewModel = viewModel()
+                    AppearanceSettingsScreen(
+                        viewModel = appearanceViewModel,
+                        onBack = popBackStack,
+                        onNavigateToPalettePreview = { navigateTo(PalettePreviewRoute) },
+                    )
+                }
 
-                    PalettePreviewRoute -> {
-                        val appearanceViewModel: AppearanceSettingsViewModel = viewModel()
-                        val settings by appearanceViewModel.settings.collectAsState()
-                        PalettePreviewScreen(
-                            settings = settings,
-                            onBack = popBackStack,
-                        )
-                    }
+                PalettePreviewRoute -> {
+                    val appearanceViewModel: AppearanceSettingsViewModel = viewModel()
+                    val settings by appearanceViewModel.settings.collectAsState()
+                    PalettePreviewScreen(
+                        settings = settings,
+                        onBack = popBackStack,
+                    )
+                }
 
-                    BookshelfSettingsRoute -> {
-                        val bookshelfSettingsViewModel: BookshelfSettingsViewModel = viewModel()
-                        BookshelfSettingsScreen(
-                            viewModel = bookshelfSettingsViewModel,
-                            onBack = popBackStack,
-                            onNavigateToCategoryManagement = { navigateTo(CategoryManagementRoute) },
-                            onPrewarmCategoryManagement = { prewarmRoute(CategoryManagementRoute) },
-                        )
-                    }
+                BookshelfSettingsRoute -> {
+                    val bookshelfSettingsViewModel: BookshelfSettingsViewModel = viewModel()
+                    BookshelfSettingsScreen(
+                        viewModel = bookshelfSettingsViewModel,
+                        onBack = popBackStack,
+                        onNavigateToCategoryManagement = { navigateTo(CategoryManagementRoute) },
+                    )
+                }
 
-                    CategoryManagementRoute -> {
-                        val categoryManagementViewModel: CategoryManagementViewModel = viewModel()
-                        CategoryManagementScreen(
-                            viewModel = categoryManagementViewModel,
-                            onBack = popBackStack,
-                        )
-                    }
+                CategoryManagementRoute -> {
+                    val categoryManagementViewModel: CategoryManagementViewModel = viewModel()
+                    CategoryManagementScreen(
+                        viewModel = categoryManagementViewModel,
+                        onBack = popBackStack,
+                    )
+                }
 
-                    StorageSettingsRoute -> {
-                        StorageSettingsScreen(onBack = popBackStack)
-                    }
+                StorageSettingsRoute -> {
+                    StorageSettingsScreen(onBack = popBackStack)
+                }
 
-                    BookManagementSettingsRoute -> {
-                        val bookManagementViewModel: BookManagementSettingsViewModel = viewModel()
-                        BookManagementSettingsScreen(
-                            viewModel = bookManagementViewModel,
-                            onBack = popBackStack,
-                        )
-                    }
+                BookManagementSettingsRoute -> {
+                    val bookManagementViewModel: BookManagementSettingsViewModel = viewModel()
+                    BookManagementSettingsScreen(
+                        viewModel = bookManagementViewModel,
+                        onBack = popBackStack,
+                    )
+                }
 
-                    ReaderSettingsRoute -> {
-                        ReaderSettingsScreen(
-                            onBack = popBackStack,
-                            onNavigateToCustomCss = { navigateTo(CustomCssEditorRoute) },
-                            onNavigateToFontSettings = { navigateTo(ReaderFontSettingsRoute) },
-                        )
-                    }
+                ReaderSettingsRoute -> {
+                    ReaderSettingsScreen(
+                        onBack = popBackStack,
+                        onNavigateToCustomCss = { navigateTo(CustomCssEditorRoute) },
+                        onNavigateToFontSettings = { navigateTo(ReaderFontSettingsRoute) },
+                    )
+                }
 
-                    CustomCssEditorRoute -> {
-                        CustomCssEditorScreen(onBack = popBackStack)
-                    }
+                CustomCssEditorRoute -> {
+                    CustomCssEditorScreen(onBack = popBackStack)
+                }
 
-                    ReaderFontSettingsRoute -> {
-                        ReaderFontSettingsScreen(onBack = popBackStack)
-                    }
+                ReaderFontSettingsRoute -> {
+                    ReaderFontSettingsScreen(onBack = popBackStack)
+                }
 
-                    AboutSettingsRoute -> {
-                        AboutSettingsScreen(
-                            onBack = popBackStack,
-                            onNavigateToLicenses = { navigateTo(LicensesRoute) },
-                        )
-                    }
+                AboutSettingsRoute -> {
+                    AboutSettingsScreen(
+                        onBack = popBackStack,
+                        onNavigateToLicenses = { navigateTo(LicensesRoute) },
+                    )
+                }
 
-                    LicensesRoute -> {
-                        LicensesScreen(onBack = popBackStack)
-                    }
+                LicensesRoute -> {
+                    LicensesScreen(onBack = popBackStack)
+                }
 
-                    AccountsSettingsRoute -> {
-                        val accountsViewModel: AccountsSettingsViewModel = viewModel()
-                        AccountsSettingsScreen(
-                            viewModel = accountsViewModel,
-                            onBack = popBackStack,
-                        )
-                    }
+                AccountsSettingsRoute -> {
+                    val accountsViewModel: AccountsSettingsViewModel = viewModel()
+                    AccountsSettingsScreen(
+                        viewModel = accountsViewModel,
+                        onBack = popBackStack,
+                    )
                 }
             }
         }

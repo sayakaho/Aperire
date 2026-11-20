@@ -96,16 +96,13 @@ import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.library.HistoryScreen
 import com.dollchestra.aperire.ui.library.HistoryViewModel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
-import com.dollchestra.aperire.ui.navigation.AccountsSettingsRoute
 import com.dollchestra.aperire.ui.navigation.MainNavAction
 import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
 import com.dollchestra.aperire.ui.navigation.PageLayerTransform
-import com.dollchestra.aperire.ui.navigation.ReadingStatsRoute
 import com.dollchestra.aperire.ui.navigation.StageScrim
 import com.dollchestra.aperire.ui.navigation.rememberAospStageTransitionController
 import com.dollchestra.aperire.ui.navigation.runStageSlideAnimation
 import com.dollchestra.aperire.ui.navigation.stagePageLayer
-import com.dollchestra.aperire.ui.navigation.toRoute
 import com.dollchestra.aperire.ui.navigation.windowCornerRadius
 import com.dollchestra.aperire.ui.settings.SettingsCategory
 import com.dollchestra.aperire.ui.settings.SettingsScreen
@@ -393,20 +390,11 @@ fun MainScreen(
     val onOpenStats = remember(onAction) {
         { onAction(MainNavAction.OpenReadingStats) }
     }
-    val onPrewarmStats = remember(onAction) {
-        { onAction(MainNavAction.PrewarmRoute(ReadingStatsRoute)) }
-    }
     val onNavigateToSettingsCategory = remember(onAction) {
         { category: SettingsCategory -> onAction(MainNavAction.OpenSettingsCategory(category)) }
     }
-    val onPrewarmSettingsCategory = remember(onAction) {
-        { category: SettingsCategory -> onAction(MainNavAction.PrewarmRoute(category.toRoute())) }
-    }
     val onAccountClick = remember(onAction) {
         { onAction(MainNavAction.OpenAccounts) }
-    }
-    val onPrewarmAccount = remember(onAction) {
-        { onAction(MainNavAction.PrewarmRoute(AccountsSettingsRoute)) }
     }
     val isBookshelfTopActiveProvider: () -> Boolean = remember {
         { currentIsTopActiveProvider() && selectedTab == MainNavTab.Bookshelf }
@@ -495,7 +483,6 @@ fun MainScreen(
                                         onPrewarmBook = onPrewarmBook,
                                         onOpenBookDetail = onOpenBookDetail,
                                         onOpenStats = onOpenStats,
-                                        onPrewarmStats = onPrewarmStats,
                                         actions = themeToggleAction,
                                         isAmbientActive = selectedTab == MainNavTab.History && currentIsTopActiveProvider(),
                                     )

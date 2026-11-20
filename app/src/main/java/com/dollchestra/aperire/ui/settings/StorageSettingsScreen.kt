@@ -125,7 +125,10 @@ fun StorageSettingsScreen(
         }
     }
 
-    val themedCategories = uiState.storageBreakdown.toThemedStorageCategories()
+    val colorScheme = MaterialTheme.colorScheme
+    val themedCategories = remember(uiState.storageBreakdown, colorScheme) {
+        uiState.storageBreakdown.toThemedStorageCategories(colorScheme)
+    }
 
     AperireScaffold(
         title = stringResource(R.string.data_backup_title),
@@ -452,40 +455,38 @@ fun StorageSettingsScreen(
 
 // region 2. Components & Category Helpers
 
-@Composable
-private fun StorageBreakdown.toThemedStorageCategories(): List<StorageCategoryItem> {
-    val colorScheme = MaterialTheme.colorScheme
-    return listOf(
-        StorageCategoryItem(
-            id = "books",
-            nameRes = R.string.storage_category_books,
-            bytes = bookBytes,
-            color = colorScheme.primary,
-            icon = Icons.AutoMirrored.Filled.MenuBook
-        ),
-        StorageCategoryItem(
-            id = "covers",
-            nameRes = R.string.storage_category_covers,
-            bytes = coverBytes,
-            color = colorScheme.tertiary,
-            icon = Icons.Default.Image
-        ),
-        StorageCategoryItem(
-            id = "records",
-            nameRes = R.string.storage_category_records,
-            bytes = databaseBytes,
-            color = colorScheme.secondary,
-            icon = Icons.Default.Bookmark
-        ),
-        StorageCategoryItem(
-            id = "app_data",
-            nameRes = R.string.storage_category_app_data,
-            bytes = cacheBytes,
-            color = colorScheme.outline,
-            icon = Icons.Default.Settings
-        )
+private fun StorageBreakdown.toThemedStorageCategories(
+    colorScheme: androidx.compose.material3.ColorScheme,
+): List<StorageCategoryItem> = listOf(
+    StorageCategoryItem(
+        id = "books",
+        nameRes = R.string.storage_category_books,
+        bytes = bookBytes,
+        color = colorScheme.primary,
+        icon = Icons.AutoMirrored.Filled.MenuBook
+    ),
+    StorageCategoryItem(
+        id = "covers",
+        nameRes = R.string.storage_category_covers,
+        bytes = coverBytes,
+        color = colorScheme.tertiary,
+        icon = Icons.Default.Image
+    ),
+    StorageCategoryItem(
+        id = "records",
+        nameRes = R.string.storage_category_records,
+        bytes = databaseBytes,
+        color = colorScheme.secondary,
+        icon = Icons.Default.Bookmark
+    ),
+    StorageCategoryItem(
+        id = "app_data",
+        nameRes = R.string.storage_category_app_data,
+        bytes = cacheBytes,
+        color = colorScheme.outline,
+        icon = Icons.Default.Settings
     )
-}
+)
 
 @Composable
 private fun AutoBackupInterval.label(): String = when (this) {

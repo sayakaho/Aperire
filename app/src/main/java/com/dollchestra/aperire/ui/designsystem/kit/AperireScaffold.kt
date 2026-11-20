@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -54,7 +55,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -246,30 +246,24 @@ fun AperireScaffold(
         AperireBottomInset.MainFloatingBar -> AperireScaffoldDefaults.MainTabBottomContentSpacing
     }
 
-    val measuredExtendedHeaderDp = remember(extendedHeader, extendedHeaderEstimatedHeight) {
-        mutableStateOf(if (extendedHeader != null) extendedHeaderEstimatedHeight else 0.dp)
+    val measuredExtendedHeaderPx = remember(extendedHeader != null, extendedHeaderEstimatedHeight) {
+        mutableIntStateOf(
+            if (extendedHeader != null) with(density) { extendedHeaderEstimatedHeight.roundToPx() } else 0
+        )
     }
-    val measuredBottomBarDp = remember { mutableStateOf(0.dp) }
 
     val collapsingHeaderDp = if (collapsingTitle) AperireScaffoldDefaults.CollapsingTitlePlaceholderHeight else 0.dp
-    val extendedHeaderDp = if (extendedHeader != null) measuredExtendedHeaderDp.value else 0.dp
-    val resolvedTopHeaderDp = if (extendedHeader != null || collapsingTitle) {
-        topBarHeightDp + collapsingHeaderDp + extendedHeaderDp
-    } else {
-        topBarHeightDp
-    }
-    val targetTopPadding = resolvedTopHeaderDp + contentTopSpacing
-    val targetBottomPadding = maxOf(measuredBottomBarDp.value, resolvedBottomBase) + resolvedBottomSpacing
+    val initialTopPadding = topBarHeightDp + collapsingHeaderDp +
+        (if (extendedHeader != null) extendedHeaderEstimatedHeight else 0.dp) + contentTopSpacing
+    val initialBottomPadding = resolvedBottomBase + resolvedBottomSpacing
     val pageContentPadding = remember {
         DynamicScaffoldPaddingValues(
             horizontal = contentHorizontalPadding,
-            top = targetTopPadding,
-            bottom = targetBottomPadding,
+            top = initialTopPadding,
+            bottom = initialBottomPadding,
         )
     }
     pageContentPadding.horizontal = contentHorizontalPadding
-    pageContentPadding.top = targetTopPadding
-    pageContentPadding.bottom = targetBottomPadding
 
     val tracksScroll = featherEnabled || collapsingTitle || extendedHeader != null
     val scaffoldModifier = if (tracksScroll) {
@@ -302,8 +296,7 @@ fun AperireScaffold(
                             scrollOffsetPxProvider = featherScrollOffsetProvider,
                             headerHeightPxProvider = {
                                 val baseTopPx = with(density) { topBarHeightDp.roundToPx() }
-                                val extendedPx = with(density) { measuredExtendedHeaderDp.value.roundToPx() }
-                                if (extendedHeader != null) baseTopPx + extendedPx else baseTopPx
+                                if (extendedHeader != null) baseTopPx + measuredExtendedHeaderPx.intValue else baseTopPx
                             },
                             topBarHeightPxProvider = { with(density) { topBarHeightDp.roundToPx() } },
                             featherBleed = featherBleed,
@@ -321,18 +314,7 @@ fun AperireScaffold(
                         modifier = Modifier.fillMaxWidth()
                     )
                 },
-                {
-                    Box(
-                        modifier = Modifier.onSizeChanged { size ->
-                            val newBottomDp = with(density) { size.height.toDp() }
-                            if (abs(newBottomDp.value - measuredBottomBarDp.value.value) > 0.5f) {
-                                measuredBottomBarDp.value = newBottomDp
-                            }
-                        }
-                    ) {
-                        bottomBar()
-                    }
-                },
+                { bottomBar() },
                 { snackbarHost() },
                 { floatingActionButton() },
                 {
@@ -366,12 +348,6 @@ fun AperireScaffold(
                                         (startYPx - scrollOffset).coerceAtLeast(topBarHeightPx)
                                     }
                                     translationY = currentY
-                                }
-                                .onSizeChanged { size ->
-                                    val newDp = with(density) { size.height.toDp() }
-                                    if (abs(newDp.value - measuredExtendedHeaderDp.value.value) > 0.5f) {
-                                        measuredExtendedHeaderDp.value = newDp
-                                    }
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -398,9 +374,22 @@ fun AperireScaffold(
             val topBarHeight = topBarPlaceables.maxOfOrNull { it.height } ?: 0
 
             val extendedHeaderPlaceables = extendedHeaderMeasurables.map { it.measure(looseConstraints) }
+            val extendedHeaderHeight = extendedHeaderPlaceables.maxOfOrNull { it.height } ?: 0
+            if (measuredExtendedHeaderPx.intValue != extendedHeaderHeight) {
+                measuredExtendedHeaderPx.intValue = extendedHeaderHeight
+            }
 
             val bottomBarPlaceables = bottomBarMeasurables.map { it.measure(looseConstraints) }
             val bottomBarHeight = bottomBarPlaceables.maxOfOrNull { it.height } ?: 0
+
+            val resolvedTopPadding = topBarHeight.toDp() + collapsingHeaderDp + extendedHeaderHeight.toDp() + contentTopSpacing
+            if (abs(pageContentPadding.top.value - resolvedTopPadding.value) > 0.5f) {
+                pageContentPadding.top = resolvedTopPadding
+            }
+            val resolvedBottomPadding = maxOf(bottomBarHeight.toDp(), resolvedBottomBase) + resolvedBottomSpacing
+            if (abs(pageContentPadding.bottom.value - resolvedBottomPadding.value) > 0.5f) {
+                pageContentPadding.bottom = resolvedBottomPadding
+            }
 
             val fabPlaceables = fabMeasurables.map { it.measure(looseConstraints) }
             val fabWidth = fabPlaceables.maxOfOrNull { it.width } ?: 0

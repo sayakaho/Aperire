@@ -13,12 +13,17 @@ import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -32,6 +37,7 @@ private val Context.appearanceDataStore by preferencesDataStore(name = DATA_STOR
  */
 class AppearanceSettingsStore(context: Context) {
     private val context: Context = context.applicationContext
+    private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private object Keys {
         val DARK_MODE = stringPreferencesKey(KEY_DARK_MODE)
@@ -49,6 +55,18 @@ class AppearanceSettingsStore(context: Context) {
             preferences.toAppearanceSettings()
         }
         .distinctUntilChanged()
+
+    val settingsState: StateFlow<AppearanceSettings> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        settingsFlow.stateIn(
+            scope = cacheScope,
+            started = SharingStarted.Eagerly,
+            initialValue = getInitialSettingsSync(context)
+        )
+    }
+
+    fun warmup() {
+        settingsState
+    }
 
     private fun Preferences.toAppearanceSettings(): AppearanceSettings {
         return parseAppearanceSettings(

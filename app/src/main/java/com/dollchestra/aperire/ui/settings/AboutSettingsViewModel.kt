@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.settings
 
 import android.app.Application
+import android.content.Context
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.core.content.pm.PackageInfoCompat
@@ -11,6 +12,7 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.repository.AppUpdateRepository
 import com.dollchestra.aperire.domain.system.VersionMath
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface UpdateCheckState {
     data object Idle : UpdateCheckState
@@ -49,13 +52,27 @@ class AboutSettingsViewModel(
         updateRepository = AppDataRegistry.appUpdateRepository(application)
     )
 
-    private val _uiState = MutableStateFlow(resolveInitialState(application))
+    private val _uiState = MutableStateFlow(
+        cachedVersionInfo?.let { (name, code) -> AboutUiState(versionName = name, versionCode = code) }
+            ?: AboutUiState()
+    )
     val uiState: StateFlow<AboutUiState> = _uiState.asStateFlow()
 
     private val _uiEvents = Channel<AboutUiEvent>(Channel.BUFFERED)
     val uiEvents: Flow<AboutUiEvent> = _uiEvents.receiveAsFlow()
 
     private val isChecking = AtomicBoolean(false)
+
+    init {
+        if (cachedVersionInfo == null) {
+            viewModelScope.launch {
+                val info = withContext(Dispatchers.IO) {
+                    loadVersionInfo(application)
+                }
+                _uiState.update { it.copy(versionName = info.first, versionCode = info.second) }
+            }
+        }
+    }
 
     fun checkForUpdates() {
         val currentUpdateState = _uiState.value.updateState
@@ -96,23 +113,33 @@ class AboutSettingsViewModel(
         const val GITHUB_ISSUES = AppUpdateRepository.GITHUB_ISSUES
         const val GITHUB_LICENSE = AppUpdateRepository.GITHUB_LICENSE
 
-        private fun resolveInitialState(application: Application): AboutUiState {
+        @Volatile
+        private var cachedVersionInfo: Pair<String, Long>? = null
+
+        fun warmupVersionInfo(context: Context) {
+            if (cachedVersionInfo == null) {
+                loadVersionInfo(context.applicationContext)
+            }
+        }
+
+        private fun loadVersionInfo(context: Context): Pair<String, Long> {
+            cachedVersionInfo?.let { return it }
             val packageInfo = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    application.packageManager.getPackageInfo(
-                        application.packageName,
+                    context.packageManager.getPackageInfo(
+                        context.packageName,
                         android.content.pm.PackageManager.PackageInfoFlags.of(0)
                     )
                 } else {
                     @Suppress("DEPRECATION")
-                    application.packageManager.getPackageInfo(application.packageName, 0)
+                    context.packageManager.getPackageInfo(context.packageName, 0)
                 }
             }.getOrNull()
 
-            return AboutUiState(
-                versionName = packageInfo?.versionName ?: "1.0.0",
-                versionCode = packageInfo?.let { PackageInfoCompat.getLongVersionCode(it) } ?: 1L
-            )
+            val info = (packageInfo?.versionName ?: "1.0.0") to
+                (packageInfo?.let { PackageInfoCompat.getLongVersionCode(it) } ?: 1L)
+            cachedVersionInfo = info
+            return info
         }
     }
 }

@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 sealed interface DirectoryScanEvent {
@@ -57,13 +58,17 @@ class BookManagementSettingsViewModel(application: Application) : AndroidViewMod
     }
 
     fun refreshPersistedUris() {
-        val uris = runCatching {
-            getApplication<Application>().contentResolver.persistedUriPermissions
-                .filter { it.isReadPermission }
-                .map { it.uri.toString() }
-                .toSet()
-        }.getOrNull() ?: emptySet()
-        _persistedUris.value = uris
+        viewModelScope.launch {
+            val uris = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.persistedUriPermissions
+                        .filter { it.isReadPermission }
+                        .map { it.uri.toString() }
+                        .toSet()
+                }.getOrNull() ?: emptySet()
+            }
+            _persistedUris.value = uris
+        }
     }
 
     fun addScanDirectory(path: String) {

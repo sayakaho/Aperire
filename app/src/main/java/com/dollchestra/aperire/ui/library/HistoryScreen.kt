@@ -52,7 +52,6 @@ fun HistoryScreen(
     onPrewarmBook: ((Long, Boolean) -> Unit)? = null,
     onOpenBookDetail: (Long) -> Unit = {},
     onOpenStats: () -> Unit = {},
-    onPrewarmStats: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     isAmbientActive: Boolean = true,
 ) {
@@ -68,7 +67,6 @@ fun HistoryScreen(
         onPrewarmBook = onPrewarmBook,
         onOpenBookDetail = onOpenBookDetail,
         onOpenStats = onOpenStats,
-        onPrewarmStats = onPrewarmStats,
         actions = actions,
         isAmbientActive = isAmbientActive,
     )
@@ -85,7 +83,6 @@ fun HistoryContent(
     onPrewarmBook: ((Long, Boolean) -> Unit)? = null,
     onOpenBookDetail: (Long) -> Unit = {},
     onOpenStats: () -> Unit = {},
-    onPrewarmStats: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
     isAmbientActive: Boolean = true,
@@ -144,7 +141,6 @@ fun HistoryContent(
                         summary = statistics,
                         scrollParallaxPx = { scrollParallaxState.floatValue },
                         onOpenStats = onOpenStats,
-                        onPrewarmStats = onPrewarmStats,
                         isAmbientActive = isAmbientActive,
                         modifier = Modifier
                             .padding(horizontal = horizontalSafePadding)

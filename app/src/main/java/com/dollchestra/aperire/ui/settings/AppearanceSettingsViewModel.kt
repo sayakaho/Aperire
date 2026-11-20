@@ -14,26 +14,34 @@ import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appearanceStore = AppDataRegistry.appearanceSettingsStore(application)
 
-    val settings: StateFlow<AppearanceSettings> = appearanceStore.settingsFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = AppearanceSettings.DEFAULT
-    )
+    val settings: StateFlow<AppearanceSettings> = appearanceStore.settingsState
 
-    private val _currentLanguage = MutableStateFlow(getCurrentAppLanguage(application))
+    private val _currentLanguage = MutableStateFlow(cachedAppLanguage ?: AppLanguage.System)
     val currentLanguage: StateFlow<AppLanguage> = _currentLanguage.asStateFlow()
+
+    init {
+        if (cachedAppLanguage == null) {
+            viewModelScope.launch {
+                val resolved = withContext(Dispatchers.IO) {
+                    getCurrentAppLanguage(application)
+                }
+                cachedAppLanguage = resolved
+                _currentLanguage.value = resolved
+            }
+        }
+    }
 
     fun setDarkMode(mode: DarkModePreference) {
         viewModelScope.launch {
@@ -91,6 +99,7 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
     }
 
     fun setLanguage(language: AppLanguage) {
+        cachedAppLanguage = language
         _currentLanguage.value = language
         applyAppLanguage(getApplication(), language)
     }
@@ -98,6 +107,15 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
 
 private const val LANGUAGE_PREFS_NAME = "app_language_settings"
 private const val KEY_APP_LANGUAGE = "app_language_tag"
+
+@Volatile
+private var cachedAppLanguage: AppLanguage? = null
+
+internal fun warmupCurrentAppLanguage(context: Context) {
+    if (cachedAppLanguage == null) {
+        cachedAppLanguage = getCurrentAppLanguage(context.applicationContext)
+    }
+}
 
 internal fun getCurrentAppLanguage(context: Context): AppLanguage {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
