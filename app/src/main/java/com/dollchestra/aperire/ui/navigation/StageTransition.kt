@@ -49,6 +49,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -269,7 +270,7 @@ internal class AospStageTransitionController(
             scrimAlpha = 0f
             mode = Mode.ForwardSettleHold
             // 错峰延迟重置：新页 450ms 完成平滑落位后，延后 200ms 再卸载旧页，消灭同步析构卡顿与掉帧
-            delay(200)
+            delay(200.milliseconds)
             reset()
         }
     }

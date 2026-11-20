@@ -1,14 +1,12 @@
 package com.dollchestra.aperire.data.db
 
 import androidx.room.Dao
-import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import com.dollchestra.aperire.domain.library.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.library.ReadingSession
 import kotlinx.coroutines.flow.Flow
 
@@ -53,16 +51,6 @@ data class ReadingHistoryEntity(
     }
 }
 
-data class ReadingHistoryRow(
-    @Embedded val book: BookEntity,
-    val lastSessionEndAt: Long
-) {
-    fun toDomain(): ReadingHistoryEntry = ReadingHistoryEntry(
-        book = book.toDomain(),
-        lastReadAt = lastSessionEndAt
-    )
-}
-
 @Dao
 interface ReadingHistoryDao {
 
@@ -75,15 +63,6 @@ interface ReadingHistoryDao {
     @Query("SELECT * FROM reading_history ORDER BY startedAt ASC")
     suspend fun getAllHistories(): List<ReadingHistoryEntity>
 
-    @Query("""
-        SELECT b.*, h.lastSessionEndAt
-        FROM books b
-        INNER JOIN (
-            SELECT bookId, MAX(endedAt) AS lastSessionEndAt
-            FROM reading_history
-            GROUP BY bookId
-        ) h ON h.bookId = b.id
-        ORDER BY h.lastSessionEndAt DESC, b.id DESC
-    """)
-    fun observeHistory(): Flow<List<ReadingHistoryRow>>
+    @Query("SELECT * FROM reading_history ORDER BY endedAt DESC, startedAt DESC")
+    fun observeAllSessions(): Flow<List<ReadingHistoryEntity>>
 }

@@ -14,6 +14,7 @@
     <string name="action_cancel">キャンセル</string>
     <string name="action_back">戻る</string>
     <string name="action_delete">削除</string>
+    <string name="action_reset">デフォルトに戻す</string>
 
     <!-- 検索 (Search) -->
     <string name="search_title">本を検索</string>

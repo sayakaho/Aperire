@@ -91,7 +91,10 @@ class NavigationStateTest {
             scope = scope,
             emphasizedEasing = Easing { it },
         )
-        val coverTransitionState = SeekableTransitionState(initialCoverState)
+        val coverController = CoverTransitionController(
+            scope = scope,
+            initialOpen = initialCoverState,
+        )
         val savedRoutes = mutableListOf<String?>()
         val savedSuspendedFlags = mutableListOf<Boolean>()
         var latestSavedRoute: String? = initialReaderRouteString
@@ -99,11 +102,10 @@ class NavigationStateTest {
 
         val state = NavigationState(
             application = application,
-            scope = scope,
             saveableStateHolder = saveableHolder,
             stageController = stageController,
+            coverController = coverController,
             regularStack = regularStack,
-            coverTransitionState = coverTransitionState,
             initialReaderRouteString = initialReaderRouteString,
             initialReaderSuspendedByDetail = initialReaderSuspendedByDetail,
             onNextEntryId = { nextId++ },
@@ -645,7 +647,7 @@ class NavigationStateTest {
         assertEquals(coverRoute, restoredCoverState.entry.route)
         assertTrue(coverHarness.state.isCoverPresentation)
         assertFalse(coverHarness.state.isNonCoverReaderOpen)
-        assertTrue(coverHarness.state.coverTransitionState.currentState)
+        assertEquals(CoverTransitionController.Mode.IdleOpen, coverHarness.state.coverController.mode)
 
         // 2. 合法封面阅读器在挂起态恢复
         val suspendedCoverHarness = createHarness(

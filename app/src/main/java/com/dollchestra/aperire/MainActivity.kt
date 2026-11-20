@@ -22,7 +22,7 @@ import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.ui.navigation.AperireNavigation
 import com.dollchestra.aperire.ui.reader.LocalVolumeKeyDispatcher
 import com.dollchestra.aperire.ui.reader.VolumeKeyManager
-import com.dollchestra.aperire.ui.reader.host.ReaderEngineWarmup
+import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -98,5 +98,10 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AppDataRegistry.cloudAutoSyncManager(applicationContext).requestPullOnForeground()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        ReaderEngineWarmup.trimMemory(level)
     }
 }

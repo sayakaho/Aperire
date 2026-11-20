@@ -1,164 +1,199 @@
 package com.dollchestra.aperire.ui.library
 
-import android.text.format.DateFormat as AndroidDateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.HistoryEdu
-import androidx.compose.material3.MaterialTheme
-import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
-import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
-import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
-import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
+import androidx.compose.material.icons.filled.LocalFlorist
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.library.BookshelfSettings
-import com.dollchestra.aperire.domain.library.BookshelfViewMode
-import com.dollchestra.aperire.domain.library.ReadingHistoryBucket
-import com.dollchestra.aperire.domain.library.ReadingHistoryEntry
-import com.dollchestra.aperire.domain.library.ReadingHistorySection
 import com.dollchestra.aperire.domain.book.ReadingProgress
-import com.dollchestra.aperire.domain.book.isOpeningAsCover
-import com.dollchestra.aperire.domain.library.buildReadingHistorySections
-import com.dollchestra.aperire.ui.components.book.BookCard
-import com.dollchestra.aperire.ui.components.book.BookCardStyle
+import com.dollchestra.aperire.domain.library.ReadingDayCluster
+import com.dollchestra.aperire.domain.library.ReadingTimeOfDay
+import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
+import com.dollchestra.aperire.ui.components.history.ForegroundBokehPetalOverlay
+import com.dollchestra.aperire.ui.components.history.HistoryStatsHeroCard
+import com.dollchestra.aperire.ui.components.history.HistoryZineCallbacks
+import com.dollchestra.aperire.ui.components.history.historyZineItems
+import com.dollchestra.aperire.ui.components.history.rememberZineDateFormatters
+import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
+import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffoldDefaults
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
 import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
-sealed interface HistoryAction {
-    data class OpenBook(val bookId: Long, val chapterIndex: Int?, val isCover: Boolean) : HistoryAction
-}
+private const val FALLBACK_ZINE_ITEM_HEIGHT_PX = 280f
 
-/**
- * 阅读历史屏幕，将历史记录按相对时间与月份划分为分段板块。
- */
 @Composable
 fun HistoryScreen(
-    viewModel: BookshelfViewModel,
     onOpenBook: (Long, Int?, Boolean) -> Unit,
+    viewModel: HistoryViewModel = viewModel(),
+    onPrewarmBook: ((Long, Boolean) -> Unit)? = null,
+    onOpenBookDetail: (Long) -> Unit = {},
+    onOpenStats: () -> Unit = {},
+    onPrewarmStats: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    isAmbientActive: Boolean = true,
 ) {
-    val history by viewModel.readingHistory.collectAsState()
-    val readingProgressMap by viewModel.readingProgressMap.collectAsState()
-    val settings by viewModel.settings.collectAsState()
+    val uiState by viewModel.uiState.collectAsState()
 
     HistoryContent(
-        history = history,
-        progressMap = readingProgressMap,
-        settings = settings,
+        timeline = uiState.timeline,
+        statistics = uiState.statistics,
+        progressMap = uiState.progressMap,
+        skeuomorphicCover = uiState.skeuomorphicCover,
+        showProgressIndicator = uiState.showProgressIndicator,
         onOpenBook = onOpenBook,
+        onPrewarmBook = onPrewarmBook,
+        onOpenBookDetail = onOpenBookDetail,
+        onOpenStats = onOpenStats,
+        onPrewarmStats = onPrewarmStats,
         actions = actions,
+        isAmbientActive = isAmbientActive,
     )
 }
 
 @Composable
 fun HistoryContent(
-    history: List<ReadingHistoryEntry>,
+    timeline: List<ReadingDayCluster>,
+    statistics: ReadingStatisticsSummary,
     progressMap: Map<Long, ReadingProgress>,
-    settings: BookshelfSettings,
+    skeuomorphicCover: Boolean,
+    showProgressIndicator: Boolean,
     onOpenBook: (Long, Int?, Boolean) -> Unit,
+    onPrewarmBook: ((Long, Boolean) -> Unit)? = null,
+    onOpenBookDetail: (Long) -> Unit = {},
+    onOpenStats: () -> Unit = {},
+    onPrewarmStats: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
+    isAmbientActive: Boolean = true,
 ) {
-    val sections = remember(history) {
-        buildReadingHistorySections(
-            entries = history,
-            now = System.currentTimeMillis(),
-            zone = ZoneId.systemDefault()
+    val listState = rememberLazyListState()
+    val formatters = rememberZineDateFormatters()
+    val zineCallbacks = remember(progressMap, onOpenBook, onPrewarmBook, onOpenBookDetail) {
+        HistoryZineCallbacks(
+            resumeChapterProvider = { bookId -> progressMap[bookId]?.resumeChapterIndex ?: 0 },
+            onOpenBook = onOpenBook,
+            onPrewarmBook = onPrewarmBook,
+            onOpenBookDetail = onOpenBookDetail,
         )
     }
-    val monthFormatter = remember {
-        val locale = Locale.getDefault()
-        DateTimeFormatter.ofPattern(
-            AndroidDateFormat.getBestDateTimePattern(locale, "yMMMM"),
-            locale
-        ).withZone(ZoneId.systemDefault())
-    }
-    val cardStyle = remember(
-        settings.skeuomorphicCover,
-        settings.showProgressIndicator,
-        settings.showCardShadow,
-        settings.twoLineTitle,
-        settings.coverOnly
-    ) {
-        BookCardStyle(
-            skeuomorphicCover = settings.skeuomorphicCover,
-            showProgressIndicator = settings.showProgressIndicator,
-            showCardShadow = settings.showCardShadow,
-            twoLineTitle = settings.twoLineTitle,
-            coverOnly = settings.coverOnly
-        )
+    val horizontalSafePadding = AperireScaffoldDefaults.ContentHorizontalPadding
+    val itemHeightsPx = remember { mutableMapOf<Int, Int>() }
+    val scrollParallaxState = remember { mutableFloatStateOf(0f) }
+
+    // 缓存已滚过条目的实测像素高度，确保变高 Zine 跨栏滚动视差连续平滑且不触发重组。
+    LaunchedEffect(listState, timeline) {
+        itemHeightsPx.clear()
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            layout.visibleItemsInfo.forEach { info ->
+                itemHeightsPx[info.index] = info.size
+            }
+            val firstIdx = listState.firstVisibleItemIndex
+            var offsetPx = listState.firstVisibleItemScrollOffset.toFloat()
+            for (idx in 0 until firstIdx) {
+                offsetPx += itemHeightsPx[idx]?.toFloat() ?: FALLBACK_ZINE_ITEM_HEIGHT_PX
+            }
+            offsetPx
+        }.collect { offsetPx ->
+            scrollParallaxState.floatValue = offsetPx
+        }
     }
 
     AperireScaffold(
         title = stringResource(R.string.history_title),
         tier = AperireTopBarTier.Primary,
         actions = actions,
-        featherEnabled = sections.isNotEmpty(),
+        featherEnabled = true,
         bottomInset = AperireBottomInset.MainFloatingBar,
+        contentHorizontalPadding = 0.dp,
         modifier = modifier,
     ) { contentPadding ->
-        if (sections.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(contentPadding),
-                contentAlignment = Alignment.Center
-            ) {
-                ExpressiveEmptyState(
-                    icon = Icons.Default.HistoryEdu,
-                    title = stringResource(R.string.history_empty_title),
-                    description = stringResource(R.string.history_empty_desc),
-                    decoration = EmptyStateDecoration.Stacked
-                )
-            }
-        } else {
+        Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
+                state = listState,
                 contentPadding = contentPadding,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                sections.forEach { section ->
-                    item(key = sectionKey(section), contentType = "section_header") {
-                        SectionHeader(title = sectionTitle(section, monthFormatter))
+                item(key = "history_stats_hero_card", contentType = "history_stats_hero_card") {
+                    HistoryStatsHeroCard(
+                        summary = statistics,
+                        scrollParallaxPx = { scrollParallaxState.floatValue },
+                        onOpenStats = onOpenStats,
+                        onPrewarmStats = onPrewarmStats,
+                        isAmbientActive = isAmbientActive,
+                        modifier = Modifier
+                            .padding(horizontal = horizontalSafePadding)
+                            .padding(top = 4.dp, bottom = 10.dp)
+                    )
+                }
+
+                if (timeline.isEmpty()) {
+                    item(key = "history_empty_garden", contentType = "empty_state") {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = horizontalSafePadding)
+                                .padding(top = 48.dp, bottom = 32.dp)
+                        ) {
+                            ExpressiveEmptyState(
+                                icon = Icons.Default.LocalFlorist,
+                                title = stringResource(R.string.history_empty_title),
+                                description = stringResource(R.string.history_empty_desc),
+                                decoration = EmptyStateDecoration.Stacked
+                            )
+                        }
                     }
-                    items(
-                        items = section.entries,
-                        key = { it.book.id },
-                        contentType = { "history_book_card" }
-                    ) { entry ->
-                        val book = entry.book
-                        val lastChapter = progressMap[book.id]?.resumeChapterIndex ?: 0
-                        val isOpeningAsCover = book.isOpeningAsCover(lastChapter)
-                        val progress = progressMap[book.id]?.readProgressPercent ?: 0f
-                        BookCard(
-                            book = book,
-                            onClick = { onOpenBook(book.id, lastChapter, isOpeningAsCover) },
-                            viewMode = BookshelfViewMode.List,
-                            style = cardStyle,
-                            progressPercent = progress,
-                            isOpeningAsCover = isOpeningAsCover
-                        )
+                } else {
+                    historyZineItems(
+                        clusters = timeline,
+                        listState = listState,
+                        horizontalContentPadding = horizontalSafePadding,
+                        skeuomorphicCover = skeuomorphicCover,
+                        showProgressIndicator = showProgressIndicator,
+                        formatters = formatters,
+                        callbacks = zineCallbacks,
+                    )
+
+                    item(key = "history_zine_bottom_spacer") {
+                        Spacer(modifier = Modifier.height(16.dp))
                     }
                 }
+            }
+
+            if (timeline.isNotEmpty()) {
+                val latestTimeOfDay = timeline.firstOrNull()?.nodes?.firstOrNull()?.timeOfDay
+                    ?: ReadingTimeOfDay.Day
+                ForegroundBokehPetalOverlay(
+                    scrollParallaxPx = { scrollParallaxState.floatValue },
+                    timeOfDay = latestTimeOfDay,
+                    isAmbientActive = isAmbientActive,
+                )
             }
         }
     }
@@ -167,33 +202,14 @@ fun HistoryContent(
 @Preview(showBackground = true)
 @Composable
 private fun HistoryContentPreview() {
-    MaterialTheme {
+    AperireTheme {
         HistoryContent(
-            history = emptyList(),
+            timeline = emptyList(),
+            statistics = ReadingStatisticsSummary(),
             progressMap = emptyMap(),
-            settings = BookshelfSettings(),
+            skeuomorphicCover = true,
+            showProgressIndicator = true,
             onOpenBook = { _, _, _ -> }
         )
     }
-}
-
-private fun sectionKey(section: ReadingHistorySection): String = when (section) {
-    is ReadingHistorySection.Relative -> "relative_${section.bucket.name}"
-    is ReadingHistorySection.Month -> "month_${section.monthStart}"
-}
-
-@Composable
-private fun sectionTitle(
-    section: ReadingHistorySection,
-    monthFormatter: DateTimeFormatter
-): String = when (section) {
-    is ReadingHistorySection.Relative -> stringResource(
-        when (section.bucket) {
-            ReadingHistoryBucket.WithinHour -> R.string.history_section_within_hour
-            ReadingHistoryBucket.WithinDay -> R.string.history_section_within_day
-            ReadingHistoryBucket.WithinWeek -> R.string.history_section_within_week
-            ReadingHistoryBucket.WithinMonth -> R.string.history_section_within_month
-        }
-    )
-    is ReadingHistorySection.Month -> monthFormatter.format(Instant.ofEpochMilli(section.monthStart))
 }

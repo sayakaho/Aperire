@@ -29,7 +29,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -80,20 +83,24 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.domain.system.AppearanceSettings
+import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveDockTabItem
 import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
 import com.dollchestra.aperire.ui.components.book.SearchBottomSheet
-import com.dollchestra.aperire.ui.designsystem.kit.ThemeModeIconButton
+import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveToggleIconButton
 import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
 import com.dollchestra.aperire.ui.library.BookshelfScreen
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.library.HistoryScreen
+import com.dollchestra.aperire.ui.library.HistoryViewModel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.navigation.AccountsSettingsRoute
 import com.dollchestra.aperire.ui.navigation.MainNavAction
 import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
 import com.dollchestra.aperire.ui.navigation.PageLayerTransform
+import com.dollchestra.aperire.ui.navigation.ReadingStatsRoute
 import com.dollchestra.aperire.ui.navigation.StageScrim
 import com.dollchestra.aperire.ui.navigation.rememberAospStageTransitionController
 import com.dollchestra.aperire.ui.navigation.runStageSlideAnimation
@@ -198,6 +205,7 @@ data class MainBackNavigationPolicy(
 fun MainScreen(
     onAction: (MainNavAction) -> Unit,
     bookshelfViewModel: BookshelfViewModel = viewModel(),
+    historyViewModel: HistoryViewModel = viewModel(),
     appearanceSettings: AppearanceSettings = AppearanceSettings(),
     isTopActiveProvider: () -> Boolean = { true },
     mainScreenAlphaProvider: () -> Float = { 1f },
@@ -382,6 +390,12 @@ fun MainScreen(
     val onNavigateToCategoryManagement = remember(onAction) {
         { onAction(MainNavAction.OpenCategoryManagement) }
     }
+    val onOpenStats = remember(onAction) {
+        { onAction(MainNavAction.OpenReadingStats) }
+    }
+    val onPrewarmStats = remember(onAction) {
+        { onAction(MainNavAction.PrewarmRoute(ReadingStatsRoute)) }
+    }
     val onNavigateToSettingsCategory = remember(onAction) {
         { category: SettingsCategory -> onAction(MainNavAction.OpenSettingsCategory(category)) }
     }
@@ -476,18 +490,20 @@ fun MainScreen(
                                         isTopActiveProvider = isBookshelfTopActiveProvider,
                                     )
                                     MainNavTab.History -> HistoryScreen(
-                                        viewModel = bookshelfViewModel,
+                                        viewModel = historyViewModel,
                                         onOpenBook = onOpenBook,
+                                        onPrewarmBook = onPrewarmBook,
                                         onOpenBookDetail = onOpenBookDetail,
+                                        onOpenStats = onOpenStats,
+                                        onPrewarmStats = onPrewarmStats,
                                         actions = themeToggleAction,
+                                        isAmbientActive = selectedTab == MainNavTab.History && currentIsTopActiveProvider(),
                                     )
                                     MainNavTab.Settings -> SettingsScreen(
                                         googleProfile = googleProfile,
                                         webDavConfig = webDavConfig,
                                         onNavigateToCategory = onNavigateToSettingsCategory,
-                                        onPrewarmCategory = onPrewarmSettingsCategory,
                                         onAccountClick = onAccountClick,
-                                        onPrewarmAccount = onPrewarmAccount,
                                         actions = themeToggleAction,
                                     )
                                 }
@@ -801,6 +817,31 @@ internal class PeerTabTransitionController(
             }
         }
     }
+}
+
+@Composable
+private fun ThemeModeIconButton(
+    darkMode: DarkModePreference,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val icon = when (darkMode) {
+        DarkModePreference.System -> Icons.Default.BrightnessAuto
+        DarkModePreference.Light -> Icons.Default.LightMode
+        DarkModePreference.Dark -> Icons.Default.DarkMode
+    }
+    val tooltipText = stringResource(
+        R.string.appearance_theme_mode_toggle,
+        stringResource(darkMode.labelRes)
+    )
+
+    ExpressiveToggleIconButton(
+        icon = icon,
+        contentDescription = tooltipText,
+        onClick = onToggle,
+        modifier = modifier,
+        tooltip = tooltipText
+    )
 }
 
 @Composable

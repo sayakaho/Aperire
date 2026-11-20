@@ -72,15 +72,17 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.ui.MainScreen
-import com.dollchestra.aperire.ui.designsystem.kit.AperireTopAppBar
+import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.library.BookDetailScreen
 import com.dollchestra.aperire.ui.library.BookDetailViewModel
 import com.dollchestra.aperire.ui.library.BookImportScreen
 import com.dollchestra.aperire.ui.library.BookImportViewModel
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
+import com.dollchestra.aperire.ui.library.HistoryViewModel
+import com.dollchestra.aperire.ui.library.ReadingStatsScreen
 import com.dollchestra.aperire.ui.reader.ReaderScreen
 import com.dollchestra.aperire.ui.reader.ReaderViewModel
-import com.dollchestra.aperire.ui.reader.host.ReaderEngineWarmup
+import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.settings.AboutSettingsScreen
 import com.dollchestra.aperire.ui.settings.AccountsSettingsScreen
 import com.dollchestra.aperire.ui.settings.AccountsSettingsViewModel
@@ -91,6 +93,7 @@ import com.dollchestra.aperire.ui.settings.BookManagementSettingsViewModel
 import com.dollchestra.aperire.ui.settings.BookshelfSettingsScreen
 import com.dollchestra.aperire.ui.settings.BookshelfSettingsViewModel
 import com.dollchestra.aperire.ui.settings.CategoryManagementScreen
+import com.dollchestra.aperire.ui.settings.CategoryManagementViewModel
 import com.dollchestra.aperire.ui.settings.CustomCssEditorScreen
 import com.dollchestra.aperire.ui.settings.LicensesScreen
 import com.dollchestra.aperire.ui.settings.PalettePreviewScreen
@@ -843,6 +846,7 @@ fun Context.findActivity(): Activity? {
 @Composable
 fun AperireNavigation(
     bookshelfViewModel: BookshelfViewModel = viewModel(),
+    historyViewModel: HistoryViewModel = viewModel(),
     appearanceSettings: AppearanceSettings = AppearanceSettings(),
 ) {
     val context = LocalContext.current
@@ -1005,6 +1009,7 @@ fun AperireNavigation(
                 )
                 is MainNavAction.OpenBookDetail -> navigateTo(BookDetailRoute(action.bookId))
                 MainNavAction.OpenImport -> navigateTo(BookshelfImportRoute)
+                MainNavAction.OpenReadingStats -> navigateTo(ReadingStatsRoute)
                 MainNavAction.OpenCategoryManagement -> navigateTo(CategoryManagementRoute)
                 MainNavAction.OpenAccounts -> navigateTo(AccountsSettingsRoute)
                 is MainNavAction.OpenSettingsCategory -> navigateTo(action.category.toRoute())
@@ -1094,6 +1099,7 @@ fun AperireNavigation(
                             saveableStateHolder = saveableStateHolder,
                             application = application,
                             bookshelfViewModel = bookshelfViewModel,
+                            historyViewModel = historyViewModel,
                             appearanceSettings = appearanceSettings,
                             isMainScreenTopActiveProvider = isMainScreenTopActiveProvider,
                             mainScreenAlphaProvider = {
@@ -1271,6 +1277,7 @@ fun AperireNavigation(
                             saveableStateHolder = saveableStateHolder,
                             application = application,
                             bookshelfViewModel = bookshelfViewModel,
+                            historyViewModel = historyViewModel,
                             appearanceSettings = appearanceSettings,
                             isMainScreenTopActiveProvider = isMainScreenTopActiveProvider,
                             onMainAction = onMainAction,
@@ -1362,6 +1369,7 @@ fun AperireNavigation(
                                 saveableStateHolder = saveableStateHolder,
                                 application = application,
                                 bookshelfViewModel = bookshelfViewModel,
+                                historyViewModel = historyViewModel,
                                 appearanceSettings = appearanceSettings,
                                 isMainScreenTopActiveProvider = isMainScreenTopActiveProvider,
                                 onMainAction = onMainAction,
@@ -1390,17 +1398,10 @@ private fun StageHydrationHost(
             withFrameNanos { }
             entry.isHydrated = true
         }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-        ) {
-            AperireTopAppBar(
-                title = stringResource(titleRes),
-                onBack = onBack,
-                featherEnabled = false,
-            )
-        }
+        AperireScaffold(
+            title = stringResource(titleRes),
+            onBack = onBack,
+        ) { }
     }
 }
 
@@ -1413,6 +1414,7 @@ private fun RenderRegularDestination(
     saveableStateHolder: SaveableStateHolder,
     application: Application,
     bookshelfViewModel: BookshelfViewModel,
+    historyViewModel: HistoryViewModel,
     appearanceSettings: AppearanceSettings,
     isMainScreenTopActiveProvider: () -> Boolean,
     mainScreenAlphaProvider: () -> Float = { 1f },
@@ -1434,6 +1436,7 @@ private fun RenderRegularDestination(
                         MainScreen(
                             onAction = onMainAction,
                             bookshelfViewModel = bookshelfViewModel,
+                            historyViewModel = historyViewModel,
                             appearanceSettings = appearanceSettings,
                             isTopActiveProvider = isMainScreenTopActiveProvider,
                             mainScreenAlphaProvider = mainScreenAlphaProvider,
@@ -1447,6 +1450,14 @@ private fun RenderRegularDestination(
                             viewModel = importViewModel,
                             onBack = popBackStack,
                             onNavigateToSettings = { navigateTo(BookManagementSettingsRoute) }
+                        )
+                    }
+
+                    ReadingStatsRoute -> {
+                        ReadingStatsScreen(
+                            viewModel = historyViewModel,
+                            onBack = popBackStack,
+                            onOpenBookDetail = { bookId -> navigateTo(BookDetailRoute(bookId)) }
                         )
                     }
 
@@ -1479,7 +1490,6 @@ private fun RenderRegularDestination(
                         val settings by appearanceViewModel.settings.collectAsState()
                         PalettePreviewScreen(
                             settings = settings,
-                            onUpdateDarkMode = { mode -> appearanceViewModel.setDarkMode(mode) },
                             onBack = popBackStack,
                         )
                     }
@@ -1495,9 +1505,9 @@ private fun RenderRegularDestination(
                     }
 
                     CategoryManagementRoute -> {
-                        val bookshelfSettingsViewModel: BookshelfSettingsViewModel = viewModel()
+                        val categoryManagementViewModel: CategoryManagementViewModel = viewModel()
                         CategoryManagementScreen(
-                            viewModel = bookshelfSettingsViewModel,
+                            viewModel = categoryManagementViewModel,
                             onBack = popBackStack,
                         )
                     }
@@ -1534,7 +1544,6 @@ private fun RenderRegularDestination(
                         AboutSettingsScreen(
                             onBack = popBackStack,
                             onNavigateToLicenses = { navigateTo(LicensesRoute) },
-                            onPrewarmLicenses = { prewarmRoute(LicensesRoute) },
                         )
                     }
 

@@ -18,9 +18,7 @@ import com.dollchestra.aperire.domain.system.AppLanguage
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 
-/* =========================================================================
- * 1. 外观与主题偏好 (Appearance & Theme)
- * ========================================================================= */
+// 外观与主题偏好
 
 @get:StringRes
 val AppLanguage.labelRes: Int
@@ -53,9 +51,7 @@ val PaletteStylePreference.labelRes: Int
         PaletteStylePreference.Content -> R.string.appearance_palette_content
     }
 
-/* =========================================================================
- * 2. 书架偏好与陈列维度 (Bookshelf & Library)
- * ========================================================================= */
+// 书架偏好与陈列维度
 
 @get:StringRes
 val BookshelfViewMode.labelRes: Int
@@ -90,9 +86,7 @@ val BookshelfSortOrder.labelRes: Int
         BookshelfSortOrder.Ascending -> R.string.bookshelf_settings_sort_ascending
     }
 
-/* =========================================================================
- * 3. 阅读器排版与样式过滤 (Reader & Typography)
- * ========================================================================= */
+// 阅读器排版与样式过滤
 
 @get:StringRes
 val BookCssStyleFilter.titleRes: Int
@@ -116,9 +110,7 @@ val BookCssStyleFilter.descRes: Int
         BookCssStyleFilter.Decorations -> R.string.reader_settings_disable_css_opt_decorations_desc
     }
 
-/* =========================================================================
- * 4. 阅读历史与统计 (History & Statistics)
- * ========================================================================= */
+// 阅读历史与统计
 
 @get:StringRes
 val StatsPeriod.labelRes: Int

@@ -17,6 +17,7 @@ sealed interface MainNavAction {
 
     data class OpenBookDetail(val bookId: Long) : MainNavAction
     data object OpenImport : MainNavAction
+    data object OpenReadingStats : MainNavAction
     data object OpenCategoryManagement : MainNavAction
     data object OpenAccounts : MainNavAction
     data class OpenSettingsCategory(val category: SettingsCategory) : MainNavAction
@@ -54,6 +55,8 @@ data object BookshelfRoute : RegularRoute
 @Serializable
 data object BookshelfImportRoute : RegularRoute
 
+@Serializable
+data object ReadingStatsRoute : RegularRoute
 
 /**
  * 全屏阅读器独立舞台路由。
@@ -157,6 +160,7 @@ internal fun RegularRoute.shellTitleRes(): Int? = when (this) {
     BookshelfRoute -> null
     is BookDetailRoute -> null
     BookshelfImportRoute -> R.string.bookshelf_import_cd
+    ReadingStatsRoute -> R.string.stats_title
     AppearanceSettingsRoute -> R.string.appearance_title
     PalettePreviewRoute -> R.string.palette_preview_title
     BookManagementSettingsRoute -> R.string.book_management_title
@@ -175,6 +179,7 @@ internal fun RegularRoute.supportsSpeculativePrewarm(): Boolean = when (this) {
     BookshelfRoute,
     BookshelfImportRoute -> false
     is BookDetailRoute,
+    ReadingStatsRoute,
     AppearanceSettingsRoute,
     PalettePreviewRoute,
     BookManagementSettingsRoute,
@@ -195,6 +200,7 @@ internal fun RegularRoute.supportsSpeculativePrewarm(): Boolean = when (this) {
 internal fun AperireRoute.serialize(): String = when (this) {
     BookshelfRoute -> "BookshelfRoute"
     BookshelfImportRoute -> "BookshelfImportRoute"
+    ReadingStatsRoute -> "ReadingStatsRoute"
     is ReaderRoute -> "ReaderRoute:$bookId:${initialChapterIndex ?: -1}:$isOpeningAsCover"
     is BookDetailRoute -> "BookDetailRoute:$bookId"
     AppearanceSettingsRoute -> "AppearanceSettingsRoute"
@@ -235,6 +241,7 @@ internal fun deserializeRegularRoute(raw: String): RegularRoute {
     return when (parts.getOrNull(0)) {
         "BookshelfRoute" -> BookshelfRoute
         "BookshelfImportRoute" -> BookshelfImportRoute
+        "ReadingStatsRoute" -> ReadingStatsRoute
         "BookDetailRoute" -> BookDetailRoute(parts.getOrNull(1)?.toLongOrNull() ?: 0L)
         "AppearanceSettingsRoute" -> AppearanceSettingsRoute
         "PalettePreviewRoute" -> PalettePreviewRoute
