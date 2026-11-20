@@ -117,6 +117,15 @@ fun String?.toReaderFontFamily(): FontFamily = when (this) {
     else -> FontFamily.Default
 }
 
+@Volatile
+private var activeCustomFontFamily: Pair<String, FontFamily>? = null
+
+fun evictReaderFontFamilyCache(fileName: String? = null) {
+    if (fileName == null || activeCustomFontFamily?.first == fileName) {
+        activeCustomFontFamily = null
+    }
+}
+
 fun resolveReaderFontFamily(
     context: Context,
     fontPreset: String,
@@ -124,13 +133,23 @@ fun resolveReaderFontFamily(
 ): FontFamily {
     val custom = customFonts.find { it.id == fontPreset }
     if (custom != null) {
+        val cached = activeCustomFontFamily
+        if (cached != null && cached.first == custom.fileName) {
+            return cached.second
+        }
         val file = ReaderResourceStorage.resolveFontFile(context, custom.fileName)
         if (file.exists()) {
-            runCatching {
+            val loadedFamily = runCatching {
                 val typeface = Typeface.createFromFile(file)
                 FontFamily(typeface)
-            }.getOrNull()?.let { return it }
+            }.getOrNull()
+            if (loadedFamily != null) {
+                activeCustomFontFamily = custom.fileName to loadedFamily
+                return loadedFamily
+            }
         }
+    } else {
+        activeCustomFontFamily = null
     }
     return DefaultReaderFontOptions.find { it.id == fontPreset }?.fontFamily
         ?: fontPreset.toReaderFontFamily()

@@ -1,9 +1,5 @@
 package com.dollchestra.aperire.ui.reader.settings
 
-import com.dollchestra.aperire.ui.reader.DefaultReaderFontOptions
-
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,17 +28,18 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
 import com.dollchestra.aperire.domain.reader.ReadingSettings
-import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
-import com.dollchestra.aperire.ui.components.titleRes
 import com.dollchestra.aperire.ui.components.descRes
+import com.dollchestra.aperire.ui.components.titleRes
+import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.reader.DefaultReaderFontOptions
 import java.util.Locale
-import kotlin.math.roundToInt
 
 // region 1. 入口与配置契约
 
@@ -53,6 +50,7 @@ fun ReaderTypographySettings(
     viewModel: ReaderSettingsViewModel = viewModel(),
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     modifier: Modifier = Modifier
 ) {
     val settings by viewModel.settings.collectAsState()
@@ -62,6 +60,7 @@ fun ReaderTypographySettings(
         onAction = viewModel::onTypographyAction,
         onNavigateToCustomCss = onNavigateToCustomCss,
         onNavigateToFontSettings = onNavigateToFontSettings,
+        contentPadding = contentPadding,
         modifier = modifier
     )
 }
@@ -73,63 +72,10 @@ internal fun TypographySettingsContent(
     onAction: (TypographyAction) -> Unit,
     onNavigateToCustomCss: () -> Unit,
     onNavigateToFontSettings: () -> Unit,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     modifier: Modifier = Modifier
 ) {
     var showDisableCssDialog by remember { mutableStateOf(false) }
-
-    LazyColumn(
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 8.dp,
-            bottom = 100.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = modifier.fillMaxSize()
-    ) {
-        item {
-            FontAndStylesSection(
-                settings = settings,
-                onAction = onAction,
-                onNavigateToFontSettings = onNavigateToFontSettings
-            )
-        }
-
-        item {
-            LayoutAndSpacingSection(
-                settings = settings,
-                onAction = onAction
-            )
-        }
-
-        item {
-            AdvancedTypographySection(
-                disabledCssFilterCount = settings.disabledCssFilters.size,
-                onShowDisableCssDialog = { showDisableCssDialog = true },
-                onNavigateToCustomCss = onNavigateToCustomCss
-            )
-        }
-    }
-
-    if (showDisableCssDialog) {
-        DisabledCssFiltersDialog(
-            disabledFilters = settings.disabledCssFilters,
-            onDismiss = { showDisableCssDialog = false },
-            onToggleFilter = { onAction(TypographyAction.ToggleDisabledCssFilter(it)) }
-        )
-    }
-}
-
-// endregion
-
-// region 2. 状态流与分区视图
-
-@Composable
-private fun FontAndStylesSection(
-    settings: ReadingSettings,
-    onAction: (TypographyAction) -> Unit,
-    onNavigateToFontSettings: () -> Unit
-) {
     val context = LocalContext.current
     val (fontTitle, isStaticCustomFont) = remember(settings.fontPreset, settings.customFonts) {
         val custom = settings.customFonts.find { it.id == settings.fontPreset }
@@ -142,13 +88,26 @@ private fun FontAndStylesSection(
         }
     }
 
-    SectionHeader(title = stringResource(R.string.reader_settings_section_font))
-    Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth()
+    val filterTotalCount = BookCssStyleFilter.entries.size
+    val cssSummaryText = when (settings.disabledCssFilters.size) {
+        0 -> stringResource(R.string.reader_settings_disable_css_summary_none)
+        filterTotalCount -> stringResource(R.string.reader_settings_disable_css_summary_all)
+        else -> stringResource(R.string.reader_settings_disable_css_summary_count, settings.disabledCssFilters.size)
+    }
+
+    LazyColumn(
+        contentPadding = contentPadding,
+        modifier = modifier.fillMaxSize()
     ) {
-        SegmentedGroup(outerCorner = 26.dp) {
-            item {
+        item(key = "header_font") {
+            SectionHeader(title = stringResource(R.string.reader_settings_section_font))
+        }
+
+        segmentedGroup(
+            keyPrefix = "font_override",
+            bottomSpacing = 8.dp
+        ) {
+            item(key = "overrideBookFont") {
                 SegmentedSwitchItem(
                     title = stringResource(R.string.reader_settings_override_book_font),
                     checked = settings.overrideBookFont,
@@ -157,7 +116,10 @@ private fun FontAndStylesSection(
             }
         }
 
-        SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+        segmentedGroup(
+            keyPrefix = "font_family_size",
+            bottomSpacing = 16.dp
+        ) {
             item(key = "fontFamily") {
                 SegmentedNavigationItem(
                     title = stringResource(R.string.reader_settings_font_family),
@@ -203,21 +165,16 @@ private fun FontAndStylesSection(
                 )
             }
         }
-    }
-}
 
-@Composable
-private fun LayoutAndSpacingSection(
-    settings: ReadingSettings,
-    onAction: (TypographyAction) -> Unit
-) {
-    SectionHeader(title = stringResource(R.string.reader_settings_section_layout))
-    Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        SegmentedGroup(outerCorner = 26.dp) {
-            item {
+        item(key = "header_layout") {
+            SectionHeader(title = stringResource(R.string.reader_settings_section_layout))
+        }
+
+        segmentedGroup(
+            keyPrefix = "layout_override",
+            bottomSpacing = 8.dp
+        ) {
+            item(key = "overrideBookLayout") {
                 SegmentedSwitchItem(
                     title = stringResource(R.string.reader_settings_override_book_layout),
                     checked = settings.overrideBookLayout,
@@ -226,7 +183,10 @@ private fun LayoutAndSpacingSection(
             }
         }
 
-        SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+        segmentedGroup(
+            keyPrefix = "layout_sliders",
+            bottomSpacing = 16.dp
+        ) {
             item(key = "lineHeight") {
                 SegmentedSliderItem(
                     title = stringResource(R.string.reader_settings_line_height),
@@ -335,45 +295,45 @@ private fun LayoutAndSpacingSection(
                 )
             }
         }
-    }
-}
 
-@Composable
-private fun AdvancedTypographySection(
-    disabledCssFilterCount: Int,
-    onShowDisableCssDialog: () -> Unit,
-    onNavigateToCustomCss: () -> Unit
-) {
-    val filterTotalCount = BookCssStyleFilter.entries.size
-    val summaryText = when (disabledCssFilterCount) {
-        0 -> stringResource(R.string.reader_settings_disable_css_summary_none)
-        filterTotalCount -> stringResource(R.string.reader_settings_disable_css_summary_all)
-        else -> stringResource(R.string.reader_settings_disable_css_summary_count, disabledCssFilterCount)
-    }
-
-    SectionHeader(title = stringResource(R.string.reader_settings_section_advanced))
-    SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-        item(key = "disableCss") {
-            SegmentedNavigationItem(
-                title = stringResource(R.string.reader_settings_disable_css_title),
-                subtitle = summaryText,
-                onClick = onShowDisableCssDialog
-            )
+        item(key = "header_advanced") {
+            SectionHeader(title = stringResource(R.string.reader_settings_section_advanced))
         }
 
-        item(key = "customCss") {
-            SegmentedNavigationItem(
-                title = stringResource(R.string.reader_settings_custom_css_title),
-                subtitle = stringResource(R.string.reader_settings_custom_css_subtitle),
-                onClick = onNavigateToCustomCss
-            )
+        segmentedGroup(
+            keyPrefix = "advanced_css",
+            bottomSpacing = 16.dp
+        ) {
+            item(key = "disableCss") {
+                SegmentedNavigationItem(
+                    title = stringResource(R.string.reader_settings_disable_css_title),
+                    subtitle = cssSummaryText,
+                    onClick = { showDisableCssDialog = true }
+                )
+            }
+
+            item(key = "customCss") {
+                SegmentedNavigationItem(
+                    title = stringResource(R.string.reader_settings_custom_css_title),
+                    subtitle = stringResource(R.string.reader_settings_custom_css_subtitle),
+                    onClick = onNavigateToCustomCss
+                )
+            }
         }
+    }
+
+    if (showDisableCssDialog) {
+        DisabledCssFiltersDialog(
+            disabledFilters = settings.disabledCssFilters,
+            onDismiss = { showDisableCssDialog = false },
+            onToggleFilter = { onAction(TypographyAction.ToggleDisabledCssFilter(it)) }
+        )
     }
 }
 
 // endregion
 
-// region 3. 弹窗与高级交互
+// region 2. 弹窗与高级交互
 
 @Composable
 private fun DisabledCssFiltersDialog(
@@ -410,7 +370,7 @@ private fun DisabledCssFiltersDialog(
 
 // endregion
 
-// region 4. 预览与底层工具
+// region 3. 预览
 
 @Preview(name = "Typography Settings Content Preview", showBackground = true)
 @Composable

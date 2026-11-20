@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -99,6 +100,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -125,6 +127,7 @@ private val FooterSlots = listOf(
 @Composable
 fun ReaderPageThemeSettings(
     viewModel: ReaderSettingsViewModel = viewModel(),
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     modifier: Modifier = Modifier
 ) {
     val settings by viewModel.settings.collectAsState()
@@ -132,60 +135,34 @@ fun ReaderPageThemeSettings(
     PageThemeSettingsContent(
         settings = settings,
         onAction = viewModel::onPageThemeAction,
+        contentPadding = contentPadding,
         modifier = modifier
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PageThemeSettingsContent(
     settings: ReadingSettings,
     onAction: (PageThemeAction) -> Unit,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     modifier: Modifier = Modifier
 ) {
-    LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = modifier.fillMaxSize()
-    ) {
-        item {
-            ReaderThemeSection(
-                settings = settings,
-                onAction = onAction
-            )
-        }
-
-        item {
-            PageMarginsSection(
-                settings = settings,
-                onAction = onAction
-            )
-        }
-
-        item {
-            ReaderStatusBarSection(
-                settings = settings,
-                onAction = onAction
-            )
-        }
-    }
-}
-
-// endregion
-
-// region 2. 阅读器主题与外观
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ReaderThemeSection(
-    settings: ReadingSettings,
-    onAction: (PageThemeAction) -> Unit
-) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val builtInThemes = rememberBuiltInReaderThemes()
     val allThemes = remember(builtInThemes, settings.customThemes) { settings.customThemes + builtInThemes }
     val defaultBuiltInTheme = builtInThemes.firstOrNull { it.id.equals(ReadingSettings.DEFAULT_THEME_ID, ignoreCase = true) } ?: builtInThemes.first()
     val currentTheme = allThemes.find { it.id.equals(settings.selectedThemeId, ignoreCase = true) } ?: defaultBuiltInTheme
     val isBuiltIn = currentTheme.isBuiltIn
+
+    var activeSlotForPicker by remember { mutableStateOf<StatusBarSlot?>(null) }
+    var nameDraft by remember(currentTheme.id) { mutableStateOf(currentTheme.name) }
+    LaunchedEffect(currentTheme.name) {
+        if (nameDraft != currentTheme.name) {
+            nameDraft = currentTheme.name
+        }
+    }
 
     fun updateThemeColors(newLightBg: String, newLightText: String, newDarkBg: String, newDarkText: String) {
         if (isBuiltIn) return
@@ -200,89 +177,92 @@ private fun ReaderThemeSection(
         )
     }
 
-    Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        SectionHeader(title = stringResource(R.string.reader_settings_reader_theme))
+    val modes = remember { DarkModePreference.entries }
 
-        Surface(
-            shape = CardShape,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(vertical = 18.dp, horizontal = 16.dp)
+    LazyColumn(
+        contentPadding = contentPadding,
+        modifier = modifier.fillMaxSize()
+    ) {
+        // --- 1. 阅读器主题与外观 ---
+        item(key = "header_reader_theme") {
+            SectionHeader(title = stringResource(R.string.reader_settings_reader_theme))
+        }
+
+        item(key = "theme_preset_carousel") {
+            Surface(
+                shape = CardShape,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clickable {
-                            val newIndex = settings.customThemes.size + 1
-                            val newId = "custom_${System.currentTimeMillis()}"
-                            val defaultName = context.getString(R.string.reader_settings_theme_custom_preset_default_name, newIndex)
-                            val newTheme = ReaderThemeItem(
-                                id = newId,
-                                name = defaultName,
-                                isBuiltIn = false,
-                                lightBgHex = currentTheme.lightBgHex,
-                                lightTextHex = currentTheme.lightTextHex,
-                                darkBgHex = currentTheme.darkBgHex,
-                                darkTextHex = currentTheme.darkTextHex
-                            )
-                            onAction(PageThemeAction.AddCustomTheme(newTheme))
-                        }
-                        .padding(4.dp)
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(vertical = 18.dp, horizontal = 16.dp)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .border(
-                                width = 1.5.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                                shape = CircleShape
-                            )
+                            .clickable {
+                                val newIndex = settings.customThemes.size + 1
+                                val newId = "custom_${System.currentTimeMillis()}"
+                                val defaultName = context.getString(R.string.reader_settings_theme_custom_preset_default_name, newIndex)
+                                val newTheme = ReaderThemeItem(
+                                    id = newId,
+                                    name = defaultName,
+                                    isBuiltIn = false,
+                                    lightBgHex = currentTheme.lightBgHex,
+                                    lightTextHex = currentTheme.lightTextHex,
+                                    darkBgHex = currentTheme.darkBgHex,
+                                    darkTextHex = currentTheme.darkTextHex
+                                )
+                                onAction(PageThemeAction.AddCustomTheme(newTheme))
+                            }
+                            .padding(4.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = stringResource(R.string.reader_settings_theme_add_preset),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .border(
+                                    width = 1.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                    shape = CircleShape
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = stringResource(R.string.reader_settings_theme_add_preset),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.reader_settings_theme_add_preset),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.reader_settings_theme_add_preset),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
 
-                allThemes.forEach { theme ->
-                    ThemePresetCircleItem(
-                        theme = theme,
-                        isSelected = theme.id.equals(settings.selectedThemeId, ignoreCase = true),
-                        onClick = { onAction(PageThemeAction.SelectTheme(theme.id)) }
-                    )
+                    allThemes.forEach { theme ->
+                        ThemePresetCircleItem(
+                            theme = theme,
+                            isSelected = theme.id.equals(settings.selectedThemeId, ignoreCase = true),
+                            onClick = { onAction(PageThemeAction.SelectTheme(theme.id)) }
+                        )
+                    }
                 }
             }
         }
 
-        var nameDraft by remember(currentTheme.id) { mutableStateOf(currentTheme.name) }
-        LaunchedEffect(currentTheme.name) {
-            if (nameDraft != currentTheme.name) {
-                nameDraft = currentTheme.name
-            }
-        }
-
-        SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+        segmentedGroup(
+            keyPrefix = "theme_details",
+            bottomSpacing = 8.dp
+        ) {
             item(key = "themeName") {
                 ExpressiveSegmentedListItem(
                     onClick = {},
@@ -339,6 +319,7 @@ private fun ReaderThemeSection(
                                                 if (!isBuiltIn && trimmed.isNotBlank() && trimmed != currentTheme.name) {
                                                     onAction(PageThemeAction.RenameCustomTheme(currentTheme.id, trimmed))
                                                 }
+                                                focusManager.clearFocus()
                                             }
                                         ),
                                         modifier = Modifier
@@ -426,24 +407,249 @@ private fun ReaderThemeSection(
             }
         }
 
-        val modes = remember { DarkModePreference.entries }
-        ButtonGroup(
-            items = modes.map { mode ->
-                ButtonGroupItem(
-                    label = stringResource(mode.labelRes),
-                    icon = when (mode) {
-                        DarkModePreference.System -> Icons.Default.BrightnessAuto
-                        DarkModePreference.Light -> Icons.Default.LightMode
-                        DarkModePreference.Dark -> Icons.Default.DarkMode
+        item(key = "theme_mode_selector") {
+            ButtonGroup(
+                items = modes.map { mode ->
+                    ButtonGroupItem(
+                        label = stringResource(mode.labelRes),
+                        icon = when (mode) {
+                            DarkModePreference.System -> Icons.Default.BrightnessAuto
+                            DarkModePreference.Light -> Icons.Default.LightMode
+                            DarkModePreference.Dark -> Icons.Default.DarkMode
+                        }
+                    )
+                },
+                selectedIndex = modes.indexOf(settings.themeMode),
+                onSelectIndex = { onAction(PageThemeAction.SelectThemeMode(modes[it])) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp)
+            )
+        }
+
+        // --- 2. 页面边距 ---
+        item(key = "header_page_margins") {
+            SectionHeader(title = stringResource(R.string.reader_settings_section_page_margins))
+        }
+
+        segmentedGroup(
+            keyPrefix = "page_margins",
+            bottomSpacing = 16.dp
+        ) {
+            item(key = "marginTop") {
+                SegmentedSliderItem(
+                    title = stringResource(R.string.reader_settings_margin_top),
+                    valueBadgeText = stringResource(R.string.reader_settings_margin_val, settings.pagePaddingTopDp.toInt()),
+                    value = settings.pagePaddingTopDp,
+                    onValueChange = { onAction(PageThemeAction.SetMarginTopDp(it)) },
+                    onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
+                    valueRange = 12f..64f,
+                    step = 2f,
+                    defaultValue = ReadingSettings.DEFAULT.pagePaddingTopDp,
+                    minLabel = stringResource(R.string.reader_settings_margin_vertical_min),
+                    maxLabel = stringResource(R.string.reader_settings_margin_vertical_max)
+                )
+            }
+
+            item(key = "marginBottom") {
+                SegmentedSliderItem(
+                    title = stringResource(R.string.reader_settings_margin_bottom),
+                    valueBadgeText = stringResource(R.string.reader_settings_margin_val, settings.pagePaddingBottomDp.toInt()),
+                    value = settings.pagePaddingBottomDp,
+                    onValueChange = { onAction(PageThemeAction.SetMarginBottomDp(it)) },
+                    onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
+                    valueRange = 12f..64f,
+                    step = 2f,
+                    defaultValue = ReadingSettings.DEFAULT.pagePaddingBottomDp,
+                    minLabel = stringResource(R.string.reader_settings_margin_vertical_min),
+                    maxLabel = stringResource(R.string.reader_settings_margin_vertical_max)
+                )
+            }
+
+            item(key = "marginLeft") {
+                SegmentedSliderItem(
+                    title = stringResource(R.string.reader_settings_margin_left),
+                    valueBadgeText = stringResource(R.string.reader_settings_margin_val, settings.pagePaddingLeftDp.toInt()),
+                    value = settings.pagePaddingLeftDp,
+                    onValueChange = { onAction(PageThemeAction.SetMarginLeftDp(it)) },
+                    onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
+                    valueRange = 8f..48f,
+                    step = 2f,
+                    defaultValue = ReadingSettings.DEFAULT.pagePaddingLeftDp,
+                    minLabel = stringResource(R.string.reader_settings_margin_horizontal_min),
+                    maxLabel = stringResource(R.string.reader_settings_margin_horizontal_max)
+                )
+            }
+
+            item(key = "marginRight") {
+                SegmentedSliderItem(
+                    title = stringResource(R.string.reader_settings_margin_right),
+                    valueBadgeText = stringResource(R.string.reader_settings_margin_val, settings.pagePaddingRightDp.toInt()),
+                    value = settings.pagePaddingRightDp,
+                    onValueChange = { onAction(PageThemeAction.SetMarginRightDp(it)) },
+                    onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
+                    valueRange = 8f..48f,
+                    step = 2f,
+                    defaultValue = ReadingSettings.DEFAULT.pagePaddingRightDp,
+                    minLabel = stringResource(R.string.reader_settings_margin_horizontal_min),
+                    maxLabel = stringResource(R.string.reader_settings_margin_horizontal_max)
+                )
+            }
+        }
+
+        // --- 3. 阅读状态栏与画布槽位 ---
+        item(key = "header_status_bar") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 6.dp, end = 2.dp, top = 8.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.status_bar_editor_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = stringResource(R.string.status_bar_editor_shelf_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = { onAction(PageThemeAction.ResetStatusBarSettings) },
+                    modifier = Modifier.size(24.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = stringResource(R.string.status_bar_editor_reset),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+
+        item(key = "status_bar_mockup") {
+            ViewportMockupCanvas(
+                settings = settings,
+                activeSlotForPicker = activeSlotForPicker,
+                onSlotClick = { slot -> activeSlotForPicker = slot },
+                onDismissPicker = { activeSlotForPicker = null },
+                onSelectPickerComponent = { slot, comp ->
+                    onAction(PageThemeAction.SetStatusBarSlot(slot, comp))
+                    activeSlotForPicker = null
+                }
+            )
+        }
+
+        segmentedGroup(
+            keyPrefix = "status_bar_variants",
+            bottomSpacing = 8.dp
+        ) {
+            item(key = "chapterTitleVariant") {
+                SegmentedDropdownItem(
+                    title = stringResource(R.string.status_bar_variant_chapter_title),
+                    selectedValue = settings.chapterTitleVariant,
+                    options = ChapterTitleVariant.entries,
+                    onOptionSelected = { onAction(PageThemeAction.SetChapterTitleVariant(it)) },
+                    labelProvider = { variant ->
+                        when (variant) {
+                            ChapterTitleVariant.TitleOnly -> stringResource(R.string.status_bar_chapter_title_only)
+                            ChapterTitleVariant.TitleAndChapterPages -> stringResource(R.string.status_bar_chapter_title_with_pages)
+                        }
                     }
                 )
-            },
-            selectedIndex = modes.indexOf(settings.themeMode),
-            onSelectIndex = { onAction(PageThemeAction.SelectThemeMode(modes[it])) },
-            modifier = Modifier.fillMaxWidth()
-        )
+            }
+
+            item(key = "timeBatteryVariant") {
+                SegmentedDropdownItem(
+                    title = stringResource(R.string.status_bar_variant_time_battery),
+                    selectedValue = settings.timeBatteryVariant,
+                    options = TimeBatteryVariant.entries,
+                    onOptionSelected = { onAction(PageThemeAction.SetTimeBatteryVariant(it)) },
+                    labelProvider = { variant ->
+                        when (variant) {
+                            TimeBatteryVariant.TimeAndIcon -> stringResource(R.string.status_bar_time_battery_time_and_icon)
+                            TimeBatteryVariant.TimeAndPercentage -> stringResource(R.string.status_bar_time_battery_time_and_percentage)
+                            TimeBatteryVariant.TimeAndIconAndPercentage -> stringResource(R.string.status_bar_time_battery_time_and_icon_percentage)
+                            TimeBatteryVariant.TimeOnly -> stringResource(R.string.status_bar_time_battery_time_only)
+                            TimeBatteryVariant.IconOnly -> stringResource(R.string.status_bar_time_battery_icon_only)
+                            TimeBatteryVariant.PercentageOnly -> stringResource(R.string.status_bar_time_battery_percentage_only)
+                        }
+                    }
+                )
+            }
+
+            item(key = "progressVariant") {
+                SegmentedDropdownItem(
+                    title = stringResource(R.string.status_bar_variant_progress),
+                    selectedValue = settings.progressVariant,
+                    options = ProgressVariant.entries,
+                    onOptionSelected = { onAction(PageThemeAction.SetProgressVariant(it)) },
+                    labelProvider = { variant ->
+                        when (variant) {
+                            ProgressVariant.TotalPercentage -> stringResource(R.string.status_bar_progress_total_percentage)
+                            ProgressVariant.TotalChapters -> stringResource(R.string.status_bar_progress_total_chapters)
+                            ProgressVariant.StandardPages -> stringResource(R.string.status_bar_progress_standard_pages)
+                        }
+                    }
+                )
+            }
+
+            if (settings.progressVariant == ProgressVariant.StandardPages) {
+                item(key = "standardPageChars") {
+                    SegmentedSliderItem(
+                        title = stringResource(R.string.status_bar_standard_page_chars),
+                        valueBadgeText = stringResource(R.string.status_bar_standard_page_chars_val, settings.standardPageCharCount),
+                        value = settings.standardPageCharCount.toFloat(),
+                        onValueChange = { onAction(PageThemeAction.SetStandardPageCharCount(it.toInt())) },
+                        onValueChangeFinished = { onAction(PageThemeAction.CommitStatusBarChanges) },
+                        valueRange = 300f..2000f,
+                        step = 50f,
+                        defaultValue = ReadingSettings.DEFAULT.standardPageCharCount.toFloat(),
+                        minLabel = stringResource(R.string.status_bar_standard_page_chars_min),
+                        maxLabel = stringResource(R.string.status_bar_standard_page_chars_max)
+                    )
+                }
+            }
+        }
+
+        segmentedGroup(
+            keyPrefix = "status_bar_typography",
+            bottomSpacing = 16.dp
+        ) {
+            item(key = "fontSize") {
+                SegmentedSliderItem(
+                    title = stringResource(R.string.status_bar_font_size),
+                    valueBadgeText = stringResource(R.string.status_bar_font_size_val, settings.statusBarFontSizeSp.roundToInt()),
+                    value = settings.statusBarFontSizeSp,
+                    onValueChange = { onAction(PageThemeAction.SetStatusBarFontSize(it)) },
+                    onValueChangeFinished = { onAction(PageThemeAction.CommitStatusBarChanges) },
+                    valueRange = 10f..14f,
+                    step = 1f,
+                    defaultValue = ReadingSettings.DEFAULT.statusBarFontSizeSp,
+                    minLabel = stringResource(R.string.status_bar_font_size_min),
+                    maxLabel = stringResource(R.string.status_bar_font_size_max)
+                )
+            }
+
+            item(key = "dimmed") {
+                SegmentedSwitchItem(
+                    title = stringResource(R.string.status_bar_dimmed),
+                    subtitle = stringResource(R.string.status_bar_dimmed_desc),
+                    checked = settings.statusBarDimmed,
+                    onCheckedChange = { onAction(PageThemeAction.SetStatusBarDimmed(it)) }
+                )
+            }
+        }
     }
 }
+
+// endregion
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -565,234 +771,7 @@ internal fun ColorSettingSegmentedItem(
 
 // endregion
 
-// region 3. 页面边距
-
-@Composable
-private fun PageMarginsSection(
-    settings: ReadingSettings,
-    onAction: (PageThemeAction) -> Unit
-) {
-    SectionHeader(title = stringResource(R.string.reader_settings_section_page_margins))
-    SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-        item(key = "marginTop") {
-            SegmentedSliderItem(
-                title = stringResource(R.string.reader_settings_margin_top),
-                valueBadgeText = stringResource(R.string.reader_settings_margin_val, settings.pagePaddingTopDp.toInt()),
-                value = settings.pagePaddingTopDp,
-                onValueChange = { onAction(PageThemeAction.SetMarginTopDp(it)) },
-                onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
-                valueRange = 12f..64f,
-                step = 2f,
-                defaultValue = ReadingSettings.DEFAULT.pagePaddingTopDp,
-                minLabel = stringResource(R.string.reader_settings_margin_vertical_min),
-                maxLabel = stringResource(R.string.reader_settings_margin_vertical_max)
-            )
-        }
-
-        item(key = "marginBottom") {
-            SegmentedSliderItem(
-                title = stringResource(R.string.reader_settings_margin_bottom),
-                valueBadgeText = stringResource(R.string.reader_settings_margin_val, settings.pagePaddingBottomDp.toInt()),
-                value = settings.pagePaddingBottomDp,
-                onValueChange = { onAction(PageThemeAction.SetMarginBottomDp(it)) },
-                onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
-                valueRange = 12f..64f,
-                step = 2f,
-                defaultValue = ReadingSettings.DEFAULT.pagePaddingBottomDp,
-                minLabel = stringResource(R.string.reader_settings_margin_vertical_min),
-                maxLabel = stringResource(R.string.reader_settings_margin_vertical_max)
-            )
-        }
-
-        item(key = "marginLeft") {
-            SegmentedSliderItem(
-                title = stringResource(R.string.reader_settings_margin_left),
-                valueBadgeText = stringResource(R.string.reader_settings_margin_val, settings.pagePaddingLeftDp.toInt()),
-                value = settings.pagePaddingLeftDp,
-                onValueChange = { onAction(PageThemeAction.SetMarginLeftDp(it)) },
-                onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
-                valueRange = 8f..48f,
-                step = 2f,
-                defaultValue = ReadingSettings.DEFAULT.pagePaddingLeftDp,
-                minLabel = stringResource(R.string.reader_settings_margin_horizontal_min),
-                maxLabel = stringResource(R.string.reader_settings_margin_horizontal_max)
-            )
-        }
-
-        item(key = "marginRight") {
-            SegmentedSliderItem(
-                title = stringResource(R.string.reader_settings_margin_right),
-                valueBadgeText = stringResource(R.string.reader_settings_margin_val, settings.pagePaddingRightDp.toInt()),
-                value = settings.pagePaddingRightDp,
-                onValueChange = { onAction(PageThemeAction.SetMarginRightDp(it)) },
-                onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
-                valueRange = 8f..48f,
-                step = 2f,
-                defaultValue = ReadingSettings.DEFAULT.pagePaddingRightDp,
-                minLabel = stringResource(R.string.reader_settings_margin_horizontal_min),
-                maxLabel = stringResource(R.string.reader_settings_margin_horizontal_max)
-            )
-        }
-    }
-}
-
-// endregion
-
-// region 4. 阅读状态栏与画布槽位
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ReaderStatusBarSection(
-    settings: ReadingSettings,
-    onAction: (PageThemeAction) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var activeSlotForPicker by remember { mutableStateOf<StatusBarSlot?>(null) }
-
-    Column(
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 6.dp, end = 2.dp, top = 8.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stringResource(R.string.status_bar_editor_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = stringResource(R.string.status_bar_editor_shelf_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(
-                onClick = { onAction(PageThemeAction.ResetStatusBarSettings) },
-                modifier = Modifier.size(24.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = stringResource(R.string.status_bar_editor_reset),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-
-        ViewportMockupCanvas(
-            settings = settings,
-            activeSlotForPicker = activeSlotForPicker,
-            onSlotClick = { slot -> activeSlotForPicker = slot },
-            onDismissPicker = { activeSlotForPicker = null },
-            onSelectPickerComponent = { slot, comp ->
-                onAction(PageThemeAction.SetStatusBarSlot(slot, comp))
-                activeSlotForPicker = null
-            }
-        )
-
-        SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-            item(key = "chapterTitleVariant") {
-                SegmentedDropdownItem(
-                    title = stringResource(R.string.status_bar_variant_chapter_title),
-                    selectedValue = settings.chapterTitleVariant,
-                    options = ChapterTitleVariant.entries,
-                    onOptionSelected = { onAction(PageThemeAction.SetChapterTitleVariant(it)) },
-                    labelProvider = { variant ->
-                        when (variant) {
-                            ChapterTitleVariant.TitleOnly -> stringResource(R.string.status_bar_chapter_title_only)
-                            ChapterTitleVariant.TitleAndChapterPages -> stringResource(R.string.status_bar_chapter_title_with_pages)
-                        }
-                    }
-                )
-            }
-
-            item(key = "timeBatteryVariant") {
-                SegmentedDropdownItem(
-                    title = stringResource(R.string.status_bar_variant_time_battery),
-                    selectedValue = settings.timeBatteryVariant,
-                    options = TimeBatteryVariant.entries,
-                    onOptionSelected = { onAction(PageThemeAction.SetTimeBatteryVariant(it)) },
-                    labelProvider = { variant ->
-                        when (variant) {
-                            TimeBatteryVariant.TimeAndIcon -> stringResource(R.string.status_bar_time_battery_time_and_icon)
-                            TimeBatteryVariant.TimeAndPercentage -> stringResource(R.string.status_bar_time_battery_time_and_percentage)
-                            TimeBatteryVariant.TimeAndIconAndPercentage -> stringResource(R.string.status_bar_time_battery_time_and_icon_percentage)
-                            TimeBatteryVariant.TimeOnly -> stringResource(R.string.status_bar_time_battery_time_only)
-                            TimeBatteryVariant.IconOnly -> stringResource(R.string.status_bar_time_battery_icon_only)
-                            TimeBatteryVariant.PercentageOnly -> stringResource(R.string.status_bar_time_battery_percentage_only)
-                        }
-                    }
-                )
-            }
-
-            item(key = "progressVariant") {
-                SegmentedDropdownItem(
-                    title = stringResource(R.string.status_bar_variant_progress),
-                    selectedValue = settings.progressVariant,
-                    options = ProgressVariant.entries,
-                    onOptionSelected = { onAction(PageThemeAction.SetProgressVariant(it)) },
-                    labelProvider = { variant ->
-                        when (variant) {
-                            ProgressVariant.TotalPercentage -> stringResource(R.string.status_bar_progress_total_percentage)
-                            ProgressVariant.TotalChapters -> stringResource(R.string.status_bar_progress_total_chapters)
-                            ProgressVariant.StandardPages -> stringResource(R.string.status_bar_progress_standard_pages)
-                        }
-                    }
-                )
-            }
-
-            if (settings.progressVariant == ProgressVariant.StandardPages) {
-                item(key = "standardPageChars") {
-                    SegmentedSliderItem(
-                        title = stringResource(R.string.status_bar_standard_page_chars),
-                        valueBadgeText = stringResource(R.string.status_bar_standard_page_chars_val, settings.standardPageCharCount),
-                        value = settings.standardPageCharCount.toFloat(),
-                        onValueChange = { onAction(PageThemeAction.SetStandardPageCharCount(it.toInt())) },
-                        onValueChangeFinished = { onAction(PageThemeAction.CommitStatusBarChanges) },
-                        valueRange = 300f..2000f,
-                        step = 50f,
-                        defaultValue = ReadingSettings.DEFAULT.standardPageCharCount.toFloat(),
-                        minLabel = stringResource(R.string.status_bar_standard_page_chars_min),
-                        maxLabel = stringResource(R.string.status_bar_standard_page_chars_max)
-                    )
-                }
-            }
-        }
-
-        SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-            item(key = "fontSize") {
-                SegmentedSliderItem(
-                    title = stringResource(R.string.status_bar_font_size),
-                    valueBadgeText = stringResource(R.string.status_bar_font_size_val, settings.statusBarFontSizeSp.roundToInt()),
-                    value = settings.statusBarFontSizeSp,
-                    onValueChange = { onAction(PageThemeAction.SetStatusBarFontSize(it)) },
-                    onValueChangeFinished = { onAction(PageThemeAction.CommitStatusBarChanges) },
-                    valueRange = 10f..14f,
-                    step = 1f,
-                    defaultValue = ReadingSettings.DEFAULT.statusBarFontSizeSp,
-                    minLabel = stringResource(R.string.status_bar_font_size_min),
-                    maxLabel = stringResource(R.string.status_bar_font_size_max)
-                )
-            }
-
-            item(key = "dimmed") {
-                SegmentedSwitchItem(
-                    title = stringResource(R.string.status_bar_dimmed),
-                    subtitle = stringResource(R.string.status_bar_dimmed_desc),
-                    checked = settings.statusBarDimmed,
-                    onCheckedChange = { onAction(PageThemeAction.SetStatusBarDimmed(it)) }
-                )
-            }
-        }
-    }
-}
+// region 3. 画布槽位与拾色器组件
 
 @Composable
 private fun ViewportMockupCanvas(

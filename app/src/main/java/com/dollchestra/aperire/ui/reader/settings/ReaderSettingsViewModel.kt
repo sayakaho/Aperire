@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.reader.settings
 
 import android.app.Application
+import android.graphics.Typeface
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
@@ -24,6 +25,7 @@ import com.dollchestra.aperire.domain.reader.StatusBarSlot
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
 import com.dollchestra.aperire.domain.reader.TimeBatteryVariant
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.reader.evictReaderFontFamilyCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,8 +33,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -114,6 +119,17 @@ sealed interface PageThemeAction {
     data class SetStatusBarFontSize(val fontSize: Float) : PageThemeAction
     data class SetStatusBarDimmed(val dimmed: Boolean) : PageThemeAction
     data object CommitStatusBarChanges : PageThemeAction
+}
+
+sealed interface CssSaveResult {
+    data object Saved : CssSaveResult
+    data object Reset : CssSaveResult
+    data object Error : CssSaveResult
+}
+
+sealed interface FontImportEvent {
+    data class Success(val fontName: String) : FontImportEvent
+    data object Failed : FontImportEvent
 }
 
 // endregion
@@ -597,74 +613,153 @@ class ReaderSettingsViewModel internal constructor(
         }
     }
 
+    private val cssMutex = Mutex()
+    private val fontMutex = Mutex()
+    private val _cssSaveEvent = MutableSharedFlow<CssSaveResult>(extraBufferCapacity = 1)
+    val cssSaveEvent: SharedFlow<CssSaveResult> = _cssSaveEvent.asSharedFlow()
+
+    private val _fontImportEvent = MutableSharedFlow<FontImportEvent>(extraBufferCapacity = 1)
+    val fontImportEvent: SharedFlow<FontImportEvent> = _fontImportEvent.asSharedFlow()
+
+    suspend fun loadCustomCss(): String = withContext(Dispatchers.IO) {
+        ReaderResourceStorage.readCustomCss(getApplication())
+    }
+
+    fun saveCustomCss(cssText: String) {
+        viewModelScope.launch(NonCancellable) {
+            val success = cssMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    try {
+                        ReaderResourceStorage.writeCustomCss(getApplication(), cssText)
+                        settingsStore.updateCustomCssTimestamp(System.currentTimeMillis())
+                        true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        false
+                    }
+                }
+            }
+            if (success) {
+                _cssSaveEvent.emit(CssSaveResult.Saved)
+            } else {
+                _cssSaveEvent.emit(CssSaveResult.Error)
+            }
+        }
+    }
+
+    fun resetCustomCss() {
+        viewModelScope.launch(NonCancellable) {
+            val success = cssMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    try {
+                        ReaderResourceStorage.deleteCustomCss(getApplication())
+                        settingsStore.updateCustomCssTimestamp(System.currentTimeMillis())
+                        true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        false
+                    }
+                }
+            }
+            if (success) {
+                _cssSaveEvent.emit(CssSaveResult.Reset)
+            } else {
+                _cssSaveEvent.emit(CssSaveResult.Error)
+            }
+        }
+    }
+
     fun notifyCustomCssChanged() {
         viewModelScope.launch {
             settingsStore.updateCustomCssTimestamp(System.currentTimeMillis())
         }
     }
 
-    fun importCustomFont(uri: Uri, onResult: (success: Boolean, fontName: String?) -> Unit) {
+    fun importCustomFont(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
-            val context = getApplication<Application>()
-            val contentResolver = context.contentResolver
-            val uuid = java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+            fontMutex.withLock {
+                val context = getApplication<Application>()
+                val contentResolver = context.contentResolver
+                val uuid = java.util.UUID.randomUUID().toString().replace("-", "").take(12)
 
-            var displayName: String? = null
-            val queryCursor = runCatching {
-                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            }.getOrNull()
-            queryCursor?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (nameIdx >= 0) displayName = cursor.getString(nameIdx)
+                var displayName: String? = null
+                val queryCursor = runCatching {
+                    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                }.getOrNull()
+                queryCursor?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (nameIdx >= 0) displayName = cursor.getString(nameIdx)
+                    }
                 }
-            }
-            val ext = displayName?.substringAfterLast('.', "")?.lowercase().takeIf { it in listOf("ttf", "otf", "woff", "woff2") } ?: "ttf"
-            val fileName = "font_$uuid.$ext"
+                val ext = displayName?.substringAfterLast('.', "")?.lowercase().takeIf { it in listOf("ttf", "otf", "woff", "woff2") } ?: "ttf"
+                val fileName = "font_$uuid.$ext"
 
-            val targetFile = ReaderResourceStorage.importFontFromUri(context, uri, fileName)
-            if (targetFile == null) {
-                withContext(Dispatchers.Main) {
-                    onResult(false, null)
+                val targetFile = ReaderResourceStorage.importFontFromUri(context, uri, fileName)
+                if (targetFile == null) {
+                    _fontImportEvent.emit(FontImportEvent.Failed)
+                    return@withLock
                 }
-                return@launch
-            }
 
-            val metadata = OpenTypeParser.parse(targetFile)
-            val fallbackFontName = context.getString(com.dollchestra.aperire.R.string.reader_font_settings_custom_font_fallback)
-            val fontName = metadata.familyName ?: metadata.fullName ?: displayName?.substringBeforeLast('.') ?: fallbackFontName
-            val fontId = "custom_$uuid"
-            val item = CustomFontItem(
-                id = fontId,
-                name = fontName,
-                fileName = fileName,
-                fileSize = targetFile.length(),
-                classification = metadata.classification,
-                isVariable = metadata.isVariable,
-                minWeight = metadata.minWeight,
-                maxWeight = metadata.maxWeight,
-                nativeWeight = metadata.nativeWeight
-            )
+                val probeTypeface = runCatching {
+                    Typeface.createFromFile(targetFile)
+                }.getOrNull()
+                if (probeTypeface == null) {
+                    ReaderResourceStorage.deleteFontFile(context, fileName)
+                    _fontImportEvent.emit(FontImportEvent.Failed)
+                    return@withLock
+                }
 
-            val updatedFonts = settings.value.customFonts + item
-            settingsStore.updateCustomFonts(updatedFonts, fontPreset = fontId)
+                val metadata = OpenTypeParser.parse(targetFile)
+                val fallbackFontName = context.getString(com.dollchestra.aperire.R.string.reader_font_settings_custom_font_fallback)
+                val fontName = metadata.familyName ?: metadata.fullName ?: displayName?.substringBeforeLast('.') ?: fallbackFontName
 
-            withContext(Dispatchers.Main) {
-                onResult(true, fontName)
+                val currentFonts = settings.value.customFonts
+                val isDuplicate = currentFonts.any {
+                    it.name.equals(fontName, ignoreCase = true) ||
+                        (it.fileSize == targetFile.length() && it.classification == metadata.classification)
+                }
+                if (isDuplicate) {
+                    ReaderResourceStorage.deleteFontFile(context, fileName)
+                    _fontImportEvent.emit(FontImportEvent.Failed)
+                    return@withLock
+                }
+
+                val fontId = "custom_$uuid"
+                val item = CustomFontItem(
+                    id = fontId,
+                    name = fontName,
+                    fileName = fileName,
+                    fileSize = targetFile.length(),
+                    classification = metadata.classification,
+                    isVariable = metadata.isVariable,
+                    minWeight = metadata.minWeight,
+                    maxWeight = metadata.maxWeight,
+                    nativeWeight = metadata.nativeWeight
+                )
+
+                val updatedFonts = currentFonts + item
+                settingsStore.updateCustomFonts(updatedFonts, fontPreset = fontId)
+                _fontImportEvent.emit(FontImportEvent.Success(fontName))
             }
         }
     }
 
     fun deleteCustomFont(fontId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val context = getApplication<Application>()
-            val currentFonts = settings.value.customFonts
-            val target = currentFonts.find { it.id == fontId }
-            if (target != null) {
-                ReaderResourceStorage.deleteFontFile(context, target.fileName)
-                val updatedFonts = currentFonts.filterNot { it.id == fontId }
-                val fallbackPreset = if (settings.value.fontPreset == fontId) "system" else null
-                settingsStore.updateCustomFonts(updatedFonts, fontPreset = fallbackPreset)
+            fontMutex.withLock {
+                val context = getApplication<Application>()
+                val currentFonts = settings.value.customFonts
+                val target = currentFonts.find { it.id == fontId }
+                if (target != null) {
+                    ReaderResourceStorage.deleteFontFile(context, target.fileName)
+                    evictReaderFontFamilyCache(target.fileName)
+                    val updatedFonts = currentFonts.filterNot { it.id == fontId }
+                    val fallbackPreset = if (settings.value.fontPreset == fontId) "system" else null
+                    settingsStore.updateCustomFonts(updatedFonts, fontPreset = fallbackPreset)
+                }
             }
         }
     }

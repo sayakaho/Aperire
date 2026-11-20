@@ -86,6 +86,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -103,6 +104,7 @@ private val PageTurnAnimationOptions = listOf(
 @Composable
 fun ReaderControlsSettings(
     viewModel: ReaderSettingsViewModel = viewModel(),
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     modifier: Modifier = Modifier
 ) {
     val settings by viewModel.settings.collectAsState()
@@ -110,167 +112,122 @@ fun ReaderControlsSettings(
     ControlsSettingsContent(
         settings = settings,
         onAction = viewModel::onControlsAction,
+        contentPadding = contentPadding,
         modifier = modifier
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ControlsSettingsContent(
     settings: ReadingSettings,
     onAction: (ControlsAction) -> Unit,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     modifier: Modifier = Modifier
-) {
-    LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = modifier.fillMaxSize()
-    ) {
-        item {
-            PageModeAndMotionSection(
-                settings = settings,
-                onAction = onAction
-            )
-        }
-
-        item {
-            TapZoneGallerySection(
-                settings = settings,
-                onAction = onAction
-            )
-        }
-
-        item {
-            InteractionAndHardwareSection(
-                settings = settings,
-                onAction = onAction
-            )
-        }
-    }
-}
-
-// endregion
-
-// region 2. 翻页模式与排版动效
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun PageModeAndMotionSection(
-    settings: ReadingSettings,
-    onAction: (ControlsAction) -> Unit
-) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        SectionHeader(title = stringResource(R.string.reader_settings_page_mode))
-
-        val horizontalLabel = stringResource(R.string.reader_settings_page_mode_horizontal)
-        val verticalLabel = stringResource(R.string.reader_settings_page_mode_vertical)
-        val modeItems = remember(horizontalLabel, verticalLabel) {
-            listOf(
-                ButtonGroupItem(label = horizontalLabel, icon = Icons.Default.Swipe),
-                ButtonGroupItem(label = verticalLabel, icon = Icons.Default.SwipeVertical)
-            )
-        }
-        ButtonGroup(
-            items = modeItems,
-            selectedIndex = if (settings.pageMode == PageMode.Horizontal) 0 else 1,
-            onSelectIndex = { index ->
-                onAction(ControlsAction.SelectPageMode(if (index == 0) PageMode.Horizontal else PageMode.Vertical))
-            }
-        )
-
-        SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-            animatedItems(targetState = settings.pageMode) { mode ->
-                when (mode) {
-                    PageMode.Horizontal -> {
-                        item(key = "pageTurnAnimation") {
-                            SegmentedDropdownItem(
-                                title = stringResource(R.string.reader_settings_animation),
-                                selectedValue = settings.pageTurnAnimation,
-                                options = PageTurnAnimationOptions,
-                                onOptionSelected = { onAction(ControlsAction.SelectPageTurnAnimation(it)) },
-                                labelProvider = { anim ->
-                                    when (anim) {
-                                        PageTurnAnimation.Cover -> stringResource(R.string.reader_settings_anim_cover)
-                                        PageTurnAnimation.Slide -> stringResource(R.string.reader_settings_anim_slide)
-                                        PageTurnAnimation.Fade -> stringResource(R.string.reader_settings_anim_fade)
-                                        PageTurnAnimation.None -> stringResource(R.string.reader_settings_anim_none)
-                                    }
-                                }
-                            )
-                        }
-                    }
-
-                    PageMode.Vertical -> {
-                        item(key = "scrollOverlap") {
-                            SegmentedSliderItem(
-                                title = stringResource(R.string.reader_settings_scroll_overlap),
-                                valueBadgeText = stringResource(
-                                    R.string.reader_settings_scroll_overlap_val,
-                                    settings.scrollOverlapDp.toInt()
-                                ),
-                                value = settings.scrollOverlapDp,
-                                onValueChange = { onAction(ControlsAction.SetScrollOverlapDp(it)) },
-                                onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
-                                valueRange = 0f..80f,
-                                step = 10f,
-                                defaultValue = ReadingSettings.DEFAULT.scrollOverlapDp,
-                                minLabel = stringResource(R.string.reader_settings_scroll_overlap_min),
-                                maxLabel = stringResource(R.string.reader_settings_scroll_overlap_max)
-                            )
-                        }
-
-                        item(key = "edgeFadeMask") {
-                            SegmentedSwitchItem(
-                                title = stringResource(R.string.reader_settings_edge_fade_mask),
-                                subtitle = stringResource(R.string.reader_settings_edge_fade_mask_desc),
-                                checked = settings.edgeFadeMask,
-                                onCheckedChange = { onAction(ControlsAction.ToggleEdgeFadeMask(it)) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// endregion
-
-// region 3. 屏幕热区与点击映射
-
-@Composable
-private fun TapZoneGallerySection(
-    settings: ReadingSettings,
-    onAction: (ControlsAction) -> Unit
 ) {
     var showCustomGridEditor by remember { mutableStateOf(false) }
 
-    if (showCustomGridEditor) {
-        CustomTapGridEditorDialog(
-            settings = settings,
-            onSave = { x1, x2, y1, y2, actions ->
-                onAction(ControlsAction.SaveCustomTapGrid(x1, x2, y1, y2, actions))
-                showCustomGridEditor = false
-            },
-            onDismiss = { showCustomGridEditor = false }
+    val horizontalLabel = stringResource(R.string.reader_settings_page_mode_horizontal)
+    val verticalLabel = stringResource(R.string.reader_settings_page_mode_vertical)
+    val modeItems = remember(horizontalLabel, verticalLabel) {
+        listOf(
+            ButtonGroupItem(label = horizontalLabel, icon = Icons.Default.Swipe),
+            ButtonGroupItem(label = verticalLabel, icon = Icons.Default.SwipeVertical)
         )
     }
 
-    Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth()
+    LazyColumn(
+        contentPadding = contentPadding,
+        modifier = modifier.fillMaxSize()
     ) {
-        SectionHeader(title = stringResource(R.string.reader_settings_section_page_turn))
+        // --- 翻页模式与排版动效 ---
+        item(key = "header_page_mode") {
+            SectionHeader(title = stringResource(R.string.reader_settings_page_mode))
+        }
 
-        TapZoneCardGallery(
-            settings = settings,
-            onSelectLayout = { onAction(ControlsAction.SelectTapZoneLayout(it)) },
-            onOpenCustomGridEditor = { showCustomGridEditor = true }
-        )
+        item(key = "page_mode_button_group") {
+            ButtonGroup(
+                items = modeItems,
+                selectedIndex = if (settings.pageMode == PageMode.Horizontal) 0 else 1,
+                onSelectIndex = { index ->
+                    onAction(ControlsAction.SelectPageMode(if (index == 0) PageMode.Horizontal else PageMode.Vertical))
+                }
+            )
+        }
 
-        SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+        if (settings.pageMode == PageMode.Horizontal) {
+            segmentedGroup(
+                keyPrefix = "page_motion_h",
+                bottomSpacing = 16.dp
+            ) {
+                item(key = "pageTurnAnimation") {
+                    SegmentedDropdownItem(
+                        title = stringResource(R.string.reader_settings_animation),
+                        selectedValue = settings.pageTurnAnimation,
+                        options = PageTurnAnimationOptions,
+                        onOptionSelected = { onAction(ControlsAction.SelectPageTurnAnimation(it)) },
+                        labelProvider = { anim ->
+                            when (anim) {
+                                PageTurnAnimation.Cover -> stringResource(R.string.reader_settings_anim_cover)
+                                PageTurnAnimation.Slide -> stringResource(R.string.reader_settings_anim_slide)
+                                PageTurnAnimation.Fade -> stringResource(R.string.reader_settings_anim_fade)
+                                PageTurnAnimation.None -> stringResource(R.string.reader_settings_anim_none)
+                            }
+                        }
+                    )
+                }
+            }
+        } else {
+            segmentedGroup(
+                keyPrefix = "page_motion_v",
+                bottomSpacing = 16.dp
+            ) {
+                item(key = "scrollOverlap") {
+                    SegmentedSliderItem(
+                        title = stringResource(R.string.reader_settings_scroll_overlap),
+                        valueBadgeText = stringResource(
+                            R.string.reader_settings_scroll_overlap_val,
+                            settings.scrollOverlapDp.toInt()
+                        ),
+                        value = settings.scrollOverlapDp,
+                        onValueChange = { onAction(ControlsAction.SetScrollOverlapDp(it)) },
+                        onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
+                        valueRange = 0f..80f,
+                        step = 10f,
+                        defaultValue = ReadingSettings.DEFAULT.scrollOverlapDp,
+                        minLabel = stringResource(R.string.reader_settings_scroll_overlap_min),
+                        maxLabel = stringResource(R.string.reader_settings_scroll_overlap_max)
+                    )
+                }
+
+                item(key = "edgeFadeMask") {
+                    SegmentedSwitchItem(
+                        title = stringResource(R.string.reader_settings_edge_fade_mask),
+                        subtitle = stringResource(R.string.reader_settings_edge_fade_mask_desc),
+                        checked = settings.edgeFadeMask,
+                        onCheckedChange = { onAction(ControlsAction.ToggleEdgeFadeMask(it)) }
+                    )
+                }
+            }
+        }
+
+        // --- 屏幕热区与点击映射 ---
+        item(key = "header_tap_zone") {
+            SectionHeader(title = stringResource(R.string.reader_settings_section_page_turn))
+        }
+
+        item(key = "tap_zone_gallery") {
+            TapZoneCardGallery(
+                settings = settings,
+                onSelectLayout = { onAction(ControlsAction.SelectTapZoneLayout(it)) },
+                onOpenCustomGridEditor = { showCustomGridEditor = true }
+            )
+        }
+
+        segmentedGroup(
+            keyPrefix = "tap_switches",
+            bottomSpacing = 16.dp
+        ) {
             item(key = "tapSidesToTurn") {
                 SegmentedSwitchItem(
                     title = stringResource(R.string.reader_settings_tap_sides_to_turn),
@@ -300,8 +257,158 @@ private fun TapZoneGallerySection(
                 }
             }
         }
+
+        // --- 手势交互与自动翻页 ---
+        item(key = "header_gestures") {
+            SectionHeader(title = stringResource(R.string.reader_settings_section_gestures))
+        }
+
+        segmentedGroup(
+            keyPrefix = "gestures",
+            bottomSpacing = 16.dp
+        ) {
+            item(key = "autoTurn") {
+                SegmentedSwitchItem(
+                    title = stringResource(R.string.reader_settings_auto_turn),
+                    subtitle = stringResource(R.string.reader_settings_auto_turn_desc),
+                    checked = settings.autoTurnEnabled,
+                    onCheckedChange = { onAction(ControlsAction.ToggleAutoTurnEnabled(it)) }
+                )
+            }
+
+            if (settings.autoTurnEnabled) {
+                item(key = "autoTurnInterval") {
+                    SegmentedSliderItem(
+                        title = stringResource(R.string.reader_settings_auto_turn_interval),
+                        valueBadgeText = stringResource(
+                            R.string.reader_settings_auto_turn_interval_val,
+                            settings.autoTurnIntervalSeconds
+                        ),
+                        value = settings.autoTurnIntervalSeconds.toFloat(),
+                        onValueChange = { onAction(ControlsAction.SetAutoTurnIntervalSeconds(it.toInt())) },
+                        onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
+                        valueRange = 3f..30f,
+                        step = 1f,
+                        defaultValue = ReadingSettings.DEFAULT.autoTurnIntervalSeconds.toFloat(),
+                        minLabel = stringResource(R.string.reader_settings_auto_turn_interval_min),
+                        maxLabel = stringResource(R.string.reader_settings_auto_turn_interval_max)
+                    )
+                }
+            }
+
+            item(key = "doubleTapAction") {
+                SegmentedDropdownItem(
+                    title = stringResource(R.string.reader_settings_double_tap_action),
+                    selectedValue = settings.doubleTapAction,
+                    options = DoubleTapAction.entries,
+                    onOptionSelected = { onAction(ControlsAction.SelectDoubleTapAction(it)) },
+                    labelProvider = { action ->
+                        when (action) {
+                            DoubleTapAction.None -> stringResource(R.string.reader_settings_double_tap_none)
+                            DoubleTapAction.ToggleBookmark -> stringResource(R.string.reader_settings_double_tap_bookmark)
+                            DoubleTapAction.ToggleAutoTurn -> stringResource(R.string.reader_settings_double_tap_auto_turn)
+                            DoubleTapAction.ToggleTheme -> stringResource(R.string.reader_settings_double_tap_theme)
+                        }
+                    }
+                )
+            }
+        }
+
+        // --- 硬件与常规控制 ---
+        item(key = "header_hardware") {
+            SectionHeader(title = stringResource(R.string.reader_settings_section_general_controls))
+        }
+
+        segmentedGroup(
+            keyPrefix = "hardware",
+            bottomSpacing = 16.dp
+        ) {
+            item(key = "volumeTurn") {
+                SegmentedSwitchItem(
+                    title = stringResource(R.string.reader_settings_volume_turn),
+                    subtitle = stringResource(R.string.reader_settings_volume_turn_desc),
+                    checked = settings.volumeKeyTurn,
+                    onCheckedChange = { onAction(ControlsAction.ToggleVolumeKeyTurn(it)) }
+                )
+            }
+
+            if (settings.volumeKeyTurn) {
+                item(key = "reverseVolumeKeys") {
+                    SegmentedSwitchItem(
+                        title = stringResource(R.string.reader_settings_reverse_volume_keys),
+                        subtitle = stringResource(R.string.reader_settings_reverse_volume_keys_desc),
+                        checked = settings.reverseVolumeKeys,
+                        onCheckedChange = { onAction(ControlsAction.ToggleReverseVolumeKeys(it)) }
+                    )
+                }
+            }
+
+            item(key = "dampedPullSensitivity") {
+                val sensitivityOptions = DampedPullSensitivity.entries
+                SegmentedSliderItem(
+                    title = stringResource(R.string.reader_settings_damped_pull_sensitivity),
+                    valueBadgeText = when (settings.dampedPullSensitivity) {
+                        DampedPullSensitivity.Low -> stringResource(R.string.reader_settings_damped_pull_low)
+                        DampedPullSensitivity.Medium -> stringResource(R.string.reader_settings_damped_pull_medium)
+                        DampedPullSensitivity.High -> stringResource(R.string.reader_settings_damped_pull_high)
+                    },
+                    value = settings.dampedPullSensitivity.ordinal.toFloat(),
+                    onValueChange = {
+                        onAction(ControlsAction.SelectDampedPullSensitivity(sensitivityOptions[it.toInt().coerceIn(0, sensitivityOptions.lastIndex)]))
+                    },
+                    onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
+                    valueRange = 0f..2f,
+                    step = 1f,
+                    defaultValue = ReadingSettings.DEFAULT.dampedPullSensitivity.ordinal.toFloat(),
+                    minLabel = stringResource(R.string.reader_settings_damped_pull_low),
+                    maxLabel = stringResource(R.string.reader_settings_damped_pull_high)
+                )
+            }
+
+            item(key = "haptic") {
+                SegmentedSwitchItem(
+                    title = stringResource(R.string.reader_settings_haptic),
+                    subtitle = stringResource(R.string.reader_settings_haptic_desc),
+                    checked = settings.hapticFeedback,
+                    onCheckedChange = { onAction(ControlsAction.ToggleHapticFeedback(it)) }
+                )
+            }
+
+            item(key = "boundaryHaptic") {
+                SegmentedSwitchItem(
+                    title = stringResource(R.string.reader_settings_boundary_haptic),
+                    subtitle = stringResource(R.string.reader_settings_boundary_haptic_desc),
+                    checked = settings.boundaryHapticFeedback,
+                    onCheckedChange = { onAction(ControlsAction.ToggleBoundaryHapticFeedback(it)) }
+                )
+            }
+
+            item(key = "keepScreenOn") {
+                SegmentedSwitchItem(
+                    title = stringResource(R.string.reader_settings_keep_screen_on),
+                    subtitle = stringResource(R.string.reader_settings_keep_screen_on_desc),
+                    checked = settings.keepScreenOn,
+                    onCheckedChange = { onAction(ControlsAction.ToggleKeepScreenOn(it)) }
+                )
+            }
+        }
+    }
+
+    if (showCustomGridEditor) {
+        CustomTapGridEditorDialog(
+            settings = settings,
+            onSave = { x1, x2, y1, y2, actions ->
+                onAction(ControlsAction.SaveCustomTapGrid(x1, x2, y1, y2, actions))
+                showCustomGridEditor = false
+            },
+            onDismiss = { showCustomGridEditor = false }
+        )
     }
 }
+
+// endregion
+
+// region 2. 屏幕热区卡片画廊与自定义网格
 
 @Composable
 private fun TapZoneCardGallery(
@@ -739,7 +846,8 @@ private fun CustomTapGridEditorDialog(
                             fraction = x1,
                             dimensionPx = widthPx,
                             onDrag = { deltaX ->
-                                val newX = ((x1 * widthPx + deltaX) / widthPx).coerceIn(0.12f, x2 - 0.15f)
+                                val maxBound = (x2 - 0.15f).coerceAtLeast(0.12f)
+                                val newX = ((x1 * widthPx + deltaX) / widthPx).coerceIn(0.12f, maxBound)
                                 if (newX != x1) {
                                     x1 = newX
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -752,7 +860,8 @@ private fun CustomTapGridEditorDialog(
                             fraction = x2,
                             dimensionPx = widthPx,
                             onDrag = { deltaX ->
-                                val newX = ((x2 * widthPx + deltaX) / widthPx).coerceIn(x1 + 0.15f, 0.88f)
+                                val minBound = (x1 + 0.15f).coerceAtMost(0.88f)
+                                val newX = ((x2 * widthPx + deltaX) / widthPx).coerceIn(minBound, 0.88f)
                                 if (newX != x2) {
                                     x2 = newX
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -765,7 +874,8 @@ private fun CustomTapGridEditorDialog(
                             fraction = y1,
                             dimensionPx = heightPx,
                             onDrag = { deltaY ->
-                                val newY = ((y1 * heightPx + deltaY) / heightPx).coerceIn(0.12f, y2 - 0.15f)
+                                val maxBound = (y2 - 0.15f).coerceAtLeast(0.12f)
+                                val newY = ((y1 * heightPx + deltaY) / heightPx).coerceIn(0.12f, maxBound)
                                 if (newY != y1) {
                                     y1 = newY
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -778,7 +888,8 @@ private fun CustomTapGridEditorDialog(
                             fraction = y2,
                             dimensionPx = heightPx,
                             onDrag = { deltaY ->
-                                val newY = ((y2 * heightPx + deltaY) / heightPx).coerceIn(y1 + 0.15f, 0.88f)
+                                val minBound = (y1 + 0.15f).coerceAtMost(0.88f)
+                                val newY = ((y2 * heightPx + deltaY) / heightPx).coerceIn(minBound, 0.88f)
                                 if (newY != y2) {
                                     y2 = newY
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -818,147 +929,7 @@ private fun CustomTapGridEditorDialog(
 
 // endregion
 
-// region 4. 手势交互与硬件反馈
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun InteractionAndHardwareSection(
-    settings: ReadingSettings,
-    onAction: (ControlsAction) -> Unit
-) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        SectionHeader(title = stringResource(R.string.reader_settings_section_gestures))
-
-        SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-            item(key = "autoTurn") {
-                SegmentedSwitchItem(
-                    title = stringResource(R.string.reader_settings_auto_turn),
-                    subtitle = stringResource(R.string.reader_settings_auto_turn_desc),
-                    checked = settings.autoTurnEnabled,
-                    onCheckedChange = { onAction(ControlsAction.ToggleAutoTurnEnabled(it)) }
-                )
-            }
-
-            if (settings.autoTurnEnabled) {
-                item(key = "autoTurnInterval") {
-                    SegmentedSliderItem(
-                        title = stringResource(R.string.reader_settings_auto_turn_interval),
-                        valueBadgeText = stringResource(
-                            R.string.reader_settings_auto_turn_interval_val,
-                            settings.autoTurnIntervalSeconds
-                        ),
-                        value = settings.autoTurnIntervalSeconds.toFloat(),
-                        onValueChange = { onAction(ControlsAction.SetAutoTurnIntervalSeconds(it.toInt())) },
-                        onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
-                        valueRange = 3f..30f,
-                        step = 1f,
-                        defaultValue = ReadingSettings.DEFAULT.autoTurnIntervalSeconds.toFloat(),
-                        minLabel = stringResource(R.string.reader_settings_auto_turn_interval_min),
-                        maxLabel = stringResource(R.string.reader_settings_auto_turn_interval_max)
-                    )
-                }
-            }
-
-            item(key = "doubleTapAction") {
-                SegmentedDropdownItem(
-                    title = stringResource(R.string.reader_settings_double_tap_action),
-                    selectedValue = settings.doubleTapAction,
-                    options = DoubleTapAction.entries,
-                    onOptionSelected = { onAction(ControlsAction.SelectDoubleTapAction(it)) },
-                    labelProvider = { action ->
-                        when (action) {
-                            DoubleTapAction.None -> stringResource(R.string.reader_settings_double_tap_none)
-                            DoubleTapAction.ToggleBookmark -> stringResource(R.string.reader_settings_double_tap_bookmark)
-                            DoubleTapAction.ToggleAutoTurn -> stringResource(R.string.reader_settings_double_tap_auto_turn)
-                            DoubleTapAction.ToggleTheme -> stringResource(R.string.reader_settings_double_tap_theme)
-                        }
-                    }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-        SectionHeader(title = stringResource(R.string.reader_settings_section_general_controls))
-
-        SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-            item(key = "volumeTurn") {
-                SegmentedSwitchItem(
-                    title = stringResource(R.string.reader_settings_volume_turn),
-                    subtitle = stringResource(R.string.reader_settings_volume_turn_desc),
-                    checked = settings.volumeKeyTurn,
-                    onCheckedChange = { onAction(ControlsAction.ToggleVolumeKeyTurn(it)) }
-                )
-            }
-
-            if (settings.volumeKeyTurn) {
-                item(key = "reverseVolumeKeys") {
-                    SegmentedSwitchItem(
-                        title = stringResource(R.string.reader_settings_reverse_volume_keys),
-                        subtitle = stringResource(R.string.reader_settings_reverse_volume_keys_desc),
-                        checked = settings.reverseVolumeKeys,
-                        onCheckedChange = { onAction(ControlsAction.ToggleReverseVolumeKeys(it)) }
-                    )
-                }
-            }
-
-            item(key = "dampedPullSensitivity") {
-                val sensitivityOptions = DampedPullSensitivity.entries
-                SegmentedSliderItem(
-                    title = stringResource(R.string.reader_settings_damped_pull_sensitivity),
-                    valueBadgeText = when (settings.dampedPullSensitivity) {
-                        DampedPullSensitivity.Low -> stringResource(R.string.reader_settings_damped_pull_low)
-                        DampedPullSensitivity.Medium -> stringResource(R.string.reader_settings_damped_pull_medium)
-                        DampedPullSensitivity.High -> stringResource(R.string.reader_settings_damped_pull_high)
-                    },
-                    value = settings.dampedPullSensitivity.ordinal.toFloat(),
-                    onValueChange = {
-                        onAction(ControlsAction.SelectDampedPullSensitivity(sensitivityOptions[it.toInt().coerceIn(0, sensitivityOptions.lastIndex)]))
-                    },
-                    onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
-                    valueRange = 0f..2f,
-                    step = 1f,
-                    defaultValue = ReadingSettings.DEFAULT.dampedPullSensitivity.ordinal.toFloat(),
-                    minLabel = stringResource(R.string.reader_settings_damped_pull_low),
-                    maxLabel = stringResource(R.string.reader_settings_damped_pull_high)
-                )
-            }
-
-            item(key = "haptic") {
-                SegmentedSwitchItem(
-                    title = stringResource(R.string.reader_settings_haptic),
-                    subtitle = stringResource(R.string.reader_settings_haptic_desc),
-                    checked = settings.hapticFeedback,
-                    onCheckedChange = { onAction(ControlsAction.ToggleHapticFeedback(it)) }
-                )
-            }
-
-            item(key = "boundaryHaptic") {
-                SegmentedSwitchItem(
-                    title = stringResource(R.string.reader_settings_boundary_haptic),
-                    subtitle = stringResource(R.string.reader_settings_boundary_haptic_desc),
-                    checked = settings.boundaryHapticFeedback,
-                    onCheckedChange = { onAction(ControlsAction.ToggleBoundaryHapticFeedback(it)) }
-                )
-            }
-
-            item(key = "keepScreenOn") {
-                SegmentedSwitchItem(
-                    title = stringResource(R.string.reader_settings_keep_screen_on),
-                    subtitle = stringResource(R.string.reader_settings_keep_screen_on_desc),
-                    checked = settings.keepScreenOn,
-                    onCheckedChange = { onAction(ControlsAction.ToggleKeepScreenOn(it)) }
-                )
-            }
-        }
-    }
-}
-
-// endregion
-
-// region 5. 热区单元格、手柄与工具函数
+// region 3. 热区单元格、手柄与工具函数
 
 @Composable
 private fun TapZoneCell(

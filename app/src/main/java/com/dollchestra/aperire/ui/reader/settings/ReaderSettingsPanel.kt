@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -88,6 +89,12 @@ fun ReaderSettingsPanel(
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
     showBottomDock: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(
+        start = 16.dp,
+        end = 16.dp,
+        top = 8.dp,
+        bottom = if (showBottomDock) DockMetrics.Height + DockMetrics.BottomMargin + 16.dp else 16.dp
+    ),
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -104,17 +111,20 @@ fun ReaderSettingsPanel(
                     ReaderTypographySettings(
                         viewModel = viewModel,
                         onNavigateToCustomCss = onNavigateToCustomCss,
-                        onNavigateToFontSettings = onNavigateToFontSettings
+                        onNavigateToFontSettings = onNavigateToFontSettings,
+                        contentPadding = contentPadding
                     )
                 }
                 ReaderSettingsCategory.PageTheme -> {
                     ReaderPageThemeSettings(
-                        viewModel = viewModel
+                        viewModel = viewModel,
+                        contentPadding = contentPadding
                     )
                 }
                 ReaderSettingsCategory.Controls -> {
                     ReaderControlsSettings(
-                        viewModel = viewModel
+                        viewModel = viewModel,
+                        contentPadding = contentPadding
                     )
                 }
             }
@@ -134,7 +144,7 @@ fun ReaderSettingsPanel(
 }
 
 @Composable
-private fun ReaderSettingsDock(
+internal fun ReaderSettingsDock(
     selectedCategory: ReaderSettingsCategory,
     onCategorySelected: (ReaderSettingsCategory) -> Unit,
     modifier: Modifier = Modifier
