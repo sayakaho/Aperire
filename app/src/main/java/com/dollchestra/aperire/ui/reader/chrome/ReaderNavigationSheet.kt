@@ -27,8 +27,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -59,15 +57,13 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.ui.components.book.BookmarkPane
-import com.dollchestra.aperire.ui.components.book.FlatTocItem
 import com.dollchestra.aperire.ui.components.book.TocPane
 import com.dollchestra.aperire.ui.components.book.TopNodeRail
 import com.dollchestra.aperire.ui.components.book.flattenAllNodes
-import com.dollchestra.aperire.ui.components.book.smoothJumpToItem
+import com.dollchestra.aperire.ui.components.book.rememberTocNavigationState
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 enum class ReaderNavigationTab {
@@ -145,34 +141,18 @@ fun ReaderNavigationSheetContent(
     modifier: Modifier = Modifier
 ) {
     var currentTab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
-    val coroutineScope = rememberCoroutineScope()
 
-    // 目录树扁平化与状态衍生
     val flatItems = remember(tocTree) { flattenAllNodes(tocTree) }
-    val initialTocIndex = remember(flatItems, currentChapterIndex) {
-        val pos = flatItems.indexOfFirst { it.node.targetChapterIndex == currentChapterIndex }
-        if (pos >= 0) (pos - 2).coerceAtLeast(0) else 0
-    }
-    val tocListState = remember(flatItems.isNotEmpty()) {
-        LazyListState(firstVisibleItemIndex = initialTocIndex)
-    }
-    val topRailScrollState = rememberScrollState()
-
-    val topNodes = remember(tocTree) { tocTree }
-    val hasMacroStructure = remember(tocTree) {
-        tocTree.any { it.hasChildren || it.targetChapterIndex == null }
-    }
-    val showTopRail = hasMacroStructure && topNodes.size > 1
+    val tocNavigationState = rememberTocNavigationState(
+        flatItems = flatItems,
+        topNodes = tocTree,
+        currentChapterIndex = currentChapterIndex
+    )
 
     val totalChapters = remember(flatItems) {
         val navigableCount = flatItems.count { it.node.targetChapterIndex != null }
         if (navigableCount > 0) navigableCount else flatItems.size
     }
-
-    val activeTopNodeId = remember(flatItems, currentChapterIndex) {
-        flatItems.firstOrNull { it.node.targetChapterIndex == currentChapterIndex }?.topLevelId
-    }
-    var activeScrollJob by remember { mutableStateOf<Job?>(null) }
 
     Column(
         modifier = modifier
@@ -220,20 +200,9 @@ fun ReaderNavigationSheetContent(
             when (tab) {
                 ReaderNavigationTab.Toc -> {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        if (showTopRail) {
+                        if (tocNavigationState.showTopRail) {
                             TopNodeRail(
-                                topNodes = topNodes,
-                                activeTopNodeId = activeTopNodeId,
-                                scrollState = topRailScrollState,
-                                onSelectTopNode = { targetNode ->
-                                    val targetIndex = flatItems.indexOfFirst { it.node.id == targetNode.id }
-                                    if (targetIndex >= 0) {
-                                        activeScrollJob?.cancel()
-                                        activeScrollJob = coroutineScope.launch {
-                                            tocListState.smoothJumpToItem(targetIndex)
-                                        }
-                                    }
-                                },
+                                navigationState = tocNavigationState,
                                 modifier = Modifier.padding(bottom = 6.dp)
                             )
                         }
@@ -242,11 +211,8 @@ fun ReaderNavigationSheetContent(
                             flatItems = flatItems,
                             currentChapterIndex = currentChapterIndex,
                             onSelectChapter = onSelectChapter,
-                            listState = tocListState,
+                            navigationState = tocNavigationState,
                             showLocateFab = true,
-                            topNodes = topNodes,
-                            activeTopNodeId = activeTopNodeId,
-                            topRailScrollState = topRailScrollState,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)

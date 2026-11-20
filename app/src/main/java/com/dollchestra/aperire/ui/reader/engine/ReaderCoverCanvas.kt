@@ -246,7 +246,6 @@ fun ReaderCoverCanvas(
                 coverBitmap = backdropBitmap ?: coverBitmap,
                 scrim = CoverBlurScrim.ReaderDark(),
                 blurRadius = if (backdropBitmap != null) 0.dp else 24.dp,
-                isPreblurred = backdropBitmap != null,
                 modifier = Modifier.fillMaxSize()
             )
         }

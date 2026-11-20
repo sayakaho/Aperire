@@ -1,5 +1,8 @@
 package com.dollchestra.aperire.ui.components.book
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -15,7 +18,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,10 +38,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,19 +52,14 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import android.widget.Toast
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
@@ -77,6 +74,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.segmentedShape
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -84,23 +82,28 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
-private const val DRAG_RESISTANCE_RATIO = 0.33f
-private const val DRAG_HAPTIC_THRESHOLD_DP = 60f
-private const val DRAG_DISMISS_THRESHOLD_DP = 140f
-private const val DRAG_VELOCITY_THRESHOLD_DP = 1000f
+// region 1. 配置常量与书签面板主入口 (Layer 1 - Public Entry Points)
 
-private val DeleteIndicatorTransformOrigin = TransformOrigin(1f, 0.5f)
-
-private val TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
-private val MONTH_DAY_TIME_FORMATTER = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.getDefault())
-private val FULL_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.getDefault())
+private object BookmarkPaneDefaults {
+    const val DRAG_RESISTANCE_RATIO = 0.33f
+    val DragHapticThreshold = 60.dp
+    val DragDismissThreshold = 140.dp
+    val DragVelocityThreshold = 1000.dp
+    val DragMinFlingDistance = 12.dp
+    val DeleteIndicatorTransformOrigin = TransformOrigin(1f, 0.5f)
+    val DismissSpring = spring<Float>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow
+    )
+    val TimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+    val MonthDayTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.US)
+    val FullDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
+}
 
 /**
  * 阅读器书签面板。
- * 遵循 Material 3 Expressive 分段列表规范，呈现章节、进度、摘录与时间戳；
- * 支持三段式张力手势滑动删除、长按管理菜单与空状态展示。
+ * 支持三段式张力手势左滑删除、长按管理菜单与空状态展示。
  */
 @Composable
 fun BookmarkPane(
@@ -161,6 +164,10 @@ fun BookmarkPane(
     }
 }
 
+// endregion
+
+// region 2. 手势滑动删除容器与书签卡片 (Layer 2 - Interaction & Card)
+
 @Composable
 private fun SwipeToDismissBookmarkItem(
     bookmark: Bookmark,
@@ -174,38 +181,33 @@ private fun SwipeToDismissBookmarkItem(
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val currentOnDelete by rememberUpdatedState(onDelete)
 
-    val thresholdPx = with(density) { DRAG_HAPTIC_THRESHOLD_DP.dp.toPx() }
-    val dismissThresholdPx = with(density) { DRAG_DISMISS_THRESHOLD_DP.dp.toPx() }
-    val velocityThresholdPx = with(density) { DRAG_VELOCITY_THRESHOLD_DP.dp.toPx() }
+    val thresholdPx = with(density) { BookmarkPaneDefaults.DragHapticThreshold.toPx() }
+    val dismissThresholdPx = with(density) { BookmarkPaneDefaults.DragDismissThreshold.toPx() }
+    val velocityThresholdPx = with(density) { BookmarkPaneDefaults.DragVelocityThreshold.toPx() }
+    val minFlingDistancePx = with(density) { BookmarkPaneDefaults.DragMinFlingDistance.toPx() }
 
-    var isDragging by remember { mutableStateOf(false) }
-    var visualDragOffset by remember { mutableFloatStateOf(0f) }
-    var itemWidthPx by remember { mutableFloatStateOf(0f) }
-    val settleAnim = remember { Animatable(0f) }
-
+    val offsetAnim = remember(bookmark.id) { Animatable(0f) }
     val itemShape = remember(index, totalCount) {
         segmentedShape(index = index, count = totalCount)
     }
 
     Box(
         modifier = modifier
-            .onSizeChanged { itemWidthPx = it.width.toFloat() }
             .clip(itemShape)
             .background(MaterialTheme.colorScheme.errorContainer)
     ) {
-        // 底层滑动删除指示槽
         Row(
             modifier = Modifier
                 .matchParentSize()
                 .padding(horizontal = 20.dp)
                 .graphicsLayer {
-                    val currentOffset = if (isDragging) visualDragOffset else settleAnim.value
-                    val progressFraction = (abs(currentOffset) / dismissThresholdPx).coerceIn(0f, 1f)
+                    val progressFraction = (abs(offsetAnim.value) / dismissThresholdPx).coerceIn(0f, 1f)
                     alpha = progressFraction
                     scaleX = 0.8f + 0.2f * progressFraction
                     scaleY = 0.8f + 0.2f * progressFraction
-                    transformOrigin = DeleteIndicatorTransformOrigin
+                    transformOrigin = BookmarkPaneDefaults.DeleteIndicatorTransformOrigin
                 },
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
@@ -225,7 +227,6 @@ private fun SwipeToDismissBookmarkItem(
             )
         }
 
-        // 顶层书签内容卡片（响应三段式阻尼拖动）
         BookmarkItemCard(
             bookmark = bookmark,
             globalProgressPercent = globalProgressPercent,
@@ -233,60 +234,62 @@ private fun SwipeToDismissBookmarkItem(
             onDelete = onDelete,
             modifier = Modifier
                 .fillMaxWidth()
-                .offset {
-                    val currentOffset = if (isDragging) visualDragOffset else settleAnim.value
-                    IntOffset(currentOffset.roundToInt(), 0)
-                }
-                .pointerInput(bookmark.id) {
+                .graphicsLayer { translationX = offsetAnim.value }
+                .pointerInput(bookmark.id, thresholdPx, dismissThresholdPx, velocityThresholdPx, minFlingDistancePx) {
                     val velocityTracker = VelocityTracker()
+                    val resistedThresholdPx = thresholdPx * BookmarkPaneDefaults.DRAG_RESISTANCE_RATIO
                     var rawDragX = 0f
                     var hasHapticTriggered = false
                     detectHorizontalDragGestures(
                         onDragStart = {
-                            isDragging = true
-                            rawDragX = 0f
-                            hasHapticTriggered = false
+                            val existingVisualOffset = offsetAnim.value.coerceAtMost(0f)
+                            rawDragX = visualOffsetToRawDrag(
+                                visualOffset = existingVisualOffset,
+                                thresholdPx = thresholdPx,
+                                resistedThresholdPx = resistedThresholdPx
+                            )
+                            hasHapticTriggered = abs(rawDragX) > thresholdPx
                             velocityTracker.resetTracking()
+                            coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                offsetAnim.stop()
+                            }
                         },
                         onHorizontalDrag = { change, dragAmount ->
                             // 仅拦截向左滑动或已处于向左偏移状态，放行向右滑动手势给外层抽屉与预测性返回
                             if (dragAmount < 0f || rawDragX < 0f) {
-                                rawDragX += dragAmount
-                                if (rawDragX > 0f) rawDragX = 0f
+                                rawDragX = (rawDragX + dragAmount).coerceAtMost(0f)
                                 change.consume()
                                 velocityTracker.addPosition(change.uptimeMillis, change.position)
 
                                 val visualOffset = if (abs(rawDragX) <= thresholdPx) {
-                                    rawDragX * DRAG_RESISTANCE_RATIO
+                                    rawDragX * BookmarkPaneDefaults.DRAG_RESISTANCE_RATIO
                                 } else {
                                     if (!hasHapticTriggered) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         hasHapticTriggered = true
                                     }
-                                    -thresholdPx * DRAG_RESISTANCE_RATIO + (rawDragX + thresholdPx)
+                                    -resistedThresholdPx + (rawDragX + thresholdPx)
                                 }
-                                visualDragOffset = visualOffset
+                                coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    offsetAnim.snapTo(visualOffset)
+                                }
                             }
                         },
                         onDragEnd = {
                             val velocity = velocityTracker.calculateVelocity().x
-                            val shouldDismiss = abs(visualDragOffset) >= dismissThresholdPx ||
-                                (velocity <= -velocityThresholdPx && rawDragX < -30f)
+                            val shouldDismiss = abs(offsetAnim.value) >= dismissThresholdPx ||
+                                (velocity <= -velocityThresholdPx && rawDragX < -minFlingDistancePx)
+                            val itemWidthPx = size.width.toFloat()
                             coroutineScope.launch {
-                                settleAnim.snapTo(visualDragOffset)
-                                isDragging = false
                                 if (shouldDismiss) {
                                     val targetOffset = -maxOf(itemWidthPx * 1.15f, dismissThresholdPx * 2.5f)
-                                    settleAnim.animateTo(
+                                    offsetAnim.animateTo(
                                         targetValue = targetOffset,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
+                                        animationSpec = BookmarkPaneDefaults.DismissSpring
                                     )
-                                    onDelete()
+                                    currentOnDelete()
                                 } else {
-                                    settleAnim.animateTo(
+                                    offsetAnim.animateTo(
                                         targetValue = 0f,
                                         animationSpec = MotionTokens.bouncyInteractive()
                                     )
@@ -295,9 +298,7 @@ private fun SwipeToDismissBookmarkItem(
                         },
                         onDragCancel = {
                             coroutineScope.launch {
-                                settleAnim.snapTo(visualDragOffset)
-                                isDragging = false
-                                settleAnim.animateTo(
+                                offsetAnim.animateTo(
                                     targetValue = 0f,
                                     animationSpec = MotionTokens.bouncyInteractive()
                                 )
@@ -318,7 +319,6 @@ private fun BookmarkItemCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -337,7 +337,6 @@ private fun BookmarkItemCard(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            // Header: 章节标题 + 全局阅读百分比
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
@@ -369,7 +368,6 @@ private fun BookmarkItemCard(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Body: 正文摘录两行截断
             val snippetText = bookmark.snippet.ifBlank { bookmark.title }
             Text(
                 text = snippetText,
@@ -382,7 +380,6 @@ private fun BookmarkItemCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Footer: 创建时间与微型定位标记
             val formattedDate = remember(bookmark.createdAt) {
                 formatBookmarkTimestamp(bookmark.createdAt)
             }
@@ -406,7 +403,6 @@ private fun BookmarkItemCard(
                 )
             }
 
-            // 长按菜单
             AperirePopoverMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
@@ -415,9 +411,7 @@ private fun BookmarkItemCard(
             ) {
                 AperireMenuItem(
                     text = stringResource(R.string.reader_bookmark_jump),
-                    leadingIcon = {
-                        Icon(Icons.Default.Navigation, contentDescription = null)
-                    },
+                    leadingIcon = { Icon(Icons.Default.Navigation, contentDescription = null) },
                     onClick = {
                         menuExpanded = false
                         onClick()
@@ -425,20 +419,21 @@ private fun BookmarkItemCard(
                 )
                 AperireMenuItem(
                     text = stringResource(R.string.reader_bookmark_copy_snippet),
-                    leadingIcon = {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null)
-                    },
+                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
                     onClick = {
                         menuExpanded = false
-                        clipboardManager.setText(AnnotatedString(snippetText))
-                        Toast.makeText(context, context.getString(R.string.reader_bookmark_copied_toast), Toast.LENGTH_SHORT).show()
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        clipboard?.setPrimaryClip(ClipData.newPlainText(bookmark.title, snippetText))
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.reader_bookmark_copied_toast),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 )
                 AperireMenuItem(
                     text = stringResource(R.string.reader_bookmark_delete),
-                    leadingIcon = {
-                        Icon(Icons.Default.DeleteOutline, contentDescription = null)
-                    },
+                    leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null) },
                     variant = AperireMenuItemVariant.Destructive,
                     onClick = {
                         menuExpanded = false
@@ -450,6 +445,23 @@ private fun BookmarkItemCard(
     }
 }
 
+// endregion
+
+// region 3. 辅助计算与预览 (Layer 4 - Helpers & Previews)
+
+private fun visualOffsetToRawDrag(
+    visualOffset: Float,
+    thresholdPx: Float,
+    resistedThresholdPx: Float
+): Float {
+    if (visualOffset >= 0f) return 0f
+    return if (abs(visualOffset) <= resistedThresholdPx) {
+        visualOffset / BookmarkPaneDefaults.DRAG_RESISTANCE_RATIO
+    } else {
+        (visualOffset + resistedThresholdPx) - thresholdPx
+    }
+}
+
 private fun formatBookmarkTimestamp(timestamp: Long): String {
     if (timestamp <= 0L) return ""
     val zone = ZoneId.systemDefault()
@@ -458,9 +470,9 @@ private fun formatBookmarkTimestamp(timestamp: Long): String {
     val today = LocalDate.now(zone)
 
     return when {
-        itemDate == today -> itemDateTime.format(TIME_FORMATTER)
-        itemDate.year == today.year -> itemDateTime.format(MONTH_DAY_TIME_FORMATTER)
-        else -> itemDateTime.format(FULL_DATE_FORMATTER)
+        itemDate == today -> itemDateTime.format(BookmarkPaneDefaults.TimeFormatter)
+        itemDate.year == today.year -> itemDateTime.format(BookmarkPaneDefaults.MonthDayTimeFormatter)
+        else -> itemDateTime.format(BookmarkPaneDefaults.FullDateFormatter)
     }
 }
 
@@ -510,3 +522,5 @@ private fun BookmarkPaneEmptyPreview() {
         )
     }
 }
+
+// endregion

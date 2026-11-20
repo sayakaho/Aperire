@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FloatingActionButton
@@ -38,12 +37,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,29 +55,36 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
-import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.ui.designsystem.icons.MyLocationIcon
 import com.dollchestra.aperire.ui.designsystem.kit.rememberIsolatedNestedScrollConnection
-import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-/**
- * 扁平化目录节点条目模型，记录视觉缩进层级与顶层分卷归属。
- */
+// region 1. 契约模型、导航状态与目录面板入口 (Layer 1 - Public Entry Points)
 
-// region 1. 契约模型与目录面板主入口 (Layer 1 - Public Entry Points)
+private object TocPaneDefaults {
+    const val PRE_JUMP_WINDOW_ITEMS = 8
+    const val READING_CONTEXT_LEADING_ITEMS = 2
+    const val RAIL_CENTER_DURATION_MS = 220
+    const val INDENT_STEP_DP = 18
+    const val GUIDE_LINE_OFFSET_DP = 14
+}
 
 data class FlatTocItem(
     val node: TocNode,
@@ -84,8 +93,110 @@ data class FlatTocItem(
 )
 
 /**
- * 将多叉树状目录结构递归展平为适合 [LazyColumn] 高性能渲染的一维扁平列表。
+ * 目录列表与顶层分卷导轨的统一导航控制器。
+ * 收口初始锚点定位、分卷跳转与快速回位协程，确保任意时刻仅有一个滚动任务运行。
  */
+@Stable
+class TocNavigationState internal constructor(
+    val listState: LazyListState,
+    val topRailScrollState: ScrollState,
+    private val scope: CoroutineScope
+) {
+    var topNodes: List<TocNode> by mutableStateOf(emptyList())
+        internal set
+    var showTopRail: Boolean by mutableStateOf(false)
+        internal set
+    var activeTopNodeId: String? by mutableStateOf(null)
+        internal set
+    internal var flatItems: List<FlatTocItem> = emptyList()
+    internal var currentReadingPos: Int by mutableIntStateOf(-1)
+
+    private var activeScrollJob: Job? = null
+
+    fun scrollToTopNode(targetNode: TocNode) {
+        val targetIndex = flatItems.indexOfFirst { it.node.id == targetNode.id }
+        if (targetIndex < 0) return
+        launchExclusiveScroll {
+            listState.smoothJumpToItem(targetIndex)
+        }
+    }
+
+    fun locateCurrentChapter() {
+        val targetPos = currentReadingPos
+        if (targetPos < 0) return
+        val targetScrollIndex = (targetPos - TocPaneDefaults.READING_CONTEXT_LEADING_ITEMS).coerceAtLeast(0)
+        launchExclusiveScroll {
+            launch { listState.smoothJumpToItem(targetScrollIndex) }
+            val activeId = activeTopNodeId
+            if (showTopRail && activeId != null) {
+                val tabIndex = topNodes.indexOfFirst { it.id == activeId }
+                launch { topRailScrollState.animateCenterToTab(tabIndex, topNodes.size) }
+            }
+        }
+    }
+
+    internal suspend fun syncToCurrentReading() {
+        val targetPos = currentReadingPos
+        if (targetPos < 0) return
+        val targetScrollIndex = (targetPos - TocPaneDefaults.READING_CONTEXT_LEADING_ITEMS).coerceAtLeast(0)
+        if (listState.firstVisibleItemIndex != targetScrollIndex) {
+            listState.scrollToItem(targetScrollIndex)
+        }
+        val activeId = activeTopNodeId
+        if (showTopRail && activeId != null) {
+            val tabIndex = topNodes.indexOfFirst { it.id == activeId }
+            topRailScrollState.animateCenterToTab(tabIndex, topNodes.size, animate = false)
+        }
+    }
+
+    private fun launchExclusiveScroll(block: suspend CoroutineScope.() -> Unit) {
+        activeScrollJob?.cancel()
+        activeScrollJob = scope.launch(block = block)
+    }
+}
+
+@Composable
+fun rememberTocNavigationState(
+    flatItems: List<FlatTocItem>,
+    topNodes: List<TocNode>,
+    currentChapterIndex: Int
+): TocNavigationState {
+    val coroutineScope = rememberCoroutineScope()
+    val currentReadingPos = remember(flatItems, currentChapterIndex) {
+        flatItems.indexOfFirst { it.node.targetChapterIndex == currentChapterIndex }
+    }
+    val initialScrollIndex = if (currentReadingPos >= 0) {
+        (currentReadingPos - TocPaneDefaults.READING_CONTEXT_LEADING_ITEMS).coerceAtLeast(0)
+    } else {
+        0
+    }
+    val listState = remember(flatItems.isNotEmpty()) {
+        LazyListState(firstVisibleItemIndex = initialScrollIndex)
+    }
+    val topRailScrollState = rememberScrollState()
+    val state = remember(listState, topRailScrollState, coroutineScope) {
+        TocNavigationState(
+            listState = listState,
+            topRailScrollState = topRailScrollState,
+            scope = coroutineScope
+        )
+    }
+
+    val hasMacroStructure = remember(topNodes) {
+        topNodes.any { it.hasChildren || it.targetChapterIndex == null }
+    }
+    state.flatItems = flatItems
+    state.topNodes = topNodes
+    state.showTopRail = hasMacroStructure && topNodes.size > 1
+    state.currentReadingPos = currentReadingPos
+    state.activeTopNodeId = if (currentReadingPos >= 0) flatItems[currentReadingPos].topLevelId else null
+
+    LaunchedEffect(state, currentChapterIndex, flatItems) {
+        state.syncToCurrentReading()
+    }
+
+    return state
+}
 
 /**
  * 树状目录面板。
@@ -97,42 +208,23 @@ fun TocPane(
     currentChapterIndex: Int,
     onSelectChapter: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    listState: LazyListState = rememberLazyListState(),
+    navigationState: TocNavigationState = rememberTocNavigationState(
+        flatItems = flatItems,
+        topNodes = emptyList(),
+        currentChapterIndex = currentChapterIndex
+    ),
     contentPadding: PaddingValues = PaddingValues(0.dp),
     showLocateFab: Boolean = false,
-    topNodes: List<TocNode> = emptyList(),
-    activeTopNodeId: String? = null,
-    topRailScrollState: ScrollState? = null,
     isolateNestedScroll: Boolean = true
 ) {
-    val coroutineScope = rememberCoroutineScope()
-    val activeScrollJobRef = remember { arrayOfNulls<Job>(1) }
-
-    val currentReadingPos = remember(flatItems, currentChapterIndex) {
-        flatItems.indexOfFirst { it.node.targetChapterIndex == currentChapterIndex }
-    }
-
-    LaunchedEffect(currentChapterIndex, flatItems) {
-        val targetPos = currentReadingPos
-        if (targetPos >= 0) {
-            val targetScrollIndex = (targetPos - 2).coerceAtLeast(0)
-            if (listState.firstVisibleItemIndex != targetScrollIndex) {
-                listState.scrollToItem(targetScrollIndex)
-            }
-            if (topRailScrollState != null && activeTopNodeId != null && topNodes.isNotEmpty()) {
-                val tabIndex = topNodes.indexOfFirst { it.id == activeTopNodeId }
-                topRailScrollState.animateCenterToTab(tabIndex, topNodes.size, animate = false)
-            }
-        }
-    }
-
-    val showLocatePill by remember(currentReadingPos, showLocateFab) {
+    val showLocatePill by remember(navigationState, showLocateFab) {
         derivedStateOf {
-            if (!showLocateFab || currentReadingPos < 0) {
+            val targetPos = navigationState.currentReadingPos
+            if (!showLocateFab || targetPos < 0) {
                 false
             } else {
-                val items = listState.layoutInfo.visibleItemsInfo
-                items.isNotEmpty() && items.none { it.index == currentReadingPos }
+                val visibleItems = navigationState.listState.layoutInfo.visibleItemsInfo
+                visibleItems.isNotEmpty() && visibleItems.none { it.index == targetPos }
             }
         }
     }
@@ -166,7 +258,7 @@ fun TocPane(
 
     Box(modifier = modifier) {
         LazyColumn(
-            state = listState,
+            state = navigationState.listState,
             overscrollEffect = listOverscrollEffect,
             contentPadding = contentPadding,
             modifier = Modifier
@@ -175,108 +267,22 @@ fun TocPane(
         ) {
             items(flatItems, key = { it.node.id }) { item ->
                 val node = item.node
-                val isCurrent = node.targetChapterIndex == currentChapterIndex
-                val isSectionDivider = node.targetChapterIndex == null
-
-                if (isSectionDivider) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                start = 4.dp,
-                                end = 4.dp,
-                                top = 16.dp,
-                                bottom = 8.dp
-                            )
-                    ) {
-                        Text(
-                            text = node.title,
-                            style = sectionHeaderTextStyle,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        HorizontalDivider(
-                            modifier = Modifier.weight(1f),
-                            thickness = 0.8.dp,
-                            color = dividerLineColor
-                        )
-                    }
+                val targetIndex = node.targetChapterIndex
+                if (targetIndex == null) {
+                    TocSectionDivider(
+                        title = node.title,
+                        textStyle = sectionHeaderTextStyle,
+                        dividerLineColor = dividerLineColor
+                    )
                 } else {
-                    val visualDepth = item.visualDepth
-                    val baseIndentDp = (visualDepth * 18).dp
-                    val guideLineModifier = if (visualDepth > 0) {
-                        Modifier.drawWithCache {
-                            val strokeWidthPx = 1.dp.toPx()
-                            val lineXs = FloatArray(visualDepth) { depthIndex ->
-                                (depthIndex * 18 + 14).dp.toPx()
-                            }
-                            onDrawBehind {
-                                val height = size.height
-                                for (lineX in lineXs) {
-                                    drawLine(
-                                        color = guideLineColor,
-                                        start = Offset(lineX, 0f),
-                                        end = Offset(lineX, height),
-                                        strokeWidth = strokeWidthPx
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        Modifier
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(guideLineModifier)
-                            .padding(vertical = 1.dp)
-                    ) {
-                        Surface(
-                            onClick = {
-                                onSelectChapter(node.targetChapterIndex)
-                            },
-                            shape = PillShape,
-                            color = if (isCurrent) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                Color.Transparent
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = baseIndentDp)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.CenterStart,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 9.dp)
-                            ) {
-                                Text(
-                                    text = node.title,
-                                    style = chapterTextStyle,
-                                    fontWeight = when {
-                                        isCurrent -> FontWeight.SemiBold
-                                        visualDepth == 0 -> FontWeight.Medium
-                                        else -> FontWeight.Normal
-                                    },
-                                    color = if (isCurrent) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
+                    TocChapterRow(
+                        title = node.title,
+                        visualDepth = item.visualDepth,
+                        isCurrent = targetIndex == currentChapterIndex,
+                        textStyle = chapterTextStyle,
+                        guideLineColor = guideLineColor,
+                        onClick = { onSelectChapter(targetIndex) }
+                    )
                 }
             }
         }
@@ -291,23 +297,7 @@ fun TocPane(
                     .padding(bottom = 16.dp, end = 16.dp)
             ) {
                 FloatingActionButton(
-                    onClick = {
-                        val targetPos = currentReadingPos
-                        if (targetPos >= 0) {
-                            activeScrollJobRef[0]?.cancel()
-                            activeScrollJobRef[0] = coroutineScope.launch {
-                                launch {
-                                    listState.smoothJumpToItem((targetPos - 2).coerceAtLeast(0))
-                                }
-                                if (topRailScrollState != null && activeTopNodeId != null && topNodes.isNotEmpty()) {
-                                    val tabIndex = topNodes.indexOfFirst { it.id == activeTopNodeId }
-                                    launch {
-                                        topRailScrollState.animateCenterToTab(tabIndex, topNodes.size)
-                                    }
-                                }
-                            }
-                        }
-                    },
+                    onClick = navigationState::locateCurrentChapter,
                     shape = PillShape,
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -324,33 +314,26 @@ fun TocPane(
     }
 }
 
-// endregion
-
-// region 2. 导轨子组件与平滑定位算子 (Layer 2 - Nav Rail & Scroll Operators)
-
 /**
  * 顶层大卷（分卷）横向胶囊导航栏。
  */
 @Composable
 fun TopNodeRail(
-    topNodes: List<TocNode>,
-    activeTopNodeId: String?,
-    scrollState: ScrollState,
-    onSelectTopNode: (TocNode) -> Unit,
+    navigationState: TocNavigationState,
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .horizontalScroll(scrollState)
+            .horizontalScroll(navigationState.topRailScrollState)
             .padding(horizontal = 6.dp, vertical = 4.dp)
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            topNodes.forEach { node ->
-                val isCurrentReading = node.id == activeTopNodeId
+            navigationState.topNodes.forEach { node ->
+                val isCurrentReading = node.id == navigationState.activeTopNodeId
 
                 Box(
                     contentAlignment = Alignment.Center,
@@ -364,7 +347,7 @@ fun TopNodeRail(
                                 MaterialTheme.colorScheme.surfaceBright
                             }
                         )
-                        .clickable { onSelectTopNode(node) }
+                        .clickable { navigationState.scrollToTopNode(node) }
                         .padding(horizontal = 14.dp)
                 ) {
                     Text(
@@ -383,11 +366,118 @@ fun TopNodeRail(
     }
 }
 
+// endregion
+
+// region 2. 列表项子组件与平滑定位算子 (Layer 2 - Rows & Scroll Operators)
+
+@Composable
+private fun TocSectionDivider(
+    title: String,
+    textStyle: TextStyle,
+    dividerLineColor: Color
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 4.dp, top = 16.dp, bottom = 8.dp)
+    ) {
+        Text(
+            text = title,
+            style = textStyle,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            thickness = 0.8.dp,
+            color = dividerLineColor
+        )
+    }
+}
+
+@Composable
+private fun TocChapterRow(
+    title: String,
+    visualDepth: Int,
+    isCurrent: Boolean,
+    textStyle: TextStyle,
+    guideLineColor: Color,
+    onClick: () -> Unit
+) {
+    val baseIndentDp = (visualDepth * TocPaneDefaults.INDENT_STEP_DP).dp
+    val guideLineModifier = if (visualDepth > 0) {
+        Modifier.drawWithCache {
+            val strokeWidthPx = 1.dp.toPx()
+            val lineXs = FloatArray(visualDepth) { depthIndex ->
+                (depthIndex * TocPaneDefaults.INDENT_STEP_DP + TocPaneDefaults.GUIDE_LINE_OFFSET_DP).dp.toPx()
+            }
+            onDrawBehind {
+                val height = size.height
+                for (lineX in lineXs) {
+                    drawLine(
+                        color = guideLineColor,
+                        start = Offset(lineX, 0f),
+                        end = Offset(lineX, height),
+                        strokeWidth = strokeWidthPx
+                    )
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(guideLineModifier)
+            .padding(vertical = 1.dp)
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = PillShape,
+            color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = baseIndentDp)
+        ) {
+            Box(
+                contentAlignment = Alignment.CenterStart,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = textStyle,
+                    fontWeight = when {
+                        isCurrent -> FontWeight.SemiBold
+                        visualDepth == 0 -> FontWeight.Medium
+                        else -> FontWeight.Normal
+                    },
+                    color = if (isCurrent) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
 /**
- * 列表平滑滚动定位。
- * 跨距超出阈值时先预置视口锚点，再通过物理弹簧减速平滑落位，消除超长跨距滚动时的中间项连续测量与渲染掉帧。
+ * 跨距超出阈值时先预置视口锚点，再通过物理弹簧减速落位，消除超长跨距滚动时的中间项连续测量掉帧。
  */
-suspend fun LazyListState.smoothJumpToItem(targetIndex: Int) {
+private suspend fun LazyListState.smoothJumpToItem(targetIndex: Int) {
     if (targetIndex < 0) return
 
     val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
@@ -401,13 +491,12 @@ suspend fun LazyListState.smoothJumpToItem(targetIndex: Int) {
         return
     }
 
-    val currentFirst = firstVisibleItemIndex
-    val delta = targetIndex - currentFirst
-    if (abs(delta) > PRE_JUMP_WINDOW_ITEMS) {
+    val delta = targetIndex - firstVisibleItemIndex
+    if (abs(delta) > TocPaneDefaults.PRE_JUMP_WINDOW_ITEMS) {
         val preJumpIndex = if (delta > 0) {
-            (targetIndex - PRE_JUMP_WINDOW_ITEMS).coerceAtLeast(0)
+            (targetIndex - TocPaneDefaults.PRE_JUMP_WINDOW_ITEMS).coerceAtLeast(0)
         } else {
-            targetIndex + PRE_JUMP_WINDOW_ITEMS
+            targetIndex + TocPaneDefaults.PRE_JUMP_WINDOW_ITEMS
         }
         scrollToItem(preJumpIndex)
     }
@@ -425,26 +514,37 @@ suspend fun LazyListState.smoothJumpToItem(targetIndex: Int) {
     }
 }
 
-/**
- * 将横向滚动条平滑居中对齐至指定的 Tab 标签项。
- */
-suspend fun ScrollState.animateCenterToTab(tabIndex: Int, totalTabs: Int, animate: Boolean = true) {
-    if (tabIndex < 0 || totalTabs <= 0) return
-    val maxScroll = maxValue
-    if (maxScroll > 0) {
-        val targetScroll = maxScroll * tabIndex / (totalTabs - 1).coerceAtLeast(1)
-        if (animate) {
-            animateScrollTo(targetScroll, animationSpec = tween(220, easing = FastOutSlowInEasing))
-        } else {
-            scrollTo(targetScroll)
-        }
+private suspend fun ScrollState.animateCenterToTab(
+    tabIndex: Int,
+    totalTabs: Int,
+    animate: Boolean = true
+) {
+    if (tabIndex < 0 || totalTabs <= 1) return
+    val resolvedMaxScroll = if (maxValue == Int.MAX_VALUE) {
+        snapshotFlow { maxValue }.first { it != Int.MAX_VALUE }
+    } else {
+        maxValue
+    }
+    if (resolvedMaxScroll <= 0) return
+
+    val targetScroll = (resolvedMaxScroll.toLong() * tabIndex / (totalTabs - 1)).toInt()
+    if (animate) {
+        animateScrollTo(
+            targetScroll,
+            animationSpec = tween(TocPaneDefaults.RAIL_CENTER_DURATION_MS, easing = FastOutSlowInEasing)
+        )
+    } else {
+        scrollTo(targetScroll)
     }
 }
 
 // endregion
 
-// region 3. 树状目录展平算法与层级推导 (Layer 4 - Tree Flatten Algorithms)
+// region 3. 树状目录展平算法 (Layer 4 - Tree Flatten Algorithms)
 
+/**
+ * 将多叉树状目录结构递归展平为适合 [LazyColumn] 渲染的一维扁平列表。
+ */
 fun flattenAllNodes(nodes: List<TocNode>): List<FlatTocItem> {
     if (nodes.isEmpty()) return emptyList()
     val result = ArrayList<FlatTocItem>(nodes.size * 2)
@@ -476,8 +576,6 @@ private fun appendFlattenedNode(
     }
 }
 
-private const val PRE_JUMP_WINDOW_ITEMS = 8
-
 // endregion
 
 // region 4. 预览与模拟数据 (Previews)
@@ -507,7 +605,11 @@ private val previewMockTocNodes = listOf(
 private fun TocComponentsPreview() {
     AperireTheme {
         val flatItems = remember { flattenAllNodes(previewMockTocNodes) }
-        val topRailScrollState = rememberScrollState()
+        val navState = rememberTocNavigationState(
+            flatItems = flatItems,
+            topNodes = previewMockTocNodes,
+            currentChapterIndex = 1
+        )
 
         Box(
             modifier = Modifier
@@ -518,9 +620,7 @@ private fun TocComponentsPreview() {
                 flatItems = flatItems,
                 currentChapterIndex = 1,
                 onSelectChapter = {},
-                topNodes = previewMockTocNodes,
-                activeTopNodeId = "vol_1",
-                topRailScrollState = topRailScrollState,
+                navigationState = navState,
                 showLocateFab = true
             )
         }

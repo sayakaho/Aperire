@@ -1942,11 +1942,7 @@ private fun BookshelfItemCanvas(
         IntSize(cellWidthPx, cellHeightPx)
     }
     val listCoverSizePx = remember(density) {
-        val heightPx = with(density) { (BookCardDefaults.ListCardHeight - 12.dp).toPx() }
-            .roundToInt()
-            .coerceAtLeast(1)
-        val widthPx = (heightPx * BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
-        IntSize(widthPx, heightPx)
+        BookCardDefaults.resolveListCoverSizePx(density)
     }
 
     LaunchedEffect(items, viewMode, gridColumns, gridCoverSizePx, listCoverSizePx, isInitialDataLoaded) {

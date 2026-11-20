@@ -46,11 +46,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -68,11 +71,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookGroup
@@ -81,147 +84,37 @@ import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
-import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.bookCoverShape
-import com.dollchestra.aperire.ui.navigation.LocalActiveCoverTransition
 import com.dollchestra.aperire.ui.navigation.coverAnchor
+import kotlin.math.roundToInt
 
-// ============================================================================
-// 1. 状态模型与视觉配置 (Data Models & Visual Tokens)
-// ============================================================================
+// region 1. 公共配置与核心卡片入口 (Layer 1 - Public Entry Points)
 
-/**
- * 书架卡片多选状态（支持单书二态与分组三态表达）。
- */
-enum class CardSelectionState {
-    None,
-    Partial,
-    Selected;
-
-    val isActive: Boolean
-        get() = this != None
-
-    companion object {
-        fun fromBoolean(isSelected: Boolean): CardSelectionState =
-            if (isSelected) Selected else None
-    }
-}
-
-/**
- * 根据当前选中书籍 ID 集合，推导分组卡片的三态选择状态。
- */
-fun BookGroup.resolveSelectionState(selectedBookIds: Set<Long>): CardSelectionState {
-    if (books.isEmpty() || selectedBookIds.isEmpty()) return CardSelectionState.None
-    val selectedCount = books.count { it.id in selectedBookIds }
-    return when (selectedCount) {
-        0 -> CardSelectionState.None
-        books.size -> CardSelectionState.Selected
-        else -> CardSelectionState.Partial
-    }
-}
-
-/**
- * 书籍卡片基础尺寸、形状与统一色彩规范。
- */
 object BookCardDefaults {
-    val CardShape = RoundedCornerShape(12.dp)
     val ListCardHeight: Dp = 140.dp
-    val GalleryItemWidth: Dp = 76.dp
+    private val ListCardCoverVerticalPadding: Dp = 12.dp
+    private val DarkCutEdgeColor = Color.White.copy(alpha = 0.08f)
+    private val LightCutEdgeColor = Color.Black.copy(alpha = 0.05f)
 
-    val SeriesHeadShape = RoundedCornerShape(topStart = CornerSize(50), bottomStart = CornerSize(50), topEnd = CornerSize(2.dp), bottomEnd = CornerSize(2.dp))
-    val SeriesTailShape = RoundedCornerShape(topStart = CornerSize(2.dp), bottomStart = CornerSize(2.dp), topEnd = CornerSize(50), bottomEnd = CornerSize(50))
+    fun resolveListCoverSizePx(density: Density): IntSize {
+        val heightPx = with(density) { (ListCardHeight - ListCardCoverVerticalPadding).toPx() }
+            .roundToInt()
+            .coerceAtLeast(1)
+        val widthPx = (heightPx * BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
+        return IntSize(widthPx, heightPx)
+    }
 
-    val ListTitleStyle: TextStyle
-        @Composable
-        @ReadOnlyComposable
-        get() = MaterialTheme.typography.titleSmall.copy(
-            fontSize = 14.sp,
-            lineHeight = 16.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-    val ListAuthorStyle: TextStyle
-        @Composable
-        @ReadOnlyComposable
-        get() = MaterialTheme.typography.labelSmall.copy(
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.2.sp
-        )
-    val ListDescStyle: TextStyle
-        @Composable
-        @ReadOnlyComposable
-        get() = MaterialTheme.typography.bodySmall.copy(
-            fontSize = 10.sp,
-            lineHeight = 12.sp
-        )
-    val GroupAuthorStyle: TextStyle
-        @Composable
-        @ReadOnlyComposable
-        get() = ListAuthorStyle
-    val GroupCountStyle: TextStyle
-        @Composable
-        @ReadOnlyComposable
-        get() = MaterialTheme.typography.labelSmall.copy(
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-
-    /**
-     * 计算自适应环境明暗的防融边微切口描边色。
-     */
     @Composable
     fun rememberCutEdgeColor(): Color {
-        val surface = MaterialTheme.colorScheme.surface
-        return remember(surface) {
-            val isDark = surface.luminance() < 0.5f
-            if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
-        }
-    }
-
-    /**
-     * 统一浮岛卡片容器底色（基于 surfaceBright 注入极低浓度 primary）。
-     */
-    @Composable
-    fun rememberBaseContainerColor(): Color {
-        val primary = MaterialTheme.colorScheme.primary
-        val surfaceBright = MaterialTheme.colorScheme.surfaceBright
-        return remember(primary, surfaceBright) {
-            primary
-                .copy(alpha = 0.035f)
-                .compositeOver(surfaceBright)
-        }
-    }
-
-    /**
-     * 根据选中状态动态计算列表卡片底色。
-     */
-    @Composable
-    fun rememberContainerColor(selectionState: CardSelectionState): Color {
-        val baseContainerColor = rememberBaseContainerColor()
-        val targetColor = when (selectionState) {
-            CardSelectionState.Selected -> MaterialTheme.colorScheme.primaryContainer
-                .copy(alpha = 0.35f)
-                .compositeOver(baseContainerColor)
-            CardSelectionState.Partial -> MaterialTheme.colorScheme.primaryContainer
-                .copy(alpha = 0.16f)
-                .compositeOver(baseContainerColor)
-            CardSelectionState.None -> baseContainerColor
-        }
-        val animatedColor by animateColorAsState(
-            targetValue = targetColor,
-            animationSpec = MotionTokens.smoothPlacement(),
-            label = "card_container_color"
-        )
-        return animatedColor
+        val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+        return if (isDark) DarkCutEdgeColor else LightCutEdgeColor
     }
 }
 
-/**
- * 书籍卡片展示与视觉动效配置。
- */
 @Immutable
 data class BookCardStyle(
     val skeuomorphicCover: Boolean = true,
@@ -234,8 +127,6 @@ data class BookCardStyle(
         val Default = BookCardStyle()
     }
 }
-
-// region 1. 核心业务卡片入口 (Layer 1 - Public Entry Points)
 
 /**
  * 通用书籍卡片容器，支持网格与列表视图模式切换及共享元素转场。
@@ -286,10 +177,134 @@ fun BookCard(
 }
 
 /**
- * 网格视图单本书籍卡片。
+ * 书架作者/系列聚合分组卡片，支持网格与列表双模呈现及整组长按多选。
  */
 @Composable
-fun GridBookCard(
+fun BookGroupCard(
+    group: BookGroup,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    onBookClick: ((Book) -> Unit)? = null,
+    onBookLongClick: ((Book) -> Unit)? = null,
+    isBookOpeningAsCover: ((Book) -> Boolean)? = null,
+    onBookPrewarm: ((Book, Boolean) -> Unit)? = null,
+    selectedBookIds: Set<Long> = emptySet(),
+    isInSelectionMode: Boolean = false,
+    viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
+    style: BookCardStyle = BookCardStyle.Default,
+    coverTargetSizePx: IntSize? = null
+) {
+    val selectionState = remember(group.books, selectedBookIds) {
+        group.resolveSelectionState(selectedBookIds)
+    }
+
+    when (viewMode) {
+        BookshelfViewMode.Grid -> GridBookGroupCard(
+            group = group,
+            onClick = onClick,
+            modifier = modifier,
+            onLongClick = onLongClick,
+            selectionState = selectionState,
+            isInSelectionMode = isInSelectionMode,
+            style = style,
+            coverTargetSizePx = coverTargetSizePx
+        )
+        BookshelfViewMode.List -> ListBookGroupCard(
+            group = group,
+            onClick = onClick,
+            modifier = modifier,
+            onLongClick = onLongClick,
+            onBookClick = onBookClick,
+            onBookLongClick = onBookLongClick,
+            isBookOpeningAsCover = isBookOpeningAsCover,
+            onBookPrewarm = onBookPrewarm,
+            selectionState = selectionState,
+            selectedBookIds = selectedBookIds,
+            isInSelectionMode = isInSelectionMode,
+            style = style
+        )
+    }
+}
+
+// endregion
+
+// region 2. 网格与列表变体实现 (Layer 2 - View Mode Variants)
+
+private enum class CardSelectionState {
+    None,
+    Partial,
+    Selected;
+
+    val isActive: Boolean
+        get() = this != None
+
+    companion object {
+        fun fromBoolean(isSelected: Boolean): CardSelectionState =
+            if (isSelected) Selected else None
+    }
+}
+
+private fun BookGroup.resolveSelectionState(selectedBookIds: Set<Long>): CardSelectionState {
+    if (books.isEmpty() || selectedBookIds.isEmpty()) return CardSelectionState.None
+    val selectedCount = books.count { it.id in selectedBookIds }
+    return when (selectedCount) {
+        0 -> CardSelectionState.None
+        books.size -> CardSelectionState.Selected
+        else -> CardSelectionState.Partial
+    }
+}
+
+private object BookCardTokens {
+    val CardShape = RoundedCornerShape(12.dp)
+    val GalleryItemWidth: Dp = 76.dp
+    val SeriesHeadShape = RoundedCornerShape(
+        topStart = CornerSize(50),
+        bottomStart = CornerSize(50),
+        topEnd = CornerSize(2.dp),
+        bottomEnd = CornerSize(2.dp)
+    )
+    val SeriesTailShape = RoundedCornerShape(
+        topStart = CornerSize(2.dp),
+        bottomStart = CornerSize(2.dp),
+        topEnd = CornerSize(50),
+        bottomEnd = CornerSize(50)
+    )
+
+    val ListTitleStyle: TextStyle
+        @Composable
+        @ReadOnlyComposable
+        get() = MaterialTheme.typography.titleSmall.copy(
+            fontSize = 14.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    val ListAuthorStyle: TextStyle
+        @Composable
+        @ReadOnlyComposable
+        get() = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.2.sp
+        )
+    val ListDescStyle: TextStyle
+        @Composable
+        @ReadOnlyComposable
+        get() = MaterialTheme.typography.bodySmall.copy(
+            fontSize = 10.sp,
+            lineHeight = 12.sp
+        )
+    val GroupCountStyle: TextStyle
+        @Composable
+        @ReadOnlyComposable
+        get() = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+}
+
+@Composable
+private fun GridBookCard(
     book: Book,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -322,11 +337,7 @@ fun GridBookCard(
             )
         },
         subtitleContent = {
-            val authorText = if (!book.author.isNullOrBlank()) {
-                book.author
-            } else {
-                book.format.uppercase()
-            }
+            val authorText = book.author?.takeIf { it.isNotBlank() } ?: book.format.uppercase()
             Text(
                 text = authorText,
                 style = MaterialTheme.typography.labelSmall,
@@ -335,22 +346,21 @@ fun GridBookCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Spacer(modifier = Modifier.width(6.dp))
-            CompactCircularProgressIndicator(
-                progress = progressPercent,
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                modifier = Modifier.size(13.dp)
-            )
+            if (style.showProgressIndicator) {
+                Spacer(modifier = Modifier.width(6.dp))
+                CompactCircularProgressIndicator(
+                    progress = progressPercent,
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
         }
     )
 }
 
-/**
- * 列表视图单本书籍卡片。
- */
 @Composable
-fun ListBookCard(
+private fun ListBookCard(
     book: Book,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -367,11 +377,7 @@ fun ListBookCard(
     val badgeEndInset = if (isInSelectionMode || selectionState.isActive) 32.dp else 0.dp
     val density = LocalDensity.current
     val resolvedCoverSizePx = coverTargetSizePx ?: remember(density) {
-        val heightPx = with(density) { (BookCardDefaults.ListCardHeight - 12.dp).toPx() }
-            .roundToInt()
-            .coerceAtLeast(1)
-        val widthPx = (heightPx * BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
-        IntSize(widthPx, heightPx)
+        BookCardDefaults.resolveListCoverSizePx(density)
     }
 
     ListCardShell(
@@ -382,7 +388,7 @@ fun ListBookCard(
         showCardShadow = style.showCardShadow,
         modifier = modifier.height(BookCardDefaults.ListCardHeight),
         onPressDown = onPressDown,
-        prewarmKey = if (onPressDown != null) book.id to isOpeningAsCover else null,
+        prewarmKey = if (onPressDown != null) book.id to isOpeningAsCover else null
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -412,7 +418,7 @@ fun ListBookCard(
                 ) {
                     Text(
                         text = book.title,
-                        style = BookCardDefaults.ListTitleStyle,
+                        style = BookCardTokens.ListTitleStyle,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -420,7 +426,7 @@ fun ListBookCard(
                     if (!book.author.isNullOrBlank()) {
                         Text(
                             text = book.author,
-                            style = BookCardDefaults.ListAuthorStyle,
+                            style = BookCardTokens.ListAuthorStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -431,7 +437,7 @@ fun ListBookCard(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = book.description,
-                            style = BookCardDefaults.ListDescStyle,
+                            style = BookCardTokens.ListDescStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f),
                             overflow = TextOverflow.Ellipsis
                         )
@@ -478,13 +484,8 @@ fun ListBookCard(
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             if (hasSeries) {
-                                val seriesShape = if (hasPosition) {
-                                    BookCardDefaults.SeriesHeadShape
-                                } else {
-                                    PillShape
-                                }
-                                val seriesBackgroundColor = MaterialTheme.colorScheme.secondaryContainer
-                                    .copy(alpha = 0.7f)
+                                val seriesShape = if (hasPosition) BookCardTokens.SeriesHeadShape else PillShape
+                                val seriesBackgroundColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
                                 Box(
                                     contentAlignment = Alignment.CenterStart,
                                     modifier = Modifier
@@ -497,7 +498,7 @@ fun ListBookCard(
                                             bottom = 2.dp
                                         )
                                         .weight(1f, fill = false)
-                                 ) {
+                                ) {
                                     Text(
                                         text = book.series,
                                         style = MaterialTheme.typography.labelSmall,
@@ -509,11 +510,7 @@ fun ListBookCard(
                                 }
                             }
                             if (hasPosition) {
-                                val positionShape = if (hasSeries) {
-                                    BookCardDefaults.SeriesTailShape
-                                } else {
-                                    PillShape
-                                }
+                                val positionShape = if (hasSeries) BookCardTokens.SeriesTailShape else PillShape
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
@@ -544,65 +541,8 @@ fun ListBookCard(
     }
 }
 
-/**
- * 书架作者/系列聚合分组卡片，支持网格与列表双模呈现及整组长按多选。
- */
 @Composable
-fun BookGroupCard(
-    group: BookGroup,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null,
-    onBookClick: ((Book) -> Unit)? = null,
-    onBookLongClick: ((Book) -> Unit)? = null,
-    isBookOpeningAsCover: ((Book) -> Boolean)? = null,
-    onBookPrewarm: ((Book, Boolean) -> Unit)? = null,
-    selectionState: CardSelectionState = CardSelectionState.None,
-    selectedBookIds: Set<Long> = emptySet(),
-    isInSelectionMode: Boolean = false,
-    viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
-    style: BookCardStyle = BookCardStyle.Default,
-    coverTargetSizePx: IntSize? = null
-) {
-    val effectiveSelection = if (selectionState.isActive || selectedBookIds.isEmpty()) {
-        selectionState
-    } else {
-        group.resolveSelectionState(selectedBookIds)
-    }
-
-    when (viewMode) {
-        BookshelfViewMode.Grid -> GridBookGroupCard(
-            group = group,
-            onClick = onClick,
-            modifier = modifier,
-            onLongClick = onLongClick,
-            selectionState = effectiveSelection,
-            isInSelectionMode = isInSelectionMode,
-            style = style,
-            coverTargetSizePx = coverTargetSizePx
-        )
-        BookshelfViewMode.List -> ListBookGroupCard(
-            group = group,
-            onClick = onClick,
-            modifier = modifier,
-            onLongClick = onLongClick,
-            onBookClick = onBookClick,
-            onBookLongClick = onBookLongClick,
-            isBookOpeningAsCover = isBookOpeningAsCover,
-            onBookPrewarm = onBookPrewarm,
-            selectionState = effectiveSelection,
-            selectedBookIds = selectedBookIds,
-            isInSelectionMode = isInSelectionMode,
-            style = style
-        )
-    }
-}
-
-/**
- * 网格视图书架分组卡片，复用 [GridCardShell] 与 [BookCoverCollage] 拟物舞台。
- */
-@Composable
-fun GridBookGroupCard(
+private fun GridBookGroupCard(
     group: BookGroup,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -641,14 +581,8 @@ fun GridBookGroupCard(
     )
 }
 
-/**
- * 列表视图书架分组卡片：
- * 依托 [ListCardShell] 实现全卡统一按压水波纹、长按选择缩放与三态角标；
- * 头部第一行展示标题/系列名，第二行展示作者（若为系列）与册数入口；
- * 下方为水平画廊滚动容器，支持单册独立点击阅读或长按单选。
- */
 @Composable
-fun ListBookGroupCard(
+private fun ListBookGroupCard(
     group: BookGroup,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -662,16 +596,22 @@ fun ListBookGroupCard(
     isInSelectionMode: Boolean = false,
     style: BookCardStyle = BookCardStyle.Default
 ) {
-    val effectiveSelection = if (selectionState.isActive || selectedBookIds.isEmpty()) {
-        selectionState
-    } else {
-        group.resolveSelectionState(selectedBookIds)
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnBookClick by rememberUpdatedState(onBookClick)
+    val currentOnBookLongClick by rememberUpdatedState(onBookLongClick)
+    val currentOnBookPrewarm by rememberUpdatedState(onBookPrewarm)
+
+    val density = LocalDensity.current
+    val galleryTargetSizePx = remember(density) {
+        val widthPx = with(density) { BookCardTokens.GalleryItemWidth.toPx() }.roundToInt().coerceAtLeast(1)
+        val heightPx = (widthPx / BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
+        IntSize(widthPx, heightPx)
     }
 
     ListCardShell(
         onClick = onClick,
         onLongClick = onLongClick,
-        selectionState = effectiveSelection,
+        selectionState = selectionState,
         isInSelectionMode = isInSelectionMode,
         showCardShadow = style.showCardShadow,
         modifier = modifier
@@ -700,16 +640,18 @@ fun ListBookGroupCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    val authorText = if (group.type == BookshelfGroupBy.Series) {
-                        group.books.firstOrNull { !it.author.isNullOrBlank() }?.author?.trim()
-                    } else {
-                        null
+                    val authorText = remember(group.type, group.books) {
+                        if (group.type == BookshelfGroupBy.Series) {
+                            group.books.firstOrNull { !it.author.isNullOrBlank() }?.author?.trim()
+                        } else {
+                            null
+                        }
                     }
 
                     if (!authorText.isNullOrBlank()) {
                         Text(
                             text = authorText,
-                            style = BookCardDefaults.GroupAuthorStyle,
+                            style = BookCardTokens.ListAuthorStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -725,7 +667,7 @@ fun ListBookGroupCard(
                     ) {
                         Text(
                             text = stringResource(R.string.bookshelf_group_book_count, group.bookCount),
-                            style = BookCardDefaults.GroupCountStyle,
+                            style = BookCardTokens.GroupCountStyle,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Icon(
@@ -745,21 +687,30 @@ fun ListBookGroupCard(
             ) {
                 items(group.books, key = { it.id }, contentType = { "gallery_book" }) { book ->
                     val isOpeningAsCover = isBookOpeningAsCover?.invoke(book) ?: false
+                    val hasLongClick = onBookLongClick != null
+                    val hasPrewarm = onBookPrewarm != null
+                    val itemOnClick = remember(book) {
+                        {
+                            val handler = currentOnBookClick
+                            if (handler != null) handler(book) else currentOnClick()
+                        }
+                    }
+                    val itemOnLongClick = remember(book, hasLongClick) {
+                        if (hasLongClick) ({ currentOnBookLongClick?.invoke(book); Unit }) else null
+                    }
+                    val itemOnPressDown = remember(book, isOpeningAsCover, hasPrewarm) {
+                        if (hasPrewarm) ({ currentOnBookPrewarm?.invoke(book, isOpeningAsCover); Unit }) else null
+                    }
                     GalleryBookItem(
                         book = book,
-                        onClick = {
-                            if (onBookClick != null) onBookClick(book) else onClick()
-                        },
-                        onLongClick = onBookLongClick?.let { { it(book) } },
-                        onPressDown = if (onBookPrewarm != null) {
-                            { onBookPrewarm(book, isOpeningAsCover) }
-                        } else {
-                            null
-                        },
+                        onClick = itemOnClick,
+                        onLongClick = itemOnLongClick,
+                        onPressDown = itemOnPressDown,
                         isOpeningAsCover = isOpeningAsCover,
                         isSelected = book.id in selectedBookIds,
                         isInSelectionMode = isInSelectionMode,
-                        skeuomorphic = style.skeuomorphicCover
+                        skeuomorphic = style.skeuomorphicCover,
+                        targetSizePx = galleryTargetSizePx
                     )
                 }
             }
@@ -769,12 +720,8 @@ fun ListBookGroupCard(
 
 // endregion
 
-// region 2. 交互外壳与卡片骨架 (Layer 2 & 3 - Shells & Skeletons)
+// region 3. 交互外壳与卡片骨架 (Layer 3 - Shells & Skeletons)
 
-/**
- * 网格视图卡片通用物理与交互容器壳：
- * 统一承载封面展台槽、精确对齐封面的三态选中蒙层与徽章、0.95f 弹性缩放、点击/长按手势及底部标题槽。
- */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GridCardShell(
@@ -798,26 +745,6 @@ private fun GridCardShell(
         label = "grid_card_select_scale"
     )
 
-    val coverSlot = @Composable {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            coverContent()
-
-            val faceInset = if (style.skeuomorphicCover) PageBlockDepth else 0.dp
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .padding(end = faceInset, bottom = faceInset)
-            ) {
-                CoverSelectionOverlay(
-                    selectionState = selectionState,
-                    isInSelectionMode = isInSelectionMode,
-                    shape = coverShape,
-                    badgePadding = 6.dp
-                )
-            }
-        }
-    }
-
     val cardModifier = modifier
         .fillMaxWidth()
         .graphicsLayer {
@@ -833,11 +760,23 @@ private fun GridCardShell(
 
     if (style.coverOnly) {
         Box(modifier = cardModifier) {
-            coverSlot()
+            GridCardCoverSlot(
+                skeuomorphicCover = style.skeuomorphicCover,
+                selectionState = selectionState,
+                isInSelectionMode = isInSelectionMode,
+                coverShape = coverShape,
+                coverContent = coverContent
+            )
         }
     } else {
         Column(modifier = cardModifier) {
-            coverSlot()
+            GridCardCoverSlot(
+                skeuomorphicCover = style.skeuomorphicCover,
+                selectionState = selectionState,
+                isInSelectionMode = isInSelectionMode,
+                coverShape = coverShape,
+                coverContent = coverContent
+            )
 
             Spacer(modifier = Modifier.height(6.dp))
 
@@ -860,11 +799,34 @@ private fun GridCardShell(
     }
 }
 
-/**
- * 列表视图卡片通用物理与交互容器壳：
- * 统一承载 12.dp 圆角浮岛 Surface、0.5.dp 防融边微切口、多选态底色/边框/缩放过渡、
- * 整卡级触摸水波纹（Ripple）与长按手势，以及右上角三态多选徽章。
- */
+@Composable
+private fun GridCardCoverSlot(
+    skeuomorphicCover: Boolean,
+    selectionState: CardSelectionState,
+    isInSelectionMode: Boolean,
+    coverShape: Shape,
+    coverContent: @Composable BoxScope.() -> Unit
+) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+        coverContent()
+
+        val faceInset = if (skeuomorphicCover) PageBlockDepth else 0.dp
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .padding(end = faceInset, bottom = faceInset)
+        ) {
+            CardSelectionOverlay(
+                selectionState = selectionState,
+                isInSelectionMode = isInSelectionMode,
+                shape = coverShape,
+                badgePadding = 6.dp,
+                showScrim = true
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ListCardShell(
@@ -878,9 +840,7 @@ private fun ListCardShell(
     prewarmKey: Any? = onPressDown,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val cardShape = BookCardDefaults.CardShape
-    val isSelectionActive = isInSelectionMode || selectionState.isActive
-
+    val cardShape = BookCardTokens.CardShape
     val selectScaleState = animateFloatAsState(
         targetValue = if (selectionState == CardSelectionState.Selected) 0.97f else 1f,
         animationSpec = MotionTokens.BouncyInteractiveFloat,
@@ -891,29 +851,27 @@ private fun ListCardShell(
     val defaultBorder = remember(cutEdgeColor, showCardShadow) {
         if (!showCardShadow) BorderStroke(0.5.dp, cutEdgeColor) else null
     }
-
-    val containerColor = BookCardDefaults.rememberContainerColor(selectionState)
+    val containerColorState = rememberAnimatedListContainerColorState(selectionState)
     val shadowElevation = if (showCardShadow) 3.dp else 0.dp
-
-    val surfaceModifier = modifier
-        .fillMaxWidth()
-        .graphicsLayer {
-            val scale = selectScaleState.value
-            scaleX = scale
-            scaleY = scale
-        }
 
     Surface(
         shape = cardShape,
         shadowElevation = shadowElevation,
-        color = containerColor,
+        color = Color.Transparent,
         border = defaultBorder,
-        modifier = surfaceModifier
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val scale = selectScaleState.value
+                scaleX = scale
+                scaleY = scale
+            }
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(cardShape)
+                .drawBehind { drawRect(containerColorState.value) }
                 .onPressDownPrewarm(onPressDown, key = prewarmKey, guardScroll = true)
                 .combinedClickable(
                     onClick = onClick,
@@ -922,46 +880,39 @@ private fun ListCardShell(
         ) {
             content()
 
-            AnimatedVisibility(
-                visible = selectionState.isActive,
-                enter = fadeIn(animationSpec = MotionTokens.snappyToggle()),
-                exit = fadeOut(animationSpec = MotionTokens.snappyToggle()),
-                modifier = Modifier.matchParentSize()
-            ) {
-                val borderWidth = if (selectionState == CardSelectionState.Selected) 2.dp else 1.5.dp
-                val borderAlpha = if (selectionState == CardSelectionState.Selected) 1f else 0.7f
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .border(borderWidth, MaterialTheme.colorScheme.primary.copy(alpha = borderAlpha), cardShape)
-                )
-            }
-
-            AnimatedVisibility(
-                visible = isSelectionActive,
-                enter = fadeIn(animationSpec = MotionTokens.snappyToggle()) +
-                        scaleIn(
-                            initialScale = 0.4f,
-                            animationSpec = MotionTokens.snappyToggle()
-                        ),
-                exit = fadeOut(animationSpec = MotionTokens.snappyToggle()) +
-                       scaleOut(
-                            targetScale = 0.4f,
-                            animationSpec = MotionTokens.snappyToggle()
-                       ),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp)
-            ) {
-                SelectionBadge(state = selectionState)
-            }
+            CardSelectionOverlay(
+                selectionState = selectionState,
+                isInSelectionMode = isInSelectionMode,
+                shape = cardShape,
+                badgePadding = 8.dp,
+                showScrim = false
+            )
         }
     }
 }
 
-/**
- * 画廊内的单本书籍微缩卡片，纯封面陈列，保持文库本比例。
- */
+@Composable
+private fun rememberAnimatedListContainerColorState(selectionState: CardSelectionState): State<Color> {
+    val primary = MaterialTheme.colorScheme.primary
+    val surfaceBright = MaterialTheme.colorScheme.surfaceBright
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val baseContainerColor = remember(primary, surfaceBright) {
+        primary.copy(alpha = 0.035f).compositeOver(surfaceBright)
+    }
+    val targetColor = remember(selectionState, primaryContainer, baseContainerColor) {
+        when (selectionState) {
+            CardSelectionState.Selected -> primaryContainer.copy(alpha = 0.35f).compositeOver(baseContainerColor)
+            CardSelectionState.Partial -> primaryContainer.copy(alpha = 0.16f).compositeOver(baseContainerColor)
+            CardSelectionState.None -> baseContainerColor
+        }
+    }
+    return animateColorAsState(
+        targetValue = targetColor,
+        animationSpec = MotionTokens.smoothPlacement(),
+        label = "card_container_color"
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GalleryBookItem(
@@ -973,30 +924,24 @@ private fun GalleryBookItem(
     isSelected: Boolean,
     isInSelectionMode: Boolean,
     skeuomorphic: Boolean,
+    targetSizePx: IntSize,
     modifier: Modifier = Modifier
 ) {
     val coverShape = bookCoverShape(skeuomorphic)
-    val density = LocalDensity.current
-    val targetSizePx = remember(density) {
-        val widthPx = with(density) { BookCardDefaults.GalleryItemWidth.toPx() }.roundToInt().coerceAtLeast(1)
-        val heightPx = (widthPx / BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
-        IntSize(widthPx, heightPx)
-    }
-    val activeTransition = LocalActiveCoverTransition.current
-    val isTransitionTarget = isOpeningAsCover && activeTransition != null && activeTransition.bookId == book.id
-    val baseAlpha = if (isTransitionTarget) activeTransition.baseAlpha else 1f
-    val hideFace = isTransitionTarget && activeTransition.hideSourceFace
+    val transitionState = rememberCoverTransitionVisualState(book.id, isOpeningAsCover)
+    val currentBaseAlpha by rememberUpdatedState(transitionState.baseAlpha)
+    val currentHideFace by rememberUpdatedState(transitionState.hideSourceFace)
 
     Box(
         modifier = modifier
-            .width(BookCardDefaults.GalleryItemWidth)
+            .width(BookCardTokens.GalleryItemWidth)
             .aspectRatio(BUNKOBON_ASPECT_RATIO)
             .then(if (isOpeningAsCover) Modifier.coverAnchor(book.id, targetSizePx) else Modifier)
             .clip(coverShape)
             .onPressDownPrewarm(
                 onPressDown = onPressDown,
                 key = book.id to isOpeningAsCover,
-                guardScroll = true,
+                guardScroll = true
             )
             .combinedClickable(
                 onClick = onClick,
@@ -1013,25 +958,79 @@ private fun GalleryBookItem(
             enforceAspectRatio = false,
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = if (hideFace) 0f else baseAlpha }
+                .graphicsLayer { alpha = if (currentHideFace) 0f else currentBaseAlpha }
         )
 
-        CoverSelectionOverlay(
+        CardSelectionOverlay(
             selectionState = CardSelectionState.fromBoolean(isSelected),
             isInSelectionMode = isInSelectionMode,
             shape = coverShape,
-            badgePadding = 4.dp
+            badgePadding = 4.dp,
+            showScrim = true
         )
     }
 }
 
 // endregion
 
-// region 3. 内部微组件与辅助实现 (Layer 4 - Atomic Overlays & Utilities)
+// region 4. 原子指示器与多选叠加层 (Layer 4 - Atomic Overlays & Utilities)
 
-/**
- * 多选模式下的浮动选中徽章指示器，支持未选、半选（横杠）与全选（对勾）三态过渡。
- */
+@Composable
+private fun BoxScope.CardSelectionOverlay(
+    selectionState: CardSelectionState,
+    isInSelectionMode: Boolean,
+    shape: Shape,
+    badgePadding: Dp,
+    showScrim: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val isSelectionActive = isInSelectionMode || selectionState.isActive
+
+    AnimatedVisibility(
+        visible = selectionState.isActive,
+        enter = fadeIn(animationSpec = MotionTokens.snappyToggle()),
+        exit = fadeOut(animationSpec = MotionTokens.snappyToggle()),
+        modifier = Modifier.matchParentSize()
+    ) {
+        val isSelected = selectionState == CardSelectionState.Selected
+        val borderWidth = if (isSelected) 2.dp else 1.5.dp
+        val borderAlpha = if (isSelected) 1f else 0.7f
+        val scrimModifier = if (showScrim) {
+            val scrimAlpha = if (isSelected) 0.14f else 0.08f
+            Modifier
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = scrimAlpha))
+        } else {
+            Modifier
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(scrimModifier)
+                .border(borderWidth, MaterialTheme.colorScheme.primary.copy(alpha = borderAlpha), shape)
+        )
+    }
+
+    AnimatedVisibility(
+        visible = isSelectionActive,
+        enter = fadeIn(animationSpec = MotionTokens.snappyToggle()) +
+            scaleIn(
+                initialScale = 0.4f,
+                animationSpec = MotionTokens.snappyToggle()
+            ),
+        exit = fadeOut(animationSpec = MotionTokens.snappyToggle()) +
+            scaleOut(
+                targetScale = 0.4f,
+                animationSpec = MotionTokens.snappyToggle()
+            ),
+        modifier = modifier
+            .align(Alignment.TopEnd)
+            .padding(badgePadding)
+    ) {
+        SelectionBadge(state = selectionState)
+    }
+}
+
 @Composable
 private fun SelectionBadge(
     state: CardSelectionState,
@@ -1068,15 +1067,15 @@ private fun SelectionBadge(
             AnimatedVisibility(
                 visible = isActive,
                 enter = fadeIn(animationSpec = MotionTokens.snappyToggle()) +
-                        scaleIn(
-                            initialScale = 0.5f,
-                            animationSpec = MotionTokens.snappyToggle()
-                        ),
+                    scaleIn(
+                        initialScale = 0.5f,
+                        animationSpec = MotionTokens.snappyToggle()
+                    ),
                 exit = fadeOut(animationSpec = MotionTokens.snappyToggle()) +
-                       scaleOut(
-                            targetScale = 0.5f,
-                            animationSpec = MotionTokens.snappyToggle()
-                       )
+                    scaleOut(
+                        targetScale = 0.5f,
+                        animationSpec = MotionTokens.snappyToggle()
+                    )
             ) {
                 Icon(
                     imageVector = if (state == CardSelectionState.Partial) {
@@ -1097,9 +1096,6 @@ private fun SelectionBadge(
     }
 }
 
-/**
- * 封面多选模式叠加层（半透明 scrim + 边框 + 动画三态徽章）。
- */
 @Composable
 private fun CompactCircularProgressIndicator(
     progress: Float,
@@ -1179,57 +1175,6 @@ private fun CompactLinearProgressIndicator(
 }
 
 @Composable
-private fun BoxScope.CoverSelectionOverlay(
-    selectionState: CardSelectionState,
-    isInSelectionMode: Boolean,
-    shape: Shape,
-    modifier: Modifier = Modifier,
-    badgePadding: Dp = 6.dp
-) {
-    val isSelectionActive = isInSelectionMode || selectionState.isActive
-
-    AnimatedVisibility(
-        visible = selectionState.isActive,
-        enter = fadeIn(animationSpec = MotionTokens.snappyToggle()),
-        exit = fadeOut(animationSpec = MotionTokens.snappyToggle()),
-        modifier = Modifier.matchParentSize()
-    ) {
-        val scrimAlpha = if (selectionState == CardSelectionState.Selected) 0.14f else 0.08f
-        val borderWidth = if (selectionState == CardSelectionState.Selected) 2.dp else 1.5.dp
-        val borderAlpha = if (selectionState == CardSelectionState.Selected) 1f else 0.7f
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = scrimAlpha))
-                .border(borderWidth, MaterialTheme.colorScheme.primary.copy(alpha = borderAlpha), shape)
-        )
-    }
-
-    AnimatedVisibility(
-        visible = isSelectionActive,
-        enter = fadeIn(animationSpec = MotionTokens.snappyToggle()) +
-                scaleIn(
-                    initialScale = 0.4f,
-                    animationSpec = MotionTokens.snappyToggle()
-                ),
-        exit = fadeOut(animationSpec = MotionTokens.snappyToggle()) +
-               scaleOut(
-                    targetScale = 0.4f,
-                    animationSpec = MotionTokens.snappyToggle()
-               ),
-        modifier = modifier
-            .align(Alignment.TopEnd)
-            .padding(badgePadding)
-    ) {
-        SelectionBadge(state = selectionState)
-    }
-}
-
-/**
- * 格式化系列卷号信息。
- */
-@Composable
 private fun formatSeriesPosition(position: Float): String {
     val formatted = if (position % 1.0f == 0f) {
         position.toInt().toString()
@@ -1241,7 +1186,7 @@ private fun formatSeriesPosition(position: Float): String {
 
 // endregion
 
-// region 4. 预览与模拟数据 (Previews)
+// region 5. 预览与模拟数据 (Previews)
 
 private val previewMockBook = Book(
     id = 1L,
@@ -1261,9 +1206,10 @@ private val previewMockBook = Book(
 private fun GridBookCardPreview() {
     AperireTheme {
         Box(modifier = Modifier.padding(16.dp)) {
-            GridBookCard(
+            BookCard(
                 book = previewMockBook,
                 progressPercent = 0.45f,
+                viewMode = BookshelfViewMode.Grid,
                 onClick = {}
             )
         }
@@ -1275,11 +1221,12 @@ private fun GridBookCardPreview() {
 private fun GridBookCardSelectedPreview() {
     AperireTheme {
         Box(modifier = Modifier.padding(16.dp)) {
-            GridBookCard(
+            BookCard(
                 book = previewMockBook,
                 progressPercent = 0.45f,
                 isSelected = true,
                 isInSelectionMode = true,
+                viewMode = BookshelfViewMode.Grid,
                 onClick = {}
             )
         }
@@ -1291,9 +1238,10 @@ private fun GridBookCardSelectedPreview() {
 private fun ListBookCardPreview() {
     AperireTheme {
         Box(modifier = Modifier.padding(16.dp)) {
-            ListBookCard(
+            BookCard(
                 book = previewMockBook,
                 progressPercent = 0.65f,
+                viewMode = BookshelfViewMode.List,
                 onClick = {}
             )
         }
@@ -1305,11 +1253,12 @@ private fun ListBookCardPreview() {
 private fun BookCardDarkPreview() {
     AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
         Box(modifier = Modifier.padding(16.dp)) {
-            ListBookCard(
+            BookCard(
                 book = previewMockBook,
                 progressPercent = 0.65f,
                 isSelected = true,
                 isInSelectionMode = true,
+                viewMode = BookshelfViewMode.List,
                 onClick = {}
             )
         }

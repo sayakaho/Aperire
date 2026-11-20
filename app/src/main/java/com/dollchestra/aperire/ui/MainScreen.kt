@@ -505,7 +505,6 @@ fun MainScreen(
             SearchBottomSheet(
                 books = books,
                 onSelectBook = { bookId ->
-                    showSearchSheet = false
                     val b = books.find { it.id == bookId }
                     val lastChapter = bookshelfViewModel.readingProgressMap.value[bookId]?.resumeChapterIndex ?: 0
                     val isOpeningAsCover = b?.isOpeningAsCover(lastChapter) ?: false

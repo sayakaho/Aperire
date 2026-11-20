@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -106,8 +105,8 @@ import com.dollchestra.aperire.ui.components.book.CoverBlurBackdrop
 import com.dollchestra.aperire.ui.components.book.CoverBlurScrim
 import com.dollchestra.aperire.ui.components.book.TocPane
 import com.dollchestra.aperire.ui.components.book.TopNodeRail
+import com.dollchestra.aperire.ui.components.book.rememberTocNavigationState
 import com.dollchestra.aperire.ui.components.book.resolveCoverFile
-import com.dollchestra.aperire.ui.components.book.smoothJumpToItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
@@ -119,6 +118,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.DockShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.bookCoverShape
 import com.dollchestra.aperire.ui.navigation.findActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -543,30 +543,14 @@ private fun BookDetailSheet(
     listState: LazyListState,
     modifier: Modifier = Modifier
 ) {
-    val coroutineScope = rememberCoroutineScope()
-    val tocTree = loadState.tocTree
-    val topNodes = remember(tocTree) { tocTree }
-    val hasMacroStructure = remember(tocTree) {
-        tocTree.any { it.hasChildren || it.targetChapterIndex == null }
-    }
-    val showTopRail = hasMacroStructure && topNodes.size > 1
-
     val currentChapterIndex = loadState.progress?.resumeChapterIndex ?: 0
     val progressPercent = loadState.progress?.readProgressPercent ?: 0f
 
-    val activeTopNodeId = remember(loadState.flatItems, currentChapterIndex) {
-        loadState.flatItems.firstOrNull { it.node.targetChapterIndex == currentChapterIndex }?.topLevelId
-    }
-
-    val initialTocIndex = remember(loadState.flatItems, currentChapterIndex) {
-        val pos = loadState.flatItems.indexOfFirst { it.node.targetChapterIndex == currentChapterIndex }
-        if (pos >= 0) (pos - 2).coerceAtLeast(0) else 0
-    }
-    val tocListState = remember(loadState.flatItems.isNotEmpty()) {
-        LazyListState(firstVisibleItemIndex = initialTocIndex)
-    }
-    val topRailScrollState = rememberScrollState()
-    var tocScrollJob by remember { mutableStateOf<Job?>(null) }
+    val tocNavigationState = rememberTocNavigationState(
+        flatItems = loadState.flatItems,
+        topNodes = loadState.tocTree,
+        currentChapterIndex = currentChapterIndex
+    )
 
     Surface(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -670,21 +654,10 @@ private fun BookDetailSheet(
                     )
                 }
 
-                if (showTopRail) {
+                if (tocNavigationState.showTopRail) {
                     item(key = "toc_top_rail") {
                         TopNodeRail(
-                            topNodes = topNodes,
-                            activeTopNodeId = activeTopNodeId,
-                            scrollState = topRailScrollState,
-                            onSelectTopNode = { targetNode ->
-                                val targetIndex = loadState.flatItems.indexOfFirst { it.node.id == targetNode.id }
-                                if (targetIndex >= 0) {
-                                    tocScrollJob?.cancel()
-                                    tocScrollJob = coroutineScope.launch {
-                                        tocListState.smoothJumpToItem(targetIndex)
-                                    }
-                                }
-                            },
+                            navigationState = tocNavigationState,
                             modifier = Modifier.padding(bottom = 6.dp)
                         )
                     }
@@ -708,12 +681,9 @@ private fun BookDetailSheet(
                                 flatItems = loadState.flatItems,
                                 currentChapterIndex = currentChapterIndex,
                                 onSelectChapter = onSelectChapter,
-                                listState = tocListState,
+                                navigationState = tocNavigationState,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                 showLocateFab = false,
-                                topNodes = topNodes,
-                                activeTopNodeId = activeTopNodeId,
-                                topRailScrollState = topRailScrollState,
                                 isolateNestedScroll = false,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -872,12 +842,18 @@ private fun BookDetailHeroSection(
                 bottom = 20.dp
             )
     ) {
+        val heroCoverShape = bookCoverShape(false)
         BookCover(
             book = book,
             skeuomorphic = false,
-            elevation = 10.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-            modifier = Modifier.width(128.dp)
+            modifier = Modifier
+                .width(128.dp)
+                .graphicsLayer {
+                    shadowElevation = 10.dp.toPx()
+                    shape = heroCoverShape
+                    clip = false
+                }
         )
 
         Spacer(modifier = Modifier.height(16.dp))
