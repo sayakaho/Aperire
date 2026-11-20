@@ -1,0 +1,35 @@
+package com.dollchestra.aperire.domain.system
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VersionMathTest {
+
+    @Test
+    fun isNewerVersion_detectsNewerMajorMinorPatch() {
+        assertTrue(VersionMath.isNewerVersion("v1.1.0", "1.0.0"))
+        assertTrue(VersionMath.isNewerVersion("2.0.0", "1.9.9"))
+        assertTrue(VersionMath.isNewerVersion("v1.0.1", "1.0.0"))
+        assertTrue(VersionMath.isNewerVersion("1.0.0.1", "1.0.0"))
+    }
+
+    @Test
+    fun isNewerVersion_handlesEqualAndOlderVersions() {
+        assertFalse(VersionMath.isNewerVersion("v1.0.0", "1.0.0"))
+        assertFalse(VersionMath.isNewerVersion("1.0.0", "v1.0.0"))
+        assertFalse(VersionMath.isNewerVersion("0.9.9", "1.0.0"))
+        assertFalse(VersionMath.isNewerVersion("v1.0.0", "1.0.1"))
+    }
+
+    @Test
+    fun isNewerVersion_handlesSuffixAndPrefixRobustly() {
+        assertTrue(VersionMath.isNewerVersion("v1.2.0-beta", "1.1.0"))
+        assertTrue(VersionMath.isNewerVersion("1.0.0", "1.0.0-beta"))
+        assertTrue(VersionMath.isNewerVersion("1.0.0", "v1.0.0-rc1"))
+        assertTrue(VersionMath.isNewerVersion("1.0.0-rc2", "1.0.0-rc1"))
+        assertFalse(VersionMath.isNewerVersion("1.0.0-beta", "1.0.0"))
+        assertFalse(VersionMath.isNewerVersion("v1.0.0-rc1", "1.0.0"))
+        assertFalse(VersionMath.isNewerVersion("1.0.0-beta", "1.0.0-beta"))
+    }
+}

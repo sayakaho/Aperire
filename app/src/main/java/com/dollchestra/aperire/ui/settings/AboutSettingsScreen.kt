@@ -1,20 +1,16 @@
 package com.dollchestra.aperire.ui.settings
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,19 +29,14 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,36 +44,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.core.content.pm.PackageInfoCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 
-private const val GITHUB_REPO = "https://github.com/sayakaho/Aperire"
-private const val GITHUB_RELEASES = "$GITHUB_REPO/releases"
-private const val GITHUB_ISSUES = "$GITHUB_REPO/issues"
-private const val GITHUB_LICENSE = "$GITHUB_REPO/blob/main/LICENSE"
-private const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/sayakaho/Aperire/releases/latest"
-
-private sealed interface UpdateCheckState {
-    data object Idle : UpdateCheckState
-    data object Checking : UpdateCheckState
-    data class Available(val version: String, val releaseUrl: String) : UpdateCheckState
-    data object UpToDate : UpdateCheckState
+sealed interface AboutAction {
+    data object CheckForUpdates : AboutAction
+    data class OpenUrl(val url: String) : AboutAction
+    data object OpenLicenses : AboutAction
+    data object CopyVersion : AboutAction
+    data object NavigateBack : AboutAction
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -90,59 +74,85 @@ private sealed interface UpdateCheckState {
 fun AboutSettingsScreen(
     onBack: () -> Unit,
     onNavigateToLicenses: () -> Unit = {},
-    onPrewarmLicenses: () -> Unit = {},
+    viewModel: AboutSettingsViewModel = viewModel()
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    val packageInfo = remember(context) {
-        try {
-            context.packageManager.getPackageInfo(context.packageName, 0)
-        } catch (_: Exception) {
-            null
-        }
-    }
-    val versionName = packageInfo?.versionName ?: "1.0.0"
-    val versionCode = packageInfo?.let { PackageInfoCompat.getLongVersionCode(it) } ?: 1L
-
-    var updateState by remember { mutableStateOf<UpdateCheckState>(UpdateCheckState.Idle) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     fun openBrowser(url: String) {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        val uri = Uri.parse(url)
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https") return
+
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
-    }
-
-    fun checkForUpdates() {
-        if (updateState is UpdateCheckState.Available) {
-            val available = updateState as UpdateCheckState.Available
-            openBrowser(available.releaseUrl)
-            return
+        val launched = try {
+            context.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
         }
 
-        updateState = UpdateCheckState.Checking
-        scope.launch {
-            val result = queryLatestRelease()
-            if (result != null) {
-                val (remoteTag, releaseUrl) = result
-                if (isNewerVersion(remoteTag, versionName)) {
-                    updateState = UpdateCheckState.Available(remoteTag, releaseUrl)
-                } else {
-                    updateState = UpdateCheckState.UpToDate
-                    Toast.makeText(context, R.string.about_check_update_desc, Toast.LENGTH_SHORT).show()
+        if (!launched) {
+            Toast.makeText(context, R.string.about_error_open_browser, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LaunchedEffect(viewModel, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.uiEvents.collect { event ->
+                when (event) {
+                    is AboutUiEvent.OpenUrl -> openBrowser(event.url)
+                    is AboutUiEvent.ShowToast -> Toast.makeText(context, event.messageRes, Toast.LENGTH_SHORT).show()
                 }
-            } else {
-                updateState = UpdateCheckState.Idle
-                openBrowser(GITHUB_RELEASES)
             }
         }
     }
 
+    val fullVersionText = stringResource(R.string.about_version_format, uiState.versionName, uiState.versionCode)
+
+    AboutSettingsContent(
+        uiState = uiState,
+        fullVersionText = fullVersionText,
+        onAction = { action ->
+            when (action) {
+                AboutAction.NavigateBack -> onBack()
+                AboutAction.OpenLicenses -> onNavigateToLicenses()
+                AboutAction.CheckForUpdates -> viewModel.checkForUpdates()
+                is AboutAction.OpenUrl -> openBrowser(action.url)
+                AboutAction.CopyVersion -> {
+                    runCatching {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        val label = context.getString(R.string.about_version_label)
+                        clipboard?.setPrimaryClip(ClipData.newPlainText(label, fullVersionText))
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                            Toast.makeText(context, R.string.about_version_copied, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+    )
+}
+
+@Composable
+fun AboutSettingsContent(
+    uiState: AboutUiState,
+    fullVersionText: String,
+    onAction: (AboutAction) -> Unit,
+    modifier: Modifier = Modifier
+) {
     AperireScaffold(
         title = stringResource(R.string.about_title),
         collapsingTitle = true,
-        onBack = onBack,
+        onBack = { onAction(AboutAction.NavigateBack) },
+        modifier = modifier
     ) { contentPadding ->
         LazyColumn(
             contentPadding = contentPadding,
@@ -150,15 +160,16 @@ fun AboutSettingsScreen(
         ) {
             item(key = "about_hero") {
                 AboutAppHero(
-                    versionName = versionName,
-                    versionCode = versionCode,
+                    versionName = uiState.versionName,
+                    versionCode = uiState.versionCode,
+                    fullVersionText = fullVersionText,
+                    onCopyVersion = { onAction(AboutAction.CopyVersion) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 16.dp, bottom = 24.dp)
                 )
             }
 
-            // 1. 版本与更新 (Release & Updates)
             item(key = "header_version") {
                 SectionHeader(title = stringResource(R.string.about_section_version))
             }
@@ -169,13 +180,13 @@ fun AboutSettingsScreen(
                 item(key = "check_update") {
                     val title: String
                     val subtitle: String
-                    val trailingIcon = when (updateState) {
+                    val trailingIcon = when (uiState.updateState) {
                         is UpdateCheckState.Available -> Icons.AutoMirrored.Filled.OpenInNew
                         is UpdateCheckState.Checking -> Icons.Default.Sync
                         else -> Icons.AutoMirrored.Filled.KeyboardArrowRight
                     }
 
-                    when (val state = updateState) {
+                    when (val state = uiState.updateState) {
                         is UpdateCheckState.Checking -> {
                             title = stringResource(R.string.about_check_update)
                             subtitle = stringResource(R.string.about_checking_update)
@@ -184,11 +195,9 @@ fun AboutSettingsScreen(
                             title = stringResource(R.string.about_check_update)
                             subtitle = stringResource(R.string.about_update_available, state.version)
                         }
-                        is UpdateCheckState.UpToDate -> {
-                            title = stringResource(R.string.about_check_update)
-                            subtitle = stringResource(R.string.about_check_update_desc)
-                        }
-                        UpdateCheckState.Idle -> {
+                        is UpdateCheckState.UpToDate,
+                        UpdateCheckState.Idle,
+                        UpdateCheckState.Failed -> {
                             title = stringResource(R.string.about_check_update)
                             subtitle = stringResource(R.string.about_check_update_desc)
                         }
@@ -199,8 +208,8 @@ fun AboutSettingsScreen(
                         subtitle = subtitle,
                         icon = Icons.Default.SystemUpdate,
                         trailingIcon = trailingIcon,
-                        enabled = updateState !is UpdateCheckState.Checking,
-                        onClick = ::checkForUpdates
+                        enabled = uiState.updateState !is UpdateCheckState.Checking,
+                        onClick = { onAction(AboutAction.CheckForUpdates) }
                     )
                 }
                 item(key = "changelog") {
@@ -209,12 +218,11 @@ fun AboutSettingsScreen(
                         subtitle = stringResource(R.string.about_changelog_desc),
                         icon = Icons.Default.NewReleases,
                         trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                        onClick = { openBrowser(GITHUB_RELEASES) }
+                        onClick = { onAction(AboutAction.OpenUrl(AboutSettingsViewModel.GITHUB_RELEASES)) }
                     )
                 }
             }
 
-            // 2. 开源与社区 (Community & Source)
             item(key = "header_project") {
                 SectionHeader(title = stringResource(R.string.about_section_project))
             }
@@ -228,7 +236,7 @@ fun AboutSettingsScreen(
                         subtitle = stringResource(R.string.about_source_code_desc),
                         icon = Icons.Default.Code,
                         trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                        onClick = { openBrowser(GITHUB_REPO) }
+                        onClick = { onAction(AboutAction.OpenUrl(AboutSettingsViewModel.GITHUB_REPO)) }
                     )
                 }
                 item(key = "report_issue") {
@@ -237,12 +245,11 @@ fun AboutSettingsScreen(
                         subtitle = stringResource(R.string.about_report_issue_desc),
                         icon = Icons.Default.BugReport,
                         trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                        onClick = { openBrowser(GITHUB_ISSUES) }
+                        onClick = { onAction(AboutAction.OpenUrl(AboutSettingsViewModel.GITHUB_ISSUES)) }
                     )
                 }
             }
 
-            // 3. 许可与法律 (Licenses & Legal)
             item(key = "header_legal") {
                 SectionHeader(title = stringResource(R.string.about_section_legal))
             }
@@ -256,7 +263,7 @@ fun AboutSettingsScreen(
                         subtitle = stringResource(R.string.about_project_license_desc),
                         icon = Icons.Default.Copyright,
                         trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                        onClick = { openBrowser(GITHUB_LICENSE) }
+                        onClick = { onAction(AboutAction.OpenUrl(AboutSettingsViewModel.GITHUB_LICENSE)) }
                     )
                 }
                 item(key = "open_source_licenses") {
@@ -265,8 +272,7 @@ fun AboutSettingsScreen(
                         subtitle = stringResource(R.string.about_licenses_desc),
                         icon = Icons.Default.Description,
                         trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        onPressDown = onPrewarmLicenses,
-                        onClick = onNavigateToLicenses
+                        onClick = { onAction(AboutAction.OpenLicenses) }
                     )
                 }
             }
@@ -275,7 +281,7 @@ fun AboutSettingsScreen(
                 Text(
                     text = stringResource(R.string.about_tagline),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -290,29 +296,21 @@ fun AboutSettingsScreen(
 private fun AboutAppHero(
     versionName: String,
     versionCode: Long,
+    fullVersionText: String,
+    onCopyVersion: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Surface(
-            shape = CircleShape,
-            color = Color.Transparent,
-            modifier = Modifier.size(240.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Image(
-                    painter = painterResource(R.drawable.ic_launcher_foreground),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(240.dp)
-                        .clip(CircleShape)
-                )
-            }
-        }
+        Image(
+            painter = painterResource(R.drawable.ic_launcher_foreground),
+            contentDescription = null,
+            modifier = Modifier
+                .size(240.dp)
+                .clip(CircleShape)
+        )
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -325,72 +323,35 @@ private fun AboutAppHero(
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        val fullVersionText = stringResource(R.string.about_version_format, versionName, versionCode)
-        Text(
-            text = fullVersionText,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = Color.Transparent,
             modifier = Modifier
                 .clip(MaterialTheme.shapes.small)
                 .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    clipboard?.setPrimaryClip(ClipData.newPlainText("Aperire Version", fullVersionText))
-                    Toast.makeText(context, R.string.about_version_copied, Toast.LENGTH_SHORT).show()
-                }
-        )
-    }
-}
-
-private suspend fun queryLatestRelease(): Pair<String, String>? = withContext(Dispatchers.IO) {
-    try {
-        val request = Request.Builder()
-            .url(GITHUB_LATEST_RELEASE_API)
-            .header("Accept", "application/vnd.github.v3+json")
-            .header("User-Agent", "Aperire-Android-App")
-            .build()
-
-        val client = OkHttpClient.Builder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
-            .build()
-
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return@withContext null
-            val body = response.body?.string() ?: return@withContext null
-            val json = JSONObject(body)
-            val tagName = json.optString("tag_name")
-            val htmlUrl = json.optString("html_url").takeIf { it.isNotEmpty() } ?: GITHUB_RELEASES
-            if (tagName.isNotEmpty()) tagName to htmlUrl else null
+                    role = Role.Button,
+                    onClickLabel = stringResource(R.string.about_version_label),
+                    onClick = onCopyVersion
+                )
+        ) {
+            Text(
+                text = fullVersionText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
         }
-    } catch (_: Exception) {
-        null
     }
-}
-
-private fun isNewerVersion(remoteTag: String, currentVersion: String): Boolean {
-    val cleanRemote = remoteTag.removePrefix("v").trim()
-    val cleanCurrent = currentVersion.removePrefix("v").trim()
-    if (cleanRemote == cleanCurrent) return false
-
-    val remoteParts = cleanRemote.split(".").mapNotNull { it.toIntOrNull() }
-    val currentParts = cleanCurrent.split(".").mapNotNull { it.toIntOrNull() }
-    val length = maxOf(remoteParts.size, currentParts.size)
-    for (i in 0 until length) {
-        val r = remoteParts.getOrElse(i) { 0 }
-        val c = currentParts.getOrElse(i) { 0 }
-        if (r > c) return true
-        if (r < c) return false
-    }
-    return false
 }
 
 @Preview(name = "About Settings Preview", showBackground = true)
 @Composable
 private fun AboutSettingsContentPreview() {
     AperireTheme {
-        AboutSettingsScreen(onBack = {})
+        AboutSettingsContent(
+            uiState = AboutUiState(),
+            fullVersionText = "1.0.0 (1)",
+            onAction = {}
+        )
     }
 }
