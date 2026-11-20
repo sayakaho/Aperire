@@ -51,7 +51,7 @@ class CategoryRepository(
                 existing.toDomain()
             } else {
                 val resolvedOrder = order
-                    ?: ((categoryDao.getAllCategories().first().maxOfOrNull { it.displayOrder } ?: -1) + 1)
+                    ?: ((categoryDao.getAllCategoriesSnapshot().maxOfOrNull { it.displayOrder } ?: -1) + 1)
                 val id = categoryDao.insertCategory(CategoryEntity(name = sanitized, displayOrder = resolvedOrder))
                 categoryDao.getCategoryById(id)?.toDomain()
                     ?: Category(id = id, name = sanitized, displayOrder = resolvedOrder)
@@ -84,15 +84,22 @@ class CategoryRepository(
         }
     }
 
-    suspend fun moveCategory(fromIndex: Int, toIndex: Int) {
-        if (fromIndex == toIndex || fromIndex < 0 || toIndex < 0) return
+    suspend fun moveCategory(categoryId: Long, targetAdjacentId: Long, isAfter: Boolean) {
+        if (categoryId == targetAdjacentId) return
         db.withTransaction {
-            val ordered = categoryDao.getAllCategories().first()
-            if (fromIndex !in ordered.indices || toIndex !in ordered.indices) return@withTransaction
-            val reordered = ordered.toMutableList()
-            val moved = reordered.removeAt(fromIndex)
-            reordered.add(toIndex, moved)
-            reordered.forEachIndexed { index, entity ->
+            val ordered = categoryDao.getAllCategoriesSnapshot().toMutableList()
+            val fromIndex = ordered.indexOfFirst { it.id == categoryId }
+            if (fromIndex == -1) return@withTransaction
+            val item = ordered.removeAt(fromIndex)
+
+            val targetIndex = ordered.indexOfFirst { it.id == targetAdjacentId }
+            if (targetIndex == -1) return@withTransaction
+
+            val insertionIndex = if (isAfter) targetIndex + 1 else targetIndex
+            val safeIndex = insertionIndex.coerceIn(0, ordered.size)
+            ordered.add(safeIndex, item)
+
+            ordered.forEachIndexed { index, entity ->
                 if (entity.displayOrder != index) {
                     categoryDao.updateCategory(entity.copy(displayOrder = index))
                 }
@@ -127,6 +134,12 @@ class CategoryRepository(
         categoryDao.insertBookCategoryCrossRef(BookCategoryCrossRef(bookId = bookId, categoryId = categoryId))
     }
 
+    suspend fun addBookCategoryBindings(bindings: List<BookCategoryBinding>) {
+        if (bindings.isEmpty()) return
+        val refs = bindings.map { BookCategoryCrossRef(bookId = it.bookId, categoryId = it.categoryId) }
+        categoryDao.insertBookCategoryCrossRefs(refs)
+    }
+
     suspend fun removeBookFromCategory(bookId: Long, categoryId: Long) {
         categoryDao.deleteBookCategoryCrossRef(bookId, categoryId)
     }
@@ -142,7 +155,7 @@ class CategoryRepository(
         if (normalizedRemote.isEmpty()) return
 
         db.withTransaction {
-            val existing = categoryDao.getAllCategories().first()
+            val existing = categoryDao.getAllCategoriesSnapshot()
             val existingNames = existing.map { it.name }.toSet()
             var nextOrder = (existing.maxOfOrNull { it.displayOrder } ?: -1) + 1
 

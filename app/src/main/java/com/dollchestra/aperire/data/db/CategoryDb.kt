@@ -84,6 +84,9 @@ interface CategoryDao {
     @Query("SELECT * FROM categories ORDER BY displayOrder ASC, id ASC")
     fun getAllCategories(): Flow<List<CategoryEntity>>
 
+    @Query("SELECT * FROM categories ORDER BY displayOrder ASC, id ASC")
+    suspend fun getAllCategoriesSnapshot(): List<CategoryEntity>
+
     @Query("SELECT * FROM categories WHERE id = :id LIMIT 1")
     suspend fun getCategoryById(id: Long): CategoryEntity?
 

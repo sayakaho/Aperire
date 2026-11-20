@@ -90,17 +90,17 @@ class CategoryRepositoryTest {
 
     @Test
     fun moveCategory_reordersAndPersistsDisplayOrder() = runBlocking {
-        repository.getOrCreateCategory("第一")
-        repository.getOrCreateCategory("第二")
-        repository.getOrCreateCategory("第三")
+        val c1 = repository.getOrCreateCategory("第一")
+        val c2 = repository.getOrCreateCategory("第二")
+        val c3 = repository.getOrCreateCategory("第三")
 
-        repository.moveCategory(fromIndex = 2, toIndex = 0)
+        repository.moveCategory(categoryId = c3.id, targetAdjacentId = c1.id, isAfter = false)
         val afterMove = repository.getAllCategories().first()
         assertEquals(listOf("第三", "第一", "第二"), afterMove.map { it.name })
         assertEquals(listOf(0, 1, 2), afterMove.map { it.displayOrder })
 
-        repository.moveCategory(fromIndex = -1, toIndex = 1)
-        repository.moveCategory(fromIndex = 0, toIndex = 99)
+        repository.moveCategory(categoryId = -1L, targetAdjacentId = c1.id, isAfter = false)
+        repository.moveCategory(categoryId = c1.id, targetAdjacentId = c1.id, isAfter = true)
         assertEquals(listOf("第三", "第一", "第二"), repository.getAllCategories().first().map { it.name })
     }
 
