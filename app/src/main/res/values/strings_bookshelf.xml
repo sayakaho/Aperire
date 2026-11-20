@@ -3,6 +3,8 @@
     <string name="bookshelf_title">Bookshelf</string>
     <string name="bookshelf_unknown_book">Unknown Book</string>
     <string name="book_total_chapters">%1$d chapters</string>
+    <string name="book_series_volume_format">Vol. %1$s</string>
+    <string name="bookshelf_search_meta_subtitle">%1$s · %2$s</string>
     <string name="bookshelf_empty_title">No books yet</string>
     <string name="bookshelf_empty_desc">Tap top-right to import local TXT or EPUB books</string>
     <string name="bookshelf_parsing">Parsing chapters…</string>
@@ -125,6 +127,7 @@
     <string name="bookshelf_settings_manage_categories">Manage Custom Categories</string>
     <string name="bookshelf_settings_manage_categories_desc">Rename, reorder, or delete custom categories</string>
     <string name="bookshelf_settings_category_empty">No custom categories yet</string>
+    <string name="bookshelf_settings_category_exists">Category already exists</string>
     <string name="bookshelf_settings_category_rename">Rename</string>
     <string name="bookshelf_settings_category_rename_title">Rename Category</string>
     <string name="bookshelf_settings_category_delete_title">Delete Category</string>

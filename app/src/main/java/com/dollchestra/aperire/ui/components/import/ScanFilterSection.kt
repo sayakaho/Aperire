@@ -28,6 +28,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -60,7 +61,8 @@ fun DirectoryListSection(
     ) {
         if (directories.isEmpty()) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -168,8 +170,9 @@ fun BookFormatFilterGrid(
             maxWidth < 840.dp -> 3
             else -> 4
         }
-        val formats = BookFormat.entries
-        val chunkedFormats = formats.chunked(columns)
+        val chunkedFormats = remember(columns) {
+            BookFormat.entries.chunked(columns)
+        }
 
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),

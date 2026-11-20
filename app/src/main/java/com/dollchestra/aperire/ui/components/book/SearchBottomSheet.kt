@@ -176,7 +176,7 @@ fun SearchBottomSheet(
                                     )
                                     val chaptersText = stringResource(R.string.book_total_chapters, book.totalChapters)
                                     val subtitleText = if (!book.author.isNullOrBlank()) {
-                                        "${book.author.trim()} · $chaptersText"
+                                        stringResource(R.string.bookshelf_search_meta_subtitle, book.author.trim(), chaptersText)
                                     } else {
                                         chaptersText
                                     }

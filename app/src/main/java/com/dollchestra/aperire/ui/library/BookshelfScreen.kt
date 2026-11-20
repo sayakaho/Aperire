@@ -123,7 +123,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
-import androidx.compose.ui.zIndex
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.ReadingProgress
@@ -151,7 +150,7 @@ import com.dollchestra.aperire.ui.components.book.BookGroupCard
 import com.dollchestra.aperire.ui.components.book.preloadBookCovers
 import com.dollchestra.aperire.ui.components.book.resolveCoverFileHandle
 import kotlin.math.roundToInt
-import com.dollchestra.aperire.ui.designsystem.kit.CreateCategoryDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireInputDialog
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
@@ -696,6 +695,7 @@ fun BookshelfContent(
             )
         },
         // 外层仅固定纯顶栏，羽化由 Master/Detail 各自绑定自身真实滚动偏移绘制，避免跨层高度耦合。
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         featherEnabled = false,
         bottomInset = AperireBottomInset.MainFloatingBar,
         contentTopSpacing = 0.dp,
@@ -958,23 +958,15 @@ fun BookshelfContent(
                         }
                     }
             )
-
-            val snackbarBottom = (contentBottomPadding - AperireScaffoldDefaults.MainTabBottomContentSpacing)
-                .coerceAtLeast(0.dp)
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = snackbarBottom)
-                    .zIndex(2f)
-            )
         }
     }
 
     when (val modal = activeModal) {
         BookshelfModal.None -> Unit
         is BookshelfModal.AddCategoryDialog -> {
-            CreateCategoryDialog(
+            AperireInputDialog(
+                title = stringResource(R.string.bookshelf_add_category_title),
+                label = stringResource(R.string.bookshelf_add_category_hint),
                 onDismiss = {
                     interactionState = currentInteractionState.dismissModal(currentValidBookIds)
                 },

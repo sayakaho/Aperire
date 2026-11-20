@@ -20,7 +20,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
-import com.dollchestra.aperire.ui.designsystem.kit.SegmentedListMenu
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SortOptionsSection
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -67,7 +67,7 @@ fun ViewOptionsBottomSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 item {
-                    SegmentedListMenu(
+                    SegmentedDropdownItem(
                         title = stringResource(R.string.bookshelf_group_by_title),
                         selectedValue = groupBy,
                         options = BookshelfGroupBy.entries,

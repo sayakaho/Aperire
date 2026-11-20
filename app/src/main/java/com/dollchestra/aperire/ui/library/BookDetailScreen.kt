@@ -7,6 +7,9 @@ import android.os.Build
 import android.util.Patterns
 import android.widget.Toast
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
@@ -56,9 +60,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,9 +72,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -83,6 +94,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -105,14 +117,17 @@ import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.DockShape
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.navigation.findActivity
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val minuteDateTimeFormatter: DateTimeFormatter = DateTimeFormatter
     .ofPattern("yyyy-MM-dd HH:mm", Locale.getDefault())
@@ -128,6 +143,66 @@ sealed interface BookDetailAction {
     data object ToggleDescription : BookDetailAction
     data object ResetProgress : BookDetailAction
     data class CopyText(val label: String, val text: String) : BookDetailAction
+}
+
+@Stable
+private class BookDetailCollapseState(
+    val minSheetTopPx: Float,
+    private val coroutineScope: CoroutineScope
+) {
+    var heroHeightPx by mutableFloatStateOf(0f)
+        internal set
+
+    var collapseOffsetPx by mutableFloatStateOf(0f)
+        internal set
+
+    private val animatable = Animatable(0f)
+    private var animationJob: Job? = null
+
+    val maxCollapsePx: Float
+        get() = (heroHeightPx - minSheetTopPx).coerceAtLeast(0f)
+
+    val collapseProgress: Float
+        get() {
+            val max = maxCollapsePx
+            return if (max > 0f) (collapseOffsetPx / max).coerceIn(0f, 1f) else 0f
+        }
+
+    val isScrolled: Boolean
+        get() = collapseProgress >= 0.88f
+
+    fun cancelAnimation() {
+        animationJob?.cancel()
+        animationJob = null
+    }
+
+    fun dispatchRawDelta(dy: Float): Float {
+        cancelAnimation()
+        val current = collapseOffsetPx
+        val target = (current - dy).coerceIn(0f, maxCollapsePx)
+        val consumed = current - target
+        collapseOffsetPx = target
+        return consumed
+    }
+
+    fun animateTo(
+        target: Float,
+        initialVelocity: Float = 0f,
+        animationSpec: AnimationSpec<Float> = MotionTokens.smoothPlacement()
+    ) {
+        cancelAnimation()
+        val clampedTarget = target.coerceIn(0f, maxCollapsePx)
+        animationJob = coroutineScope.launch {
+            animatable.snapTo(collapseOffsetPx)
+            animatable.animateTo(
+                targetValue = clampedTarget,
+                initialVelocity = initialVelocity,
+                animationSpec = animationSpec
+            ) {
+                collapseOffsetPx = value
+            }
+        }
+    }
 }
 
 @Composable
@@ -225,32 +300,20 @@ fun BookDetailContent(
 
             val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val density = LocalDensity.current
-            val collapseThresholdPx = remember(density) {
-                with(density) { 200.dp.toPx() }
+            // 吸顶锚点高度：状态栏 + 浮动胶囊高度 (48dp) + 浮动胶囊上下外边距/呼吸留白 (22dp)
+            val minSheetTopPx = remember(density, statusBarTop) {
+                with(density) { (statusBarTop + 70.dp).toPx() }
             }
 
-            val collapseOffsetPx by remember(listState, collapseThresholdPx) {
-                derivedStateOf {
-                    if (listState.firstVisibleItemIndex > 0) {
-                        collapseThresholdPx
-                    } else {
-                        listState.firstVisibleItemScrollOffset.toFloat().coerceAtMost(collapseThresholdPx)
-                    }
-                }
+            val collapseState = remember(minSheetTopPx, coroutineScope) {
+                BookDetailCollapseState(
+                    minSheetTopPx = minSheetTopPx,
+                    coroutineScope = coroutineScope
+                )
             }
 
-            val collapseProgress by remember(listState, collapseThresholdPx) {
-                derivedStateOf {
-                    if (listState.firstVisibleItemIndex > 0) {
-                        1f
-                    } else {
-                        (listState.firstVisibleItemScrollOffset.toFloat() / collapseThresholdPx).coerceIn(0f, 1f)
-                    }
-                }
-            }
-
-            val isScrolled by remember(collapseProgress) {
-                derivedStateOf { collapseProgress >= 0.88f }
+            val isScrolled by remember(collapseState) {
+                derivedStateOf { collapseState.isScrolled }
             }
 
             val currentView = LocalView.current
@@ -268,6 +331,81 @@ fun BookDetailContent(
                 }
                 onDispose {
                     insetsController?.isAppearanceLightStatusBars = prevLightStatusBars
+                }
+            }
+
+            val nestedScrollConnection = remember(collapseState) {
+                object : NestedScrollConnection {
+                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                        if (source == NestedScrollSource.UserInput) {
+                            collapseState.cancelAnimation()
+                        }
+                        val dy = available.y
+                        if (dy < 0f && collapseState.collapseOffsetPx < collapseState.maxCollapsePx) {
+                            return Offset(0f, collapseState.dispatchRawDelta(dy))
+                        }
+                        return Offset.Zero
+                    }
+
+                    override fun onPostScroll(
+                        consumed: Offset,
+                        available: Offset,
+                        source: NestedScrollSource
+                    ): Offset {
+                        val dy = available.y
+                        if (dy > 0f && collapseState.collapseOffsetPx > 0f) {
+                            return Offset(0f, collapseState.dispatchRawDelta(dy))
+                        }
+                        return Offset.Zero
+                    }
+
+                    override suspend fun onPreFling(available: Velocity): Velocity {
+                        val vy = available.y
+                        val current = collapseState.collapseOffsetPx
+                        val max = collapseState.maxCollapsePx
+
+                        if (vy < -500f && current < max) {
+                            collapseState.animateTo(
+                                target = max,
+                                initialVelocity = -vy,
+                                animationSpec = MotionTokens.smoothPlacement()
+                            )
+                            return Velocity(0f, vy)
+                        }
+
+                        if (vy > 500f && current > 0f) {
+                            collapseState.animateTo(
+                                target = 0f,
+                                initialVelocity = -vy,
+                                animationSpec = MotionTokens.smoothPlacement()
+                            )
+                            return Velocity(0f, vy)
+                        }
+
+                        if (current > 0f && current < max) {
+                            val target = if (collapseState.collapseProgress > 0.40f) max else 0f
+                            collapseState.animateTo(
+                                target = target,
+                                animationSpec = MotionTokens.bouncyInteractive()
+                            )
+                            return Velocity(0f, vy)
+                        }
+
+                        return Velocity.Zero
+                    }
+
+                    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                        val vy = available.y
+                        if (vy > 0f && collapseState.collapseOffsetPx > 0f) {
+                            collapseState.animateTo(
+                                target = 0f,
+                                initialVelocity = -vy,
+                                animationSpec = MotionTokens.smoothPlacement()
+                            )
+                            return Velocity(0f, vy)
+                        }
+                        return Velocity.Zero
+                    }
                 }
             }
 
@@ -292,7 +430,11 @@ fun BookDetailContent(
                 contentWindowInsets = WindowInsets.navigationBars,
                 modifier = modifier
             ) { innerPadding ->
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(nestedScrollConnection)
+                ) {
                     CoverBlurBackdrop(
                         coverFile = coverFile,
                         alignment = Alignment.TopCenter,
@@ -303,23 +445,34 @@ fun BookDetailContent(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    BookDetailContentList(
-                        book = book,
-                        loadState = loadState,
-                        isDescriptionExpanded = uiState.isDescriptionExpanded,
-                        collapseOffset = { collapseOffsetPx },
-                        collapseProgress = { collapseProgress },
-                        statusBarTop = statusBarTop,
-                        bottomPadding = innerPadding.calculateBottomPadding(),
-                        listState = listState,
-                        onToggleDescription = { handleToggleDescription() },
-                        onSelectChapter = { index -> onAction(BookDetailAction.OpenChapter(index)) },
-                        onCopyText = { label, text -> onAction(BookDetailAction.CopyText(label, text)) }
+                    BookDetailCollapsingStage(
+                        collapseState = collapseState,
+                        heroContent = {
+                            BookDetailHeroSection(
+                                book = book,
+                                collapseOffset = { collapseState.collapseOffsetPx },
+                                collapseProgress = { collapseState.collapseProgress },
+                                statusBarTop = statusBarTop
+                            )
+                        },
+                        sheetContent = {
+                            BookDetailSheet(
+                                book = book,
+                                loadState = loadState,
+                                isDescriptionExpanded = uiState.isDescriptionExpanded,
+                                onToggleDescription = { handleToggleDescription() },
+                                onSelectChapter = { index -> onAction(BookDetailAction.OpenChapter(index)) },
+                                onCopyText = { label, text -> onAction(BookDetailAction.CopyText(label, text)) },
+                                bottomPadding = innerPadding.calculateBottomPadding(),
+                                listState = listState
+                            )
+                        },
+                        modifier = Modifier.fillMaxSize()
                     )
 
                     BookDetailFloatingTopBar(
                         title = book.title,
-                        collapseProgress = { collapseProgress },
+                        isScrolled = { isScrolled },
                         onBack = { onAction(BookDetailAction.Back) },
                         onCopyTitle = { onAction(BookDetailAction.CopyText(book.title, book.title)) },
                         onResetProgress = { showResetDialog = true }
@@ -330,19 +483,64 @@ fun BookDetailContent(
     }
 }
 
+/**
+ * Sheet 采用最大可用视口高度固定测量一次，并在 placement 阶段读取偏移，避免拖拽期间重复触发测量。
+ */
 @Composable
-private fun BookDetailContentList(
+private fun BookDetailCollapsingStage(
+    collapseState: BookDetailCollapseState,
+    heroContent: @Composable () -> Unit,
+    sheetContent: @Composable () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Layout(
+        content = {
+            heroContent()
+            sheetContent()
+        },
+        modifier = modifier
+    ) { measurables, constraints ->
+        val heroPlaceable = if (measurables.isNotEmpty()) {
+            measurables[0].measure(constraints.copy(minHeight = 0))
+        } else null
+
+        val measuredHeroHeight = heroPlaceable?.height?.toFloat() ?: 0f
+        if (collapseState.heroHeightPx != measuredHeroHeight) {
+            collapseState.heroHeightPx = measuredHeroHeight
+        }
+
+        val sheetMaxHeight = (constraints.maxHeight - collapseState.minSheetTopPx.roundToInt()).coerceAtLeast(0)
+        val sheetPlaceable = if (measurables.size > 1) {
+            measurables[1].measure(
+                constraints.copy(
+                    minHeight = sheetMaxHeight,
+                    maxHeight = sheetMaxHeight
+                )
+            )
+        } else null
+
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            val currentOffset = collapseState.collapseOffsetPx
+            val currentSheetTop = (measuredHeroHeight - currentOffset)
+                .coerceAtLeast(collapseState.minSheetTopPx)
+                .roundToInt()
+
+            heroPlaceable?.placeRelative(0, 0)
+            sheetPlaceable?.placeRelative(0, currentSheetTop)
+        }
+    }
+}
+
+@Composable
+private fun BookDetailSheet(
     book: Book,
     loadState: BookDetailLoadState.Ready,
     isDescriptionExpanded: Boolean,
-    collapseOffset: () -> Float,
-    collapseProgress: () -> Float,
-    statusBarTop: Dp,
-    bottomPadding: Dp,
-    listState: LazyListState,
     onToggleDescription: () -> Unit,
     onSelectChapter: (Int) -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
+    bottomPadding: Dp,
+    listState: LazyListState,
     modifier: Modifier = Modifier
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -370,261 +568,276 @@ private fun BookDetailContentList(
     val topRailScrollState = rememberScrollState()
     var tocScrollJob by remember { mutableStateOf<Job?>(null) }
 
-    LazyColumn(
-        state = listState,
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            bottom = bottomPadding + 32.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-        modifier = modifier.fillMaxSize()
+    Surface(
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        tonalElevation = 1.dp,
+        shadowElevation = 10.dp,
+        modifier = modifier.fillMaxWidth()
     ) {
-        item(key = "hero_section") {
-            BookDetailHeroSection(
-                book = book,
-                collapseOffset = collapseOffset,
-                collapseProgress = collapseProgress,
-                statusBarTop = statusBarTop
-            )
-        }
-
-        item(key = "section_header_metadata") {
-            SectionHeader(title = stringResource(R.string.book_detail_section_metadata))
-        }
-
-        item(key = "metadata_group") {
-            SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                val descriptionText = book.description.orEmpty()
-                item(key = "desc") {
-                    ExpressiveSegmentedListItem(
-                        selected = false,
-                        onClick = onToggleDescription,
-                        content = {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .animateContentSize()
-                                    .padding(vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = descriptionText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = if (isDescriptionExpanded) Int.MAX_VALUE else 4,
-                                    overflow = TextOverflow.Ellipsis,
-                                    lineHeight = 22.sp
-                                )
-                                if (descriptionText.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.End,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = stringResource(
-                                                if (isDescriptionExpanded) R.string.book_detail_collapse_description
-                                                else R.string.book_detail_expand_description
-                                            ),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Icon(
-                                            imageVector = if (isDescriptionExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    )
-                }
-
-                items(loadState.metadataItems, key = { it.labelRes }) { item ->
-                    MetadataRow(
-                        item = item,
-                        onCopyText = onCopyText
-                    )
-                }
-            }
-        }
-
-        item(key = "section_header_toc") {
-            SectionHeader(
-                title = "${stringResource(R.string.book_detail_section_toc)} (${loadState.totalChapters})"
-            )
-        }
-
-        if (showTopRail) {
-            item(key = "toc_top_rail") {
-                TopNodeRail(
-                    topNodes = topNodes,
-                    activeTopNodeId = activeTopNodeId,
-                    scrollState = topRailScrollState,
-                    onSelectTopNode = { targetNode ->
-                        val targetIndex = loadState.flatItems.indexOfFirst { it.node.id == targetNode.id }
-                        if (targetIndex >= 0) {
-                            tocScrollJob?.cancel()
-                            tocScrollJob = coroutineScope.launch {
-                                tocListState.smoothJumpToItem(targetIndex)
-                            }
-                        }
-                    },
-                    modifier = Modifier.padding(bottom = 6.dp)
-                )
-            }
-        }
-
-        if (loadState.flatItems.isNotEmpty()) {
-            item(key = "toc_card") {
-                val cardHeight = if (loadState.flatItems.size < 8) {
-                    (loadState.flatItems.size * 44 + 16).dp
-                } else {
-                    360.dp
-                }
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 8.dp)
+            ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(cardHeight)
-                        .clip(CardShape)
-                        .background(MaterialTheme.colorScheme.surfaceBright)
-                ) {
-                    TocPane(
-                        flatItems = loadState.flatItems,
-                        currentChapterIndex = currentChapterIndex,
-                        onSelectChapter = onSelectChapter,
-                        listState = tocListState,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                        showLocateFab = false,
-                        topNodes = topNodes,
-                        activeTopNodeId = activeTopNodeId,
-                        topRailScrollState = topRailScrollState,
-                        isolateNestedScroll = false,
-                        modifier = Modifier.fillMaxSize()
+                        .width(32.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
+                )
+            }
+
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    bottom = bottomPadding + 32.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                item(key = "section_header_metadata") {
+                    SectionHeader(title = stringResource(R.string.book_detail_section_metadata))
+                }
+
+                item(key = "metadata_group") {
+                    SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                        val descriptionText = book.description.orEmpty()
+                        item(key = "desc") {
+                            ExpressiveSegmentedListItem(
+                                selected = false,
+                                onClick = onToggleDescription,
+                                content = {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .animateContentSize()
+                                            .padding(vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = descriptionText,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = if (isDescriptionExpanded) Int.MAX_VALUE else 4,
+                                            overflow = TextOverflow.Ellipsis,
+                                            lineHeight = 22.sp
+                                        )
+                                        if (descriptionText.isNotBlank()) {
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.End,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    text = stringResource(
+                                                        if (isDescriptionExpanded) R.string.book_detail_collapse_description
+                                                        else R.string.book_detail_expand_description
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Icon(
+                                                    imageVector = if (isDescriptionExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                        }
+
+                        items(loadState.metadataItems, key = { it.labelRes }) { item ->
+                            MetadataRow(
+                                item = item,
+                                onCopyText = onCopyText
+                            )
+                        }
+                    }
+                }
+
+                item(key = "section_header_toc") {
+                    SectionHeader(
+                        title = "${stringResource(R.string.book_detail_section_toc)} (${loadState.totalChapters})"
                     )
                 }
-            }
-        }
 
-        item(key = "section_header_history") {
-            SectionHeader(title = stringResource(R.string.book_detail_section_history))
-        }
+                if (showTopRail) {
+                    item(key = "toc_top_rail") {
+                        TopNodeRail(
+                            topNodes = topNodes,
+                            activeTopNodeId = activeTopNodeId,
+                            scrollState = topRailScrollState,
+                            onSelectTopNode = { targetNode ->
+                                val targetIndex = loadState.flatItems.indexOfFirst { it.node.id == targetNode.id }
+                                if (targetIndex >= 0) {
+                                    tocScrollJob?.cancel()
+                                    tocScrollJob = coroutineScope.launch {
+                                        tocListState.smoothJumpToItem(targetIndex)
+                                    }
+                                }
+                            },
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
+                }
 
-        item(key = "history_group") {
-            SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                item(key = "history_progress") {
-                    ExpressiveSegmentedListItem(
-                        selected = false,
-                        leadingContent = {
-                            Text(
-                                text = stringResource(R.string.book_detail_progress_percent, (progressPercent * 100).toInt()),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.width(100.dp)
+                if (loadState.flatItems.isNotEmpty()) {
+                    item(key = "toc_card") {
+                        val cardHeight = if (loadState.flatItems.size < 8) {
+                            (loadState.flatItems.size * 44 + 16).dp
+                        } else {
+                            360.dp
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(cardHeight)
+                                .clip(CardShape)
+                                .background(MaterialTheme.colorScheme.surfaceBright)
+                        ) {
+                            TocPane(
+                                flatItems = loadState.flatItems,
+                                currentChapterIndex = currentChapterIndex,
+                                onSelectChapter = onSelectChapter,
+                                listState = tocListState,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                showLocateFab = false,
+                                topNodes = topNodes,
+                                activeTopNodeId = activeTopNodeId,
+                                topRailScrollState = topRailScrollState,
+                                isolateNestedScroll = false,
+                                modifier = Modifier.fillMaxSize()
                             )
-                        },
-                        content = {
-                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                LinearProgressIndicator(
-                                    progress = { progressPercent },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(PillShape)
-                                )
-                                if (loadState.chapters.isNotEmpty() && loadState.progress != null) {
-                                    val chTitle = loadState.chapters.getOrNull(currentChapterIndex)?.title ?: ""
-                                    Spacer(modifier = Modifier.height(4.dp))
+                        }
+                    }
+                }
+
+                item(key = "section_header_history") {
+                    SectionHeader(title = stringResource(R.string.book_detail_section_history))
+                }
+
+                item(key = "history_group") {
+                    SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                        item(key = "history_progress") {
+                            ExpressiveSegmentedListItem(
+                                selected = false,
+                                leadingContent = {
                                     Text(
-                                        text = "${stringResource(R.string.book_detail_reading_now)}: $chTitle",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = stringResource(R.string.book_detail_progress_percent, (progressPercent * 100).toInt()),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.width(100.dp)
+                                    )
+                                },
+                                content = {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                        LinearProgressIndicator(
+                                            progress = { progressPercent },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(6.dp)
+                                                .clip(PillShape)
+                                        )
+                                        if (loadState.chapters.isNotEmpty() && loadState.progress != null) {
+                                            val chTitle = loadState.chapters.getOrNull(currentChapterIndex)?.title ?: ""
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = "${stringResource(R.string.book_detail_reading_now)}: $chTitle",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+                        }
+
+                        item(key = "history_last_read") {
+                            ExpressiveSegmentedListItem(
+                                selected = false,
+                                leadingContent = {
+                                    Text(
+                                        text = stringResource(R.string.book_detail_last_read, ""),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.width(100.dp)
+                                    )
+                                },
+                                content = {
+                                    Text(
+                                        text = if (book.lastReadAt > 0) {
+                                            "${minuteDateTimeFormatter.format(Instant.ofEpochMilli(book.lastReadAt))} (${formatRelativeTime(book.lastReadAt)})"
+                                        } else {
+                                            stringResource(R.string.book_status_unread)
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium
                                     )
                                 }
-                            }
-                        }
-                    )
-                }
-
-                item(key = "history_last_read") {
-                    ExpressiveSegmentedListItem(
-                        selected = false,
-                        leadingContent = {
-                            Text(
-                                text = stringResource(R.string.book_detail_last_read, ""),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.width(100.dp)
                             )
-                        },
-                        content = {
-                            Text(
-                                text = if (book.lastReadAt > 0) {
-                                    "${minuteDateTimeFormatter.format(Instant.ofEpochMilli(book.lastReadAt))} (${formatRelativeTime(book.lastReadAt)})"
-                                } else {
-                                    stringResource(R.string.book_status_unread)
+                        }
+
+                        item(key = "history_annotations") {
+                            ExpressiveSegmentedListItem(
+                                selected = false,
+                                leadingContent = {
+                                    Icon(
+                                        imageVector = Icons.Default.Bookmark,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 },
-                                style = MaterialTheme.typography.bodyMedium
+                                content = {
+                                    Text(
+                                        text = stringResource(R.string.book_detail_bookmarks, loadState.bookmarkCount),
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
                             )
                         }
-                    )
+                    }
                 }
 
-                item(key = "history_annotations") {
-                    ExpressiveSegmentedListItem(
-                        selected = false,
-                        leadingContent = {
-                            Icon(
-                                imageVector = Icons.Default.Bookmark,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        },
-                        content = {
-                            Text(
-                                text = stringResource(R.string.book_detail_bookmarks, loadState.bookmarkCount),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    )
+                item(key = "section_header_file") {
+                    SectionHeader(title = stringResource(R.string.book_detail_section_file))
                 }
-            }
-        }
 
-        item(key = "section_header_file") {
-            SectionHeader(title = stringResource(R.string.book_detail_section_file))
-        }
-
-        if (loadState.fileItems.isNotEmpty()) {
-            item(key = "file_group") {
-                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                    items(loadState.fileItems, key = { it.labelRes }) { item ->
-                        val labelText = stringResource(item.labelRes)
-                        ExpressiveSegmentedListItem(
-                            selected = false,
-                            onLongClick = { onCopyText(labelText, item.value) },
-                            leadingContent = {
-                                Text(
-                                    text = labelText,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.width(96.dp)
-                                )
-                            },
-                            content = {
-                                Text(
-                                    text = item.displayValue,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                if (loadState.fileItems.isNotEmpty()) {
+                    item(key = "file_group") {
+                        SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                            items(loadState.fileItems, key = { it.labelRes }) { item ->
+                                val labelText = stringResource(item.labelRes)
+                                ExpressiveSegmentedListItem(
+                                    selected = false,
+                                    onLongClick = { onCopyText(labelText, item.value) },
+                                    leadingContent = {
+                                        Text(
+                                            text = labelText,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.width(96.dp)
+                                        )
+                                    },
+                                    content = {
+                                        Text(
+                                            text = item.displayValue,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 )
                             }
-                        )
+                        }
                     }
                 }
             }
@@ -906,15 +1119,20 @@ private fun copyToClipboard(context: Context, label: String, text: String) {
 @Composable
 private fun BookDetailFloatingTopBar(
     title: String,
-    collapseProgress: () -> Float,
+    isScrolled: () -> Boolean,
     onBack: () -> Unit,
     onCopyTitle: () -> Unit,
     onResetProgress: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showMoreMenu by remember { mutableStateOf(false) }
-    val progress = collapseProgress()
-    val morphProgress = ((progress - 0.40f) / (0.88f - 0.40f)).coerceIn(0f, 1f)
+    val scrolled = isScrolled()
+
+    val morphProgress by animateFloatAsState(
+        targetValue = if (scrolled) 1f else 0f,
+        animationSpec = MotionTokens.snappyToggle(),
+        label = "TopBarMorph"
+    )
 
     val barColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
 

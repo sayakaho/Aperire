@@ -127,14 +127,14 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuAction
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
+import com.dollchestra.aperire.ui.designsystem.kit.AperireInputDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
-import com.dollchestra.aperire.ui.designsystem.kit.CreateCategoryDialog
 import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.LocalSegmentedListItemShapes
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
-import com.dollchestra.aperire.ui.designsystem.kit.segmentedListItemShapes
+import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
@@ -388,7 +388,6 @@ fun BookImportContent(
                 }
             }
         },
-        contentBottomSpacing = 16.dp,
         modifier = modifier,
     ) { contentPadding ->
         val isReadyStage = state.stage is ImportWorkspaceStage.Ready
@@ -661,7 +660,7 @@ fun BookImportContent(
                                         BookCandidateListItem(
                                             book = book,
                                             isChecked = book.uriString in state.selectedUris,
-                                            shapes = segmentedListItemShapes(
+                                            shapes = ListItemDefaults.expressiveSegmentedShapes(
                                                 index = index,
                                                 count = layout.standaloneBooks.size
                                             ),
@@ -703,7 +702,7 @@ fun BookImportContent(
                                 BookCandidateListItem(
                                     book = book,
                                     isChecked = book.uriString in state.selectedUris,
-                                    shapes = segmentedListItemShapes(
+                                    shapes = ListItemDefaults.expressiveSegmentedShapes(
                                         index = index,
                                         count = layout.books.size
                                     ),
@@ -723,7 +722,9 @@ fun BookImportContent(
     when (val modal = effectiveModal) {
         BookImportModal.None -> Unit
         BookImportModal.CreateCategory -> {
-            CreateCategoryDialog(
+            AperireInputDialog(
+                title = stringResource(R.string.bookshelf_add_category_title),
+                label = stringResource(R.string.bookshelf_add_category_hint),
                 onDismiss = { activeModal = BookImportModal.None },
                 onConfirm = { name ->
                     onCreateCategory(name) { _ -> }
@@ -1075,7 +1076,7 @@ private fun ImportFolderGroupCard(
                     BookCandidateListItem(
                         book = book,
                         isChecked = book.uriString in selectedUris,
-                        shapes = segmentedListItemShapes(
+                        shapes = ListItemDefaults.expressiveSegmentedShapes(
                             index = subIndex + 1,
                             count = 1 + books.size
                         ),

@@ -1,9 +1,5 @@
 package com.dollchestra.aperire.ui.components.book
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -38,10 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
-import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItemVariant
-import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
-import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,32 +44,38 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import android.widget.Toast
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
+import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
+import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItemVariant
+import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.rememberIsolatedNestedScrollConnection
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedShape
-import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -91,7 +89,7 @@ import kotlin.math.roundToInt
 private const val DRAG_RESISTANCE_RATIO = 0.33f
 private const val DRAG_HAPTIC_THRESHOLD_DP = 60f
 private const val DRAG_DISMISS_THRESHOLD_DP = 140f
-private const val DRAG_VELOCITY_THRESHOLD_PX = 1000f
+private const val DRAG_VELOCITY_THRESHOLD_DP = 1000f
 
 private val DeleteIndicatorTransformOrigin = TransformOrigin(1f, 0.5f)
 
@@ -179,9 +177,11 @@ private fun SwipeToDismissBookmarkItem(
 
     val thresholdPx = with(density) { DRAG_HAPTIC_THRESHOLD_DP.dp.toPx() }
     val dismissThresholdPx = with(density) { DRAG_DISMISS_THRESHOLD_DP.dp.toPx() }
+    val velocityThresholdPx = with(density) { DRAG_VELOCITY_THRESHOLD_DP.dp.toPx() }
 
     var isDragging by remember { mutableStateOf(false) }
     var visualDragOffset by remember { mutableFloatStateOf(0f) }
+    var itemWidthPx by remember { mutableFloatStateOf(0f) }
     val settleAnim = remember { Animatable(0f) }
 
     val itemShape = remember(index, totalCount) {
@@ -190,6 +190,7 @@ private fun SwipeToDismissBookmarkItem(
 
     Box(
         modifier = modifier
+            .onSizeChanged { itemWidthPx = it.width.toFloat() }
             .clip(itemShape)
             .background(MaterialTheme.colorScheme.errorContainer)
     ) {
@@ -248,33 +249,36 @@ private fun SwipeToDismissBookmarkItem(
                             velocityTracker.resetTracking()
                         },
                         onHorizontalDrag = { change, dragAmount ->
-                            // 仅支持向左滑动删除
-                            rawDragX += dragAmount
-                            if (rawDragX > 0f) rawDragX = 0f
-                            change.consume()
-                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            // 仅拦截向左滑动或已处于向左偏移状态，放行向右滑动手势给外层抽屉与预测性返回
+                            if (dragAmount < 0f || rawDragX < 0f) {
+                                rawDragX += dragAmount
+                                if (rawDragX > 0f) rawDragX = 0f
+                                change.consume()
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
 
-                            val visualOffset = if (abs(rawDragX) <= thresholdPx) {
-                                rawDragX * DRAG_RESISTANCE_RATIO
-                            } else {
-                                if (!hasHapticTriggered) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    hasHapticTriggered = true
+                                val visualOffset = if (abs(rawDragX) <= thresholdPx) {
+                                    rawDragX * DRAG_RESISTANCE_RATIO
+                                } else {
+                                    if (!hasHapticTriggered) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        hasHapticTriggered = true
+                                    }
+                                    -thresholdPx * DRAG_RESISTANCE_RATIO + (rawDragX + thresholdPx)
                                 }
-                                -thresholdPx * DRAG_RESISTANCE_RATIO + (rawDragX + thresholdPx)
+                                visualDragOffset = visualOffset
                             }
-                            visualDragOffset = visualOffset
                         },
                         onDragEnd = {
                             val velocity = velocityTracker.calculateVelocity().x
                             val shouldDismiss = abs(visualDragOffset) >= dismissThresholdPx ||
-                                (velocity <= -DRAG_VELOCITY_THRESHOLD_PX && rawDragX < -30f)
+                                (velocity <= -velocityThresholdPx && rawDragX < -30f)
                             coroutineScope.launch {
                                 settleAnim.snapTo(visualDragOffset)
                                 isDragging = false
                                 if (shouldDismiss) {
+                                    val targetOffset = -maxOf(itemWidthPx * 1.15f, dismissThresholdPx * 2.5f)
                                     settleAnim.animateTo(
-                                        targetValue = -1200f,
+                                        targetValue = targetOffset,
                                         animationSpec = spring(
                                             dampingRatio = Spring.DampingRatioNoBouncy,
                                             stiffness = Spring.StiffnessMediumLow
@@ -314,11 +318,12 @@ private fun BookmarkItemCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceBright,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier.combinedClickable(
             onClick = onClick,
             onLongClick = {
@@ -425,9 +430,7 @@ private fun BookmarkItemCard(
                     },
                     onClick = {
                         menuExpanded = false
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        val clip = ClipData.newPlainText("quote", snippetText)
-                        clipboard?.setPrimaryClip(clip)
+                        clipboardManager.setText(AnnotatedString(snippetText))
                         Toast.makeText(context, context.getString(R.string.reader_bookmark_copied_toast), Toast.LENGTH_SHORT).show()
                     }
                 )

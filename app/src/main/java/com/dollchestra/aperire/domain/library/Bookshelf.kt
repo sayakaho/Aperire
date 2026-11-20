@@ -11,7 +11,12 @@ data class Category(
     val name: String,
     val displayOrder: Int = 0,
     val createdAt: Long = System.currentTimeMillis()
-)
+) {
+    companion object {
+        fun sanitizeName(raw: String): String =
+            raw.replace("\n", "").replace("\r", "").trim()
+    }
+}
 
 /**
  * 书籍与自定义书架分类之间的领域绑定关系。
@@ -117,6 +122,8 @@ data class BookshelfSettings(
 ) {
     companion object {
         val DEFAULT = BookshelfSettings()
+        const val MIN_GRID_COLUMNS = 2
+        const val MAX_GRID_COLUMNS = 6
     }
 }
 

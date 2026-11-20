@@ -3,6 +3,8 @@
     <string name="bookshelf_title">本棚</string>
     <string name="bookshelf_unknown_book">不明な本</string>
     <string name="book_total_chapters">全 %1$d 章</string>
+    <string name="book_series_volume_format">第%1$s巻</string>
+    <string name="bookshelf_search_meta_subtitle">%1$s · %2$s</string>
     <string name="bookshelf_empty_title">本がありません</string>
     <string name="bookshelf_empty_desc">右上のボタンからローカルのTXTまたはEPUBファイルを追加</string>
     <string name="bookshelf_parsing">章を解析中…</string>
@@ -125,6 +127,7 @@
     <string name="bookshelf_settings_manage_categories">カスタムカテゴリの管理</string>
     <string name="bookshelf_settings_manage_categories_desc">カテゴリの名前変更、並び替え、削除</string>
     <string name="bookshelf_settings_category_empty">カスタムカテゴリがありません</string>
+    <string name="bookshelf_settings_category_exists">カテゴリは既に存在します</string>
     <string name="bookshelf_settings_category_rename">名前変更</string>
     <string name="bookshelf_settings_category_rename_title">カテゴリ名の変更</string>
     <string name="bookshelf_settings_category_delete_title">カテゴリの削除</string>

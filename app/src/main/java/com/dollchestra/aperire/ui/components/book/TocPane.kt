@@ -74,6 +74,9 @@ import kotlin.math.abs
 /**
  * 扁平化目录节点条目模型，记录视觉缩进层级与顶层分卷归属。
  */
+
+// region 1. 契约模型与目录面板主入口 (Layer 1 - Public Entry Points)
+
 data class FlatTocItem(
     val node: TocNode,
     val topLevelId: String,
@@ -83,151 +86,6 @@ data class FlatTocItem(
 /**
  * 将多叉树状目录结构递归展平为适合 [LazyColumn] 高性能渲染的一维扁平列表。
  */
-fun flattenAllNodes(nodes: List<TocNode>): List<FlatTocItem> {
-    if (nodes.isEmpty()) return emptyList()
-    val result = ArrayList<FlatTocItem>(nodes.size * 2)
-    for (topNode in nodes) {
-        appendFlattenedNode(topNode, topNode.id, 0, result)
-    }
-    return result
-}
-
-private fun appendFlattenedNode(
-    item: TocNode,
-    topId: String,
-    currentVisualDepth: Int,
-    result: MutableList<FlatTocItem>
-) {
-    val isDivider = item.targetChapterIndex == null
-    val selfDepth = if (isDivider) 0 else currentVisualDepth
-    result.add(
-        FlatTocItem(
-            node = item,
-            topLevelId = topId,
-            visualDepth = selfDepth
-        )
-    )
-
-    val nextDepth = if (isDivider) 0 else currentVisualDepth + 1
-    for (child in item.children) {
-        appendFlattenedNode(child, topId, nextDepth, result)
-    }
-}
-
-private const val PRE_JUMP_WINDOW_ITEMS = 8
-
-/**
- * 列表平滑滚动定位。
- * 跨距超出阈值时先预置视口锚点，再通过物理弹簧减速平滑落位，消除超长跨距滚动时的中间项连续测量与渲染掉帧。
- */
-suspend fun LazyListState.smoothJumpToItem(targetIndex: Int) {
-    if (targetIndex < 0) return
-
-    val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
-    if (visibleItem != null) {
-        if (visibleItem.offset != 0) {
-            animateScrollBy(
-                value = visibleItem.offset.toFloat(),
-                animationSpec = MotionTokens.SmoothPlacementFloat
-            )
-        }
-        return
-    }
-
-    val currentFirst = firstVisibleItemIndex
-    val delta = targetIndex - currentFirst
-    if (abs(delta) > PRE_JUMP_WINDOW_ITEMS) {
-        val preJumpIndex = if (delta > 0) {
-            (targetIndex - PRE_JUMP_WINDOW_ITEMS).coerceAtLeast(0)
-        } else {
-            targetIndex + PRE_JUMP_WINDOW_ITEMS
-        }
-        scrollToItem(preJumpIndex)
-    }
-
-    val settledVisibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
-    if (settledVisibleItem != null) {
-        if (settledVisibleItem.offset != 0) {
-            animateScrollBy(
-                value = settledVisibleItem.offset.toFloat(),
-                animationSpec = MotionTokens.SmoothPlacementFloat
-            )
-        }
-    } else {
-        animateScrollToItem(targetIndex)
-    }
-}
-
-/**
- * 将横向滚动条平滑居中对齐至指定的 Tab 标签项。
- */
-suspend fun ScrollState.animateCenterToTab(tabIndex: Int, totalTabs: Int, animate: Boolean = true) {
-    if (tabIndex < 0 || totalTabs <= 0) return
-    val maxScroll = maxValue
-    if (maxScroll > 0) {
-        val targetScroll = maxScroll * tabIndex / (totalTabs - 1).coerceAtLeast(1)
-        if (animate) {
-            animateScrollTo(targetScroll, animationSpec = tween(220, easing = FastOutSlowInEasing))
-        } else {
-            scrollTo(targetScroll)
-        }
-    }
-}
-
-/**
- * 顶层大卷（分卷）横向胶囊导航栏。
- */
-@Composable
-fun TopNodeRail(
-    topNodes: List<TocNode>,
-    activeTopNodeId: String?,
-    scrollState: ScrollState,
-    onSelectTopNode: (TocNode) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(scrollState)
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            topNodes.forEach { node ->
-                val isCurrentReading = node.id == activeTopNodeId
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .height(34.dp)
-                        .clip(PillShape)
-                        .background(
-                            if (isCurrentReading) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceBright
-                            }
-                        )
-                        .clickable { onSelectTopNode(node) }
-                        .padding(horizontal = 14.dp)
-                ) {
-                    Text(
-                        text = node.title,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isCurrentReading) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
 
 /**
  * 树状目录面板。
@@ -248,7 +106,7 @@ fun TocPane(
     isolateNestedScroll: Boolean = true
 ) {
     val coroutineScope = rememberCoroutineScope()
-    var activeScrollJob by remember { mutableStateOf<Job?>(null) }
+    val activeScrollJobRef = remember { arrayOfNulls<Job>(1) }
 
     val currentReadingPos = remember(flatItems, currentChapterIndex) {
         flatItems.indexOfFirst { it.node.targetChapterIndex == currentChapterIndex }
@@ -436,8 +294,8 @@ fun TocPane(
                     onClick = {
                         val targetPos = currentReadingPos
                         if (targetPos >= 0) {
-                            activeScrollJob?.cancel()
-                            activeScrollJob = coroutineScope.launch {
+                            activeScrollJobRef[0]?.cancel()
+                            activeScrollJobRef[0] = coroutineScope.launch {
                                 launch {
                                     listState.smoothJumpToItem((targetPos - 2).coerceAtLeast(0))
                                 }
@@ -465,6 +323,164 @@ fun TocPane(
         }
     }
 }
+
+// endregion
+
+// region 2. 导轨子组件与平滑定位算子 (Layer 2 - Nav Rail & Scroll Operators)
+
+/**
+ * 顶层大卷（分卷）横向胶囊导航栏。
+ */
+@Composable
+fun TopNodeRail(
+    topNodes: List<TocNode>,
+    activeTopNodeId: String?,
+    scrollState: ScrollState,
+    onSelectTopNode: (TocNode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(scrollState)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            topNodes.forEach { node ->
+                val isCurrentReading = node.id == activeTopNodeId
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(PillShape)
+                        .background(
+                            if (isCurrentReading) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceBright
+                            }
+                        )
+                        .clickable { onSelectTopNode(node) }
+                        .padding(horizontal = 14.dp)
+                ) {
+                    Text(
+                        text = node.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isCurrentReading) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 列表平滑滚动定位。
+ * 跨距超出阈值时先预置视口锚点，再通过物理弹簧减速平滑落位，消除超长跨距滚动时的中间项连续测量与渲染掉帧。
+ */
+suspend fun LazyListState.smoothJumpToItem(targetIndex: Int) {
+    if (targetIndex < 0) return
+
+    val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+    if (visibleItem != null) {
+        if (visibleItem.offset != 0) {
+            animateScrollBy(
+                value = visibleItem.offset.toFloat(),
+                animationSpec = MotionTokens.SmoothPlacementFloat
+            )
+        }
+        return
+    }
+
+    val currentFirst = firstVisibleItemIndex
+    val delta = targetIndex - currentFirst
+    if (abs(delta) > PRE_JUMP_WINDOW_ITEMS) {
+        val preJumpIndex = if (delta > 0) {
+            (targetIndex - PRE_JUMP_WINDOW_ITEMS).coerceAtLeast(0)
+        } else {
+            targetIndex + PRE_JUMP_WINDOW_ITEMS
+        }
+        scrollToItem(preJumpIndex)
+    }
+
+    val settledVisibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+    if (settledVisibleItem != null) {
+        if (settledVisibleItem.offset != 0) {
+            animateScrollBy(
+                value = settledVisibleItem.offset.toFloat(),
+                animationSpec = MotionTokens.SmoothPlacementFloat
+            )
+        }
+    } else {
+        animateScrollToItem(targetIndex)
+    }
+}
+
+/**
+ * 将横向滚动条平滑居中对齐至指定的 Tab 标签项。
+ */
+suspend fun ScrollState.animateCenterToTab(tabIndex: Int, totalTabs: Int, animate: Boolean = true) {
+    if (tabIndex < 0 || totalTabs <= 0) return
+    val maxScroll = maxValue
+    if (maxScroll > 0) {
+        val targetScroll = maxScroll * tabIndex / (totalTabs - 1).coerceAtLeast(1)
+        if (animate) {
+            animateScrollTo(targetScroll, animationSpec = tween(220, easing = FastOutSlowInEasing))
+        } else {
+            scrollTo(targetScroll)
+        }
+    }
+}
+
+// endregion
+
+// region 3. 树状目录展平算法与层级推导 (Layer 4 - Tree Flatten Algorithms)
+
+fun flattenAllNodes(nodes: List<TocNode>): List<FlatTocItem> {
+    if (nodes.isEmpty()) return emptyList()
+    val result = ArrayList<FlatTocItem>(nodes.size * 2)
+    for (topNode in nodes) {
+        appendFlattenedNode(topNode, topNode.id, 0, result)
+    }
+    return result
+}
+
+private fun appendFlattenedNode(
+    item: TocNode,
+    topId: String,
+    currentVisualDepth: Int,
+    result: MutableList<FlatTocItem>
+) {
+    val isDivider = item.targetChapterIndex == null
+    val selfDepth = if (isDivider) 0 else currentVisualDepth
+    result.add(
+        FlatTocItem(
+            node = item,
+            topLevelId = topId,
+            visualDepth = selfDepth
+        )
+    )
+
+    val nextDepth = if (isDivider) 0 else currentVisualDepth + 1
+    for (child in item.children) {
+        appendFlattenedNode(child, topId, nextDepth, result)
+    }
+}
+
+private const val PRE_JUMP_WINDOW_ITEMS = 8
+
+// endregion
+
+// region 4. 预览与模拟数据 (Previews)
 
 private val previewMockTocNodes = listOf(
     TocNode(
@@ -531,3 +547,4 @@ private fun TocPaneDarkPreview() {
     }
 }
 
+// endregion
