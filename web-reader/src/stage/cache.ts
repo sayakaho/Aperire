@@ -1,54 +1,48 @@
+import type { ChapterBundlePayload } from '../types';
 import { getMetadata } from '../store';
 
+const FIRST_IMG_SRC_REGEX = /<img\b[^>]*?\bsrc=["']([^"']+)["']/i;
+
 /**
- * ChapterCache - 章节原始 HTML 文本常驻缓存与并发拉取去重队列
- *
- * 核心架构：
- * 1. 原始文本层 (rawHtmlCache): 纯 HTML 字符串全书常驻，轻量且零 DOM 渲染开销
- * 2. 彻底废黜 L2 stages DOM 缓存，消除脱机 Document 树解析与频繁垃圾回收开销
- * 3. 并发去重: 对同一章节并发 fetch 请求进行 Promise 级去重，消除重复网络请求
+ * ChapterCache - 终态章节载荷内存常驻缓存、并发拉取去重与邻章资源预热。
  */
 export class ChapterCache {
-    private rawHtmlCache = new Map<number, string>();
-    private loadingPromises = new Map<number, Promise<string | null>>();
+    private bundleCache = new Map<number, ChapterBundlePayload>();
+    private loadingPromises = new Map<number, Promise<ChapterBundlePayload | null>>();
+    private warmedResourceUrls = new Set<string>();
 
     has(chapterIndex: number): boolean {
-        return this.rawHtmlCache.has(chapterIndex);
+        return this.bundleCache.has(chapterIndex);
     }
 
-    hasRawHtml(chapterIndex: number): boolean {
-        return this.rawHtmlCache.has(chapterIndex);
+    get(chapterIndex: number): ChapterBundlePayload | undefined {
+        return this.bundleCache.get(chapterIndex);
     }
 
-    getRawHtml(chapterIndex: number): string | undefined {
-        return this.rawHtmlCache.get(chapterIndex);
-    }
-
-    setRawHtml(chapterIndex: number, htmlText: string): void {
-        this.rawHtmlCache.set(chapterIndex, htmlText);
+    set(chapterIndex: number, bundle: ChapterBundlePayload): void {
+        this.bundleCache.set(chapterIndex, bundle);
     }
 
     isLoading(chapterIndex: number): boolean {
         return this.loadingPromises.has(chapterIndex);
     }
 
-    getLoadingPromise(chapterIndex: number): Promise<string | null> | undefined {
+    getLoadingPromise(chapterIndex: number): Promise<ChapterBundlePayload | null> | undefined {
         return this.loadingPromises.get(chapterIndex);
     }
 
-    async loadChapterHtml(
+    async loadChapter(
         chapterIndex: number,
         fallbackUrl?: string
-    ): Promise<string | null> {
-        // 1. 纯文本缓存命中：直接从全书常驻内存返回 (< 1ms)，零 DOM 开销
-        const cachedHtml = this.rawHtmlCache.get(chapterIndex);
-        if (cachedHtml !== undefined) {
-            return cachedHtml;
+    ): Promise<ChapterBundlePayload | null> {
+        const cached = this.bundleCache.get(chapterIndex);
+        if (cached !== undefined) {
+            return cached;
         }
 
-        // 2. 并发合并：若当前章节正在异步加载，等待统一结果
-        if (this.loadingPromises.has(chapterIndex)) {
-            return this.loadingPromises.get(chapterIndex)!;
+        const inFlight = this.loadingPromises.get(chapterIndex);
+        if (inFlight) {
+            return inFlight;
         }
 
         const meta = getMetadata();
@@ -61,19 +55,18 @@ export class ChapterCache {
         }
         if (!url) return null;
 
-        // 3. 发起受去重保护的首次 fetch，获取后注入 rawHtmlCache
-        let promise: Promise<string | null>;
+        let promise: Promise<ChapterBundlePayload | null>;
         try {
             promise = fetch(url)
-                .then((res) => {
+                .then(async (res) => {
                     if (!res.ok) {
                         throw new Error(`Failed to load chapter ${chapterIndex} from ${url}: HTTP ${res.status}`);
                     }
-                    return res.text();
-                })
-                .then((htmlText) => {
-                    this.rawHtmlCache.set(chapterIndex, htmlText);
-                    return htmlText;
+                    const payload = typeof res.json === 'function'
+                        ? await res.json() as ChapterBundlePayload
+                        : JSON.parse(await res.text()) as ChapterBundlePayload;
+                    this.bundleCache.set(chapterIndex, payload);
+                    return payload;
                 })
                 .catch((err) => {
                     this.loadingPromises.delete(chapterIndex);
@@ -94,16 +87,53 @@ export class ChapterCache {
         const meta = getMetadata();
         const total = meta.totalChapters;
         const minIdx = meta.minChapterIndex;
-        if (centerIndex + 1 < total && !this.rawHtmlCache.has(centerIndex + 1) && !this.isLoading(centerIndex + 1)) {
-            this.loadChapterHtml(centerIndex + 1).catch(() => {});
+
+        const targets = [centerIndex + 1, centerIndex + 2, centerIndex - 1];
+        for (let i = 0; i < targets.length; i++) {
+            const idx = targets[i];
+            if (idx < minIdx || idx >= total) continue;
+            const cached = this.bundleCache.get(idx);
+            if (cached) {
+                if (idx === centerIndex + 1) {
+                    this.prewarmBundleAssets(cached);
+                }
+                continue;
+            }
+            if (!this.isLoading(idx)) {
+                this.loadChapter(idx).then((bundle) => {
+                    if (bundle && idx === centerIndex + 1) {
+                        this.prewarmBundleAssets(bundle);
+                    }
+                }).catch(() => {});
+            }
         }
-        if (centerIndex - 1 >= minIdx && !this.rawHtmlCache.has(centerIndex - 1) && !this.isLoading(centerIndex - 1)) {
-            this.loadChapterHtml(centerIndex - 1).catch(() => {});
+    }
+
+    private prewarmBundleAssets(bundle: ChapterBundlePayload): void {
+        if (typeof fetch !== 'function') return;
+        for (let i = 0; i < bundle.externalCssUrls.length; i++) {
+            const cssUrl = bundle.externalCssUrls[i];
+            if (cssUrl && !this.warmedResourceUrls.has(cssUrl)) {
+                this.warmedResourceUrls.add(cssUrl);
+                fetch(cssUrl).catch(() => {});
+            }
+        }
+        const imgMatch = FIRST_IMG_SRC_REGEX.exec(bundle.sectionHtml);
+        const firstImgSrc = imgMatch?.[1];
+        if (firstImgSrc && !firstImgSrc.startsWith('data:') && !this.warmedResourceUrls.has(firstImgSrc)) {
+            this.warmedResourceUrls.add(firstImgSrc);
+            if (typeof Image === 'function') {
+                const img = new Image();
+                img.src = firstImgSrc;
+            } else {
+                fetch(firstImgSrc).catch(() => {});
+            }
         }
     }
 
     clear(): void {
-        this.rawHtmlCache.clear();
+        this.bundleCache.clear();
         this.loadingPromises.clear();
+        this.warmedResourceUrls.clear();
     }
 }

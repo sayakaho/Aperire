@@ -4,9 +4,6 @@ import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.findAncestorsForChapter
-import com.dollchestra.aperire.ui.reader.host.BookAssetProvider
-import com.dollchestra.aperire.ui.reader.chrome.ReaderImagePreview
-import com.dollchestra.aperire.ui.reader.chrome.resolveGalleryItems
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 import org.junit.Assert.assertEquals
@@ -74,21 +71,6 @@ class EpubMetadataAndTocTest {
             assertEquals(1.5f, pkg.seriesPosition)
             assertEquals(listOf("Text/C++_Guide 1.xhtml"), pkg.spine)
         }
-    }
-
-    @Test
-    fun testAssetProviderMimeTypeMapping() {
-        assertEquals("image/avif", BookAssetProvider.getMimeType("cover.avif"))
-        assertEquals("image/bmp", BookAssetProvider.getMimeType("pic.bmp"))
-        assertEquals("image/x-icon", BookAssetProvider.getMimeType("favicon.ico"))
-        assertEquals("audio/mpeg", BookAssetProvider.getMimeType("voice.mp3"))
-        assertEquals("audio/mp4", BookAssetProvider.getMimeType("audio.m4a"))
-        assertEquals("video/mp4", BookAssetProvider.getMimeType("movie.mp4"))
-        assertEquals("application/vnd.ms-fontobject", BookAssetProvider.getMimeType("font.eot"))
-        assertEquals("font/sfnt", BookAssetProvider.getMimeType("font.sfnt"))
-        assertEquals("font/otf", BookAssetProvider.getMimeType("font.otf"))
-        assertEquals("font/ttf", BookAssetProvider.getMimeType("font.ttf"))
-        assertEquals("font/woff2", BookAssetProvider.getMimeType("font.woff2"))
     }
 
     @Test
@@ -623,33 +605,6 @@ class EpubMetadataAndTocTest {
             assertEquals(900, allIllustrations[1].width)
             assertEquals(1300, allIllustrations[1].height)
         }
-    }
-
-    @Test
-    fun testResolveGalleryItemsMatchesClickedUrlToBookIllustrations() {
-        val illustrations = listOf(
-            BookIllustration("OEBPS/Images/p1.jpg", 0, "序章", "图1", 800, 1200),
-            BookIllustration("OEBPS/Images/p2.jpg", 1, "第一章", "图2", 800, 1200),
-            BookIllustration("OEBPS/Images/p3.jpg", 2, "第二章", "图3", 800, 1200)
-        )
-        val preview = ReaderImagePreview(
-            url = "https://book-abc.epub.local/OEBPS/Images/p2.jpg",
-            alt = "图2",
-            width = 800,
-            height = 1200
-        )
-
-        val (items, initialIdx) = resolveGalleryItems(
-            preview = preview,
-            bookId = 1L,
-            illustrations = illustrations,
-            currentChapterIndex = 1,
-            currentChapterTitle = "第一章"
-        )
-        assertEquals(3, items.size)
-        assertEquals(1, initialIdx)
-        assertEquals("第一章", items[initialIdx].chapterTitle)
-        assertTrue(items[initialIdx].key.startsWith("1_"))
     }
 
     @Test

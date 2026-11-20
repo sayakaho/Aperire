@@ -54,9 +54,21 @@ class EpubArchive private constructor(
 
     private val zipLock = Any()
     private val cacheLock = Any()
+    private val activeForegroundReads = java.util.concurrent.atomic.AtomicInteger(0)
     private val smallResourceCache = object : LruCache<String, ByteArray>(DEFAULT_ARCHIVE_CACHE_BYTES) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
+
+    fun <T> withForegroundPriority(block: () -> T): T {
+        activeForegroundReads.incrementAndGet()
+        try {
+            return block()
+        } finally {
+            activeForegroundReads.decrementAndGet()
+        }
+    }
+
+    fun hasPendingForegroundRead(): Boolean = activeForegroundReads.get() > 0
 
     private class ArchiveEntry(val path: String, val entry: ZipArchiveEntry)
 

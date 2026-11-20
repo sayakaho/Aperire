@@ -4,11 +4,11 @@ import { stageManager } from './stage';
 import {
     _resetInboundBridgeForTesting,
     handleReaderCommand as dispatchInboundBridge,
-    hasPendingNavigation,
     setupInboundBridge
 } from './bridge';
 import { DEFAULT_READER_STATE, readerStore, setMetadata } from './store';
 import type { ReaderInboundCommand } from './bridge';
+import type { ChapterBundlePayload } from './types';
 
 interface Deferred<T = void> {
     promise: Promise<T>;
@@ -490,9 +490,15 @@ class TestIndexHarness {
     }
 }
 
-function buildChapterHtml(chapterIndex: number, blocks = 6): string {
+function buildChapterBundle(chapterIndex: number, blocks = 6, inlineCss = ''): ChapterBundlePayload {
     const paragraphs = Array.from({ length: blocks }, (_, idx) => `<p>Chapter ${chapterIndex} block ${idx}</p>`).join('');
-    return `<html><body><section id="chapter-${chapterIndex}" class="mr-chapter" data-chapter-index="${chapterIndex}">${paragraphs}</section></body></html>`;
+    return {
+        chapterIndex,
+        externalCssUrls: [],
+        inlineCss,
+        bodyClasses: [],
+        sectionHtml: `<section id="chapter-${chapterIndex}" class="mr-chapter" data-chapter-index="${chapterIndex}">${paragraphs}</section>`
+    };
 }
 
 function buildTypographyCmd(overrides?: Partial<Extract<ReaderInboundCommand, { type: 'APPLY_TYPOGRAPHY' }>>): Extract<ReaderInboundCommand, { type: 'APPLY_TYPOGRAPHY' }> {
@@ -539,6 +545,7 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
         (globalThis as any).fetch = () => Promise.resolve({
             ok: false,
             status: 404,
+            json: async () => ({}),
             text: async () => ''
         });
 
@@ -547,14 +554,15 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
         readerStore.update('layout', { mode: 'paged', animation: 'none', scrollOverlapPx: 40 });
         readerStore.update('gestures', { ...DEFAULT_READER_STATE.gestures });
         setMetadata({
+            bookUuid: 'book-test',
             totalChapters: 5,
             minChapterIndex: 0,
             chapterUrls: [
-                'https://book.epub.local/ch0.xhtml',
-                'https://book.epub.local/ch1.xhtml',
-                'https://book.epub.local/ch2.xhtml',
-                'https://book.epub.local/ch3.xhtml',
-                'https://book.epub.local/ch4.xhtml',
+                'https://reader.aperire.local/books/book-test/ch0.xhtml?__chapter=0',
+                'https://reader.aperire.local/books/book-test/ch1.xhtml?__chapter=1',
+                'https://reader.aperire.local/books/book-test/ch2.xhtml?__chapter=2',
+                'https://reader.aperire.local/books/book-test/ch3.xhtml?__chapter=3',
+                'https://reader.aperire.local/books/book-test/ch4.xhtml?__chapter=4',
             ]
         });
     });
@@ -583,9 +591,14 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
     });
 
     async function settleChapterZeroAtOffset(offsetX = 416): Promise<void> {
-        harness.mountInitialSection(0);
-        stageManager.initFirstChapter(0, 0, undefined, 1);
+        stageManager.cache.set(0, buildChapterBundle(0));
+        const navPromise = stageManager.navigate({
+            requestId: 1,
+            chapterIndex: 0,
+            url: 'https://reader.aperire.local/books/book-test/ch0.xhtml?__chapter=0'
+        });
         await harness.flushAllRafs();
+        await navPromise;
         if (offsetX > 0) {
             stageManager.pagedLayout.scrollToOffset(offsetX);
         }
@@ -651,7 +664,7 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
 
     it('should abort APPLY_TYPOGRAPHY reanchor when chapter switches while awaiting document.fonts.ready', async () => {
         await settleChapterZeroAtOffset(416);
-        stageManager.cache.setRawHtml(1, buildChapterHtml(1));
+        stageManager.cache.set(1, buildChapterBundle(1));
         const epochBeforeNav = stageManager.getStageEpoch();
 
         const scrollSpy = spyOn(stageManager, 'scrollToBlock');
@@ -659,11 +672,10 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
 
         handleReaderCommand(buildTypographyCmd({ fontSizePx: 24 }));
 
-        // Direct StageManager transition (simulating boundary swipe / internal navigation)
         const navPromise = stageManager.navigate({
             requestId: 10,
             chapterIndex: 1,
-            url: 'https://book.epub.local/ch1.xhtml',
+            url: 'https://reader.aperire.local/books/book-test/ch1.xhtml?__chapter=1',
             initialProgress: 0.5
         });
         await harness.flushAllRafs();
@@ -711,7 +723,7 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
     it('should abort APPLY_TYPOGRAPHY reanchor when stage is still transitioning when document.fonts.ready resolves', async () => {
         await settleChapterZeroAtOffset(416);
 
-        let resolveFetch!: (val: { ok: boolean; status: number; text: () => Promise<string> }) => void;
+        let resolveFetch!: (val: { ok: boolean; status: number; json: () => Promise<ChapterBundlePayload> }) => void;
         (globalThis as any).fetch = () => new Promise((res) => {
             resolveFetch = res;
         });
@@ -724,7 +736,7 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
         const navPromise = stageManager.navigate({
             requestId: 11,
             chapterIndex: 2,
-            url: 'https://book.epub.local/ch2.xhtml'
+            url: 'https://reader.aperire.local/books/book-test/ch2.xhtml?__chapter=2'
         });
         expect(stageManager.isStageSettled()).toBe(false);
 
@@ -735,7 +747,7 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
         resolveFetch({
             ok: true,
             status: 200,
-            text: async () => buildChapterHtml(2)
+            json: async () => buildChapterBundle(2)
         });
         await harness.flushAllRafs();
         await navPromise;
@@ -746,12 +758,11 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
 
     it('should abort APPLY_CUSTOM_CSS reanchor when chapter switch or same-chapter stageEpoch increment happens during rAF wait', async () => {
         await settleChapterZeroAtOffset(416);
-        stageManager.cache.setRawHtml(1, buildChapterHtml(1));
+        stageManager.cache.set(1, buildChapterBundle(1));
 
         const scrollSpy = spyOn(stageManager, 'scrollToBlock');
         spies.push(scrollSpy);
 
-        // Case 1: same-chapter restoreProgress increments stageEpoch before pending rAF executes
         handleReaderCommand({ type: 'APPLY_CUSTOM_CSS', cssText: 'p { color: navy; }' });
         expect(harness.rafQueue.size).toBeGreaterThan(0);
 
@@ -762,7 +773,6 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
         expect(scrollSpy).not.toHaveBeenCalled();
         expect(stageManager.pagedLayout.getCurrentOffsetX()).toBeGreaterThan(416);
 
-        // Case 2: cross-chapter NAVIGATE command cancels pending APPLY_CUSTOM_CSS rAF immediately
         scrollSpy.mockClear();
         harness.cancelledRafIds.length = 0;
 
@@ -774,7 +784,7 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
             type: 'NAVIGATE',
             requestId: 31,
             chapterIndex: 1,
-            url: 'https://book.epub.local/ch1.xhtml'
+            url: 'https://reader.aperire.local/books/book-test/ch1.xhtml?__chapter=1'
         });
         await harness.flushAllRafs();
 
@@ -911,81 +921,59 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
         expect(scrollSpy).toHaveBeenCalledWith(4);
     });
 
-    it('should initialize chapter 0 in bootstrap when no cross-chapter navigation is pending and skip init when pending NAVIGATE exists', async () => {
-        harness.mountInitialSection(0);
+    it('should bootstrap empty App Shell, emit INIT_READY, switch books via CONFIGURE_BOOK, and clean up via RESET_STAGE', async () => {
         const doc = (globalThis as any).document;
-        const ch0Style = doc.createElement('style');
-        ch0Style.textContent = '.ch0 { color: red; }';
-        doc.head.appendChild(ch0Style);
+        setupInboundBridge(handleReaderCommand);
+        bootstrap();
+        expect(harness.outboundEvents).toContainEqual({ type: 'INIT_READY', data: {} });
+        expect(stageManager.isStageSettled()).toBe(false);
 
-        bootstrap({
-            chapterIndex: 0,
-            initialProgress: 0,
-            initialCharOffset: 0,
-            bgHex: '#ffffff',
-            fgHex: '#000000',
-            fontSizePx: 18,
-            lineHeightMultiplier: 1.6,
-            pageMode: 'paged',
-            pageTurnAnimation: 'none',
-            paraSpacingPx: 12,
-            imgBrightness: 1.0,
-            requestId: 1
-        });
+        dispatchInboundBridge(JSON.stringify({
+            type: 'CONFIGURE_BOOK',
+            bookUuid: 'book-a',
+            totalChapters: 2,
+            minChapterIndex: 0,
+            chapterUrls: ['https://reader.aperire.local/books/book-a/ch0.xhtml?__chapter=0', null]
+        }));
+        stageManager.cache.set(0, buildChapterBundle(0, 6, '.book-a { color: red; }'));
+        dispatchInboundBridge(JSON.stringify({
+            type: 'NAVIGATE',
+            requestId: 10,
+            chapterIndex: 0
+        }));
         await harness.flushAllRafs();
 
         expect(stageManager.isStageSettled()).toBe(true);
         expect(stageManager.getCurrentChapterIndex()).toBe(0);
-        expect(harness.outboundEvents).toContainEqual({ type: 'INIT_READY', data: {} });
-        expect(doc.getElementById('mr-chapter-style')?.textContent).toBe('.ch0 { color: red; }');
-
-        // Reset and simulate a pending cross-chapter NAVIGATE arriving before bootstrap
-        stageManager.destroy();
-        _resetInboundBridgeForTesting();
-        harness.outboundEvents.length = 0;
-        stageManager.cache.setRawHtml(2, buildChapterHtml(2));
-
-        const ch0LeakStyle = doc.createElement('style');
-        ch0LeakStyle.textContent = '.ch0-leak { color: pink; }';
-        doc.head.appendChild(ch0LeakStyle);
-
-        const initSpy = spyOn(stageManager, 'initFirstChapter');
-        spies.push(initSpy);
-
-        dispatchInboundBridge(JSON.stringify({
-            type: 'NAVIGATE',
-            requestId: 99,
-            chapterIndex: 2,
-            url: 'https://book.epub.local/ch2.xhtml'
-        }));
-        expect(hasPendingNavigation(0)).toBe(true);
-
-        setupInboundBridge(handleReaderCommand);
-        bootstrap({
-            chapterIndex: 0,
-            initialProgress: 0,
-            initialCharOffset: 0,
-            bgHex: '#ffffff',
-            fgHex: '#000000',
-            fontSizePx: 18,
-            lineHeightMultiplier: 1.6,
-            pageMode: 'paged',
-            pageTurnAnimation: 'none',
-            paraSpacingPx: 12,
-            imgBrightness: 1.0,
-            requestId: 1
-        });
-        await harness.flushAllRafs();
-
-        expect(initSpy).not.toHaveBeenCalled();
-        expect(harness.headElements).not.toContain(ch0LeakStyle);
-        expect(doc.getElementById('mr-chapter-style')?.textContent).toBe('');
-        expect(stageManager.getCurrentChapterIndex()).toBe(2);
+        expect(doc.getElementById('mr-chapter-style')?.textContent).toBe('.book-a { color: red; }');
         expect(harness.outboundEvents).toContainEqual({
             type: 'NAV_ACK',
-            data: { requestId: 99, chapterIndex: 2, success: true }
+            data: { requestId: 10, chapterIndex: 0, success: true }
         });
-        expect(harness.outboundEvents).toContainEqual({ type: 'INIT_READY', data: {} });
+
+        // Switching to book-b resets stage & cache cleanly while preserving shell
+        dispatchInboundBridge(JSON.stringify({
+            type: 'CONFIGURE_BOOK',
+            bookUuid: 'book-b',
+            totalChapters: 1,
+            minChapterIndex: 0,
+            chapterUrls: ['https://reader.aperire.local/books/book-b/ch0.xhtml?__chapter=0']
+        }));
+        expect(stageManager.isStageSettled()).toBe(false);
+        expect(stageManager.cache.has(0)).toBe(false);
+        expect(doc.getElementById('mr-chapter-style')?.textContent).toBe('');
+        expect(harness.sections.length).toBe(0);
+
+        // Re-navigate and then RESET_STAGE on close
+        stageManager.cache.set(0, buildChapterBundle(0, 4, '.book-b { color: blue; }'));
+        dispatchInboundBridge(JSON.stringify({ type: 'NAVIGATE', requestId: 11, chapterIndex: 0 }));
+        await harness.flushAllRafs();
+        expect(stageManager.isStageSettled()).toBe(true);
+
+        dispatchInboundBridge(JSON.stringify({ type: 'RESET_STAGE' }));
+        expect(stageManager.isStageSettled()).toBe(false);
+        expect(stageManager.cache.has(0)).toBe(false);
+        expect(harness.sections.length).toBe(0);
     });
 
     it('should handle palette, gestures, NAVIGATE errors, and throw on unsupported command types', async () => {

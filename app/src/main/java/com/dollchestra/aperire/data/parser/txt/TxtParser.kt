@@ -6,6 +6,8 @@ import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.WordCounter
+import com.dollchestra.aperire.domain.reader.ChapterBundlePayload
+import com.dollchestra.aperire.domain.reader.ReaderJson
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
@@ -96,6 +98,23 @@ object TxtParser {
         }
         val rawText = String(buffer.array(), 0, totalRead, charset)
         return parseContentToHtml(rawText, chapter.index)
+    }
+
+    fun loadChapterBundleJson(
+        channel: FileChannel,
+        charsetName: String,
+        chapter: Chapter
+    ): String {
+        val sectionHtml = loadChapterHtml(channel, charsetName, chapter)
+        return encodeChapterBundleJson(chapter.index, sectionHtml)
+    }
+
+    fun encodeChapterBundleJson(chapterIndex: Int, sectionHtml: String): String {
+        val payload = ChapterBundlePayload(
+            chapterIndex = chapterIndex,
+            sectionHtml = sectionHtml
+        )
+        return ReaderJson.encodeToString(ChapterBundlePayload.serializer(), payload)
     }
 
     fun loadChapterHtml(

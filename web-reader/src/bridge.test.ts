@@ -4,7 +4,6 @@ import {
     setupInboundBridge,
     markInboundReady,
     handleReaderCommand,
-    hasPendingNavigation,
     _resetInboundBridgeForTesting,
     Bridge,
     type ReaderInboundCommand
@@ -21,7 +20,7 @@ describe('WebReader Bridge & Inbound Validation', () => {
                 type: 'NAVIGATE',
                 requestId: 1,
                 chapterIndex: 0,
-                url: 'http://localhost/ch0.xhtml',
+                url: 'https://reader.aperire.local/books/b1/ch0.xhtml?__chapter=0',
                 direction: 'next',
                 toEnd: false
             };
@@ -33,7 +32,7 @@ describe('WebReader Bridge & Inbound Validation', () => {
                 type: 'NAVIGATE',
                 requestId: 1,
                 chapterIndex: -1,
-                url: 'http://localhost/ch0.xhtml'
+                url: 'https://reader.aperire.local/books/b1/ch0.xhtml'
             };
             expect(validateInboundCommand(cmd)).toBe(false);
         });
@@ -50,6 +49,18 @@ describe('WebReader Bridge & Inbound Validation', () => {
                 initialProgress: 0.5
             };
             expect(validateInboundCommand(cmd)).toBe(true);
+        });
+
+        it('should validate CONFIGURE_BOOK and RESET_STAGE commands', () => {
+            expect(validateInboundCommand({
+                type: 'CONFIGURE_BOOK',
+                bookUuid: 'uuid-1',
+                totalChapters: 10,
+                minChapterIndex: 0,
+                chapterUrls: ['https://reader.aperire.local/books/uuid-1/ch0.xhtml?__chapter=0']
+            })).toBe(true);
+            expect(validateInboundCommand({ type: 'CONFIGURE_BOOK', bookUuid: 'uuid-1' })).toBe(false);
+            expect(validateInboundCommand({ type: 'RESET_STAGE' })).toBe(true);
         });
 
         it('should validate styling and typography commands', () => {
@@ -76,7 +87,7 @@ describe('WebReader Bridge & Inbound Validation', () => {
                 type: 'NAVIGATE',
                 requestId: 10,
                 chapterIndex: 1,
-                url: 'http://localhost/ch1.xhtml',
+                url: 'https://reader.aperire.local/books/b1/ch1.xhtml',
                 direction: 'next',
                 toEnd: false
             }));
@@ -89,27 +100,7 @@ describe('WebReader Bridge & Inbound Validation', () => {
         });
     });
 
-    describe('Navigation & Progress Outbound Safeguards', () => {
-        it('hasPendingNavigation should exclude same-chapter NAVIGATE', () => {
-            handleReaderCommand(JSON.stringify({
-                type: 'NAVIGATE',
-                requestId: 1,
-                chapterIndex: 0,
-                initialProgress: 0.5
-            }));
-            expect(hasPendingNavigation(0)).toBe(false);
-
-            handleReaderCommand(JSON.stringify({
-                type: 'NAVIGATE',
-                requestId: 2,
-                chapterIndex: 1,
-                url: 'http://localhost/ch1.xhtml',
-                direction: 'next',
-                toEnd: false
-            }));
-            expect(hasPendingNavigation(0)).toBe(true);
-        });
-
+    describe('Progress Outbound Safeguards', () => {
         it('Bridge.onProgressUpdate should block invalid or negative chapterIndex', () => {
             const events: any[] = [];
             const hadWindow = 'window' in globalThis;

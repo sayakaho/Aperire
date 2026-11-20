@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
-import { StageManager, normalizeDocumentHeadStyles } from './index';
-import { _resetInboundBridgeForTesting, handleReaderCommand, hasPendingNavigation } from '../bridge';
+import { StageManager } from './index';
+import { _resetInboundBridgeForTesting } from '../bridge';
 import { DEFAULT_READER_STATE, readerStore, setMetadata } from '../store';
 import { clearSelection, isSelectionActive, syncSelectionCoordinates } from '../selection';
+import type { ChapterBundlePayload } from '../types';
 
 interface PendingImageHandle {
     src: string;
@@ -32,6 +33,7 @@ interface MockElement {
     getAttribute: (name: string) => string | null;
     setAttribute: (name: string, val: string) => void;
     appendChild: (child: MockElement) => MockElement;
+    insertBefore: (newChild: MockElement, refChild: MockElement | null) => MockElement;
     remove: () => void;
     replaceWith: (replacement: MockElement) => void;
     querySelector: (selector: string) => MockElement | null;
@@ -122,6 +124,9 @@ class TestStageHarness {
             if (selector.includes('p, h1')) {
                 return el.tagName === 'P';
             }
+            if (selector === 'link[data-mr-chapter-css="true"]') {
+                return el.tagName === 'LINK' && el.getAttribute('data-mr-chapter-css') === 'true';
+            }
             if (selector === 'style[data-chapter-index], link[data-chapter-index]') {
                 return (el.tagName === 'STYLE' || el.tagName === 'LINK') && el.getAttribute('data-chapter-index') !== null;
             }
@@ -177,6 +182,21 @@ class TestStageHarness {
                         self.headElements.push(child);
                     }
                     return child;
+                },
+                insertBefore(newChild: MockElement, refChild: MockElement | null) {
+                    newChild.parentNode = el;
+                    const idx = refChild ? el.children.indexOf(refChild) : -1;
+                    if (idx >= 0) {
+                        el.children.splice(idx, 0, newChild);
+                    } else {
+                        el.children.push(newChild);
+                    }
+                    if (el === self.headEl) {
+                        const headIdx = refChild ? self.headElements.indexOf(refChild) : -1;
+                        if (headIdx >= 0) self.headElements.splice(headIdx, 0, newChild);
+                        else self.headElements.push(newChild);
+                    }
+                    return newChild;
                 },
                 remove() {
                     if (el.parentNode) {
@@ -275,11 +295,15 @@ class TestStageHarness {
                     while ((imgMatch = imgRegex.exec(inner)) !== null) {
                         const imgAttrs = imgMatch[1];
                         const srcMatch = /\bsrc=["']([^"']*)["']/.exec(imgAttrs);
+                        const wMatch = /\bwidth=["']([^"']*)["']/.exec(imgAttrs);
+                        const hMatch = /\bheight=["']([^"']*)["']/.exec(imgAttrs);
                         const isSlow = /\bdata-slow=["']true["']/.test(imgAttrs);
                         const img = makeElement('img');
                         const src = srcMatch?.[1] ?? '';
                         img.src = src;
                         img.setAttribute('src', src);
+                        if (wMatch) img.setAttribute('width', wMatch[1]);
+                        if (hMatch) img.setAttribute('height', hMatch[1]);
                         img.complete = !isSlow;
                         img.naturalHeight = isSlow ? 0 : 600;
                         if (isSlow && src) {
@@ -474,11 +498,27 @@ class TestStageHarness {
     }
 }
 
-function buildChapterHtml(chapterIndex: number, options?: { slowImgSrc?: string; blocks?: number }): string {
+function buildChapterBundle(
+    chapterIndex: number,
+    options?: {
+        slowImgSrc?: string;
+        sizedImg?: boolean;
+        blocks?: number;
+        externalCssUrls?: string[];
+        inlineCss?: string;
+    }
+): ChapterBundlePayload {
     const blocksCount = options?.blocks ?? 5;
     const paragraphs = Array.from({ length: blocksCount }, (_, idx) => `<p>Chapter ${chapterIndex} block ${idx}</p>`).join('');
-    const imgTag = options?.slowImgSrc ? `<img data-slow="true" src="${options.slowImgSrc}"/>` : '';
-    return `<html><body><section id="chapter-${chapterIndex}" class="mr-chapter" data-chapter-index="${chapterIndex}">${paragraphs}${imgTag}</section></body></html>`;
+    const sizeAttrs = options?.sizedImg ? ' width="800" height="1200"' : '';
+    const imgTag = options?.slowImgSrc ? `<img data-slow="true" src="${options.slowImgSrc}"${sizeAttrs}/>` : '';
+    return {
+        chapterIndex,
+        externalCssUrls: options?.externalCssUrls ?? [],
+        inlineCss: options?.inlineCss ?? '',
+        bodyClasses: [],
+        sectionHtml: `<section id="chapter-${chapterIndex}" class="mr-chapter" data-chapter-index="${chapterIndex}">${paragraphs}${imgTag}</section>`
+    };
 }
 
 describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimination', () => {
@@ -511,19 +551,21 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         (globalThis as any).fetch = () => Promise.resolve({
             ok: false,
             status: 404,
+            json: async () => ({}),
             text: async () => ''
         });
 
         readerStore.update('layout', { mode: 'paged', animation: 'none', scrollOverlapPx: 40 });
         setMetadata({
+            bookUuid: 'book-test',
             totalChapters: 5,
             minChapterIndex: 0,
             chapterUrls: [
-                'https://book.epub.local/ch0.xhtml',
-                'https://book.epub.local/ch1.xhtml',
-                'https://book.epub.local/ch2.xhtml',
-                'https://book.epub.local/ch3.xhtml',
-                'https://book.epub.local/ch4.xhtml',
+                'https://reader.aperire.local/books/book-test/ch0.xhtml?__chapter=0',
+                'https://reader.aperire.local/books/book-test/ch1.xhtml?__chapter=1',
+                'https://reader.aperire.local/books/book-test/ch2.xhtml?__chapter=2',
+                'https://reader.aperire.local/books/book-test/ch3.xhtml?__chapter=3',
+                'https://reader.aperire.local/books/book-test/ch4.xhtml?__chapter=4',
             ]
         });
 
@@ -546,26 +588,32 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         (globalThis as any).SVGImageElement = origSvgImg;
     });
 
-    it('should invalidate delayed initFirstChapter continuation when navigate supersedes it', async () => {
-        const slowCh0Img = 'https://book.epub.local/slow-ch0.jpg';
-        harness.mountInitialSection(0, { slowImgSrc: slowCh0Img });
-        manager.cache.setRawHtml(1, buildChapterHtml(1));
+    it('should invalidate delayed navigate continuation when a newer navigate supersedes it', async () => {
+        const slowCh0Img = 'https://reader.aperire.local/books/book-test/slow-ch0.jpg';
+        manager.cache.set(0, buildChapterBundle(0, { slowImgSrc: slowCh0Img }));
+        manager.cache.set(1, buildChapterBundle(1));
 
-        manager.initFirstChapter(0, 0.25, 2, 1);
+        const nav0 = manager.navigate({
+            requestId: 1,
+            chapterIndex: 0,
+            url: 'https://reader.aperire.local/books/book-test/ch0.xhtml?__chapter=0',
+            initialProgress: 0.25
+        });
+        await harness.flushMicrotasks();
 
         expect(manager.isTransitioning()).toBe(true);
         expect(manager.isStageInitialized()).toBe(false);
         expect(manager.getStageEpoch()).toBe(1);
 
-        const navPromise = manager.navigate({
+        const nav1 = manager.navigate({
             requestId: 2,
             chapterIndex: 1,
-            url: 'https://book.epub.local/ch1.xhtml',
+            url: 'https://reader.aperire.local/books/book-test/ch1.xhtml?__chapter=1',
             initialProgress: 0.75
         });
 
         await harness.flushAllRafs();
-        await navPromise;
+        await Promise.all([nav0, nav1]);
 
         expect(manager.getCurrentChapterIndex()).toBe(1);
         expect(manager.isStageInitialized()).toBe(true);
@@ -590,7 +638,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         expect(progressChapters.every((idx) => idx === 1)).toBe(true);
     });
 
-    it('should not set isStageInitialized or history.replaceState before loadChapterHtml completes, and roll back cleanly on failure', async () => {
+    it('should not set isStageInitialized or history.replaceState before loadChapter completes, and roll back cleanly on failure', async () => {
         let rejectFetch!: (err: Error) => void;
         (globalThis as any).fetch = () => new Promise((_res, rej) => {
             rejectFetch = rej;
@@ -599,7 +647,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         const navPromise = manager.navigate({
             requestId: 10,
             chapterIndex: 2,
-            url: 'https://book.epub.local/ch2.xhtml'
+            url: 'https://reader.aperire.local/books/book-test/ch2.xhtml?__chapter=2'
         });
 
         expect(manager.isTransitioning()).toBe(true);
@@ -619,8 +667,8 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         });
     });
 
-    it('should roll back cleanly when loadChapterHtml returns null on uninitialized stage', async () => {
-        const loadSpy = spyOn(manager.cache, 'loadChapterHtml').mockResolvedValueOnce(null);
+    it('should roll back cleanly when loadChapter returns null on uninitialized stage', async () => {
+        const loadSpy = spyOn(manager.cache, 'loadChapter').mockResolvedValueOnce(null);
 
         await manager.navigate({
             requestId: 11,
@@ -633,15 +681,17 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         expect(manager.getStagePhase()).toEqual({ kind: 'uninitialized' });
         expect(harness.outboundEvents).toContainEqual({
             type: 'NAV_ACK',
-            data: { requestId: 11, chapterIndex: 2, success: false, error: 'Chapter HTML load failed' }
+            data: { requestId: 11, chapterIndex: 2, success: false, error: 'Chapter bundle load failed' }
         });
         loadSpy.mockRestore();
     });
 
-    it('should preserve previously settled chapter when subsequent navigate fails during loadChapterHtml', async () => {
-        harness.mountInitialSection(0);
-        manager.initFirstChapter(0, 0, undefined, 1);
+    it('should preserve previously settled chapter when subsequent navigate fails during loadChapter', async () => {
+        manager.cache.set(0, buildChapterBundle(0));
+        const initNav = manager.navigate({ requestId: 1, chapterIndex: 0 });
         await harness.flushAllRafs();
+        await initNav;
+        harness.historyCalls.length = 0;
         expect(manager.isStageInitialized()).toBe(true);
         expect(manager.getCurrentChapterIndex()).toBe(0);
 
@@ -650,7 +700,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         await expect(manager.navigate({
             requestId: 12,
             chapterIndex: 3,
-            url: 'https://book.epub.local/ch3.xhtml'
+            url: 'https://reader.aperire.local/books/book-test/ch3.xhtml?__chapter=3'
         })).rejects.toThrow('404 Not Found');
 
         expect(manager.getCurrentChapterIndex()).toBe(0);
@@ -663,17 +713,17 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         });
     });
 
-    it('should defer history.replaceState and settled state until loadChapterHtml + mount + rAF complete', async () => {
-        let resolveFetch!: (val: { ok: boolean; status: number; text: () => Promise<string> }) => void;
+    it('should defer history.replaceState and settled state until loadChapter + mount + rAF complete for unsized images, and skip blocking for pre-sized images', async () => {
+        let resolveFetch!: (val: { ok: boolean; status: number; json: () => Promise<ChapterBundlePayload> }) => void;
         (globalThis as any).fetch = () => new Promise((res) => {
             resolveFetch = res;
         });
 
-        const slowCh2Img = 'https://book.epub.local/slow-ch2.jpg';
+        const slowCh2Img = 'https://reader.aperire.local/books/book-test/slow-ch2.jpg';
         const navPromise = manager.navigate({
             requestId: 15,
             chapterIndex: 2,
-            url: 'https://book.epub.local/ch2.xhtml',
+            url: 'https://reader.aperire.local/books/book-test/ch2.xhtml?__chapter=2',
             initialProgress: 0.5
         });
 
@@ -684,11 +734,11 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         resolveFetch({
             ok: true,
             status: 200,
-            text: async () => buildChapterHtml(2, { slowImgSrc: slowCh2Img })
+            json: async () => buildChapterBundle(2, { slowImgSrc: slowCh2Img, sizedImg: false })
         });
         await harness.flushMicrotasks();
 
-        expect(harness.historyCalls).toEqual(['https://book.epub.local/ch2.xhtml']);
+        expect(harness.historyCalls).toEqual(['https://reader.aperire.local/books/book-test/ch2.xhtml?__chapter=2']);
         expect(manager.isTransitioning()).toBe(true);
         expect(manager.isStageInitialized()).toBe(false);
 
@@ -703,19 +753,37 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
             type: 'NAV_ACK',
             data: { requestId: 15, chapterIndex: 2, success: true }
         });
+
+        const slowSizedImg = 'https://reader.aperire.local/books/book-test/slow-sized-ch3.jpg';
+        manager.cache.set(3, buildChapterBundle(3, { slowImgSrc: slowSizedImg, sizedImg: true }));
+        const navSized = manager.navigate({
+            requestId: 16,
+            chapterIndex: 3,
+            url: 'https://reader.aperire.local/books/book-test/ch3.xhtml?__chapter=3'
+        });
+        await harness.flushAllRafs();
+        await navSized;
+
+        expect(manager.isStageInitialized()).toBe(true);
+        expect(manager.getCurrentChapterIndex()).toBe(3);
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'NAV_ACK',
+            data: { requestId: 16, chapterIndex: 3, success: true }
+        });
     });
 
     it('should hold transition lock during restoreProgress image wait + rAF and block unpositioned 0% progress leaks', async () => {
-        const slowCh0Img = 'https://book.epub.local/slow-restore.jpg';
-        harness.mountInitialSection(0, { slowImgSrc: slowCh0Img });
-        manager.initFirstChapter(0, 0, undefined, 1);
+        const slowCh0Img = 'https://reader.aperire.local/books/book-test/slow-restore.jpg';
+        manager.cache.set(0, buildChapterBundle(0, { slowImgSrc: slowCh0Img }));
+        const initialNav = manager.navigate({ requestId: 1, chapterIndex: 0 });
+        await harness.flushMicrotasks();
         harness.pendingImages.get(slowCh0Img)!.resolveLoad();
         await harness.flushAllRafs();
+        await initialNav;
         harness.outboundEvents.length = 0;
 
-        harness.sections[0].remove();
-        harness.mountInitialSection(0, { slowImgSrc: slowCh0Img });
-
+        const imgEl = harness.sections[0].querySelectorAll('img')[0]!;
+        imgEl.complete = false;
         const restorePromise = manager.restoreProgress(0.65, 3, 20, 0);
 
         expect(manager.isTransitioning()).toBe(true);
@@ -749,9 +817,10 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
     });
 
     it('should release transition lock cleanly if restoreProgress throws inside layout engine', async () => {
-        harness.mountInitialSection(0);
-        manager.initFirstChapter(0, 0, undefined, 1);
+        manager.cache.set(0, buildChapterBundle(0));
+        const initNav = manager.navigate({ requestId: 1, chapterIndex: 0 });
         await harness.flushAllRafs();
+        await initNav;
         harness.outboundEvents.length = 0;
 
         const spy = spyOn(manager.pagedLayout, 'restoreProgress').mockImplementationOnce(() => {
@@ -773,16 +842,16 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
     });
 
     it('should cancel pending transition rAFs when a new stageEpoch begins', async () => {
-        manager.cache.setRawHtml(1, buildChapterHtml(1));
-        manager.cache.setRawHtml(2, buildChapterHtml(2));
+        manager.cache.set(1, buildChapterBundle(1));
+        manager.cache.set(2, buildChapterBundle(2));
 
-        const nav1 = manager.navigate({ requestId: 30, chapterIndex: 1, url: 'https://book.epub.local/ch1.xhtml' });
+        const nav1 = manager.navigate({ requestId: 30, chapterIndex: 1, url: 'https://reader.aperire.local/books/book-test/ch1.xhtml?__chapter=1' });
         await harness.flushMicrotasks();
 
         const pendingBeforeCancel = Array.from(harness.rafQueue.keys());
         expect(pendingBeforeCancel.length).toBeGreaterThan(0);
 
-        const nav2 = manager.navigate({ requestId: 31, chapterIndex: 2, url: 'https://book.epub.local/ch2.xhtml' });
+        const nav2 = manager.navigate({ requestId: 31, chapterIndex: 2, url: 'https://reader.aperire.local/books/book-test/ch2.xhtml?__chapter=2' });
         await harness.flushAllRafs();
 
         await Promise.all([nav1, nav2]);
@@ -795,16 +864,17 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         ]);
     });
 
-    it('should delegate same-chapter navigate during initFirstChapter image wait to restoreProgress without re-fetching chapter 0', async () => {
-        const slowCh0Img = 'https://book.epub.local/slow-same-ch.jpg';
-        harness.mountInitialSection(0, { slowImgSrc: slowCh0Img });
+    it('should delegate same-chapter navigate during pending image wait to restoreProgress without re-fetching chapter 0', async () => {
+        const slowCh0Img = 'https://reader.aperire.local/books/book-test/slow-same-ch.jpg';
+        manager.cache.set(0, buildChapterBundle(0, { slowImgSrc: slowCh0Img }));
         const fetchedUrls: string[] = [];
         (globalThis as any).fetch = (url: string) => {
             fetchedUrls.push(String(url));
-            return Promise.resolve({ ok: false, status: 404, text: async () => '' });
+            return Promise.resolve({ ok: false, status: 404, json: async () => ({}), text: async () => '' });
         };
 
-        manager.initFirstChapter(0, 0, undefined, 1);
+        const firstNav = manager.navigate({ requestId: 1, chapterIndex: 0 });
+        await harness.flushMicrotasks();
         expect(manager.isTransitioning()).toBe(true);
 
         const sameChapterSeek = manager.navigate({
@@ -818,7 +888,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
 
         harness.pendingImages.get(slowCh0Img)!.resolveLoad();
         await harness.flushAllRafs();
-        await sameChapterSeek;
+        await Promise.all([firstNav, sameChapterSeek]);
 
         expect(manager.isTransitioning()).toBe(false);
         expect(manager.isStageInitialized()).toBe(true);
@@ -830,7 +900,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
     });
 
     it('should invalidate pending async continuations and cancel all rAFs on destroy()', async () => {
-        let resolveFetch!: (val: { ok: boolean; status: number; text: () => Promise<string> }) => void;
+        let resolveFetch!: (val: { ok: boolean; status: number; json: () => Promise<ChapterBundlePayload> }) => void;
         (globalThis as any).fetch = () => new Promise((res) => {
             resolveFetch = res;
         });
@@ -838,7 +908,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         const navPromise = manager.navigate({
             requestId: 50,
             chapterIndex: 1,
-            url: 'https://book.epub.local/ch1.xhtml'
+            url: 'https://reader.aperire.local/books/book-test/ch1.xhtml?__chapter=1'
         });
 
         manager.destroy();
@@ -846,7 +916,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         resolveFetch({
             ok: true,
             status: 200,
-            text: async () => buildChapterHtml(1)
+            json: async () => buildChapterBundle(1)
         });
         await harness.flushAllRafs();
         await navPromise;
@@ -857,9 +927,9 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         expect(harness.outboundEvents).toEqual([]);
     });
 
-    it('should invalidate stale navigate whose loadChapterHtml resolves or rejects after a newer epoch begins', async () => {
+    it('should invalidate stale navigate whose loadChapter resolves or rejects after a newer epoch begins', async () => {
         let rejectCh1!: (err: Error) => void;
-        let resolveCh2!: (val: { ok: boolean; status: number; text: () => Promise<string> }) => void;
+        let resolveCh2!: (val: { ok: boolean; status: number; json: () => Promise<ChapterBundlePayload> }) => void;
 
         (globalThis as any).fetch = (url: string) => {
             if (url.includes('ch1')) {
@@ -868,13 +938,12 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
             if (url.includes('ch2')) {
                 return new Promise((res) => { resolveCh2 = res; });
             }
-            return Promise.resolve({ ok: false, status: 404, text: async () => '' });
+            return Promise.resolve({ ok: false, status: 404, json: async () => ({}), text: async () => '' });
         };
 
-        const nav1 = manager.navigate({ requestId: 60, chapterIndex: 1, url: 'https://book.epub.local/ch1.xhtml' });
-        const nav2 = manager.navigate({ requestId: 61, chapterIndex: 2, url: 'https://book.epub.local/ch2.xhtml' });
+        const nav1 = manager.navigate({ requestId: 60, chapterIndex: 1, url: 'https://reader.aperire.local/books/book-test/ch1.xhtml?__chapter=1' });
+        const nav2 = manager.navigate({ requestId: 61, chapterIndex: 2, url: 'https://reader.aperire.local/books/book-test/ch2.xhtml?__chapter=2' });
 
-        // Old fetch rejects after nav2 has incremented stageEpoch
         rejectCh1(new Error('Stale ch1 timeout'));
         await expect(nav1).resolves.toBeUndefined();
         expect(manager.isTransitioning()).toBe(true);
@@ -883,7 +952,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         resolveCh2({
             ok: true,
             status: 200,
-            text: async () => buildChapterHtml(2)
+            json: async () => buildChapterBundle(2)
         });
         await harness.flushAllRafs();
         await nav2;
@@ -891,23 +960,16 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         expect(manager.getCurrentChapterIndex()).toBe(2);
         expect(manager.isTransitioning()).toBe(false);
         expect(manager.isStageInitialized()).toBe(true);
-        expect(harness.historyCalls).toEqual(['https://book.epub.local/ch2.xhtml']);
+        expect(harness.historyCalls).toEqual(['https://reader.aperire.local/books/book-test/ch2.xhtml?__chapter=2']);
         expect(harness.outboundEvents.filter((e) => e.type === 'NAV_ACK')).toEqual([
             { type: 'NAV_ACK', data: { requestId: 61, chapterIndex: 2, success: true } }
         ]);
     });
 
     it('should abort stale restoreProgress without unlocking or corrupting a superseding navigate', async () => {
-        const slowCh0Img = 'https://book.epub.local/slow-restore-race.jpg';
+        const slowCh0Img = 'https://reader.aperire.local/books/book-test/slow-restore-race.jpg';
         harness.mountInitialSection(0, { slowImgSrc: slowCh0Img });
-        manager.initFirstChapter(0, 0, undefined, 1);
-        harness.pendingImages.get(slowCh0Img)!.resolveLoad();
-        await harness.flushAllRafs();
-        harness.outboundEvents.length = 0;
-
-        harness.sections[0].remove();
-        harness.mountInitialSection(0, { slowImgSrc: slowCh0Img });
-        manager.cache.setRawHtml(1, buildChapterHtml(1));
+        manager.cache.set(1, buildChapterBundle(1));
 
         const staleRestore = manager.restoreProgress(0.8, undefined, 70, 0);
         expect(manager.isTransitioning()).toBe(true);
@@ -933,175 +995,49 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         ]);
     });
 
-    it('should throw cleanly without wedging lock when initFirstChapter cannot find terminal section', () => {
-        expect(() => manager.initFirstChapter(0)).toThrow('[StageManager] Missing terminal stage section for chapter 0');
+    it('should reuse identical external chapter stylesheet links across chapters and reset cleanly via resetStage()', async () => {
+        const doc = (globalThis as any).document;
+        const styleEl = doc.createElement('style');
+        styleEl.id = 'mr-chapter-style';
+        doc.head.appendChild(styleEl);
+
+        const sharedCss = 'https://reader.aperire.local/books/book-test/Styles/main.css';
+        manager.cache.set(0, buildChapterBundle(0, { externalCssUrls: [sharedCss], inlineCss: '.ch0 { color: red; }' }));
+        manager.cache.set(1, buildChapterBundle(1, { externalCssUrls: [sharedCss], inlineCss: '.ch1 { color: blue; }' }));
+
+        const nav0 = manager.navigate({ requestId: 80, chapterIndex: 0 });
+        await harness.flushAllRafs();
+        await nav0;
+
+        const linksAfterCh0 = doc.head.querySelectorAll('link[data-mr-chapter-css="true"]');
+        expect(linksAfterCh0.length).toBe(1);
+        expect(linksAfterCh0[0].getAttribute('href')).toBe(sharedCss);
+        expect(styleEl.textContent).toBe('.ch0 { color: red; }');
+
+        const nav1 = manager.navigate({ requestId: 81, chapterIndex: 1 });
+        await harness.flushAllRafs();
+        await nav1;
+
+        const linksAfterCh1 = doc.head.querySelectorAll('link[data-mr-chapter-css="true"]');
+        expect(linksAfterCh1.length).toBe(1);
+        expect(linksAfterCh1[0]).toBe(linksAfterCh0[0]);
+        expect(styleEl.textContent).toBe('.ch1 { color: blue; }');
+
+        manager.resetStage();
+        expect(doc.head.querySelectorAll('link[data-mr-chapter-css="true"]').length).toBe(0);
+        expect(styleEl.textContent).toBe('');
+        expect(harness.sections.length).toBe(0);
+        expect(manager.cache.has(0)).toBe(false);
         expect(manager.isStageInitialized()).toBe(false);
-        expect(manager.isTransitioning()).toBe(false);
-        expect(manager.getStagePhase()).toEqual({ kind: 'uninitialized' });
-    });
-
-    it('should converge chapter 0 head styles into #mr-chapter-style idempotently without clearing on repeated calls', async () => {
-        harness.mountInitialSection(0);
-        const doc = (globalThis as any).document;
-
-        const platformLink = doc.createElement('link');
-        platformLink.setAttribute('rel', 'stylesheet');
-        platformLink.setAttribute('href', 'https://book.epub.local/__aperire_theme.css');
-        doc.head.appendChild(platformLink);
-
-        const chapterLink = doc.createElement('link');
-        chapterLink.setAttribute('rel', 'stylesheet');
-        chapterLink.setAttribute('href', 'https://book.epub.local/styles/ch0-base.css');
-        doc.head.appendChild(chapterLink);
-
-        const initialThemeStyle = doc.createElement('style');
-        initialThemeStyle.id = 'mr-initial-theme';
-        initialThemeStyle.textContent = 'html { background: #fff !important; }';
-        doc.head.appendChild(initialThemeStyle);
-
-        const chapterStyle = doc.createElement('style');
-        chapterStyle.textContent = '@charset "utf-8";\n.ch0-title { color: crimson; }';
-        doc.head.appendChild(chapterStyle);
-
-        const customFontsStyle = doc.createElement('style');
-        customFontsStyle.id = 'mr-custom-fonts';
-        customFontsStyle.textContent = '@font-face { font-family: "Custom"; }';
-        doc.head.appendChild(customFontsStyle);
-
-        const customCssStyle = doc.createElement('style');
-        customCssStyle.id = 'mr-custom-css';
-        customCssStyle.textContent = '.user-override { opacity: 0.9; }';
-        doc.head.appendChild(customCssStyle);
-
-        expect(hasPendingNavigation(0)).toBe(false);
-
-        normalizeDocumentHeadStyles(true);
-
-        const expectedCss = '@import url("https://book.epub.local/styles/ch0-base.css");\n.ch0-title { color: crimson; }';
-        expect(harness.headElements).not.toContain(chapterLink);
-        expect(harness.headElements).not.toContain(chapterStyle);
-        expect(harness.headElements).toContain(platformLink);
-        expect(harness.headElements).toContain(customFontsStyle);
-        expect(harness.headElements).toContain(customCssStyle);
-        expect(doc.getElementById('mr-chapter-style')?.textContent).toBe(expectedCss);
-
-        normalizeDocumentHeadStyles(true);
-        manager.initFirstChapter(0, 0, undefined, 1);
-        await harness.flushAllRafs();
-
-        expect(manager.isStageInitialized()).toBe(true);
-        expect(manager.getCurrentChapterIndex()).toBe(0);
-        expect(doc.getElementById('mr-initial-theme')).toBeNull();
-        expect(doc.getElementById('mr-chapter-style')?.textContent).toBe(expectedCss);
-    });
-
-    it('should purge chapter 0 head styles and clear #mr-chapter-style when skipping initFirstChapter due to pending NAVIGATE', async () => {
-        harness.mountInitialSection(0);
-        const doc = (globalThis as any).document;
-
-        const platformLink = doc.createElement('link');
-        platformLink.setAttribute('rel', 'stylesheet');
-        platformLink.setAttribute('href', 'https://book.epub.local/__aperire_theme.css');
-        doc.head.appendChild(platformLink);
-
-        const chapterLink = doc.createElement('link');
-        chapterLink.setAttribute('rel', 'stylesheet');
-        chapterLink.setAttribute('href', 'https://book.epub.local/styles/ch0-leak.css');
-        doc.head.appendChild(chapterLink);
-
-        const chapterInlineStyle = doc.createElement('style');
-        chapterInlineStyle.textContent = '.ch0-leak { background: yellow !important; }';
-        doc.head.appendChild(chapterInlineStyle);
-
-        const chapterAttrStyle = doc.createElement('style');
-        chapterAttrStyle.setAttribute('data-chapter-index', '0');
-        chapterAttrStyle.textContent = '.ch0-attr-leak { font-weight: bold; }';
-        doc.head.appendChild(chapterAttrStyle);
-
-        const existingChapterStyle = doc.createElement('style');
-        existingChapterStyle.id = 'mr-chapter-style';
-        existingChapterStyle.textContent = '.stale-ch0 { color: pink; }';
-        doc.head.appendChild(existingChapterStyle);
-
-        const customCssStyle = doc.createElement('style');
-        customCssStyle.id = 'mr-custom-css';
-        customCssStyle.textContent = '.user-override { opacity: 0.9; }';
-        doc.head.appendChild(customCssStyle);
-
-        handleReaderCommand(JSON.stringify({
-            type: 'NAVIGATE',
-            requestId: 88,
-            chapterIndex: 2,
-            url: 'https://book.epub.local/ch2.xhtml'
-        }));
-        expect(hasPendingNavigation(0)).toBe(true);
-
-        normalizeDocumentHeadStyles(false);
-
-        expect(harness.headElements).not.toContain(chapterLink);
-        expect(harness.headElements).not.toContain(chapterInlineStyle);
-        expect(harness.headElements).not.toContain(chapterAttrStyle);
-        expect(harness.headElements).toContain(platformLink);
-        expect(harness.headElements).toContain(customCssStyle);
-        expect(doc.getElementById('mr-chapter-style')?.textContent).toBe('');
-
-        manager.cache.setRawHtml(
-            2,
-            '<html><head><style>.ch2-only { color: green; }</style></head><body><section id="chapter-2" class="mr-chapter" data-chapter-index="2"><p>Chapter 2</p></section></body></html>'
-        );
-        const navPromise = manager.navigate({
-            requestId: 88,
-            chapterIndex: 2,
-            url: 'https://book.epub.local/ch2.xhtml'
-        });
-        await harness.flushAllRafs();
-        await navPromise;
-
-        expect(manager.getCurrentChapterIndex()).toBe(2);
-        expect(harness.headElements).not.toContain(chapterLink);
-        expect(harness.headElements).not.toContain(chapterInlineStyle);
-        expect(harness.headElements).not.toContain(chapterAttrStyle);
-        expect(doc.getElementById('mr-chapter-style')?.textContent).toBe('.ch2-only { color: green; }');
-    });
-
-    it('should force clear active selection at initFirstChapter entry including missing-section reset', async () => {
-        harness.mountInitialSection(0);
-        harness.activateSelection('Chapter 0 selection');
-        expect(isSelectionActive()).toBe(true);
-        harness.outboundEvents.length = 0;
-
-        manager.initFirstChapter(0, 0, undefined, 1);
-
-        expect(isSelectionActive()).toBe(false);
-        expect(harness.selectionCollapsed).toBe(true);
-        expect(harness.removeAllRangesCalls).toBe(1);
-        expect(harness.outboundEvents).toContainEqual({
-            type: 'TEXT_SELECTION_CHANGED',
-            data: { active: false }
-        });
-
-        await harness.flushAllRafs();
-
-        // Missing section reset path must also clear any active selection before throwing
-        harness.sections[0].remove();
-        harness.activateSelection('Orphan selection');
-        expect(isSelectionActive()).toBe(true);
-        harness.outboundEvents.length = 0;
-
-        expect(() => manager.initFirstChapter(4)).toThrow('[StageManager] Missing terminal stage section for chapter 4');
-        expect(isSelectionActive()).toBe(false);
-        expect(harness.outboundEvents).toContainEqual({
-            type: 'TEXT_SELECTION_CHANGED',
-            data: { active: false }
-        });
     });
 
     it('should force clear active selection before async load and before mount on cross-chapter navigate()', async () => {
-        harness.mountInitialSection(0);
-        manager.initFirstChapter(0, 0, undefined, 1);
+        manager.cache.set(0, buildChapterBundle(0));
+        const initNav = manager.navigate({ requestId: 1, chapterIndex: 0 });
         await harness.flushAllRafs();
+        await initNav;
 
-        let resolveFetch!: (val: { ok: boolean; status: number; text: () => Promise<string> }) => void;
+        let resolveFetch!: (val: { ok: boolean; status: number; json: () => Promise<ChapterBundlePayload> }) => void;
         (globalThis as any).fetch = () => new Promise((res) => {
             resolveFetch = res;
         });
@@ -1113,10 +1049,9 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         const navPromise = manager.navigate({
             requestId: 100,
             chapterIndex: 1,
-            url: 'https://book.epub.local/ch1.xhtml'
+            url: 'https://reader.aperire.local/books/book-test/ch1.xhtml?__chapter=1'
         });
 
-        // Must clear immediately at navigate entry before fetch settles
         expect(isSelectionActive()).toBe(false);
         expect(harness.selectionCollapsed).toBe(true);
         expect(harness.outboundEvents).toContainEqual({
@@ -1124,7 +1059,6 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
             data: { active: false }
         });
 
-        // Simulate user selecting text again while chapter 1 HTML is still loading
         harness.activateSelection('Mid-flight selection');
         expect(isSelectionActive()).toBe(true);
         harness.outboundEvents.length = 0;
@@ -1132,7 +1066,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         resolveFetch({
             ok: true,
             status: 200,
-            text: async () => buildChapterHtml(1)
+            json: async () => buildChapterBundle(1)
         });
         await harness.flushAllRafs();
         await navPromise;
@@ -1147,9 +1081,10 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
     });
 
     it('should force clear active selection on same-chapter navigate() and direct restoreProgress()', async () => {
-        harness.mountInitialSection(0);
-        manager.initFirstChapter(0, 0, undefined, 1);
+        manager.cache.set(0, buildChapterBundle(0));
+        const initNav = manager.navigate({ requestId: 1, chapterIndex: 0 });
         await harness.flushAllRafs();
+        await initNav;
 
         harness.activateSelection('Same chapter jump selection');
         expect(isSelectionActive()).toBe(true);
@@ -1186,11 +1121,11 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
     });
 
     it('should force clear active selection on onPageModeChanged() before re-mounting layout engine', async () => {
-        harness.mountInitialSection(0);
-        manager.initFirstChapter(0, 0, undefined, 1);
+        manager.cache.set(0, buildChapterBundle(0));
+        const initNav = manager.navigate({ requestId: 1, chapterIndex: 0 });
         await harness.flushAllRafs();
+        await initNav;
 
-        // 1. Paged -> Scroll transition
         harness.activateSelection('Before scroll switch');
         expect(isSelectionActive()).toBe(true);
         harness.outboundEvents.length = 0;
@@ -1215,7 +1150,6 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         mountSpy.mockRestore();
         restoreSpy.mockRestore();
 
-        // 2. Scroll -> Paged transition
         const visibleSpy = spyOn(manager.scrollLayout, 'getVisibleBlockIndex').mockReturnValueOnce(1);
         harness.activateSelection('Before paged switch');
         expect(isSelectionActive()).toBe(true);
@@ -1235,9 +1169,10 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
     });
 
     it('should force clear active selection on destroy()', async () => {
-        harness.mountInitialSection(0);
-        manager.initFirstChapter(0, 0, undefined, 1);
+        manager.cache.set(0, buildChapterBundle(0));
+        const initNav = manager.navigate({ requestId: 1, chapterIndex: 0 });
         await harness.flushAllRafs();
+        await initNav;
 
         harness.activateSelection('Selection at destroy');
         expect(isSelectionActive()).toBe(true);

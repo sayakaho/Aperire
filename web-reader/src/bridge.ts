@@ -1,15 +1,9 @@
-import type { TapConfig, InitialReaderConfig, PageMode, PageTurnAnimationType, CustomFontDto } from './types';
+import type { TapConfig, PageMode, PageTurnAnimationType, CustomFontDto } from './types';
 
-/**
- * Android 宿主注入的 JavascriptInterface 接口定义
- */
 export interface NativeBridge {
     onNativeEvent(type: string, payloadJson: string): void;
 }
 
-/**
- * Web Reader 向 Native 宿主上报的强类型事件映射表
- */
 export interface ReaderOutboundEventMap {
     INIT_READY: Record<string, never>;
     NAV_ACK: { requestId: number; chapterIndex: number; success?: boolean; error?: string };
@@ -61,6 +55,18 @@ export interface ReaderOutboundEventMap {
 }
 
 export type ReaderOutboundType = keyof ReaderOutboundEventMap;
+
+export interface InboundConfigureBookCommand {
+    type: 'CONFIGURE_BOOK';
+    bookUuid: string;
+    totalChapters: number;
+    minChapterIndex: number;
+    chapterUrls: (string | null)[];
+}
+
+export interface InboundResetStageCommand {
+    type: 'RESET_STAGE';
+}
 
 export interface InboundApplyPaletteCommand {
     type: 'APPLY_PALETTE';
@@ -125,6 +131,8 @@ export interface InboundClearSelectionCommand {
 }
 
 export type ReaderInboundCommand =
+    | InboundConfigureBookCommand
+    | InboundResetStageCommand
     | InboundApplyPaletteCommand
     | InboundApplyTypographyCommand
     | InboundApplyCustomCssCommand
@@ -137,18 +145,13 @@ export type ReaderInboundCommand =
 declare global {
     interface Window {
         ReaderBridge?: NativeBridge;
-        __INITIAL_CONFIG__?: InitialReaderConfig;
         onReaderCommand?(cmd: string | ReaderInboundCommand): void;
     }
 }
 
 function getBridge(): NativeBridge | null {
     if (typeof window === 'undefined') return null;
-    const bridge = window.ReaderBridge;
-    if (!bridge) {
-        return null;
-    }
-    return bridge;
+    return window.ReaderBridge ?? null;
 }
 
 let progressRafId: number | null = null;
@@ -333,12 +336,18 @@ function drainPendingCommands(): void {
     }
 }
 
-/**
- * 校验入站指令关键字段结构合法性 (Boundary Validation)
- */
 export function validateInboundCommand(cmd: any): boolean {
     if (!cmd || typeof cmd !== 'object' || typeof cmd.type !== 'string') return false;
     switch (cmd.type) {
+        case 'CONFIGURE_BOOK':
+            return (
+                typeof cmd.bookUuid === 'string' &&
+                typeof cmd.totalChapters === 'number' &&
+                typeof cmd.minChapterIndex === 'number' &&
+                Array.isArray(cmd.chapterUrls)
+            );
+        case 'RESET_STAGE':
+            return true;
         case 'NAVIGATE':
             return (
                 typeof cmd.requestId === 'number' &&
@@ -364,17 +373,11 @@ export function validateInboundCommand(cmd: any): boolean {
     }
 }
 
-/**
- * 注册统一入站指令分发器 (Inbound)
- */
 export function setupInboundBridge(dispatcher: CommandDispatcher): void {
     commandDispatcher = dispatcher;
     drainPendingCommands();
 }
 
-/**
- * 标记阅读器主舞台/DOM 已就绪，并按序回放就绪前缓冲的入站指令
- */
 export function markInboundReady(): void {
     isClientReady = true;
     drainPendingCommands();
@@ -395,16 +398,6 @@ export function _resetInboundBridgeForTesting(): void {
     }
     pendingProgressPayload = null;
     lastDispatchedProgress = null;
-}
-
-/**
- * 检查当前是否有尚未回放的跨章跳转导航指令 (NAVIGATE_TO 且目标章节不是当前初始章)
- * 注意：RESTORE_PROGRESS 为同章进度定位，绝不能视作跨章导航，首屏必须照常初始化舞台 DOM。
- */
-export function hasPendingNavigation(currentChapterIndex?: number): boolean {
-    return pendingCommands.some(
-        (c) => c.type === 'NAVIGATE' && (currentChapterIndex === undefined || c.chapterIndex !== currentChapterIndex)
-    );
 }
 
 export function handleReaderCommand(cmd: string | ReaderInboundCommand): void {

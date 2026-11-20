@@ -4,10 +4,13 @@ import androidx.collection.LruCache
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.WordCounter
+import com.dollchestra.aperire.domain.reader.ChapterBundlePayload
+import com.dollchestra.aperire.domain.reader.ReaderJson
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import org.jsoup.Jsoup
 import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
 
 /**
  * 单个章节在清洗处理过程中伴随收获的字数与真实有序插画快照。
@@ -27,7 +30,7 @@ data class ChapterHarvest(
  * - 负责相对 URL 绝对化变基（以 "/" 绝对根路径重定向）、XML Prolog 剥离、SVG 单图容器升级为 HTML5 <img> 标签；
  * - 负责为未显式标注尺寸的图片提取真实固有像素尺寸并注入宽高属性，杜绝排版渲染累计布局偏移（CLS）；
  * - 负责将章节正文前置包装至规范的标准章节节点结构 (`<section class="mr-chapter">`) 中，避免下游客户端执行二次 DOM 重排；
- * - 不负责拦截 WebView 网络资源请求（由 [com.dollchestra.aperire.ui.reader.host.BookAssetProvider] 负责）。
+ * - 不负责拦截 WebView 网络资源请求（由 [com.dollchestra.aperire.ui.reader.engine.BookAssetProvider] 负责）。
  *
  * 生命周期与托管约束：
  * - 通常由单例提供者或仓储层持有，内部维护最大 [maxCacheEntries] 的已清洗 HTML 字符串 LRU 缓存。
@@ -39,21 +42,24 @@ class EpubChapterPipeline(
     maxCacheBytes: Int = DEFAULT_CACHE_BYTES
 ) {
     private data class CachedChapter(
-        val html: String,
+        val bundleJson: String,
+        val fullHtml: String?,
         val harvest: ChapterHarvest
     )
 
     private val processedChapterCache = object : LruCache<String, CachedChapter>(maxCacheBytes) {
-        override fun sizeOf(key: String, value: CachedChapter): Int = value.html.length * 2
+        override fun sizeOf(key: String, value: CachedChapter): Int =
+            (value.bundleJson.length + (value.fullHtml?.length ?: 0)) * 2
     }
     private val imageDimensionsCache = LruCache<String, Pair<Int, Int>>(512)
 
-    /**
-     * 清空已清洗章节 HTML 与图片尺寸的内存 LRU 缓存。
-     */
     fun clearCache() {
         processedChapterCache.evictAll()
         imageDimensionsCache.evictAll()
+    }
+
+    fun trimToSize(maxBytes: Int) {
+        processedChapterCache.trimToSize(maxBytes.coerceAtLeast(0))
     }
 
     private fun findMatchingChapter(
@@ -77,6 +83,44 @@ class EpubChapterPipeline(
         }
     }
 
+    fun processChapterBundleJson(
+        archive: EpubArchive,
+        bookId: Long,
+        targetPath: String,
+        chapters: List<Chapter> = emptyList(),
+        resolvedChapter: Chapter? = null,
+        resourcePrefix: String = "/"
+    ): String {
+        return processAndHarvestBundle(
+            archive = archive,
+            bookId = bookId,
+            targetPath = targetPath,
+            chapters = chapters,
+            resolvedChapter = resolvedChapter,
+            resourcePrefix = resourcePrefix
+        ).first
+    }
+
+    fun processAndHarvestBundle(
+        archive: EpubArchive,
+        bookId: Long,
+        targetPath: String,
+        chapters: List<Chapter> = emptyList(),
+        resolvedChapter: Chapter? = null,
+        resourcePrefix: String = "/"
+    ): Pair<String, ChapterHarvest> {
+        val entry = processAndHarvestInternal(
+            archive = archive,
+            bookId = bookId,
+            targetPath = targetPath,
+            chapters = chapters,
+            resolvedChapter = resolvedChapter,
+            resourcePrefix = normalizeResourcePrefix(resourcePrefix),
+            includeFullHtml = false
+        )
+        return entry.bundleJson to entry.harvest
+    }
+
     /**
      * 获取指定章节处理后的完整 HTML 字符串。
      * 若已在内存 LRU 缓存中则直接零 I/O 命中返回，未命中时执行清洗、变基与包装。
@@ -86,9 +130,10 @@ class EpubChapterPipeline(
         bookId: Long,
         targetPath: String,
         chapters: List<Chapter> = emptyList(),
-        resolvedChapter: Chapter? = null
+        resolvedChapter: Chapter? = null,
+        resourcePrefix: String = "/"
     ): String {
-        return processAndHarvestChapter(archive, bookId, targetPath, chapters, resolvedChapter).first
+        return processAndHarvestChapter(archive, bookId, targetPath, chapters, resolvedChapter, resourcePrefix).first
     }
 
     /**
@@ -99,14 +144,40 @@ class EpubChapterPipeline(
         bookId: Long,
         targetPath: String,
         chapters: List<Chapter> = emptyList(),
-        resolvedChapter: Chapter? = null
+        resolvedChapter: Chapter? = null,
+        resourcePrefix: String = "/"
     ): Pair<String, ChapterHarvest> {
+        val entry = processAndHarvestInternal(
+            archive = archive,
+            bookId = bookId,
+            targetPath = targetPath,
+            chapters = chapters,
+            resolvedChapter = resolvedChapter,
+            resourcePrefix = normalizeResourcePrefix(resourcePrefix),
+            includeFullHtml = true
+        )
+        return requireNotNull(entry.fullHtml) to entry.harvest
+    }
+
+    private fun processAndHarvestInternal(
+        archive: EpubArchive,
+        bookId: Long,
+        targetPath: String,
+        chapters: List<Chapter>,
+        resolvedChapter: Chapter?,
+        resourcePrefix: String,
+        includeFullHtml: Boolean
+    ): CachedChapter {
         val normalizedTarget = archive.extractEntryPath(targetPath)
         val targetChapter = resolvedChapter ?: findMatchingChapter(targetPath, normalizedTarget, chapters)
         val chapterIndex = targetChapter?.index ?: 0
-        val htmlCacheKey = "$bookId:$normalizedTarget:$chapterIndex"
+        val htmlCacheKey = "$bookId:$normalizedTarget:$chapterIndex:$resourcePrefix"
 
-        processedChapterCache.get(htmlCacheKey)?.let { return it.html to it.harvest }
+        processedChapterCache.get(htmlCacheKey)?.let { cached ->
+            if (!includeFullHtml || cached.fullHtml != null) {
+                return cached
+            }
+        }
 
         val splitPaths = targetChapter?.resourcePaths
             ?.map { archive.extractEntryPath(it) }
@@ -120,7 +191,7 @@ class EpubChapterPipeline(
         val chapterIllustrations: List<BookIllustration>
 
         if (splitPaths.size > 1) {
-            doc = mergeSplitHtml(archive, splitPaths, chapterIndex, bookId)
+            doc = mergeSplitHtml(archive, splitPaths, chapterIndex, bookId, resourcePrefix)
             val (words, illusts) = rebaseAndHarvest(
                 doc = doc,
                 chapterFilePath = splitPaths.first(),
@@ -128,7 +199,8 @@ class EpubChapterPipeline(
                 bookId = bookId,
                 chapterIndex = chapterIndex,
                 chapterTitle = chapterTitle,
-                rebaseUrls = false
+                rebaseUrls = false,
+                resourcePrefix = resourcePrefix
             )
             wordCount = words
             chapterIllustrations = illusts
@@ -142,7 +214,8 @@ class EpubChapterPipeline(
                 archive = archive,
                 bookId = bookId,
                 chapterIndex = chapterIndex,
-                chapterTitle = chapterTitle
+                chapterTitle = chapterTitle,
+                resourcePrefix = resourcePrefix
             )
             wordCount = words
             chapterIllustrations = illusts
@@ -157,9 +230,52 @@ class EpubChapterPipeline(
         val harvest = ChapterHarvest(chapterIndex, wordCount, chapterIllustrations)
         groupMultiImagePages(doc)
         val isSingleIllustration = chapterIllustrations.size == 1 && wordCount == 0L
-        val html = wrapInStageStructure(doc, chapterIndex, isSingleIllustration)
-        processedChapterCache.put(htmlCacheKey, CachedChapter(html, harvest))
-        return html to harvest
+        val section = ensureStageSection(doc, chapterIndex, isSingleIllustration)
+        val bundlePayload = buildBundlePayload(doc, section, chapterIndex)
+        val bundleJson = ReaderJson.encodeToString(ChapterBundlePayload.serializer(), bundlePayload)
+        val fullHtml = if (includeFullHtml) doc.outerHtml() else null
+        val cached = CachedChapter(bundleJson = bundleJson, fullHtml = fullHtml, harvest = harvest)
+        processedChapterCache.put(htmlCacheKey, cached)
+        return cached
+    }
+
+    private fun buildBundlePayload(
+        doc: Document,
+        section: Element?,
+        chapterIndex: Int
+    ): ChapterBundlePayload {
+        val externalCssUrls = doc.head()?.select("link[rel=stylesheet]")
+            ?.mapNotNull { it.attr("href").trim().takeIf(String::isNotEmpty) }
+            ?.distinct()
+            .orEmpty()
+        val inlineCss = doc.head()?.select("style")
+            ?.mapNotNull { it.data().replace(CHARSET_DIRECTIVE_REGEX, "").trim().takeIf(String::isNotEmpty) }
+            ?.joinToString("\n")
+            .orEmpty()
+        val bodyClasses = doc.body()?.classNames()
+            ?.filter { cls ->
+                !cls.startsWith("mr-") &&
+                    cls != "paged-mode" &&
+                    cls != "vertical-mode" &&
+                    cls != "dark-mode" &&
+                    cls != "hide-scrollbar"
+            }
+            .orEmpty()
+        val sectionHtml = section?.outerHtml() ?: doc.body()?.html().orEmpty()
+        return ChapterBundlePayload(
+            chapterIndex = chapterIndex,
+            externalCssUrls = externalCssUrls,
+            inlineCss = inlineCss,
+            bodyClasses = bodyClasses,
+            sectionHtml = sectionHtml
+        )
+    }
+
+    private fun normalizeResourcePrefix(prefix: String): String {
+        val trimmed = prefix.trim()
+        if (trimmed.isEmpty() || trimmed == "/") return "/"
+        val withLeading = if (trimmed.startsWith("/")) trimmed else "/$trimmed"
+        return if (withLeading.endsWith("/")) withLeading else "$withLeading/"
     }
 
     /**
@@ -222,7 +338,16 @@ class EpubChapterPipeline(
         chapterIndex: Int,
         isSingleIllustration: Boolean = false
     ): String {
-        val body = doc.body() ?: return doc.outerHtml()
+        ensureStageSection(doc, chapterIndex, isSingleIllustration)
+        return doc.outerHtml()
+    }
+
+    private fun ensureStageSection(
+        doc: Document,
+        chapterIndex: Int,
+        isSingleIllustration: Boolean = false
+    ): Element? {
+        val body = doc.body() ?: return null
 
         val singleIllustClass = if (isSingleIllustration) " mr-single-illustration-chapter" else ""
 
@@ -234,7 +359,7 @@ class EpubChapterPipeline(
             if (isSingleIllustration && !existingSection.hasClass("mr-single-illustration-chapter")) {
                 existingSection.addClass("mr-single-illustration-chapter")
             }
-            return doc.outerHtml()
+            return existingSection
         }
 
         val section = doc.createElement("section")
@@ -251,7 +376,7 @@ class EpubChapterPipeline(
         }
         body.appendChild(section)
 
-        return doc.outerHtml()
+        return section
     }
 
     /**
@@ -262,12 +387,13 @@ class EpubChapterPipeline(
         archive: EpubArchive,
         splitPaths: List<String>,
         chapterIndex: Int = 0,
-        bookId: Long = 0L
+        bookId: Long = 0L,
+        resourcePrefix: String = "/"
     ): Document {
         val firstPath = splitPaths.first()
         val primaryDoc = Jsoup.parse(transformHtml(archive.readText(firstPath)))
         primaryDoc.select("script").remove()
-        rebaseRelativeUrls(primaryDoc, firstPath, archive, bookId)
+        rebaseRelativeUrls(primaryDoc, firstPath, archive, bookId, resourcePrefix)
         for (styleEl in primaryDoc.select("head style")) {
             styleEl.attr("data-chapter-index", chapterIndex.toString())
         }
@@ -281,7 +407,7 @@ class EpubChapterPipeline(
             val partPath = splitPaths[i]
             val partDoc = Jsoup.parse(transformHtml(archive.readText(partPath)))
             partDoc.select("script").remove()
-            rebaseRelativeUrls(partDoc, partPath, archive, bookId)
+            rebaseRelativeUrls(partDoc, partPath, archive, bookId, resourcePrefix)
 
             val prefix = "part${i}_"
             val fragmentAttrs = listOf("href", "xlink:href")
@@ -347,9 +473,20 @@ class EpubChapterPipeline(
         doc: Document,
         chapterFilePath: String,
         archive: EpubArchive? = null,
-        bookId: Long = 0L
+        bookId: Long = 0L,
+        resourcePrefix: String = "/"
     ) {
-        rebaseAndHarvest(doc, chapterFilePath, archive, bookId, 0, "", harvest = false)
+        rebaseAndHarvest(
+            doc = doc,
+            chapterFilePath = chapterFilePath,
+            archive = archive,
+            bookId = bookId,
+            chapterIndex = 0,
+            chapterTitle = "",
+            rebaseUrls = true,
+            harvest = false,
+            resourcePrefix = resourcePrefix
+        )
     }
 
     /**
@@ -367,8 +504,10 @@ class EpubChapterPipeline(
         chapterIndex: Int = 0,
         chapterTitle: String = "",
         rebaseUrls: Boolean = true,
-        harvest: Boolean = true
+        harvest: Boolean = true,
+        resourcePrefix: String = "/"
     ): Pair<Long, List<BookIllustration>> {
+        val normPrefix = normalizeResourcePrefix(resourcePrefix)
         val normChapterPath = ReaderPathMath.normalizePath(chapterFilePath)
         val baseDir = if (normChapterPath.contains('/')) {
             normChapterPath.substringBeforeLast('/') + "/"
@@ -401,7 +540,7 @@ class EpubChapterPipeline(
                 if (rebaseUrls && node.hasAttr("style")) {
                     val inlineStyle = node.attr("style")
                     if (inlineStyle.contains("url(", ignoreCase = true)) {
-                        node.attr("style", rebaseCssUrls(inlineStyle, baseDir))
+                        node.attr("style", rebaseCssUrls(inlineStyle, baseDir, normPrefix))
                     }
                 }
 
@@ -411,10 +550,17 @@ class EpubChapterPipeline(
                     }
                     val src = node.attr("src").trim()
                     val resolvedPath = when {
-                        src.startsWith("/") -> src.removePrefix("/")
+                        src.startsWith(normPrefix) -> src.removePrefix(normPrefix)
+                        src.startsWith("/") -> {
+                            val stripped = src.removePrefix("/")
+                            if (rebaseUrls && normPrefix != "/") {
+                                node.attr("src", "$normPrefix$stripped")
+                            }
+                            stripped
+                        }
                         rebaseUrls && isRelativeResourceUrl(src) -> {
                             val resolved = ReaderPathMath.resolveRelative(baseDir, src)
-                            node.attr("src", "/$resolved")
+                            node.attr("src", "$normPrefix$resolved")
                             resolved
                         }
                         rebaseUrls -> null
@@ -424,7 +570,7 @@ class EpubChapterPipeline(
                     var h = node.attr("height").toIntOrNull() ?: 0
 
                     if (rebaseUrls) {
-                        rebaseSrcset(node, baseDir)
+                        rebaseSrcset(node, baseDir, normPrefix)
                     }
 
                     if (archive != null && !resolvedPath.isNullOrEmpty()) {
@@ -492,21 +638,21 @@ class EpubChapterPipeline(
 
                 when (tag) {
                     "source" -> {
-                        rebaseAttr(node, "src", baseDir)
-                        rebaseSrcset(node, baseDir)
+                        rebaseAttr(node, "src", baseDir, normPrefix)
+                        rebaseSrcset(node, baseDir, normPrefix)
                     }
                     "image" -> {
                         val href = node.attr("href").trim()
                         if (href.isNotEmpty() && isRelativeResourceUrl(href)) {
-                            node.attr("href", "/${ReaderPathMath.resolveRelative(baseDir, href)}")
+                            node.attr("href", "$normPrefix${ReaderPathMath.resolveRelative(baseDir, href)}")
                         }
                         val xlinkHref = node.attr("xlink:href").trim()
                         if (xlinkHref.isNotEmpty()) {
                             if (isRelativeResourceUrl(xlinkHref)) {
                                 val resolved = ReaderPathMath.resolveRelative(baseDir, xlinkHref)
-                                node.attr("xlink:href", "/$resolved")
+                                node.attr("xlink:href", "$normPrefix$resolved")
                                 if (!node.hasAttr("href")) {
-                                    node.attr("href", "/$resolved")
+                                    node.attr("href", "$normPrefix$resolved")
                                 }
                             } else if (!node.hasAttr("href")) {
                                 node.attr("href", xlinkHref)
@@ -515,12 +661,12 @@ class EpubChapterPipeline(
                     }
                     "link" -> {
                         if (node.attr("rel").equals("stylesheet", ignoreCase = true) || node.hasAttr("href")) {
-                            rebaseAttr(node, "href", baseDir)
+                            rebaseAttr(node, "href", baseDir, normPrefix)
                         }
                     }
                     "use" -> {
-                        rebaseFragmentAttr(node, "href", baseDir)
-                        rebaseFragmentAttr(node, "xlink:href", baseDir)
+                        rebaseFragmentAttr(node, "href", baseDir, normPrefix)
+                        rebaseFragmentAttr(node, "xlink:href", baseDir, normPrefix)
                         if (node.hasAttr("xlink:href") && !node.hasAttr("href")) {
                             node.attr("href", node.attr("xlink:href"))
                         }
@@ -528,16 +674,16 @@ class EpubChapterPipeline(
                     "style" -> {
                         val css = node.data()
                         if (css.contains("url(", ignoreCase = true)) {
-                            val rebased = rebaseCssUrls(css, baseDir)
+                            val rebased = rebaseCssUrls(css, baseDir, normPrefix)
                             node.empty().appendChild(DataNode(rebased))
                         }
                     }
                     "video" -> {
-                        rebaseAttr(node, "src", baseDir)
-                        rebaseAttr(node, "poster", baseDir)
+                        rebaseAttr(node, "src", baseDir, normPrefix)
+                        rebaseAttr(node, "poster", baseDir, normPrefix)
                     }
                     "audio", "track" -> {
-                        rebaseAttr(node, "src", baseDir)
+                        rebaseAttr(node, "src", baseDir, normPrefix)
                     }
                 }
             }
@@ -548,24 +694,24 @@ class EpubChapterPipeline(
         return Pair(totalWords, illustrations)
     }
 
-    private fun rebaseAttr(el: org.jsoup.nodes.Element, attr: String, baseDir: String) {
+    private fun rebaseAttr(el: org.jsoup.nodes.Element, attr: String, baseDir: String, normPrefix: String) {
         val value = el.attr(attr).trim()
         if (value.isNotEmpty() && isRelativeResourceUrl(value)) {
-            el.attr(attr, "/${ReaderPathMath.resolveRelative(baseDir, value)}")
+            el.attr(attr, "$normPrefix${ReaderPathMath.resolveRelative(baseDir, value)}")
         }
     }
 
-    private fun rebaseFragmentAttr(el: org.jsoup.nodes.Element, attr: String, baseDir: String) {
+    private fun rebaseFragmentAttr(el: org.jsoup.nodes.Element, attr: String, baseDir: String, normPrefix: String) {
         val value = el.attr(attr).trim()
         if (value.isNotEmpty() && isRelativeResourceUrl(value)) {
             val pathWithoutSuffix = value.substringBefore('#').substringBefore('?')
             val suffix = value.removePrefix(pathWithoutSuffix)
             val resolved = ReaderPathMath.resolveRelative(baseDir, pathWithoutSuffix)
-            el.attr(attr, "/$resolved$suffix")
+            el.attr(attr, "$normPrefix$resolved$suffix")
         }
     }
 
-    private fun rebaseSrcset(el: org.jsoup.nodes.Element, baseDir: String) {
+    private fun rebaseSrcset(el: org.jsoup.nodes.Element, baseDir: String, normPrefix: String) {
         val srcset = el.attr("srcset").trim()
         if (srcset.isNotEmpty()) {
             val parts = srcset.split(",").map { part ->
@@ -575,7 +721,7 @@ class EpubChapterPipeline(
                 val descriptor = if (spaceIdx != -1) trimmed.substring(spaceIdx) else ""
                 if (isRelativeResourceUrl(url)) {
                     val resolved = ReaderPathMath.resolveRelative(baseDir, url)
-                    "/$resolved$descriptor"
+                    "$normPrefix$resolved$descriptor"
                 } else {
                     part
                 }
@@ -584,7 +730,7 @@ class EpubChapterPipeline(
         }
     }
 
-    private fun rebaseCssUrls(css: String, baseDir: String): String {
+    private fun rebaseCssUrls(css: String, baseDir: String, normPrefix: String): String {
         return CSS_URL_REGEX.replace(css) { match ->
             val quote = match.groupValues[1]
             val rawUrl = match.groupValues[2].trim()
@@ -592,7 +738,7 @@ class EpubChapterPipeline(
                 val pathWithoutSuffix = rawUrl.substringBefore('#').substringBefore('?')
                 val suffix = rawUrl.removePrefix(pathWithoutSuffix)
                 val resolved = ReaderPathMath.resolveRelative(baseDir, pathWithoutSuffix)
-                "url($quote/$resolved$suffix$quote)"
+                "url($quote$normPrefix$resolved$suffix$quote)"
             } else {
                 match.value
             }
@@ -687,6 +833,11 @@ class EpubChapterPipeline(
 
         private val CSS_URL_REGEX = Regex(
             """url\(\s*(['"]?)(.*?)\1\s*\)""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val CHARSET_DIRECTIVE_REGEX = Regex(
+            """@charset\s+["'][^"']*["'];?""",
             RegexOption.IGNORE_CASE
         )
 

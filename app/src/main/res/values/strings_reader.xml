@@ -264,6 +264,7 @@
     <string name="css_editor_reset">Reset to Default</string>
     <string name="css_editor_save">Save</string>
     <string name="css_editor_saved_toast">CSS saved</string>
+    <string name="css_editor_save_failed">Failed to save CSS</string>
     <string name="css_editor_reset_toast">Default CSS restored</string>
 
     <!-- Reader Chapter Drawer & Bookmarks -->

@@ -1,28 +1,14 @@
 import { initGestures } from './gestures';
 import { initSelection, clearSelection } from './selection';
-import { stageManager, normalizeDocumentHeadStyles } from './stage';
+import { stageManager } from './stage';
 import { initViewportVars, syncAllThemeToDom, applyCustomCssToDom } from './theme';
 import {
     setupInboundBridge,
     markInboundReady,
-    hasPendingNavigation,
     Bridge,
     type ReaderInboundCommand
 } from './bridge';
-import { readerStore, initReaderState } from './store';
-import type { InitialReaderConfig } from './types';
-
-function consumeInitialConfig(): InitialReaderConfig | null {
-    if (typeof window === 'undefined') return null;
-    const cfg = window.__INITIAL_CONFIG__;
-    if (cfg) {
-        delete window.__INITIAL_CONFIG__;
-        return cfg;
-    }
-    return null;
-}
-
-let initialConfig: InitialReaderConfig | null = null;
+import { readerStore, getMetadata } from './store';
 
 interface FrameHandle {
     readonly id: number;
@@ -125,10 +111,6 @@ function isReanchorValid(
     );
 }
 
-/**
- * 统一重锚定调度状态机：
- * 以递增 reanchorToken 与 (chapterIndex, stageEpoch) 双重代际守卫拦截过期 fonts.ready / rAF 回调。
- */
 function scheduleReanchor(anchorBlockIndex: number, awaitFontsReady: boolean): void {
     cancelPendingReanchor();
 
@@ -173,6 +155,30 @@ function scheduleReanchor(anchorBlockIndex: number, awaitFontsReady: boolean): v
 
 export function handleReaderCommand(cmd: ReaderInboundCommand): void {
     switch (cmd.type) {
+        case 'CONFIGURE_BOOK': {
+            const prevUuid = getMetadata().bookUuid;
+            if (prevUuid && prevUuid !== cmd.bookUuid) {
+                cancelPendingReanchor();
+                stageManager.resetStage();
+            }
+            readerStore.update('metadata', {
+                bookUuid: cmd.bookUuid,
+                totalChapters: cmd.totalChapters,
+                minChapterIndex: cmd.minChapterIndex,
+                chapterUrls: cmd.chapterUrls,
+            });
+            break;
+        }
+        case 'RESET_STAGE':
+            cancelPendingReanchor();
+            stageManager.resetStage();
+            readerStore.update('metadata', {
+                bookUuid: '',
+                totalChapters: 0,
+                minChapterIndex: 0,
+                chapterUrls: [],
+            });
+            break;
         case 'APPLY_PALETTE':
             readerStore.update('palette', {
                 bgHex: cmd.bgHex,
@@ -274,21 +280,9 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
     }
 }
 
-export function bootstrap(config: InitialReaderConfig | null = initialConfig): void {
+export function bootstrap(): void {
     cancelPendingReanchor();
     syncAllThemeToDom();
-
-    const hasPendingNav = hasPendingNavigation(config?.chapterIndex);
-    normalizeDocumentHeadStyles(!hasPendingNav);
-
-    if (config && !hasPendingNav) {
-        stageManager.initFirstChapter(
-            config.chapterIndex,
-            config.initialProgress,
-            config.initialCharOffset,
-            config.requestId
-        );
-    }
     markInboundReady();
     Bridge.notifyInitReady();
 }
@@ -297,12 +291,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && document
     initViewportVars();
     initGestures();
     initSelection();
-
-    initialConfig = consumeInitialConfig();
-    if (initialConfig) {
-        initReaderState(initialConfig);
-    }
-
     setupInboundBridge(handleReaderCommand);
 
     if (document.readyState === 'loading') {

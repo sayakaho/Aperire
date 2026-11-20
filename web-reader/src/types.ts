@@ -65,6 +65,7 @@ export interface LayoutState {
 }
 
 export interface MetadataState {
+    bookUuid: string;
     totalChapters: number;
     minChapterIndex: number;
     chapterUrls: (string | null)[];
@@ -78,32 +79,10 @@ export interface ReaderState {
     metadata: MetadataState;
 }
 
-export interface InitialReaderConfig {
+export interface ChapterBundlePayload {
     chapterIndex: number;
-    initialProgress: number;
-    initialCharOffset: number;
-    bgHex: string;
-    fgHex: string;
-    fontSizePx: number;
-    lineHeightMultiplier: number;
-    pageMode: PageMode;
-    pageTurnAnimation: PageTurnAnimationType;
-    paraSpacingPx: number;
-    imgBrightness: number;
-    isDark?: boolean;
-    fontFamily?: string;
-    fontWeight?: number;
-    letterSpacingPx?: number;
-    wordSpacingPx?: number;
-    indentEm?: number;
-    textAlign?: string;
-    hyphens?: string;
-    scrollOverlapPx?: number;
-    styleClasses?: string[];
-    customFonts?: CustomFontDto[];
-    totalChapters?: number;
-    minChapterIndex?: number;
-    chapterUrls?: (string | null)[];
-    tapConfig?: TapConfig;
-    requestId?: number;
+    externalCssUrls: string[];
+    inlineCss: string;
+    bodyClasses: string[];
+    sectionHtml: string;
 }

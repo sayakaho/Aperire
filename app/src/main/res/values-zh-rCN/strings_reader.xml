@@ -264,6 +264,7 @@
     <string name="css_editor_reset">恢复默认</string>
     <string name="css_editor_save">保存</string>
     <string name="css_editor_saved_toast">CSS 已保存</string>
+    <string name="css_editor_save_failed">保存 CSS 失败</string>
     <string name="css_editor_reset_toast">已恢复默认 CSS</string>
 
     <!-- 阅读器目录抽屉与书签 (Reader Chapter Drawer & Bookmarks) -->

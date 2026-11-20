@@ -1,4 +1,4 @@
-import type { ReaderState, MetadataState, PageTurnAnimationType, InitialReaderConfig, TapConfig, TapAction } from './types';
+import type { ReaderState, MetadataState, PageTurnAnimationType, TapConfig, TapAction } from './types';
 
 const DEFAULT_TAP_CONFIG: Readonly<TapConfig> = Object.freeze({
     tapSidesToTurn: true,
@@ -36,6 +36,7 @@ export const DEFAULT_READER_STATE: Readonly<ReaderState> = Object.freeze({
     }),
     gestures: DEFAULT_TAP_CONFIG,
     metadata: Object.freeze({
+        bookUuid: '',
         totalChapters: 0,
         minChapterIndex: 0,
         chapterUrls: [],
@@ -141,42 +142,4 @@ export function getPageTurnAnimation(): PageTurnAnimationType {
 
 export function getScrollOverlapPx(): number {
     return readerStore.getState().layout.scrollOverlapPx;
-}
-
-export function initReaderState(cfg: InitialReaderConfig): void {
-    if (typeof cfg.totalChapters === 'number' && typeof cfg.minChapterIndex === 'number') {
-        readerStore.update('metadata', {
-            totalChapters: cfg.totalChapters,
-            minChapterIndex: cfg.minChapterIndex,
-            chapterUrls: cfg.chapterUrls ?? [],
-        });
-    }
-    readerStore.update('layout', {
-        mode: cfg.pageMode,
-        animation: cfg.pageTurnAnimation,
-        scrollOverlapPx: typeof cfg.scrollOverlapPx === 'number' ? cfg.scrollOverlapPx : 40,
-    });
-    if (cfg.tapConfig) {
-        readerStore.update('gestures', cfg.tapConfig);
-    }
-    readerStore.update('palette', {
-        bgHex: cfg.bgHex,
-        fgHex: cfg.fgHex,
-        imgBrightness: cfg.imgBrightness ?? 1.0,
-        isDark: cfg.isDark ?? false,
-    });
-    readerStore.update('typography', {
-        fontSizePx: cfg.fontSizePx,
-        lineHeight: cfg.lineHeightMultiplier,
-        paraSpacingPx: cfg.paraSpacingPx,
-        fontFamily: cfg.fontFamily,
-        fontWeight: cfg.fontWeight,
-        letterSpacingPx: cfg.letterSpacingPx,
-        wordSpacingPx: cfg.wordSpacingPx,
-        indentEm: cfg.indentEm,
-        textAlign: cfg.textAlign,
-        hyphens: cfg.hyphens,
-        styleClasses: cfg.styleClasses,
-        customFonts: cfg.customFonts,
-    });
 }

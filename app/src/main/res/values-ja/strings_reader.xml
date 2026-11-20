@@ -264,6 +264,7 @@
     <string name="css_editor_reset">デフォルトに戻す</string>
     <string name="css_editor_save">保存</string>
     <string name="css_editor_saved_toast">CSSを保存しました</string>
+    <string name="css_editor_save_failed">CSSの保存に失敗しました</string>
     <string name="css_editor_reset_toast">デフォルトCSSに戻しました</string>
 
     <!-- リーダー目次ドロワーとしおり (Reader Chapter Drawer & Bookmarks) -->
