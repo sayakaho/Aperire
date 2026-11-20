@@ -1,6 +1,11 @@
 package com.dollchestra.aperire.ui.settings
 
+import android.net.Uri
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
+import com.dollchestra.aperire.data.storage.LocalAutoBackupManager
+import com.dollchestra.aperire.data.storage.StorageInspector
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.StorageBreakdown
@@ -23,8 +28,14 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 
+@RunWith(RobolectricTestRunner::class)
 class StorageSettingsStateTest {
+
+    private val testUri = Uri.parse("content://com.dollchestra.aperire.test/backup.json")
 
     private fun testSummary(
         progressCount: Int = 3,
@@ -53,31 +64,79 @@ class StorageSettingsStateTest {
         cacheBytes = cacheBytes
     )
 
-    private fun createCoordinator(
+    private class CoordinatorFixture(
+        val coordinator: StorageSettingsViewModel,
+        private val events: MutableList<StorageUiEvent>
+    ) {
+        fun pollEvent(): StorageUiEvent? = if (events.isNotEmpty()) events.removeAt(0) else null
+    }
+
+    private fun createCoordinatorFixture(
         scope: CoroutineScope,
         queryStorageBreakdown: suspend () -> StorageBreakdown = { testBreakdown() },
         restoreSnapshot: suspend (String, DataScopeOptions) -> Unit = { _, _ -> },
         clearTemporaryCache: suspend () -> Long = { 0L },
-        cleanOrphanCoversTask: suspend () -> Int = { 0 }
-    ) = StorageSettingsCoordinator(
-        scope = scope,
-        queryStorageBreakdown = queryStorageBreakdown,
-        restoreSnapshot = restoreSnapshot,
-        clearTemporaryCache = clearTemporaryCache,
-        cleanOrphanCoversTask = cleanOrphanCoversTask
-    )
+        cleanOrphanCoversTask: suspend () -> Int = { 0 },
+        exportBackupAction: suspend (Uri, DataScopeOptions) -> Unit = { _, _ -> },
+        readSnapshotAction: suspend (Uri) -> Pair<String, BackupSnapshotSummary>? = { null },
+        runBackupNowAction: suspend () -> Result<String> = { Result.success("test.json") }
+    ): CoordinatorFixture {
+        val app = RuntimeEnvironment.getApplication()
+        val inspector = object : StorageInspector(app) {
+            override suspend fun queryStorageBreakdown(): StorageBreakdown = queryStorageBreakdown()
+            override suspend fun clearTemporaryCache(): Long = clearTemporaryCache()
+            override suspend fun cleanOrphanCovers(): Int = cleanOrphanCoversTask()
+        }
+        val repo = object : CloudSyncRepository(
+            googleAccountStore = AppDataRegistry.googleAccountStore(app),
+            webDavConfigStore = AppDataRegistry.webDavConfigStore(app),
+            syncCoordinator = AppDataRegistry.syncCoordinator(app),
+            assetSynchronizer = AppDataRegistry.remoteAssetSynchronizer(app),
+            googleAuthManager = AppDataRegistry.googleAuthManager(app),
+            context = app
+        ) {
+            override suspend fun exportBackup(uri: Uri, scope: DataScopeOptions) {
+                exportBackupAction(uri, scope)
+            }
+            override suspend fun readSnapshot(uri: Uri): Pair<String, BackupSnapshotSummary>? {
+                return readSnapshotAction(uri)
+            }
+            override suspend fun restoreLocalSnapshot(content: String, scope: DataScopeOptions) {
+                restoreSnapshot(content, scope)
+            }
+        }
+        val autoBackupMgr = object : LocalAutoBackupManager(
+            context = app,
+            settingsStore = AppDataRegistry.localBackupSettingsStore(app),
+            cloudSyncRepository = repo
+        ) {
+            override suspend fun runBackupNow(): Result<String> = runBackupNowAction()
+        }
+        val coordinator = StorageSettingsViewModel(
+            application = app,
+            storageInspector = inspector,
+            cloudSyncRepository = repo,
+            localAutoBackupManager = autoBackupMgr,
+            coroutineScope = scope,
+            autoRefresh = false
+        )
+        val capturedEvents = mutableListOf<StorageUiEvent>()
+        val collectorJob = SupervisorJob()
+        CoroutineScope(Dispatchers.Unconfined + collectorJob).launch {
+            coordinator.events.collect { capturedEvents.add(it) }
+        }
+        return CoordinatorFixture(coordinator, capturedEvents)
+    }
 
     @Test
-    fun initialState_isIdleWithDefaultScope() {
-        runBlocking {
-            val coordinator = createCoordinator(scope = this)
-            val state = coordinator.uiState.value
+    fun initialState_isIdleWithDefaultScope() = runBlocking {
+        val fixture = createCoordinatorFixture(scope = this)
+        val state = fixture.coordinator.uiState.value
 
-            assertEquals(StorageOperationState.Idle, state.operation)
-            assertTrue(state.isIdle)
-            assertEquals(DataScopeOptions.ALL, state.exportScope)
-            assertNull(state.userMessage)
-        }
+        assertEquals(StorageOperationState.Idle, state.operation)
+        assertTrue(state.isIdle)
+        assertEquals(DataScopeOptions.ALL, state.exportScope)
+        assertNull(fixture.pollEvent())
     }
 
     @Test
@@ -85,7 +144,7 @@ class StorageSettingsStateTest {
         val gate = CompletableDeferred<Unit>()
         val started = CompletableDeferred<Unit>()
         val expectedBreakdown = testBreakdown(bookBytes = 50_000L, cacheBytes = 12_000L)
-        val coordinator = createCoordinator(
+        val fixture = createCoordinatorFixture(
             scope = this,
             queryStorageBreakdown = {
                 started.complete(Unit)
@@ -94,21 +153,21 @@ class StorageSettingsStateTest {
             }
         )
 
-        val job = coordinator.refreshStorage()
+        val job = fixture.coordinator.refreshStorage()
         assertNotNull(job)
         withTimeout(2_000L) { started.await() }
 
-        assertEquals(StorageOperationState.CalculatingStorage, coordinator.uiState.value.operation)
-        assertFalse(coordinator.uiState.value.isIdle)
+        assertEquals(StorageOperationState.CalculatingStorage, fixture.coordinator.uiState.value.operation)
+        assertFalse(fixture.coordinator.uiState.value.isIdle)
 
         gate.complete(Unit)
         job?.join()
 
-        val finalState = coordinator.uiState.value
+        val finalState = fixture.coordinator.uiState.value
         assertEquals(StorageOperationState.Idle, finalState.operation)
         assertTrue(finalState.isIdle)
         assertEquals(expectedBreakdown, finalState.storageBreakdown)
-        assertEquals(50_000L, finalState.storageCategories.first { it.id == "books" }.bytes)
+        assertEquals(50_000L, finalState.storageBreakdown.bookBytes)
     }
 
     @Test
@@ -120,17 +179,17 @@ class StorageSettingsStateTest {
             }
         )
         try {
-            val coordinator = createCoordinator(
+            val fixture = createCoordinatorFixture(
                 scope = bgScope,
                 queryStorageBreakdown = { error("disk read failed") }
             )
 
-            val job = coordinator.refreshStorage()
+            val job = fixture.coordinator.refreshStorage()
             assertNotNull(job)
             job?.join()
 
             assertTrue(withTimeout(2_000L) { capturedError.await() } is IllegalStateException)
-            assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
+            assertEquals(StorageOperationState.Idle, fixture.coordinator.uiState.value.operation)
         } finally {
             bgScope.cancel()
         }
@@ -138,17 +197,17 @@ class StorageSettingsStateTest {
 
     @Test
     fun refreshStorage_cancellationException_rethrowsAndResetsToIdle() = runBlocking {
-        val coordinator = createCoordinator(
+        val fixture = createCoordinatorFixture(
             scope = this,
             queryStorageBreakdown = { throw CancellationException("cancelled") }
         )
 
-        val job = coordinator.refreshStorage()
+        val job = fixture.coordinator.refreshStorage()
         assertNotNull(job)
         job?.join()
 
         assertTrue(job?.isCancelled == true)
-        assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
+        assertEquals(StorageOperationState.Idle, fixture.coordinator.uiState.value.operation)
     }
 
     @Test
@@ -170,7 +229,7 @@ class StorageSettingsStateTest {
         val cacheCalls = AtomicInteger(0)
         val coverCalls = AtomicInteger(0)
 
-        val coordinator = createCoordinator(
+        val fixture = createCoordinatorFixture(
             scope = this,
             queryStorageBreakdown = {
                 if (calcCalls.incrementAndGet() == 1) {
@@ -190,15 +249,28 @@ class StorageSettingsStateTest {
                 coversEntered.complete(Unit)
                 coversGate.await()
                 0
+            },
+            exportBackupAction = { _, _ ->
+                exportCalls.incrementAndGet()
+                exportEntered.complete(Unit)
+                exportGate.await()
+            },
+            readSnapshotAction = {
+                prepCalls.incrementAndGet()
+                prepEntered.complete(Unit)
+                prepGate.await()
+                "{}" to testSummary()
             }
         )
+        val coordinator = fixture.coordinator
 
         fun assertAllIdleTransitionsRejected() {
             assertNull(coordinator.refreshStorage())
-            assertNull(coordinator.exportBackup { exportCalls.incrementAndGet() })
-            assertNull(coordinator.prepareRestore { prepCalls.incrementAndGet(); null })
+            assertNull(coordinator.exportBackup(testUri))
+            assertNull(coordinator.prepareRestore(testUri))
             assertNull(coordinator.clearCache())
             assertNull(coordinator.cleanOrphanCovers())
+            assertNull(coordinator.runAutoBackupNow())
         }
 
         // 1. CalculatingStorage 期间屏蔽所有并发操作
@@ -211,11 +283,7 @@ class StorageSettingsStateTest {
         assertEquals(1, calcCalls.get())
 
         // 2. Exporting 期间屏蔽清缓存/清封面/导入/刷新及重复导出
-        val exportJob = coordinator.exportBackup {
-            exportCalls.incrementAndGet()
-            exportEntered.complete(Unit)
-            exportGate.await()
-        }!!
+        val exportJob = coordinator.exportBackup(testUri)!!
         withTimeout(2_000L) { exportEntered.await() }
         assertAllIdleTransitionsRejected()
         assertNull(coordinator.confirmRestore())
@@ -240,12 +308,7 @@ class StorageSettingsStateTest {
         assertEquals(1, coverCalls.get())
 
         // 5. PreparingRestore 期间屏蔽其他全部操作
-        val prepJob = coordinator.prepareRestore {
-            prepCalls.incrementAndGet()
-            prepEntered.complete(Unit)
-            prepGate.await()
-            PreparedBackupSnapshot(json = "{}", summary = testSummary())
-        }!!
+        val prepJob = coordinator.prepareRestore(testUri)!!
         withTimeout(2_000L) { prepEntered.await() }
         assertAllIdleTransitionsRejected()
         assertNull(coordinator.confirmRestore())
@@ -272,7 +335,7 @@ class StorageSettingsStateTest {
         val exportExecs = AtomicInteger(0)
         val prepareExecs = AtomicInteger(0)
 
-        val coordinator = createCoordinator(
+        val fixture = createCoordinatorFixture(
             scope = this,
             queryStorageBreakdown = {
                 if (cleanCacheExecs.get() == 0 && cleanCoversExecs.get() == 0) {
@@ -290,8 +353,18 @@ class StorageSettingsStateTest {
                 cleanCoversExecs.incrementAndGet()
                 gate.await()
                 0
+            },
+            exportBackupAction = { _, _ ->
+                exportExecs.incrementAndGet()
+                gate.await()
+            },
+            readSnapshotAction = {
+                prepareExecs.incrementAndGet()
+                gate.await()
+                null
             }
         )
+        val coordinator = fixture.coordinator
 
         val startLatch = CountDownLatch(1)
         val enteredLatch = CountDownLatch(5)
@@ -319,21 +392,14 @@ class StorageSettingsStateTest {
             },
             launch(Dispatchers.Default) {
                 assertTrue(startLatch.await(2, TimeUnit.SECONDS))
-                val opJob = coordinator.exportBackup {
-                    exportExecs.incrementAndGet()
-                    gate.await()
-                }
+                val opJob = coordinator.exportBackup(testUri)
                 if (opJob != null) nonNullJobCount.incrementAndGet()
                 enteredLatch.countDown()
                 opJob?.join()
             },
             launch(Dispatchers.Default) {
                 assertTrue(startLatch.await(2, TimeUnit.SECONDS))
-                val opJob = coordinator.prepareRestore {
-                    prepareExecs.incrementAndGet()
-                    gate.await()
-                    null
-                }
+                val opJob = coordinator.prepareRestore(testUri)
                 if (opJob != null) nonNullJobCount.incrementAndGet()
                 enteredLatch.countDown()
                 opJob?.join()
@@ -360,7 +426,27 @@ class StorageSettingsStateTest {
 
     @Test
     fun exportBackup_capturesScopeAndHandlesSuccessFailureAndCancellation() = runBlocking {
-        val coordinator = createCoordinator(scope = this)
+        var shouldFail = false
+        var shouldCancel = false
+        var capturedScope: DataScopeOptions? = null
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+
+        val fixture = createCoordinatorFixture(
+            scope = this,
+            exportBackupAction = { _, scope ->
+                capturedScope = scope
+                if (shouldCancel) {
+                    throw CancellationException("abort export")
+                }
+                if (shouldFail) {
+                    throw IllegalStateException()
+                }
+                started.complete(Unit)
+                gate.await()
+            }
+        )
+        val coordinator = fixture.coordinator
         val customScope = DataScopeOptions(
             readingProgress = true,
             annotations = false,
@@ -370,15 +456,7 @@ class StorageSettingsStateTest {
         )
         coordinator.updateExportScope(customScope)
 
-        val started = CompletableDeferred<Unit>()
-        val gate = CompletableDeferred<Unit>()
-        var capturedScope: DataScopeOptions? = null
-
-        val successJob = coordinator.exportBackup { scope ->
-            capturedScope = scope
-            started.complete(Unit)
-            gate.await()
-        }!!
+        val successJob = coordinator.exportBackup(testUri)!!
         withTimeout(2_000L) { started.await() }
         assertEquals(StorageOperationState.Exporting, coordinator.uiState.value.operation)
 
@@ -389,57 +467,69 @@ class StorageSettingsStateTest {
 
         assertEquals(customScope, capturedScope)
         assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
-        assertEquals(R.string.data_backup_export_success, coordinator.uiState.value.userMessage?.resId)
-        coordinator.clearUserMessage()
+        val exportSuccessEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
+        assertEquals(R.string.data_backup_export_success, exportSuccessEvent?.messageRes)
 
-        val failureJob = coordinator.exportBackup {
-            throw IllegalStateException()
-        }!!
+        shouldFail = true
+        val failureJob = coordinator.exportBackup(testUri)!!
         failureJob.join()
         assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
-        assertEquals(R.string.data_backup_export_failed, coordinator.uiState.value.userMessage?.resId)
-        assertEquals("IllegalStateException", coordinator.uiState.value.userMessage?.arg)
-        coordinator.clearUserMessage()
+        val exportFailureEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
+        assertEquals(R.string.data_backup_export_failed, exportFailureEvent?.messageRes)
+        assertEquals("IllegalStateException", exportFailureEvent?.arg)
 
-        val cancelJob = coordinator.exportBackup {
-            throw CancellationException("abort export")
-        }!!
+        shouldFail = false
+        shouldCancel = true
+        val cancelJob = coordinator.exportBackup(testUri)!!
         cancelJob.join()
         assertTrue(cancelJob.isCancelled)
         assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
-        assertNull(coordinator.uiState.value.userMessage)
+        assertNull(fixture.pollEvent())
     }
 
     @Test
     fun prepareRestore_handlesValidInvalidExceptionAndCancellation() = runBlocking {
-        val coordinator = createCoordinator(scope = this)
+        var readResult: Pair<String, BackupSnapshotSummary>? = null
+        var throwEx: Throwable? = null
         val summary = testSummary(progressCount = 7, bookmarkCount = 9, categoryCount = 3)
 
-        val nullJob = coordinator.prepareRestore { null }!!
+        val fixture = createCoordinatorFixture(
+            scope = this,
+            readSnapshotAction = {
+                throwEx?.let { throw it }
+                readResult
+            }
+        )
+        val coordinator = fixture.coordinator
+
+        // 1. Snapshot 为 null
+        readResult = null
+        val nullJob = coordinator.prepareRestore(testUri)!!
         nullJob.join()
         assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
-        assertEquals(R.string.data_backup_invalid_file, coordinator.uiState.value.userMessage?.resId)
-        coordinator.clearUserMessage()
+        val nullEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
+        assertEquals(R.string.data_backup_invalid_file, nullEvent?.messageRes)
 
-        val exceptionJob = coordinator.prepareRestore {
-            throw IllegalArgumentException("bad json")
-        }!!
+        // 2. 读取抛出异常
+        throwEx = IllegalArgumentException("bad json")
+        val exceptionJob = coordinator.prepareRestore(testUri)!!
         exceptionJob.join()
         assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
-        assertEquals(R.string.data_backup_invalid_file, coordinator.uiState.value.userMessage?.resId)
-        coordinator.clearUserMessage()
+        val exEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
+        assertEquals(R.string.data_backup_invalid_file, exEvent?.messageRes)
 
-        val cancelJob = coordinator.prepareRestore {
-            throw CancellationException("cancelled")
-        }!!
+        // 3. 读取被取消
+        throwEx = CancellationException("cancelled")
+        val cancelJob = coordinator.prepareRestore(testUri)!!
         cancelJob.join()
         assertTrue(cancelJob.isCancelled)
         assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
-        assertNull(coordinator.uiState.value.userMessage)
+        assertNull(fixture.pollEvent())
 
-        val validJob = coordinator.prepareRestore {
-            PreparedBackupSnapshot(json = "{\"v\":1}", summary = summary)
-        }!!
+        // 4. 正常返回有效快照
+        throwEx = null
+        readResult = "{\"v\":1}" to summary
+        val validJob = coordinator.prepareRestore(testUri)!!
         validJob.join()
         assertEquals(
             StorageOperationState.AwaitingRestoreConfirmation(
@@ -454,7 +544,11 @@ class StorageSettingsStateTest {
     @Test
     fun updateRestoreScope_onlyMutatesInAwaitingRestoreConfirmation() = runBlocking {
         val summary = testSummary()
-        val coordinator = createCoordinator(scope = this)
+        val fixture = createCoordinatorFixture(
+            scope = this,
+            readSnapshotAction = { "{\"ok\":true}" to summary }
+        )
+        val coordinator = fixture.coordinator
         val customScope = DataScopeOptions(
             readingProgress = true,
             annotations = true,
@@ -466,9 +560,7 @@ class StorageSettingsStateTest {
         coordinator.updateRestoreScope(customScope)
         assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
 
-        coordinator.prepareRestore {
-            PreparedBackupSnapshot(json = "{\"ok\":true}", summary = summary)
-        }!!.join()
+        coordinator.prepareRestore(testUri)!!.join()
 
         coordinator.updateRestoreScope(customScope)
         assertEquals(
@@ -492,7 +584,7 @@ class StorageSettingsStateTest {
         var shouldFail = true
         val refreshedBreakdown = testBreakdown(bookBytes = 88_000L, databaseBytes = 9_900L)
 
-        val coordinator = createCoordinator(
+        val fixture = createCoordinatorFixture(
             scope = this,
             queryStorageBreakdown = {
                 calcStarted.complete(Unit)
@@ -508,15 +600,15 @@ class StorageSettingsStateTest {
                 if (shouldFail) {
                     throw IllegalStateException("corrupted chunk")
                 }
-            }
+            },
+            readSnapshotAction = { "{\"snapshot\":1}" to summary }
         )
+        val coordinator = fixture.coordinator
 
         // 非待确认态禁止提交
         assertNull(coordinator.confirmRestore())
 
-        coordinator.prepareRestore {
-            PreparedBackupSnapshot(json = "{\"snapshot\":1}", summary = summary)
-        }!!.join()
+        coordinator.prepareRestore(testUri)!!.join()
 
         val selectedScope = DataScopeOptions(
             readingProgress = true,
@@ -556,9 +648,9 @@ class StorageSettingsStateTest {
             ),
             coordinator.uiState.value.operation
         )
-        assertEquals(R.string.data_backup_restore_failed, coordinator.uiState.value.userMessage?.resId)
-        assertEquals("corrupted chunk", coordinator.uiState.value.userMessage?.arg)
-        coordinator.clearUserMessage()
+        val failEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
+        assertEquals(R.string.data_backup_restore_failed, failEvent?.messageRes)
+        assertEquals("corrupted chunk", failEvent?.arg)
 
         // 失败回退后保留草稿并允许用户重试成功
         shouldFail = false
@@ -566,7 +658,8 @@ class StorageSettingsStateTest {
         withTimeout(2_000L) { calcStarted.await() }
 
         assertEquals(StorageOperationState.CalculatingStorage, coordinator.uiState.value.operation)
-        assertEquals(R.string.data_backup_restore_success, coordinator.uiState.value.userMessage?.resId)
+        val restoreSuccessEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
+        assertEquals(R.string.data_backup_restore_success, restoreSuccessEvent?.messageRes)
 
         calcGate.complete(Unit)
         retryJob.join()
@@ -579,10 +672,12 @@ class StorageSettingsStateTest {
     @Test
     fun confirmRestore_cancellationException_rollsBackToAwaitingConfirmation() = runBlocking {
         val summary = testSummary()
-        val coordinator = createCoordinator(
+        val fixture = createCoordinatorFixture(
             scope = this,
-            restoreSnapshot = { _, _ -> throw CancellationException("cancelled") }
+            restoreSnapshot = { _, _ -> throw CancellationException("cancelled") },
+            readSnapshotAction = { "{\"k\":1}" to summary }
         )
+        val coordinator = fixture.coordinator
         val customScope = DataScopeOptions(
             readingProgress = false,
             annotations = true,
@@ -591,9 +686,7 @@ class StorageSettingsStateTest {
             settings = false
         )
 
-        coordinator.prepareRestore {
-            PreparedBackupSnapshot(json = "{\"k\":1}", summary = summary)
-        }!!.join()
+        coordinator.prepareRestore(testUri)!!.join()
         coordinator.updateRestoreScope(customScope)
 
         val job = coordinator.confirmRestore()!!
@@ -608,7 +701,7 @@ class StorageSettingsStateTest {
             ),
             coordinator.uiState.value.operation
         )
-        assertNull(coordinator.uiState.value.userMessage)
+        assertNull(fixture.pollEvent())
     }
 
     @Test
@@ -617,7 +710,7 @@ class StorageSettingsStateTest {
         val calcGate = CompletableDeferred<Unit>()
         val updatedBreakdown = testBreakdown(cacheBytes = 0L)
 
-        val coordinator = createCoordinator(
+        val fixture = createCoordinatorFixture(
             scope = this,
             queryStorageBreakdown = {
                 calcStarted.complete(Unit)
@@ -626,13 +719,15 @@ class StorageSettingsStateTest {
             },
             clearTemporaryCache = { 3L * 1024L * 1024L }
         )
+        val coordinator = fixture.coordinator
 
         val job = coordinator.clearCache()!!
         withTimeout(2_000L) { calcStarted.await() }
 
         assertEquals(StorageOperationState.CalculatingStorage, coordinator.uiState.value.operation)
-        assertEquals(R.string.data_backup_cache_cleared, coordinator.uiState.value.userMessage?.resId)
-        assertEquals("3MB", coordinator.uiState.value.userMessage?.arg)
+        val clearCacheEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
+        assertEquals(R.string.data_backup_cache_cleared, clearCacheEvent?.messageRes)
+        assertEquals("3", clearCacheEvent?.arg)
 
         calcGate.complete(Unit)
         job.join()
@@ -647,13 +742,13 @@ class StorageSettingsStateTest {
             }
         )
         try {
-            val failingCoordinator = createCoordinator(
+            val failingFixture = createCoordinatorFixture(
                 scope = bgScope,
                 clearTemporaryCache = { error("io error") }
             )
-            failingCoordinator.clearCache()!!.join()
+            failingFixture.coordinator.clearCache()!!.join()
             assertTrue(withTimeout(2_000L) { capturedError.await() } is IllegalStateException)
-            assertEquals(StorageOperationState.Idle, failingCoordinator.uiState.value.operation)
+            assertEquals(StorageOperationState.Idle, failingFixture.coordinator.uiState.value.operation)
         } finally {
             bgScope.cancel()
         }
@@ -666,7 +761,7 @@ class StorageSettingsStateTest {
         val calcGate = CompletableDeferred<Unit>()
         val calcStarted = CompletableDeferred<Unit>()
 
-        val coordinator = createCoordinator(
+        val fixture = createCoordinatorFixture(
             scope = this,
             queryStorageBreakdown = {
                 if (deletedCount > 0) {
@@ -677,22 +772,65 @@ class StorageSettingsStateTest {
             },
             cleanOrphanCoversTask = { deletedCount }
         )
+        val coordinator = fixture.coordinator
 
         val job1 = coordinator.cleanOrphanCovers()!!
         withTimeout(2_000L) { calcStarted.await() }
         assertEquals(StorageOperationState.CalculatingStorage, coordinator.uiState.value.operation)
-        assertEquals(R.string.data_backup_orphan_covers_cleaned, coordinator.uiState.value.userMessage?.resId)
-        assertEquals("4", coordinator.uiState.value.userMessage?.arg)
+        val coverCleanEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
+        assertEquals(R.string.data_backup_orphan_covers_cleaned, coverCleanEvent?.messageRes)
+        assertEquals("4", coverCleanEvent?.arg)
         calcGate.complete(Unit)
         job1.join()
         assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
         assertEquals(updatedBreakdown, coordinator.uiState.value.storageBreakdown)
 
-        coordinator.clearUserMessage()
         deletedCount = 0
         coordinator.cleanOrphanCovers()!!.join()
         assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
-        assertEquals(R.string.data_backup_no_orphan_covers, coordinator.uiState.value.userMessage?.resId)
+        val noCoversEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
+        assertEquals(R.string.data_backup_no_orphan_covers, noCoversEvent?.messageRes)
+    }
+
+    @Test
+    fun runAutoBackupNow_transitionsThroughAutoBackupRunningAndEnforcesMutualExclusion() = runBlocking {
+        val backupStarted = CompletableDeferred<Unit>()
+        val backupGate = CompletableDeferred<Unit>()
+
+        val fixture = createCoordinatorFixture(
+            scope = this,
+            runBackupNowAction = {
+                backupStarted.complete(Unit)
+                backupGate.await()
+                Result.success("Aperire_AutoBackup_2026.json")
+            }
+        )
+        val coordinator = fixture.coordinator
+
+        val job = coordinator.runAutoBackupNow()!!
+        withTimeout(2_000L) { backupStarted.await() }
+
+        assertEquals(StorageOperationState.AutoBackupRunning, coordinator.uiState.value.operation)
+        assertTrue(coordinator.uiState.value.isAutoBackupRunning)
+        assertFalse(coordinator.uiState.value.isIdle)
+
+        // 自动备份运行期间，拒绝所有其他操作
+        assertNull(coordinator.refreshStorage())
+        assertNull(coordinator.clearCache())
+        assertNull(coordinator.cleanOrphanCovers())
+        assertNull(coordinator.exportBackup(testUri))
+        assertNull(coordinator.prepareRestore(testUri))
+        assertNull(coordinator.confirmRestore())
+        assertNull(coordinator.runAutoBackupNow())
+
+        backupGate.complete(Unit)
+        job.join()
+
+        assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
+        assertTrue(coordinator.uiState.value.isIdle)
+        val successEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
+        assertEquals(R.string.data_backup_auto_run_success, successEvent?.messageRes)
+        assertEquals("Aperire_AutoBackup_2026.json", successEvent?.arg)
     }
 
     @Test
@@ -716,6 +854,7 @@ class StorageSettingsStateTest {
 
         val nonIdleStates = listOf(
             StorageOperationState.CalculatingStorage,
+            StorageOperationState.AutoBackupRunning,
             StorageOperationState.PreparingRestore,
             StorageOperationState.AwaitingRestoreConfirmation("{}", summary),
             StorageOperationState.Exporting,

@@ -276,61 +276,42 @@ class AccountsSettingsViewModelTest {
     }
 
     @Test
-    fun webDavMutex_protectsConcurrentClearConfigAndPreventsRace() = runBlocking {
+    fun clearConfig_clearsStoreAndResetsState() = runBlocking {
         val viewModel = createViewModel()
         val collectJob = launch(Dispatchers.Unconfined) {
             viewModel.uiState.collect {}
         }
         drainMain()
 
-        assertFalse(viewModel.webDavMutex.isLocked)
-
-        viewModel.webDavMutex.lock()
-        assertTrue(viewModel.webDavMutex.isLocked)
-
-        val clearJob = launch {
-            viewModel.clearConfig()
-        }
-
-        drainMain(5)
-        assertTrue(viewModel.webDavMutex.isLocked)
-
-        viewModel.webDavMutex.unlock()
-        clearJob.join()
+        viewModel.clearConfig()
         drainMain()
 
-        assertFalse(viewModel.webDavMutex.isLocked)
         assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.webDavState)
+        assertFalse(viewModel.uiState.value.draftConfig.isValid)
 
         collectJob.cancel()
     }
 
     @Test
-    fun googleMutex_protectsConcurrentSignOutAndPreventsRace() = runBlocking {
+    fun signOutGoogle_clearsStoreAndResetsState() = runBlocking {
+        googleAccountStore.saveProfile(
+            GoogleAccountProfile(
+                email = "user@gmail.com",
+                displayName = "Test User",
+                isConnected = true
+            )
+        )
         val viewModel = createViewModel()
         val collectJob = launch(Dispatchers.Unconfined) {
             viewModel.uiState.collect {}
         }
         drainMain()
 
-        assertFalse(viewModel.googleMutex.isLocked)
-
-        viewModel.googleMutex.lock()
-        assertTrue(viewModel.googleMutex.isLocked)
-
-        val signOutJob = launch {
-            viewModel.signOutGoogle()
-        }
-
-        drainMain(5)
-        assertTrue(viewModel.googleMutex.isLocked)
-
-        viewModel.googleMutex.unlock()
-        signOutJob.join()
+        viewModel.signOutGoogle()
         drainMain()
 
-        assertFalse(viewModel.googleMutex.isLocked)
         assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.googleDriveState)
+        assertFalse(viewModel.uiState.value.googleProfile.isConfigured)
 
         collectJob.cancel()
     }
@@ -360,8 +341,7 @@ class AccountsSettingsViewModelTest {
         val deadline = System.nanoTime() + 3_000_000_000L
         while (System.nanoTime() < deadline) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            if (!viewModel.googleMutex.isLocked &&
-                viewModel.uiState.value.googleDriveState == SyncServiceState.Disconnected &&
+            if (viewModel.uiState.value.googleDriveState == SyncServiceState.Disconnected &&
                 !viewModel.uiState.value.googleProfile.isConfigured
             ) {
                 break
@@ -370,7 +350,6 @@ class AccountsSettingsViewModelTest {
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
-        assertFalse(viewModel.googleMutex.isLocked)
         assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.googleDriveState)
         assertFalse(viewModel.uiState.value.googleProfile.isConfigured)
 
