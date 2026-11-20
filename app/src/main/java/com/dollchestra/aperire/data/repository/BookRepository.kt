@@ -23,6 +23,7 @@ import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.CoverProbeState
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.ReadingSession
+import com.dollchestra.aperire.domain.reader.BookSearchMatch
 import com.dollchestra.aperire.ui.reader.engine.BookSessionPool
 import java.io.File
 import java.io.FileInputStream
@@ -32,6 +33,8 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -60,6 +63,7 @@ class BookRepository internal constructor(
     companion object {
         const val DEFAULT_INITIAL_BOOKS_LIMIT = 20
         const val DEFAULT_SNIPPET_MAX_LENGTH = 50
+        const val DEFAULT_SEARCH_MAX_RESULTS = 200
 
         private const val PROGRESS_THROTTLE_WINDOW_MS = 5000L
         private const val PROGRESS_MIN_CHAR_OFFSET_DELTA = 64
@@ -371,6 +375,10 @@ class BookRepository internal constructor(
         return readingHistoryDao.observeAllSessions().map { list -> list.map { it.toDomain() } }
     }
 
+    fun observeReadingSessionsForBook(bookId: Long): Flow<List<ReadingSession>> {
+        return readingHistoryDao.observeSessionsForBook(bookId).map { list -> list.map { it.toDomain() } }
+    }
+
     fun observeChapterTitleMap(): Flow<Map<Pair<Long, Int>, String>> {
         return bookDao.observeAllChapterTitles().map { rows ->
             val result = HashMap<Pair<Long, Int>, String>(rows.size)
@@ -578,6 +586,112 @@ class BookRepository internal constructor(
                 }
             }
         }
+    }
+
+    data class BookSearchBatch(
+        val searchedChapters: Int,
+        val totalChapters: Int,
+        val matches: List<BookSearchMatch>,
+        val truncated: Boolean
+    )
+
+    suspend fun searchBook(
+        bookId: Long,
+        query: String,
+        maxResults: Int = DEFAULT_SEARCH_MAX_RESULTS,
+        onProgress: ((BookSearchBatch) -> Unit)? = null
+    ): BookSearchBatch = withContext(ioDispatcher) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty() || maxResults <= 0) {
+            return@withContext BookSearchBatch(0, 0, emptyList(), false)
+        }
+        val book = getBook(bookId) ?: return@withContext BookSearchBatch(0, 0, emptyList(), false)
+        val chapters = getChapters(bookId)
+        if (chapters.isEmpty()) {
+            return@withContext BookSearchBatch(0, 0, emptyList(), false)
+        }
+
+        val collected = ArrayList<BookSearchMatch>()
+        var truncated = false
+        val total = chapters.size
+        val emitInterval = (total / 12).coerceIn(1, 20)
+
+        fun reportIfNeeded(scanned: Int, force: Boolean = false) {
+            if (onProgress == null) return
+            if (force || scanned % emitInterval == 0) {
+                onProgress(
+                    BookSearchBatch(
+                        searchedChapters = scanned,
+                        totalChapters = total,
+                        matches = collected.toList(),
+                        truncated = truncated
+                    )
+                )
+            }
+        }
+
+        if (book.format.equals(BookFormat.EPUB.extension, ignoreCase = true)) {
+            EpubArchive.open(context, book.fileUri).use { archive ->
+                for ((idx, chapter) in chapters.withIndex()) {
+                    currentCoroutineContext().ensureActive()
+                    val remaining = maxResults - collected.size
+                    if (remaining <= 0) {
+                        truncated = true
+                        break
+                    }
+                    val chapterMatches = EpubParser.searchChapter(archive, chapter, trimmed, remaining + 1)
+                    if (chapterMatches.size > remaining) {
+                        collected.addAll(chapterMatches.take(remaining))
+                        truncated = true
+                        reportIfNeeded(idx + 1, force = true)
+                        break
+                    } else if (chapterMatches.isNotEmpty()) {
+                        collected.addAll(chapterMatches)
+                        reportIfNeeded(idx + 1, force = true)
+                    } else {
+                        reportIfNeeded(idx + 1)
+                    }
+                }
+            }
+        } else {
+            val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
+            val scanChannel: suspend (java.nio.channels.FileChannel) -> Unit = { channel ->
+                for ((idx, chapter) in chapters.withIndex()) {
+                    currentCoroutineContext().ensureActive()
+                    val remaining = maxResults - collected.size
+                    if (remaining <= 0) {
+                        truncated = true
+                        break
+                    }
+                    val chapterMatches = TxtParser.searchChapter(channel, book.charset, chapter, trimmed, remaining + 1)
+                    if (chapterMatches.size > remaining) {
+                        collected.addAll(chapterMatches.take(remaining))
+                        truncated = true
+                        reportIfNeeded(idx + 1, force = true)
+                        break
+                    } else if (chapterMatches.isNotEmpty()) {
+                        collected.addAll(chapterMatches)
+                        reportIfNeeded(idx + 1, force = true)
+                    } else {
+                        reportIfNeeded(idx + 1)
+                    }
+                }
+            }
+            if (sandboxFile != null) {
+                FileInputStream(sandboxFile).channel.use { scanChannel(it) }
+            } else {
+                BookStorageHelper.openFileDescriptor(context, book.fileUri).use { pfd ->
+                    FileInputStream(pfd.fileDescriptor).channel.use { scanChannel(it) }
+                }
+            }
+        }
+
+        BookSearchBatch(
+            searchedChapters = total,
+            totalChapters = total,
+            matches = collected,
+            truncated = truncated
+        ).also { onProgress?.invoke(it) }
     }
 
     private fun shouldThrottleProgressPersist(

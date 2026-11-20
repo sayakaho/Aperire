@@ -9,7 +9,12 @@ enum class ReaderDockAction {
     AutoTurn,
     Bookmark,
     Settings,
-    ThemeMode
+    ThemeMode,
+    Brightness,
+    PageMode,
+    Search,
+    JumpBack,
+    BookStyle
 }
 
 val DEFAULT_DOCK_ACTION_ORDER: List<ReaderDockAction> = ReaderDockAction.entries

@@ -121,6 +121,7 @@ sealed interface DockActionItem {
     val action: ReaderDockAction
     val contentDescription: String
     val label: String
+    val enabled: Boolean get() = true
     val dismissOnInvoke: Boolean get() = this is SheetLauncher
 
     data class SheetLauncher(
@@ -129,8 +130,23 @@ sealed interface DockActionItem {
         override val contentDescription: String,
         override val label: String = contentDescription,
         val isSheetOpen: Boolean = false,
+        override val enabled: Boolean = true,
+        override val dismissOnInvoke: Boolean = true,
         val onClick: () -> Unit
     ) : DockActionItem
+
+    data class PanelLauncher(
+        override val action: ReaderDockAction,
+        val icon: ImageVector,
+        override val contentDescription: String,
+        override val label: String = contentDescription,
+        val isPanelOpen: Boolean = false,
+        val isHighlighted: Boolean = isPanelOpen,
+        override val enabled: Boolean = true,
+        val onOpenPanel: () -> Unit
+    ) : DockActionItem {
+        override val dismissOnInvoke: Boolean = false
+    }
 
     data class ToggleShortcut(
         override val action: ReaderDockAction,
@@ -139,6 +155,7 @@ sealed interface DockActionItem {
         override val contentDescription: String,
         override val label: String = contentDescription,
         val isActive: Boolean,
+        override val enabled: Boolean = true,
         val onToggle: () -> Unit
     ) : DockActionItem
 
@@ -148,6 +165,7 @@ sealed interface DockActionItem {
         override val contentDescription: String,
         override val label: String,
         val isHighlighted: Boolean = false,
+        override val enabled: Boolean = true,
         val onCycle: () -> Unit
     ) : DockActionItem
 }
@@ -418,12 +436,14 @@ private fun ActionConfigPanelContainer(
 
 internal fun DockActionItem.displayIcon(): ImageVector = when (this) {
     is DockActionItem.SheetLauncher -> icon
+    is DockActionItem.PanelLauncher -> icon
     is DockActionItem.ToggleShortcut -> if (isActive) activeIcon else inactiveIcon
     is DockActionItem.CycleShortcut -> icon
 }
 
 internal fun DockActionItem.isItemActive(): Boolean = when (this) {
     is DockActionItem.SheetLauncher -> isSheetOpen
+    is DockActionItem.PanelLauncher -> isPanelOpen || isHighlighted
     is DockActionItem.ToggleShortcut -> isActive
     is DockActionItem.CycleShortcut -> isHighlighted
 }
@@ -476,12 +496,14 @@ private fun ActionPanelSection(
                             ActionPanelCard(
                                 action = action,
                                 onClick = {
+                                    if (!action.enabled) return@ActionPanelCard
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     if (action.dismissOnInvoke) {
                                         onDismissRequest()
                                     }
                                     when (action) {
                                         is DockActionItem.SheetLauncher -> action.onClick()
+                                        is DockActionItem.PanelLauncher -> action.onOpenPanel()
                                         is DockActionItem.ToggleShortcut -> action.onToggle()
                                         is DockActionItem.CycleShortcut -> action.onCycle()
                                     }
@@ -504,18 +526,18 @@ private fun ActionPanelCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isActive = action.isItemActive()
+    val isActive = action.isItemActive() && action.enabled
 
     val containerColor = if (isActive) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
+        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (action.enabled) 0.65f else 0.35f)
     }
 
-    val contentColor = if (isActive) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurface
+    val contentColor = when {
+        !action.enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        isActive -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurface
     }
 
     Surface(
@@ -523,7 +545,7 @@ private fun ActionPanelCard(
         color = containerColor,
         modifier = modifier
             .clip(ReorderTokens.CardShape)
-            .clickable(onClick = onClick)
+            .clickable(enabled = action.enabled, onClick = onClick)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -577,23 +599,25 @@ fun DockActionButton(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
-    val isHighlighted = action.isItemActive()
+    val isHighlighted = action.isItemActive() && action.enabled
 
     val iconColor by animateColorAsState(
-        targetValue = if (isHighlighted) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
+        targetValue = when {
+            !action.enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+            isHighlighted -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         animationSpec = MotionTokens.smoothPlacement(),
         label = "dock_action_icon_color"
     )
 
     IconButton(
+        enabled = action.enabled,
         onClick = {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             when (action) {
                 is DockActionItem.SheetLauncher -> action.onClick()
+                is DockActionItem.PanelLauncher -> action.onOpenPanel()
                 is DockActionItem.ToggleShortcut -> action.onToggle()
                 is DockActionItem.CycleShortcut -> action.onCycle()
             }
@@ -608,6 +632,23 @@ fun DockActionButton(
                     tint = iconColor,
                     modifier = Modifier.size(24.dp)
                 )
+            }
+            is DockActionItem.PanelLauncher -> {
+                AnimatedContent(
+                    targetState = action.icon,
+                    transitionSpec = {
+                        (fadeIn(MotionTokens.smoothPlacement()) + scaleIn(MotionTokens.smoothPlacement(), initialScale = 0.82f))
+                            .togetherWith(fadeOut(MotionTokens.smoothPlacement()) + scaleOut(MotionTokens.smoothPlacement(), targetScale = 0.82f))
+                    },
+                    label = "dock_panel_anim_${action.action.name}"
+                ) { iconVector ->
+                    Icon(
+                        imageVector = iconVector,
+                        contentDescription = action.contentDescription,
+                        tint = iconColor,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
             is DockActionItem.ToggleShortcut -> {
                 if (action.activeIcon == action.inactiveIcon) {

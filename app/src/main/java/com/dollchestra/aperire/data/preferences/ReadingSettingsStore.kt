@@ -102,6 +102,8 @@ class ReadingSettingsStore(context: Context) {
         val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
         val BOUNDARY_HAPTIC_FEEDBACK = booleanPreferencesKey("boundary_haptic_feedback")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val FOLLOW_SYSTEM_BRIGHTNESS = booleanPreferencesKey("follow_system_brightness")
+        val CUSTOM_BRIGHTNESS = floatPreferencesKey("custom_brightness")
 
         val DOCK_ACTION_ORDER = stringPreferencesKey("dock_action_order")
 
@@ -267,6 +269,9 @@ class ReadingSettingsStore(context: Context) {
                 hapticFeedback = preferences[Keys.HAPTIC_FEEDBACK] ?: default.hapticFeedback,
                 boundaryHapticFeedback = preferences[Keys.BOUNDARY_HAPTIC_FEEDBACK] ?: default.boundaryHapticFeedback,
                 keepScreenOn = preferences[Keys.KEEP_SCREEN_ON] ?: default.keepScreenOn,
+                followSystemBrightness = preferences[Keys.FOLLOW_SYSTEM_BRIGHTNESS] ?: default.followSystemBrightness,
+                customBrightness = (preferences[Keys.CUSTOM_BRIGHTNESS] ?: default.customBrightness)
+                    .coerceIn(ReadingSettings.MIN_CUSTOM_BRIGHTNESS, ReadingSettings.MAX_CUSTOM_BRIGHTNESS),
                 dockActionOrder = ReaderDockMath.normalizeDockOrder(
                     (preferences[Keys.DOCK_ACTION_ORDER] ?: default.dockActionOrder.joinToString(",") { it.name })
                         .split(",")
@@ -356,6 +361,11 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.HAPTIC_FEEDBACK] = settings.hapticFeedback
             preferences[Keys.BOUNDARY_HAPTIC_FEEDBACK] = settings.boundaryHapticFeedback
             preferences[Keys.KEEP_SCREEN_ON] = settings.keepScreenOn
+            preferences[Keys.FOLLOW_SYSTEM_BRIGHTNESS] = settings.followSystemBrightness
+            preferences[Keys.CUSTOM_BRIGHTNESS] = settings.customBrightness.coerceIn(
+                ReadingSettings.MIN_CUSTOM_BRIGHTNESS,
+                ReadingSettings.MAX_CUSTOM_BRIGHTNESS
+            )
             preferences[Keys.DOCK_ACTION_ORDER] = settings.dockActionOrder.joinToString(",") { it.name }
             preferences[Keys.OVERRIDE_BOOK_FONT] = settings.overrideBookFont
             preferences[Keys.FONT_PRESET] = settings.fontPreset
@@ -459,6 +469,30 @@ class ReadingSettingsStore(context: Context) {
         updateKey(Keys.BOUNDARY_HAPTIC_FEEDBACK, enabled)
 
     suspend fun updateKeepScreenOn(enabled: Boolean) = updateKey(Keys.KEEP_SCREEN_ON, enabled)
+
+    suspend fun updateBrightness(followSystem: Boolean, brightness: Float) {
+        val clamped = brightness.coerceIn(
+            ReadingSettings.MIN_CUSTOM_BRIGHTNESS,
+            ReadingSettings.MAX_CUSTOM_BRIGHTNESS
+        )
+        context.readingDataStore.edit { preferences ->
+            if (preferences[Keys.FOLLOW_SYSTEM_BRIGHTNESS] == followSystem &&
+                preferences[Keys.CUSTOM_BRIGHTNESS] == clamped
+            ) return@edit
+            preferences[Keys.FOLLOW_SYSTEM_BRIGHTNESS] = followSystem
+            preferences[Keys.CUSTOM_BRIGHTNESS] = clamped
+        }
+    }
+
+    suspend fun updateBookStyleOverride(overrideFont: Boolean, overrideLayout: Boolean) {
+        context.readingDataStore.edit { preferences ->
+            if (preferences[Keys.OVERRIDE_BOOK_FONT] == overrideFont &&
+                preferences[Keys.OVERRIDE_BOOK_LAYOUT] == overrideLayout
+            ) return@edit
+            preferences[Keys.OVERRIDE_BOOK_FONT] = overrideFont
+            preferences[Keys.OVERRIDE_BOOK_LAYOUT] = overrideLayout
+        }
+    }
 
     suspend fun updateDockActionOrder(order: List<ReaderDockAction>) =
         updateKey(Keys.DOCK_ACTION_ORDER, order.joinToString(",") { it.name })

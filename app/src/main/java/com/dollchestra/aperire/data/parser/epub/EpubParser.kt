@@ -2,11 +2,15 @@ package com.dollchestra.aperire.data.parser.epub
 
 import com.dollchestra.aperire.data.parser.ParsedBook
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.reader.BookSearchMatch
+import com.dollchestra.aperire.domain.reader.BookSearchSnippetExtractor
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import org.jsoup.Jsoup
 
 /**
  * EPUB 电子书格式解析策略实现。
@@ -25,6 +29,9 @@ import java.nio.file.StandardCopyOption
 object EpubParser {
 
     private const val TEMP_FILE_SUFFIX = ".tmp"
+    /** Aligns with web-reader/src/utils.ts BLOCK_SELECTOR so search jump blockIndex matches DOM order. */
+    private const val SEARCH_BLOCK_SELECTOR =
+        "p, h1, h2, h3, h4, h5, h6, blockquote, pre, div.paragraph, div.image-wrapper, div.center, div.illust, figure, img, svg:has(image)"
 
     /**
      * 基于物理文件解析 EPUB 归档容器元数据及章节列表。
@@ -204,5 +211,83 @@ object EpubParser {
             i++
         }
         return sb.toString().trim()
+    }
+
+    fun searchChapter(
+        archive: EpubArchive,
+        chapter: Chapter,
+        query: String,
+        maxMatches: Int
+    ): List<BookSearchMatch> {
+        if (query.isEmpty() || maxMatches <= 0 || chapter.isCover) return emptyList()
+        val rawPaths = chapter.resourcePaths.ifEmpty {
+            listOfNotNull(chapter.primaryResourcePath)
+        }
+        if (rawPaths.isEmpty()) return emptyList()
+
+        val entryHtmls = ArrayList<String>(rawPaths.size)
+        var anyCandidateHit = false
+        for (path in rawPaths) {
+            val entryName = archive.extractEntryPath(path)
+            if (!archive.hasEntry(entryName)) continue
+            val html = archive.readText(entryName)
+            entryHtmls.add(html)
+            if (!anyCandidateHit && mayContainQuery(html, query)) {
+                anyCandidateHit = true
+            }
+        }
+        if (!anyCandidateHit) return emptyList()
+
+        val blocks = ArrayList<String>()
+        for (html in entryHtmls) {
+            val doc = Jsoup.parse(html)
+            doc.select("script, style").remove()
+            val body = doc.body() ?: continue
+            val matchedElements = body.select(SEARCH_BLOCK_SELECTOR)
+            val matchedSet = matchedElements.toHashSet()
+            for (el in matchedElements) {
+                val hasNestedBlock = el.children().any { child ->
+                    child in matchedSet || child.selectFirst(SEARCH_BLOCK_SELECTOR) != null
+                }
+                val text = if (hasNestedBlock) el.ownText().trim() else el.text().trim()
+                blocks.add(text)
+            }
+        }
+        return BookSearchSnippetExtractor.findMatchesInBlocks(
+            chapterIndex = chapter.index,
+            chapterTitle = chapter.title,
+            blocks = blocks,
+            query = query,
+            maxMatches = maxMatches
+        )
+    }
+
+    private fun mayContainQuery(html: String, query: String): Boolean {
+        if (html.indexOf(query, ignoreCase = true) >= 0) return true
+        val firstChar = query[0]
+        if (html.indexOf(firstChar, ignoreCase = true) < 0) return false
+        val stripped = stripTagsForQuickCheck(html)
+        return stripped.indexOf(query, ignoreCase = true) >= 0
+    }
+
+    private fun stripTagsForQuickCheck(html: String): String {
+        val bodyStart = html.indexOf("<body", ignoreCase = true).let {
+            if (it >= 0) html.indexOf('>', it).let { gt -> if (gt >= 0) gt + 1 else 0 } else 0
+        }
+        val sb = StringBuilder((html.length - bodyStart).coerceAtLeast(0))
+        var i = bodyStart
+        var inTag = false
+        while (i < html.length) {
+            val c = html[i]
+            if (c == '<') {
+                inTag = true
+            } else if (c == '>') {
+                inTag = false
+            } else if (!inTag) {
+                sb.append(c)
+            }
+            i++
+        }
+        return sb.toString()
     }
 }

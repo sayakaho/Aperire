@@ -19,10 +19,15 @@ import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.buildFullTocTree
 import com.dollchestra.aperire.domain.book.matchesOffset
 import com.dollchestra.aperire.domain.library.ReadingSession
+import com.dollchestra.aperire.domain.reader.BookSearchMatch
+import com.dollchestra.aperire.domain.reader.BookSearchState
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
+import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.ReaderDockAction
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
+import com.dollchestra.aperire.domain.reader.ReadingAnchor
+import com.dollchestra.aperire.domain.reader.ReadingJumpHistory
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import kotlin.math.roundToInt
@@ -89,6 +94,7 @@ class ReaderViewModel(
         const val PROGRESS_PERSIST_DEBOUNCE_MS = 300L
         const val FLOW_SUBSCRIPTION_TIMEOUT_MS = 5000L
         const val BOOKMARK_SNIPPET_LENGTH = 50
+        const val SEARCH_DEBOUNCE_MS = 250L
 
         fun provideFactory(
             application: Application,
@@ -115,7 +121,11 @@ class ReaderViewModel(
     private val _uiState: MutableStateFlow<ReaderUiState>
     val uiState: StateFlow<ReaderUiState>
 
+    private val _searchState = MutableStateFlow(BookSearchState())
+    val searchState: StateFlow<BookSearchState> = _searchState.asStateFlow()
+
     private var saveProgressJob: Job? = null
+    private var searchJob: Job? = null
     private var lastPersistTime: Long = 0L
     private var watchdogJob: Job? = null
     private val currentEpoch = java.util.concurrent.atomic.AtomicLong(1L)
@@ -251,11 +261,36 @@ class ReaderViewModel(
         targetCharOffset: Int = 0,
         targetChapterProgress: Float = 0f,
         targetImagePath: String? = null,
-        isJump: Boolean = true
+        isJump: Boolean = true,
+        recordHistory: Boolean = isJump
     ) {
         val state = _uiState.value
         val total = state.chapters.size
         require(chapterIndex in 0 until total) { "Chapter index $chapterIndex out of bounds [0, $total)" }
+
+        val updatedJumpHistory = if (isJump && recordHistory && state.contentState == BookContentState.Ready) {
+            val currentAnchor = ReadingAnchor(
+                chapterIndex = state.currentChapterIndex,
+                chapterTitle = state.chapters.getOrNull(state.currentChapterIndex)?.title.orEmpty(),
+                charOffset = state.currentCharOffset,
+                chapterProgress = state.currentChapterProgress,
+                progressPercent = state.currentProgressPercent
+            )
+            val destinationAnchor = ReadingAnchor(
+                chapterIndex = chapterIndex,
+                chapterTitle = state.chapters.getOrNull(chapterIndex)?.title.orEmpty(),
+                charOffset = if (targetCharOffset == Int.MAX_VALUE) 0 else targetCharOffset,
+                chapterProgress = targetChapterProgress,
+                progressPercent = state.currentProgressPercent
+            )
+            if (ReadingJumpHistory.isEquivalentLocation(currentAnchor, destinationAnchor)) {
+                state.jumpHistory
+            } else {
+                ReadingJumpHistory.push(state.jumpHistory, currentAnchor)
+            }
+        } else {
+            state.jumpHistory
+        }
 
         if (isJump) {
             resetContinuousReading()
@@ -292,7 +327,8 @@ class ReaderViewModel(
                     currentCharOffset = 0,
                     navigationPhase = ReaderNavigationPhase.Idle(confirmedChapterIndex = chapterIndex),
                     currentPage = initialPage,
-                    totalPages = knownTotalPages
+                    totalPages = knownTotalPages,
+                    jumpHistory = updatedJumpHistory
                 )
             }
             updateProgress(
@@ -323,7 +359,8 @@ class ReaderViewModel(
                     isResync = false
                 ),
                 currentPage = initialPage,
-                totalPages = knownTotalPages
+                totalPages = knownTotalPages,
+                jumpHistory = updatedJumpHistory
             )
         }
         startNavigationWatchdog(epoch)
@@ -339,6 +376,21 @@ class ReaderViewModel(
                 epoch = epoch
             )
         }
+    }
+
+    fun jumpBack(): ReadingAnchor? {
+        val state = _uiState.value
+        val (anchor, remaining) = ReadingJumpHistory.pop(state.jumpHistory)
+        if (anchor == null || anchor.chapterIndex !in state.chapters.indices) return null
+        _uiState.update { it.copy(jumpHistory = remaining) }
+        switchChapter(
+            chapterIndex = anchor.chapterIndex,
+            targetCharOffset = anchor.charOffset,
+            targetChapterProgress = anchor.chapterProgress,
+            isJump = true,
+            recordHistory = false
+        )
+        return anchor
     }
 
     fun seekToGlobalProgress(percent: Float) {
@@ -422,6 +474,103 @@ class ReaderViewModel(
         viewModelScope.launch {
             settingsStore.updateDockActionOrder(order)
         }
+    }
+
+    fun updateBrightness(followSystem: Boolean, brightness: Float) {
+        viewModelScope.launch {
+            settingsStore.updateBrightness(followSystem, brightness)
+        }
+    }
+
+    fun togglePageMode() {
+        viewModelScope.launch {
+            val nextMode = when (settings.value.pageMode) {
+                PageMode.Horizontal -> PageMode.Vertical
+                PageMode.Vertical -> PageMode.Horizontal
+            }
+            settingsStore.updatePageMode(nextMode)
+        }
+    }
+
+    fun toggleBookStyle() {
+        viewModelScope.launch {
+            val current = settings.value
+            val isPublisherStyleActive = !current.overrideBookFont && !current.overrideBookLayout
+            val nextOverride = isPublisherStyleActive
+            settingsStore.updateBookStyleOverride(
+                overrideFont = nextOverride,
+                overrideLayout = nextOverride
+            )
+        }
+    }
+
+    fun updateSearchQuery(query: String, immediate: Boolean = false) {
+        searchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            _searchState.value = BookSearchState(query = query)
+            return
+        }
+        val totalChapters = _uiState.value.chapters.size
+        _searchState.value = BookSearchState(
+            query = query,
+            isSearching = true,
+            searchedChapters = 0,
+            totalChapters = totalChapters
+        )
+        searchJob = viewModelScope.launch {
+            if (!immediate) {
+                delay(SEARCH_DEBOUNCE_MS)
+            }
+            try {
+                val finalBatch = repository.searchBook(
+                    bookId = bookId,
+                    query = trimmed,
+                    onProgress = { batch ->
+                        _searchState.update { current ->
+                            if (current.query != query) current else current.copy(
+                                searchedChapters = batch.searchedChapters,
+                                totalChapters = batch.totalChapters,
+                                results = batch.matches,
+                                hasMoreTruncated = batch.truncated
+                            )
+                        }
+                    }
+                )
+                _searchState.update { current ->
+                    if (current.query != query) current else current.copy(
+                        isSearching = false,
+                        searchedChapters = finalBatch.searchedChapters,
+                        totalChapters = finalBatch.totalChapters,
+                        results = finalBatch.matches,
+                        hasMoreTruncated = finalBatch.truncated
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.e(TAG, "Book search failed for query: $trimmed", t)
+                _searchState.update { current ->
+                    if (current.query != query) current else current.copy(isSearching = false)
+                }
+            }
+        }
+    }
+
+    fun clearSearch() {
+        searchJob?.cancel()
+        searchJob = null
+        _searchState.value = BookSearchState()
+    }
+
+    fun jumpToSearchMatch(match: BookSearchMatch) {
+        if (match.chapterIndex !in _uiState.value.chapters.indices) return
+        switchChapter(
+            chapterIndex = match.chapterIndex,
+            targetCharOffset = match.blockIndex,
+            targetChapterProgress = match.chapterProgress,
+            isJump = true
+        )
     }
 
     fun handleDoubleTap() {

@@ -221,6 +221,8 @@ data class ReadingSettings(
     val hapticFeedback: Boolean = false,
     val boundaryHapticFeedback: Boolean = true,
     val keepScreenOn: Boolean = true,
+    val followSystemBrightness: Boolean = true,
+    val customBrightness: Float = DEFAULT_CUSTOM_BRIGHTNESS,
 
     val dockActionOrder: List<ReaderDockAction> = DEFAULT_DOCK_ACTION_ORDER,
 
@@ -290,6 +292,9 @@ data class ReadingSettings(
 
     companion object {
         const val DEFAULT_THEME_ID = "wheat"
+        const val MIN_CUSTOM_BRIGHTNESS = 0.01f
+        const val MAX_CUSTOM_BRIGHTNESS = 1.0f
+        const val DEFAULT_CUSTOM_BRIGHTNESS = 0.5f
         val DEFAULT = ReadingSettings()
     }
 }

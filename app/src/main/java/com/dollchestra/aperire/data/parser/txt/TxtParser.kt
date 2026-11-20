@@ -6,6 +6,8 @@ import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.WordCounter
+import com.dollchestra.aperire.domain.reader.BookSearchMatch
+import com.dollchestra.aperire.domain.reader.BookSearchSnippetExtractor
 import com.dollchestra.aperire.domain.reader.ChapterBundlePayload
 import com.dollchestra.aperire.domain.reader.ReaderJson
 import java.io.File
@@ -200,6 +202,42 @@ object TxtParser {
         }
         val rawText = String(bytes, 0, totalRead, charset)
         return extractSnippet(rawText, maxLength)
+    }
+
+    fun searchChapter(
+        channel: FileChannel,
+        charsetName: String,
+        chapter: Chapter,
+        query: String,
+        maxMatches: Int
+    ): List<BookSearchMatch> {
+        if (query.isEmpty() || maxMatches <= 0 || chapter.byteLength <= 0L) return emptyList()
+        val charset = Charset.forName(charsetName)
+        val targetSize = chapter.byteLength.toInt()
+        val buffer = ByteBuffer.allocate(targetSize)
+        var totalRead = 0
+        var currentPos = chapter.startByteOffset
+        while (totalRead < targetSize) {
+            val read = channel.read(buffer, currentPos)
+            if (read == -1) break
+            totalRead += read
+            currentPos += read
+        }
+        val rawText = String(buffer.array(), 0, totalRead, charset).removePrefix("\uFEFF")
+        if (rawText.indexOf(query, ignoreCase = true) < 0) return emptyList()
+
+        // Mirrors parseContentToHtml so each non-blank line maps 1:1 to a rendered DOM blockIndex.
+        val blocks = rawText.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toList()
+        return BookSearchSnippetExtractor.findMatchesInBlocks(
+            chapterIndex = chapter.index,
+            chapterTitle = chapter.title,
+            blocks = blocks,
+            query = query,
+            maxMatches = maxMatches
+        )
     }
 
     fun wrapHtmlDocument(chapterTitle: String, sectionHtml: String): String {

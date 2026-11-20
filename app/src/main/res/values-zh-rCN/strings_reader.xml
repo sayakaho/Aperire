@@ -9,6 +9,14 @@
     <string name="reader_action_bookmark">书签</string>
     <string name="reader_action_auto_turn">自动翻页</string>
     <string name="reader_action_gallery">插图</string>
+    <string name="reader_action_brightness">亮度</string>
+    <string name="reader_action_search">搜索</string>
+    <string name="reader_action_jump_back">返回位置</string>
+    <string name="reader_action_book_style">原书排版</string>
+    <string name="reader_jump_back_toast">已返回至「%1$s」</string>
+    <string name="reader_brightness_follow_system">跟随系统</string>
+    <string name="reader_brightness_auto">自动</string>
+    <string name="reader_brightness_percent">%1$d%%</string>
     <string name="reader_no_illustrations">本书暂无插图</string>
     <string name="reader_empty_chapter">本章暂无内容</string>
     <string name="reader_empty_book">本书暂无可读章节</string>
@@ -289,4 +297,15 @@
 
     <!-- 动作气泡浮层 (Action Dock Popover) -->
     <string name="reader_dock_more_actions">更多功能</string>
+
+    <!-- 书内全文搜索 (In-Book Full-Text Search) -->
+    <string name="reader_search_placeholder">搜索书中内容…</string>
+    <string name="reader_search_clear">清除</string>
+    <string name="reader_search_progress">正在搜索第 %1$d / %2$d 章…</string>
+    <string name="reader_search_results_count">共找到 %1$d 处匹配</string>
+    <string name="reader_search_results_truncated">已显示前 %1$d 处匹配</string>
+    <string name="reader_search_prompt_title">搜索全书内容</string>
+    <string name="reader_search_prompt_desc">输入关键词以检索所有章节</string>
+    <string name="reader_search_no_results_title">未找到匹配结果</string>
+    <string name="reader_search_no_results_desc">试试更换其他关键词</string>
 </resources>

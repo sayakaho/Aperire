@@ -4,6 +4,7 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
+import com.dollchestra.aperire.domain.reader.ReadingAnchor
 
 sealed interface ReaderNavigationPhase {
     val confirmedChapterIndex: Int
@@ -53,8 +54,12 @@ data class ReaderUiState(
     val contentState: BookContentState = BookContentState.Loading,
     val isSkeuomorphicCover: Boolean = true,
     val chapterBreakpoints: FloatArray = FloatArray(0),
-    val visibleDividers: List<Float> = emptyList()
+    val visibleDividers: List<Float> = emptyList(),
+    val jumpHistory: List<ReadingAnchor> = emptyList()
 ) {
+    val canJumpBack: Boolean
+        get() = jumpHistory.isNotEmpty()
+
     val seekRequestId: Long
         get() = (navigationPhase as? ReaderNavigationPhase.Seeking)?.epoch ?: 0L
 
@@ -97,6 +102,7 @@ data class ReaderUiState(
         if (isSkeuomorphicCover != other.isSkeuomorphicCover) return false
         if (!chapterBreakpoints.contentEquals(other.chapterBreakpoints)) return false
         if (visibleDividers != other.visibleDividers) return false
+        if (jumpHistory != other.jumpHistory) return false
 
         return true
     }
@@ -123,6 +129,7 @@ data class ReaderUiState(
         result = 31 * result + isSkeuomorphicCover.hashCode()
         result = 31 * result + chapterBreakpoints.contentHashCode()
         result = 31 * result + visibleDividers.hashCode()
+        result = 31 * result + jumpHistory.hashCode()
         return result
     }
 }
