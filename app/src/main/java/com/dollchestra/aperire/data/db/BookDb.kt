@@ -277,6 +277,12 @@ data class BookFingerprintProjection(
     val fileHash: String?
 )
 
+data class BookChapterTitleProjection(
+    val bookId: Long,
+    val index: Int,
+    val title: String
+)
+
 @Dao
 interface BookDao {
 
@@ -340,8 +346,14 @@ interface BookDao {
     @Query("SELECT * FROM chapters WHERE bookId = :bookId AND `index` = :index LIMIT 1")
     suspend fun getChapter(bookId: Long, index: Int): ChapterEntity?
 
+    @Query("SELECT bookId, `index`, title FROM chapters")
+    fun observeAllChapterTitles(): Flow<List<BookChapterTitleProjection>>
+
     @Upsert
     suspend fun upsertProgress(progress: ReadingProgressEntity): Long
+
+    @Upsert
+    suspend fun upsertProgresses(progresses: List<ReadingProgressEntity>): List<Long>
 
     @Query("SELECT * FROM reading_progress WHERE bookId = :bookId LIMIT 1")
     suspend fun getProgress(bookId: Long): ReadingProgressEntity?

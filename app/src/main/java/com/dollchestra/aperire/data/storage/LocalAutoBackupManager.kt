@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.data.storage
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
@@ -30,7 +31,7 @@ private const val JSON_MIME_TYPE = "application/json"
 /**
  * 统筹基于 SAF 持久化目录的本地自动备份写入、旧快照轮转清理及 WorkManager 周期调度。
  */
-class LocalAutoBackupManager(
+open class LocalAutoBackupManager(
     context: Context,
     private val settingsStore: LocalBackupSettingsStore,
     private val cloudSyncRepository: CloudSyncRepository
@@ -47,6 +48,30 @@ class LocalAutoBackupManager(
     fun hasPersistableReadWritePermission(treeUri: Uri): Boolean {
         return appContext.contentResolver.persistedUriPermissions.any { permission ->
             permission.uri == treeUri && permission.isReadPermission && permission.isWritePermission
+        }
+    }
+
+    fun takePersistableDirectoryPermission(treeUri: Uri): Boolean {
+        return try {
+            appContext.contentResolver.takePersistableUriPermission(
+                treeUri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    fun releasePersistableDirectoryPermission(treeUri: Uri): Boolean {
+        return try {
+            appContext.contentResolver.releasePersistableUriPermission(
+                treeUri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            true
+        } catch (_: SecurityException) {
+            false
         }
     }
 
@@ -76,7 +101,7 @@ class LocalAutoBackupManager(
         }
     }
 
-    suspend fun runBackupNow(): Result<String> = backupMutex.withLock {
+    open suspend fun runBackupNow(): Result<String> = backupMutex.withLock {
         withContext(Dispatchers.IO) {
             val settings = settingsStore.settingsFlow.first()
             if (!settings.hasDirectory) {

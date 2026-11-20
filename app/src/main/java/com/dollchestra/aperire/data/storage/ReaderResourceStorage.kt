@@ -44,7 +44,13 @@ object ReaderResourceStorage {
 
     fun writeCustomCss(context: Context, cssText: String) {
         synchronized(this) {
-            customCssFile(context).writeText(cssText)
+            val targetFile = customCssFile(context)
+            val tempFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
+            tempFile.writeText(cssText)
+            if (!tempFile.renameTo(targetFile)) {
+                tempFile.copyTo(targetFile, overwrite = true)
+                tempFile.delete()
+            }
             cachedCustomCss = cssText
         }
     }

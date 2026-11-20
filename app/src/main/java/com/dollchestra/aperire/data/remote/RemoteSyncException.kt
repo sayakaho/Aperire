@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.data.remote
 
+import android.app.PendingIntent
 import java.io.IOException
 
 /**
@@ -44,3 +45,10 @@ class RemoteNetworkException(message: String, cause: Throwable? = null) : Remote
 
 /** 远端响应内容为空或 JSON/XML 数据结构损坏无法解析。 */
 class RemoteBodyException(message: String, cause: Throwable? = null) : RemoteSyncException(message, cause)
+
+/** Google Drive 授权过期或需要交互解析（需拉起 PendingIntent）。 */
+class GoogleAuthResolutionRequiredException(
+    val pendingIntent: PendingIntent,
+    message: String = "Google Drive authorization resolution required",
+    cause: Throwable? = null
+) : RemoteSyncException(message, cause)

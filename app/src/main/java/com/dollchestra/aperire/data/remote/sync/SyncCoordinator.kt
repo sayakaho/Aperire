@@ -2,6 +2,8 @@ package com.dollchestra.aperire.data.remote.sync
 
 import android.content.Context
 import android.util.Log
+import androidx.room.withTransaction
+import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.data.preferences.BookManagementSettingsStore
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
@@ -95,17 +97,20 @@ class SyncCoordinator(
             hash to book
         }.toMap()
 
-        if (scope.readingProgress && !metadata.progress.isNullOrEmpty()) {
-            mergeProgress(metadata.progress, booksByHash)
-        }
-        if (scope.annotations && metadata.annotations != null) {
-            mergeAnnotations(metadata.annotations, booksByHash)
-        }
-        if (scope.categories && metadata.categories != null) {
-            mergeCategories(metadata.categories, booksByHash)
-        }
-        if (scope.readingHistory && !metadata.history.isNullOrEmpty()) {
-            mergeHistory(metadata.history, booksByHash)
+        val db = AppDatabase.getInstance(context)
+        db.withTransaction {
+            if (scope.readingProgress && !metadata.progress.isNullOrEmpty()) {
+                mergeProgress(metadata.progress, booksByHash)
+            }
+            if (scope.annotations && metadata.annotations != null) {
+                mergeAnnotations(metadata.annotations, booksByHash)
+            }
+            if (scope.categories && metadata.categories != null) {
+                mergeCategories(metadata.categories, booksByHash)
+            }
+            if (scope.readingHistory && !metadata.history.isNullOrEmpty()) {
+                mergeHistory(metadata.history, booksByHash)
+            }
         }
         if (scope.settings && metadata.settings != null) {
             mergeSettings(metadata.settings)
@@ -154,17 +159,20 @@ class SyncCoordinator(
             hash to book
         }.toMap()
 
-        if (settings.syncReadingProgress && !metadata.progress.isNullOrEmpty()) {
-            mergeProgress(metadata.progress, booksByHash)
-        }
-        if (settings.syncAnnotations && metadata.annotations != null) {
-            mergeAnnotations(metadata.annotations, booksByHash)
-        }
-        if (settings.syncCategories && metadata.categories != null) {
-            mergeCategories(metadata.categories, booksByHash)
-        }
-        if (settings.syncHistory && !metadata.history.isNullOrEmpty()) {
-            mergeHistory(metadata.history, booksByHash)
+        val db = AppDatabase.getInstance(context)
+        db.withTransaction {
+            if (settings.syncReadingProgress && !metadata.progress.isNullOrEmpty()) {
+                mergeProgress(metadata.progress, booksByHash)
+            }
+            if (settings.syncAnnotations && metadata.annotations != null) {
+                mergeAnnotations(metadata.annotations, booksByHash)
+            }
+            if (settings.syncCategories && metadata.categories != null) {
+                mergeCategories(metadata.categories, booksByHash)
+            }
+            if (settings.syncHistory && !metadata.history.isNullOrEmpty()) {
+                mergeHistory(metadata.history, booksByHash)
+            }
         }
         if (settings.syncSettings) {
             mergeSettings(metadata.settings)
@@ -305,6 +313,9 @@ class SyncCoordinator(
         booksByHash: Map<String, Book>
     ) {
         val progressMap = bookRepository.getAllProgress().first()
+        val progressesToSave = mutableListOf<ReadingProgress>()
+        val lastReadsToUpdate = mutableMapOf<Long, Long>()
+
         for (record in records) {
             val localBook = booksByHash[record.fileHash] ?: continue
             val localProgress = progressMap[localBook.id]
@@ -337,7 +348,7 @@ class SyncCoordinator(
 
             if (!shouldOverwriteResume && !shouldAdvanceReadOnly) continue
 
-            bookRepository.saveProgress(
+            progressesToSave.add(
                 ReadingProgress(
                     bookId = localBook.id,
                     resumeChapterIndex = if (shouldOverwriteResume) record.resumeChapterIndex else localProgress.resumeChapterIndex,
@@ -349,13 +360,13 @@ class SyncCoordinator(
                     readChapterProgress = if (useRemoteReadPosition) record.readChapterProgress else localProgress.readChapterProgress,
                     readProgressPercent = mergedReadPercent,
                     updatedAt = if (shouldOverwriteResume) record.lastReadTime else localProgress.updatedAt
-                ),
-                force = true
+                )
             )
             if (shouldOverwriteResume && record.lastReadTime > localBook.lastReadAt) {
-                bookRepository.updateLastRead(localBook.id, record.lastReadTime)
+                lastReadsToUpdate[localBook.id] = record.lastReadTime
             }
         }
+        bookRepository.saveProgressBatch(progressesToSave, lastReadsToUpdate)
     }
 
     private suspend fun mergeAnnotations(
@@ -391,12 +402,14 @@ class SyncCoordinator(
         categoryRepository.mergeCategoriesFromSync(categories.categories)
 
         val categoriesByName = categoryRepository.getAllCategories().first().associateBy { it.name }
+        val bindings = mutableListOf<com.dollchestra.aperire.domain.library.BookCategoryBinding>()
         for (binding in categories.bookBindings) {
             val book = booksByHash[binding.fileHash] ?: continue
             val sanitizedName = binding.categoryName.replace("\n", "").replace("\r", "").trim()
             val category = categoriesByName[sanitizedName] ?: continue
-            categoryRepository.addBookToCategory(book.id, category.id)
+            bindings.add(com.dollchestra.aperire.domain.library.BookCategoryBinding(book.id, category.id))
         }
+        categoryRepository.addBookCategoryBindings(bindings)
     }
 
     private suspend fun mergeHistory(

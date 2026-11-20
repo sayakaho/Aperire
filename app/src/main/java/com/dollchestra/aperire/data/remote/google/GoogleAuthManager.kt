@@ -7,6 +7,7 @@ import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
+import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
 import com.dollchestra.aperire.data.remote.RemoteBodyException
 import com.dollchestra.aperire.data.remote.RemoteNetworkException
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
@@ -117,13 +118,19 @@ class GoogleAuthManager(context: Context) {
             if (!token.isNullOrBlank()) {
                 Result.success(token)
             } else if (authResult.hasResolution()) {
-                Result.failure(RemoteBodyException("Google Drive authorization expired or required"))
+                val pendingIntent = authResult.pendingIntent
+                if (pendingIntent != null) {
+                    Result.failure(GoogleAuthResolutionRequiredException(pendingIntent))
+                } else {
+                    Result.failure(RemoteBodyException("Google Drive authorization expired or required"))
+                }
             } else {
                 Result.failure(RemoteBodyException("Empty access token returned by Google Play Services"))
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            Result.failure(RemoteNetworkException("Failed to acquire Google access token: ${e.message}", e))
+            if (e is GoogleAuthResolutionRequiredException) Result.failure(e)
+            else Result.failure(RemoteNetworkException("Failed to acquire Google access token: ${e.message}", e))
         }
     }
 

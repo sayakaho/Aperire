@@ -1,19 +1,23 @@
 package com.dollchestra.aperire.data.storage
 
 import android.content.Context
+import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.domain.system.StorageBreakdown
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
  * 物理磁盘占用测量与缓存碎片清理服务。
  */
-class StorageInspector(
-    private val context: Context
+open class StorageInspector(
+    private val context: Context,
+    private val bookRepository: BookRepository? = null
 ) {
 
-    suspend fun queryStorageBreakdown(): StorageBreakdown = withContext(Dispatchers.IO) {
+    open suspend fun queryStorageBreakdown(): StorageBreakdown = withContext(Dispatchers.IO) {
+
         val booksDir = File(context.filesDir, BookStorageHelper.SANDBOX_BOOKS_DIR)
         val coversDir = File(context.filesDir, BookStorageHelper.COVERS_DIR)
 
@@ -21,13 +25,14 @@ class StorageInspector(
         val coverBytes = calculateDirectorySize(coversDir)
 
         val dbFile = context.getDatabasePath("aperire.db")
-        val dbWal = File(dbFile.parentFile, "aperire.db-wal")
-        val dbShm = File(dbFile.parentFile, "aperire.db-shm")
+        val parentDir = dbFile.parentFile
+        val dbWal = parentDir?.let { File(it, "aperire.db-wal") }
+        val dbShm = parentDir?.let { File(it, "aperire.db-shm") }
         val datastoreDir = File(context.filesDir, "datastore")
 
         val databaseBytes = (if (dbFile.exists()) dbFile.length() else 0L) +
-            (if (dbWal.exists()) dbWal.length() else 0L) +
-            (if (dbShm.exists()) dbShm.length() else 0L) +
+            (if (dbWal?.exists() == true) dbWal.length() else 0L) +
+            (if (dbShm?.exists() == true) dbShm.length() else 0L) +
             calculateDirectorySize(datastoreDir)
 
         val cacheBytes = calculateDirectorySize(context.cacheDir) +
@@ -41,11 +46,23 @@ class StorageInspector(
         )
     }
 
-    suspend fun clearTemporaryCache(): Long = withContext(Dispatchers.IO) {
+    open suspend fun clearTemporaryCache(): Long = withContext(Dispatchers.IO) {
         val before = calculateDirectorySize(context.cacheDir)
         deleteDirectoryContents(context.cacheDir)
         val after = calculateDirectorySize(context.cacheDir)
         (before - after).coerceAtLeast(0L)
+    }
+
+    open suspend fun cleanOrphanCovers(): Int {
+        val repo = bookRepository ?: error("BookRepository is required for cleanOrphanCovers")
+        return cleanOrphanCovers(repo)
+    }
+
+    suspend fun cleanOrphanCovers(bookRepository: BookRepository): Int {
+        val books = bookRepository.getAllBooks().first()
+        val activeUuids = books.mapNotNull { it.bookUuid.takeIf(String::isNotBlank) }.toSet()
+        val activeCovers = books.mapNotNull { it.coverPath?.takeIf(String::isNotEmpty) }.toSet()
+        return cleanOrphanCovers(activeUuids, activeCovers)
     }
 
     suspend fun cleanOrphanCovers(

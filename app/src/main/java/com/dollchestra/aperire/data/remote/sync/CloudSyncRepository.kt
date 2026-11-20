@@ -1,5 +1,7 @@
 package com.dollchestra.aperire.data.remote.sync
 
+import android.content.Context
+import android.net.Uri
 import android.util.Log
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
@@ -15,9 +17,11 @@ import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 private const val SYNC_METADATA_FILENAME = "sync_metadata.json"
 
@@ -27,16 +31,42 @@ private const val SYNC_METADATA_FILENAME = "sync_metadata.json"
  * 负责渠道选择、凭据读取、Gateway 构建与时间戳记录；所有云端同步与本地快照读写均经由 [syncMutex] 串行化，
  * 防止锁外读旧凭据（TOCTOU）及本地备份恢复与后台同步并发撕裂状态。
  */
-class CloudSyncRepository(
+open class CloudSyncRepository(
     private val googleAccountStore: GoogleAccountStore,
     private val webDavConfigStore: WebDavConfigStore,
     private val syncCoordinator: SyncCoordinator,
     private val assetSynchronizer: RemoteAssetSynchronizer,
     private val googleAuthManager: GoogleAuthManager,
     private val googleDriveClient: GoogleDriveClient = GoogleDriveClient(),
-    private val webDavClient: WebDavClient = WebDavClient()
+    private val webDavClient: WebDavClient = WebDavClient(),
+    private val context: Context? = null
 ) {
     private val syncMutex = Mutex()
+
+    open suspend fun exportBackup(uri: Uri, scope: DataScopeOptions): Unit = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val ctx = context ?: error("Context not available for backup export")
+            val payload = syncCoordinator.buildSnapshotPayload(scope)
+            ctx.contentResolver.openOutputStream(uri)?.use { stream ->
+                stream.write(payload.toByteArray(Charsets.UTF_8))
+            } ?: error("Failed to open output stream")
+        }
+    }
+
+    open suspend fun readSnapshot(uri: Uri): Pair<String, BackupSnapshotSummary>? = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val ctx = context ?: error("Context not available for snapshot reading")
+            val jsonContent = ctx.contentResolver.openInputStream(uri)
+                ?.bufferedReader(Charsets.UTF_8)
+                ?.use { it.readText() }
+            if (jsonContent.isNullOrBlank()) {
+                null
+            } else {
+                val summary = parseSnapshotSummary(jsonContent)
+                jsonContent to summary
+            }
+        }
+    }
 
     suspend fun testWebDavConnection(config: WebDavConfig): Result<Unit> =
         webDavClient.testConnection(config).onSuccess { webDavConfigStore.recordVerified() }
@@ -95,7 +125,7 @@ class CloudSyncRepository(
         syncCoordinator.buildSnapshotPayload(scope)
     }
 
-    suspend fun restoreLocalSnapshot(content: String, scope: DataScopeOptions) = syncMutex.withLock {
+    open suspend fun restoreLocalSnapshot(content: String, scope: DataScopeOptions) = syncMutex.withLock {
         syncCoordinator.restoreLocalSnapshot(content, scope)
     }
 

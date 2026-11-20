@@ -7,8 +7,10 @@ import androidx.work.WorkerParameters
 import com.dollchestra.aperire.data.AppDataRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import java.io.IOException
 
 private const val TAG = "LocalAutoBackupWorker"
+private const val MAX_RETRY_ATTEMPTS = 3
 
 class LocalAutoBackupWorker(
     appContext: Context,
@@ -29,14 +31,22 @@ class LocalAutoBackupWorker(
                 onSuccess = { Result.success() },
                 onFailure = { error ->
                     Log.w(TAG, "Scheduled local auto-backup failed", error)
-                    Result.failure()
+                    if (error is IOException && runAttemptCount < MAX_RETRY_ATTEMPTS) {
+                        Result.retry()
+                    } else {
+                        Result.failure()
+                    }
                 }
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Scheduled local auto-backup threw unexpected error", e)
-            Result.failure()
+            if (e is IOException && runAttemptCount < MAX_RETRY_ATTEMPTS) {
+                Result.retry()
+            } else {
+                Result.failure()
+            }
         }
     }
 }

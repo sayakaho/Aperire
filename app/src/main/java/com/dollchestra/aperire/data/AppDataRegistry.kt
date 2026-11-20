@@ -15,11 +15,14 @@ import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
 import com.dollchestra.aperire.data.remote.sync.RemoteAssetSynchronizer
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
 import com.dollchestra.aperire.data.repository.AnnotationRepository
+import com.dollchestra.aperire.data.repository.AppUpdateRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
 import com.dollchestra.aperire.data.storage.LocalAutoBackupManager
 import com.dollchestra.aperire.data.storage.StorageInspector
+
+import okhttp3.OkHttpClient
 
 /**
  * 应用级数据层统一注册表与按需惰性服务定位器。
@@ -32,6 +35,9 @@ object AppDataRegistry {
     private var instance: Holder? = null
 
     private class Holder(context: Context) {
+        val sharedOkHttpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            OkHttpClient.Builder().build()
+        }
         val bookRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { BookRepository(context) }
         val categoryRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { CategoryRepository(context) }
         val annotationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AnnotationRepository(context) }
@@ -73,14 +79,15 @@ object AppDataRegistry {
             )
         }
         val googleAuthManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { GoogleAuthManager(context) }
-        val storageInspector by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { StorageInspector(context) }
+        val storageInspector by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { StorageInspector(context, bookRepository) }
         val cloudSyncRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             CloudSyncRepository(
                 googleAccountStore = googleAccountStore,
                 webDavConfigStore = webDavConfigStore,
                 syncCoordinator = syncCoordinator,
                 assetSynchronizer = remoteAssetSynchronizer,
-                googleAuthManager = googleAuthManager
+                googleAuthManager = googleAuthManager,
+                context = context
             )
         }
         val cloudAutoSyncManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -97,6 +104,9 @@ object AppDataRegistry {
                 cloudSyncRepository = cloudSyncRepository
             )
         }
+        val appUpdateRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            AppUpdateRepository(sharedOkHttpClient)
+        }
     }
 
     private fun holder(context: Context): Holder {
@@ -104,6 +114,8 @@ object AppDataRegistry {
             instance ?: Holder(context.applicationContext).also { instance = it }
         }
     }
+
+    fun sharedOkHttpClient(context: Context): OkHttpClient = holder(context).sharedOkHttpClient
 
     fun bookRepository(context: Context): BookRepository = holder(context).bookRepository
 
@@ -133,6 +145,8 @@ object AppDataRegistry {
 
     fun syncCoordinator(context: Context): SyncCoordinator = holder(context).syncCoordinator
 
+    fun remoteAssetSynchronizer(context: Context): RemoteAssetSynchronizer = holder(context).remoteAssetSynchronizer
+
     fun storageInspector(context: Context): StorageInspector = holder(context).storageInspector
 
     fun cloudSyncRepository(context: Context): CloudSyncRepository = holder(context).cloudSyncRepository
@@ -140,4 +154,6 @@ object AppDataRegistry {
     fun cloudAutoSyncManager(context: Context): CloudAutoSyncManager = holder(context).cloudAutoSyncManager
 
     fun localAutoBackupManager(context: Context): LocalAutoBackupManager = holder(context).localAutoBackupManager
+
+    fun appUpdateRepository(context: Context): AppUpdateRepository = holder(context).appUpdateRepository
 }

@@ -22,8 +22,8 @@ import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.CoverProbeState
 import com.dollchestra.aperire.domain.book.ReadingProgress
-import com.dollchestra.aperire.domain.library.ReadingHistoryEntry
 import com.dollchestra.aperire.domain.library.ReadingSession
+import com.dollchestra.aperire.ui.reader.engine.BookSessionPool
 import java.io.File
 import java.io.FileInputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -95,7 +95,16 @@ class BookRepository internal constructor(
 
     fun peekProgress(bookId: Long): ReadingProgress? = cache.getProgress(bookId)
 
-    fun openEpubArchive(fileUri: String): EpubArchive = EpubArchive.open(context, fileUri)
+    suspend fun readEpubEntryBytes(bookId: Long, entryPath: String): ByteArray? = withContext(ioDispatcher) {
+        if (entryPath.isBlank()) return@withContext null
+        val book = getBook(bookId) ?: return@withContext null
+        if (!book.format.equals("epub", ignoreCase = true)) return@withContext null
+        runCatching {
+            EpubArchive.open(context, book.fileUri).use { archive ->
+                if (archive.hasEntry(entryPath)) archive.readBytes(entryPath) else null
+            }
+        }.getOrNull()
+    }
 
     fun getAllBooks(): Flow<List<Book>> {
         return bookDao.getAllBooks().map { list ->
@@ -139,6 +148,7 @@ class BookRepository internal constructor(
                     latestAppliedProgressSeqs[id] = progressSequenceCounter.incrementAndGet()
                     cache.evictBook(id)
                     coverBitmapCache.remove(id)
+                    BookSessionPool.evict(id)
                 }
             }
             for (book in booksToDelete) {
@@ -206,6 +216,30 @@ class BookRepository internal constructor(
 
                 bookDao.upsertProgress(ReadingProgressEntity.fromDomain(progress))
                 cache.setLastPersistedProgress(bookId, progress, now)
+            }
+        }
+    }
+
+    suspend fun saveProgressBatch(
+        progresses: List<ReadingProgress>,
+        updateLastReads: Map<Long, Long> = emptyMap()
+    ) {
+        if (progresses.isEmpty() && updateLastReads.isEmpty()) return
+        withContext(ioDispatcher) {
+            db.withTransaction {
+                if (progresses.isNotEmpty()) {
+                    val entities = progresses.map { ReadingProgressEntity.fromDomain(it) }
+                    bookDao.upsertProgresses(entities)
+                    val now = clock()
+                    for (p in progresses) {
+                        cache.putProgress(p)
+                        cache.setLastPersistedProgress(p.bookId, p, now)
+                    }
+                }
+                for ((bookId, lastReadAt) in updateLastReads) {
+                    bookDao.updateLastRead(bookId, lastReadAt)
+                    cache.updateBookIfPresent(bookId) { it.copy(lastReadAt = lastReadAt) }
+                }
             }
         }
     }
@@ -333,8 +367,18 @@ class BookRepository internal constructor(
         }
     }
 
-    fun observeReadingHistory(): Flow<List<ReadingHistoryEntry>> {
-        return readingHistoryDao.observeHistory().map { list -> list.map { it.toDomain() } }
+    fun observeReadingSessions(): Flow<List<ReadingSession>> {
+        return readingHistoryDao.observeAllSessions().map { list -> list.map { it.toDomain() } }
+    }
+
+    fun observeChapterTitleMap(): Flow<Map<Pair<Long, Int>, String>> {
+        return bookDao.observeAllChapterTitles().map { rows ->
+            val result = HashMap<Pair<Long, Int>, String>(rows.size)
+            for (row in rows) {
+                result[row.bookId to row.index] = row.title
+            }
+            result
+        }
     }
 
     suspend fun getAllReadingSessions(): List<ReadingSession> = withContext(ioDispatcher) {
@@ -508,8 +552,7 @@ class BookRepository internal constructor(
     suspend fun getChapterSnippet(
         bookId: Long,
         chapterIndex: Int,
-        maxLength: Int = DEFAULT_SNIPPET_MAX_LENGTH,
-        archive: EpubArchive? = null
+        maxLength: Int = DEFAULT_SNIPPET_MAX_LENGTH
     ): String = withContext(ioDispatcher) {
         val (book, chapter) = resolveBookAndChapter(bookId, chapterIndex) ?: return@withContext ""
 
@@ -518,12 +561,8 @@ class BookRepository internal constructor(
                 listOf(chapter.primaryResourcePath)
             }
             if (paths.isEmpty()) return@withContext ""
-            if (archive != null) {
-                EpubParser.extractChapterSnippet(archive, paths, maxLength)
-            } else {
-                EpubArchive.open(context, book.fileUri).use { openedArchive ->
-                    EpubParser.extractChapterSnippet(openedArchive, paths, maxLength)
-                }
+            EpubArchive.open(context, book.fileUri).use { openedArchive ->
+                EpubParser.extractChapterSnippet(openedArchive, paths, maxLength)
             }
         } else {
             val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)

@@ -73,7 +73,7 @@ class BookScanner(private val context: Context) {
                 decoded.contains(':') -> decoded.substringAfterLast(':')
                 else -> decoded
             }
-            return lastSegment.ifBlank { "目录" }
+            return lastSegment.ifBlank { docId.ifBlank { dirUriString } }
         }
     }
 

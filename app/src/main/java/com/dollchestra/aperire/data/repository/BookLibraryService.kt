@@ -27,6 +27,7 @@ import com.dollchestra.aperire.domain.book.FileDescriptorOpenFailedException
 import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.BookshelfInspectionResult
+import com.dollchestra.aperire.ui.reader.engine.BookSessionPool
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -397,6 +398,7 @@ class BookLibraryService(
         failedProbeSignatures.remove(bookId)
 
         bookRepository.cache.evictChaptersAndProgress(bookId)
+        BookSessionPool.evict(bookId)
         val domain = finalEntity.toDomain(finalManifest)
         bookRepository.cache.putBook(domain, includesManifest = true)
         return domain
