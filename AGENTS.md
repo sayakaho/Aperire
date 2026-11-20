@@ -52,10 +52,10 @@ Before modifying code in a specialized domain, inspect the corresponding skill o
 | Domain / Task | Core Packages / Files | Mandatory Skill / Documentation |
 | :--- | :--- | :--- |
 | **Motion, Gestures & Physics** | `ui/designsystem/theme/Motion.kt`, `ui/components/`, `ui/reader/` | [.agents/skills/compose-motion-designer/SKILL.md](.agents/skills/compose-motion-designer/SKILL.md) |
-| **MD3E Design, Color & Lists** | `ui/designsystem/`, `ui/components/`, `ui/settings/` | [`docs/design/color_system.md`](docs/design/color_system.md) · [`docs/design/segmented_list.md`](docs/design/segmented_list.md) · [.agents/skills/styles/SKILL.md](.agents/skills/styles/SKILL.md) · [.agents/skills/adaptive/SKILL.md](.agents/skills/adaptive/SKILL.md) · [.agents/skills/edge-to-edge/SKILL.md](.agents/skills/edge-to-edge/SKILL.md) |
+| **MD3E Design, Color & Lists** | `ui/designsystem/`, `ui/components/`, `ui/settings/` | [.agents/skills/compose-motion-designer/SKILL.md](.agents/skills/compose-motion-designer/SKILL.md) · [.agents/skills/styles/SKILL.md](.agents/skills/styles/SKILL.md) · [.agents/skills/adaptive/SKILL.md](.agents/skills/adaptive/SKILL.md) · [.agents/skills/edge-to-edge/SKILL.md](.agents/skills/edge-to-edge/SKILL.md) |
 | **Navigation & Predictive Back** | `ui/navigation/` | [.agents/skills/navigation-3/SKILL.md](.agents/skills/navigation-3/SKILL.md) · [.agents/skills/navigation-event/SKILL.md](.agents/skills/navigation-event/SKILL.md) |
-| **Internationalization (i18n)** | `res/values*/strings*.xml` | [.agents/skills/i18n-advisor/SKILL.md](.agents/skills/i18n-advisor/SKILL.md) · [`docs/contributing/i18n.md`](docs/contributing/i18n.md) |
-| **Storage, DB & Parsing Edge Cases** | `data/`, `domain/book/` | [`docs/development/gotchas.md`](docs/development/gotchas.md) |
+| **Internationalization (i18n)** | `res/values*/strings*.xml` | [.agents/skills/i18n-advisor/SKILL.md](.agents/skills/i18n-advisor/SKILL.md) |
+| **Storage, DB, Sync & Edge Cases** | `data/`, `domain/book/`, `domain/system/` | [`docs/architecture/data-persistence.md`](docs/architecture/data-persistence.md) · [`docs/architecture/cloud-sync.md`](docs/architecture/cloud-sync.md) |
 | **Bug RCA & Runtime Diagnostics** | ADB / CDP / Perfetto | [.agents/skills/locate-bug/SKILL.md](.agents/skills/locate-bug/SKILL.md) · [.agents/skills/runtime-debugger/SKILL.md](.agents/skills/runtime-debugger/SKILL.md) · [.agents/skills/android-profiler/SKILL.md](.agents/skills/android-profiler/SKILL.md) |
 | **Code Refactoring & Optimization** | All Packages | [.agents/skills/code-optimizer/SKILL.md](.agents/skills/code-optimizer/SKILL.md) |
 | **Testing & R8 Optimization** | `app/src/test/`, `proguard-rules.pro` | [.agents/skills/testing-setup/SKILL.md](.agents/skills/testing-setup/SKILL.md) · [.agents/skills/r8-analyzer/SKILL.md](.agents/skills/r8-analyzer/SKILL.md) |
@@ -94,7 +94,7 @@ flowchart TD
    - **Epoch & Watchdog Resilience**: Cross-boundary seeking and progress updates use strictly monotonic generation epochs. Every asynchronous lock/handshake must include coroutine timeout watchdogs to prevent deadlocks.
 2. **Material 3 Expressive Design System**:
    - Semantic surface hierarchy (`surface` for canvas background; `surfaceContainer*` for cards, sheets, dialogs).
-   - Flat `AperireSegmentedList` partitioning with in-place expansion—prohibit nested card-in-card containers ([`docs/design/segmented_list.md`](docs/design/segmented_list.md)).
+   - Flat `AperireSegmentedList` partitioning with in-place expansion—prohibit nested card-in-card containers ([`AperireSegmentedList.kt`](app/src/main/java/com/dollchestra/aperire/ui/designsystem/kit/AperireSegmentedList.kt)).
    - Tactile physics driven by [`MotionTokens`](app/src/main/java/com/dollchestra/aperire/ui/designsystem/theme/Motion.kt) (`BouncyInteractiveFloat`, `SmoothPlacementFloat`, etc.).
 
 ---

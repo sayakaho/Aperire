@@ -1,0 +1,144 @@
+# 物理代码架构与包结构规范
+
+[← 返回架构总览](overview.md)
+
+本文档明确阐述 **Aperire** Android 原生端与 Web Reader 微内核的物理代码目录组织拓扑、各级子包的边界约束（Invariants）与新代码选址决策准则。
+
+---
+
+## 1. 全局物理目录拓扑全景
+
+项目源码在物理上划分为纯领域内核 (`domain/`)、数据与持久化 (`data/`)、原生声明式交互 (`ui/`) 以及虚拟域排版微内核 (`web-reader/`)：
+
+```text
+app/src/main/java/com/dollchestra/aperire/
+├── domain/                  # 纯领域内核（100% 纯 Kotlin，零 Android SDK 与零 Compose 依赖）
+│   ├── book/                # 图书客观内容模型与存储异常
+│   ├── library/             # 藏书馆、书架分类与阅读历史
+│   ├── reader/              # 阅读器排版配置、无状态物理/寻址算子与跨端协议
+│   ├── stats/               # 阅读统计领域模型与汇聚计算
+│   └── system/              # 全局系统偏好与云同步配置
+│
+├── data/                    # 单一真相源 (SSOT)、本地持久化、归档解析与网络同步
+│   ├── db/                  # Room 数据库配置、DAO 与 Entity
+│   ├── datastore/           # DataStore Preferences 响应式偏好设置存储源
+│   ├── parser/              # TXT / EPUB 物理文件底层解码与章节清洗管道
+│   ├── repository/          # 面向 UI 供给的业务仓储（聚合 Room/DataStore 暴露只读 Flow）
+│   ├── scanner/             # 本地存储多维防重快速扫描器
+│   ├── security/            # 凭证硬件加密与安全密钥存储 (CryptoEngine)
+│   └── remote/              # WebDAV 与 Google Drive 云端同步实现
+│
+├── ui/                      # 100% 原生 Jetpack Compose 界面与交互外壳
+│   ├── components/          # MD3E 表现层通用组件库（书籍卡片、按钮组等）
+│   ├── library/             # 书架、书籍详情与阅读历史界面及 ViewModel
+│   ├── reader/              # 单轨阅读器顶层容器、沉浸外壳（chrome）与排版画板（engine）
+│   ├── settings/            # 外观主题、书籍管理与同步账户配置页面
+│   ├── navigation/          # 强类型安全路由拓扑（基于 kotlinx.serialization）与转场
+│   └── designsystem/        # Material 3 Expressive 动态颜色引擎、形状与物理动效
+│
+web-reader/                  # EPUB / TXT WebView 渲染微内核（TypeScript 实现，独立编译）
+├── src/
+│   ├── bridge.ts            # Chromium JavaBridge 跨端事件收发调度
+│   ├── gestures.ts          # 水平多指触摸拦截与阻尼手势平滑处理
+│   ├── stage/               # 单章原子化排版舞台、两级内存缓存与分页/滚动布局
+│   ├── store.ts             # 响应式全局状态机
+│   └── theme.ts             # CSS 变量动态注入与图片暗色自适应压暗
+└── package.json
+```
+
+---
+
+## 2. 各层级核心包设计准则与红线 (Package Invariants)
+
+### 2.1 领域内核层 (`domain/`)
+
+- **严格不变式 (Strict Invariant)**：
+  - 必须保持 **100% 纯 Kotlin 逻辑**；
+  - 严禁引入任何 Android 平台框架类（无 `Context`、无 `View`、无 `Bitmap`、无任何 Compose UI 类型）。
+- **`domain/book/*`（图书客观内容领域）**：
+  - 图书实体、章节、目录树、阅读进度、批注与文件存储具象异常。
+- **`domain/library/*`（藏书馆与书架领域）**：
+  - 书架分类与展示设置（`Bookshelf.kt`）、书籍扫描与目录监控（`BookManagementSettings.kt`）、阅读会话与历史时间轴（`ReadingHistory.kt`）。
+- **`domain/reader/*`（阅读器引擎全闭环领域）**：
+  - 整合阅读器专属配置输入（`ReadingSettings.kt`）、无状态物理几何与寻址算子（`ReaderSeekMath.kt`, `ReaderGestureMath.kt`, `ReaderPathMath.kt`, `ReaderDockMath.kt`）与跨端通信契约（`EpubBridgeProtocol.kt`），形成高内聚闭环。
+- **`domain/system/*`（全局系统偏好与云配置）**：
+  - 外观动态取色与明暗主题（`AppearanceSettings.kt`）、云同步服务类型/用户档案/传输策略/连接凭据（`CloudSync.kt`）。
+
+### 2.2 数据持久化层 (`data/`)
+
+- **严格不变式 (Strict Invariant)**：
+  - 作为全应用唯一的物理生命周期与存储真理源（SSOT）；
+  - 导入书籍时必须立即将 SAF 文档流拷贝至应用沙盒专属私有目录（`context.filesDir/books/{uuid}.*`），防止 URI 权限过期失效。
+- **终端结构直出原则 (Terminal Structured Output)**：
+  - 解析管道（`EpubChapterPipeline` 与 `TxtParser`）必须直接产出开箱即用的终端结构（变基绝对路径、DOM 碎片合并、包装规范 `<section class="mr-chapter">` 节点），严禁向 UI 输出半成品结构迫使视图层做二次 DOM 处理。
+- **DAO 返回约束**：
+  - Room DAO 中的 `suspend` 挂起写操作必须显式返回 `Int`（受影响行数）或 `Long`（生成的 Row ID），严禁返回 `Unit`（规避 KSP 字节码签名异常）。
+
+### 2.3 原生表现层 (`ui/`)
+
+- **严格不变式 (Strict Invariant)**：
+  - Composable 函数与 ViewModel **绝对严禁直接访问 Room DAO 或执行原始文件 I/O**，所有数据读写必须经由 `data/repository/`。
+  - 外层 Chrome（状态栏、控制坞、设置抽屉）与转场生命周期 100% 由原生 Compose 统管；内层 Canvas（WebView / Pager）仅作为受控光栅化排版画布。
+- **`ui/reader/engine/` vs `ui/reader/chrome/` 职责隔离**：
+  - `engine/`：只负责正文内容光栅化、WebView 宿主装配与触控捕获，不参与全屏遮罩、浮动外壳动画或全局可见性调度；
+  - `chrome/`：负责全屏 Insets 避让、屏幕常亮、弹簧动画悬浮控制坞、原生状态栏绘制。
+
+---
+
+## 3. 新代码选址决策树 (Code Placement Decision Tree)
+
+当需要新增类、函数或数据结构时，按以下决策流裁决放置包路径：
+
+```mermaid
+flowchart TD
+    Start(["新增需求 / 新代码实体"]) --> IsPureKotlin{"是否需要访问 Android Context / View<br/>或 Compose UI 状态？"}
+
+    %% 纯 Kotlin 分支 -> domain
+    IsPureKotlin -- "否 (100% 纯 Kotlin)" --> DomainRouter{"业务所属领域上下文？"}
+
+    DomainRouter -- "图书内容 / 章节 / 大纲 / 进度 / 存储异常" --> D_Book["<b>domain/book/</b><br/>Book, Chapter, Annotation, BookStorageException"]
+    DomainRouter -- "藏书馆 / 书架与分类 / 扫描导入 / 历史" --> D_Library["<b>domain/library/</b><br/>Bookshelf, BookManagementSettings, ReadingHistory"]
+    DomainRouter -- "阅读引擎专属 (输入配置 / 算子 / 协议)" --> ReaderRouter{"阅读器内部职责细分？"}
+    ReaderRouter -- "排版配置" --> D_ReaderCore["<b>domain/reader/</b><br/>ReadingSettings"]
+    ReaderRouter -- "无状态物理几何 / 数学换算算子" --> D_Math["<b>domain/reader/</b><br/>ReaderSeekMath, ReaderGestureMath, ReaderPathMath, ReaderDockMath"]
+    ReaderRouter -- "Native 与 WebView 跨端 IPC 通信契约" --> D_Protocol["<b>domain/reader/</b><br/>EpubBridgeProtocol"]
+
+    DomainRouter -- "应用全局外观 / 用户档案 / 云端服务配置" --> D_System["<b>domain/system/</b><br/>AppearanceSettings, CloudSync"]
+
+    %% 平台依赖分支 -> data 或 ui
+    IsPureKotlin -- "是 (依赖平台能力)" --> PlatformRouter{"是否涉及磁盘 I/O、数据库、<br/>文件流或云端同步？"}
+
+    PlatformRouter -- "是 (持久化 / 解析 / 供给)" --> DataRouter{"数据流向与职责？"}
+    DataRouter -- "Room 数据库表与 DAO" --> D_Db["<b>data/db/</b><br/>Entity, Dao, AppDatabase"]
+    DataRouter -- "DataStore 响应式偏好" --> D_Store["<b>data/datastore/</b><br/>*SettingsStore"]
+    DataRouter -- "文件解码与 DOM 清洗管道" --> D_Parser["<b>data/parser/</b><br/>TxtParser, EpubParser, EpubChapterPipeline"]
+    DataRouter -- "业务聚合与 StateFlow 供给" --> D_Repo["<b>data/repository/</b><br/>BookRepository, BookLibraryService"]
+    DataRouter -- "WebDAV / Google Drive 同步" --> D_Remote["<b>data/remote/</b><br/>SyncCoordinator, RemoteDrivers"]
+
+    PlatformRouter -- "否 (界面呈现 / 交互动效)" --> UiRouter{"视图呈现形态与层级？"}
+    UiRouter -- "全屏业务界面与 ViewModel" --> U_Screen["<b>ui/library/ · ui/reader/ · ui/settings/</b><br/>Screens, ViewModels"]
+    UiRouter -- "排版画板光栅化与 WebView 宿主" --> U_Canvas["<b>ui/reader/engine/</b><br/>ReaderCanvas, ReaderWebCanvas, BookAssetProvider"]
+    UiRouter -- "通用原子 / 分子级基础组件" --> U_Comp["<b>ui/components/</b><br/>BookCard, SegmentedList, ButtonGroup"]
+    UiRouter -- "类型安全导航路由拓扑" --> U_Nav["<b>ui/navigation/</b><br/>NavGraph, NavDestinations"]
+    UiRouter -- "动态色彩引擎与物理动效" --> U_Theme["<b>ui/designsystem/theme/</b><br/>DynamicColorEngine, MotionTokens"]
+```
+
+---
+
+## 4. 单元测试 1:1 镜像对齐准则 (Test Mirroring Protocol)
+
+为确保工程测试视图导航顺畅、快捷键跳转 (`Cmd+Shift+T`) 100% 顺畅并保证包级内部可见性（`internal`）自洽：
+
+- 所有单元测试源码统一置于 `app/src/test/java/com/dollchestra/aperire/...`；
+- **目录结构必须与 `app/src/main/java/` 下被测代码保持 1:1 严格路径对称**；
+- 测试类命名严格遵循 `{TargetClass}Test.kt` 规范。
+
+| 被测生产源码路径 | 对称单元测试路径 |
+| :--- | :--- |
+| `domain/reader/ReaderSeekMath.kt` | `app/src/test/.../domain/reader/ReaderSeekMathTest.kt` |
+| `domain/reader/ReaderGestureMath.kt` | `app/src/test/.../domain/reader/ReaderGestureMathTest.kt` |
+| `domain/reader/EpubBridgeProtocol.kt` | `app/src/test/.../domain/reader/EpubBridgeProtocolTest.kt` |
+| `domain/reader/ReadingSettings.kt` | `app/src/test/.../domain/reader/ReadingSettingsTest.kt` |
+| `data/parser/epub/EpubChapterPipeline.kt` | `app/src/test/.../data/parser/epub/EpubChapterPipelineTest.kt` |
+| `data/parser/txt/TxtParser.kt` | `app/src/test/.../data/parser/txt/TxtParserTest.kt` |
+| `ui/reader/ReaderViewModel.kt` | `app/src/test/.../ui/reader/ReaderViewModelTest.kt` |

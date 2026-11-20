@@ -50,10 +50,12 @@ test_split.kt
 # Room generated schema snapshots
 app/schemas/
 
-# Local/ephemeral Claude Code, agent & pending docs
-docs/
+# Local/ephemeral Claude Code & agent files
 .claude/worktrees/
 .claude/settings.local.json
+
+# Local/ephemeral prototypes, audit reports & scratch docs
+docs/_local/
 
 # Local sample & test books
 sample-books/

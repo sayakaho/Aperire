@@ -134,7 +134,13 @@ Aperire/
 
 </details>
 
-See [`AGENTS.md`](AGENTS.md) for architectural invariants, verification boundaries, and contributor conventions.
+### Documentation
+
+Comprehensive architectural documentation, technical specifications, and contributor guides are cataloged in the [Documentation Portal](docs/README.md):
+
+- **Architecture**: [System Overview](docs/architecture/overview.md) · [Directory Structure](docs/architecture/directory-structure.md) · [Web Reader Engine](docs/architecture/web-reader-engine.md) · [TXT Pipeline](docs/architecture/txt-pipeline.md) · [Data Persistence](docs/architecture/data-persistence.md) · [Cloud Sync](docs/architecture/cloud-sync.md)
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for contribution guidelines and [`AGENTS.md`](AGENTS.md) for coding agent rules and invariants.
 
 ## License
 
