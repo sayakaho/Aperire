@@ -64,6 +64,7 @@
     <string name="book_detail_illustrator">插画</string>
     <string name="book_detail_translator">译者</string>
     <string name="book_detail_publisher">出版社</string>
+    <string name="book_detail_publication_type">文库</string>
     <string name="book_detail_publish_date">出版日期</string>
     <string name="book_detail_extent">篇幅</string>
     <string name="book_detail_source_url">来源链接</string>
@@ -95,6 +96,32 @@
     <string name="book_detail_copy_title">复制书名</string>
     <string name="book_detail_expand_description">展开全文</string>
     <string name="book_detail_collapse_description">收起</string>
+    <string name="book_detail_action_start_reading">开始阅读</string>
+    <string name="book_detail_action_continue_reading">继续阅读</string>
+    <string name="book_detail_categories">书架分类</string>
+    <string name="book_detail_categories_none">未归类</string>
+    <string name="book_detail_categories_edit">归类</string>
+    <string name="book_detail_illustrations">插画</string>
+    <string name="book_detail_illustrations_count">共 %1$d 张插画</string>
+    <string name="book_detail_resume_position">续读位置</string>
+    <string name="book_detail_furthest_read">最远读至</string>
+    <string name="book_detail_reading_duration">累计阅读</string>
+    <string name="book_detail_reading_sessions">%1$s · 共 %2$d 次</string>
+    <string name="book_detail_reading_sessions_none">暂无阅读记录</string>
+    <string name="book_detail_history_time_slots">阅读时段</string>
+    <plurals name="book_detail_history_days">
+        <item quantity="other">%1$d 天</item>
+    </plurals>
+    <plurals name="book_detail_history_sessions">
+        <item quantity="other">%1$d 次</item>
+    </plurals>
+    <string name="book_detail_bookmarks_header">书签 (%1$d)</string>
+    <string name="book_detail_bookmarks_empty">暂无书签</string>
+    <string name="book_detail_bookmarks_expand">展开全部 %1$d 个书签</string>
+    <string name="book_detail_bookmarks_collapse">收起书签</string>
+    <string name="book_detail_source_folder">来源目录</string>
+    <string name="book_detail_category_new_hint">新分类名称</string>
+    <string name="book_detail_category_create">新建</string>
 
     <!-- 书架偏好设置 (Bookshelf Settings) -->
     <string name="bookshelf_settings_title">书架</string>

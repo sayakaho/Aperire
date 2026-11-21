@@ -9,9 +9,9 @@ import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,36 +31,45 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -73,6 +84,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -88,6 +101,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,10 +110,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.library.Category
+import com.dollchestra.aperire.ui.components.book.BookCardDefaults
 import com.dollchestra.aperire.ui.components.book.BookCover
 import com.dollchestra.aperire.ui.components.book.CoverBlurBackdrop
 import com.dollchestra.aperire.ui.components.book.CoverBlurScrim
@@ -114,11 +131,12 @@ import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
-import com.dollchestra.aperire.ui.designsystem.theme.DockShape
+import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
+import com.dollchestra.aperire.ui.designsystem.theme.FlatBookShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import com.dollchestra.aperire.ui.designsystem.theme.bookCoverShape
 import com.dollchestra.aperire.ui.navigation.findActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -129,31 +147,58 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val minuteDateTimeFormatter: DateTimeFormatter = DateTimeFormatter
-    .ofPattern("yyyy-MM-dd HH:mm", Locale.getDefault())
-    .withZone(ZoneId.systemDefault())
-
 private val dateOnlyDateTimeFormatter: DateTimeFormatter = DateTimeFormatter
     .ofPattern("yyyy-MM-dd", Locale.getDefault())
     .withZone(ZoneId.systemDefault())
+
+private val HEADER_CARD_TOP_MARGIN = 8.dp
+private val HEADER_ACTION_ROW_HEIGHT = 48.dp
+private val HEADER_INFO_TOP_PADDING = 2.dp
+private val HEADER_INFO_BOTTOM_PADDING = 12.dp
+private val HEADER_COVER_SLOT_HEIGHT = 86.dp
+private val HEADER_INFO_HEIGHT = HEADER_INFO_TOP_PADDING + HEADER_COVER_SLOT_HEIGHT + HEADER_INFO_BOTTOM_PADDING
+private val HEADER_CARD_HEIGHT = HEADER_ACTION_ROW_HEIGHT + HEADER_INFO_HEIGHT
+private val HEADER_CARD_HORIZONTAL_PADDING = 16.dp
+private val HEADER_INFO_START_PADDING = 12.dp
+private val SHEET_PINNED_GAP = 12.dp
+private val HERO_COVER_WIDTH = 128.dp
+private val HERO_TOP_PADDING = 60.dp
 
 sealed interface BookDetailAction {
     data object Back : BookDetailAction
     data class OpenChapter(val chapterIndex: Int) : BookDetailAction
     data object ToggleDescription : BookDetailAction
+    data object ToggleBookmarks : BookDetailAction
     data object ResetProgress : BookDetailAction
     data class CopyText(val label: String, val text: String) : BookDetailAction
+    data class SetCategories(val categoryIds: List<Long>) : BookDetailAction
+    data class CreateAndAssignCategory(val name: String) : BookDetailAction
+    data class DeleteBookmark(val bookmarkId: Long) : BookDetailAction
 }
 
 @Stable
 private class BookDetailCollapseState(
     val minSheetTopPx: Float,
+    val headerCardTopPx: Float,
+    val heroTopPaddingPx: Float,
+    val coverSlotLeftPx: Float,
+    val coverSlotTopPx: Float,
+    val coverSlotHeightPx: Float,
     private val coroutineScope: CoroutineScope
 ) {
     var heroHeightPx by mutableFloatStateOf(0f)
         internal set
 
     var collapseOffsetPx by mutableFloatStateOf(0f)
+        internal set
+
+    var coverDeltaX by mutableFloatStateOf(0f)
+        internal set
+
+    var coverDeltaY by mutableFloatStateOf(0f)
+        internal set
+
+    var coverTargetScale by mutableFloatStateOf(1f)
         internal set
 
     private val animatable = Animatable(0f)
@@ -168,8 +213,8 @@ private class BookDetailCollapseState(
             return if (max > 0f) (collapseOffsetPx / max).coerceIn(0f, 1f) else 0f
         }
 
-    val isScrolled: Boolean
-        get() = collapseProgress >= 0.88f
+    val isPinnedInteractive: Boolean
+        get() = collapseProgress >= 0.72f
 
     fun cancelAnimation() {
         animationJob?.cancel()
@@ -224,8 +269,12 @@ fun BookDetailScreen(
                     onOpenReader(bookId, action.chapterIndex)
                 }
                 BookDetailAction.ToggleDescription -> viewModel.toggleDescriptionExpanded()
+                BookDetailAction.ToggleBookmarks -> viewModel.toggleBookmarksExpanded()
                 BookDetailAction.ResetProgress -> viewModel.resetProgress()
                 is BookDetailAction.CopyText -> copyToClipboard(context, action.label, action.text)
+                is BookDetailAction.SetCategories -> viewModel.setBookCategories(action.categoryIds)
+                is BookDetailAction.CreateAndAssignCategory -> viewModel.createAndAssignCategory(action.name)
+                is BookDetailAction.DeleteBookmark -> viewModel.deleteBookmark(action.bookmarkId)
             }
         }
     )
@@ -238,6 +287,7 @@ fun BookDetailContent(
     modifier: Modifier = Modifier
 ) {
     var showResetDialog by remember { mutableStateOf(false) }
+    var showCategoryDialog by remember { mutableStateOf(false) }
 
     if (showResetDialog) {
         AperireConfirmDialog(
@@ -250,6 +300,20 @@ fun BookDetailContent(
                 showResetDialog = false
             },
             onDismiss = { showResetDialog = false }
+        )
+    }
+
+    val readyState = uiState.loadState as? BookDetailLoadState.Ready
+    if (showCategoryDialog && readyState != null) {
+        BookDetailCategoryDialog(
+            allCategories = readyState.allCategories,
+            assignedCategories = readyState.bookCategories,
+            onDismissRequest = { showCategoryDialog = false },
+            onCreateCategory = { name -> onAction(BookDetailAction.CreateAndAssignCategory(name)) },
+            onConfirm = { selectedIds ->
+                onAction(BookDetailAction.SetCategories(selectedIds))
+                showCategoryDialog = false
+            }
         )
     }
 
@@ -300,20 +364,26 @@ fun BookDetailContent(
 
             val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val density = LocalDensity.current
-            // 吸顶锚点高度：状态栏 + 浮动胶囊高度 (48dp) + 浮动胶囊上下外边距/呼吸留白 (22dp)
-            val minSheetTopPx = remember(density, statusBarTop) {
-                with(density) { (statusBarTop + 70.dp).toPx() }
+            val collapseState = remember(density, statusBarTop, coroutineScope) {
+                with(density) {
+                    val headerCardTop = statusBarTop + HEADER_CARD_TOP_MARGIN
+                    val minSheetTop = headerCardTop + HEADER_CARD_HEIGHT + SHEET_PINNED_GAP
+                    val slotLeft = HEADER_CARD_HORIZONTAL_PADDING + HEADER_INFO_START_PADDING
+                    val slotTop = headerCardTop + HEADER_ACTION_ROW_HEIGHT + HEADER_INFO_TOP_PADDING
+                    BookDetailCollapseState(
+                        minSheetTopPx = minSheetTop.toPx(),
+                        headerCardTopPx = headerCardTop.toPx(),
+                        heroTopPaddingPx = (statusBarTop + HERO_TOP_PADDING).toPx(),
+                        coverSlotLeftPx = slotLeft.toPx(),
+                        coverSlotTopPx = slotTop.toPx(),
+                        coverSlotHeightPx = HEADER_COVER_SLOT_HEIGHT.toPx(),
+                        coroutineScope = coroutineScope
+                    )
+                }
             }
 
-            val collapseState = remember(minSheetTopPx, coroutineScope) {
-                BookDetailCollapseState(
-                    minSheetTopPx = minSheetTopPx,
-                    coroutineScope = coroutineScope
-                )
-            }
-
-            val isScrolled by remember(collapseState) {
-                derivedStateOf { collapseState.isScrolled }
+            val isPinnedInteractive by remember(collapseState) {
+                derivedStateOf { collapseState.isPinnedInteractive }
             }
 
             val currentView = LocalView.current
@@ -323,25 +393,25 @@ fun BookDetailContent(
             }
             val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
-            DisposableEffect(insetsController, isDarkTheme, isScrolled) {
+            DisposableEffect(insetsController, isDarkTheme) {
                 val prevLightStatusBars = insetsController?.isAppearanceLightStatusBars ?: true
                 insetsController?.apply {
                     systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-                    isAppearanceLightStatusBars = !isDarkTheme && isScrolled
+                    isAppearanceLightStatusBars = !isDarkTheme
                 }
                 onDispose {
                     insetsController?.isAppearanceLightStatusBars = prevLightStatusBars
                 }
             }
 
-            val nestedScrollConnection = remember(collapseState) {
+            val nestedScrollConnection = remember(collapseState, listState) {
                 object : NestedScrollConnection {
                     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                         if (source == NestedScrollSource.UserInput) {
                             collapseState.cancelAnimation()
                         }
                         val dy = available.y
-                        if (dy < 0f && collapseState.collapseOffsetPx < collapseState.maxCollapsePx) {
+                        if (dy < 0f && collapseState.collapseOffsetPx < collapseState.maxCollapsePx - 0.5f) {
                             return Offset(0f, collapseState.dispatchRawDelta(dy))
                         }
                         return Offset.Zero
@@ -353,7 +423,11 @@ fun BookDetailContent(
                         source: NestedScrollSource
                     ): Offset {
                         val dy = available.y
-                        if (dy > 0f && collapseState.collapseOffsetPx > 0f) {
+                        if (dy > 0f &&
+                            source == NestedScrollSource.UserInput &&
+                            collapseState.collapseOffsetPx > 0.5f &&
+                            !listState.canScrollBackward
+                        ) {
                             return Offset(0f, collapseState.dispatchRawDelta(dy))
                         }
                         return Offset.Zero
@@ -364,7 +438,7 @@ fun BookDetailContent(
                         val current = collapseState.collapseOffsetPx
                         val max = collapseState.maxCollapsePx
 
-                        if (vy < -500f && current < max) {
+                        if (vy < -500f && current < max - 0.5f) {
                             collapseState.animateTo(
                                 target = max,
                                 initialVelocity = -vy,
@@ -373,20 +447,17 @@ fun BookDetailContent(
                             return Velocity(0f, vy)
                         }
 
-                        if (vy > 500f && current > 0f) {
-                            collapseState.animateTo(
-                                target = 0f,
-                                initialVelocity = -vy,
-                                animationSpec = MotionTokens.smoothPlacement()
-                            )
-                            return Velocity(0f, vy)
-                        }
-
-                        if (current > 0f && current < max) {
-                            val target = if (collapseState.collapseProgress > 0.40f) max else 0f
+                        if (current > 0.5f && current < max - 0.5f) {
+                            val isFastExpand = vy > 500f
+                            val target = if (isFastExpand || collapseState.collapseProgress <= 0.40f) 0f else max
                             collapseState.animateTo(
                                 target = target,
-                                animationSpec = MotionTokens.bouncyInteractive()
+                                initialVelocity = if (target == 0f && vy > 0f) -vy else 0f,
+                                animationSpec = if (isFastExpand) {
+                                    MotionTokens.smoothPlacement()
+                                } else {
+                                    MotionTokens.bouncyInteractive()
+                                }
                             )
                             return Velocity(0f, vy)
                         }
@@ -395,14 +466,16 @@ fun BookDetailContent(
                     }
 
                     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                        val vy = available.y
-                        if (vy > 0f && collapseState.collapseOffsetPx > 0f) {
+                        val current = collapseState.collapseOffsetPx
+                        val max = collapseState.maxCollapsePx
+                        if (current > 0.5f && current < max - 0.5f) {
+                            val target = if (available.y > 500f || collapseState.collapseProgress <= 0.40f) 0f else max
                             collapseState.animateTo(
-                                target = 0f,
-                                initialVelocity = -vy,
+                                target = target,
+                                initialVelocity = if (available.y > 0f) -available.y else 0f,
                                 animationSpec = MotionTokens.smoothPlacement()
                             )
-                            return Velocity(0f, vy)
+                            return Velocity(0f, available.y)
                         }
                         return Velocity.Zero
                     }
@@ -438,10 +511,7 @@ fun BookDetailContent(
                     CoverBlurBackdrop(
                         coverFile = coverFile,
                         alignment = Alignment.TopCenter,
-                        scrim = CoverBlurScrim.ReaderDark(
-                            dimColor = Color.Black,
-                            dimAlpha = 0.35f
-                        ),
+                        scrim = CoverBlurScrim.HeroGradient(MaterialTheme.colorScheme.surface),
                         modifier = Modifier.fillMaxSize()
                     )
 
@@ -460,22 +530,62 @@ fun BookDetailContent(
                                 book = book,
                                 loadState = loadState,
                                 isDescriptionExpanded = uiState.isDescriptionExpanded,
+                                isBookmarksExpanded = uiState.isBookmarksExpanded,
                                 onToggleDescription = { handleToggleDescription() },
+                                onToggleBookmarks = { onAction(BookDetailAction.ToggleBookmarks) },
                                 onSelectChapter = { index -> onAction(BookDetailAction.OpenChapter(index)) },
+                                onDeleteBookmark = { bookmarkId -> onAction(BookDetailAction.DeleteBookmark(bookmarkId)) },
+                                onOpenCategoryEditor = { showCategoryDialog = true },
                                 onCopyText = { label, text -> onAction(BookDetailAction.CopyText(label, text)) },
                                 bottomPadding = innerPadding.calculateBottomPadding(),
                                 listState = listState
                             )
                         },
+                        pinnedCardContent = {
+                            BookDetailPinnedHeader(
+                                book = book,
+                                collapseProgress = { collapseState.collapseProgress },
+                                isInteractive = isPinnedInteractive,
+                                onExpandToTop = {
+                                    collapseState.animateTo(
+                                        target = 0f,
+                                        animationSpec = MotionTokens.smoothPlacement()
+                                    )
+                                },
+                                onBack = { onAction(BookDetailAction.Back) },
+                                onCopyTitle = { onAction(BookDetailAction.CopyText(book.title, book.title)) },
+                                onResetProgress = { showResetDialog = true }
+                            )
+                        },
+                        coverContent = {
+                            val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                            Box(
+                                modifier = Modifier
+                                    .width(HERO_COVER_WIDTH)
+                                    .graphicsLayer {
+                                        val t = collapseState.collapseProgress
+                                        val scale = lerp(1f, collapseState.coverTargetScale, t)
+                                        val shadowProgress = 1f - (t / 0.45f).coerceIn(0f, 1f)
+                                        scaleX = scale
+                                        scaleY = scale
+                                        translationX = collapseState.coverDeltaX * t
+                                        translationY = collapseState.coverDeltaY * t
+                                        shadowElevation = 10.dp.toPx() * shadowProgress
+                                        ambientShadowColor = Color.Black.copy(alpha = 0.24f * shadowProgress)
+                                        spotShadowColor = Color.Black.copy(alpha = 0.38f * shadowProgress)
+                                        shape = FlatBookShape
+                                        clip = false
+                                    }
+                            ) {
+                                BookCover(
+                                    book = book,
+                                    skeuomorphic = false,
+                                    border = BorderStroke(1.dp, borderColor),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        },
                         modifier = Modifier.fillMaxSize()
-                    )
-
-                    BookDetailFloatingTopBar(
-                        title = book.title,
-                        isScrolled = { isScrolled },
-                        onBack = { onAction(BookDetailAction.Back) },
-                        onCopyTitle = { onAction(BookDetailAction.CopyText(book.title, book.title)) },
-                        onResetProgress = { showResetDialog = true }
                     )
                 }
             }
@@ -484,40 +594,63 @@ fun BookDetailContent(
 }
 
 /**
- * Sheet 采用最大可用视口高度固定测量一次，并在 placement 阶段读取偏移，避免拖拽期间重复触发测量。
+ * Sheet 采用最大可用视口高度固定测量一次，并在 placement 阶段读取偏移；
+ * 同时在首帧测量阶段标定封面居中起点与吸顶卡槽终点的坐标差，驱动唯一封面在 Draw 阶段连续缩放飞入。
  */
 @Composable
 private fun BookDetailCollapsingStage(
     collapseState: BookDetailCollapseState,
     heroContent: @Composable () -> Unit,
     sheetContent: @Composable () -> Unit,
+    pinnedCardContent: @Composable () -> Unit,
+    coverContent: @Composable () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Layout(
         content = {
             heroContent()
             sheetContent()
+            pinnedCardContent()
+            coverContent()
         },
         modifier = modifier
     ) { measurables, constraints ->
-        val heroPlaceable = if (measurables.isNotEmpty()) {
-            measurables[0].measure(constraints.copy(minHeight = 0))
-        } else null
-
+        val heroPlaceable = measurables.getOrNull(0)?.measure(constraints.copy(minHeight = 0))
         val measuredHeroHeight = heroPlaceable?.height?.toFloat() ?: 0f
         if (collapseState.heroHeightPx != measuredHeroHeight) {
             collapseState.heroHeightPx = measuredHeroHeight
         }
 
         val sheetMaxHeight = (constraints.maxHeight - collapseState.minSheetTopPx.roundToInt()).coerceAtLeast(0)
-        val sheetPlaceable = if (measurables.size > 1) {
-            measurables[1].measure(
-                constraints.copy(
-                    minHeight = sheetMaxHeight,
-                    maxHeight = sheetMaxHeight
-                )
+        val sheetPlaceable = measurables.getOrNull(1)?.measure(
+            constraints.copy(
+                minHeight = sheetMaxHeight,
+                maxHeight = sheetMaxHeight
             )
-        } else null
+        )
+        val pinnedCardPlaceable = measurables.getOrNull(2)?.measure(constraints.copy(minHeight = 0))
+        val coverPlaceable = measurables.getOrNull(3)?.measure(
+            constraints.copy(minWidth = 0, minHeight = 0)
+        )
+
+        val coverW = coverPlaceable?.width?.toFloat() ?: 0f
+        val coverH = coverPlaceable?.height?.toFloat() ?: 0f
+        val coverStartX = ((constraints.maxWidth - coverW) / 2f).coerceAtLeast(0f)
+        val coverStartY = collapseState.heroTopPaddingPx
+
+        if (coverW > 0f && coverH > 0f) {
+            val slotH = collapseState.coverSlotHeightPx
+            val slotW = slotH * BUNKOBON_ASPECT_RATIO
+            val targetScale = slotH / coverH
+            val targetCenterX = collapseState.coverSlotLeftPx + slotW / 2f
+            val targetCenterY = collapseState.coverSlotTopPx + slotH / 2f
+            val deltaX = targetCenterX - (coverStartX + coverW / 2f)
+            val deltaY = targetCenterY - (coverStartY + coverH / 2f)
+
+            if (collapseState.coverDeltaX != deltaX) collapseState.coverDeltaX = deltaX
+            if (collapseState.coverDeltaY != deltaY) collapseState.coverDeltaY = deltaY
+            if (collapseState.coverTargetScale != targetScale) collapseState.coverTargetScale = targetScale
+        }
 
         layout(constraints.maxWidth, constraints.maxHeight) {
             val currentOffset = collapseState.collapseOffsetPx
@@ -527,30 +660,343 @@ private fun BookDetailCollapsingStage(
 
             heroPlaceable?.placeRelative(0, 0)
             sheetPlaceable?.placeRelative(0, currentSheetTop)
+            pinnedCardPlaceable?.placeRelative(0, collapseState.headerCardTopPx.roundToInt())
+            coverPlaceable?.placeRelative(coverStartX.roundToInt(), coverStartY.roundToInt())
         }
     }
 }
 
 @Composable
+private fun BookDetailPinnedHeader(
+    book: Book,
+    collapseProgress: () -> Float,
+    isInteractive: Boolean,
+    onExpandToTop: () -> Unit,
+    onBack: () -> Unit,
+    onCopyTitle: () -> Unit,
+    onResetProgress: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showMoreMenu by remember { mutableStateOf(false) }
+    val cutEdgeColor = BookCardDefaults.rememberCutEdgeColor()
+    val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+
+    val creatorSummary = rememberPinnedCreatorText(book)
+    val seriesLabel = rememberBookSeriesLabel(book)
+    val subtitle = book.subtitle?.takeIf { it.isNotBlank() }
+    val originalTitle = book.originalTitle?.takeIf { it.isNotBlank() }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = HEADER_CARD_HORIZONTAL_PADDING)
+            .height(HEADER_CARD_HEIGHT)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val shadowProgress = ((collapseProgress() - 0.84f) / (0.98f - 0.84f)).coerceIn(0f, 1f)
+                    shadowElevation = 6.dp.toPx() * shadowProgress
+                    ambientShadowColor = Color.Black.copy(alpha = 0.22f * shadowProgress)
+                    spotShadowColor = Color.Black.copy(alpha = 0.32f * shadowProgress)
+                    shape = ExpressiveShapes.large
+                    clip = false
+                }
+        ) {
+            Surface(
+                shape = ExpressiveShapes.large,
+                color = containerColor,
+                border = BorderStroke(0.5.dp, cutEdgeColor),
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val morph = ((collapseProgress() - 0.44f) / (0.84f - 0.44f)).coerceIn(0f, 1f)
+                        alpha = morph
+                        compositingStrategy = if (morph > 0f && morph < 1f) {
+                            CompositingStrategy.Offscreen
+                        } else {
+                            CompositingStrategy.Auto
+                        }
+                        transformOrigin = TransformOrigin(0.5f, 0f)
+                        scaleX = lerp(0.96f, 1f, morph)
+                        scaleY = lerp(0.94f, 1f, morph)
+                    }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (isInteractive) Modifier.clickable(onClick = onExpandToTop) else Modifier)
+                ) {
+                    Spacer(modifier = Modifier.height(HEADER_ACTION_ROW_HEIGHT))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(
+                                start = HEADER_INFO_START_PADDING,
+                                end = 14.dp,
+                                top = HEADER_INFO_TOP_PADDING,
+                                bottom = HEADER_INFO_BOTTOM_PADDING
+                            )
+                    ) {
+                        // 左侧透明占位槽，宽度与高度严格对齐飞入后的封面尺寸
+                        Spacer(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .aspectRatio(BUNKOBON_ASPECT_RATIO)
+                        )
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Column(
+                            verticalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                if (subtitle != null) {
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (originalTitle != null) {
+                                    Text(
+                                        text = originalTitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.outline,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (creatorSummary != null) {
+                                    Text(
+                                        text = creatorSummary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = if (subtitle == null && originalTitle == null) 2 else 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                } else if (subtitle == null && originalTitle == null) {
+                                    Text(
+                                        text = book.format.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            if (seriesLabel != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(PillShape)
+                                        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = seriesLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(HEADER_ACTION_ROW_HEIGHT)
+                .padding(horizontal = 4.dp)
+        ) {
+            HeaderFloatingIconButton(
+                buttonColor = containerColor,
+                cutEdgeColor = cutEdgeColor,
+                collapseProgress = collapseProgress,
+                onClick = onBack
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.reader_back),
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Box(
+                contentAlignment = Alignment.CenterStart,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp)
+                    .graphicsLayer {
+                        val morph = ((collapseProgress() - 0.44f) / (0.84f - 0.44f)).coerceIn(0f, 1f)
+                        alpha = morph
+                        translationY = (1f - morph) * 6.dp.toPx()
+                    }
+            ) {
+                Text(
+                    text = book.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Start,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Box {
+                HeaderFloatingIconButton(
+                    buttonColor = containerColor,
+                    cutEdgeColor = cutEdgeColor,
+                    collapseProgress = collapseProgress,
+                    onClick = { showMoreMenu = true }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = stringResource(R.string.book_detail_more_actions),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                BookDetailMoreDropdownMenu(
+                    expanded = showMoreMenu,
+                    onDismissRequest = { showMoreMenu = false },
+                    onCopyTitle = onCopyTitle,
+                    onResetProgress = onResetProgress
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeaderFloatingIconButton(
+    buttonColor: Color,
+    cutEdgeColor: Color,
+    collapseProgress: () -> Float,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit
+) {
+    Box(modifier = Modifier.size(40.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val shadowProgress = 1f - ((collapseProgress() - 0.26f) / (0.46f - 0.26f)).coerceIn(0f, 1f)
+                    shadowElevation = 4.dp.toPx() * shadowProgress
+                    ambientShadowColor = Color.Black.copy(alpha = 0.22f * shadowProgress)
+                    spotShadowColor = Color.Black.copy(alpha = 0.32f * shadowProgress)
+                    shape = CircleShape
+                    clip = false
+                }
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = buttonColor,
+                border = BorderStroke(0.5.dp, cutEdgeColor),
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val bgAlpha = 1f - ((collapseProgress() - 0.44f) / (0.76f - 0.44f)).coerceIn(0f, 1f)
+                        alpha = bgAlpha
+                    }
+            ) {}
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .clickable(onClick = onClick)
+        ) {
+            icon()
+        }
+    }
+}
+
+@Composable
+private fun rememberPinnedCreatorText(book: Book): String? {
+    val illLabel = stringResource(R.string.book_detail_illustrator)
+    val trlLabel = stringResource(R.string.book_detail_translator)
+
+    return remember(book.author, book.illustrator, book.translator, illLabel, trlLabel) {
+        book.author?.takeIf { it.isNotBlank() }
+            ?: buildList {
+                book.illustrator?.takeIf { it.isNotBlank() }?.let { add("$illLabel $it") }
+                book.translator?.takeIf { it.isNotBlank() }?.let { add("$trlLabel $it") }
+            }.takeIf { it.isNotEmpty() }?.joinToString("  ")
+    }
+}
+
+@Composable
+private fun rememberBookSeriesLabel(book: Book): String? {
+    return remember(book.series, book.seriesPosition) {
+        book.series?.takeIf { it.isNotBlank() }?.let { series ->
+            val pos = book.seriesPosition
+            if (pos != null && pos > 0f) {
+                val posStr = if (pos % 1f == 0f) pos.toInt().toString() else pos.toString()
+                "$series #$posStr"
+            } else {
+                series
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun BookDetailSheet(
     book: Book,
     loadState: BookDetailLoadState.Ready,
     isDescriptionExpanded: Boolean,
+    isBookmarksExpanded: Boolean,
     onToggleDescription: () -> Unit,
+    onToggleBookmarks: () -> Unit,
     onSelectChapter: (Int) -> Unit,
+    onDeleteBookmark: (Long) -> Unit,
+    onOpenCategoryEditor: () -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
     bottomPadding: Dp,
     listState: LazyListState,
     modifier: Modifier = Modifier
 ) {
-    val currentChapterIndex = loadState.progress?.resumeChapterIndex ?: 0
-    val progressPercent = loadState.progress?.readProgressPercent ?: 0f
+    val progress = loadState.progress
+    val resumeChapterIndex = progress?.resumeChapterIndex ?: 0
+    val hasStartedReading = progress != null &&
+        (progress.resumeChapterIndex > 0 || progress.resumeCharOffset > 0 || progress.readProgressPercent > 0f)
 
     val tocNavigationState = rememberTocNavigationState(
         flatItems = loadState.flatItems,
         topNodes = loadState.tocTree,
-        currentChapterIndex = currentChapterIndex
+        currentChapterIndex = resumeChapterIndex
     )
+
+    val descriptionText = book.description.orEmpty()
+    val hasMetadataSection = descriptionText.isNotBlank() ||
+        loadState.metadataItems.isNotEmpty() ||
+        loadState.illustrations.isNotEmpty()
+
+    val visibleBookmarks = remember(loadState.bookmarks, isBookmarksExpanded) {
+        if (isBookmarksExpanded) loadState.bookmarks else loadState.bookmarks.take(3)
+    }
 
     Surface(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -584,66 +1030,186 @@ private fun BookDetailSheet(
                 verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                 modifier = Modifier.fillMaxSize()
             ) {
-                item(key = "section_header_metadata") {
-                    SectionHeader(title = stringResource(R.string.book_detail_section_metadata))
-                }
-
-                item(key = "metadata_group") {
-                    SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                        val descriptionText = book.description.orEmpty()
-                        item(key = "desc") {
-                            ExpressiveSegmentedListItem(
-                                selected = false,
-                                onClick = onToggleDescription,
-                                content = {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .animateContentSize()
-                                            .padding(vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            text = descriptionText,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = if (isDescriptionExpanded) Int.MAX_VALUE else 4,
-                                            overflow = TextOverflow.Ellipsis,
-                                            lineHeight = 22.sp
-                                        )
-                                        if (descriptionText.isNotBlank()) {
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.End,
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Text(
-                                                    text = stringResource(
-                                                        if (isDescriptionExpanded) R.string.book_detail_collapse_description
-                                                        else R.string.book_detail_expand_description
-                                                    ),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                                Icon(
-                                                    imageVector = if (isDescriptionExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                        }
+                item(key = "primary_read_cta") {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp, bottom = 4.dp)
+                    ) {
+                        Button(
+                            onClick = { onSelectChapter(resumeChapterIndex) },
+                            shape = PillShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(
+                                    if (hasStartedReading) {
+                                        R.string.book_detail_action_continue_reading
+                                    } else {
+                                        R.string.book_detail_action_start_reading
                                     }
-                                }
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
 
-                        items(loadState.metadataItems, key = { it.labelRes }) { item ->
-                            MetadataRow(
-                                item = item,
-                                onCopyText = onCopyText
-                            )
+                        SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                            item(key = "book_categories") {
+                                ExpressiveSegmentedListItem(
+                                    selected = false,
+                                    onClick = onOpenCategoryEditor,
+                                    leadingContent = {
+                                        Text(
+                                            text = stringResource(R.string.book_detail_categories),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.width(88.dp)
+                                        )
+                                    },
+                                    content = {
+                                        if (loadState.bookCategories.isEmpty()) {
+                                            Text(
+                                                text = stringResource(R.string.book_detail_categories_none),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.outline
+                                            )
+                                        } else {
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                modifier = Modifier.padding(vertical = 2.dp)
+                                            ) {
+                                                loadState.bookCategories.forEach { category ->
+                                                    StaticInfoPill(
+                                                        text = category.name,
+                                                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
+                                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    },
+                                    trailingContent = {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = stringResource(R.string.book_detail_categories_edit),
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (hasMetadataSection) {
+                    item(key = "section_header_metadata") {
+                        SectionHeader(title = stringResource(R.string.book_detail_section_metadata))
+                    }
+
+                    item(key = "metadata_group") {
+                        SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                            if (descriptionText.isNotBlank()) {
+                                item(key = "desc") {
+                                    ExpressiveSegmentedListItem(
+                                        selected = false,
+                                        onClick = onToggleDescription,
+                                        content = {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .animateContentSize()
+                                                    .padding(vertical = 4.dp)
+                                            ) {
+                                                Text(
+                                                    text = descriptionText,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = if (isDescriptionExpanded) Int.MAX_VALUE else 4,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    lineHeight = 22.sp
+                                                )
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.End,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(
+                                                            if (isDescriptionExpanded) R.string.book_detail_collapse_description
+                                                            else R.string.book_detail_expand_description
+                                                        ),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Icon(
+                                                        imageVector = if (isDescriptionExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
+                            items(loadState.metadataItems, key = { it.labelRes }) { item ->
+                                MetadataRow(
+                                    item = item,
+                                    onCopyText = onCopyText
+                                )
+                            }
+
+                            if (loadState.illustrations.isNotEmpty()) {
+                                item(key = "illustrations_summary") {
+                                    val firstIllustration = loadState.illustrations.first()
+                                    ExpressiveSegmentedListItem(
+                                        selected = false,
+                                        onClick = { onSelectChapter(firstIllustration.chapterIndex) },
+                                        leadingContent = {
+                                            Text(
+                                                text = stringResource(R.string.book_detail_illustrations),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.width(88.dp)
+                                            )
+                                        },
+                                        content = {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.book_detail_illustrations_count,
+                                                    loadState.illustrations.size
+                                                ),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        },
+                                        trailingContent = {
+                                            Icon(
+                                                imageVector = Icons.Default.PhotoLibrary,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -679,7 +1245,7 @@ private fun BookDetailSheet(
                         ) {
                             TocPane(
                                 flatItems = loadState.flatItems,
-                                currentChapterIndex = currentChapterIndex,
+                                currentChapterIndex = resumeChapterIndex,
                                 onSelectChapter = onSelectChapter,
                                 navigationState = tocNavigationState,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
@@ -695,84 +1261,149 @@ private fun BookDetailSheet(
                     SectionHeader(title = stringResource(R.string.book_detail_section_history))
                 }
 
-                item(key = "history_group") {
+                item(key = "history_card") {
+                    BookDetailReadingHistoryCard(
+                        progress = progress,
+                        lastReadAt = book.lastReadAt,
+                        chapters = loadState.chapters,
+                        historySummary = loadState.historySummary,
+                        onSelectChapter = onSelectChapter,
+                        formatRelativeTime = { timestamp -> formatRelativeTime(timestamp) }
+                    )
+                }
+
+                item(key = "section_header_bookmarks") {
+                    SectionHeader(
+                        title = stringResource(R.string.book_detail_bookmarks_header, loadState.bookmarks.size)
+                    )
+                }
+
+                item(key = "bookmarks_group") {
                     SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                        item(key = "history_progress") {
-                            ExpressiveSegmentedListItem(
-                                selected = false,
-                                leadingContent = {
-                                    Text(
-                                        text = stringResource(R.string.book_detail_progress_percent, (progressPercent * 100).toInt()),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.width(100.dp)
-                                    )
-                                },
-                                content = {
-                                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                        LinearProgressIndicator(
-                                            progress = { progressPercent },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(6.dp)
-                                                .clip(PillShape)
+                        if (loadState.bookmarks.isEmpty()) {
+                            item(key = "bookmarks_empty") {
+                                ExpressiveSegmentedListItem(
+                                    selected = false,
+                                    leadingContent = {
+                                        Icon(
+                                            imageVector = Icons.Default.Bookmark,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.outline,
+                                            modifier = Modifier.size(20.dp)
                                         )
-                                        if (loadState.chapters.isNotEmpty() && loadState.progress != null) {
-                                            val chTitle = loadState.chapters.getOrNull(currentChapterIndex)?.title ?: ""
-                                            Spacer(modifier = Modifier.height(4.dp))
+                                    },
+                                    content = {
+                                        Text(
+                                            text = stringResource(R.string.book_detail_bookmarks_empty),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.outline
+                                        )
+                                    }
+                                )
+                            }
+                        } else {
+                            items(visibleBookmarks, key = { it.id }) { bookmark ->
+                                val chapterTitle = loadState.chapters.getOrNull(bookmark.chapterIndex)?.title.orEmpty()
+                                ExpressiveSegmentedListItem(
+                                    selected = false,
+                                    onClick = { onSelectChapter(bookmark.chapterIndex) },
+                                    leadingContent = {
+                                        Icon(
+                                            imageVector = Icons.Default.Bookmark,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    },
+                                    content = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(
-                                                text = "${stringResource(R.string.book_detail_reading_now)}: $chTitle",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                text = bookmark.title.ifBlank { chapterTitle },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (bookmark.snippet.isNotBlank()) {
+                                                Text(
+                                                    text = bookmark.snippet,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            val metaSuffix = formatRelativeTime(bookmark.createdAt)
+                                            val metaText = if (chapterTitle.isNotEmpty() && bookmark.title != chapterTitle) {
+                                                "$chapterTitle · $metaSuffix"
+                                            } else {
+                                                metaSuffix
+                                            }
+                                            Text(
+                                                text = metaText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.outline,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    },
+                                    trailingContent = {
+                                        IconButton(
+                                            onClick = { onDeleteBookmark(bookmark.id) },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.DeleteOutline,
+                                                contentDescription = stringResource(R.string.action_delete),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
-                                }
-                            )
-                        }
+                                )
+                            }
 
-                        item(key = "history_last_read") {
-                            ExpressiveSegmentedListItem(
-                                selected = false,
-                                leadingContent = {
-                                    Text(
-                                        text = stringResource(R.string.book_detail_last_read, ""),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.width(100.dp)
-                                    )
-                                },
-                                content = {
-                                    Text(
-                                        text = if (book.lastReadAt > 0) {
-                                            "${minuteDateTimeFormatter.format(Instant.ofEpochMilli(book.lastReadAt))} (${formatRelativeTime(book.lastReadAt)})"
-                                        } else {
-                                            stringResource(R.string.book_status_unread)
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                }
-                            )
-                        }
-
-                        item(key = "history_annotations") {
-                            ExpressiveSegmentedListItem(
-                                selected = false,
-                                leadingContent = {
-                                    Icon(
-                                        imageVector = Icons.Default.Bookmark,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                },
-                                content = {
-                                    Text(
-                                        text = stringResource(R.string.book_detail_bookmarks, loadState.bookmarkCount),
-                                        style = MaterialTheme.typography.bodyMedium
+                            if (loadState.bookmarks.size > 3) {
+                                item(key = "bookmarks_toggle") {
+                                    ExpressiveSegmentedListItem(
+                                        selected = false,
+                                        onClick = onToggleBookmarks,
+                                        content = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    text = if (isBookmarksExpanded) {
+                                                        stringResource(R.string.book_detail_bookmarks_collapse)
+                                                    } else {
+                                                        stringResource(
+                                                            R.string.book_detail_bookmarks_expand,
+                                                            loadState.bookmarks.size
+                                                        )
+                                                    },
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Icon(
+                                                    imageVector = if (isBookmarksExpanded) {
+                                                        Icons.Default.ExpandLess
+                                                    } else {
+                                                        Icons.Default.ExpandMore
+                                                    },
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
                                     )
                                 }
-                            )
+                            }
                         }
                     }
                 }
@@ -786,9 +1417,15 @@ private fun BookDetailSheet(
                         SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
                             items(loadState.fileItems, key = { it.labelRes }) { item ->
                                 val labelText = stringResource(item.labelRes)
+                                val displayText = if (item.valueRes != null) {
+                                    stringResource(item.valueRes, *item.valueArgs.toTypedArray())
+                                } else {
+                                    item.displayValue
+                                }
+                                val copyValue = if (item.valueRes != null) displayText else item.value
                                 ExpressiveSegmentedListItem(
                                     selected = false,
-                                    onLongClick = { onCopyText(labelText, item.value) },
+                                    onLongClick = { onCopyText(labelText, copyValue) },
                                     leadingContent = {
                                         Text(
                                             text = labelText,
@@ -799,7 +1436,7 @@ private fun BookDetailSheet(
                                     },
                                     content = {
                                         Text(
-                                            text = item.displayValue,
+                                            text = displayText,
                                             style = MaterialTheme.typography.bodyMedium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -831,29 +1468,21 @@ private fun BookDetailHeroSection(
             .graphicsLayer {
                 val offset = collapseOffset()
                 val progress = collapseProgress()
-                translationY = -offset * 0.40f
-                val fadeProgress = ((progress - 0.45f) / (0.88f - 0.45f)).coerceIn(0f, 1f)
-                alpha = 1f - fadeProgress
+                translationY = -offset * 0.30f
+                alpha = 1f - (progress / 0.48f).coerceIn(0f, 1f)
             }
             .padding(
                 start = 20.dp,
                 end = 20.dp,
-                top = statusBarTop + 60.dp,
+                top = statusBarTop + HERO_TOP_PADDING,
                 bottom = 20.dp
             )
     ) {
-        val heroCoverShape = bookCoverShape(false)
-        BookCover(
-            book = book,
-            skeuomorphic = false,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+        // 占位尺寸与顶层独立飞行的 BookCover 起始尺寸严格对齐
+        Spacer(
             modifier = Modifier
-                .width(128.dp)
-                .graphicsLayer {
-                    shadowElevation = 10.dp.toPx()
-                    shape = heroCoverShape
-                    clip = false
-                }
+                .width(HERO_COVER_WIDTH)
+                .aspectRatio(BUNKOBON_ASPECT_RATIO)
         )
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -888,79 +1517,236 @@ private fun BookDetailHeroSection(
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        val author = book.author?.takeIf { it.isNotBlank() }
+        val illustrator = book.illustrator?.takeIf { it.isNotBlank() }
+        val translator = book.translator?.takeIf { it.isNotBlank() }
 
-        val authorLabel = stringResource(R.string.book_detail_author)
-        val illLabel = stringResource(R.string.book_detail_illustrator)
-        val trlLabel = stringResource(R.string.book_detail_translator)
-
-        val creatorsList = remember(book.author, book.illustrator, book.translator, authorLabel, illLabel, trlLabel) {
-            buildList {
-                if (!book.author.isNullOrBlank()) add("$authorLabel: ${book.author}")
-                if (!book.illustrator.isNullOrBlank()) add("$illLabel: ${book.illustrator}")
-                if (!book.translator.isNullOrBlank()) add("$trlLabel: ${book.translator}")
-            }
-        }
-        if (creatorsList.isNotEmpty()) {
+        if (author != null) {
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = creatorsList.joinToString("  ·  "),
+                text = author,
                 style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(0.92f)
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        FlowRow(
-            horizontalArrangement = Arrangement.Center,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            if (!book.series.isNullOrBlank()) {
-                val seriesLabel = if (book.seriesPosition != null && book.seriesPosition > 0f) {
-                    val posStr = if (book.seriesPosition % 1f == 0f) {
-                        book.seriesPosition.toInt().toString()
-                    } else {
-                        book.seriesPosition.toString()
-                    }
-                    "${book.series} #$posStr"
-                } else {
-                    book.series
+        if (illustrator != null || translator != null) {
+            Spacer(modifier = Modifier.height(if (author != null) 4.dp else 8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth(0.92f)
+            ) {
+                if (illustrator != null) {
+                    HeroSecondaryCredit(
+                        roleLabel = stringResource(R.string.book_detail_illustrator),
+                        names = illustrator
+                    )
                 }
-                AssistChip(
-                    onClick = {},
-                    label = { Text(seriesLabel) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Category,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
-                        labelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    ),
-                    shape = PillShape,
-                    modifier = Modifier.padding(horizontal = 2.dp)
-                )
+                if (translator != null) {
+                    HeroSecondaryCredit(
+                        roleLabel = stringResource(R.string.book_detail_translator),
+                        names = translator
+                    )
+                }
             }
+        }
 
-            if (!book.publicationType.isNullOrBlank()) {
-                AssistChip(
-                    onClick = {},
-                    label = { Text(book.publicationType) },
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
-                        labelColor = MaterialTheme.colorScheme.onTertiaryContainer
-                    ),
-                    shape = PillShape,
-                    modifier = Modifier.padding(horizontal = 2.dp)
-                )
+        val seriesLabel = rememberBookSeriesLabel(book)
+        if (seriesLabel != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            StaticInfoPill(
+                text = seriesLabel,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroSecondaryCredit(
+    roleLabel: String,
+    names: String,
+    modifier: Modifier = Modifier
+) {
+    val labelStyle = SpanStyle(
+        color = MaterialTheme.colorScheme.outline,
+        fontSize = MaterialTheme.typography.labelSmall.fontSize,
+        fontWeight = FontWeight.Normal
+    )
+    val nameStyle = SpanStyle(
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = MaterialTheme.typography.bodySmall.fontSize
+    )
+    val text = remember(roleLabel, names, labelStyle, nameStyle) {
+        buildAnnotatedString {
+            withStyle(labelStyle) {
+                append(roleLabel)
+            }
+            append(' ')
+            withStyle(nameStyle) {
+                append(names)
             }
         }
     }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        textAlign = TextAlign.Center,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun StaticInfoPill(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = PillShape,
+        color = containerColor,
+        contentColor = contentColor,
+        modifier = modifier
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun BookDetailCategoryDialog(
+    allCategories: List<Category>,
+    assignedCategories: List<Category>,
+    onDismissRequest: () -> Unit,
+    onCreateCategory: (String) -> Unit,
+    onConfirm: (List<Long>) -> Unit
+) {
+    var selectedIds by remember {
+        mutableStateOf(assignedCategories.map { it.id }.toSet())
+    }
+    var knownIds by remember {
+        mutableStateOf(allCategories.map { it.id }.toSet())
+    }
+    var newCategoryName by remember { mutableStateOf("") }
+
+    LaunchedEffect(allCategories) {
+        val currentIds = allCategories.map { it.id }.toSet()
+        val newlyAdded = currentIds - knownIds
+        if (newlyAdded.isNotEmpty()) {
+            selectedIds = selectedIds + newlyAdded
+            knownIds = currentIds
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        icon = { Icon(Icons.Default.Category, contentDescription = null) },
+        title = { Text(stringResource(R.string.bookshelf_set_category_title)) },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (allCategories.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.bookshelf_no_custom_categories),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .weight(1f, fill = false)
+                    ) {
+                        allCategories.forEach { category ->
+                            val isChecked = category.id in selectedIds
+                            Surface(
+                                onClick = {
+                                    selectedIds = if (isChecked) selectedIds - category.id else selectedIds + category.id
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isChecked) {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                                } else {
+                                    Color.Transparent
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                ) {
+                                    Checkbox(
+                                        checked = isChecked,
+                                        onCheckedChange = { checked ->
+                                            selectedIds = if (checked) selectedIds + category.id else selectedIds - category.id
+                                        }
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = category.name,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = newCategoryName,
+                        onValueChange = { newCategoryName = it },
+                        singleLine = true,
+                        placeholder = { Text(stringResource(R.string.book_detail_category_new_hint)) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        enabled = newCategoryName.isNotBlank(),
+                        onClick = {
+                            onCreateCategory(newCategoryName)
+                            newCategoryName = ""
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = stringResource(R.string.book_detail_category_create)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(selectedIds.toList()) }) {
+                Text(stringResource(R.string.action_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        }
+    )
 }
 
 @Composable
@@ -1041,13 +1827,10 @@ private fun MetadataRow(
                         modifier = Modifier.padding(vertical = 4.dp)
                     ) {
                         item.tags.forEach { tag ->
-                            AssistChip(
-                                onClick = {},
-                                label = { Text(tag, style = MaterialTheme.typography.labelSmall) },
-                                shape = PillShape,
-                                colors = AssistChipDefaults.assistChipColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                                )
+                            StaticInfoPill(
+                                text = tag,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -1089,112 +1872,6 @@ private fun copyToClipboard(context: Context, label: String, text: String) {
     clipboard.setPrimaryClip(clip)
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         Toast.makeText(context, context.getString(R.string.book_detail_copied), Toast.LENGTH_SHORT).show()
-    }
-}
-
-@Composable
-private fun BookDetailFloatingTopBar(
-    title: String,
-    isScrolled: () -> Boolean,
-    onBack: () -> Unit,
-    onCopyTitle: () -> Unit,
-    onResetProgress: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var showMoreMenu by remember { mutableStateOf(false) }
-    val scrolled = isScrolled()
-
-    val morphProgress by animateFloatAsState(
-        targetValue = if (scrolled) 1f else 0f,
-        animationSpec = MotionTokens.snappyToggle(),
-        label = "TopBarMorph"
-    )
-
-    val barColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .height(48.dp)
-    ) {
-        Surface(
-            shape = DockShape,
-            color = barColor.copy(alpha = barColor.alpha * morphProgress),
-            shadowElevation = 8.dp * morphProgress,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 4.dp)
-            ) {
-                Surface(
-                    onClick = onBack,
-                    shape = CircleShape,
-                    color = barColor.copy(alpha = barColor.alpha * (1f - morphProgress)),
-                    shadowElevation = 6.dp * (1f - morphProgress),
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.reader_back),
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 8.dp)
-                        .graphicsLayer {
-                            alpha = morphProgress
-                            translationY = (1f - morphProgress) * 12f
-                        }
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                Box {
-                    Surface(
-                        onClick = { showMoreMenu = true },
-                        shape = CircleShape,
-                        color = barColor.copy(alpha = barColor.alpha * (1f - morphProgress)),
-                        shadowElevation = 6.dp * (1f - morphProgress),
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                            Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = stringResource(R.string.book_detail_more_actions),
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-
-                    BookDetailMoreDropdownMenu(
-                        expanded = showMoreMenu,
-                        onDismissRequest = { showMoreMenu = false },
-                        onCopyTitle = onCopyTitle,
-                        onResetProgress = onResetProgress
-                    )
-                }
-            }
-        }
     }
 }
 

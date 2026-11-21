@@ -2,9 +2,11 @@ package com.dollchestra.aperire.ui.library
 
 import android.app.Application
 import android.os.Looper
+import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.BookEntity
 import com.dollchestra.aperire.data.db.ChapterEntity
+import com.dollchestra.aperire.data.db.ReadingHistoryEntity
 import com.dollchestra.aperire.data.db.ReadingProgressEntity
 import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
@@ -283,5 +285,103 @@ class BookDetailViewModelTest {
         val readyAfter = viewModel.uiState.value.loadState as BookDetailLoadState.Ready
         assertEquals(0, readyAfter.progress?.resumeChapterIndex)
         assertEquals(0f, readyAfter.progress?.readProgressPercent ?: 1f, 0.001f)
+    }
+
+    @Test
+    fun loadData_populatesReadingSessionsCategoriesAndWordCountFallback() {
+        val bookId = seedBook(title = "会话与分类测试", totalChapters = 3)
+        val categoryRepository = CategoryRepository(application)
+        runBlocking(Dispatchers.IO) {
+            database.readingHistoryDao().insertHistories(
+                listOf(
+                    ReadingHistoryEntity(
+                        bookId = bookId,
+                        startedAt = 1_000L,
+                        endedAt = 61_000L,
+                        startChapterIndex = 0,
+                        endChapterIndex = 1
+                    ),
+                    ReadingHistoryEntity(
+                        bookId = bookId,
+                        startedAt = 100_000L,
+                        endedAt = 220_000L,
+                        startChapterIndex = 1,
+                        endChapterIndex = 2
+                    )
+                )
+            )
+            val cat = categoryRepository.getOrCreateCategory("科幻")
+            categoryRepository.addBookToCategory(bookId, cat.id)
+        }
+
+        val viewModel = BookDetailViewModel(
+            application = application,
+            bookId = bookId,
+            bookRepository = bookRepository,
+            annotationRepository = annotationRepository,
+            bookLibraryService = bookLibraryService,
+            categoryRepository = categoryRepository
+        )
+
+        drainUntil {
+            val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
+            state != null && state.readingSessionCount == 2 && state.bookCategories.isNotEmpty()
+        }
+
+        val ready = viewModel.uiState.value.loadState as BookDetailLoadState.Ready
+        assertEquals(180_000L, ready.totalReadingDurationMs)
+        assertEquals(2, ready.readingSessionCount)
+        assertEquals(listOf("科幻"), ready.bookCategories.map { it.name })
+        // 3 chapters * 500 charCount = 1500 words fallback when book.wordCount == 0
+        val wordCountItem = ready.fileItems.firstOrNull { it.labelRes == R.string.book_detail_word_count }
+        assertNotNull(wordCountItem)
+        assertEquals("1500", wordCountItem?.value)
+        assertEquals(R.string.book_detail_word_count_unit, wordCountItem?.valueRes)
+        assertEquals(listOf(1500L), wordCountItem?.valueArgs)
+        assertTrue(ready.fileItems.none { it.labelRes == R.string.book_detail_sandbox_path })
+    }
+
+    @Test
+    fun categoryAndBookmarkActions_updateUiStateReactively() {
+        val bookId = seedBook(title = "交互状态同步书")
+        val categoryRepository = CategoryRepository(application)
+        runBlocking(Dispatchers.IO) {
+            annotationRepository.insertBookmarks(
+                listOf(
+                    Bookmark(bookId = bookId, chapterIndex = 0, charOffset = 10, title = "书签A"),
+                    Bookmark(bookId = bookId, chapterIndex = 1, charOffset = 20, title = "书签B")
+                )
+            )
+        }
+
+        val viewModel = BookDetailViewModel(
+            application = application,
+            bookId = bookId,
+            bookRepository = bookRepository,
+            annotationRepository = annotationRepository,
+            bookLibraryService = bookLibraryService,
+            categoryRepository = categoryRepository
+        )
+
+        drainUntil {
+            val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
+            state != null && state.bookmarks.size == 2
+        }
+
+        viewModel.createAndAssignCategory("经典文学")
+        drainUntil {
+            val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
+            state?.bookCategories?.any { it.name == "经典文学" } == true
+        }
+
+        val firstBookmarkId = (viewModel.uiState.value.loadState as BookDetailLoadState.Ready).bookmarks.first().id
+        viewModel.deleteBookmark(firstBookmarkId)
+        drainUntil {
+            val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
+            state?.bookmarks?.size == 1
+        }
+
+        viewModel.toggleBookmarksExpanded()
+        assertTrue(viewModel.uiState.value.isBookmarksExpanded)
     }
 }

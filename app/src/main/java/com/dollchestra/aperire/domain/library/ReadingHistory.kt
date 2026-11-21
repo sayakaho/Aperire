@@ -58,7 +58,34 @@ data class ReadingDayCluster(
     val nodes: List<ReadingTimelineNode>
 )
 
+data class BookReadingSessionSummary(
+    val startedAt: Long,
+    val endedAt: Long,
+    val durationMs: Long,
+    val startChapterIndex: Int,
+    val endChapterIndex: Int,
+    val timeOfDay: ReadingTimeOfDay
+)
+
+data class BookReadingHistorySummary(
+    val totalDurationMs: Long = 0L,
+    val sessionCount: Int = 0,
+    val readingDayCount: Int = 0,
+    val firstReadAt: Long? = null,
+    val lastReadAt: Long? = null,
+    val dominantTimeOfDay: ReadingTimeOfDay? = null,
+    val halfHourBucketsMs: List<Long> = emptyList(),
+    val maxHalfHourBucketMs: Long = 0L,
+    val recentSessions: List<BookReadingSessionSummary> = emptyList()
+) {
+    val hasTimeSlots: Boolean
+        get() = maxHalfHourBucketMs > 0L
+}
+
+const val HALF_HOUR_SLOTS_PER_DAY = 48
+
 internal const val MINUTE_MS = 60_000L
+private const val HALF_HOUR_MS = 30L * MINUTE_MS
 internal const val SPROUT_UPPER_MS = 15L * MINUTE_MS
 internal const val BUD_UPPER_MS = 45L * MINUTE_MS
 internal const val DEEP_IMMERSION_MS = 90L * MINUTE_MS
@@ -189,6 +216,119 @@ fun resolveTimeOfDay(hourOfDay: Int): ReadingTimeOfDay = when (hourOfDay) {
     in 11..16 -> ReadingTimeOfDay.Day
     in 17..20 -> ReadingTimeOfDay.Dusk
     else -> ReadingTimeOfDay.Night
+}
+
+/**
+ * 聚合单本书全量阅读会话：按本地自然日切分并投影至 48 槽半小时 24h 时段轴，
+ * 同时提取阅读天数、主导时段与最近 N 条足迹。
+ */
+fun buildBookReadingHistorySummary(
+    sessions: List<ReadingSession>,
+    zone: ZoneId,
+    recentLimit: Int = 3
+): BookReadingHistorySummary {
+    if (sessions.isEmpty()) return BookReadingHistorySummary()
+
+    val buckets = LongArray(HALF_HOUR_SLOTS_PER_DAY)
+    val activeDays = HashSet<Long>()
+    val validRecent = ArrayList<BookReadingSessionSummary>(sessions.size)
+
+    var totalDurationMs = 0L
+    var sessionCount = 0
+    var firstReadAt = Long.MAX_VALUE
+    var lastReadAt = Long.MIN_VALUE
+
+    for (session in sessions) {
+        if (session.endedAt <= session.startedAt) continue
+        val cappedStart = maxOf(session.startedAt, session.endedAt - MAX_SINGLE_SESSION_SPAN_MS)
+        val durationMs = (session.endedAt - cappedStart).coerceAtLeast(0L)
+        if (durationMs <= 0L) continue
+
+        sessionCount++
+        totalDurationMs += durationMs
+        if (cappedStart < firstReadAt) firstReadAt = cappedStart
+        if (session.endedAt > lastReadAt) lastReadAt = session.endedAt
+
+        val midMs = cappedStart + durationMs / 2L
+        val midHour = Instant.ofEpochMilli(midMs).atZone(zone).hour
+        validRecent.add(
+            BookReadingSessionSummary(
+                startedAt = cappedStart,
+                endedAt = session.endedAt,
+                durationMs = durationMs,
+                startChapterIndex = session.startChapterIndex,
+                endChapterIndex = session.endChapterIndex,
+                timeOfDay = resolveTimeOfDay(midHour)
+            )
+        )
+
+        val slices = sliceSessionByLocalDay(session, zone)
+        for (slice in slices) {
+            activeDays.add(slice.epochDay)
+            val dayStartMs = LocalDate.ofEpochDay(slice.epochDay).atStartOfDay(zone).toInstant().toEpochMilli()
+            val relStart = (slice.sliceStartMs - dayStartMs).coerceAtLeast(0L)
+            val relEnd = (slice.sliceEndMs - dayStartMs).coerceAtLeast(relStart)
+            if (relEnd <= relStart) continue
+
+            val firstSlot = (relStart / HALF_HOUR_MS).toInt().coerceIn(0, HALF_HOUR_SLOTS_PER_DAY - 1)
+            val lastSlot = ((relEnd - 1L) / HALF_HOUR_MS).toInt().coerceIn(firstSlot, HALF_HOUR_SLOTS_PER_DAY - 1)
+            for (slot in firstSlot..lastSlot) {
+                val slotStart = slot * HALF_HOUR_MS
+                val slotEnd = if (slot == HALF_HOUR_SLOTS_PER_DAY - 1) {
+                    maxOf((slot + 1) * HALF_HOUR_MS, relEnd)
+                } else {
+                    (slot + 1) * HALF_HOUR_MS
+                }
+                val overlap = (minOf(relEnd, slotEnd) - maxOf(relStart, slotStart)).coerceAtLeast(0L)
+                buckets[slot] += overlap
+            }
+        }
+    }
+
+    if (sessionCount == 0) return BookReadingHistorySummary()
+
+    var maxBucket = 0L
+    var dawnMs = 0L
+    var dayMs = 0L
+    var duskMs = 0L
+    var nightMs = 0L
+    for (slot in 0 until HALF_HOUR_SLOTS_PER_DAY) {
+        val value = buckets[slot]
+        if (value > maxBucket) maxBucket = value
+        when (resolveTimeOfDay(slot / 2)) {
+            ReadingTimeOfDay.Dawn -> dawnMs += value
+            ReadingTimeOfDay.Day -> dayMs += value
+            ReadingTimeOfDay.Dusk -> duskMs += value
+            ReadingTimeOfDay.Night -> nightMs += value
+        }
+    }
+
+    val dominantTimeOfDay = if (maxBucket <= 0L) {
+        null
+    } else {
+        when (maxOf(dawnMs, dayMs, duskMs, nightMs)) {
+            dawnMs -> ReadingTimeOfDay.Dawn
+            dayMs -> ReadingTimeOfDay.Day
+            duskMs -> ReadingTimeOfDay.Dusk
+            else -> ReadingTimeOfDay.Night
+        }
+    }
+
+    val recent = validRecent
+        .sortedByDescending { it.endedAt }
+        .take(recentLimit.coerceAtLeast(0))
+
+    return BookReadingHistorySummary(
+        totalDurationMs = totalDurationMs,
+        sessionCount = sessionCount,
+        readingDayCount = activeDays.size,
+        firstReadAt = firstReadAt.takeIf { it != Long.MAX_VALUE },
+        lastReadAt = lastReadAt.takeIf { it != Long.MIN_VALUE },
+        dominantTimeOfDay = dominantTimeOfDay,
+        halfHourBucketsMs = buckets.toList(),
+        maxHalfHourBucketMs = maxBucket,
+        recentSessions = recent
+    )
 }
 
 /**

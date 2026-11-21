@@ -64,6 +64,7 @@
     <string name="book_detail_illustrator">Illustrator</string>
     <string name="book_detail_translator">Translator</string>
     <string name="book_detail_publisher">Publisher</string>
+    <string name="book_detail_publication_type">Imprint</string>
     <string name="book_detail_publish_date">Publication Date</string>
     <string name="book_detail_extent">Length</string>
     <string name="book_detail_source_url">Source Link</string>
@@ -95,6 +96,34 @@
     <string name="book_detail_copy_title">Copy title</string>
     <string name="book_detail_expand_description">Expand full text</string>
     <string name="book_detail_collapse_description">Collapse</string>
+    <string name="book_detail_action_start_reading">Start Reading</string>
+    <string name="book_detail_action_continue_reading">Continue Reading</string>
+    <string name="book_detail_categories">Categories</string>
+    <string name="book_detail_categories_none">Uncategorized</string>
+    <string name="book_detail_categories_edit">Assign</string>
+    <string name="book_detail_illustrations">Illustrations</string>
+    <string name="book_detail_illustrations_count">%1$d illustrations</string>
+    <string name="book_detail_resume_position">Resume</string>
+    <string name="book_detail_furthest_read">Furthest Read</string>
+    <string name="book_detail_reading_duration">Total Time</string>
+    <string name="book_detail_reading_sessions">%1$s · %2$d sessions</string>
+    <string name="book_detail_reading_sessions_none">No sessions recorded</string>
+    <string name="book_detail_history_time_slots">Reading Hours</string>
+    <plurals name="book_detail_history_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <plurals name="book_detail_history_sessions">
+        <item quantity="one">%1$d session</item>
+        <item quantity="other">%1$d sessions</item>
+    </plurals>
+    <string name="book_detail_bookmarks_header">Bookmarks (%1$d)</string>
+    <string name="book_detail_bookmarks_empty">No bookmarks yet</string>
+    <string name="book_detail_bookmarks_expand">Show all %1$d bookmarks</string>
+    <string name="book_detail_bookmarks_collapse">Show fewer</string>
+    <string name="book_detail_source_folder">Source Folder</string>
+    <string name="book_detail_category_new_hint">New category name</string>
+    <string name="book_detail_category_create">Create</string>
 
     <!-- Bookshelf Settings -->
     <string name="bookshelf_settings_title">Bookshelf</string>

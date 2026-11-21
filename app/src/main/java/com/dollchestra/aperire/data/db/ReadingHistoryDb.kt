@@ -65,4 +65,7 @@ interface ReadingHistoryDao {
 
     @Query("SELECT * FROM reading_history ORDER BY endedAt DESC, startedAt DESC")
     fun observeAllSessions(): Flow<List<ReadingHistoryEntity>>
+
+    @Query("SELECT * FROM reading_history WHERE bookId = :bookId ORDER BY endedAt DESC, startedAt DESC")
+    fun observeSessionsForBook(bookId: Long): Flow<List<ReadingHistoryEntity>>
 }

@@ -64,6 +64,7 @@
     <string name="book_detail_illustrator">イラスト</string>
     <string name="book_detail_translator">訳者</string>
     <string name="book_detail_publisher">出版社</string>
+    <string name="book_detail_publication_type">レーベル</string>
     <string name="book_detail_publish_date">出版日</string>
     <string name="book_detail_extent">ボリューム</string>
     <string name="book_detail_source_url">ソースリンク</string>
@@ -95,6 +96,32 @@
     <string name="book_detail_copy_title">書名をコピー</string>
     <string name="book_detail_expand_description">全文を表示</string>
     <string name="book_detail_collapse_description">折りたたむ</string>
+    <string name="book_detail_action_start_reading">読み始める</string>
+    <string name="book_detail_action_continue_reading">続きを読む</string>
+    <string name="book_detail_categories">カテゴリ</string>
+    <string name="book_detail_categories_none">未分類</string>
+    <string name="book_detail_categories_edit">分類</string>
+    <string name="book_detail_illustrations">挿絵</string>
+    <string name="book_detail_illustrations_count">挿絵 %1$d 枚</string>
+    <string name="book_detail_resume_position">再開位置</string>
+    <string name="book_detail_furthest_read">最遠読了</string>
+    <string name="book_detail_reading_duration">累計読書時間</string>
+    <string name="book_detail_reading_sessions">%1$s · 計 %2$d 回</string>
+    <string name="book_detail_reading_sessions_none">読書記録はありません</string>
+    <string name="book_detail_history_time_slots">読書時間帯</string>
+    <plurals name="book_detail_history_days">
+        <item quantity="other">%1$d 日</item>
+    </plurals>
+    <plurals name="book_detail_history_sessions">
+        <item quantity="other">%1$d 回</item>
+    </plurals>
+    <string name="book_detail_bookmarks_header">しおり (%1$d)</string>
+    <string name="book_detail_bookmarks_empty">しおりはまだありません</string>
+    <string name="book_detail_bookmarks_expand">すべてのしおり（%1$d 件）を表示</string>
+    <string name="book_detail_bookmarks_collapse">折りたたむ</string>
+    <string name="book_detail_source_folder">インポート元</string>
+    <string name="book_detail_category_new_hint">新しいカテゴリ名</string>
+    <string name="book_detail_category_create">作成</string>
 
     <!-- 本棚設定 (Bookshelf Settings) -->
     <string name="bookshelf_settings_title">本棚</string>
