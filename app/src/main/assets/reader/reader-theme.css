@@ -46,6 +46,24 @@
         /* 视口物理尺寸变量 (由运行时自动注入并动态同步) */
         --reader-viewport-height: 100vh;
         --reader-viewport-width: 100vw;
+
+        /* 书内搜索高亮（日间高对比暖金体系） */
+        --reader-search-hit-bg: rgba(250, 204, 21, 0.36);
+        --reader-search-hit-fg: #1C1917;
+        --reader-search-hit-line: rgba(217, 119, 6, 0.55);
+        --reader-search-active-bg: #FACC15;
+        --reader-search-active-fg: #18130B;
+        --reader-search-active-line: #B45309;
+    }
+
+    :root.dark-mode {
+        /* 书内搜索高亮（夜间防湮没高对比体系） */
+        --reader-search-hit-bg: rgba(251, 191, 36, 0.28);
+        --reader-search-hit-fg: #FEF3C7;
+        --reader-search-hit-line: rgba(251, 191, 36, 0.75);
+        --reader-search-active-bg: #FBBF24;
+        --reader-search-active-fg: #18130B;
+        --reader-search-active-line: #FFFBEB;
     }
 
     *, *::before, *::after {
@@ -338,6 +356,40 @@
         color: inherit;
         padding: 0.1em 0.25em;
         border-radius: 3px;
+    }
+
+    ::highlight(mr-search-hit) {
+        background-color: var(--reader-search-hit-bg);
+        color: var(--reader-search-hit-fg);
+        text-decoration: underline;
+        text-decoration-thickness: 1.5px;
+        text-decoration-color: var(--reader-search-hit-line);
+    }
+
+    ::highlight(mr-search-active) {
+        background-color: var(--reader-search-active-bg);
+        color: var(--reader-search-active-fg);
+        text-decoration: underline;
+        text-decoration-thickness: 2px;
+        text-decoration-color: var(--reader-search-active-line);
+    }
+
+    mark.mr-search-hit {
+        background-color: var(--reader-search-hit-bg) !important;
+        color: var(--reader-search-hit-fg) !important;
+        padding: 0;
+        margin: 0;
+        border-radius: 2px;
+        text-decoration: underline;
+        text-decoration-thickness: 1.5px;
+        text-decoration-color: var(--reader-search-hit-line);
+    }
+
+    mark.mr-search-hit.mr-search-hit-active {
+        background-color: var(--reader-search-active-bg) !important;
+        color: var(--reader-search-active-fg) !important;
+        box-shadow: inset 0 -2px 0 var(--reader-search-active-line);
+        text-decoration: none;
     }
 
     :where(abbr[title]) {

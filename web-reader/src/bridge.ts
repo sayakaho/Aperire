@@ -130,6 +130,15 @@ export interface InboundClearSelectionCommand {
     type: 'CLEAR_SELECTION';
 }
 
+export interface InboundSetSearchHighlightsCommand {
+    type: 'SET_SEARCH_HIGHLIGHTS';
+    query: string;
+    activeChapterIndex?: number;
+    activeBlockIndex?: number;
+    activeOccurrenceInBlock?: number;
+    activeOccurrenceInChapter?: number;
+}
+
 export type ReaderInboundCommand =
     | InboundConfigureBookCommand
     | InboundResetStageCommand
@@ -140,7 +149,8 @@ export type ReaderInboundCommand =
     | InboundUpdateGesturesCommand
     | InboundNavigateCommand
     | InboundTurnPageCommand
-    | InboundClearSelectionCommand;
+    | InboundClearSelectionCommand
+    | InboundSetSearchHighlightsCommand;
 
 declare global {
     interface Window {
@@ -368,6 +378,8 @@ export function validateInboundCommand(cmd: any): boolean {
             return typeof cmd.forward === 'boolean';
         case 'CLEAR_SELECTION':
             return true;
+        case 'SET_SEARCH_HIGHLIGHTS':
+            return typeof cmd.query === 'string';
         default:
             return false;
     }

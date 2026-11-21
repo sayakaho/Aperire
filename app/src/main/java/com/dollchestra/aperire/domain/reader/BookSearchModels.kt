@@ -7,7 +7,9 @@ data class BookSearchMatch(
     val chapterProgress: Float,
     val snippet: String,
     val matchStartInSnippet: Int,
-    val matchEndInSnippet: Int
+    val matchEndInSnippet: Int,
+    val occurrenceIndexInBlock: Int = 0,
+    val occurrenceIndexInChapter: Int = 0
 )
 
 data class BookSearchState(
@@ -16,7 +18,8 @@ data class BookSearchState(
     val searchedChapters: Int = 0,
     val totalChapters: Int = 0,
     val results: List<BookSearchMatch> = emptyList(),
-    val hasMoreTruncated: Boolean = false
+    val hasMoreTruncated: Boolean = false,
+    val activeMatch: BookSearchMatch? = null
 )
 
 /**
@@ -106,11 +109,13 @@ object BookSearchSnippetExtractor {
         if (query.isEmpty() || maxMatches <= 0 || blocks.isEmpty()) return emptyList()
         val matches = ArrayList<BookSearchMatch>()
         val totalBlocks = blocks.size.coerceAtLeast(1)
+        var occurrenceInChapter = 0
         for (blockIndex in blocks.indices) {
             if (matches.size >= maxMatches) break
             val blockText = blocks[blockIndex]
             if (blockText.isEmpty()) continue
             var searchFrom = 0
+            var occurrenceInBlock = 0
             while (matches.size < maxMatches) {
                 val found = blockText.indexOf(query, startIndex = searchFrom, ignoreCase = true)
                 if (found < 0) break
@@ -123,7 +128,9 @@ object BookSearchSnippetExtractor {
                         chapterProgress = (blockIndex.toFloat() / totalBlocks.toFloat()).coerceIn(0f, 1f),
                         snippet = window.text,
                         matchStartInSnippet = window.matchStart,
-                        matchEndInSnippet = window.matchEnd
+                        matchEndInSnippet = window.matchEnd,
+                        occurrenceIndexInBlock = occurrenceInBlock++,
+                        occurrenceIndexInChapter = occurrenceInChapter++
                     )
                 )
                 searchFrom = found + query.length

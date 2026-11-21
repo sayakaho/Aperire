@@ -36,8 +36,14 @@ class BookSearchSnippetExtractorTest {
 
         assertEquals(3, allMatches.size)
         assertEquals(1, allMatches[0].blockIndex)
+        assertEquals(0, allMatches[0].occurrenceIndexInBlock)
+        assertEquals(0, allMatches[0].occurrenceIndexInChapter)
         assertEquals(1, allMatches[1].blockIndex)
+        assertEquals(1, allMatches[1].occurrenceIndexInBlock)
+        assertEquals(1, allMatches[1].occurrenceIndexInChapter)
         assertEquals(3, allMatches[2].blockIndex)
+        assertEquals(0, allMatches[2].occurrenceIndexInBlock)
+        assertEquals(2, allMatches[2].occurrenceIndexInChapter)
         allMatches.forEach { match ->
             assertEquals("星光", match.snippet.substring(match.matchStartInSnippet, match.matchEndInSnippet))
         }

@@ -5,6 +5,7 @@ import type {
     LayoutEngineCallbacks,
     LayoutMetrics
 } from './types';
+import type { SearchMatchAnchor } from '../search-highlight';
 import { JUMP_TO_END_SENTINEL } from '../types';
 import { SpringPhysicsTokens } from '../motion';
 import {
@@ -290,18 +291,20 @@ export class ScrollLayout implements LayoutEngine {
         toEnd: boolean,
         initialProgress: number = 0,
         initialBlockIndex?: number,
-        targetImagePath?: string
+        targetImagePath?: string,
+        searchAnchor?: SearchMatchAnchor | null
     ): void {
         this.stopSmoothScroll();
         const { maxScroll } = this.measureMetrics(section);
         if (toEnd) {
             this.scrollToEnd();
         } else if (
+            searchAnchor != null ||
             (typeof targetImagePath === 'string' && targetImagePath.length > 0) ||
             (typeof initialBlockIndex === 'number' && initialBlockIndex > 0)
         ) {
             const chIdx = parseInt(section.getAttribute('data-chapter-index') || '-1', 10);
-            this.restoreProgress(initialProgress, initialBlockIndex, chIdx, targetImagePath);
+            this.restoreProgress(initialProgress, initialBlockIndex, chIdx, targetImagePath, searchAnchor);
         } else if (initialProgress > 0) {
             const targetY = Math.floor(maxScroll * initialProgress);
             const clampedY = Math.min(maxScroll, Math.max(0, targetY));
@@ -317,10 +320,11 @@ export class ScrollLayout implements LayoutEngine {
         progress: number,
         blockIndex?: number,
         currentChapterIndex?: number,
-        targetImagePath?: string
+        targetImagePath?: string,
+        searchAnchor?: SearchMatchAnchor | null
     ): void {
         this.stopSmoothScroll();
-        const { maxScroll } = this.getMetrics();
+        const { maxScroll, viewportHeight } = this.getMetrics();
         const maxScrollY = maxScroll;
         const targetIdx = currentChapterIndex ?? -1;
         const currentSection = this.currentSection;
@@ -330,6 +334,18 @@ export class ScrollLayout implements LayoutEngine {
             window.scrollTo({ top: maxScrollY, behavior: 'instant' });
             this.reportProgress(maxScrollY, maxScrollY, 0, currentSection, targetIdx >= 0 ? targetIdx : undefined);
             return;
+        }
+
+        if (searchAnchor) {
+            const anchorRect = searchAnchor.getClientRect();
+            if (anchorRect) {
+                const matchTop = anchorRect.top + window.scrollY;
+                const clampedY = Math.min(maxScrollY, Math.max(0, matchTop - viewportHeight * 0.25));
+                window.scrollTo({ top: clampedY, behavior: 'instant' });
+                this.lastVisibleBlockIndex = searchAnchor.blockIndex;
+                this.reportProgress(clampedY, maxScrollY, searchAnchor.blockIndex, currentSection, targetIdx >= 0 ? targetIdx : undefined);
+                return;
+            }
         }
 
         // 1. 若指定了目标插图路径，直接靶向定位该图片 DOM 节点所在的垂直位置

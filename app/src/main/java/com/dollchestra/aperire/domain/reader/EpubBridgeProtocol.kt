@@ -209,6 +209,16 @@ sealed class ReaderInboundCommand {
     data class ApplyCustomCss(
         val cssText: String
     ) : ReaderInboundCommand()
+
+    @Serializable
+    @SerialName("SET_SEARCH_HIGHLIGHTS")
+    data class SetSearchHighlights(
+        val query: String,
+        val activeChapterIndex: Int = -1,
+        val activeBlockIndex: Int = -1,
+        val activeOccurrenceInBlock: Int = 0,
+        val activeOccurrenceInChapter: Int = -1
+    ) : ReaderInboundCommand()
 }
 
 @Serializable

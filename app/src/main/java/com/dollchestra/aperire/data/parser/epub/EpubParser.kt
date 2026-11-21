@@ -241,7 +241,7 @@ object EpubParser {
         val blocks = ArrayList<String>()
         for (html in entryHtmls) {
             val doc = Jsoup.parse(html)
-            doc.select("script, style").remove()
+            doc.select("script, style, rt, rp").remove()
             val body = doc.body() ?: continue
             val matchedElements = body.select(SEARCH_BLOCK_SELECTOR)
             val matchedSet = matchedElements.toHashSet()

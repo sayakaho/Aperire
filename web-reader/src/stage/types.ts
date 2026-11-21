@@ -5,6 +5,8 @@
  * 此文件收拢 L4 内部协作契约，避免舞台实现细节下沉泄露至 L0 全局契约。
  */
 
+import type { SearchMatchAnchor } from '../search-highlight';
+
 export interface StageEntry {
     chapterIndex: number;
     section: HTMLElement;
@@ -55,13 +57,15 @@ export interface LayoutEngine {
         toEnd: boolean,
         initialProgress?: number,
         initialBlockIndex?: number,
-        targetImagePath?: string
+        targetImagePath?: string,
+        searchAnchor?: SearchMatchAnchor | null
     ): void;
     restoreProgress(
         progress: number,
         blockIndex?: number,
         chapterIndex?: number,
-        targetImagePath?: string
+        targetImagePath?: string,
+        searchAnchor?: SearchMatchAnchor | null
     ): void;
     checkScrollState(currentChapterIndex: number): void;
     reportProgress(

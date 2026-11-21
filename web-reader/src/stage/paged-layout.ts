@@ -5,6 +5,7 @@ import type {
     LayoutEngineCallbacks,
     LayoutMetrics
 } from './types';
+import type { SearchMatchAnchor } from '../search-highlight';
 import { JUMP_TO_END_SENTINEL } from '../types';
 import { getPageTurnAnimation } from '../store';
 import {
@@ -274,7 +275,8 @@ export class PagedLayout implements LayoutEngine {
         toEnd: boolean,
         initialProgress: number = 0,
         initialBlockIndex?: number,
-        targetImagePath?: string
+        targetImagePath?: string,
+        searchAnchor?: SearchMatchAnchor | null
     ): void {
         this.bumpAnimationGeneration();
         const { maxScroll } = this.measureMetrics(section);
@@ -285,11 +287,12 @@ export class PagedLayout implements LayoutEngine {
             this.applyStageOffset(maxScroll);
             this.reportProgress(maxScroll, maxScroll, undefined, section, validChIdx, true);
         } else if (
+            searchAnchor != null ||
             (typeof targetImagePath === 'string' && targetImagePath.length > 0) ||
             initialProgress > 0 ||
             (typeof initialBlockIndex === 'number' && initialBlockIndex >= 0)
         ) {
-            this.restoreProgressInternal(initialProgress, initialBlockIndex, validChIdx, targetImagePath);
+            this.restoreProgressInternal(initialProgress, initialBlockIndex, validChIdx, targetImagePath, searchAnchor);
         } else {
             this.applyStageOffset(0);
             this.reportProgress(0, Math.max(1, maxScroll), 0, section, validChIdx, true);
@@ -300,18 +303,20 @@ export class PagedLayout implements LayoutEngine {
         progress: number,
         blockIndex?: number,
         chapterIndex?: number,
-        targetImagePath?: string
+        targetImagePath?: string,
+        searchAnchor?: SearchMatchAnchor | null
     ): void {
         this.bumpAnimationGeneration();
         this.getMetrics();
-        this.restoreProgressInternal(progress, blockIndex, chapterIndex, targetImagePath);
+        this.restoreProgressInternal(progress, blockIndex, chapterIndex, targetImagePath, searchAnchor);
     }
 
     private restoreProgressInternal(
         progress: number,
         blockIndex?: number,
         chapterIndex?: number,
-        targetImagePath?: string
+        targetImagePath?: string,
+        searchAnchor?: SearchMatchAnchor | null
     ): void {
         const { step, maxScroll, totalPages } = this.metrics;
         const currentSection = this.currentSection || document.querySelector<HTMLElement>('section.mr-chapter');
@@ -320,6 +325,19 @@ export class PagedLayout implements LayoutEngine {
             this.applyStageOffset(maxScroll);
             this.reportProgress(maxScroll, maxScroll, blockIndex, currentSection, chapterIndex, true);
             return;
+        }
+
+        if (searchAnchor) {
+            const anchorRect = searchAnchor.getClientRect();
+            if (anchorRect) {
+                const absoluteLeft = anchorRect.left + this.currentOffsetX;
+                const targetPage = Math.max(0, Math.floor((absoluteLeft + 2) / step));
+                const targetX = Math.min(maxScroll, targetPage * step);
+                this.applyStageOffset(targetX);
+                this.lastVisibleBlockIndex = searchAnchor.blockIndex;
+                this.reportProgress(targetX, maxScroll, searchAnchor.blockIndex, currentSection, chapterIndex, true);
+                return;
+            }
         }
 
         if (currentSection && targetImagePath) {

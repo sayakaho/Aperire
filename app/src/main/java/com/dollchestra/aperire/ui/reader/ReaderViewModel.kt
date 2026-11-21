@@ -451,9 +451,23 @@ class ReaderViewModel(
         )
     }
 
-    fun toggleAutoTurn() {
+    fun setAutoTurnEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            settingsStore.updateAutoTurnEnabled(!settings.value.autoTurnEnabled)
+            settingsStore.updateAutoTurnEnabled(enabled)
+        }
+    }
+
+    fun toggleAutoTurn() {
+        setAutoTurnEnabled(!settings.value.autoTurnEnabled)
+    }
+
+    fun updateAutoTurnIntervalSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(
+            ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS,
+            ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS
+        )
+        viewModelScope.launch {
+            settingsStore.updateAutoTurnIntervalSeconds(clamped)
         }
     }
 
@@ -501,6 +515,18 @@ class ReaderViewModel(
                 overrideFont = nextOverride,
                 overrideLayout = nextOverride
             )
+        }
+    }
+
+    fun toggleKeepScreenOn() {
+        viewModelScope.launch {
+            settingsStore.updateKeepScreenOn(!settings.value.keepScreenOn)
+        }
+    }
+
+    fun toggleOneHandedMode() {
+        viewModelScope.launch {
+            settingsStore.updateOneHandedMode(!settings.value.oneHandedMode)
         }
     }
 
@@ -565,6 +591,9 @@ class ReaderViewModel(
 
     fun jumpToSearchMatch(match: BookSearchMatch) {
         if (match.chapterIndex !in _uiState.value.chapters.indices) return
+        _searchState.update { current ->
+            current.copy(activeMatch = match)
+        }
         switchChapter(
             chapterIndex = match.chapterIndex,
             targetCharOffset = match.blockIndex,

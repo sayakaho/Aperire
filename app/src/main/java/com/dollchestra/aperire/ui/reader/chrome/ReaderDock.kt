@@ -7,7 +7,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -25,11 +27,14 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -37,6 +42,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,11 +60,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +83,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -96,6 +106,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -109,6 +120,20 @@ private object ReorderTokens {
     val CardHorizontalPadding = 14.dp
     val CardIconLabelGap = 10.dp
     val IconSize = 24.dp
+    const val PANEL_COLUMNS = 2
+    const val PANEL_ROWS_PER_PAGE = 3
+    const val PANEL_ITEMS_PER_PAGE = PANEL_COLUMNS * PANEL_ROWS_PER_PAGE
+    val PanelRowSpacing = 6.dp
+    val PanelColSpacing = 8.dp
+    val PanelPageSpacing = 12.dp
+    val PanelHorizontalPadding = 10.dp
+    val PanelVerticalPadding = 14.dp
+    val EdgeTriggerWidth = 34.dp
+    val EdgeBottomSlop = 6.dp
+    val EdgeTopSlop = 28.dp
+    const val EDGE_DWELL_DURATION_NS = 360_000_000L
+    const val EDGE_COOLDOWN_DURATION_NS = 300_000_000L
+    const val EDGE_SCROLL_DURATION_MS = 280
 }
 
 sealed interface ReaderDockPanel {
@@ -242,6 +267,7 @@ fun ReaderDock(
                 .fillMaxWidth()
                 .displayCutoutPadding()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp, vertical = DockMetrics.BottomMargin)
                 .onPlaced { reorderState.root = it },
             contentAlignment = Alignment.BottomCenter
@@ -462,6 +488,140 @@ private fun ActionPanelSection(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val pages = remember(overflowActions) {
+        overflowActions.chunked(ReorderTokens.PANEL_ITEMS_PER_PAGE)
+    }
+    val pageCount = pages.size.coerceAtLeast(1)
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
+    val rowsToReserve = if (pageCount > 1) {
+        ReorderTokens.PANEL_ROWS_PER_PAGE
+    } else {
+        ((overflowActions.size + ReorderTokens.PANEL_COLUMNS - 1) / ReorderTokens.PANEL_COLUMNS)
+            .coerceAtLeast(1)
+    }
+    val pagerHeight = ReorderTokens.CardHeight * rowsToReserve +
+        ReorderTokens.PanelRowSpacing * (rowsToReserve - 1)
+
+    var panelCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var pageTurnJob by remember { mutableStateOf<Job?>(null) }
+
+    val edgeWidthPx = with(density) { ReorderTokens.EdgeTriggerWidth.toPx() }
+    val topSlopPx = with(density) { ReorderTokens.EdgeTopSlop.toPx() }
+    val bottomSlopPx = with(density) { ReorderTokens.EdgeBottomSlop.toPx() }
+    val verticalPaddingPx = with(density) { ReorderTokens.PanelVerticalPadding.toPx() }
+    val rowPitchPx = with(density) { (ReorderTokens.CardHeight + ReorderTokens.PanelRowSpacing).toPx() }
+
+    val resolvePanelBounds: () -> Rect? = remember(reorderState) {
+        {
+            val root = reorderState.root
+            val coords = panelCoordinates
+            if (root != null && coords != null && root.isAttached && coords.isAttached) {
+                root.localBoundingBoxOf(coords, clipBounds = false)
+            } else {
+                null
+            }
+        }
+    }
+
+    SideEffect {
+        reorderState.overflowItemsPerPage = ReorderTokens.PANEL_ITEMS_PER_PAGE
+        reorderState.hitTestSuspended = pagerState.isScrollInProgress || pageTurnJob?.isActive == true
+        if (pageTurnJob?.isActive != true && !pagerState.isScrollInProgress) {
+            reorderState.activeOverflowPage = pagerState.currentPage
+        }
+        reorderState.onBeforeSettle = { pageTurnJob?.join() }
+    }
+
+    DisposableEffect(reorderState) {
+        onDispose {
+            pageTurnJob?.cancel()
+            pageTurnJob = null
+            reorderState.activeOverflowPage = 0
+            reorderState.hitTestSuspended = false
+            reorderState.onBeforeSettle = null
+        }
+    }
+
+    // 仅以拖拽开关与页数为键，避免 currentPage 在滚动过半时变化把 animateScrollToPage 中途取消
+    LaunchedEffect(reorderState.isDragging, pageCount) {
+        if (!reorderState.isDragging || pageCount <= 1) return@LaunchedEffect
+        var activeDir = 0
+        var dwellStartNs = 0L
+        var cooldownUntilNs = 0L
+
+        while (reorderState.isDragging) {
+            val triggerDir = withFrameNanos { frameNs ->
+                if (!reorderState.isDragging) return@withFrameNanos 0
+                if (pageTurnJob?.isActive == true || pagerState.isScrollInProgress || frameNs < cooldownUntilNs) {
+                    activeDir = 0
+                    dwellStartNs = 0L
+                    return@withFrameNanos 0
+                }
+                val bounds = resolvePanelBounds() ?: run {
+                    activeDir = 0
+                    dwellStartNs = 0L
+                    return@withFrameNanos 0
+                }
+                val dir = computeDragEdgeDirection(
+                    pointer = reorderState.currentPointer,
+                    panelBounds = bounds,
+                    edgeWidthPx = edgeWidthPx,
+                    topSlopPx = topSlopPx,
+                    bottomSlopPx = bottomSlopPx,
+                    currentPage = pagerState.currentPage,
+                    pageCount = pageCount
+                )
+                if (dir == 0 || dir != activeDir) {
+                    activeDir = dir
+                    dwellStartNs = if (dir != 0) frameNs else 0L
+                    return@withFrameNanos 0
+                }
+                if (frameNs - dwellStartNs >= ReorderTokens.EDGE_DWELL_DURATION_NS) {
+                    activeDir = 0
+                    dwellStartNs = 0L
+                    return@withFrameNanos dir
+                }
+                0
+            }
+
+            if (triggerDir != 0) {
+                val targetPage = (pagerState.currentPage + triggerDir).coerceIn(0, pageCount - 1)
+                if (targetPage != pagerState.currentPage) {
+                    val bounds = resolvePanelBounds()
+                    val desiredRow = if (bounds != null && rowPitchPx > 0f) {
+                        ((reorderState.currentPointer.y - bounds.top - verticalPaddingPx) / rowPitchPx)
+                            .toInt()
+                            .coerceIn(0, ReorderTokens.PANEL_ROWS_PER_PAGE - 1)
+                    } else {
+                        0
+                    }
+                    reorderState.moveDraggingToPage(
+                        targetPage = targetPage,
+                        desiredRow = desiredRow,
+                        flipDirection = triggerDir
+                    )
+                    val previousJob = pageTurnJob
+                    val newJob = scope.launch {
+                        previousJob?.cancelAndJoin()
+                        pagerState.animateScrollToPage(
+                            page = targetPage,
+                            animationSpec = tween(
+                                durationMillis = ReorderTokens.EDGE_SCROLL_DURATION_MS,
+                                easing = MotionTokens.M3EmphasizedEasing
+                            )
+                        )
+                    }
+                    pageTurnJob = newJob
+                    newJob.join()
+                    withFrameNanos { finishNs ->
+                        cooldownUntilNs = finishNs + ReorderTokens.EDGE_COOLDOWN_DURATION_NS
+                    }
+                }
+            }
+        }
+    }
 
     Surface(
         shape = ExpressiveShapes.large,
@@ -469,53 +629,129 @@ private fun ActionPanelSection(
         tonalElevation = 6.dp,
         shadowElevation = 6.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-        modifier = modifier
+        modifier = modifier.onPlaced { panelCoordinates = it }
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 14.dp)
+                .padding(vertical = ReorderTokens.PanelVerticalPadding)
         ) {
-            overflowActions.chunked(2).forEachIndexed { row, rowActions ->
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = pageCount,
+                userScrollEnabled = !reorderState.isDragging && !reorderState.isSettling,
+                contentPadding = PaddingValues(horizontal = ReorderTokens.PanelHorizontalPadding),
+                pageSpacing = ReorderTokens.PanelPageSpacing,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(pagerHeight)
+            ) { pageIndex ->
+                val pageActions = pages.getOrElse(pageIndex) { emptyList() }
+                val isPageActive = pageIndex == pagerState.currentPage
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(ReorderTokens.PanelRowSpacing),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight()
                 ) {
-                    rowActions.forEachIndexed { col, action ->
-                        ReorderSlot(
-                            state = reorderState,
-                            index = ReaderDockMath.PINNED_SLOT_COUNT + row * 2 + col,
-                            action = action.action,
-                            enabled = reorderEnabled,
-                            wellShape = ReorderTokens.CardShape,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(ReorderTokens.CardHeight)
+                    pageActions.chunked(ReorderTokens.PANEL_COLUMNS).forEachIndexed { row, rowActions ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(ReorderTokens.PanelColSpacing),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            ActionPanelCard(
-                                action = action,
-                                onClick = {
-                                    if (!action.enabled) return@ActionPanelCard
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (action.dismissOnInvoke) {
-                                        onDismissRequest()
-                                    }
-                                    when (action) {
-                                        is DockActionItem.SheetLauncher -> action.onClick()
-                                        is DockActionItem.PanelLauncher -> action.onOpenPanel()
-                                        is DockActionItem.ToggleShortcut -> action.onToggle()
-                                        is DockActionItem.CycleShortcut -> action.onCycle()
-                                    }
+                            rowActions.forEachIndexed { col, action ->
+                                val slotIndex = ReaderDockMath.PINNED_SLOT_COUNT +
+                                    pageIndex * ReorderTokens.PANEL_ITEMS_PER_PAGE +
+                                    row * ReorderTokens.PANEL_COLUMNS +
+                                    col
+                                ReorderSlot(
+                                    state = reorderState,
+                                    index = slotIndex,
+                                    action = action.action,
+                                    enabled = reorderEnabled,
+                                    canStartDrag = isPageActive && !pagerState.isScrollInProgress,
+                                    wellShape = ReorderTokens.CardShape,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(ReorderTokens.CardHeight)
+                                ) {
+                                    ActionPanelCard(
+                                        action = action,
+                                        onClick = {
+                                            if (!action.enabled || pagerState.isScrollInProgress) return@ActionPanelCard
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            if (action.dismissOnInvoke) {
+                                                onDismissRequest()
+                                            }
+                                            when (action) {
+                                                is DockActionItem.SheetLauncher -> action.onClick()
+                                                is DockActionItem.PanelLauncher -> action.onOpenPanel()
+                                                is DockActionItem.ToggleShortcut -> action.onToggle()
+                                                is DockActionItem.CycleShortcut -> action.onCycle()
+                                            }
+                                        }
+                                    )
                                 }
-                            )
+                            }
+                            if (rowActions.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
-                    }
-                    if (rowActions.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
+
+            if (pageCount > 1) {
+                ActionPanelPageIndicator(
+                    pageCount = pageCount,
+                    currentPage = pagerState.currentPage,
+                    onSelectPage = { page ->
+                        scope.launch { pagerState.animateScrollToPage(page) }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionPanelPageIndicator(
+    pageCount: Int,
+    currentPage: Int,
+    onSelectPage: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+    ) {
+        repeat(pageCount) { index ->
+            val isSelected = index == currentPage
+            val width by animateDpAsState(
+                targetValue = if (isSelected) 18.dp else 6.dp,
+                animationSpec = MotionTokens.snappyToggle(),
+                label = "more_actions_dot_width"
+            )
+            val color by animateColorAsState(
+                targetValue = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)
+                },
+                animationSpec = MotionTokens.smoothPlacement(),
+                label = "more_actions_dot_color"
+            )
+            Box(
+                modifier = Modifier
+                    .height(6.dp)
+                    .width(width)
+                    .clip(CircleShape)
+                    .background(color)
+                    .clickable { onSelectPage(index) }
+            )
         }
     }
 }
@@ -827,12 +1063,32 @@ internal sealed interface ReorderPhase {
     val isSettling: Boolean get() = this is Settling
 }
 
+internal fun computeDragEdgeDirection(
+    pointer: Offset,
+    panelBounds: Rect,
+    edgeWidthPx: Float,
+    topSlopPx: Float,
+    bottomSlopPx: Float,
+    currentPage: Int,
+    pageCount: Int
+): Int {
+    if (pageCount <= 1) return 0
+    if (pointer.y < panelBounds.top - topSlopPx || pointer.y > panelBounds.bottom + bottomSlopPx) {
+        return 0
+    }
+    return when {
+        currentPage > 0 && pointer.x <= panelBounds.left + edgeWidthPx -> -1
+        currentPage < pageCount - 1 && pointer.x >= panelBounds.right - edgeWidthPx -> 1
+        else -> 0
+    }
+}
+
 /**
  * Dock 常驻槽位与更多面板槽位的统一拖拽重排状态机。
  *
- * 两个区域共享一条一维序列：`[0, PINNED_SLOT_COUNT)` 为 Dock 槽位，其后为面板槽位。
- * 槽位节点按索引位置固定组合（不随动作 key 迁移），因此跨区换位后发起拖拽的槽位节点
- * 仍然存活并持续接收指针事件；所有几何均换算到同一个根坐标系 [root]。
+ * 两个区域共享一条一维序列：`[0, PINNED_SLOT_COUNT)` 为 Dock 槽位，其后为分页面板槽位。
+ * 分页切换时通过 [beyondViewportPageCount] 保活各页槽位节点，并由 [activeOverflowPage]
+ * 约束命中范围，仅在当前可见页与常驻 Dock 间做交换。
  */
 @Stable
 internal class DockReorderState internal constructor(
@@ -862,6 +1118,8 @@ internal class DockReorderState internal constructor(
         get() = settleJob?.isActive == true
 
     private var pointer by mutableStateOf(Offset.Zero)
+    internal val currentPointer: Offset
+        get() = pointer
 
     private val settleCenter = Animatable(Offset.Zero, Offset.VectorConverter)
     internal val morph = Animatable(0f)
@@ -874,6 +1132,11 @@ internal class DockReorderState internal constructor(
     internal var previousSlotOf: Map<ReaderDockAction, Int> = emptyMap()
         private set
 
+    internal var activeOverflowPage by mutableIntStateOf(0)
+    internal var overflowItemsPerPage: Int = ReorderTokens.PANEL_ITEMS_PER_PAGE
+    internal var hitTestSuspended: Boolean = false
+    internal var onBeforeSettle: (suspend () -> Unit)? = null
+
     private val slotCoordinates = HashMap<Int, LayoutCoordinates>()
     internal var boundsProvider: ((Int) -> Rect?)? = null
 
@@ -883,6 +1146,24 @@ internal class DockReorderState internal constructor(
     private var settleJob: Job? = null
 
     internal fun isPinnedSlot(index: Int): Boolean = index < ReaderDockMath.PINNED_SLOT_COUNT
+
+    internal fun overflowPageOf(index: Int): Int? {
+        if (isPinnedSlot(index)) return null
+        val pageSize = overflowItemsPerPage.coerceAtLeast(1)
+        return (index - ReaderDockMath.PINNED_SLOT_COUNT) / pageSize
+    }
+
+    internal fun isSameLayoutZone(from: Int, to: Int): Boolean {
+        val fromPinned = isPinnedSlot(from)
+        if (fromPinned != isPinnedSlot(to)) return false
+        if (fromPinned) return true
+        return overflowPageOf(from) == overflowPageOf(to)
+    }
+
+    internal fun isSlotInteractable(index: Int): Boolean {
+        if (isPinnedSlot(index)) return true
+        return overflowPageOf(index) == activeOverflowPage
+    }
 
     private fun morphTargetOf(index: Int): Float = if (isPinnedSlot(index)) 1f else 0f
 
@@ -939,6 +1220,7 @@ internal class DockReorderState internal constructor(
     internal fun drag(delta: Offset) {
         if (draggingIndex < 0 || phase !is ReorderPhase.Dragging) return
         pointer += delta
+        if (hitTestSuspended) return
 
         val currentBounds = boundsOf(draggingIndex)
         val currentCenter = currentBounds?.center ?: pointer
@@ -948,7 +1230,7 @@ internal class DockReorderState internal constructor(
         var bestTarget = -1
         var minTargetDistSq = Float.MAX_VALUE
         for (i in order.indices) {
-            if (i == draggingIndex) continue
+            if (i == draggingIndex || !isSlotInteractable(i)) continue
             val b = boundsOf(i) ?: continue
             if (b.contains(pointer)) {
                 val dx = pointer.x - b.center.x
@@ -973,16 +1255,56 @@ internal class DockReorderState internal constructor(
         haptic?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
+    /**
+     * 边缘自动翻页时，把当前被拖起项同步迁入目标页最贴近当前指针的入口槽位，
+     * 保证松手或继续拖动时占位空槽与浮影始终位于同一可见页。
+     */
+    internal fun moveDraggingToPage(
+        targetPage: Int,
+        desiredRow: Int,
+        flipDirection: Int
+    ) {
+        if (draggingIndex < 0 || phase !is ReorderPhase.Dragging) return
+        val pageSize = overflowItemsPerPage.coerceAtLeast(1)
+        val overflowStart = ReaderDockMath.PINNED_SLOT_COUNT
+        if (order.size <= overflowStart) return
+
+        val pageStart = overflowStart + targetPage * pageSize
+        if (pageStart > order.lastIndex) return
+        val pageEnd = (pageStart + pageSize - 1).coerceAtMost(order.lastIndex)
+        val entryCol = if (flipDirection > 0) 0 else ReorderTokens.PANEL_COLUMNS - 1
+        val clampedRow = desiredRow.coerceIn(0, ReorderTokens.PANEL_ROWS_PER_PAGE - 1)
+        val targetSlot = (pageStart + clampedRow * ReorderTokens.PANEL_COLUMNS + entryCol)
+            .coerceIn(pageStart, pageEnd)
+
+        activeOverflowPage = targetPage
+        if (targetSlot == draggingIndex) {
+            haptic?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            return
+        }
+
+        previousSlotOf = order.withIndex().associate { (i, action) -> action to i }
+        order = order.toMutableList().apply { add(targetSlot, removeAt(draggingIndex)) }
+        val wasPinned = isPinnedSlot(draggingIndex)
+        draggingIndex = targetSlot
+        if (wasPinned) {
+            scope.launch { morph.animateTo(0f, MotionTokens.BouncyInteractiveFloat) }
+        }
+        haptic?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+
     internal fun endDrag() {
         if (draggingIndex < 0 || phase !is ReorderPhase.Dragging) return
         val action = draggingAction ?: return
-        val target = boundsOf(draggingIndex)
+        val settledSlotIndex = draggingIndex
         val start = ghostCenter()
         draggingIndex = -1
         phase = ReorderPhase.Settling(action)
         onCommit(order)
         val job = scope.launch {
             settleCenter.snapTo(start)
+            onBeforeSettle?.invoke()
+            val target = boundsOf(settledSlotIndex)
             coroutineScope {
                 if (target != null) launch { settleCenter.animateTo(target.center, MotionTokens.SmoothPlacementOffset) }
                 launch { lift.animateTo(0f, MotionTokens.SmoothPlacementFloat) }
@@ -1033,6 +1355,7 @@ private fun ReorderSlot(
     enabled: Boolean,
     wellShape: Shape,
     modifier: Modifier = Modifier,
+    canStartDrag: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val isPlaceholder = state.draggingAction == action
@@ -1051,7 +1374,7 @@ private fun ReorderSlot(
         }
         val fromBounds = state.boundsOf(from)
         val toBounds = state.boundsOf(index)
-        if (fromBounds != null && toBounds != null && state.isPinnedSlot(from) == state.isPinnedSlot(index)) {
+        if (fromBounds != null && toBounds != null && state.isSameLayoutZone(from, index)) {
             try {
                 shift.snapTo(fromBounds.center - toBounds.center)
                 shift.animateTo(Offset.Zero, MotionTokens.SmoothPlacementOffset)
@@ -1074,6 +1397,7 @@ private fun ReorderSlot(
     }
 
     val currentSlotIndex by rememberUpdatedState(index)
+    val latestCanStartDrag by rememberUpdatedState(canStartDrag)
 
     Box(
         contentAlignment = Alignment.Center,
@@ -1083,7 +1407,11 @@ private fun ReorderSlot(
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectDragGesturesAfterLongPress(
-                    onDragStart = { state.startDrag(currentSlotIndex, it) },
+                    onDragStart = { offset ->
+                        if (latestCanStartDrag) {
+                            state.startDrag(currentSlotIndex, offset)
+                        }
+                    },
                     onDrag = { change, delta ->
                         change.consume()
                         state.drag(delta)

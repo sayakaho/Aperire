@@ -8,6 +8,12 @@ import { readerStore, getMetadata, isPaged, getScrollOverlapPx } from '../store'
 import { ensureImagesLoaded, revealStageOnce, getViewportWidth } from '../utils';
 import { animateChapterTransition } from '../motion';
 import { clearSelection } from '../selection';
+import {
+    applySearchHighlightsToSection,
+    clearSearchHighlights,
+    type SearchHighlightTarget,
+    type SearchMatchAnchor
+} from '../search-highlight';
 
 export { ChapterCache } from './cache';
 
@@ -108,6 +114,8 @@ export class StageManager implements StageEngine {
     private pendingTransitionRafResolve: ((executed: boolean) => void) | null = null;
     private lastExternalCssKey = '';
     private lastInlineCss = '';
+    private searchHighlightTarget: SearchHighlightTarget | null = null;
+    private activeSearchAnchor: SearchMatchAnchor | null = null;
 
     readonly pagedLayout = new PagedLayout();
     readonly scrollLayout = new ScrollLayout();
@@ -330,6 +338,43 @@ export class StageManager implements StageEngine {
         this.getActiveLayoutEngine().scrollToBlock(blockIndex);
     }
 
+    setSearchHighlights(target: SearchHighlightTarget): void {
+        this.searchHighlightTarget = target;
+        if (!target.query.trim()) {
+            clearSearchHighlights();
+            this.activeSearchAnchor = null;
+            return;
+        }
+        const chapterIdx = this.getCurrentChapterIndex();
+        const currentSection = typeof document !== 'undefined' && typeof document.querySelector === 'function'
+            ? (document.querySelector<HTMLElement>(`section.mr-chapter[data-chapter-index="${chapterIdx}"]`)
+                || document.querySelector<HTMLElement>('section.mr-chapter'))
+            : null;
+        if (!currentSection) {
+            clearSearchHighlights();
+            this.activeSearchAnchor = null;
+            return;
+        }
+        this.activeSearchAnchor = applySearchHighlightsToSection(
+            currentSection,
+            chapterIdx,
+            target
+        ).activeAnchor;
+    }
+
+    private syncHighlightsForSection(section: HTMLElement | null | undefined, chapterIndex: number): SearchMatchAnchor | null {
+        if (!section) {
+            this.activeSearchAnchor = null;
+            return null;
+        }
+        this.activeSearchAnchor = applySearchHighlightsToSection(
+            section,
+            chapterIndex,
+            this.searchHighlightTarget
+        ).activeAnchor;
+        return this.activeSearchAnchor;
+    }
+
     getCurrentChapterIndex(): number {
         const minIdx = getMetadata().minChapterIndex;
         if (this.currentChapterIndex >= minIdx) {
@@ -499,12 +544,14 @@ export class StageManager implements StageEngine {
             }
             revealStageOnce();
 
+            const activeSearchAnchor = this.syncHighlightsForSection(section, resolvedChapter);
             const hasExplicitTarget = toEnd ||
+                activeSearchAnchor != null ||
                 initialProgress > 0 ||
                 (typeof initialCharOffset === 'number' && initialCharOffset >= 0) ||
                 (typeof targetImagePath === 'string' && targetImagePath.length > 0);
 
-            engine.scrollToChapter(section, toEnd, initialProgress, initialCharOffset, targetImagePath);
+            engine.scrollToChapter(section, toEnd, initialProgress, initialCharOffset, targetImagePath, activeSearchAnchor);
             animateChapterTransition(section, direction).catch((animErr) => {
                 console.warn('[StageManager] chapter transition animation failed:', animErr);
             });
@@ -521,7 +568,7 @@ export class StageManager implements StageEngine {
             const activeEngine = this.getActiveLayoutEngine();
             activeEngine.updateMetrics(section);
             if (hasExplicitTarget || this.userInteractionEpoch !== epoch) {
-                activeEngine.scrollToChapter(section, toEnd, initialProgress, initialCharOffset, targetImagePath);
+                activeEngine.scrollToChapter(section, toEnd, initialProgress, initialCharOffset, targetImagePath, this.activeSearchAnchor);
             }
             revealStageOnce();
             this.cache.scheduleWindowPreload(resolvedChapter);
@@ -587,8 +634,9 @@ export class StageManager implements StageEngine {
 
             const activeEngine = this.getActiveLayoutEngine();
             activeEngine.updateMetrics(currentSection ?? undefined);
+            const activeSearchAnchor = this.syncHighlightsForSection(currentSection, this.currentChapterIndex);
             this.completeTransition(epoch, wasMounted);
-            activeEngine.restoreProgress(progress, blockIndex, this.currentChapterIndex, targetImagePath);
+            activeEngine.restoreProgress(progress, blockIndex, this.currentChapterIndex, targetImagePath, activeSearchAnchor);
             if (requestId && requestId > 0) {
                 this.notifyNavigationComplete(requestId, this.currentChapterIndex, true);
             }
@@ -741,6 +789,8 @@ export class StageManager implements StageEngine {
 
     resetStage(): void {
         clearSelection();
+        clearSearchHighlights();
+        this.activeSearchAnchor = null;
         this.stageEpoch += 1;
         this.cancelPendingRafs();
         this.scrollLayout.destroy();

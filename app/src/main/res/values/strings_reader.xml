@@ -13,10 +13,16 @@
     <string name="reader_action_search">Search</string>
     <string name="reader_action_jump_back">Return</string>
     <string name="reader_action_book_style">Publisher Layout</string>
+    <string name="reader_action_keep_screen_on">Keep Screen On</string>
+    <string name="reader_action_one_handed_mode">One-Handed</string>
     <string name="reader_jump_back_toast">Returned to %1$s</string>
     <string name="reader_brightness_follow_system">System</string>
     <string name="reader_brightness_auto">Auto</string>
     <string name="reader_brightness_percent">%1$d%%</string>
+    <string name="reader_auto_turn_start">Start</string>
+    <string name="reader_auto_turn_stop">Stop</string>
+    <string name="reader_auto_turn_decrease_interval">Decrease interval</string>
+    <string name="reader_auto_turn_increase_interval">Increase interval</string>
     <string name="reader_no_illustrations">No illustrations in this book</string>
     <string name="reader_empty_chapter">This chapter has no content</string>
     <string name="reader_empty_book">No readable chapters</string>
@@ -303,6 +309,7 @@
     <string name="reader_search_clear">Clear</string>
     <string name="reader_search_progress">Searching %1$d / %2$d chapters…</string>
     <string name="reader_search_results_count">%1$d results</string>
+    <string name="reader_search_active_position">%1$d / %2$d results</string>
     <string name="reader_search_results_truncated">Showing first %1$d results</string>
     <string name="reader_search_prompt_title">Search in Book</string>
     <string name="reader_search_prompt_desc">Enter keywords to search across all chapters</string>

@@ -402,4 +402,80 @@ class ReaderDockStateTest {
         mode = mode.reduce(ChromeEvent.HandleBack)
         assertEquals(ReaderChromeMode.Immersive, mode)
     }
+
+    @Test
+    fun testComputeDragEdgeDirectionRespectsPanelBoundsAndPageAvailability() {
+        val bounds = Rect(Offset(20f, 100f), Size(360f, 200f))
+        assertEquals(
+            1,
+            computeDragEdgeDirection(
+                pointer = Offset(365f, 180f),
+                panelBounds = bounds,
+                edgeWidthPx = 30f,
+                topSlopPx = 20f,
+                bottomSlopPx = 8f,
+                currentPage = 0,
+                pageCount = 2
+            )
+        )
+        assertEquals(
+            0,
+            computeDragEdgeDirection(
+                pointer = Offset(35f, 180f),
+                panelBounds = bounds,
+                edgeWidthPx = 30f,
+                topSlopPx = 20f,
+                bottomSlopPx = 8f,
+                currentPage = 0,
+                pageCount = 2
+            )
+        )
+        assertEquals(
+            -1,
+            computeDragEdgeDirection(
+                pointer = Offset(35f, 180f),
+                panelBounds = bounds,
+                edgeWidthPx = 30f,
+                topSlopPx = 20f,
+                bottomSlopPx = 8f,
+                currentPage = 1,
+                pageCount = 2
+            )
+        )
+        assertEquals(
+            0,
+            computeDragEdgeDirection(
+                pointer = Offset(365f, 340f),
+                panelBounds = bounds,
+                edgeWidthPx = 30f,
+                topSlopPx = 20f,
+                bottomSlopPx = 8f,
+                currentPage = 0,
+                pageCount = 2
+            )
+        )
+    }
+
+    @Test
+    fun testDockReorderStateMoveDraggingToPageMovesItemToTargetPageEntrySlot() {
+        val actions = ReaderDockAction.entries
+        val state = DockReorderState(actions, testScope)
+        state.overflowItemsPerPage = 6
+        state.boundsProvider = { index ->
+            Rect(Offset((index % 2) * 100f, (index / 2) * 60f), Size(100f, 52f))
+        }
+
+        // 抓取第 0 页第 2 个槽位 (index = 5)
+        val draggedAction = actions[5]
+        state.startDrag(index = 5, localOffset = Offset(50f, 26f))
+        state.moveDraggingToPage(targetPage = 1, desiredRow = 1, flipDirection = 1)
+
+        assertEquals(1, state.activeOverflowPage)
+        assertEquals(draggedAction, state.draggingAction)
+        // 目标页 (page 1) 从 index = 10 开始，第 1 行第 0 列 -> index = 12
+        assertEquals(draggedAction, state.order[12])
+        assertTrue(state.isSlotInteractable(0))
+        assertTrue(state.isSlotInteractable(10))
+        assertFalse(state.isSlotInteractable(5))
+    }
 }

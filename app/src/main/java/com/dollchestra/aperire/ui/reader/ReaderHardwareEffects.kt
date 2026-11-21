@@ -22,8 +22,6 @@ import com.dollchestra.aperire.ui.navigation.findActivity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
-private const val MIN_AUTO_TURN_INTERVAL_SECONDS = 3
-private const val MAX_AUTO_TURN_INTERVAL_SECONDS = 30
 private const val MILLIS_PER_SECOND = 1000L
 private const val SYSTEM_BRIGHTNESS_MAX = 255f
 
@@ -109,8 +107,8 @@ fun ReaderAutoTurnEffect(
     LaunchedEffect(enabled, intervalSeconds, paused, isResumed) {
         if (enabled && !paused && isResumed) {
             val intervalMs = intervalSeconds.coerceIn(
-                MIN_AUTO_TURN_INTERVAL_SECONDS,
-                MAX_AUTO_TURN_INTERVAL_SECONDS
+                ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS,
+                ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS
             ) * MILLIS_PER_SECOND
             while (isActive) {
                 delay(intervalMs)

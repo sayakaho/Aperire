@@ -273,6 +273,15 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
         case 'CLEAR_SELECTION':
             clearSelection();
             break;
+        case 'SET_SEARCH_HIGHLIGHTS':
+            stageManager.setSearchHighlights({
+                query: cmd.query,
+                activeChapterIndex: cmd.activeChapterIndex ?? -1,
+                activeBlockIndex: cmd.activeBlockIndex ?? -1,
+                activeOccurrenceInBlock: cmd.activeOccurrenceInBlock ?? 0,
+                activeOccurrenceInChapter: cmd.activeOccurrenceInChapter ?? -1
+            });
+            break;
         default: {
             const unknownCmd = cmd as { type?: string };
             throw new Error(`Unsupported ReaderInboundCommand type: ${unknownCmd?.type}`);

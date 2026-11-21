@@ -14,7 +14,9 @@ enum class ReaderDockAction {
     PageMode,
     Search,
     JumpBack,
-    BookStyle
+    BookStyle,
+    KeepScreenOn,
+    OneHandedMode
 }
 
 val DEFAULT_DOCK_ACTION_ORDER: List<ReaderDockAction> = ReaderDockAction.entries

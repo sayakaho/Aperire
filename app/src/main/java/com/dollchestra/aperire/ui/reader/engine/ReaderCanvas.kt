@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntSize
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.domain.book.BookIllustration
+import com.dollchestra.aperire.domain.reader.BookSearchState
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReaderTapZoneMath
@@ -39,6 +40,7 @@ data class ReaderCanvasState(
     val uiState: ReaderUiState,
     val settings: ReadingSettings,
     val showControls: Boolean,
+    val searchState: BookSearchState = BookSearchState(),
     val onPeekCoverBitmaps: (() -> BookRepository.CoverBitmapBundle?)? = null,
     val onResolveCoverBitmaps: (suspend (reqWidth: Int, reqHeight: Int) -> BookRepository.CoverBitmapBundle?)? = null,
     val onToggleControls: () -> Unit,

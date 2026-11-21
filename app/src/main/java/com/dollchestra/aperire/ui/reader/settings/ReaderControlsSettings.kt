@@ -287,7 +287,7 @@ internal fun ControlsSettingsContent(
                         value = settings.autoTurnIntervalSeconds.toFloat(),
                         onValueChange = { onAction(ControlsAction.SetAutoTurnIntervalSeconds(it.toInt())) },
                         onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
-                        valueRange = 3f..30f,
+                        valueRange = ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS.toFloat()..ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS.toFloat(),
                         step = 1f,
                         defaultValue = ReadingSettings.DEFAULT.autoTurnIntervalSeconds.toFloat(),
                         minLabel = stringResource(R.string.reader_settings_auto_turn_interval_min),

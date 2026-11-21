@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
@@ -40,11 +41,14 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Swipe
 import androidx.compose.material.icons.filled.SwipeVertical
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Style
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -92,6 +96,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.matchesOffset
+import com.dollchestra.aperire.domain.reader.BookSearchState
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.ReaderDockAction
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
@@ -101,6 +106,7 @@ import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.navigation.findActivity
 import com.dollchestra.aperire.ui.reader.chrome.DockActionItem
 import com.dollchestra.aperire.ui.reader.chrome.ProcessTextHelper
+import com.dollchestra.aperire.ui.reader.chrome.ReaderAutoTurnPanel
 import com.dollchestra.aperire.ui.reader.chrome.ReaderBrightnessPanel
 import com.dollchestra.aperire.ui.reader.chrome.ReaderDock
 import com.dollchestra.aperire.ui.reader.chrome.ReaderDockPanel
@@ -108,7 +114,7 @@ import com.dollchestra.aperire.ui.reader.chrome.ReaderImagePreview
 import com.dollchestra.aperire.ui.reader.chrome.ReaderImageViewer
 import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationSheet
 import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationTab
-import com.dollchestra.aperire.ui.reader.chrome.ReaderSearchSheet
+import com.dollchestra.aperire.ui.reader.chrome.ReaderSearchPanel
 import com.dollchestra.aperire.ui.reader.chrome.ReaderSelectionToolbar
 import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarMetrics
 import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarOverlay
@@ -187,8 +193,9 @@ fun ReaderScreen(
     val isNavigationModalOpen = chromeMode is ReaderChromeMode.Modal.Navigation
     val isSettingsModalOpen = chromeMode is ReaderChromeMode.Modal.Settings
     val isGalleryModalOpen = chromeMode is ReaderChromeMode.Modal.Gallery
-    val isSearchModalOpen = chromeMode is ReaderChromeMode.Modal.Search
+    val isSearchPanelOpen = activeDockPanel == ReaderDockPanel.ActionConfig(ReaderDockAction.Search)
     val isBrightnessPanelOpen = activeDockPanel == ReaderDockPanel.ActionConfig(ReaderDockAction.Brightness)
+    val isAutoTurnPanelOpen = activeDockPanel == ReaderDockPanel.ActionConfig(ReaderDockAction.AutoTurn)
     val isChromeBlockingReading = isControlsVisible || chromeMode is ReaderChromeMode.Modal
     val isContentReady = uiState.contentState is BookContentState.Ready
     val isTerminalFailure = uiState.contentState is BookContentState.Empty || uiState.contentState is BookContentState.Error
@@ -214,14 +221,17 @@ fun ReaderScreen(
         isNavigationModalOpen,
         isGalleryModalOpen,
         isSettingsModalOpen,
-        isSearchModalOpen,
+        isSearchPanelOpen,
         isBrightnessPanelOpen,
+        isAutoTurnPanelOpen,
         settings.autoTurnEnabled,
         settings.dockActionOrder,
         settings.themeMode,
         settings.pageMode,
         settings.overrideBookFont,
         settings.overrideBookLayout,
+        settings.keepScreenOn,
+        settings.oneHandedMode,
         previewFollowSystemBrightness,
         isCurrentBookmarked,
         uiState.illustrations,
@@ -239,6 +249,8 @@ fun ReaderScreen(
             val searchDesc = context.getString(R.string.reader_action_search)
             val jumpBackDesc = context.getString(R.string.reader_action_jump_back)
             val bookStyleDesc = context.getString(R.string.reader_action_book_style)
+            val keepScreenOnDesc = context.getString(R.string.reader_action_keep_screen_on)
+            val oneHandedModeDesc = context.getString(R.string.reader_action_one_handed_mode)
             val isVerticalPageMode = settings.pageMode == PageMode.Vertical
             val pageModeLabel = context.getString(
                 if (isVerticalPageMode) {
@@ -292,13 +304,21 @@ fun ReaderScreen(
                         }
                     }
                 ),
-                ReaderDockAction.AutoTurn to DockActionItem.ToggleShortcut(
+                ReaderDockAction.AutoTurn to DockActionItem.PanelLauncher(
                     action = ReaderDockAction.AutoTurn,
-                    inactiveIcon = Icons.Default.PlayArrow,
-                    activeIcon = Icons.Default.Pause,
+                    icon = if (settings.autoTurnEnabled) Icons.Default.Pause else Icons.Default.PlayArrow,
                     contentDescription = autoTurnDesc,
-                    isActive = settings.autoTurnEnabled,
-                    onToggle = { viewModel.toggleAutoTurn() }
+                    label = autoTurnDesc,
+                    isPanelOpen = isAutoTurnPanelOpen,
+                    isHighlighted = isAutoTurnPanelOpen || settings.autoTurnEnabled,
+                    onOpenPanel = {
+                        val nextPanel = if (isAutoTurnPanelOpen) {
+                            ReaderDockPanel.Progress
+                        } else {
+                            ReaderDockPanel.ActionConfig(ReaderDockAction.AutoTurn)
+                        }
+                        chromeMode = chromeMode.reduce(ChromeEvent.SelectDockPanel(nextPanel))
+                    }
                 ),
                 ReaderDockAction.Bookmark to DockActionItem.ToggleShortcut(
                     action = ReaderDockAction.Bookmark,
@@ -353,13 +373,19 @@ fun ReaderScreen(
                     isActive = isVerticalPageMode,
                     onToggle = { viewModel.togglePageMode() }
                 ),
-                ReaderDockAction.Search to DockActionItem.SheetLauncher(
+                ReaderDockAction.Search to DockActionItem.PanelLauncher(
                     action = ReaderDockAction.Search,
                     icon = Icons.Default.Search,
                     contentDescription = searchDesc,
-                    isSheetOpen = isSearchModalOpen,
-                    onClick = {
-                        chromeMode = chromeMode.reduce(ChromeEvent.OpenSearch())
+                    label = searchDesc,
+                    isPanelOpen = isSearchPanelOpen,
+                    onOpenPanel = {
+                        val nextPanel = if (isSearchPanelOpen) {
+                            ReaderDockPanel.Progress
+                        } else {
+                            ReaderDockPanel.ActionConfig(ReaderDockAction.Search)
+                        }
+                        chromeMode = chromeMode.reduce(ChromeEvent.SelectDockPanel(nextPanel))
                     }
                 ),
                 ReaderDockAction.JumpBack to DockActionItem.SheetLauncher(
@@ -390,6 +416,24 @@ fun ReaderScreen(
                     label = bookStyleDesc,
                     isActive = isPublisherStyleActive,
                     onToggle = { viewModel.toggleBookStyle() }
+                ),
+                ReaderDockAction.KeepScreenOn to DockActionItem.ToggleShortcut(
+                    action = ReaderDockAction.KeepScreenOn,
+                    inactiveIcon = Icons.Outlined.Lightbulb,
+                    activeIcon = Icons.Default.Lightbulb,
+                    contentDescription = keepScreenOnDesc,
+                    label = keepScreenOnDesc,
+                    isActive = settings.keepScreenOn,
+                    onToggle = { viewModel.toggleKeepScreenOn() }
+                ),
+                ReaderDockAction.OneHandedMode to DockActionItem.ToggleShortcut(
+                    action = ReaderDockAction.OneHandedMode,
+                    inactiveIcon = Icons.Outlined.TouchApp,
+                    activeIcon = Icons.Default.TouchApp,
+                    contentDescription = oneHandedModeDesc,
+                    label = oneHandedModeDesc,
+                    isActive = settings.oneHandedMode,
+                    onToggle = { viewModel.toggleOneHandedMode() }
                 )
             )
             settings.dockActionOrder.mapNotNull { builders[it] }
@@ -621,6 +665,7 @@ fun ReaderScreen(
                         onBack = handleBack
                     )
                 } else {
+                    val activeSearchHighlights = if (isSearchPanelOpen) searchState else BookSearchState()
                     val canvasState = remember(
                         uiState.book?.id,
                         uiState.currentChapterIndex,
@@ -632,12 +677,14 @@ fun ReaderScreen(
                         uiState.isSkeuomorphicCover,
                         settings,
                         isChromeBlockingReading,
-                        isCoverChapter
+                        isCoverChapter,
+                        activeSearchHighlights
                     ) {
                         ReaderCanvasState(
                             uiState = uiState,
                             settings = settings,
                             showControls = isChromeBlockingReading,
+                            searchState = activeSearchHighlights,
                             onPeekCoverBitmaps = viewModel::peekCachedCoverBitmaps,
                             onResolveCoverBitmaps = viewModel::loadCoverBitmaps,
                             onToggleControls = {
@@ -836,6 +883,21 @@ fun ReaderScreen(
                     onReorderActions = viewModel::updateDockActionOrder,
                     actionConfigContent = { action ->
                         when (action) {
+                            ReaderDockAction.AutoTurn -> {
+                                ReaderAutoTurnPanel(
+                                    enabled = settings.autoTurnEnabled,
+                                    intervalSeconds = settings.autoTurnIntervalSeconds,
+                                    onToggleEnabled = { nextEnabled ->
+                                        viewModel.setAutoTurnEnabled(nextEnabled)
+                                        if (nextEnabled) {
+                                            chromeMode = chromeMode.reduce(ChromeEvent.DismissControls)
+                                        }
+                                    },
+                                    onCommitIntervalSeconds = { seconds ->
+                                        viewModel.updateAutoTurnIntervalSeconds(seconds)
+                                    }
+                                )
+                            }
                             ReaderDockAction.Brightness -> {
                                 ReaderBrightnessPanel(
                                     followSystem = previewFollowSystemBrightness,
@@ -846,6 +908,17 @@ fun ReaderScreen(
                                     },
                                     onCommitBrightness = { follow, value ->
                                         viewModel.updateBrightness(follow, value)
+                                    }
+                                )
+                            }
+                            ReaderDockAction.Search -> {
+                                ReaderSearchPanel(
+                                    searchState = searchState,
+                                    onQueryChange = { query -> viewModel.updateSearchQuery(query, immediate = false) },
+                                    onSubmitQuery = { query -> viewModel.updateSearchQuery(query, immediate = true) },
+                                    onClearQuery = viewModel::clearSearch,
+                                    onSelectMatch = { match ->
+                                        viewModel.jumpToSearchMatch(match)
                                     }
                                 )
                             }
@@ -866,8 +939,9 @@ fun ReaderScreen(
                 )
             }
 
-            if (isContentReady && chromeMode is ReaderChromeMode.Modal.Settings) {
+            if (isContentReady) {
                 ReaderSettingsSheet(
+                    visible = chromeMode is ReaderChromeMode.Modal.Settings,
                     onDismiss = { chromeMode = chromeMode.reduce(ChromeEvent.DismissModal) },
                     onNavigateToCustomCss = {
                         chromeMode = chromeMode.reduce(ChromeEvent.DismissModal)
@@ -881,9 +955,14 @@ fun ReaderScreen(
             }
 
             val navMode = chromeMode as? ReaderChromeMode.Modal.Navigation
-            if (isContentReady && navMode != null) {
+            var lastNavTab by rememberSaveable { mutableStateOf(ReaderNavigationTab.Toc) }
+            if (navMode != null) {
+                lastNavTab = navMode.tab
+            }
+            if (isContentReady) {
                 ReaderNavigationSheet(
-                    initialTab = navMode.tab,
+                    visible = navMode != null,
+                    initialTab = lastNavTab,
                     tocTree = uiState.tocTree,
                     currentChapterIndex = uiState.currentChapterIndex,
                     bookmarks = bookmarks,
@@ -898,19 +977,6 @@ fun ReaderScreen(
                     onDeleteBookmark = { bookmarkId ->
                         viewModel.deleteBookmark(bookmarkId)
                     },
-                    onDismiss = { chromeMode = chromeMode.reduce(ChromeEvent.DismissModal) }
-                )
-            }
-
-            val searchMode = chromeMode as? ReaderChromeMode.Modal.Search
-            if (isContentReady && searchMode != null) {
-                ReaderSearchSheet(
-                    searchState = searchState,
-                    initialQuery = searchMode.initialQuery,
-                    onQueryChange = { query -> viewModel.updateSearchQuery(query, immediate = false) },
-                    onSubmitQuery = { query -> viewModel.updateSearchQuery(query, immediate = true) },
-                    onClearQuery = viewModel::clearSearch,
-                    onSelectMatch = { match -> viewModel.jumpToSearchMatch(match) },
                     onDismiss = { chromeMode = chromeMode.reduce(ChromeEvent.DismissModal) }
                 )
             }
@@ -999,10 +1065,11 @@ fun ReaderScreen(
                     onSearch = {
                         val query = currentSelection.selectedText.orEmpty().trim()
                         engineController?.clearSelection()
-                        chromeMode = if (query.isNotEmpty()) {
-                            chromeMode.reduce(ChromeEvent.OpenSearch(query))
+                        if (query.isNotEmpty()) {
+                            viewModel.updateSearchQuery(query, immediate = true)
+                            chromeMode = chromeMode.reduce(ChromeEvent.OpenSearch)
                         } else {
-                            chromeMode.reduce(ChromeEvent.ClearSelection)
+                            chromeMode = chromeMode.reduce(ChromeEvent.ClearSelection)
                         }
                     },
                     onShare = {
@@ -1047,7 +1114,6 @@ sealed interface ReaderChromeMode {
         data class Navigation(val tab: ReaderNavigationTab) : Modal
         data object Settings : Modal
         data class Gallery(val preview: ReaderImagePreview) : Modal
-        data class Search(val initialQuery: String? = null) : Modal
     }
 
     fun reduce(event: ChromeEvent): ReaderChromeMode = when (event) {
@@ -1081,7 +1147,7 @@ sealed interface ReaderChromeMode {
         is ChromeEvent.OpenNavigation -> Modal.Navigation(event.tab)
         ChromeEvent.OpenSettings -> Modal.Settings
         is ChromeEvent.OpenGallery -> Modal.Gallery(event.preview)
-        is ChromeEvent.OpenSearch -> Modal.Search(event.initialQuery)
+        ChromeEvent.OpenSearch -> Controls(activePanel = ReaderDockPanel.ActionConfig(ReaderDockAction.Search))
         ChromeEvent.DismissModal -> when (this) {
             is Modal -> Immersive
             else -> this
@@ -1121,7 +1187,7 @@ sealed interface ChromeEvent {
     data class OpenNavigation(val tab: ReaderNavigationTab) : ChromeEvent
     data object OpenSettings : ChromeEvent
     data class OpenGallery(val preview: ReaderImagePreview) : ChromeEvent
-    data class OpenSearch(val initialQuery: String? = null) : ChromeEvent
+    data object OpenSearch : ChromeEvent
     data object DismissModal : ChromeEvent
     data class SelectionChanged(val event: ReaderOutboundEvent.TextSelectionChanged) : ChromeEvent
     data object ClearSelection : ChromeEvent
@@ -1264,10 +1330,6 @@ private val ReaderChromeModeSaver: Saver<ReaderChromeMode, Any> = listSaver(
                 mode.preview.width,
                 mode.preview.height
             )
-            is ReaderChromeMode.Modal.Search -> listOf(
-                "search",
-                mode.initialQuery.orEmpty()
-            )
         }
     },
     restore = { saved ->
@@ -1290,10 +1352,6 @@ private val ReaderChromeModeSaver: Saver<ReaderChromeMode, Any> = listSaver(
                 if (tab != null) ReaderChromeMode.Modal.Navigation(tab) else ReaderChromeMode.Immersive
             }
             "settings" -> ReaderChromeMode.Modal.Settings
-            "search" -> {
-                val query = (saved.getOrNull(1) as? String)?.takeIf { it.isNotBlank() }
-                ReaderChromeMode.Modal.Search(initialQuery = query)
-            }
             "gallery" -> {
                 val url = saved.getOrNull(1) as? String
                 if (url != null) {

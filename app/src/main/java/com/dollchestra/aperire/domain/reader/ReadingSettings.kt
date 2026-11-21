@@ -213,7 +213,7 @@ data class ReadingSettings(
     val customTapGridActions: List<ReaderTapAction> = DEFAULT_CUSTOM_TAP_GRID_ACTIONS,
 
     val autoTurnEnabled: Boolean = false,
-    val autoTurnIntervalSeconds: Int = 5,
+    val autoTurnIntervalSeconds: Int = DEFAULT_AUTO_TURN_INTERVAL_SECONDS,
     val doubleTapAction: DoubleTapAction = DoubleTapAction.None,
 
     val volumeKeyTurn: Boolean = true,
@@ -295,6 +295,9 @@ data class ReadingSettings(
         const val MIN_CUSTOM_BRIGHTNESS = 0.01f
         const val MAX_CUSTOM_BRIGHTNESS = 1.0f
         const val DEFAULT_CUSTOM_BRIGHTNESS = 0.5f
+        const val MIN_AUTO_TURN_INTERVAL_SECONDS = 3
+        const val MAX_AUTO_TURN_INTERVAL_SECONDS = 30
+        const val DEFAULT_AUTO_TURN_INTERVAL_SECONDS = 5
         val DEFAULT = ReadingSettings()
     }
 }

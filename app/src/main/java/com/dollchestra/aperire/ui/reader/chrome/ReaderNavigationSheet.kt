@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,18 +29,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,19 +55,18 @@ import com.dollchestra.aperire.ui.components.book.TocPane
 import com.dollchestra.aperire.ui.components.book.TopNodeRail
 import com.dollchestra.aperire.ui.components.book.flattenAllNodes
 import com.dollchestra.aperire.ui.components.book.rememberTocNavigationState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireInWindowModalSheet
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
-import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
-import kotlinx.coroutines.launch
 
 enum class ReaderNavigationTab {
     Toc,
     Bookmarks
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReaderNavigationSheet(
+    visible: Boolean,
     initialTab: ReaderNavigationTab,
     tocTree: List<TocNode>,
     currentChapterIndex: Int,
@@ -85,17 +78,10 @@ fun ReaderNavigationSheet(
     onDeleteBookmark: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberBottomSheetState(
-        SheetValue.Hidden,
-        setOf(SheetValue.Hidden, SheetValue.Expanded)
-    )
-    val coroutineScope = rememberCoroutineScope()
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = SheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer
+    AperireInWindowModalSheet(
+        visible = visible,
+        heightFraction = 0.85f,
+        onDismiss = onDismiss
     ) {
         ReaderNavigationSheetContent(
             initialTab = initialTab,
@@ -106,22 +92,16 @@ fun ReaderNavigationSheet(
             totalBytes = totalBytes,
             onSelectChapter = { index ->
                 onSelectChapter(index)
-                coroutineScope.launch {
-                    sheetState.hide()
-                    onDismiss()
-                }
+                onDismiss()
             },
             onSelectBookmark = { bookmark ->
                 onSelectBookmark(bookmark)
-                coroutineScope.launch {
-                    sheetState.hide()
-                    onDismiss()
-                }
+                onDismiss()
             },
             onDeleteBookmark = onDeleteBookmark,
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.85f)
+                .weight(1f)
                 .navigationBarsPadding()
         )
     }

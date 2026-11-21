@@ -200,6 +200,8 @@ class WebEngineController : ReaderEngineHandle {
         private set
     internal var lastGesturesCommand: ReaderInboundCommand.UpdateGestures? = null
         private set
+    internal var lastSearchHighlightsCommand: ReaderInboundCommand.SetSearchHighlights? = null
+        private set
     private var lastCustomCssTimestamp: Long = 0L
 
     private var lastSettings: ReadingSettings? = null
@@ -291,6 +293,7 @@ class WebEngineController : ReaderEngineHandle {
                     virtualOrigin = READER_VIRTUAL_ORIGIN
                 )
             }
+            lastSearchHighlightsCommand?.let(newTransport::sendCommand)
             for (cmd in queued.sortedBy(::commandTopologicalOrder)) {
                 newTransport.sendCommand(cmd)
             }
@@ -463,6 +466,25 @@ class WebEngineController : ReaderEngineHandle {
             lastGesturesCommand = gesturesCommand
             sendCommandOrQueue(gesturesCommand)
         }
+    }
+
+    fun setSearchHighlights(
+        query: String,
+        activeChapterIndex: Int,
+        activeBlockIndex: Int,
+        activeOccurrenceInBlock: Int,
+        activeOccurrenceInChapter: Int
+    ) {
+        val command = ReaderInboundCommand.SetSearchHighlights(
+            query = query,
+            activeChapterIndex = activeChapterIndex,
+            activeBlockIndex = activeBlockIndex,
+            activeOccurrenceInBlock = activeOccurrenceInBlock,
+            activeOccurrenceInChapter = activeOccurrenceInChapter
+        )
+        if (lastSearchHighlightsCommand == command) return
+        lastSearchHighlightsCommand = command
+        sendCommandOrQueue(command)
     }
 
     fun performSeek(
@@ -699,6 +721,11 @@ class WebEngineController : ReaderEngineHandle {
 
         val commandsToFlush = buildList {
             addAll(settledLoading.queuedCommands)
+            lastSearchHighlightsCommand?.let { highlightCmd ->
+                if (none { it is ReaderInboundCommand.SetSearchHighlights }) {
+                    add(highlightCmd)
+                }
+            }
             if (pendingNav != null) {
                 val minIdx = ReaderSeekMath.resolveMinChapterIndex(pendingNav.chapters)
                 val configureCmd = buildConfigureCommandIfNeeded(pendingNav.bookUuid, pendingNav.chapters, minIdx)
@@ -805,7 +832,8 @@ class WebEngineController : ReaderEngineHandle {
         is ReaderInboundCommand.ApplyPalette,
         is ReaderInboundCommand.ApplyTypography,
         is ReaderInboundCommand.SetPageMode,
-        is ReaderInboundCommand.UpdateGestures -> 2
+        is ReaderInboundCommand.UpdateGestures,
+        is ReaderInboundCommand.SetSearchHighlights -> 2
         is ReaderInboundCommand.Navigate -> 3
         is ReaderInboundCommand.TurnPage,
         is ReaderInboundCommand.ClearSelection -> 4

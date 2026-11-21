@@ -191,6 +191,18 @@ fun ReaderWebCanvas(
         }
     }
 
+    val searchHighlightQuery = state.searchState.query.trim()
+    val activeSearchMatch = state.searchState.activeMatch
+    LaunchedEffect(controller, searchHighlightQuery, activeSearchMatch) {
+        controller.setSearchHighlights(
+            query = searchHighlightQuery,
+            activeChapterIndex = activeSearchMatch?.chapterIndex ?: -1,
+            activeBlockIndex = activeSearchMatch?.blockIndex ?: -1,
+            activeOccurrenceInBlock = activeSearchMatch?.occurrenceIndexInBlock ?: 0,
+            activeOccurrenceInChapter = activeSearchMatch?.occurrenceIndexInChapter ?: -1
+        )
+    }
+
     LaunchedEffect(seekRequestId) {
         if (seekRequestId > 0L && seekRequestId != lastDispatchedSeekId) {
             lastDispatchedSeekId = seekRequestId
