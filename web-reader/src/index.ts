@@ -282,6 +282,15 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 activeOccurrenceInChapter: cmd.activeOccurrenceInChapter ?? -1
             });
             break;
+        case 'SET_TTS_HIGHLIGHT':
+            stageManager.setTtsHighlight({
+                chapterIndex: cmd.chapterIndex,
+                blockIndex: cmd.blockIndex,
+                startOffset: cmd.startOffset,
+                endOffset: cmd.endOffset,
+                autoScroll: cmd.autoScroll ?? true
+            });
+            break;
         default: {
             const unknownCmd = cmd as { type?: string };
             throw new Error(`Unsupported ReaderInboundCommand type: ${unknownCmd?.type}`);

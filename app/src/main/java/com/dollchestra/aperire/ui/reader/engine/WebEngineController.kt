@@ -11,6 +11,7 @@ import com.dollchestra.aperire.domain.reader.ReaderInboundCommand
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.TtsHighlightTarget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -147,6 +148,18 @@ class WebEngineController : ReaderEngineHandle {
         }
     }
 
+    override fun locateTtsHighlight(target: TtsHighlightTarget) {
+        val command = ReaderInboundCommand.SetTtsHighlight(
+            chapterIndex = target.chapterIndex,
+            blockIndex = target.blockIndex,
+            startOffset = target.startOffset,
+            endOffset = target.endOffset,
+            autoScroll = true
+        )
+        lastTtsHighlightCommand = command
+        sendCommandOrQueue(command)
+    }
+
     fun recoverFromFailure(
         fallbackChapterIndex: Int? = null,
         forceReload: Boolean = false
@@ -201,6 +214,8 @@ class WebEngineController : ReaderEngineHandle {
     internal var lastGesturesCommand: ReaderInboundCommand.UpdateGestures? = null
         private set
     internal var lastSearchHighlightsCommand: ReaderInboundCommand.SetSearchHighlights? = null
+        private set
+    internal var lastTtsHighlightCommand: ReaderInboundCommand.SetTtsHighlight? = null
         private set
     private var lastCustomCssTimestamp: Long = 0L
 
@@ -294,6 +309,7 @@ class WebEngineController : ReaderEngineHandle {
                 )
             }
             lastSearchHighlightsCommand?.let(newTransport::sendCommand)
+            lastTtsHighlightCommand?.let(newTransport::sendCommand)
             for (cmd in queued.sortedBy(::commandTopologicalOrder)) {
                 newTransport.sendCommand(cmd)
             }
@@ -484,6 +500,25 @@ class WebEngineController : ReaderEngineHandle {
         )
         if (lastSearchHighlightsCommand == command) return
         lastSearchHighlightsCommand = command
+        sendCommandOrQueue(command)
+    }
+
+    fun setTtsHighlight(
+        chapterIndex: Int,
+        blockIndex: Int,
+        startOffset: Int,
+        endOffset: Int,
+        autoScroll: Boolean
+    ) {
+        val command = ReaderInboundCommand.SetTtsHighlight(
+            chapterIndex = chapterIndex,
+            blockIndex = blockIndex,
+            startOffset = startOffset,
+            endOffset = endOffset,
+            autoScroll = autoScroll
+        )
+        if (lastTtsHighlightCommand == command) return
+        lastTtsHighlightCommand = command
         sendCommandOrQueue(command)
     }
 
@@ -726,6 +761,11 @@ class WebEngineController : ReaderEngineHandle {
                     add(highlightCmd)
                 }
             }
+            lastTtsHighlightCommand?.let { ttsCmd ->
+                if (none { it is ReaderInboundCommand.SetTtsHighlight }) {
+                    add(ttsCmd)
+                }
+            }
             if (pendingNav != null) {
                 val minIdx = ReaderSeekMath.resolveMinChapterIndex(pendingNav.chapters)
                 val configureCmd = buildConfigureCommandIfNeeded(pendingNav.bookUuid, pendingNav.chapters, minIdx)
@@ -833,7 +873,8 @@ class WebEngineController : ReaderEngineHandle {
         is ReaderInboundCommand.ApplyTypography,
         is ReaderInboundCommand.SetPageMode,
         is ReaderInboundCommand.UpdateGestures,
-        is ReaderInboundCommand.SetSearchHighlights -> 2
+        is ReaderInboundCommand.SetSearchHighlights,
+        is ReaderInboundCommand.SetTtsHighlight -> 2
         is ReaderInboundCommand.Navigate -> 3
         is ReaderInboundCommand.TurnPage,
         is ReaderInboundCommand.ClearSelection -> 4

@@ -54,6 +54,10 @@
         --reader-search-active-bg: #FACC15;
         --reader-search-active-fg: #18130B;
         --reader-search-active-line: #B45309;
+
+        /* 朗读句级高亮（日间柔和青蓝体系） */
+        --reader-tts-active-bg: rgba(56, 189, 248, 0.22);
+        --reader-tts-active-line: rgba(2, 132, 199, 0.58);
     }
 
     :root.dark-mode {
@@ -64,6 +68,10 @@
         --reader-search-active-bg: #FBBF24;
         --reader-search-active-fg: #18130B;
         --reader-search-active-line: #FFFBEB;
+
+        /* 朗读句级高亮（夜间柔和青蓝体系） */
+        --reader-tts-active-bg: rgba(56, 189, 248, 0.24);
+        --reader-tts-active-line: rgba(125, 211, 252, 0.72);
     }
 
     *, *::before, *::after {
@@ -390,6 +398,24 @@
         color: var(--reader-search-active-fg) !important;
         box-shadow: inset 0 -2px 0 var(--reader-search-active-line);
         text-decoration: none;
+    }
+
+    ::highlight(mr-tts-active) {
+        background-color: var(--reader-tts-active-bg);
+        text-decoration: underline;
+        text-decoration-thickness: 1.5px;
+        text-decoration-color: var(--reader-tts-active-line);
+    }
+
+    mark.mr-tts-active {
+        background-color: var(--reader-tts-active-bg) !important;
+        color: inherit !important;
+        padding: 0;
+        margin: 0;
+        border-radius: 3px;
+        text-decoration: underline;
+        text-decoration-thickness: 1.5px;
+        text-decoration-color: var(--reader-tts-active-line);
     }
 
     :where(abbr[title]) {

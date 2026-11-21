@@ -139,6 +139,15 @@ export interface InboundSetSearchHighlightsCommand {
     activeOccurrenceInChapter?: number;
 }
 
+export interface InboundSetTtsHighlightCommand {
+    type: 'SET_TTS_HIGHLIGHT';
+    chapterIndex: number;
+    blockIndex: number;
+    startOffset: number;
+    endOffset: number;
+    autoScroll?: boolean;
+}
+
 export type ReaderInboundCommand =
     | InboundConfigureBookCommand
     | InboundResetStageCommand
@@ -150,7 +159,8 @@ export type ReaderInboundCommand =
     | InboundNavigateCommand
     | InboundTurnPageCommand
     | InboundClearSelectionCommand
-    | InboundSetSearchHighlightsCommand;
+    | InboundSetSearchHighlightsCommand
+    | InboundSetTtsHighlightCommand;
 
 declare global {
     interface Window {
@@ -380,6 +390,13 @@ export function validateInboundCommand(cmd: any): boolean {
             return true;
         case 'SET_SEARCH_HIGHLIGHTS':
             return typeof cmd.query === 'string';
+        case 'SET_TTS_HIGHLIGHT':
+            return (
+                typeof cmd.chapterIndex === 'number' &&
+                typeof cmd.blockIndex === 'number' &&
+                typeof cmd.startOffset === 'number' &&
+                typeof cmd.endOffset === 'number'
+            );
         default:
             return false;
     }

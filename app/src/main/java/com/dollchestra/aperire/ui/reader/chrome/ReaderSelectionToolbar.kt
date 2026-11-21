@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
@@ -64,6 +65,7 @@ fun ReaderSelectionToolbar(
     visible: Boolean,
     position: SelectionAnchorMath.ToolbarPosition,
     onCopy: () -> Unit,
+    onReadAloud: () -> Unit,
     onSearch: () -> Unit,
     onShare: () -> Unit,
     onWebSearch: () -> Unit,
@@ -131,6 +133,18 @@ fun ReaderSelectionToolbar(
                     Icon(
                         imageVector = Icons.Default.ContentCopy,
                         contentDescription = stringResource(R.string.reader_selection_copy),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onReadAloud,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Headphones,
+                        contentDescription = stringResource(R.string.reader_selection_read_aloud),
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(18.dp)
                     )

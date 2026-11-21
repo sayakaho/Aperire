@@ -8,6 +8,7 @@
     <string name="reader_settings">リーダー設定</string>
     <string name="reader_action_bookmark">しおり</string>
     <string name="reader_action_auto_turn">自動めくり</string>
+    <string name="reader_action_read_aloud">読み上げ</string>
     <string name="reader_action_gallery">挿絵</string>
     <string name="reader_action_brightness">明るさ</string>
     <string name="reader_action_search">検索</string>
@@ -295,6 +296,7 @@
 
     <!-- 選択テキスト浮動メニュー (Floating Selection Toolbar) -->
     <string name="reader_selection_copy">コピー</string>
+    <string name="reader_selection_read_aloud">ここから読み上げ</string>
     <string name="reader_selection_search">検索</string>
     <string name="reader_selection_share">共有</string>
     <string name="reader_selection_more">その他</string>
@@ -315,4 +317,29 @@
     <string name="reader_search_prompt_desc">キーワードを入力して全章から検索します</string>
     <string name="reader_search_no_results_title">一致する結果がありません</string>
     <string name="reader_search_no_results_desc">別のキーワードでお試しください</string>
+
+    <!-- 音声読み上げ (Text-to-Speech) -->
+    <string name="reader_tts_play">再生</string>
+    <string name="reader_tts_pause">一時停止</string>
+    <string name="reader_tts_stop">停止</string>
+    <string name="reader_tts_prev_sentence">前の文</string>
+    <string name="reader_tts_next_sentence">次の文</string>
+    <string name="reader_tts_auto_follow">読み上げに追従</string>
+    <string name="reader_tts_speed">速度</string>
+    <string name="reader_tts_speed_val">%1$sx</string>
+    <string name="reader_tts_decrease_speed">速度を下げる</string>
+    <string name="reader_tts_increase_speed">速度を上げる</string>
+    <string name="reader_tts_sleep_timer">スリープタイマー</string>
+    <string name="reader_tts_timer_off">オフ</string>
+    <string name="reader_tts_timer_minutes">%1$d 分</string>
+    <string name="reader_tts_engine">エンジン</string>
+    <string name="reader_tts_voice">音声</string>
+    <string name="reader_tts_system_default">システム既定</string>
+    <string name="reader_tts_voice_online_tag">オンライン</string>
+    <string name="reader_tts_status_preparing">準備中…</string>
+    <string name="reader_tts_status_paused">一時停止中</string>
+    <string name="reader_tts_error_engine_init">音声エンジンを初期化できません</string>
+    <string name="reader_tts_error_no_content">この章に読み上げ可能なテキストがありません</string>
+    <string name="reader_tts_error_synthesis">音声の再生に失敗しました</string>
+    <string name="reader_tts_notification_channel">音声読み上げ</string>
 </resources>

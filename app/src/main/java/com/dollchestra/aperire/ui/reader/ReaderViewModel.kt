@@ -11,6 +11,7 @@ import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
+import com.dollchestra.aperire.data.tts.TtsPlaybackController
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Bookmark
@@ -29,6 +30,7 @@ import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.ReadingAnchor
 import com.dollchestra.aperire.domain.reader.ReadingJumpHistory
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.TtsPlaybackState
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -65,7 +67,8 @@ class ReaderViewModel(
     private val minSessionDurationMs: Long = MIN_READING_SESSION_DURATION_MS,
     private val clockMillis: () -> Long = System::currentTimeMillis,
     private val ensureBook: suspend (Long) -> Book? = bookLibraryService::ensureFreshBook,
-    private val onReadingSessionFinished: (() -> Unit)? = null
+    private val onReadingSessionFinished: (() -> Unit)? = null,
+    private val ttsController: TtsPlaybackController? = null
 ) : ViewModel() {
 
     constructor(
@@ -82,7 +85,8 @@ class ReaderViewModel(
         bookshelfSettingsStore = AppDataRegistry.bookshelfSettingsStore(application),
         onReadingSessionFinished = {
             AppDataRegistry.cloudAutoSyncManager(application).requestSyncAfterReading()
-        }
+        },
+        ttsController = AppDataRegistry.ttsPlaybackController(application)
     )
 
     companion object {
@@ -123,6 +127,9 @@ class ReaderViewModel(
 
     private val _searchState = MutableStateFlow(BookSearchState())
     val searchState: StateFlow<BookSearchState> = _searchState.asStateFlow()
+
+    val ttsState: StateFlow<TtsPlaybackState> =
+        ttsController?.state ?: MutableStateFlow(TtsPlaybackState.IDLE)
 
     private var saveProgressJob: Job? = null
     private var searchJob: Job? = null
@@ -528,6 +535,61 @@ class ReaderViewModel(
         viewModelScope.launch {
             settingsStore.updateOneHandedMode(!settings.value.oneHandedMode)
         }
+    }
+
+    fun ensureTtsCatalogLoaded() {
+        ttsController?.ensureCatalogLoaded()
+    }
+
+    fun toggleTtsPlayPause() {
+        val state = _uiState.value
+        ttsController?.togglePlayPause(
+            fallbackBookId = bookId,
+            fallbackChapterIndex = state.currentChapterIndex,
+            fallbackBlockIndex = state.currentCharOffset
+        )
+    }
+
+    fun startTtsFromAnchor(blockIndex: Int, charOffset: Int = 0) {
+        val state = _uiState.value
+        ttsController?.startReading(
+            bookId = bookId,
+            chapterIndex = state.currentChapterIndex,
+            startBlockIndex = blockIndex.coerceAtLeast(0),
+            startCharOffset = charOffset.coerceAtLeast(0)
+        )
+    }
+
+    fun stopTts() {
+        ttsController?.stop()
+    }
+
+    fun skipTtsNextSentence() {
+        ttsController?.skipNextSentence()
+    }
+
+    fun skipTtsPreviousSentence() {
+        ttsController?.skipPreviousSentence()
+    }
+
+    fun updateTtsSpeechRate(rate: Float) {
+        ttsController?.updateSpeechRate(rate)
+    }
+
+    fun setTtsAutoFollow(enabled: Boolean) {
+        ttsController?.setAutoFollow(enabled)
+    }
+
+    fun selectTtsEngine(enginePackage: String) {
+        ttsController?.selectEngine(enginePackage)
+    }
+
+    fun selectTtsVoice(voiceId: String) {
+        ttsController?.selectVoice(voiceId)
+    }
+
+    fun setTtsSleepTimer(minutes: Int) {
+        ttsController?.setSleepTimer(minutes)
     }
 
     fun updateSearchQuery(query: String, immediate: Boolean = false) {

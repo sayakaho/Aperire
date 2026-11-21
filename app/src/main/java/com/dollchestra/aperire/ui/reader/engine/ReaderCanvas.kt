@@ -28,11 +28,13 @@ import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReaderTapZoneMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.TtsHighlightTarget
 import com.dollchestra.aperire.ui.reader.BookContentState
 import com.dollchestra.aperire.ui.reader.ReaderUiState
 
-fun interface ReaderEngineHandle {
+interface ReaderEngineHandle {
     fun clearSelection()
+    fun locateTtsHighlight(target: TtsHighlightTarget)
 }
 
 @Immutable
@@ -41,6 +43,9 @@ data class ReaderCanvasState(
     val settings: ReadingSettings,
     val showControls: Boolean,
     val searchState: BookSearchState = BookSearchState(),
+    val ttsHighlight: TtsHighlightTarget? = null,
+    val ttsAutoFollow: Boolean = true,
+    val isTtsPlaying: Boolean = false,
     val onPeekCoverBitmaps: (() -> BookRepository.CoverBitmapBundle?)? = null,
     val onResolveCoverBitmaps: (suspend (reqWidth: Int, reqHeight: Int) -> BookRepository.CoverBitmapBundle?)? = null,
     val onToggleControls: () -> Unit,

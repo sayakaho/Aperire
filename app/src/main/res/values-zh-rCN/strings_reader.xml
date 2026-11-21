@@ -8,6 +8,7 @@
     <string name="reader_settings">阅读设置</string>
     <string name="reader_action_bookmark">书签</string>
     <string name="reader_action_auto_turn">自动翻页</string>
+    <string name="reader_action_read_aloud">朗读</string>
     <string name="reader_action_gallery">插图</string>
     <string name="reader_action_brightness">亮度</string>
     <string name="reader_action_search">搜索</string>
@@ -295,6 +296,7 @@
 
     <!-- 文本选区悬浮菜单 (Floating Selection Toolbar) -->
     <string name="reader_selection_copy">复制</string>
+    <string name="reader_selection_read_aloud">从此处朗读</string>
     <string name="reader_selection_search">搜索</string>
     <string name="reader_selection_share">分享</string>
     <string name="reader_selection_more">更多</string>
@@ -315,4 +317,29 @@
     <string name="reader_search_prompt_desc">输入关键词以检索所有章节</string>
     <string name="reader_search_no_results_title">未找到匹配结果</string>
     <string name="reader_search_no_results_desc">试试更换其他关键词</string>
+
+    <!-- 语音朗读 (Text-to-Speech) -->
+    <string name="reader_tts_play">播放</string>
+    <string name="reader_tts_pause">暂停</string>
+    <string name="reader_tts_stop">停止</string>
+    <string name="reader_tts_prev_sentence">上一句</string>
+    <string name="reader_tts_next_sentence">下一句</string>
+    <string name="reader_tts_auto_follow">跟随定位</string>
+    <string name="reader_tts_speed">语速</string>
+    <string name="reader_tts_speed_val">%1$sx</string>
+    <string name="reader_tts_decrease_speed">减慢语速</string>
+    <string name="reader_tts_increase_speed">加快语速</string>
+    <string name="reader_tts_sleep_timer">定时关闭</string>
+    <string name="reader_tts_timer_off">关闭</string>
+    <string name="reader_tts_timer_minutes">%1$d 分钟</string>
+    <string name="reader_tts_engine">引擎</string>
+    <string name="reader_tts_voice">音色</string>
+    <string name="reader_tts_system_default">系统默认</string>
+    <string name="reader_tts_voice_online_tag">在线</string>
+    <string name="reader_tts_status_preparing">准备中…</string>
+    <string name="reader_tts_status_paused">已暂停</string>
+    <string name="reader_tts_error_engine_init">语音引擎初始化失败</string>
+    <string name="reader_tts_error_no_content">当前章节无可朗读文本</string>
+    <string name="reader_tts_error_synthesis">语音合成失败</string>
+    <string name="reader_tts_notification_channel">语音朗读</string>
 </resources>

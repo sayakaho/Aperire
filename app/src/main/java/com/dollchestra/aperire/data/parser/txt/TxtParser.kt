@@ -204,14 +204,25 @@ object TxtParser {
         return extractSnippet(rawText, maxLength)
     }
 
-    fun searchChapter(
+    fun extractChapterBlocks(
         channel: FileChannel,
         charsetName: String,
-        chapter: Chapter,
-        query: String,
-        maxMatches: Int
-    ): List<BookSearchMatch> {
-        if (query.isEmpty() || maxMatches <= 0 || chapter.byteLength <= 0L) return emptyList()
+        chapter: Chapter
+    ): List<String> {
+        if (chapter.byteLength <= 0L) return emptyList()
+        val rawText = readChapterRawText(channel, charsetName, chapter)
+        // Mirrors parseContentToHtml so each non-blank line maps 1:1 to a rendered DOM blockIndex.
+        return rawText.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toList()
+    }
+
+    private fun readChapterRawText(
+        channel: FileChannel,
+        charsetName: String,
+        chapter: Chapter
+    ): String {
         val charset = Charset.forName(charsetName)
         val targetSize = chapter.byteLength.toInt()
         val buffer = ByteBuffer.allocate(targetSize)
@@ -223,7 +234,18 @@ object TxtParser {
             totalRead += read
             currentPos += read
         }
-        val rawText = String(buffer.array(), 0, totalRead, charset).removePrefix("\uFEFF")
+        return String(buffer.array(), 0, totalRead, charset).removePrefix("\uFEFF")
+    }
+
+    fun searchChapter(
+        channel: FileChannel,
+        charsetName: String,
+        chapter: Chapter,
+        query: String,
+        maxMatches: Int
+    ): List<BookSearchMatch> {
+        if (query.isEmpty() || maxMatches <= 0 || chapter.byteLength <= 0L) return emptyList()
+        val rawText = readChapterRawText(channel, charsetName, chapter)
         if (rawText.indexOf(query, ignoreCase = true) < 0) return emptyList()
 
         // Mirrors parseContentToHtml so each non-blank line maps 1:1 to a rendered DOM blockIndex.

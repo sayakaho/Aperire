@@ -7,6 +7,7 @@ enum class ReaderDockAction {
     Toc,
     Gallery,
     AutoTurn,
+    ReadAloud,
     Bookmark,
     Settings,
     ThemeMode,

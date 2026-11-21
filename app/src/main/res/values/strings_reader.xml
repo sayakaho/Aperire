@@ -8,6 +8,7 @@
     <string name="reader_settings">Reader Settings</string>
     <string name="reader_action_bookmark">Bookmark</string>
     <string name="reader_action_auto_turn">Auto-turn</string>
+    <string name="reader_action_read_aloud">Read Aloud</string>
     <string name="reader_action_gallery">Illustrations</string>
     <string name="reader_action_brightness">Brightness</string>
     <string name="reader_action_search">Search</string>
@@ -295,6 +296,7 @@
 
     <!-- Floating Selection Toolbar -->
     <string name="reader_selection_copy">Copy</string>
+    <string name="reader_selection_read_aloud">Read from here</string>
     <string name="reader_selection_search">Search</string>
     <string name="reader_selection_share">Share</string>
     <string name="reader_selection_more">More</string>
@@ -315,4 +317,29 @@
     <string name="reader_search_prompt_desc">Enter keywords to search across all chapters</string>
     <string name="reader_search_no_results_title">No Results</string>
     <string name="reader_search_no_results_desc">Try a different keyword</string>
+
+    <!-- Text-to-Speech (Read Aloud) -->
+    <string name="reader_tts_play">Play</string>
+    <string name="reader_tts_pause">Pause</string>
+    <string name="reader_tts_stop">Stop</string>
+    <string name="reader_tts_prev_sentence">Previous sentence</string>
+    <string name="reader_tts_next_sentence">Next sentence</string>
+    <string name="reader_tts_auto_follow">Follow reading</string>
+    <string name="reader_tts_speed">Speed</string>
+    <string name="reader_tts_speed_val">%1$sx</string>
+    <string name="reader_tts_decrease_speed">Decrease speed</string>
+    <string name="reader_tts_increase_speed">Increase speed</string>
+    <string name="reader_tts_sleep_timer">Sleep timer</string>
+    <string name="reader_tts_timer_off">Off</string>
+    <string name="reader_tts_timer_minutes">%1$d min</string>
+    <string name="reader_tts_engine">Engine</string>
+    <string name="reader_tts_voice">Voice</string>
+    <string name="reader_tts_system_default">System Default</string>
+    <string name="reader_tts_voice_online_tag">Online</string>
+    <string name="reader_tts_status_preparing">Preparing…</string>
+    <string name="reader_tts_status_paused">Paused</string>
+    <string name="reader_tts_error_engine_init">Speech engine unavailable</string>
+    <string name="reader_tts_error_no_content">No readable text in this chapter</string>
+    <string name="reader_tts_error_synthesis">Speech playback failed</string>
+    <string name="reader_tts_notification_channel">Read Aloud</string>
 </resources>

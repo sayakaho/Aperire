@@ -219,6 +219,16 @@ sealed class ReaderInboundCommand {
         val activeOccurrenceInBlock: Int = 0,
         val activeOccurrenceInChapter: Int = -1
     ) : ReaderInboundCommand()
+
+    @Serializable
+    @SerialName("SET_TTS_HIGHLIGHT")
+    data class SetTtsHighlight(
+        val chapterIndex: Int = -1,
+        val blockIndex: Int = -1,
+        val startOffset: Int = 0,
+        val endOffset: Int = 0,
+        val autoScroll: Boolean = true
+    ) : ReaderInboundCommand()
 }
 
 @Serializable

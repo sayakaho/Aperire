@@ -14,6 +14,12 @@ import {
     type SearchHighlightTarget,
     type SearchMatchAnchor
 } from '../search-highlight';
+import {
+    applyTtsHighlightToSection,
+    clearTtsHighlight,
+    type TtsHighlightAnchor,
+    type TtsHighlightTarget
+} from '../tts-highlight';
 
 export { ChapterCache } from './cache';
 
@@ -116,6 +122,8 @@ export class StageManager implements StageEngine {
     private lastInlineCss = '';
     private searchHighlightTarget: SearchHighlightTarget | null = null;
     private activeSearchAnchor: SearchMatchAnchor | null = null;
+    private ttsHighlightTarget: TtsHighlightTarget | null = null;
+    private activeTtsAnchor: TtsHighlightAnchor | null = null;
 
     readonly pagedLayout = new PagedLayout();
     readonly scrollLayout = new ScrollLayout();
@@ -362,9 +370,38 @@ export class StageManager implements StageEngine {
         ).activeAnchor;
     }
 
+    setTtsHighlight(target: TtsHighlightTarget): void {
+        if (target.chapterIndex < 0 || target.blockIndex < 0 || target.endOffset <= target.startOffset) {
+            this.ttsHighlightTarget = null;
+            this.activeTtsAnchor = null;
+            clearTtsHighlight();
+            return;
+        }
+        this.ttsHighlightTarget = target;
+        const chapterIdx = this.getCurrentChapterIndex();
+        const currentSection = typeof document !== 'undefined' && typeof document.querySelector === 'function'
+            ? (document.querySelector<HTMLElement>(`section.mr-chapter[data-chapter-index="${chapterIdx}"]`)
+                || document.querySelector<HTMLElement>('section.mr-chapter'))
+            : null;
+        if (!currentSection || chapterIdx !== target.chapterIndex) {
+            clearTtsHighlight(currentSection);
+            this.activeTtsAnchor = null;
+            return;
+        }
+        const anchor = applyTtsHighlightToSection(currentSection, chapterIdx, target);
+        this.activeTtsAnchor = anchor;
+        if (anchor && target.autoScroll && this.isStageSettled()) {
+            const rect = anchor.getClientRect();
+            if (rect) {
+                this.getActiveLayoutEngine().ensureRectVisible?.(rect, anchor.blockIndex, chapterIdx);
+            }
+        }
+    }
+
     private syncHighlightsForSection(section: HTMLElement | null | undefined, chapterIndex: number): SearchMatchAnchor | null {
         if (!section) {
             this.activeSearchAnchor = null;
+            this.activeTtsAnchor = null;
             return null;
         }
         this.activeSearchAnchor = applySearchHighlightsToSection(
@@ -372,6 +409,11 @@ export class StageManager implements StageEngine {
             chapterIndex,
             this.searchHighlightTarget
         ).activeAnchor;
+        this.activeTtsAnchor = applyTtsHighlightToSection(
+            section,
+            chapterIndex,
+            this.ttsHighlightTarget
+        );
         return this.activeSearchAnchor;
     }
 
@@ -580,6 +622,12 @@ export class StageManager implements StageEngine {
 
             this.completeTransition(epoch, true);
             this.notifyNavigationComplete(requestId, resolvedChapter, true);
+            if (this.activeTtsAnchor && this.ttsHighlightTarget?.autoScroll && this.ttsHighlightTarget.chapterIndex === resolvedChapter) {
+                const ttsRect = this.activeTtsAnchor.getClientRect();
+                if (ttsRect) {
+                    this.getActiveLayoutEngine().ensureRectVisible?.(ttsRect, this.activeTtsAnchor.blockIndex, resolvedChapter);
+                }
+            }
             this.checkScrollState();
         } catch (err: any) {
             if (epoch !== this.stageEpoch) {
@@ -790,7 +838,10 @@ export class StageManager implements StageEngine {
     resetStage(): void {
         clearSelection();
         clearSearchHighlights();
+        clearTtsHighlight();
         this.activeSearchAnchor = null;
+        this.activeTtsAnchor = null;
+        this.ttsHighlightTarget = null;
         this.stageEpoch += 1;
         this.cancelPendingRafs();
         this.scrollLayout.destroy();

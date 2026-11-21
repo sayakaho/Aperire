@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Pause
@@ -119,6 +120,8 @@ import com.dollchestra.aperire.ui.reader.chrome.ReaderSelectionToolbar
 import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarMetrics
 import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarOverlay
 import com.dollchestra.aperire.ui.reader.chrome.ReaderTopBar
+import com.dollchestra.aperire.ui.reader.chrome.ReaderTtsMiniBar
+import com.dollchestra.aperire.ui.reader.chrome.ReaderTtsPanel
 import com.dollchestra.aperire.ui.reader.engine.ReaderCanvas
 import com.dollchestra.aperire.ui.reader.engine.ReaderCanvasState
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineHandle
@@ -154,6 +157,11 @@ fun ReaderScreen(
     val settings by viewModel.settings.collectAsState()
     val bookmarks by viewModel.bookmarks.collectAsState()
     val searchState by viewModel.searchState.collectAsState()
+    val ttsState by viewModel.ttsState.collectAsState()
+    val isCurrentBookTtsActive = ttsState.isActive && ttsState.bookId == uiState.book?.id
+    val activeTtsHighlight = remember(ttsState, uiState.book?.id) {
+        ttsState.highlightTargetFor(uiState.book?.id)
+    }
 
     val isCurrentBookmarked = remember(bookmarks, uiState.currentChapterIndex, uiState.currentCharOffset) {
         bookmarks.any { it.matchesOffset(uiState.currentChapterIndex, uiState.currentCharOffset) }
@@ -196,9 +204,23 @@ fun ReaderScreen(
     val isSearchPanelOpen = activeDockPanel == ReaderDockPanel.ActionConfig(ReaderDockAction.Search)
     val isBrightnessPanelOpen = activeDockPanel == ReaderDockPanel.ActionConfig(ReaderDockAction.Brightness)
     val isAutoTurnPanelOpen = activeDockPanel == ReaderDockPanel.ActionConfig(ReaderDockAction.AutoTurn)
+    val isReadAloudPanelOpen = activeDockPanel == ReaderDockPanel.ActionConfig(ReaderDockAction.ReadAloud)
     val isChromeBlockingReading = isControlsVisible || chromeMode is ReaderChromeMode.Modal
     val isContentReady = uiState.contentState is BookContentState.Ready
     val isTerminalFailure = uiState.contentState is BookContentState.Empty || uiState.contentState is BookContentState.Error
+
+    LaunchedEffect(isCurrentBookTtsActive, ttsState.autoFollow, ttsState.chapterIndex, isContentReady) {
+        if (isCurrentBookTtsActive && ttsState.autoFollow && isContentReady) {
+            val targetChapter = ttsState.chapterIndex
+            if (targetChapter in uiState.chapters.indices && targetChapter != uiState.currentChapterIndex) {
+                viewModel.switchChapter(
+                    chapterIndex = targetChapter,
+                    targetCharOffset = ttsState.currentSegment?.blockIndex ?: 0,
+                    isJump = false
+                )
+            }
+        }
+    }
 
     LaunchedEffect(isTerminalFailure) {
         if (isTerminalFailure && chromeMode !is ReaderChromeMode.Immersive) {
@@ -224,6 +246,8 @@ fun ReaderScreen(
         isSearchPanelOpen,
         isBrightnessPanelOpen,
         isAutoTurnPanelOpen,
+        isReadAloudPanelOpen,
+        isCurrentBookTtsActive,
         settings.autoTurnEnabled,
         settings.dockActionOrder,
         settings.themeMode,
@@ -243,6 +267,7 @@ fun ReaderScreen(
             val tocDesc = context.getString(R.string.reader_toc)
             val galleryDesc = context.getString(R.string.reader_action_gallery)
             val autoTurnDesc = context.getString(R.string.reader_action_auto_turn)
+            val readAloudDesc = context.getString(R.string.reader_action_read_aloud)
             val bookmarkDesc = context.getString(R.string.reader_action_bookmark)
             val settingsDesc = context.getString(R.string.reader_settings)
             val brightnessDesc = context.getString(R.string.reader_action_brightness)
@@ -316,6 +341,22 @@ fun ReaderScreen(
                             ReaderDockPanel.Progress
                         } else {
                             ReaderDockPanel.ActionConfig(ReaderDockAction.AutoTurn)
+                        }
+                        chromeMode = chromeMode.reduce(ChromeEvent.SelectDockPanel(nextPanel))
+                    }
+                ),
+                ReaderDockAction.ReadAloud to DockActionItem.PanelLauncher(
+                    action = ReaderDockAction.ReadAloud,
+                    icon = Icons.Default.Headphones,
+                    contentDescription = readAloudDesc,
+                    label = readAloudDesc,
+                    isPanelOpen = isReadAloudPanelOpen,
+                    isHighlighted = isReadAloudPanelOpen || isCurrentBookTtsActive,
+                    onOpenPanel = {
+                        val nextPanel = if (isReadAloudPanelOpen) {
+                            ReaderDockPanel.Progress
+                        } else {
+                            ReaderDockPanel.ActionConfig(ReaderDockAction.ReadAloud)
                         }
                         chromeMode = chromeMode.reduce(ChromeEvent.SelectDockPanel(nextPanel))
                     }
@@ -678,13 +719,20 @@ fun ReaderScreen(
                         settings,
                         isChromeBlockingReading,
                         isCoverChapter,
-                        activeSearchHighlights
+                        activeSearchHighlights,
+                        activeTtsHighlight,
+                        ttsState.autoFollow,
+                        isCurrentBookTtsActive,
+                        ttsState.isPlaying
                     ) {
                         ReaderCanvasState(
                             uiState = uiState,
                             settings = settings,
                             showControls = isChromeBlockingReading,
                             searchState = activeSearchHighlights,
+                            ttsHighlight = activeTtsHighlight,
+                            ttsAutoFollow = ttsState.autoFollow,
+                            isTtsPlaying = isCurrentBookTtsActive && ttsState.isPlaying,
                             onPeekCoverBitmaps = viewModel::peekCachedCoverBitmaps,
                             onResolveCoverBitmaps = viewModel::loadCoverBitmaps,
                             onToggleControls = {
@@ -898,6 +946,35 @@ fun ReaderScreen(
                                     }
                                 )
                             }
+                            ReaderDockAction.ReadAloud -> {
+                                ReaderTtsPanel(
+                                    state = ttsState,
+                                    isCurrentBookActive = isCurrentBookTtsActive,
+                                    onEnsureCatalogLoaded = viewModel::ensureTtsCatalogLoaded,
+                                    onTogglePlayPause = viewModel::toggleTtsPlayPause,
+                                    onStop = viewModel::stopTts,
+                                    onPrevSentence = viewModel::skipTtsPreviousSentence,
+                                    onNextSentence = viewModel::skipTtsNextSentence,
+                                    onLocateCurrentSentence = {
+                                        val highlight = activeTtsHighlight ?: return@ReaderTtsPanel
+                                        if (highlight.chapterIndex != uiState.currentChapterIndex &&
+                                            highlight.chapterIndex in uiState.chapters.indices
+                                        ) {
+                                            viewModel.switchChapter(
+                                                chapterIndex = highlight.chapterIndex,
+                                                targetCharOffset = highlight.blockIndex,
+                                                isJump = false
+                                            )
+                                        } else {
+                                            engineController?.locateTtsHighlight(highlight)
+                                        }
+                                    },
+                                    onCommitSpeechRate = viewModel::updateTtsSpeechRate,
+                                    onSelectSleepTimer = viewModel::setTtsSleepTimer,
+                                    onSelectEngine = viewModel::selectTtsEngine,
+                                    onSelectVoice = viewModel::selectTtsVoice
+                                )
+                            }
                             ReaderDockAction.Brightness -> {
                                 ReaderBrightnessPanel(
                                     followSystem = previewFollowSystemBrightness,
@@ -938,6 +1015,17 @@ fun ReaderScreen(
                         }
                 )
             }
+
+            ReaderTtsMiniBar(
+                visible = !isControlsVisible && isContentReady && isCurrentBookTtsActive && !isCoverChapter && chromeMode is ReaderChromeMode.Immersive,
+                state = ttsState,
+                onOpenPanel = {
+                    chromeMode = chromeMode.reduce(ChromeEvent.OpenReadAloud)
+                },
+                onTogglePlayPause = viewModel::toggleTtsPlayPause,
+                onStop = viewModel::stopTts,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
 
             if (isContentReady) {
                 ReaderSettingsSheet(
@@ -1062,6 +1150,15 @@ fun ReaderScreen(
                         chromeMode = chromeMode.reduce(ChromeEvent.ClearSelection)
                         engineController?.clearSelection()
                     },
+                    onReadAloud = {
+                        val anchor = currentSelection.anchor
+                        engineController?.clearSelection()
+                        chromeMode = chromeMode.reduce(ChromeEvent.ClearSelection)
+                        viewModel.startTtsFromAnchor(
+                            blockIndex = anchor?.blockIndex ?: uiState.currentCharOffset,
+                            charOffset = anchor?.startOffset ?: 0
+                        )
+                    },
                     onSearch = {
                         val query = currentSelection.selectedText.orEmpty().trim()
                         engineController?.clearSelection()
@@ -1148,6 +1245,7 @@ sealed interface ReaderChromeMode {
         ChromeEvent.OpenSettings -> Modal.Settings
         is ChromeEvent.OpenGallery -> Modal.Gallery(event.preview)
         ChromeEvent.OpenSearch -> Controls(activePanel = ReaderDockPanel.ActionConfig(ReaderDockAction.Search))
+        ChromeEvent.OpenReadAloud -> Controls(activePanel = ReaderDockPanel.ActionConfig(ReaderDockAction.ReadAloud))
         ChromeEvent.DismissModal -> when (this) {
             is Modal -> Immersive
             else -> this
@@ -1188,6 +1286,7 @@ sealed interface ChromeEvent {
     data object OpenSettings : ChromeEvent
     data class OpenGallery(val preview: ReaderImagePreview) : ChromeEvent
     data object OpenSearch : ChromeEvent
+    data object OpenReadAloud : ChromeEvent
     data object DismissModal : ChromeEvent
     data class SelectionChanged(val event: ReaderOutboundEvent.TextSelectionChanged) : ChromeEvent
     data object ClearSelection : ChromeEvent

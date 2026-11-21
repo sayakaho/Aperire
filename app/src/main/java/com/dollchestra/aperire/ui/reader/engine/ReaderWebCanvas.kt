@@ -203,6 +203,28 @@ fun ReaderWebCanvas(
         )
     }
 
+    val ttsHighlight = state.ttsHighlight
+    val ttsAutoFollow = state.ttsAutoFollow
+    LaunchedEffect(controller, ttsHighlight, ttsAutoFollow) {
+        if (ttsHighlight != null) {
+            controller.setTtsHighlight(
+                chapterIndex = ttsHighlight.chapterIndex,
+                blockIndex = ttsHighlight.blockIndex,
+                startOffset = ttsHighlight.startOffset,
+                endOffset = ttsHighlight.endOffset,
+                autoScroll = ttsAutoFollow
+            )
+        } else {
+            controller.setTtsHighlight(
+                chapterIndex = -1,
+                blockIndex = -1,
+                startOffset = 0,
+                endOffset = 0,
+                autoScroll = false
+            )
+        }
+    }
+
     LaunchedEffect(seekRequestId) {
         if (seekRequestId > 0L && seekRequestId != lastDispatchedSeekId) {
             lastDispatchedSeekId = seekRequestId
@@ -239,7 +261,7 @@ fun ReaderWebCanvas(
     ReaderAutoTurnEffect(
         enabled = settings.autoTurnEnabled,
         intervalSeconds = settings.autoTurnIntervalSeconds,
-        paused = showControls || isCover || enginePhase !is WebEnginePhase.Ready || controller.isSelectionActive,
+        paused = showControls || isCover || state.isTtsPlaying || enginePhase !is WebEnginePhase.Ready || controller.isSelectionActive,
         onTurnPage = {
             controller.turnPage(forward = true)
         }

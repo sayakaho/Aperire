@@ -270,6 +270,20 @@ export class PagedLayout implements LayoutEngine {
         this.reportProgress(targetX, maxScroll, blockIdx, this.currentSection, undefined, true);
     }
 
+    ensureRectVisible(rect: DOMRect, blockIndex: number, chapterIndex: number): void {
+        const { step, maxScroll } = this.getMetrics();
+        if (step <= 0) return;
+        const absoluteLeft = rect.left + this.currentOffsetX;
+        const targetPage = Math.max(0, Math.floor((absoluteLeft + 2) / step));
+        const targetX = Math.min(maxScroll, targetPage * step);
+        if (Math.abs(targetX - this.currentOffsetX) < 1) {
+            return;
+        }
+        this.applyStageOffset(targetX);
+        this.lastVisibleBlockIndex = blockIndex;
+        this.reportProgress(targetX, maxScroll, blockIndex, this.currentSection, chapterIndex, true);
+    }
+
     scrollToChapter(
         section: HTMLElement,
         toEnd: boolean,

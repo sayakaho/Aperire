@@ -213,6 +213,40 @@ object EpubParser {
         return sb.toString().trim()
     }
 
+    fun extractChapterBlocks(
+        archive: EpubArchive,
+        chapter: Chapter
+    ): List<String> {
+        if (chapter.isCover) return emptyList()
+        val rawPaths = chapter.resourcePaths.ifEmpty {
+            listOfNotNull(chapter.primaryResourcePath)
+        }
+        if (rawPaths.isEmpty()) return emptyList()
+
+        val blocks = ArrayList<String>()
+        for (path in rawPaths) {
+            val entryName = archive.extractEntryPath(path)
+            if (!archive.hasEntry(entryName)) continue
+            extractBlocksFromHtml(archive.readText(entryName), blocks)
+        }
+        return blocks
+    }
+
+    private fun extractBlocksFromHtml(html: String, out: MutableList<String>) {
+        val doc = Jsoup.parse(html)
+        doc.select("script, style, rt, rp").remove()
+        val body = doc.body() ?: return
+        val matchedElements = body.select(SEARCH_BLOCK_SELECTOR)
+        val matchedSet = matchedElements.toHashSet()
+        for (el in matchedElements) {
+            val hasNestedBlock = el.children().any { child ->
+                child in matchedSet || child.selectFirst(SEARCH_BLOCK_SELECTOR) != null
+            }
+            val text = if (hasNestedBlock) el.ownText().trim() else el.text().trim()
+            out.add(text)
+        }
+    }
+
     fun searchChapter(
         archive: EpubArchive,
         chapter: Chapter,
@@ -240,18 +274,7 @@ object EpubParser {
 
         val blocks = ArrayList<String>()
         for (html in entryHtmls) {
-            val doc = Jsoup.parse(html)
-            doc.select("script, style, rt, rp").remove()
-            val body = doc.body() ?: continue
-            val matchedElements = body.select(SEARCH_BLOCK_SELECTOR)
-            val matchedSet = matchedElements.toHashSet()
-            for (el in matchedElements) {
-                val hasNestedBlock = el.children().any { child ->
-                    child in matchedSet || child.selectFirst(SEARCH_BLOCK_SELECTOR) != null
-                }
-                val text = if (hasNestedBlock) el.ownText().trim() else el.text().trim()
-                blocks.add(text)
-            }
+            extractBlocksFromHtml(html, blocks)
         }
         return BookSearchSnippetExtractor.findMatchesInBlocks(
             chapterIndex = chapter.index,

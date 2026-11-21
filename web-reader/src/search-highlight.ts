@@ -23,7 +23,7 @@ interface TextSegment {
     text: string;
 }
 
-interface BlockTextModel {
+export interface BlockTextModel {
     normalized: string;
     locateRange: (start: number, end: number) => Range | null;
 }
@@ -41,7 +41,7 @@ const MARK_CLASS = 'mr-search-hit';
 const MARK_ACTIVE_CLASS = 'mr-search-hit-active';
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'RT', 'RP']);
 
-function supportsCustomHighlightApi(): boolean {
+export function supportsCustomHighlightApi(): boolean {
     return (
         typeof Highlight !== 'undefined' &&
         typeof CSS !== 'undefined' &&
@@ -105,7 +105,7 @@ function collectBlockSegments(
     }
 }
 
-function buildBlockTextModel(block: HTMLElement, blockSet: Set<HTMLElement>): BlockTextModel | null {
+export function buildBlockTextModel(block: HTMLElement, blockSet: Set<HTMLElement>): BlockTextModel | null {
     if (typeof document === 'undefined' || typeof document.createRange !== 'function') {
         return null;
     }
@@ -211,7 +211,7 @@ function buildBlockTextModel(block: HTMLElement, blockSet: Set<HTMLElement>): Bl
     };
 }
 
-function getClientRectFromRange(range: Range): DOMRect | null {
+export function getClientRectFromRange(range: Range): DOMRect | null {
     if (typeof range.getClientRects === 'function') {
         const rects = range.getClientRects();
         if (rects && rects.length > 0) {

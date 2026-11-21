@@ -286,6 +286,21 @@ export class ScrollLayout implements LayoutEngine {
         this.reportProgress(clampedY, maxScroll, blockIndex);
     }
 
+    ensureRectVisible(rect: DOMRect, blockIndex: number, chapterIndex: number): void {
+        const { maxScroll, viewportHeight } = this.getMetrics();
+        if (viewportHeight <= 0) return;
+        const topSafe = viewportHeight * 0.12;
+        const bottomSafe = viewportHeight * 0.85;
+        if (rect.top >= topSafe && rect.bottom <= bottomSafe) {
+            return;
+        }
+        const currentY = window.scrollY || document.documentElement?.scrollTop || 0;
+        const targetY = Math.min(maxScroll, Math.max(0, rect.top + currentY - viewportHeight * 0.3));
+        this.lastVisibleBlockIndex = blockIndex;
+        this.triggerSmoothScroll(targetY);
+        this.reportProgress(targetY, maxScroll, blockIndex, this.currentSection, chapterIndex);
+    }
+
     scrollToChapter(
         section: HTMLElement,
         toEnd: boolean,

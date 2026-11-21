@@ -21,6 +21,7 @@ import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
 import com.dollchestra.aperire.data.storage.LocalAutoBackupManager
 import com.dollchestra.aperire.data.storage.StorageInspector
+import com.dollchestra.aperire.data.tts.TtsPlaybackController
 
 import okhttp3.OkHttpClient
 
@@ -107,6 +108,13 @@ object AppDataRegistry {
         val appUpdateRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             AppUpdateRepository(sharedOkHttpClient)
         }
+        val ttsPlaybackController by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            TtsPlaybackController(
+                context = context,
+                bookRepository = bookRepository,
+                settingsStore = readingSettingsStore
+            )
+        }
     }
 
     private fun holder(context: Context): Holder {
@@ -156,4 +164,6 @@ object AppDataRegistry {
     fun localAutoBackupManager(context: Context): LocalAutoBackupManager = holder(context).localAutoBackupManager
 
     fun appUpdateRepository(context: Context): AppUpdateRepository = holder(context).appUpdateRepository
+
+    fun ttsPlaybackController(context: Context): TtsPlaybackController = holder(context).ttsPlaybackController
 }

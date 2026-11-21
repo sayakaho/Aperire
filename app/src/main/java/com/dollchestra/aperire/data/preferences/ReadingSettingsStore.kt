@@ -96,6 +96,13 @@ class ReadingSettingsStore(context: Context) {
         val AUTO_TURN_INTERVAL_SECONDS = intPreferencesKey("auto_turn_interval_seconds")
         val DOUBLE_TAP_ACTION = stringPreferencesKey("double_tap_action")
 
+        // 语音朗读 (TTS)
+        val TTS_SPEECH_RATE = floatPreferencesKey("tts_speech_rate")
+        val TTS_PITCH = floatPreferencesKey("tts_pitch")
+        val TTS_ENGINE_PACKAGE = stringPreferencesKey("tts_engine_package")
+        val TTS_VOICE_ID = stringPreferencesKey("tts_voice_id")
+        val TTS_AUTO_FOLLOW = booleanPreferencesKey("tts_auto_follow")
+
         // 通用按键与触控反馈
         val VOLUME_KEY_TURN = booleanPreferencesKey("volume_key_turn")
         val REVERSE_VOLUME_KEYS = booleanPreferencesKey("reverse_volume_keys")
@@ -264,6 +271,13 @@ class ReadingSettingsStore(context: Context) {
                 autoTurnEnabled = preferences[Keys.AUTO_TURN_ENABLED] ?: default.autoTurnEnabled,
                 autoTurnIntervalSeconds = preferences[Keys.AUTO_TURN_INTERVAL_SECONDS] ?: default.autoTurnIntervalSeconds,
                 doubleTapAction = preferences[Keys.DOUBLE_TAP_ACTION].toEnumOrDefault(default.doubleTapAction),
+                ttsSpeechRate = (preferences[Keys.TTS_SPEECH_RATE] ?: default.ttsSpeechRate)
+                    .coerceIn(ReadingSettings.MIN_TTS_SPEECH_RATE, ReadingSettings.MAX_TTS_SPEECH_RATE),
+                ttsPitch = (preferences[Keys.TTS_PITCH] ?: default.ttsPitch)
+                    .coerceIn(ReadingSettings.MIN_TTS_PITCH, ReadingSettings.MAX_TTS_PITCH),
+                ttsEnginePackage = preferences[Keys.TTS_ENGINE_PACKAGE] ?: default.ttsEnginePackage,
+                ttsVoiceId = preferences[Keys.TTS_VOICE_ID] ?: default.ttsVoiceId,
+                ttsAutoFollow = preferences[Keys.TTS_AUTO_FOLLOW] ?: default.ttsAutoFollow,
                 volumeKeyTurn = preferences[Keys.VOLUME_KEY_TURN] ?: default.volumeKeyTurn,
                 reverseVolumeKeys = preferences[Keys.REVERSE_VOLUME_KEYS] ?: default.reverseVolumeKeys,
                 hapticFeedback = preferences[Keys.HAPTIC_FEEDBACK] ?: default.hapticFeedback,
@@ -356,6 +370,17 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.AUTO_TURN_ENABLED] = settings.autoTurnEnabled
             preferences[Keys.AUTO_TURN_INTERVAL_SECONDS] = settings.autoTurnIntervalSeconds
             preferences[Keys.DOUBLE_TAP_ACTION] = settings.doubleTapAction.name
+            preferences[Keys.TTS_SPEECH_RATE] = settings.ttsSpeechRate.coerceIn(
+                ReadingSettings.MIN_TTS_SPEECH_RATE,
+                ReadingSettings.MAX_TTS_SPEECH_RATE
+            )
+            preferences[Keys.TTS_PITCH] = settings.ttsPitch.coerceIn(
+                ReadingSettings.MIN_TTS_PITCH,
+                ReadingSettings.MAX_TTS_PITCH
+            )
+            preferences[Keys.TTS_ENGINE_PACKAGE] = settings.ttsEnginePackage
+            preferences[Keys.TTS_VOICE_ID] = settings.ttsVoiceId
+            preferences[Keys.TTS_AUTO_FOLLOW] = settings.ttsAutoFollow
             preferences[Keys.VOLUME_KEY_TURN] = settings.volumeKeyTurn
             preferences[Keys.REVERSE_VOLUME_KEYS] = settings.reverseVolumeKeys
             preferences[Keys.HAPTIC_FEEDBACK] = settings.hapticFeedback
@@ -737,6 +762,22 @@ class ReadingSettingsStore(context: Context) {
     suspend fun updateMarginLeftDp(margin: Float) = updateKey(Keys.PADDING_LEFT, margin)
 
     suspend fun updateMarginRightDp(margin: Float) = updateKey(Keys.PADDING_RIGHT, margin)
+
+    suspend fun updateTtsSpeechRate(rate: Float) = updateKey(
+        Keys.TTS_SPEECH_RATE,
+        rate.coerceIn(ReadingSettings.MIN_TTS_SPEECH_RATE, ReadingSettings.MAX_TTS_SPEECH_RATE)
+    )
+
+    suspend fun updateTtsPitch(pitch: Float) = updateKey(
+        Keys.TTS_PITCH,
+        pitch.coerceIn(ReadingSettings.MIN_TTS_PITCH, ReadingSettings.MAX_TTS_PITCH)
+    )
+
+    suspend fun updateTtsEnginePackage(enginePackage: String) = updateKey(Keys.TTS_ENGINE_PACKAGE, enginePackage)
+
+    suspend fun updateTtsVoiceId(voiceId: String) = updateKey(Keys.TTS_VOICE_ID, voiceId)
+
+    suspend fun updateTtsAutoFollow(autoFollow: Boolean) = updateKey(Keys.TTS_AUTO_FOLLOW, autoFollow)
 
     private companion object {
         const val TAG = "ReadingSettingsStore"

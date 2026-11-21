@@ -588,6 +588,33 @@ class BookRepository internal constructor(
         }
     }
 
+    suspend fun getChapterBlocks(
+        bookId: Long,
+        chapterIndex: Int
+    ): List<String> = withContext(ioDispatcher) {
+        val (book, chapter) = resolveBookAndChapter(bookId, chapterIndex) ?: return@withContext emptyList()
+        if (chapter.isCover) return@withContext emptyList()
+
+        if (book.format.equals(BookFormat.EPUB.extension, ignoreCase = true)) {
+            EpubArchive.open(context, book.fileUri).use { archive ->
+                EpubParser.extractChapterBlocks(archive, chapter)
+            }
+        } else {
+            val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
+            if (sandboxFile != null) {
+                FileInputStream(sandboxFile).channel.use { channel ->
+                    TxtParser.extractChapterBlocks(channel, book.charset, chapter)
+                }
+            } else {
+                BookStorageHelper.openFileDescriptor(context, book.fileUri).use { pfd ->
+                    FileInputStream(pfd.fileDescriptor).channel.use { channel ->
+                        TxtParser.extractChapterBlocks(channel, book.charset, chapter)
+                    }
+                }
+            }
+        }
+    }
+
     data class BookSearchBatch(
         val searchedChapters: Int,
         val totalChapters: Int,

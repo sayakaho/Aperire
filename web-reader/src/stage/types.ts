@@ -79,6 +79,7 @@ export interface LayoutEngine {
     turnNextPage(context: TurnPageContext): void;
     turnPrevPage(context: TurnPageContext): void;
     scrollToBlock(blockIndex: number): void;
+    ensureRectVisible?(rect: DOMRect, blockIndex: number, chapterIndex: number): void;
     updateMetrics(section?: HTMLElement): LayoutMetrics;
     dragFollow?(dx: number): void;
     cancelDrag?(): void;

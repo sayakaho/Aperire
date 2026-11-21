@@ -216,6 +216,12 @@ data class ReadingSettings(
     val autoTurnIntervalSeconds: Int = DEFAULT_AUTO_TURN_INTERVAL_SECONDS,
     val doubleTapAction: DoubleTapAction = DoubleTapAction.None,
 
+    val ttsSpeechRate: Float = DEFAULT_TTS_SPEECH_RATE,
+    val ttsPitch: Float = DEFAULT_TTS_PITCH,
+    val ttsEnginePackage: String = "",
+    val ttsVoiceId: String = "",
+    val ttsAutoFollow: Boolean = true,
+
     val volumeKeyTurn: Boolean = true,
     val reverseVolumeKeys: Boolean = false,
     val hapticFeedback: Boolean = false,
@@ -298,6 +304,12 @@ data class ReadingSettings(
         const val MIN_AUTO_TURN_INTERVAL_SECONDS = 3
         const val MAX_AUTO_TURN_INTERVAL_SECONDS = 30
         const val DEFAULT_AUTO_TURN_INTERVAL_SECONDS = 5
+        const val MIN_TTS_SPEECH_RATE = 0.5f
+        const val MAX_TTS_SPEECH_RATE = 3.0f
+        const val DEFAULT_TTS_SPEECH_RATE = 1.0f
+        const val MIN_TTS_PITCH = 0.5f
+        const val MAX_TTS_PITCH = 2.0f
+        const val DEFAULT_TTS_PITCH = 1.0f
         val DEFAULT = ReadingSettings()
     }
 }
