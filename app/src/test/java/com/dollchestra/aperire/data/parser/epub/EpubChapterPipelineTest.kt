@@ -692,27 +692,32 @@ class EpubChapterPipelineTest {
     }
 
     @Test
-    fun testGroupMultiImagePagesPairsConsecutiveLandscapeImages() {
-        val input = """
-            <html><body>
-            <figure class="illust mr-image-container"><img class="mr-block-img" src="portrait.jpg" width="1400" height="2000" /></figure>
-            <figure class="illust mr-image-container"><img class="mr-block-img" src="land1.jpg" width="2000" height="1400" /></figure>
-            <figure class="illust mr-image-container"><img class="mr-block-img" src="land2.jpg" width="2000" height="1400" /></figure>
-            </body></html>
-        """.trimIndent()
+    fun testProcessChapterKeepsConsecutiveImageContainersFlatForRuntimeLayout() {
+        val tempZip = File.createTempFile("test_flat_images_", ".epub").apply { deleteOnExit() }
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("chapter.xhtml"))
+            zip.write("""
+                <html><body>
+                <figure class="illust"><img src="land1.jpg" width="2000" height="1400" /></figure>
+                <figure class="illust"><img src="land2.jpg" width="2000" height="1400" /></figure>
+                <figure class="illust"><img src="land3.jpg" width="2000" height="1400" /></figure>
+                </body></html>
+            """.trimIndent().toByteArray())
+            zip.closeEntry()
+        }
 
-        val doc = org.jsoup.Jsoup.parse(input)
-        pipeline.groupMultiImagePages(doc)
-
-        val multiPages = doc.select(".mr-multi-image-page")
-        assertEquals("应包装生成 1 个双图同屏容器", 1, multiPages.size)
-
-        val wrappedFigures = multiPages[0].select(".mr-image-container")
-        assertEquals("多图容器内应包含 2 个横向插画容器", 2, wrappedFigures.size)
-        assertTrue("多图容器应包含 land1.jpg", wrappedFigures[0].selectFirst("img")!!.attr("src").contains("land1.jpg"))
-        assertTrue("多图容器应包含 land2.jpg", wrappedFigures[1].selectFirst("img")!!.attr("src").contains("land2.jpg"))
-
-        val portraitFigure = doc.selectFirst("figure img[src='portrait.jpg']")?.parent()
-        assertFalse("纵向大图不应被打包进多图容器", portraitFigure?.parent()?.hasClass("mr-multi-image-page") == true)
+        EpubArchive.open(tempZip).use { archive ->
+            val chapter = Chapter(
+                bookId = 55L,
+                index = 0,
+                title = "彩插",
+                resourcePath = "chapter.xhtml",
+                byteLength = 200L
+            )
+            val html = pipeline.processChapterHtml(archive, 55L, "chapter.xhtml", listOf(chapter))
+            val doc = org.jsoup.Jsoup.parse(html)
+            assertEquals("解析层不应静态包裹 mr-multi-image-page", 0, doc.select(".mr-multi-image-page").size)
+            assertEquals("应平铺保留全部 3 个 mr-image-container", 3, doc.select(".mr-image-container").size)
+        }
     }
 }

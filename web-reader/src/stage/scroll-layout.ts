@@ -15,6 +15,7 @@ import {
     BLOCK_SELECTOR,
     type VisibleBlock
 } from '../utils';
+import { unwrapMultiImagePages } from './multi-image';
 
 const SCROLL_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'vertical-mode', 'dark-mode', 'hide-scrollbar']);
 
@@ -246,6 +247,7 @@ export class ScrollLayout implements LayoutEngine {
     mount(entry: StageEntry): void {
         this.stopSmoothScroll();
         this.currentSection = entry.section;
+        unwrapMultiImagePages(entry.section);
         entry.section.style.transform = '';
         entry.section.style.opacity = '1';
         syncBodyClasses(entry.newBodyClasses, SCROLL_PRESERVED_CLASSES);

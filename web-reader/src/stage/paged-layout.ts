@@ -25,6 +25,7 @@ import {
     applyDragFollow,
     computeTransitionDuration
 } from '../motion';
+import { groupMultiImagePagesForViewport } from './multi-image';
 
 const PAGED_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'paged-mode', 'dark-mode', 'hide-scrollbar']);
 
@@ -166,12 +167,13 @@ export class PagedLayout implements LayoutEngine {
      */
     measureMetrics(section?: HTMLElement): LayoutMetrics {
         const sec = section || this.currentSection || document.querySelector<HTMLElement>('section.mr-chapter');
-        if (sec) {
-            this.currentSection = sec;
-            this.cachedBlocks = Array.from(sec.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
-        }
         const vw = Math.max(1, getViewportWidth());
         const vh = Math.max(1, getViewportHeight());
+        if (sec) {
+            this.currentSection = sec;
+            groupMultiImagePagesForViewport(sec, vw, vh);
+            this.cachedBlocks = Array.from(sec.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
+        }
         const rawScrollWidth = sec?.scrollWidth || document.documentElement?.scrollWidth || document.body?.scrollWidth || vw;
         const totalW = Math.max(vw, rawScrollWidth);
         const gap = PAGED_COLUMN_GAP;
@@ -222,6 +224,7 @@ export class PagedLayout implements LayoutEngine {
             }
         });
         syncBodyClasses(entry.newBodyClasses, PAGED_PRESERVED_CLASSES);
+        groupMultiImagePagesForViewport(entry.section, Math.max(1, getViewportWidth()), Math.max(1, getViewportHeight()));
         resetAnimationLayers(entry.section, 0);
         this.cachedBlocks = Array.from(entry.section.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
         this.lastVisibleBlockIndex = 0;

@@ -1,99 +1,96 @@
 /**
- * Aperire - Core Reader Styling System
- * 精简提炼自 Readium-CSS 工业级排版规范，针对 Material 3 Expressive 与 Android WebView 深度定制。
+ * Aperire - Core Reader Stylesheet
  *
- * 样式层级优先级架构 (W3C Cascade Layers & Order):
- * 1. [最低] @layer mr-base: 内置默认样式、CJK 避头尾排版、零特异性兜底重置
- * 2. [中间] EPUB 书籍自带样式: Unlayered 规则，优先级天然高于所有 @layer 内部规则
- * 3. [最高] 用户自定义 CSS & 偏好覆盖: 注入于 </head> 尾部，配合 .override-* / .filter-* 开关实现绝对控制
+ * Cascade Architecture (W3C Cascade Layers + <head> order):
+ *   1. @layer mr-base     - Soft typography & element defaults (ZERO !important).
+ *                           Any unlayered EPUB/MOBI stylesheet naturally wins over this layer.
+ *   2. Unlayered Engine   - Viewport invariants, paged/vertical stage geometry, media framing,
+ *                           dark-mode image protection, search/TTS highlights, cover overlays.
+ *   3. Book Stylesheets   - <link data-mr-chapter-css> and <style id="mr-chapter-style">
+ *                           (inserted after theme.css in <head>).
+ *   4. User Overrides     - body.override-* & body.filter-* (!important rules in theme.css)
+ *                           plus <style id="mr-custom-css"> (last in <head>).
  */
 
 /* ==========================================================================
-   1. 基础重置、全局变量与盒模型
+   1. Design Tokens & Runtime Variables
    ========================================================================== */
 :root {
-        /* 核心主题与色彩 */
-        --reader-bg: #FAF8F5;
-        --reader-fg: #2D241E;
-        --divider-ink: var(--reader-fg);
-        --divider-bg: var(--reader-bg);
+    color-scheme: light;
 
-        /* 字体与排版全要素变量 */
-        --reader-font-size: 19px;
-        --reader-line-height: 1.65;
-        --reader-font-family: system-ui, -apple-system, sans-serif;
-        --reader-font-weight: 400;
-        --reader-para-spacing: 12px;
-        --reader-letter-spacing: 0px;
-        --reader-word-spacing: 0px;
-        --reader-indent: 2em;
-        --reader-text-align: justify;
-        --reader-hyphens: auto;
+    /* Theme Palette (updated dynamically by theme.ts) */
+    --reader-bg: #FAF8F5;
+    --reader-fg: #2D241E;
+    --reader-img-brightness: 1.0;
 
-        /* 视口与独立四向边距 (由外层 Compose 统一掌管物理视口 padding，内部为 0px) */
-        --reader-padding-top: 0px;
-        --reader-padding-bottom: 0px;
-        --reader-padding-left: 0px;
-        --reader-padding-right: 0px;
+    /* Typography (updated dynamically by theme.ts) */
+    --reader-font-size: 19px;
+    --reader-line-height: 1.65;
+    --reader-font-family: system-ui, -apple-system, sans-serif;
+    --reader-font-weight: 400;
+    --reader-para-spacing: 12px;
+    --reader-letter-spacing: 0px;
+    --reader-word-spacing: 0px;
+    --reader-indent: 2em;
+    --reader-text-align: justify;
+    --reader-hyphens: auto;
 
-        /* 兼容旧版双向边距 */
-        --reader-padding-h: 0px;
-        --reader-padding-v: 0px;
+    /* Viewport Metrics (synced via ResizeObserver in theme.ts) */
+    --reader-viewport-width: 100vw;
+    --reader-viewport-height: 100vh;
 
-        /* 暗色护眼插图明度调节 */
-        --reader-img-brightness: 1.0;
+    /* Search Highlights (Light) */
+    --reader-search-hit-bg: rgba(250, 204, 21, 0.36);
+    --reader-search-hit-fg: #1C1917;
+    --reader-search-hit-line: rgba(217, 119, 6, 0.55);
+    --reader-search-active-bg: #FACC15;
+    --reader-search-active-fg: #18130B;
+    --reader-search-active-line: #B45309;
 
-        /* 视口物理尺寸变量 (由运行时自动注入并动态同步) */
-        --reader-viewport-height: 100vh;
-        --reader-viewport-width: 100vw;
+    /* TTS Sentence Highlight (Light) */
+    --reader-tts-active-bg: rgba(56, 189, 248, 0.22);
+    --reader-tts-active-line: rgba(2, 132, 199, 0.58);
+}
 
-        /* 书内搜索高亮（日间高对比暖金体系） */
-        --reader-search-hit-bg: rgba(250, 204, 21, 0.36);
-        --reader-search-hit-fg: #1C1917;
-        --reader-search-hit-line: rgba(217, 119, 6, 0.55);
-        --reader-search-active-bg: #FACC15;
-        --reader-search-active-fg: #18130B;
-        --reader-search-active-line: #B45309;
+:root.dark-mode {
+    color-scheme: dark;
 
-        /* 朗读句级高亮（日间柔和青蓝体系） */
-        --reader-tts-active-bg: rgba(56, 189, 248, 0.22);
-        --reader-tts-active-line: rgba(2, 132, 199, 0.58);
-    }
+    /* Search Highlights (Dark) */
+    --reader-search-hit-bg: rgba(251, 191, 36, 0.28);
+    --reader-search-hit-fg: #FEF3C7;
+    --reader-search-hit-line: rgba(251, 191, 36, 0.75);
+    --reader-search-active-bg: #FBBF24;
+    --reader-search-active-fg: #18130B;
+    --reader-search-active-line: #FFFBEB;
 
-    :root.dark-mode {
-        /* 书内搜索高亮（夜间防湮没高对比体系） */
-        --reader-search-hit-bg: rgba(251, 191, 36, 0.28);
-        --reader-search-hit-fg: #FEF3C7;
-        --reader-search-hit-line: rgba(251, 191, 36, 0.75);
-        --reader-search-active-bg: #FBBF24;
-        --reader-search-active-fg: #18130B;
-        --reader-search-active-line: #FFFBEB;
+    /* TTS Sentence Highlight (Dark) */
+    --reader-tts-active-bg: rgba(56, 189, 248, 0.24);
+    --reader-tts-active-line: rgba(125, 211, 252, 0.72);
+}
 
-        /* 朗读句级高亮（夜间柔和青蓝体系） */
-        --reader-tts-active-bg: rgba(56, 189, 248, 0.24);
-        --reader-tts-active-line: rgba(125, 211, 252, 0.72);
-    }
-
-    *, *::before, *::after {
+/* ==========================================================================
+   2. Soft Book Defaults (@layer mr-base, strictly no !important)
+   ========================================================================== */
+@layer mr-base {
+    *,
+    *::before,
+    *::after {
         box-sizing: border-box;
         -webkit-tap-highlight-color: transparent;
         -webkit-touch-callout: none;
     }
 
-    /* 软默认：不使用 !important，让 EPUB 出版商自带样式可自由覆盖 */
     html {
         margin: 0;
         padding: 0;
         background-color: var(--reader-bg);
         color: var(--reader-fg);
-        font-size: var(--reader-font-size) !important;
         -webkit-text-size-adjust: 100%;
-        overscroll-behavior: none !important;
     }
 
     body {
         margin: 0;
-        padding: var(--reader-padding-top) var(--reader-padding-right) var(--reader-padding-bottom) var(--reader-padding-left);
+        padding: 0;
         background-color: var(--reader-bg);
         color: var(--reader-fg);
         font-size: var(--reader-font-size);
@@ -101,118 +98,122 @@
         font-family: var(--reader-font-family);
         font-weight: var(--reader-font-weight);
         font-synthesis: weight;
-        -webkit-font-synthesis: weight;
+        font-optical-sizing: auto;
         letter-spacing: var(--reader-letter-spacing);
         word-spacing: var(--reader-word-spacing);
-        overscroll-behavior: none !important;
     }
 
-    /* 全局彻底隐藏 WebView 滚动条（阅读器任何排版模式均无滚动条） */
-    html, body {
-        scrollbar-width: none !important;
-        -ms-overflow-style: none !important;
+    /* Adaptive Text Selection Highlight */
+    ::selection {
+        background-color: color-mix(in srgb, currentColor 20%, transparent);
+        color: inherit;
     }
 
-    ::-webkit-scrollbar {
-        display: none !important;
-        width: 0 !important;
-        height: 0 !important;
+    .dark-mode ::selection {
+        background-color: color-mix(in srgb, currentColor 26%, transparent);
     }
 
-    /* ==========================================================================
-       2. 中日韩排版与避头尾禁则 (CJK Typography & Kinsoku)
-       ========================================================================== */
-    :where(body, p, div, article, section) {
+    /* CJK Kinsoku, Punctuation Trimming & Emphasis Marks */
+    body,
+    p,
+    div,
+    article,
+    section {
         line-break: strict;
-        -webkit-line-break: strict;
         word-break: normal;
         overflow-wrap: break-word;
+        font-kerning: normal;
+        text-spacing-trim: space-all;
+        text-emphasis-position: under right;
         hyphens: var(--reader-hyphens);
         -webkit-hyphens: var(--reader-hyphens);
     }
 
-    /* 注音假名/拼音 (Ruby) 尺寸与对齐优化 */
+    :lang(ja) {
+        text-emphasis-position: over right;
+    }
+
+    /* Ruby Annotations (Furigana / Light Novel Glosses) */
     ruby {
         font-size: 1em;
+        ruby-align: center;
     }
+
     rt {
-        font-size: 0.55em;
-        line-height: 1.1;
+        font-size: 0.52em;
+        line-height: 1;
+        opacity: 0.85;
         user-select: none;
     }
 
-    /* ==========================================================================
-       3. 分页防截断、孤行守卫与富排版默认 (Page Break & Element Defaults)
-       精简提炼自 Readium-CSS 规范与 HTML5 Suggested Rendering，取代 Chromium 默认行为
-       ========================================================================== */
-    /* 杜绝插画、图表、引用块、代码块跨页被横切成两半 */
-    :where(img, figure, svg, table, blockquote, pre, hr, details) {
+    /* Pagination Break Guards */
+    img,
+    figure,
+    svg,
+    table,
+    blockquote,
+    pre,
+    hr,
+    details,
+    tr {
         break-inside: avoid;
-        page-break-inside: avoid;
-        -webkit-column-break-inside: avoid;
     }
 
-    /* 杜绝标题、分割线、定义标题成为页脚孤行 (Orphan Break Guard) */
-    :where(h1, h2, h3, h4, h5, h6, dt, hr, caption) {
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6,
+    dt,
+    hr,
+    caption {
         break-after: avoid;
-        page-break-after: avoid;
-        -webkit-column-break-after: avoid;
     }
 
-    /* --- 3.1 场景分割线 (Thematic Break / hr) --- */
-    /* 彻底重置 Chromium 丑陋的灰色 3D inset 边框，使用主题感应变量自适应日间/夜间模式 */
-    :where(hr) {
-        box-sizing: content-box;
-        height: 0;
-        overflow: visible;
-        border: 0;
-        border-top: 1px solid var(--divider-ink, currentColor);
-        opacity: 0.28;
-        width: 60%;
-        margin: calc(var(--reader-para-spacing) * 2) auto;
-        clear: both;
-    }
-
-    /* 标题或分割线后的首段根据出版惯例顶格起排 (零特异性兜底，原书排版样式天然优先) */
-    :where(h1, h2, h3, h4, h5, h6, hr) + :where(p) {
-        text-indent: 0;
-    }
-
-    /* --- 3.2 标题排版规范 (Headings) --- */
-    :where(h1, h2, h3, h4, h5, h6) {
+    /* Headings */
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6 {
         font-weight: 600;
         line-height: 1.28;
         font-variant-numeric: lining-nums proportional-nums;
+        text-wrap: balance;
         hyphens: none;
         -webkit-hyphens: none;
     }
 
-    :where(h1) {
+    h1 {
         font-size: 1.6em;
         margin-top: calc(var(--reader-para-spacing) * 2.2);
         margin-bottom: calc(var(--reader-para-spacing) * 1.2);
     }
 
-    :where(h2) {
+    h2 {
         font-size: 1.35em;
         margin-top: calc(var(--reader-para-spacing) * 1.8);
         margin-bottom: var(--reader-para-spacing);
     }
 
-    :where(h3) {
+    h3 {
         font-size: 1.2em;
         margin-top: calc(var(--reader-para-spacing) * 1.4);
         margin-bottom: var(--reader-para-spacing);
     }
 
-    :where(h4, h5, h6) {
+    h4,
+    h5,
+    h6 {
         font-size: 1.05em;
         margin-top: var(--reader-para-spacing);
         margin-bottom: var(--reader-para-spacing);
     }
 
-    /* --- 3.3 正文段落与孤行控制 (Paragraphs) --- */
-    :where(p) {
+    /* Paragraphs & Thematic Breaks */
+    p {
         orphans: 2;
         widows: 2;
         margin-top: 0;
@@ -221,70 +222,130 @@
         text-align: var(--reader-text-align);
     }
 
-    /* --- 3.4 列表体系规范化 (Lists & Definitions) --- */
-    /* 替代 Chromium 默认在移动端极度浪费横向空间的 padding-inline-start: 40px */
-    :where(ul, ol) {
+    /* Keep empty pause paragraphs compact instead of double-spacing */
+    p:empty,
+    p:has(> br:only-child) {
+        min-height: 0.7em;
+        line-height: 0.7em;
+        margin-bottom: 0;
+        text-indent: 0;
+    }
+
+    hr {
+        border: 0;
+        width: 100%;
+        height: 15px;
+        margin: calc(var(--reader-para-spacing) * 1.8) auto;
+        clear: both;
+        background-color: currentColor;
+        opacity: 0.78;
+        --mr-hr-vine: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 840 26' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='f' x1='0' y1='0' x2='840' y2='0' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0' stop-color='%23fff' stop-opacity='0'/%3E%3Cstop offset='0.05' stop-color='%23fff' stop-opacity='0.78'/%3E%3Cstop offset='0.12' stop-color='%23fff' stop-opacity='1'/%3E%3Cstop offset='0.88' stop-color='%23fff' stop-opacity='1'/%3E%3Cstop offset='0.95' stop-color='%23fff' stop-opacity='0.78'/%3E%3Cstop offset='1' stop-color='%23fff' stop-opacity='0'/%3E%3C/linearGradient%3E%3Cmask id='m' maskUnits='userSpaceOnUse' x='0' y='0' width='840' height='26'%3E%3Crect width='840' height='26' fill='url(%23f)'/%3E%3C/mask%3E%3C/defs%3E%3Cg mask='url(%23m)' stroke='%23000' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 14.5C66 17 106 18 160 17.5C226 16.5 268 8 336 8.5C376 9 398 13 420 13C442 13 464 9 504 8.5C572 8 614 16.5 680 17.5C734 18 774 17 822 14.5' stroke-width='1.15' opacity='0.54'/%3E%3Cpath d='M2 13C62 13 102 8 158 8.5C224 9 266 18 334 17.5C376 17 398 13 420 13C442 13 464 17 506 17.5C574 18 616 9 682 8.5C738 8 778 13 838 13' stroke-width='1.65' opacity='0.92'/%3E%3Cpath d='M244 13C239 19 248 23.5 253 20.5C255.5 19 254 16 251 16.8M596 13C601 19 592 23.5 587 20.5C584.5 19 586 16 589 16.8' stroke-width='0.95' opacity='0.58'/%3E%3Cg fill='%23000' stroke='none'%3E%3Cpath d='M336 8.5C327 4.2 316 2.5 308 2.5C312 6.8 323 8.5 336 8.5ZM504 8.5C513 4.2 524 2.5 532 2.5C528 6.8 517 8.5 504 8.5Z' opacity='0.82'/%3E%3Cpath d='M158 8.5C150 5 140 3.5 133 3.5C137 7 146 8.5 158 8.5ZM682 8.5C690 5 700 3.5 707 3.5C703 7 694 8.5 682 8.5Z' opacity='0.72'/%3E%3Cpath d='M384 11C378 7.5 371 6 366 6C368.5 9.5 375.5 11 384 11ZM456 11C462 7.5 469 6 474 6C471.5 9.5 464.5 11 456 11Z' opacity='0.76'/%3E%3Ccircle cx='278' cy='10' r='1.15' opacity='0.52'/%3E%3Ccircle cx='562' cy='10' r='1.15' opacity='0.52'/%3E%3Ccircle cx='202' cy='16.5' r='1.05' opacity='0.42'/%3E%3Ccircle cx='638' cy='16.5' r='1.05' opacity='0.42'/%3E%3C/g%3E%3Cg fill='%23000' fill-opacity='0.18' stroke='%23000' stroke-width='0.95' opacity='0.72'%3E%3Cpath d='M334 17.5C325 21.8 314 23.5 306 23.5C310 19.2 321 17.5 334 17.5ZM506 17.5C515 21.8 526 23.5 534 23.5C530 19.2 519 17.5 506 17.5Z'/%3E%3Cpath d='M160 17.5C152 21 142 22.5 135 22.5C139 19 148 17.5 160 17.5ZM680 17.5C688 21 698 22.5 705 22.5C701 19 692 17.5 680 17.5Z'/%3E%3C/g%3E%3C/g%3E%3Cg%3E%3Ccircle cx='420' cy='13' r='6.8' stroke='%23000' stroke-width='0.75' opacity='0.16'/%3E%3Cpath d='M420 10.2C417.8 7.2 418.2 4 420 2.5C421.8 4 422.2 7.2 420 10.2ZM420 15.8C417.8 18.8 418.2 22 420 23.5C421.8 22 422.2 18.8 420 15.8ZM417 13C412 10.8 406.5 11.2 403.5 13C406.5 14.8 412 15.2 417 13ZM423 13C428 10.8 433.5 11.2 436.5 13C433.5 14.8 428 15.2 423 13Z' fill='%23000' opacity='0.9'/%3E%3Ccircle cx='420' cy='13' r='1.8' stroke='%23000' stroke-width='1.2' fill='none'/%3E%3C/g%3E%3C/svg%3E");
+        -webkit-mask-image: var(--mr-hr-vine);
+        mask-image: var(--mr-hr-vine);
+        -webkit-mask-repeat: no-repeat;
+        mask-repeat: no-repeat;
+        -webkit-mask-position: center;
+        mask-position: center;
+        -webkit-mask-size: min(100%, 440px) auto;
+        mask-size: min(100%, 440px) auto;
+    }
+
+    @media (min-width: 520px) {
+        hr {
+            --mr-hr-wings: linear-gradient(
+                to right,
+                transparent 0%,
+                rgba(0, 0, 0, 0.45) 8%,
+                rgba(0, 0, 0, 0.45) calc(50% - 216px),
+                transparent calc(50% - 212px),
+                transparent calc(50% + 212px),
+                rgba(0, 0, 0, 0.45) calc(50% + 216px),
+                rgba(0, 0, 0, 0.45) 92%,
+                transparent 100%
+            );
+            -webkit-mask-image: var(--mr-hr-vine), var(--mr-hr-wings);
+            mask-image: var(--mr-hr-vine), var(--mr-hr-wings);
+            -webkit-mask-repeat: no-repeat, no-repeat;
+            mask-repeat: no-repeat, no-repeat;
+            -webkit-mask-position: center, center;
+            mask-position: center, center;
+            -webkit-mask-size: min(100%, 440px) auto, 100% 1px;
+            mask-size: min(100%, 440px) auto, 100% 1px;
+            -webkit-mask-composite: source-over;
+            mask-composite: add;
+        }
+    }
+
+    :is(h1, h2, h3, h4, h5, h6, hr) + p {
+        text-indent: 0;
+    }
+
+    /* Lists & Definition Lists */
+    ul,
+    ol {
         margin-top: 0;
         margin-bottom: var(--reader-para-spacing);
         padding-left: 1.75em;
     }
 
-    :where(li) {
+    li {
         margin-bottom: calc(var(--reader-para-spacing) * 0.3);
         text-indent: 0;
     }
 
-    :where(dl) {
+    dl {
         margin-top: 0;
         margin-bottom: var(--reader-para-spacing);
     }
 
-    :where(dt) {
+    dt {
         font-weight: 600;
         margin-top: calc(var(--reader-para-spacing) * 0.5);
     }
 
-    :where(dd) {
+    dd {
         margin-left: 1.5em;
         margin-bottom: calc(var(--reader-para-spacing) * 0.5);
     }
 
-    /* --- 3.5 引用块 (Blockquotes & Quotes) --- */
-    :where(blockquote) {
+    /* Blockquotes & Inline Quotes */
+    blockquote {
         margin: calc(var(--reader-para-spacing) * 1.2) 1.2em;
         padding: 0.25em 0 0.25em 0.9em;
-        border-left: 3px solid currentColor;
-        border-left-color: rgba(127, 127, 127, 0.35);
+        border-left: 3px solid rgba(127, 127, 127, 0.35);
         opacity: 0.92;
     }
 
-    :where(blockquote > p:last-child) {
+    blockquote > p:last-child {
         margin-bottom: 0;
     }
 
-    :where(q) {
+    q {
         quotes: "“" "”" "‘" "’";
     }
 
-    /* --- 3.6 行内注记与上标下标 (Superscript & Subscript) --- */
-    /* 彻底修复 Chromium 默认 sup/sub 撑高整行 line-height 导致行间距突兀错位的经典排版 Bug */
-    :where(sub, sup) {
+    /* Superscript & Subscript (prevent uneven line-height expansion) */
+    sub,
+    sup {
         font-size: 75%;
         line-height: 0;
         position: relative;
         vertical-align: baseline;
     }
 
-    :where(sup) {
+    sup {
         top: -0.45em;
     }
 
-    :where(sub) {
+    sub {
         bottom: -0.2em;
     }
 
-    /* --- 3.7 代码与等宽字符 (Code, Pre & Monospace) --- */
-    :where(code, kbd, samp, var) {
+    /* Code & Preformatted Blocks */
+    code,
+    kbd,
+    samp,
+    var {
         font-family: ui-monospace, SFMono-Regular, "Roboto Mono", Menlo, Monaco, Consolas, monospace;
         font-size: 0.88em;
         font-variant-ligatures: none;
@@ -293,183 +354,162 @@
         -webkit-hyphens: none;
     }
 
-    :where(:not(pre) > code, kbd, samp) {
+    :not(pre) > code,
+    kbd,
+    samp {
         background-color: rgba(127, 127, 127, 0.12);
         padding: 0.15em 0.35em;
         border-radius: 4px;
     }
 
-    :where(kbd) {
+    kbd {
         border: 1px solid currentColor;
         border-bottom-width: 2px;
         opacity: 0.85;
     }
 
-    :where(pre) {
+    pre {
         font-family: ui-monospace, SFMono-Regular, "Roboto Mono", Menlo, Monaco, Consolas, monospace;
         font-size: 0.88em;
         max-width: 100%;
         white-space: pre-wrap;
-        word-break: break-all;
+        overflow-wrap: anywhere;
         overflow-x: auto;
         tab-size: 2;
-        -webkit-tab-size: 2;
         background-color: rgba(127, 127, 127, 0.08);
         padding: 0.75em 1em;
         border-radius: 6px;
         margin: 0 0 var(--reader-para-spacing) 0;
     }
 
-    /* --- 3.8 表格体系规范 (Tables) --- */
-    :where(table) {
+    /* Tables */
+    table {
         max-width: 100%;
-        width: 100%;
         border-collapse: collapse;
         border-spacing: 0;
-        overflow-x: auto;
         margin: calc(var(--reader-para-spacing) * 0.8) 0 var(--reader-para-spacing) 0;
         font-variant-numeric: lining-nums tabular-nums;
     }
 
-    :where(caption) {
+    caption {
         caption-side: top;
         text-align: left;
         font-weight: 600;
         margin-bottom: 0.5em;
     }
 
-    :where(thead, tbody, tfoot, table > tr) {
+    thead,
+    tbody,
+    tfoot,
+    table > tr {
         vertical-align: top;
     }
 
-    :where(tr) {
-        break-inside: avoid;
-        page-break-inside: avoid;
-    }
-
-    :where(th, td) {
+    th,
+    td {
         padding: 0.45em 0.7em;
         border: 1px solid rgba(127, 127, 127, 0.25);
     }
 
-    :where(th) {
+    th {
         font-weight: 600;
         text-align: left;
         background-color: rgba(127, 127, 127, 0.06);
     }
 
-    /* --- 3.9 语义高亮与文本注记 (Semantic Formatting) --- */
-    /* 替换 Chromium 刺眼的明黄色，改用温和透光的高亮 */
-    :where(mark) {
+    /* Semantic Inline Elements & Disclosure Widgets */
+    mark {
         background-color: rgba(255, 204, 0, 0.32);
         color: inherit;
         padding: 0.1em 0.25em;
         border-radius: 3px;
     }
 
-    ::highlight(mr-search-hit) {
-        background-color: var(--reader-search-hit-bg);
-        color: var(--reader-search-hit-fg);
-        text-decoration: underline;
-        text-decoration-thickness: 1.5px;
-        text-decoration-color: var(--reader-search-hit-line);
-    }
-
-    ::highlight(mr-search-active) {
-        background-color: var(--reader-search-active-bg);
-        color: var(--reader-search-active-fg);
-        text-decoration: underline;
-        text-decoration-thickness: 2px;
-        text-decoration-color: var(--reader-search-active-line);
-    }
-
-    mark.mr-search-hit {
-        background-color: var(--reader-search-hit-bg) !important;
-        color: var(--reader-search-hit-fg) !important;
-        padding: 0;
-        margin: 0;
-        border-radius: 2px;
-        text-decoration: underline;
-        text-decoration-thickness: 1.5px;
-        text-decoration-color: var(--reader-search-hit-line);
-    }
-
-    mark.mr-search-hit.mr-search-hit-active {
-        background-color: var(--reader-search-active-bg) !important;
-        color: var(--reader-search-active-fg) !important;
-        box-shadow: inset 0 -2px 0 var(--reader-search-active-line);
-        text-decoration: none;
-    }
-
-    ::highlight(mr-tts-active) {
-        background-color: var(--reader-tts-active-bg);
-        text-decoration: underline;
-        text-decoration-thickness: 1.5px;
-        text-decoration-color: var(--reader-tts-active-line);
-    }
-
-    mark.mr-tts-active {
-        background-color: var(--reader-tts-active-bg) !important;
-        color: inherit !important;
-        padding: 0;
-        margin: 0;
-        border-radius: 3px;
-        text-decoration: underline;
-        text-decoration-thickness: 1.5px;
-        text-decoration-color: var(--reader-tts-active-line);
-    }
-
-    :where(abbr[title]) {
+    abbr[title] {
         text-decoration: underline dotted;
         text-underline-offset: 3px;
         cursor: help;
     }
 
-    :where(del, s) {
+    del,
+    s {
         opacity: 0.68;
     }
 
-    :where(ins) {
+    ins {
         text-decoration: underline;
         opacity: 0.92;
     }
 
-    /* --- 3.10 折叠手风琴与详情 (Details & Summary) --- */
-    :where(details) {
+    details {
         margin-bottom: var(--reader-para-spacing);
         padding: 0.5em 0.75em;
         border: 1px solid rgba(127, 127, 127, 0.2);
         border-radius: 6px;
     }
 
-    :where(summary) {
+    summary {
         cursor: pointer;
         font-weight: 600;
         margin: -0.5em -0.75em;
         padding: 0.5em 0.75em;
         user-select: none;
-        -webkit-user-select: none;
     }
 
-    :where(details[open] > summary) {
+    details[open] > summary {
         border-bottom: 1px solid rgba(127, 127, 127, 0.18);
         margin-bottom: 0.5em;
     }
 
-    /* --- 3.11 媒体与插图自适应 (Images & Media) --- */
-    :where(img) {
+    /* Links & Light Novel Footnote / Noteref Affordance */
+    a {
+        color: inherit;
+        text-decoration: none;
+    }
+
+    a:not(:has(img, svg)):not([role="doc-noteref"]):not(.duokan-footnote):not(.noteref):not(.footnote) {
+        text-decoration: underline dotted;
+        text-decoration-color: color-mix(in srgb, currentColor 42%, transparent);
+        text-underline-offset: 0.22em;
+        text-decoration-thickness: 1px;
+        border-radius: 2px;
+    }
+
+    a:not(:has(img, svg)):active {
+        background-color: color-mix(in srgb, currentColor 10%, transparent);
+    }
+
+    sup > a,
+    a[role="doc-noteref"],
+    a.duokan-footnote,
+    a.noteref,
+    a.footnote {
+        text-decoration: none;
+        padding: 0 0.28em;
+        margin: 0 0.08em;
+        border-radius: 3px;
+        background-color: color-mix(in srgb, currentColor 11%, transparent);
+    }
+
+    /* Media & Illustrations */
+    img,
+    svg {
         max-width: 100%;
         height: auto;
-        object-fit: contain;
-        position: relative;
-        background-color: rgba(127, 127, 127, 0.08); /* 加载中骨架占位色块，消除突兀空白 */
-        border-radius: 4px; /* 柔化位图边缘 */
         filter: brightness(var(--reader-img-brightness));
         transition: filter 0.2s ease;
     }
 
-    /* 破损图片优雅降级占位：仅在图片加载失败（退化为非替换元素）时由 Chromium 渲染 */
-    :where(img):not(.mr-inline-img)::before {
+    img {
+        object-fit: contain;
+        position: relative;
+        border-radius: 4px;
+        user-select: none;
+        -webkit-user-drag: none;
+    }
+
+    /* Broken image graceful fallback (rendered by Chromium only when src fails) */
+    img:not(.mr-inline-img)::before {
         content: "";
         display: block;
         position: absolute;
@@ -478,7 +518,7 @@
         border-radius: 4px;
     }
 
-    :where(img):not(.mr-inline-img)::after {
+    img:not(.mr-inline-img)::after {
         content: "🖼 " attr(alt);
         display: flex;
         align-items: center;
@@ -495,62 +535,82 @@
         white-space: nowrap;
     }
 
-    :where(svg) {
-        max-width: 100%;
-        height: auto;
-        filter: brightness(var(--reader-img-brightness));
-        transition: filter 0.2s ease;
-    }
-
-    /* 块级大图与单图容器：居中展示，彻底消除段落首行缩进偏斜 */
-    :where(.mr-image-container),
-    :where(p, div):has(> img:only-child),
-    :where(p, div):has(> a:only-child > img:only-child),
-    :where(figure) {
-        text-indent: 0 !important;
+    /* Block-level images & single-image containers */
+    .mr-image-container,
+    figure,
+    :is(p, div):has(> img:only-child),
+    :is(p, div):has(> a:only-child > img:only-child) {
+        text-indent: 0;
         text-align: center;
     }
 
-    :where(figure img, p > img:only-child, div > img:only-child, a:only-child > img:only-child, .viewport-img, img.mr-block-img) {
+    figure img,
+    :is(p, div) > img:only-child,
+    a:only-child > img:only-child,
+    img.viewport-img,
+    img.mr-block-img {
         display: block;
         margin-left: auto;
         margin-right: auto;
     }
 
-    /* 行内混排小图与符号图标（如行内按键符、emoji、注记图标等）：内联对齐基线，防止文本被撕裂换行 */
-    :where(img.mr-inline-img),
-    :where(p, span, h1, h2, h3, h4, h5, h6, li, td, th) > :where(img:not(:only-child), a:not(:only-child) > img) {
+    /* Inline icons / glyphs mixed with prose */
+    img.mr-inline-img,
+    :is(p, span, h1, h2, h3, h4, h5, h6, li, td, th) > :is(img:not(:only-child), a:not(:only-child) > img) {
         display: inline-block;
         vertical-align: -0.15em;
         width: auto;
         max-height: 1.35em;
         margin: 0 0.2em;
         border-radius: 2px;
-        background-color: transparent; /* 行内小图标不显示灰色骨架垫底 */
     }
 
-    :where(figure, figure.illust, .illust) {
+    figure {
         margin: 1.5em auto;
-        text-align: center;
     }
 
-    :where(figcaption) {
+    figcaption {
         font-size: 0.85em;
         opacity: 0.75;
         margin-top: 0.5em;
         text-align: center;
     }
-
-    /* --- 3.12 链接样式中立化 --- */
-    a {
-        color: inherit;
-        text-decoration: none;
-    }
+}
 
 /* ==========================================================================
-   4. 分栏分页与连续卷动模式 (Paged & Vertical Continuous Modes)
+   3. Engine Invariants & Stage Geometry (Unlayered)
    ========================================================================== */
-/* 水平多栏分页模式 (Multi-column Paged) */
+/* Pin root & stage font-size so em/rem-based book styles scale cleanly with the user's slider */
+html,
+section.mr-chapter {
+    font-size: var(--reader-font-size) !important;
+}
+
+/* Suppress WebView scrollbars & native overscroll glow in all modes */
+html,
+body {
+    overscroll-behavior: none !important;
+    scrollbar-width: none !important;
+}
+
+::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+}
+
+/* Isolated chapter stage (BFC prevents first/last child margin collapse) */
+section.mr-chapter {
+    box-sizing: border-box;
+    width: auto;
+    max-width: 100%;
+    min-height: 100%;
+    margin: 0;
+    padding: 0;
+    display: flow-root;
+}
+
+/* --- Horizontal Multi-Column Paged Mode --- */
 html.paged-mode,
 body.paged-mode {
     position: fixed;
@@ -562,106 +622,19 @@ body.paged-mode {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
-    scrollbar-width: none !important;
-    overscroll-behavior: none !important;
 }
 
-html.paged-mode::-webkit-scrollbar,
-body.paged-mode::-webkit-scrollbar {
-    display: none !important;
-    width: 0 !important;
-    height: 0 !important;
-}
-
-/* 垂直连续滚动模式 (Vertical Continuous) */
-html.vertical-mode {
+.paged-mode section.mr-chapter {
     width: 100%;
-    height: auto;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior-y: contain !important;
-    overscroll-behavior-x: none !important;
-    scrollbar-width: none !important;
-}
-
-html.vertical-mode::-webkit-scrollbar,
-body.vertical-mode::-webkit-scrollbar {
-    display: none !important;
-    width: 0 !important;
-    height: 0 !important;
-}
-
-/* 方案 A：流式自适应盒模型，width: auto 允许书籍 margin 自动压缩留白，彻底消灭横向过约束溢出 */
-body.vertical-mode {
-    width: auto;
-    max-width: 100%;
+    height: 100%;
     min-height: 100%;
-    margin: 0;
-    padding: 0;
-    overscroll-behavior-y: contain !important;
-    overscroll-behavior-x: none !important;
-    box-sizing: border-box;
-    column-width: auto;
-    column-gap: normal;
+    max-height: 100%;
+    column-width: var(--reader-viewport-width, 100vw);
+    column-gap: 16px; /* Must match PAGED_COLUMN_GAP in paged-layout.ts */
+    column-fill: auto;
+    will-change: transform, opacity;
 }
 
-/* 多图同屏包装容器：在水平分页下撑满单列并居中排布内部多张插图 */
-.paged-mode .mr-multi-image-page {
-    height: 100% !important;
-    max-height: 100% !important;
-    width: 100% !important;
-    display: flex !important;
-    flex-direction: column !important;
-    justify-content: center !important;
-    align-items: center !important;
-    gap: 20px !important;
-    box-sizing: border-box !important;
-    break-inside: avoid !important;
-    page-break-inside: avoid !important;
-    margin: 0 !important;
-    padding: 0 !important;
-}
-
-.paged-mode .mr-multi-image-page .mr-image-container {
-    margin: 0 !important;
-    padding: 0 !important;
-    height: auto !important;
-    max-height: 46% !important;
-    display: flex !important;
-    justify-content: center !important;
-    align-items: center !important;
-}
-
-.paged-mode .mr-multi-image-page img {
-    max-height: 100% !important;
-    max-width: 100% !important;
-    object-fit: contain !important;
-}
-
-.vertical-mode .mr-multi-image-page {
-    display: flex !important;
-    flex-direction: column !important;
-    align-items: center !important;
-    gap: 20px !important;
-    margin: 20px auto !important;
-}
-
-/* 水平分页下独立单图容器：全屏弹性垂直水平双向居中 */
-.paged-mode :not(.mr-multi-image-page) > .mr-image-container,
-.paged-mode section.mr-chapter > .mr-image-container {
-    height: 100% !important;
-    max-height: 100% !important;
-    display: flex !important;
-    flex-direction: column !important;
-    justify-content: center !important;
-    align-items: center !important;
-    break-inside: avoid !important;
-    page-break-inside: avoid !important;
-    margin: 0 !important;
-    padding: 0 !important;
-}
-
-/* 水平分页下正文插图防截断最大高度限制 (为上下边距预留空间) */
 .paged-mode img,
 .paged-mode svg:not(:root),
 .paged-mode figure {
@@ -670,37 +643,205 @@ body.vertical-mode {
     object-fit: contain !important;
 }
 
-/* 单图彩插章节（卷首插画/扉页）：全屏弹性垂直水平双向居中 */
+.paged-mode :not(.mr-multi-image-page) > .mr-image-container,
+.paged-mode section.mr-chapter > .mr-image-container,
 .paged-mode section.mr-single-illustration-chapter {
+    height: 100% !important;
+    max-height: 100% !important;
     display: flex !important;
     flex-direction: column !important;
     justify-content: center !important;
     align-items: center !important;
+    break-inside: avoid !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+.paged-mode .mr-multi-image-page {
+    width: 100% !important;
     height: 100% !important;
     max-height: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    align-items: center !important;
+    gap: 10px !important;
+    box-sizing: border-box !important;
+    break-inside: avoid !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+.paged-mode .mr-multi-image-page .mr-image-container {
+    flex: 0 1 auto !important;
+    min-height: 0 !important;
+    height: auto !important;
+    max-height: 100% !important;
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+/* --- Vertical Continuous Scroll Mode --- */
+html.vertical-mode {
+    width: 100%;
+    height: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain !important;
+    overscroll-behavior-x: none !important;
+}
+
+body.vertical-mode {
+    width: auto;
+    max-width: 100%;
+    min-height: 100%;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    column-width: auto;
+    column-gap: normal;
+    overscroll-behavior-y: contain !important;
+    overscroll-behavior-x: none !important;
 }
 
 .vertical-mode section.mr-single-illustration-chapter {
-    min-height: calc(var(--reader-viewport-height, 100vh)) !important;
+    min-height: var(--reader-viewport-height, 100vh) !important;
     display: flex !important;
     flex-direction: column !important;
     justify-content: center !important;
     align-items: center !important;
 }
 
-/* ==========================================================================
-   5. 用户强制覆盖与样式过滤 (User Overrides & BookCssStyleFilter)
-   ========================================================================== */
-/* 覆盖字体族与字重 */
-body.override-font, body.override-font * {
-    font-family: var(--reader-font-family) !important;
-    font-weight: var(--reader-font-weight) !important;
-    font-synthesis: weight !important;
-    -webkit-font-synthesis: weight !important;
+/* Unify vertical-mode image spacing to 10px via native CSS margin collapse */
+.vertical-mode section.mr-chapter:not(.mr-single-illustration-chapter) :is(.mr-image-container, figure) {
+    margin-block: 10px;
 }
 
-/* 覆盖书籍排版间距与对齐 */
-body.override-layout p, body.override-layout div {
+.vertical-mode section.mr-chapter:not(.mr-single-illustration-chapter) > :is(.mr-image-container, figure):first-child {
+    margin-top: 0;
+}
+
+.vertical-mode section.mr-chapter:not(.mr-single-illustration-chapter) > :is(.mr-image-container, figure):last-child {
+    margin-bottom: 0;
+}
+
+.vertical-mode section.mr-chapter:not(.mr-single-illustration-chapter) :not(.mr-image-container, figure) > img:not(.mr-inline-img) {
+    margin-block: 10px;
+}
+
+/* --- Cover Page-Turn Overlays (managed by motion.ts) --- */
+#mr-cover-shadow {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    width: 20px;
+    background: linear-gradient(to left, rgba(0, 0, 0, 0.10), transparent);
+    box-shadow: none;
+    pointer-events: none;
+    z-index: 9999;
+    opacity: 0;
+    transform: translate3d(-9999px, 0, 0);
+}
+
+#mr-page-scrim {
+    position: fixed;
+    inset: 0;
+    background: #000000;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 9998;
+}
+
+/* ==========================================================================
+   4. Search & TTS Highlights (CSS Custom Highlight API + <mark> Fallback)
+   ========================================================================== */
+::highlight(mr-search-hit) {
+    background-color: var(--reader-search-hit-bg);
+    color: var(--reader-search-hit-fg);
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-decoration-color: var(--reader-search-hit-line);
+}
+
+::highlight(mr-search-active) {
+    background-color: var(--reader-search-active-bg);
+    color: var(--reader-search-active-fg);
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-decoration-color: var(--reader-search-active-line);
+}
+
+mark.mr-search-hit {
+    background-color: var(--reader-search-hit-bg) !important;
+    color: var(--reader-search-hit-fg) !important;
+    padding: 0;
+    margin: 0;
+    border-radius: 2px;
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-decoration-color: var(--reader-search-hit-line);
+}
+
+mark.mr-search-hit.mr-search-hit-active {
+    background-color: var(--reader-search-active-bg) !important;
+    color: var(--reader-search-active-fg) !important;
+    box-shadow: inset 0 -2px 0 var(--reader-search-active-line);
+    text-decoration: none;
+}
+
+::highlight(mr-tts-active) {
+    background-color: var(--reader-tts-active-bg);
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-decoration-color: var(--reader-tts-active-line);
+}
+
+mark.mr-tts-active {
+    background-color: var(--reader-tts-active-bg) !important;
+    color: inherit !important;
+    padding: 0;
+    margin: 0;
+    border-radius: 3px;
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-decoration-color: var(--reader-tts-active-line);
+}
+
+/* ==========================================================================
+   5. Dark Mode Image & Transparency Protection
+   ========================================================================== */
+.dark-mode :where(img, svg) {
+    /* Soft light veil keeps transparent black line-art legible on dark surfaces */
+    background-color: rgba(255, 255, 255, 0.05);
+    filter: brightness(var(--reader-img-brightness, 0.82)) contrast(0.96);
+}
+
+.dark-mode :where(img.mr-inline-img) {
+    background-color: transparent;
+    filter: brightness(var(--reader-img-brightness, 0.82));
+}
+
+/* ==========================================================================
+   6. User Preference Overrides & Book CSS Filters (BookCssStyleFilter)
+   ========================================================================== */
+/* Override book font family (preserves monospace code blocks & SVG elements) */
+body.override-font,
+body.override-font :not(code, code *, pre, pre *, kbd, samp, var, svg, svg *) {
+    font-family: var(--reader-font-family) !important;
+}
+
+/* Override body font weight while preserving semantic bold & heading hierarchy */
+body.override-font,
+body.override-font :not(h1, h2, h3, h4, h5, h6, b, strong, th, dt, code, code *, pre, pre *, kbd, samp, var, svg, svg *) {
+    font-weight: var(--reader-font-weight) !important;
+    font-synthesis: weight !important;
+}
+
+/* Override book layout spacing & alignment (targets paragraphs and leaf text divs, not layout wrappers or image containers) */
+body.override-layout :is(p:not(.mr-image-container), div:not([class^="mr-"]):not(:has(p, div, h1, h2, h3, h4, h5, h6, ul, ol, table, blockquote, pre, figure, section, article, img))) {
     line-height: var(--reader-line-height) !important;
     margin-top: 0 !important;
     margin-bottom: var(--reader-para-spacing) !important;
@@ -711,7 +852,6 @@ body.override-layout p, body.override-layout div {
     hyphens: var(--reader-hyphens) !important;
 }
 
-/* override-layout 下保障单图容器不被强制赋予 2em 首行缩进 */
 body.override-layout :is(p, div):has(> img:only-child),
 body.override-layout :is(p, div):has(> a:only-child > img:only-child),
 body.override-layout .mr-image-container {
@@ -719,16 +859,46 @@ body.override-layout .mr-image-container {
     text-align: center !important;
 }
 
-/* 禁用书籍内部样式 6 大维度 (BookCssStyleFilter)
-   优化选择器范围：作用于正文排版节点，保护 code / svg 等富媒体元素 */
-body.filter-colors :is(p, div, span, h1, h2, h3, h4, h5, h6, li, a, blockquote) {
+body.override-layout :is(h1, h2, h3, h4, h5, h6, hr) + p {
+    text-indent: 0 !important;
+}
+
+body.override-layout :is(p, div)[align="center" i],
+body.override-layout :is(p, div)[style*="text-align: center" i],
+body.override-layout :is(p, div)[style*="text-align:center" i] {
+    text-indent: 0 !important;
+    text-align: center !important;
+}
+
+body.override-layout :is(p, div)[align="right" i],
+body.override-layout :is(p, div)[style*="text-align: right" i],
+body.override-layout :is(p, div)[style*="text-align:right" i] {
+    text-indent: 0 !important;
+    text-align: right !important;
+}
+
+body.override-layout :is(p:empty, p:has(> br:only-child)) {
+    min-height: 0.7em !important;
+    line-height: 0.7em !important;
+    margin-bottom: 0 !important;
+    text-indent: 0 !important;
+}
+
+body.override-layout hr {
+    width: 100% !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+}
+
+/* BookCssStyleFilter: 6 independent switches */
+body.filter-colors :is(p, div, span, h1, h2, h3, h4, h5, h6, li, a, blockquote):not(.mr-search-hit, .mr-tts-active) {
     color: inherit !important;
     background-color: transparent !important;
 }
 
 body.filter-colors hr {
+    color: inherit !important;
     border-color: currentColor !important;
-    opacity: 0.28 !important;
 }
 
 body.filter-colors :is(table, th, td, blockquote) {
@@ -744,88 +914,19 @@ body.filter-sizes :is(p, div, span, h1, h2, h3, h4, h5, h6, li, a, blockquote) {
     line-height: var(--reader-line-height) !important;
 }
 
-body.filter-margins p, body.filter-margins div {
+body.filter-margins :is(p, div:not([class^="mr-"])) {
     margin-left: 0 !important;
     margin-right: 0 !important;
     padding-left: 0 !important;
     padding-right: 0 !important;
 }
 
-body.filter-align p, body.filter-align div {
+body.filter-align :is(p, div:not([class^="mr-"])):not(:has(> img:only-child, > a:only-child > img:only-child)) {
     text-align: var(--reader-text-align) !important;
 }
 
-body.filter-decorations :is(p, div, span, h1, h2, h3, h4, h5, h6, a) {
+body.filter-decorations :is(p, div, span, h1, h2, h3, h4, h5, h6, a):not(.mr-search-hit, .mr-tts-active) {
     text-decoration: none !important;
     border: none !important;
     box-shadow: none !important;
 }
-
-/* ==========================================================================
-   6. 暗黑模式与极端底色适配 (Dark Mode & Transparency Protection)
-   ========================================================================== */
-.dark-mode :where(img, svg) {
-    /* 注入微弱柔和透光衬底，杜绝透明底纯黑线稿在深色背景下隐形不可见 */
-    background-color: rgba(255, 255, 255, 0.05);
-    /* 微降对比度，消除刺眼白底强光 */
-    filter: brightness(var(--reader-img-brightness, 0.82)) contrast(0.96);
-}
-
-.dark-mode :where(img.mr-inline-img) {
-    background-color: transparent;
-    filter: brightness(var(--reader-img-brightness, 0.82));
-}
-
-/* ==========================================================================
-   7. 虚拟单章舞台系统 (Isolated Stage System)
-   ========================================================================== */
-section.mr-chapter {
-    box-sizing: border-box;
-    width: auto;
-    max-width: 100%;
-    min-height: 100%;
-    margin: 0;
-    padding: 0;
-    font-size: var(--reader-font-size) !important;
-    display: flow-root; /* 建立独立 BFC，彻底杜绝首尾子元素外边距塌陷 (Margin Collapse) */
-}
-
-.paged-mode section.mr-chapter {
-    width: 100%;
-    height: 100%;
-    min-height: 100%;
-    max-height: 100%;
-    column-width: calc(var(--reader-viewport-width, 100vw));
-    column-gap: 16px;
-    column-fill: auto;
-    will-change: transform, opacity;
-}
-
-/* 翻页覆盖阴影条 (Cover 模式下边缘投影) */
-#mr-cover-shadow {
-    position: fixed;
-    top: 0;
-    bottom: 0;
-    width: 20px;
-    background: linear-gradient(to left, rgba(0, 0, 0, 0.10), transparent);
-    box-shadow: none;
-    pointer-events: none;
-    z-index: 9999;
-    opacity: 0;
-    transform: translate3d(-9999px, 0, 0);
-}
-
-/* 翻页暗化遮罩 (Cover 模式底层 Scrim) */
-#mr-page-scrim {
-    position: fixed;
-    inset: 0;
-    background: #000000;
-    opacity: 0;
-    pointer-events: none;
-    z-index: 9998;
-}
-
-
-
-
-
