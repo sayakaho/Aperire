@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +45,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -121,6 +124,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -162,6 +166,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
 import com.dollchestra.aperire.ui.navigation.ACTIVITY_OFFSET_DP
 import com.dollchestra.aperire.ui.navigation.ACTIVITY_TRANSITION_MILLIS
@@ -180,6 +185,9 @@ import kotlin.math.max
 import kotlin.math.min
 
 private val BOOKSHELF_CONTENT_TOP_SPACING = 6.dp
+private val BOOKSHELF_GRID_ITEM_SPACING = 12.dp
+private val BOOKSHELF_LIST_ITEM_SPACING = 10.dp
+private const val BOOKSHELF_TOP_ANCHOR_KEY = "_bookshelf_top_anchor"
 
 sealed interface BookshelfAction {
     data class OpenBook(val bookId: Long, val chapterIndex: Int?, val isCover: Boolean) : BookshelfAction
@@ -783,10 +791,10 @@ fun BookshelfContent(
                             if (lastScrolledQuery != trimmedSearchQuery) {
                                 lastScrolledQuery = trimmedSearchQuery
                                 if (masterGridState.firstVisibleItemIndex > 0 || masterGridState.firstVisibleItemScrollOffset > 0) {
-                                    masterGridState.scrollToItem(0)
+                                    masterGridState.animateScrollToItem(0)
                                 }
                                 if (masterListState.firstVisibleItemIndex > 0 || masterListState.firstVisibleItemScrollOffset > 0) {
-                                    masterListState.scrollToItem(0)
+                                    masterListState.animateScrollToItem(0)
                                 }
                             }
                         }
@@ -840,7 +848,52 @@ fun BookshelfContent(
                                 },
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                if (isContentEmpty) {
+                                BookshelfItemCanvas(
+                                    items = uiState.displayItems,
+                                    viewMode = settings.viewMode,
+                                    gridColumns = columnCount,
+                                    cardStyle = cardStyle,
+                                    isInitialDataLoaded = isInitialDataLoaded,
+                                    readingProgressMap = readingProgressMap,
+                                    selectedBookIds = selectedBookIds,
+                                    isInSelectionMode = isInSelectionMode,
+                                    directReading = settings.directReading,
+                                    contentPadding = masterContentPadding,
+                                    gridState = masterGridState,
+                                    listState = masterListState,
+                                    onBookClick = { book, lastChapter, isOpeningAsCover ->
+                                        if (isInSelectionMode) {
+                                            toggleBookSelection(book.id)
+                                        } else if (settings.directReading) {
+                                            onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
+                                        } else {
+                                            onAction(BookshelfAction.OpenBookDetail(book.id))
+                                        }
+                                    },
+                                    onBookPrewarm = { book, isOpeningAsCover ->
+                                        if (!isInSelectionMode && settings.directReading) {
+                                            onAction(BookshelfAction.PrewarmBook(book.id, isOpeningAsCover))
+                                        }
+                                    },
+                                    onBookLongClick = onBookLongClick,
+                                    onGroupClick = { group ->
+                                        focusManager.clearFocus()
+                                        onAction(BookshelfAction.SetActiveGroup(group))
+                                    },
+                                    onGroupLongClick = onGroupLongClick,
+                                    onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
+                                    onPinchingChange = { isPinchingGrid = it },
+                                    modifier = Modifier.nestedScroll(dismissKeyboardOnScroll)
+                                )
+
+                                AnimatedVisibility(
+                                    visible = isContentEmpty,
+                                    enter = fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) +
+                                        scaleIn(initialScale = 0.94f, animationSpec = MotionTokens.SmoothPlacementFloat),
+                                    exit = fadeOut(animationSpec = MotionTokens.SnappyNoBounceFloat) +
+                                        scaleOut(targetScale = 0.96f, animationSpec = MotionTokens.SnappyNoBounceFloat),
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
@@ -878,44 +931,6 @@ fun BookshelfContent(
                                             )
                                         }
                                     }
-                                } else {
-                                    BookshelfItemCanvas(
-                                        items = uiState.displayItems,
-                                        viewMode = settings.viewMode,
-                                        gridColumns = columnCount,
-                                        cardStyle = cardStyle,
-                                        isInitialDataLoaded = isInitialDataLoaded,
-                                        readingProgressMap = readingProgressMap,
-                                        selectedBookIds = selectedBookIds,
-                                        isInSelectionMode = isInSelectionMode,
-                                        directReading = settings.directReading,
-                                        contentPadding = masterContentPadding,
-                                        gridState = masterGridState,
-                                        listState = masterListState,
-                                        onBookClick = { book, lastChapter, isOpeningAsCover ->
-                                            if (isInSelectionMode) {
-                                                toggleBookSelection(book.id)
-                                            } else if (settings.directReading) {
-                                                onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
-                                            } else {
-                                                onAction(BookshelfAction.OpenBookDetail(book.id))
-                                            }
-                                        },
-                                        onBookPrewarm = { book, isOpeningAsCover ->
-                                            if (!isInSelectionMode && settings.directReading) {
-                                                onAction(BookshelfAction.PrewarmBook(book.id, isOpeningAsCover))
-                                            }
-                                        },
-                                        onBookLongClick = onBookLongClick,
-                                        onGroupClick = { group ->
-                                            focusManager.clearFocus()
-                                            onAction(BookshelfAction.SetActiveGroup(group))
-                                        },
-                                        onGroupLongClick = onGroupLongClick,
-                                        onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
-                                        onPinchingChange = { isPinchingGrid = it },
-                                        modifier = Modifier.nestedScroll(dismissKeyboardOnScroll)
-                                    )
                                 }
                             }
 
@@ -2001,6 +2016,7 @@ private fun BookshelfItemCanvas(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
     val containerWidthPx = LocalWindowInfo.current.containerSize.width
     val haptic = LocalHapticFeedback.current
     val currentColumnCount by rememberUpdatedState(gridColumns)
@@ -2034,11 +2050,12 @@ private fun BookshelfItemCanvas(
         val lookaheadCount = if (viewMode == BookshelfViewMode.Grid) gridColumns * 3 else 8
         var highestPrefetched = -1
         snapshotFlow {
-            if (viewMode == BookshelfViewMode.Grid) {
-                gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: (gridColumns * 2 - 1)
+            val rawLastVisible = if (viewMode == BookshelfViewMode.Grid) {
+                gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: (gridColumns * 2)
             } else {
-                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 5
+                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 6
             }
+            (rawLastVisible - 1).coerceAtLeast(0)
         }.collect { lastVisible ->
             val endExclusive = (lastVisible + 1 + lookaheadCount).coerceAtMost(items.size)
             if (endExclusive <= highestPrefetched + 1) return@collect
@@ -2111,14 +2128,31 @@ private fun BookshelfItemCanvas(
         }
     }
 
+    val anchoredGridPadding = remember(contentPadding, layoutDirection) {
+        PaddingValues(
+            start = contentPadding.calculateStartPadding(layoutDirection),
+            top = (contentPadding.calculateTopPadding() - BOOKSHELF_GRID_ITEM_SPACING).coerceAtLeast(0.dp),
+            end = contentPadding.calculateEndPadding(layoutDirection),
+            bottom = contentPadding.calculateBottomPadding()
+        )
+    }
+    val anchoredListPadding = remember(contentPadding, layoutDirection) {
+        PaddingValues(
+            start = contentPadding.calculateStartPadding(layoutDirection),
+            top = (contentPadding.calculateTopPadding() - BOOKSHELF_LIST_ITEM_SPACING).coerceAtLeast(0.dp),
+            end = contentPadding.calculateEndPadding(layoutDirection),
+            bottom = contentPadding.calculateBottomPadding()
+        )
+    }
+
     if (!isInitialDataLoaded) {
         if (viewMode == BookshelfViewMode.Grid) {
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(gridColumns),
                 contentPadding = contentPadding,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(BOOKSHELF_GRID_ITEM_SPACING),
+                verticalArrangement = Arrangement.spacedBy(BOOKSHELF_GRID_ITEM_SPACING),
                 modifier = modifier
                     .fillMaxSize()
                     .then(pinchToZoomModifier)
@@ -2131,7 +2165,7 @@ private fun BookshelfItemCanvas(
             LazyColumn(
                 state = listState,
                 contentPadding = contentPadding,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(BOOKSHELF_LIST_ITEM_SPACING),
                 modifier = modifier.fillMaxSize()
             ) {
                 items(6) {
@@ -2143,13 +2177,21 @@ private fun BookshelfItemCanvas(
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(gridColumns),
-            contentPadding = contentPadding,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = anchoredGridPadding,
+            horizontalArrangement = Arrangement.spacedBy(BOOKSHELF_GRID_ITEM_SPACING),
+            verticalArrangement = Arrangement.spacedBy(BOOKSHELF_GRID_ITEM_SPACING),
             modifier = modifier
                 .fillMaxSize()
                 .then(pinchToZoomModifier)
         ) {
+            // 零高度稳定顶部锚点，防止排序/搜索导致首项移位时 LazyGrid 追随旧首项 key 瞬移滚动位置，确保重排动画完整播放。
+            item(
+                key = BOOKSHELF_TOP_ANCHOR_KEY,
+                span = { GridItemSpan(maxLineSpan) },
+                contentType = "top_anchor"
+            ) {
+                Spacer(modifier = Modifier.fillMaxWidth().height(0.dp))
+            }
             items(
                 items = items,
                 key = { it.id },
@@ -2188,7 +2230,11 @@ private fun BookshelfItemCanvas(
                             isSelected = isSelected,
                             isInSelectionMode = isInSelectionMode,
                             coverTargetSizePx = gridCoverSizePx,
-                            modifier = Modifier.animateItem()
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = MotionTokens.SmoothPlacementFloat,
+                                placementSpec = MotionTokens.ItemReorderPlacement,
+                                fadeOutSpec = MotionTokens.ItemReorderFadeOut,
+                            )
                         )
                     }
                     is BookshelfDisplayItem.Group -> {
@@ -2215,7 +2261,11 @@ private fun BookshelfItemCanvas(
                             viewMode = BookshelfViewMode.Grid,
                             style = cardStyle,
                             coverTargetSizePx = gridCoverSizePx,
-                            modifier = Modifier.animateItem()
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = MotionTokens.SmoothPlacementFloat,
+                                placementSpec = MotionTokens.ItemReorderPlacement,
+                                fadeOutSpec = MotionTokens.ItemReorderFadeOut,
+                            )
                         )
                     }
                 }
@@ -2224,10 +2274,13 @@ private fun BookshelfItemCanvas(
     } else {
         LazyColumn(
             state = listState,
-            contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = anchoredListPadding,
+            verticalArrangement = Arrangement.spacedBy(BOOKSHELF_LIST_ITEM_SPACING),
             modifier = modifier.fillMaxSize()
         ) {
+            item(key = BOOKSHELF_TOP_ANCHOR_KEY, contentType = "top_anchor") {
+                Spacer(modifier = Modifier.fillMaxWidth().height(0.dp))
+            }
             items(
                 items = items,
                 key = { it.id },
@@ -2265,7 +2318,12 @@ private fun BookshelfItemCanvas(
                             isOpeningAsCover = isOpeningAsCover,
                             isSelected = isSelected,
                             isInSelectionMode = isInSelectionMode,
-                            coverTargetSizePx = listCoverSizePx
+                            coverTargetSizePx = listCoverSizePx,
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = MotionTokens.SmoothPlacementFloat,
+                                placementSpec = MotionTokens.ItemReorderPlacement,
+                                fadeOutSpec = MotionTokens.ItemReorderFadeOut,
+                            )
                         )
                     }
                     is BookshelfDisplayItem.Group -> {
@@ -2321,7 +2379,12 @@ private fun BookshelfItemCanvas(
                             selectedBookIds = selectedBookIds,
                             isInSelectionMode = isInSelectionMode,
                             viewMode = BookshelfViewMode.List,
-                            style = cardStyle
+                            style = cardStyle,
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = MotionTokens.SmoothPlacementFloat,
+                                placementSpec = MotionTokens.ItemReorderPlacement,
+                                fadeOutSpec = MotionTokens.ItemReorderFadeOut,
+                            )
                         )
                     }
                 }

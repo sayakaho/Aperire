@@ -710,7 +710,12 @@ private fun ListBookGroupCard(
                         isSelected = book.id in selectedBookIds,
                         isInSelectionMode = isInSelectionMode,
                         skeuomorphic = style.skeuomorphicCover,
-                        targetSizePx = galleryTargetSizePx
+                        targetSizePx = galleryTargetSizePx,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = MotionTokens.SmoothPlacementFloat,
+                            placementSpec = MotionTokens.ItemReorderPlacement,
+                            fadeOutSpec = MotionTokens.ItemReorderFadeOut,
+                        )
                     )
                 }
             }

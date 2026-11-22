@@ -42,6 +42,17 @@ object MotionTokens {
     )
     val SmoothPlacementIntOffset = smoothPlacement<IntOffset>()
     val SmoothPlacementIntSize = smoothPlacement<IntSize>()
+    /** 列表/网格卡片重排位移：无回弹且刚度略低于 SmoothPlacement，使跨行跨列换位轨迹清晰可感知。 */
+    val ItemReorderPlacement = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = 320f,
+        visibilityThreshold = IntOffset.VisibilityThreshold,
+    )
+    /** 列表/网格条目退场淡出：快于淡入以便退场卡片利落让位，避免与移入卡片长时间重叠。 */
+    val ItemReorderFadeOut = spring<Float>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMedium,
+    )
     val SmoothPlacementOffset = spring<Offset>(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = Spring.StiffnessMediumLow,
