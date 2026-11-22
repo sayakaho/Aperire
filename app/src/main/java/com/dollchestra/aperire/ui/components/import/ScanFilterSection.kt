@@ -41,7 +41,7 @@ import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import java.net.URLDecoder
+import com.dollchestra.aperire.domain.book.decodePercentUtf8
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -231,13 +231,11 @@ fun formatFileSizeLabel(sizeKb: Int): String {
 }
 
 fun formatDisplayPath(uriOrPath: String): String {
-    return runCatching {
-        val decoded = URLDecoder.decode(uriOrPath, "UTF-8")
-        when {
-            decoded.contains("primary:") -> decoded.substringAfter("primary:")
-            decoded.contains("document/") -> decoded.substringAfter("document/")
-            decoded.contains("tree/") -> decoded.substringAfter("tree/")
-            else -> decoded
-        }
-    }.getOrDefault(uriOrPath)
+    val decoded = decodePercentUtf8(uriOrPath)
+    return when {
+        decoded.contains("primary:") -> decoded.substringAfter("primary:")
+        decoded.contains("document/") -> decoded.substringAfter("document/")
+        decoded.contains("tree/") -> decoded.substringAfter("tree/")
+        else -> decoded
+    }
 }

@@ -165,22 +165,89 @@ fun Book.extractOriginalDirectoryName(): String? {
     return extractParentDirectoryName(raw)
 }
 
-internal fun extractParentDirectoryName(rawPath: String): String? {
-    val decoded = rawPath
-        .replace("%2F", "/", ignoreCase = true)
-        .replace("%20", " ")
-        .replace("%3A", ":", ignoreCase = true)
+/**
+ * RFC 3986 风格的 UTF-8 百分号解码：保留 '+' 原字符，遇到非法或截断的 '%' 序列时原样透传。
+ */
+fun decodePercentUtf8(input: String): String {
+    if (!input.contains('%')) return input
+    val length = input.length
+    val result = StringBuilder(length)
+    var byteBuffer: ByteArray? = null
+    var i = 0
+    while (i < length) {
+        val ch = input[i]
+        if (ch == '%' && i + 2 < length) {
+            val hi = hexDigitValue(input[i + 1])
+            val lo = hexDigitValue(input[i + 2])
+            if (hi >= 0 && lo >= 0) {
+                var byteCount = 0
+                val buffer = byteBuffer ?: ByteArray(((length - i) / 3).coerceAtLeast(1)).also { byteBuffer = it }
+                while (i + 2 < length && input[i] == '%') {
+                    val h = hexDigitValue(input[i + 1])
+                    val l = hexDigitValue(input[i + 2])
+                    if (h < 0 || l < 0) break
+                    buffer[byteCount++] = ((h shl 4) or l).toByte()
+                    i += 3
+                }
+                result.append(String(buffer, 0, byteCount, Charsets.UTF_8))
+                continue
+            }
+        }
+        result.append(ch)
+        i++
+    }
+    return result.toString()
+}
 
-    val pathPart = when {
-        decoded.contains("/document/") -> decoded.substringAfter("/document/")
-        decoded.contains("/tree/") -> decoded.substringAfter("/tree/")
-        decoded.startsWith("file://", ignoreCase = true) -> decoded.substringAfter("file://")
-        else -> decoded.substringAfter("://", decoded)
+private fun hexDigitValue(ch: Char): Int = when (ch) {
+    in '0'..'9' -> ch - '0'
+    in 'a'..'f' -> ch - 'a' + 10
+    in 'A'..'F' -> ch - 'A' + 10
+    else -> -1
+}
+
+internal fun extractParentDirectoryName(rawPath: String): String? {
+    val trimmed = rawPath.trim()
+    if (trimmed.isEmpty()) return null
+
+    val decodedPath = when {
+        trimmed.startsWith("content://", ignoreCase = true) -> {
+            val withoutQuery = trimmed.substringBefore('?').substringBefore('#')
+            val afterScheme = withoutQuery.substringAfter("://")
+            val rawDocumentPart = when {
+                afterScheme.contains("/document/") -> afterScheme.substringAfter("/document/")
+                afterScheme.contains("/tree/") -> afterScheme.substringAfter("/tree/")
+                else -> {
+                    if (afterScheme.startsWith("media/", ignoreCase = true)) return null
+                    afterScheme.substringAfter('/', "")
+                }
+            }
+            decodePercentUtf8(rawDocumentPart)
+        }
+        trimmed.startsWith("file://", ignoreCase = true) -> {
+            decodePercentUtf8(trimmed.substringAfter("://"))
+        }
+        else -> {
+            val withoutScheme = if (trimmed.contains("://")) {
+                trimmed.substringAfter("://").substringAfter('/', "")
+            } else {
+                trimmed
+            }
+            decodePercentUtf8(withoutScheme)
+        }
     }
 
-    if (pathPart.startsWith("media/", ignoreCase = true)) return null
+    if (decodedPath.startsWith("media/", ignoreCase = true)) return null
 
-    val cleaned = if (pathPart.contains(':')) pathPart.substringAfter(':') else pathPart
+    // 仅剥离位于首个 '/' 之前的 SAF 存储卷前缀（如 primary:、raw:、1234-5678:），保留目录名自身包含的 ':'。
+    val firstSlash = decodedPath.indexOf('/')
+    val colonIndex = decodedPath.indexOf(':')
+    val cleaned = if (colonIndex >= 0 && (firstSlash == -1 || colonIndex < firstSlash)) {
+        decodedPath.substring(colonIndex + 1)
+    } else {
+        decodedPath
+    }
+
     val segments = cleaned.split('/').map { it.trim() }.filter { it.isNotEmpty() }
     return if (segments.size >= 2) {
         segments[segments.size - 2].takeIf { it.isNotBlank() }

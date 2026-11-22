@@ -117,6 +117,56 @@ class BookshelfTest {
             totalChapters = 1
         )
         assertEquals(null, rootBook.extractOriginalDirectoryName())
+
+        val cjkTreeBook = Book(
+            title = "CJK Book",
+            sourceUri = "content://com.android.externalstorage.documents/tree/primary%3A%E7%94%B5%E5%AD%90%E4%B9%A6/document/primary%3A%E7%94%B5%E5%AD%90%E4%B9%A6%2F%E8%BD%BB%E5%B0%8F%E8%AF%B4%20%282026%29%2Fbook.epub",
+            fileUri = "",
+            fileSize = 100,
+            charset = "UTF-8",
+            totalChapters = 1
+        )
+        assertEquals("轻小说 (2026)", cjkTreeBook.extractOriginalDirectoryName())
+
+        val japaneseSpecialBook = Book(
+            title = "JP Special Book",
+            sourceUri = "content://com.android.externalstorage.documents/document/primary%3A%E6%9C%AC%2FRe%3A%E3%82%BC%E3%83%AD%2BC%2B%2B%2Fvol1.epub",
+            fileUri = "",
+            fileSize = 100,
+            charset = "UTF-8",
+            totalChapters = 1
+        )
+        assertEquals("Re:ゼロ+C++", japaneseSpecialBook.extractOriginalDirectoryName())
+
+        val rawDownloadsBook = Book(
+            title = "Raw Download Book",
+            sourceUri = "content://com.android.providers.downloads.documents/document/raw%3A%2Fstorage%2Femulated%2F0%2FDownload%2F%E7%A7%91%E5%B9%BB%2Fbook.epub",
+            fileUri = "",
+            fileSize = 100,
+            charset = "UTF-8",
+            totalChapters = 1
+        )
+        assertEquals("科幻", rawDownloadsBook.extractOriginalDirectoryName())
+
+        val fileColonAndPercentBook = Book(
+            title = "Colon Percent Book",
+            sourceUri = null,
+            fileUri = "file:///storage/emulated/0/document/Re:Zero 100%/book.epub",
+            fileSize = 100,
+            charset = "UTF-8",
+            totalChapters = 1
+        )
+        assertEquals("Re:Zero 100%", fileColonAndPercentBook.extractOriginalDirectoryName())
+
+        val fileDocumentFolderBook = Book(
+            title = "Document Folder Book",
+            sourceUri = null,
+            fileUri = "file:///storage/emulated/0/document/book.epub",
+            fileSize = 100,
+            charset = "UTF-8",
+            totalChapters = 1
+        )
+        assertEquals("document", fileDocumentFolderBook.extractOriginalDirectoryName())
     }
 
     @Test

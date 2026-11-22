@@ -499,6 +499,7 @@ private fun ListBookCard(
                                 Box(
                                     contentAlignment = Alignment.CenterStart,
                                     modifier = Modifier
+                                        .weight(1f, fill = false)
                                         .clip(seriesShape)
                                         .background(seriesBackgroundColor)
                                         .padding(
@@ -507,7 +508,6 @@ private fun ListBookCard(
                                             top = 2.dp,
                                             bottom = 2.dp
                                         )
-                                        .weight(1f, fill = false)
                                 ) {
                                     Text(
                                         text = book.series,
@@ -532,14 +532,14 @@ private fun ListBookCard(
                                             top = 2.dp,
                                             bottom = 2.dp
                                         )
-                                        .weight(1f, fill = false)
                                 ) {
                                     Text(
                                         text = formatSeriesPosition(book.seriesPosition),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
