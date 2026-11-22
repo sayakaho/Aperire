@@ -20,17 +20,16 @@ import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.Category
+import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
 import com.dollchestra.aperire.domain.library.matchesBookshelfQuery
 import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import androidx.compose.runtime.Immutable
 import com.dollchestra.aperire.ui.designsystem.kit.preloadAvatarBitmap
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,97 +39,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 data class ActiveGroupKey(
     val type: BookshelfGroupBy,
     val name: String
 )
-
-internal data class PendingCategorySelection(
-    val category: BookshelfCategory,
-    val epoch: Long
-)
-
-/**
- * 以单调代际与超时屏障协调分类切换的乐观覆盖态，防止存储层延迟或规范化差异导致状态永久劫持。
- */
-internal class CategorySelectionCoordinator(
-    private val scope: CoroutineScope,
-    private val storedCategoryFlow: Flow<BookshelfCategory>,
-    private val persistCategory: suspend (BookshelfCategory) -> Unit,
-    private val confirmTimeoutMs: Long
-) {
-    private var epoch = 0L
-    private var activeJob: Job? = null
-    private val _pendingSelection = MutableStateFlow<PendingCategorySelection?>(null)
-    val pendingSelection: StateFlow<PendingCategorySelection?> = _pendingSelection.asStateFlow()
-
-    val selectedCategory: Flow<BookshelfCategory> =
-        combine(storedCategoryFlow, _pendingSelection) { stored, pending ->
-            pending?.category ?: stored
-        }
-
-    fun select(category: BookshelfCategory): Job {
-        val nextEpoch = ++epoch
-        _pendingSelection.value = PendingCategorySelection(category, nextEpoch)
-        activeJob?.cancel()
-        val job = scope.launch {
-            try {
-                persistCategory(category)
-                withTimeoutOrNull(confirmTimeoutMs) {
-                    storedCategoryFlow.first { it == category }
-                }
-            } finally {
-                clearIfCurrentEpoch(nextEpoch)
-            }
-        }
-        activeJob = job
-        return job
-    }
-
-    fun addAndSelect(
-        initialCategory: BookshelfCategory,
-        createOrGet: suspend () -> BookshelfCategory
-    ): Job {
-        val nextEpoch = ++epoch
-        _pendingSelection.value = PendingCategorySelection(initialCategory, nextEpoch)
-        activeJob?.cancel()
-        val job = scope.launch {
-            try {
-                val createdCategory = createOrGet()
-                ensureActive()
-                _pendingSelection.update { current ->
-                    if (current?.epoch == nextEpoch) {
-                        PendingCategorySelection(createdCategory, nextEpoch)
-                    } else {
-                        current
-                    }
-                }
-                persistCategory(createdCategory)
-                withTimeoutOrNull(confirmTimeoutMs) {
-                    storedCategoryFlow.first { it == createdCategory }
-                }
-            } finally {
-                clearIfCurrentEpoch(nextEpoch)
-            }
-        }
-        activeJob = job
-        return job
-    }
-
-    private fun clearIfCurrentEpoch(targetEpoch: Long) {
-        _pendingSelection.update { current ->
-            if (current?.epoch == targetEpoch) null else current
-        }
-    }
-}
 
 /**
  * 书架视图状态。
@@ -193,15 +113,19 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val _totalBookCount = MutableStateFlow(0)
     val totalBookCount: StateFlow<Int> = _totalBookCount.asStateFlow()
 
-    private val categorySelectionCoordinator = CategorySelectionCoordinator(
-        scope = viewModelScope,
-        storedCategoryFlow = settingsStore.selectedCategoryFlow,
-        persistCategory = { settingsStore.selectCategory(it) },
-        confirmTimeoutMs = CATEGORY_CONFIRM_TIMEOUT_MS
-    )
-
     val selectedCategory: StateFlow<BookshelfCategory> =
-        categorySelectionCoordinator.selectedCategory.stateIn(
+        combine(
+            categoryRepository.observeSelectedCategoryId(),
+            categoryRepository.getAllCategories()
+        ) { selectedId, categories ->
+            if (selectedId == null) {
+                BookshelfCategory.All
+            } else {
+                categories.firstOrNull { it.id == selectedId }
+                    ?.let { BookshelfCategory.Custom(it.id, it.name) }
+                    ?: BookshelfCategory.All
+            }
+        }.distinctUntilChanged().stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
             initialValue = BookshelfCategory.All
@@ -234,7 +158,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 } else {
                     allBooks.filter { it.matchesBookshelfQuery(query) }
                 }
-                val fullList = filterAndSortBooks(searchMatchedBooks, categories, categoryBookMap, selectedCat, currentSettings)
+                val fullList = filterAndSortBooks(searchMatchedBooks, categoryBookMap, selectedCat, currentSettings)
                 val displayItems = buildDisplayItems(fullList, currentSettings)
                 val counts = calculateCategoryBookCounts(searchMatchedBooks, categories, categoryBookMap)
                 BookshelfProjection(
@@ -271,7 +195,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     )
 
     val customCategories: StateFlow<List<BookshelfCategory.Custom>> = categoryRepository.getAllCategories()
-        .map { categories -> categories.map { BookshelfCategory.Custom(it.name) } }
+        .map { categories -> categories.map { BookshelfCategory.Custom(it.id, it.name) } }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
@@ -279,7 +203,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         )
 
     val allCategories: StateFlow<List<BookshelfCategory>> = categoryRepository.getAllCategories()
-        .map { categories -> BookshelfCategory.BUILT_IN + categories.map { BookshelfCategory.Custom(it.name) } }
+        .map { categories -> BookshelfCategory.BUILT_IN + categories.map { BookshelfCategory.Custom(it.id, it.name) } }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
@@ -306,7 +230,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
     private fun filterAndSortBooks(
         books: List<Book>,
-        categories: List<Category>,
         categoryBookMap: Map<Long, Set<Long>>,
         selectedCat: BookshelfCategory,
         currentSettings: BookshelfSettings
@@ -314,13 +237,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val filteredBooks = when (selectedCat) {
             is BookshelfCategory.All -> books
             is BookshelfCategory.Custom -> {
-                val category = categories.find { it.name == selectedCat.name }
-                if (category == null) {
-                    emptyList()
-                } else {
-                    val bookIds = categoryBookMap[category.id].orEmpty()
-                    books.filter { it.id in bookIds }
-                }
+                val bookIds = categoryBookMap[selectedCat.id].orEmpty()
+                books.filter { it.id in bookIds }
             }
         }
 
@@ -348,7 +266,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             BookshelfCategory.All.key to books.size
         )
         for (category in categories) {
-            val key = BookshelfCategory.Custom(category.name).key
+            val key = BookshelfCategory.Custom(category.id, category.name).key
             counts[key] = categoryBookMap[category.id]?.count { it in bookIds } ?: 0
         }
         return counts
@@ -557,12 +475,12 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         if (remaining > 0) delay(remaining)
     }
 
-    /**
-     * 切换当前选中的书架分类视图。
-     */
     fun selectCategory(category: BookshelfCategory) {
         _activeGroupKey.value = null
-        categorySelectionCoordinator.select(category)
+        val targetId = (category as? BookshelfCategory.Custom)?.id
+        viewModelScope.launch {
+            categoryRepository.setSelectedCategoryId(targetId)
+        }
     }
 
     /**
@@ -602,23 +520,24 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    /**
-     * 新增自定义书架分类。
-     */
-    fun addCategory(categoryName: String, selectAfterCreate: Boolean = true) {
-        val sanitized = categoryName.replace("\n", "").replace("\r", "").trim()
+    fun addCategory(
+        categoryName: String,
+        autoRule: CategoryAutoRule? = null,
+        applyToExistingBooks: Boolean = false,
+        selectAfterCreate: Boolean = true
+    ) {
+        val sanitized = Category.sanitizeName(categoryName)
         if (sanitized.isEmpty()) return
-        if (!selectAfterCreate) {
-            viewModelScope.launch {
-                categoryRepository.getOrCreateCategory(sanitized)
-            }
-            return
+        if (selectAfterCreate) {
+            _activeGroupKey.value = null
         }
-        _activeGroupKey.value = null
-        val newCategory = BookshelfCategory.Custom(sanitized)
-        categorySelectionCoordinator.addAndSelect(initialCategory = newCategory) {
-            val created = categoryRepository.getOrCreateCategory(sanitized)
-            BookshelfCategory.Custom(created.name)
+        viewModelScope.launch {
+            categoryRepository.createCategory(
+                name = sanitized,
+                autoRule = autoRule,
+                applyToExistingBooks = applyToExistingBooks,
+                selectAfterCreate = selectAfterCreate
+            )
         }
     }
 
@@ -676,6 +595,5 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
     private companion object {
         const val REFRESH_MIN_VISIBLE_MS = 600L
-        const val CATEGORY_CONFIRM_TIMEOUT_MS = 1500L
     }
 }

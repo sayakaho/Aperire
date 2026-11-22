@@ -96,14 +96,14 @@ fun BookshelfCategoryFloatingDock(
     modifier: Modifier = Modifier,
     counts: Map<String, Int> = emptyMap()
 ) {
-    // 当前选中项，供测量回调判断是否需要更新指示器目标（避免回调闭包持有旧值）
-    val currentSelection by rememberUpdatedState(selectedCategory)
-    val measuredBounds = remember { mutableMapOf<BookshelfCategory, Rect>() }
+    // 当前选中项 key，供测量回调判断是否需要更新指示器目标（避免回调闭包持有旧值，且在分类改名后仍可稳定追踪）
+    val currentSelectionKey by rememberUpdatedState(selectedCategory.key)
+    val measuredBounds = remember { mutableMapOf<String, Rect>() }
     var indicatorTarget by remember { mutableStateOf<Rect?>(null) }
 
     // 切换选中项或分类列表刷新时直接取已测量矩形，确保指示器即时跟踪
-    LaunchedEffect(selectedCategory, categories) {
-        measuredBounds[selectedCategory]?.let { indicatorTarget = it }
+    LaunchedEffect(selectedCategory.key, categories) {
+        measuredBounds[selectedCategory.key]?.let { indicatorTarget = it }
     }
 
     val scrollState = rememberScrollState()
@@ -221,11 +221,11 @@ fun BookshelfCategoryFloatingDock(
                         ExpressiveCategoryDockItem(
                             label = category.displayName(),
                             count = counts[category.key],
-                            isSelected = category == selectedCategory,
+                            isSelected = category.key == selectedCategory.key,
                             onClick = { onCategorySelect(category) },
                             onBoundsMeasured = { bounds ->
-                                measuredBounds[category] = bounds
-                                if (category == currentSelection) indicatorTarget = bounds
+                                measuredBounds[category.key] = bounds
+                                if (category.key == currentSelectionKey) indicatorTarget = bounds
                             }
                         )
                     }
@@ -435,8 +435,8 @@ private fun BookshelfCategoryFloatingDockPreview() {
         BookshelfCategoryFloatingDock(
             categories = listOf(
                 BookshelfCategory.All,
-                BookshelfCategory.Custom("轻小说"),
-                BookshelfCategory.Custom("文学")
+                BookshelfCategory.Custom(1L, "轻小说"),
+                BookshelfCategory.Custom(2L, "文学")
             ),
             selectedCategory = BookshelfCategory.All,
             onCategorySelect = {},

@@ -31,8 +31,12 @@ data class Category(
     val id: Long = 0,
     val name: String,
     val displayOrder: Int = 0,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val autoRule: CategoryAutoRule? = null
 ) {
+    val hasActiveAutoRule: Boolean
+        get() = autoRule?.isActive == true
+
     companion object {
         fun sanitizeName(raw: String): String =
             raw.replace("\n", "").replace("\r", "").trim()
@@ -53,14 +57,15 @@ data class BookCategoryBinding(
 sealed interface BookshelfCategory {
     val key: String
 
-    sealed class BuiltIn(
-        override val key: String
-    ) : BookshelfCategory
+    data object All : BookshelfCategory {
+        override val key: String = "all"
+    }
 
-    data object All : BuiltIn(key = "all")
-
-    data class Custom(val name: String) : BookshelfCategory {
-        override val key: String = "$PREFIX$name"
+    data class Custom(
+        val id: Long,
+        val name: String
+    ) : BookshelfCategory {
+        override val key: String = "$PREFIX$id"
 
         companion object {
             const val PREFIX = "custom:"
@@ -69,14 +74,6 @@ sealed interface BookshelfCategory {
 
     companion object {
         val BUILT_IN: List<BookshelfCategory> = listOf(All)
-
-        fun fromKey(rawKey: String): BookshelfCategory = when (rawKey) {
-            All.key, "author", "series" -> All
-            else -> {
-                val name = rawKey.removePrefix(Custom.PREFIX)
-                Custom(name)
-            }
-        }
     }
 }
 

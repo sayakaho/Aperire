@@ -5,7 +5,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.Category
+import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -19,12 +21,13 @@ import kotlinx.coroutines.sync.withLock
 
 sealed interface CategoryUiEvent {
     data class ShowMessage(val messageRes: Int) : CategoryUiEvent
+    data class ShowAppliedBooksMessage(val count: Int) : CategoryUiEvent
 }
 
 class CategoryManagementViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val bookRepository = AppDataRegistry.bookRepository(application)
     private val categoryRepository = AppDataRegistry.categoryRepository(application)
-    private val settingsStore = AppDataRegistry.bookshelfSettingsStore(application)
     private val reorderMutex = Mutex()
 
     private val _uiEvent = MutableSharedFlow<CategoryUiEvent>()
@@ -37,7 +40,18 @@ class CategoryManagementViewModel(application: Application) : AndroidViewModel(a
             initialValue = emptyList()
         )
 
-    fun addCategory(name: String) {
+    val books: StateFlow<List<Book>> = bookRepository.getAllBooks()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    fun addCategory(
+        name: String,
+        autoRule: CategoryAutoRule? = null,
+        applyToExistingBooks: Boolean = false
+    ) {
         val sanitized = Category.sanitizeName(name)
         if (sanitized.isEmpty()) return
         if (categories.value.any { it.name.equals(sanitized, ignoreCase = true) }) {
@@ -48,7 +62,14 @@ class CategoryManagementViewModel(application: Application) : AndroidViewModel(a
         }
         viewModelScope.launch {
             try {
-                categoryRepository.getOrCreateCategory(sanitized)
+                val result = categoryRepository.createCategory(
+                    name = sanitized,
+                    autoRule = autoRule,
+                    applyToExistingBooks = applyToExistingBooks
+                )
+                if (result.appliedBookCount > 0) {
+                    _uiEvent.emit(CategoryUiEvent.ShowAppliedBooksMessage(result.appliedBookCount))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -56,13 +77,25 @@ class CategoryManagementViewModel(application: Application) : AndroidViewModel(a
         }
     }
 
-    fun renameCategory(category: Category, newName: String) {
+    fun updateCategory(
+        category: Category,
+        newName: String,
+        autoRule: CategoryAutoRule?,
+        applyToExistingBooks: Boolean = false
+    ) {
         val sanitized = Category.sanitizeName(newName)
-        if (sanitized.isEmpty() || sanitized == category.name) return
+        if (sanitized.isEmpty()) return
         viewModelScope.launch {
             try {
-                categoryRepository.renameCategory(category.name, sanitized)
-                settingsStore.syncSelectedCategoryOnRename(category.name, sanitized)
+                val result = categoryRepository.updateCategory(
+                    categoryId = category.id,
+                    newName = sanitized,
+                    autoRule = autoRule,
+                    applyToExistingBooks = applyToExistingBooks
+                )
+                if (result != null && result.appliedBookCount > 0) {
+                    _uiEvent.emit(CategoryUiEvent.ShowAppliedBooksMessage(result.appliedBookCount))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -75,7 +108,6 @@ class CategoryManagementViewModel(application: Application) : AndroidViewModel(a
         viewModelScope.launch {
             try {
                 categoryRepository.deleteCategoryByName(category.name)
-                settingsStore.clearSelectedCategoryIfDeleted(category.name)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

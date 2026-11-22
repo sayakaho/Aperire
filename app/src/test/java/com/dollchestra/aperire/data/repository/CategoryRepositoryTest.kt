@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -131,6 +132,29 @@ class CategoryRepositoryTest {
         val merged = repository.getAllCategories().first()
         assertEquals(listOf("本地一", "本地二", "远端三", "远端四"), merged.map { it.name })
         assertEquals(listOf("本地一"), repository.getCategoriesForBook(bookId).first().map { it.name })
+    }
+
+    @Test
+    fun selectedCategoryId_usesRoomSingleSourceOfTruthWithForeignKeyCascade() = runBlocking {
+        assertNull(repository.observeSelectedCategoryId().first())
+
+        val created = repository.createCategory(name = "科幻", selectAfterCreate = true).category
+        assertEquals(created.id, repository.observeSelectedCategoryId().first())
+        assertEquals(created.id, repository.getSelectedCategoryId())
+
+        // 重命名不影响外键指向的 ID
+        repository.updateCategory(categoryId = created.id, newName = "硬科幻", autoRule = null)
+        assertEquals(created.id, repository.observeSelectedCategoryId().first())
+
+        // 同名合并时选中指针平滑迁移到目标分类
+        val target = repository.getOrCreateCategory("星际")
+        repository.updateCategory(categoryId = created.id, newName = "星际", autoRule = null)
+        assertEquals(target.id, repository.observeSelectedCategoryId().first())
+
+        // 删除当前选中分类时，SQLite 外键 ON DELETE SET NULL 自动回退为 null (ALL)
+        repository.deleteCategoryByName("星际")
+        assertNull(repository.observeSelectedCategoryId().first())
+        assertNull(repository.getSelectedCategoryId())
     }
 
     private suspend fun seedBook(title: String): Long = database.bookDao().insertBook(

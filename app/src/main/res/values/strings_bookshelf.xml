@@ -38,7 +38,47 @@
     <string name="bookshelf_category_series">Series</string>
     <string name="bookshelf_category_add">New</string>
     <string name="bookshelf_add_category_title">New Category</string>
+    <string name="bookshelf_edit_category_title">Edit Category</string>
     <string name="bookshelf_add_category_hint">Category name</string>
+    <string name="bookshelf_category_edit_action">Edit</string>
+    <string name="bookshelf_category_create_action">Create</string>
+    <string name="bookshelf_category_save_action">Save</string>
+    <string name="bookshelf_category_clear_input">Clear</string>
+    <string name="bookshelf_category_rule_title">Auto-Categorize</string>
+    <string name="bookshelf_category_rule_desc">Automatically add matching books on import</string>
+    <string name="bookshelf_category_rule_match_all">Match All</string>
+    <string name="bookshelf_category_rule_match_any">Match Any</string>
+    <string name="bookshelf_category_rule_add_condition">Add Condition</string>
+    <string name="bookshelf_category_rule_remove_condition">Remove condition</string>
+    <string name="bookshelf_category_rule_value_hint">Enter keyword</string>
+    <string name="bookshelf_category_rule_regex_hint">Enter regular expression</string>
+    <string name="bookshelf_category_rule_invalid_regex">Invalid regular expression</string>
+    <string name="bookshelf_category_rule_field_author">Author</string>
+    <string name="bookshelf_category_rule_field_subject">Tag</string>
+    <string name="bookshelf_category_rule_field_title">Title</string>
+    <string name="bookshelf_category_rule_field_series">Series</string>
+    <string name="bookshelf_category_rule_field_publisher">Publisher</string>
+    <string name="bookshelf_category_rule_field_format">Format</string>
+    <string name="bookshelf_category_rule_field_source_path">File or Folder</string>
+    <string name="bookshelf_category_rule_op_contains">Contains</string>
+    <string name="bookshelf_category_rule_op_equals">Equals</string>
+    <string name="bookshelf_category_rule_op_not_contains">Excludes</string>
+    <string name="bookshelf_category_rule_op_regex">Regex</string>
+    <plurals name="bookshelf_category_rule_match_preview">
+        <item quantity="one">%1$d book in bookshelf matches</item>
+        <item quantity="other">%1$d books in bookshelf match</item>
+    </plurals>
+    <string name="bookshelf_category_rule_match_none">No books in bookshelf match yet</string>
+    <string name="bookshelf_category_rule_apply_existing">Apply to existing books</string>
+    <string name="bookshelf_category_rule_apply_existing_desc">Add matching books without removing manual assignments</string>
+    <plurals name="bookshelf_category_rule_summary">
+        <item quantity="one">Auto-rule · %1$d condition</item>
+        <item quantity="other">Auto-rule · %1$d conditions</item>
+    </plurals>
+    <plurals name="bookshelf_category_rule_applied_toast">
+        <item quantity="one">Categorized %1$d existing book</item>
+        <item quantity="other">Categorized %1$d existing books</item>
+    </plurals>
     <string name="bookshelf_set_category_title">Select Category</string>
     <string name="bookshelf_no_custom_categories">No custom categories yet</string>
 

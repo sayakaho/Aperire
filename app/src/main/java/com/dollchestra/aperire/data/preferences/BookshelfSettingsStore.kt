@@ -8,7 +8,6 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
@@ -30,15 +29,13 @@ private const val DATA_STORE_NAME = "bookshelf_settings"
 private val Context.bookshelfDataStore by preferencesDataStore(name = DATA_STORE_NAME)
 
 /**
- * 书架视图呈现、排序与当前选中分类偏好持久化数据源。
+ * 书架视图呈现与排序偏好持久化数据源。
  */
 class BookshelfSettingsStore(context: Context) {
     private val context: Context = context.applicationContext
     private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private object Keys {
-        val SELECTED_CATEGORY = stringPreferencesKey("selected_category")
-
         val VIEW_MODE = stringPreferencesKey("view_mode")
         val GROUP_BY = stringPreferencesKey("group_by")
         val COVER_ONLY = booleanPreferencesKey("cover_only")
@@ -53,10 +50,6 @@ class BookshelfSettingsStore(context: Context) {
         val SHOW_CATEGORY_COUNT = booleanPreferencesKey("show_category_count")
         val REFRESH_AUTO_SCAN = booleanPreferencesKey("refresh_auto_scan")
         val REFRESH_CLOUD_SYNC = booleanPreferencesKey("refresh_cloud_sync")
-    }
-
-    private fun sanitizeCategoryName(name: String): String {
-        return name.replace("\n", "").replace("\r", "").trim()
     }
 
     private suspend fun <T> updateKey(key: Preferences.Key<T>, value: T) {
@@ -116,16 +109,6 @@ class BookshelfSettingsStore(context: Context) {
     fun warmup() {
         settingsState
     }
-
-    val selectedCategoryFlow: Flow<BookshelfCategory> = context.bookshelfDataStore.data
-        .catch { exception ->
-            if (exception is IOException) emit(emptyPreferences()) else throw exception
-        }
-        .map { preferences ->
-            val rawKey = preferences[Keys.SELECTED_CATEGORY] ?: BookshelfCategory.All.key
-            BookshelfCategory.fromKey(rawKey)
-        }
-        .distinctUntilChanged()
 
     suspend fun updateViewMode(mode: BookshelfViewMode) = updateKey(Keys.VIEW_MODE, mode.name)
 
@@ -190,34 +173,4 @@ class BookshelfSettingsStore(context: Context) {
     suspend fun updateRefreshAutoScan(enabled: Boolean) = updateKey(Keys.REFRESH_AUTO_SCAN, enabled)
 
     suspend fun updateRefreshCloudSync(enabled: Boolean) = updateKey(Keys.REFRESH_CLOUD_SYNC, enabled)
-
-    suspend fun selectCategory(category: BookshelfCategory) = updateKey(Keys.SELECTED_CATEGORY, category.key)
-
-    suspend fun syncSelectedCategoryOnRename(oldName: String, newName: String) {
-        val sanitizedOld = sanitizeCategoryName(oldName)
-        val sanitizedNew = sanitizeCategoryName(newName)
-        if (sanitizedOld.isEmpty() || sanitizedNew.isEmpty() || sanitizedOld == sanitizedNew) return
-        val oldKey = BookshelfCategory.Custom(sanitizedOld).key
-        val rawOldKey = BookshelfCategory.Custom(oldName).key
-        val newKey = BookshelfCategory.Custom(sanitizedNew).key
-        context.bookshelfDataStore.edit { preferences ->
-            val current = preferences[Keys.SELECTED_CATEGORY]
-            if (current == oldKey || current == rawOldKey) {
-                preferences[Keys.SELECTED_CATEGORY] = newKey
-            }
-        }
-    }
-
-    suspend fun clearSelectedCategoryIfDeleted(categoryName: String) {
-        val sanitized = sanitizeCategoryName(categoryName)
-        if (sanitized.isEmpty()) return
-        val targetKey = BookshelfCategory.Custom(sanitized).key
-        val rawTargetKey = BookshelfCategory.Custom(categoryName).key
-        context.bookshelfDataStore.edit { preferences ->
-            val current = preferences[Keys.SELECTED_CATEGORY]
-            if (current == targetKey || current == rawTargetKey) {
-                preferences[Keys.SELECTED_CATEGORY] = BookshelfCategory.All.key
-            }
-        }
-    }
 }

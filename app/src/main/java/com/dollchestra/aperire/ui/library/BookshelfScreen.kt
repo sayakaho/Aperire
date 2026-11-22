@@ -146,6 +146,8 @@ import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.Category
+import com.dollchestra.aperire.domain.library.CategoryAutoRule
+import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
@@ -196,7 +198,12 @@ sealed interface BookshelfAction {
     data class OpenBookDetail(val bookId: Long) : BookshelfAction
     data object Refresh : BookshelfAction
     data class SelectCategory(val category: BookshelfCategory) : BookshelfAction
-    data class AddCategory(val name: String, val selectAfterCreate: Boolean = true) : BookshelfAction
+    data class AddCategory(
+        val name: String,
+        val autoRule: CategoryAutoRule? = null,
+        val applyToExistingBooks: Boolean = false,
+        val selectAfterCreate: Boolean = true
+    ) : BookshelfAction
     data class SetBooksCategories(val bookIds: Set<Long>, val categoryIds: List<Long>) : BookshelfAction
     data class DeleteBooks(val bookIds: Set<Long>) : BookshelfAction
     data class SetGroupBy(val groupBy: BookshelfGroupBy) : BookshelfAction
@@ -488,7 +495,12 @@ fun BookshelfScreen(
                 is BookshelfAction.OpenBookDetail -> onOpenBookDetail(action.bookId)
                 BookshelfAction.Refresh -> viewModel.refreshBookshelf()
                 is BookshelfAction.SelectCategory -> viewModel.selectCategory(action.category)
-                is BookshelfAction.AddCategory -> viewModel.addCategory(action.name, action.selectAfterCreate)
+                is BookshelfAction.AddCategory -> viewModel.addCategory(
+                    categoryName = action.name,
+                    autoRule = action.autoRule,
+                    applyToExistingBooks = action.applyToExistingBooks,
+                    selectAfterCreate = action.selectAfterCreate
+                )
                 is BookshelfAction.SetBooksCategories -> {
                     val count = action.bookIds.size
                     viewModel.setBooksCategories(action.bookIds, action.categoryIds)
@@ -1063,19 +1075,23 @@ fun BookshelfContent(
     when (val modal = activeModal) {
         BookshelfModal.None -> Unit
         is BookshelfModal.AddCategoryDialog -> {
-            AperireInputDialog(
-                title = stringResource(R.string.bookshelf_add_category_title),
-                label = stringResource(R.string.bookshelf_add_category_hint),
-                onDismiss = {
+            val existingNames = remember(roomCategories) { roomCategories.map { it.name }.toSet() }
+            CategoryEditorSheet(
+                books = books,
+                existingCategoryNames = existingNames,
+                onDismissRequest = {
                     interactionState = currentInteractionState.dismissModal(currentValidBookIds)
                 },
-                onConfirm = { name ->
+                onConfirm = { result ->
                     onAction(
                         BookshelfAction.AddCategory(
-                            name = name,
+                            name = result.name,
+                            autoRule = result.autoRule,
+                            applyToExistingBooks = result.applyToExistingBooks,
                             selectAfterCreate = modal.returnToSelectionIds == null
                         )
                     )
+                    interactionState = currentInteractionState.dismissModal(currentValidBookIds)
                 }
             )
         }

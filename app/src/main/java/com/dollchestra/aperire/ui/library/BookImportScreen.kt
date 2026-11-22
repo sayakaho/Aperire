@@ -117,8 +117,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.formatFileSize
+import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.Category
+import com.dollchestra.aperire.domain.library.CategoryAutoRule
+import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
 import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
 import com.dollchestra.aperire.domain.system.AppearanceSettings
@@ -177,6 +180,7 @@ fun BookImportScreen(
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
+    val bookshelfBooks by viewModel.bookshelfBooks.collectAsState()
 
     val scanDirLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -216,6 +220,7 @@ fun BookImportScreen(
 
     BookImportContent(
         state = state,
+        bookshelfBooks = bookshelfBooks,
         onBack = onBack,
         onRefreshScan = viewModel::refreshScan,
         onOpenFilePicker = {
@@ -227,7 +232,14 @@ fun BookImportScreen(
         onToggleGroup = viewModel::toggleGroup,
         onToggleCategory = viewModel::toggleCategory,
         onConfirmImport = { viewModel.executeConfirmedImport(onBack) },
-        onCreateCategory = viewModel::createCategoryForImport,
+        onCreateCategory = { name, autoRule, applyToExistingBooks, onCreated ->
+            viewModel.createCategoryForImport(
+                name = name,
+                autoRule = autoRule,
+                applyToExistingBooks = applyToExistingBooks,
+                onCreated = onCreated
+            )
+        },
         onUpdateImportGroupByDirectory = viewModel::updateImportGroupByDirectory,
         onUpdateImportSortBy = viewModel::updateImportSortBy,
         onUpdateImportSortOrder = viewModel::updateImportSortOrder,
@@ -249,6 +261,7 @@ fun BookImportScreen(
 fun BookImportContent(
     state: BookImportUiState,
     modifier: Modifier = Modifier,
+    bookshelfBooks: List<Book> = emptyList(),
     allCategories: List<Category> = state.allCategories,
     mgmtSettings: BookManagementSettings = state.mgmtSettings,
     persistedUris: Set<String> = emptySet(),
@@ -261,7 +274,7 @@ fun BookImportContent(
     onToggleGroup: (Set<String>, Boolean) -> Unit = { _, _ -> },
     onToggleCategory: (Long) -> Unit = {},
     onConfirmImport: () -> Unit = {},
-    onCreateCategory: (String, (Long) -> Unit) -> Unit = { _, _ -> },
+    onCreateCategory: (String, CategoryAutoRule?, Boolean, (Long) -> Unit) -> Unit = { _, _, _, _ -> },
     onUpdateImportGroupByDirectory: (Boolean) -> Unit = {},
     onUpdateImportSortBy: (ImportSortBy) -> Unit = {},
     onUpdateImportSortOrder: (ImportSortOrder) -> Unit = {},
@@ -722,12 +735,13 @@ fun BookImportContent(
     when (val modal = effectiveModal) {
         BookImportModal.None -> Unit
         BookImportModal.CreateCategory -> {
-            AperireInputDialog(
-                title = stringResource(R.string.bookshelf_add_category_title),
-                label = stringResource(R.string.bookshelf_add_category_hint),
-                onDismiss = { activeModal = BookImportModal.None },
-                onConfirm = { name ->
-                    onCreateCategory(name) { _ -> }
+            val existingNames = remember(allCategories) { allCategories.map { it.name }.toSet() }
+            CategoryEditorSheet(
+                books = bookshelfBooks,
+                existingCategoryNames = existingNames,
+                onDismissRequest = { activeModal = BookImportModal.None },
+                onConfirm = { result ->
+                    onCreateCategory(result.name, result.autoRule, result.applyToExistingBooks) { _ -> }
                     activeModal = BookImportModal.None
                 }
             )

@@ -38,7 +38,44 @@
     <string name="bookshelf_category_series">系列</string>
     <string name="bookshelf_category_add">新建</string>
     <string name="bookshelf_add_category_title">新建分类</string>
+    <string name="bookshelf_edit_category_title">编辑分类</string>
     <string name="bookshelf_add_category_hint">输入分类名称</string>
+    <string name="bookshelf_category_edit_action">编辑</string>
+    <string name="bookshelf_category_create_action">创建</string>
+    <string name="bookshelf_category_save_action">保存</string>
+    <string name="bookshelf_category_clear_input">清空</string>
+    <string name="bookshelf_category_rule_title">自动归类</string>
+    <string name="bookshelf_category_rule_desc">新导入书籍符合条件时自动归入该分类</string>
+    <string name="bookshelf_category_rule_match_all">满足全部</string>
+    <string name="bookshelf_category_rule_match_any">满足任一</string>
+    <string name="bookshelf_category_rule_add_condition">添加条件</string>
+    <string name="bookshelf_category_rule_remove_condition">移除条件</string>
+    <string name="bookshelf_category_rule_value_hint">输入匹配关键词</string>
+    <string name="bookshelf_category_rule_regex_hint">输入正则表达式</string>
+    <string name="bookshelf_category_rule_invalid_regex">正则表达式无效</string>
+    <string name="bookshelf_category_rule_field_author">作者</string>
+    <string name="bookshelf_category_rule_field_subject">标签</string>
+    <string name="bookshelf_category_rule_field_title">书名</string>
+    <string name="bookshelf_category_rule_field_series">系列</string>
+    <string name="bookshelf_category_rule_field_publisher">出版社</string>
+    <string name="bookshelf_category_rule_field_format">格式</string>
+    <string name="bookshelf_category_rule_field_source_path">文件名或目录</string>
+    <string name="bookshelf_category_rule_op_contains">包含</string>
+    <string name="bookshelf_category_rule_op_equals">精确等于</string>
+    <string name="bookshelf_category_rule_op_not_contains">不包含</string>
+    <string name="bookshelf_category_rule_op_regex">正则</string>
+    <plurals name="bookshelf_category_rule_match_preview">
+        <item quantity="other">当前书架有 %1$d 本书符合规则</item>
+    </plurals>
+    <string name="bookshelf_category_rule_match_none">当前书架暂无符合规则的书籍</string>
+    <string name="bookshelf_category_rule_apply_existing">同时归类已有书籍</string>
+    <string name="bookshelf_category_rule_apply_existing_desc">将符合规则的书架书籍加入此分类，不影响已有归类</string>
+    <plurals name="bookshelf_category_rule_summary">
+        <item quantity="other">自动规则 · %1$d 项条件</item>
+    </plurals>
+    <plurals name="bookshelf_category_rule_applied_toast">
+        <item quantity="other">已自动归类 %1$d 本已有书籍</item>
+    </plurals>
     <string name="bookshelf_set_category_title">选择分类</string>
     <string name="bookshelf_no_custom_categories">暂无自定义分类</string>
 

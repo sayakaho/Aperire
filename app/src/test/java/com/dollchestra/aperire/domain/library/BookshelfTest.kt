@@ -22,28 +22,11 @@ class BookshelfTest {
     }
 
     @Test
-    fun customCategory_prefixesKeyCorrectly() {
-        val category = BookshelfCategory.Custom("科幻小说")
+    fun customCategory_usesStableIdKey() {
+        val category = BookshelfCategory.Custom(id = 42L, name = "科幻小说")
+        assertEquals(42L, category.id)
         assertEquals("科幻小说", category.name)
-        assertEquals("custom:科幻小说", category.key)
-    }
-
-    @Test
-    fun fromKey_resolvesStandardKeys() {
-        assertEquals(BookshelfCategory.All, BookshelfCategory.fromKey("all"))
-        assertEquals(BookshelfCategory.All, BookshelfCategory.fromKey("author"))
-        assertEquals(BookshelfCategory.All, BookshelfCategory.fromKey("series"))
-    }
-
-    @Test
-    fun fromKey_resolvesCustomCategoriesWithOrWithoutPrefix() {
-        val withPrefix = BookshelfCategory.fromKey("custom:悬疑推理")
-        assertTrue(withPrefix is BookshelfCategory.Custom)
-        assertEquals("悬疑推理", (withPrefix as BookshelfCategory.Custom).name)
-
-        val withoutPrefix = BookshelfCategory.fromKey("轻小说")
-        assertTrue(withoutPrefix is BookshelfCategory.Custom)
-        assertEquals("轻小说", (withoutPrefix as BookshelfCategory.Custom).name)
+        assertEquals("custom:42", category.key)
     }
 
     @Test

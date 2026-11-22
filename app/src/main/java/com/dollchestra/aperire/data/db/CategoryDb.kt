@@ -10,7 +10,15 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Update
 import com.dollchestra.aperire.domain.library.Category
+import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+private val categoryRuleJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+}
 
 @Entity(
     tableName = "categories",
@@ -21,21 +29,38 @@ data class CategoryEntity(
     val id: Long = 0,
     val name: String,
     val displayOrder: Int = 0,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val autoRuleJson: String? = null
 ) {
     fun toDomain(): Category = Category(
         id = id,
         name = name,
         displayOrder = displayOrder,
-        createdAt = createdAt
+        createdAt = createdAt,
+        autoRule = decodeAutoRule(autoRuleJson)
     )
 
     companion object {
+        fun encodeAutoRule(rule: CategoryAutoRule?): String? {
+            val normalized = rule?.normalized() ?: return null
+            return categoryRuleJson.encodeToString(normalized)
+        }
+
+        fun decodeAutoRule(rawJson: String?): CategoryAutoRule? {
+            if (rawJson.isNullOrBlank()) return null
+            return try {
+                categoryRuleJson.decodeFromString<CategoryAutoRule>(rawJson).normalized()
+            } catch (_: Exception) {
+                null
+            }
+        }
+
         fun fromDomain(category: Category): CategoryEntity = CategoryEntity(
             id = category.id,
             name = category.name,
             displayOrder = category.displayOrder,
-            createdAt = category.createdAt
+            createdAt = category.createdAt,
+            autoRuleJson = encodeAutoRule(category.autoRule)
         )
     }
 }
@@ -65,6 +90,30 @@ data class BookCategoryCrossRef(
     val bookId: Long,
     val categoryId: Long
 )
+
+@Entity(
+    tableName = "bookshelf_state",
+    foreignKeys = [
+        ForeignKey(
+            entity = CategoryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["selectedCategoryId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [
+        Index(value = ["selectedCategoryId"])
+    ]
+)
+data class BookshelfStateEntity(
+    @PrimaryKey
+    val id: Int = SINGLETON_ID,
+    val selectedCategoryId: Long? = null
+) {
+    companion object {
+        const val SINGLETON_ID = 1
+    }
+}
 
 @Dao
 interface CategoryDao {
@@ -124,4 +173,13 @@ interface CategoryDao {
 
     @Query("SELECT * FROM book_category_cross_ref")
     suspend fun getAllBookCategoryCrossRefsSnapshot(): List<BookCategoryCrossRef>
+
+    @Query("SELECT selectedCategoryId FROM bookshelf_state WHERE id = ${BookshelfStateEntity.SINGLETON_ID} LIMIT 1")
+    fun observeSelectedCategoryId(): Flow<Long?>
+
+    @Query("SELECT selectedCategoryId FROM bookshelf_state WHERE id = ${BookshelfStateEntity.SINGLETON_ID} LIMIT 1")
+    suspend fun getSelectedCategoryIdSnapshot(): Long?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBookshelfState(state: BookshelfStateEntity): Long
 }

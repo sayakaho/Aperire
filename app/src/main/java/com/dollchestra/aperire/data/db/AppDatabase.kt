@@ -14,9 +14,10 @@ import androidx.room.RoomDatabase
         ReadingHistoryEntity::class,
         CategoryEntity::class,
         BookCategoryCrossRef::class,
+        BookshelfStateEntity::class,
         BookmarkEntity::class
     ],
-    version = 2,
+    version = 4,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

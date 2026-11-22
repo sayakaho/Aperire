@@ -823,6 +823,35 @@ class BookLibraryService(
         }
     }
 
+    private suspend fun bindCategoriesForImportedBook(
+        bookId: Long,
+        book: Book,
+        categoryName: String?,
+        categoryIds: List<Long>?
+    ) {
+        val resolvedCategoryIds = LinkedHashSet<Long>()
+        if (!categoryIds.isNullOrEmpty()) {
+            resolvedCategoryIds.addAll(categoryIds)
+        } else if (!categoryName.isNullOrBlank()) {
+            val category = categoryRepository.getOrCreateCategory(categoryName)
+            resolvedCategoryIds.add(category.id)
+        }
+
+        // 叠加所有命中的自动分类规则，与手动指定分类共存
+        for (entity in categoryDao.getAllCategoriesSnapshot()) {
+            val category = entity.toDomain()
+            if (category.autoRule?.matches(book) == true) {
+                resolvedCategoryIds.add(category.id)
+            }
+        }
+
+        if (resolvedCategoryIds.isNotEmpty()) {
+            categoryDao.insertBookCategoryCrossRefs(
+                resolvedCategoryIds.map { BookCategoryCrossRef(bookId = bookId, categoryId = it) }
+            )
+        }
+    }
+
     private suspend fun persistImportedBook(
         payload: ParsedBookPayload,
         displayName: String,
@@ -890,10 +919,16 @@ class BookLibraryService(
             )
             bookDao.upsertProgress(progressEntity)
 
-            bindCategoriesIfPresent(bookId, categoryName, initialCategoryIds)
+            val importedBook = bookEntity.copy(id = bookId).toDomain(manifestEntity)
+            bindCategoriesForImportedBook(
+                bookId = bookId,
+                book = importedBook,
+                categoryName = categoryName,
+                categoryIds = initialCategoryIds
+            )
 
             Triple(
-                bookEntity.copy(id = bookId).toDomain(manifestEntity),
+                importedBook,
                 chaptersToInsert.map { it.toDomain() },
                 progressEntity.toDomain()
             )

@@ -116,6 +116,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.Category
+import com.dollchestra.aperire.domain.library.CategoryAutoRule
+import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
 import com.dollchestra.aperire.ui.components.book.BookCardDefaults
 import com.dollchestra.aperire.ui.components.book.BookCover
 import com.dollchestra.aperire.ui.components.book.CoverBlurBackdrop
@@ -172,7 +174,11 @@ sealed interface BookDetailAction {
     data object ResetProgress : BookDetailAction
     data class CopyText(val label: String, val text: String) : BookDetailAction
     data class SetCategories(val categoryIds: List<Long>) : BookDetailAction
-    data class CreateAndAssignCategory(val name: String) : BookDetailAction
+    data class CreateAndAssignCategory(
+        val name: String,
+        val autoRule: CategoryAutoRule? = null,
+        val applyToExistingBooks: Boolean = false
+    ) : BookDetailAction
     data class DeleteBookmark(val bookmarkId: Long) : BookDetailAction
 }
 
@@ -258,9 +264,11 @@ fun BookDetailScreen(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
+    val allBooks by viewModel.allBooks.collectAsState()
 
     BookDetailContent(
         uiState = uiState,
+        allBooks = allBooks,
         onAction = { action ->
             when (action) {
                 BookDetailAction.Back -> onBack()
@@ -273,7 +281,11 @@ fun BookDetailScreen(
                 BookDetailAction.ResetProgress -> viewModel.resetProgress()
                 is BookDetailAction.CopyText -> copyToClipboard(context, action.label, action.text)
                 is BookDetailAction.SetCategories -> viewModel.setBookCategories(action.categoryIds)
-                is BookDetailAction.CreateAndAssignCategory -> viewModel.createAndAssignCategory(action.name)
+                is BookDetailAction.CreateAndAssignCategory -> viewModel.createAndAssignCategory(
+                    name = action.name,
+                    autoRule = action.autoRule,
+                    applyToExistingBooks = action.applyToExistingBooks
+                )
                 is BookDetailAction.DeleteBookmark -> viewModel.deleteBookmark(action.bookmarkId)
             }
         }
@@ -284,10 +296,12 @@ fun BookDetailScreen(
 fun BookDetailContent(
     uiState: BookDetailUiState,
     onAction: (BookDetailAction) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    allBooks: List<Book> = emptyList()
 ) {
     var showResetDialog by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
+    var showCreateCategorySheet by remember { mutableStateOf(false) }
 
     if (showResetDialog) {
         AperireConfirmDialog(
@@ -309,10 +323,38 @@ fun BookDetailContent(
             allCategories = readyState.allCategories,
             assignedCategories = readyState.bookCategories,
             onDismissRequest = { showCategoryDialog = false },
-            onCreateCategory = { name -> onAction(BookDetailAction.CreateAndAssignCategory(name)) },
+            onRequestCreateCategory = {
+                showCategoryDialog = false
+                showCreateCategorySheet = true
+            },
             onConfirm = { selectedIds ->
                 onAction(BookDetailAction.SetCategories(selectedIds))
                 showCategoryDialog = false
+            }
+        )
+    }
+
+    if (showCreateCategorySheet && readyState != null) {
+        val existingNames = remember(readyState.allCategories) {
+            readyState.allCategories.map { it.name }.toSet()
+        }
+        CategoryEditorSheet(
+            books = allBooks,
+            existingCategoryNames = existingNames,
+            onDismissRequest = {
+                showCreateCategorySheet = false
+                showCategoryDialog = true
+            },
+            onConfirm = { result ->
+                onAction(
+                    BookDetailAction.CreateAndAssignCategory(
+                        name = result.name,
+                        autoRule = result.autoRule,
+                        applyToExistingBooks = result.applyToExistingBooks
+                    )
+                )
+                showCreateCategorySheet = false
+                showCategoryDialog = true
             }
         )
     }
@@ -1630,7 +1672,7 @@ private fun BookDetailCategoryDialog(
     allCategories: List<Category>,
     assignedCategories: List<Category>,
     onDismissRequest: () -> Unit,
-    onCreateCategory: (String) -> Unit,
+    onRequestCreateCategory: () -> Unit,
     onConfirm: (List<Long>) -> Unit
 ) {
     var selectedIds by remember {
@@ -1639,14 +1681,20 @@ private fun BookDetailCategoryDialog(
     var knownIds by remember {
         mutableStateOf(allCategories.map { it.id }.toSet())
     }
-    var newCategoryName by remember { mutableStateOf("") }
 
-    LaunchedEffect(allCategories) {
+    var knownAssignedIds by remember {
+        mutableStateOf(assignedCategories.map { it.id }.toSet())
+    }
+
+    LaunchedEffect(allCategories, assignedCategories) {
         val currentIds = allCategories.map { it.id }.toSet()
-        val newlyAdded = currentIds - knownIds
-        if (newlyAdded.isNotEmpty()) {
-            selectedIds = selectedIds + newlyAdded
+        val newlyAddedCategories = currentIds - knownIds
+        val currentAssigned = assignedCategories.map { it.id }.toSet()
+        val newlyAssigned = currentAssigned - knownAssignedIds
+        if (newlyAddedCategories.isNotEmpty() || newlyAssigned.isNotEmpty()) {
+            selectedIds = selectedIds + newlyAddedCategories + newlyAssigned
             knownIds = currentIds
+            knownAssignedIds = currentAssigned
         }
     }
 
@@ -1709,30 +1757,17 @@ private fun BookDetailCategoryDialog(
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                TextButton(
+                    onClick = onRequestCreateCategory,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    OutlinedTextField(
-                        value = newCategoryName,
-                        onValueChange = { newCategoryName = it },
-                        singleLine = true,
-                        placeholder = { Text(stringResource(R.string.book_detail_category_new_hint)) },
-                        modifier = Modifier.weight(1f)
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
                     )
-                    IconButton(
-                        enabled = newCategoryName.isNotBlank(),
-                        onClick = {
-                            onCreateCategory(newCategoryName)
-                            newCategoryName = ""
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = stringResource(R.string.book_detail_category_create)
-                        )
-                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.bookshelf_add_category_title))
                 }
             }
         },

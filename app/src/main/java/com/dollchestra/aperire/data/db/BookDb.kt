@@ -295,6 +295,9 @@ interface BookDao {
     @Query("SELECT * FROM books ORDER BY lastReadAt DESC")
     fun getAllBooks(): Flow<List<BookEntity>>
 
+    @Query("SELECT * FROM books")
+    suspend fun getAllBooksSnapshot(): List<BookEntity>
+
     @Query("SELECT sourceUri, originalFileName, title, fileSize, fileHash FROM books")
     suspend fun getBookFingerprints(): List<BookFingerprintProjection>
 

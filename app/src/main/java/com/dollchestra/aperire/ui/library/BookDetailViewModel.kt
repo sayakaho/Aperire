@@ -23,16 +23,19 @@ import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import com.dollchestra.aperire.domain.book.formatFileSize
 import com.dollchestra.aperire.domain.library.BookReadingHistorySummary
 import com.dollchestra.aperire.domain.library.Category
+import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.domain.library.buildBookReadingHistorySummary
 import com.dollchestra.aperire.ui.components.book.FlatTocItem
 import com.dollchestra.aperire.ui.components.book.flattenAllNodes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -185,6 +188,13 @@ class BookDetailViewModel(
     )
     val uiState: StateFlow<BookDetailUiState> = _uiState.asStateFlow()
 
+    val allBooks: StateFlow<List<Book>> = bookRepository.getAllBooks()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
     @Volatile
     private var latestSnapshot: LiveDetailSnapshot? = null
 
@@ -334,12 +344,20 @@ class BookDetailViewModel(
         }
     }
 
-    fun createAndAssignCategory(name: String) {
-        val trimmed = name.trim()
-        if (trimmed.isEmpty()) return
+    fun createAndAssignCategory(
+        name: String,
+        autoRule: CategoryAutoRule? = null,
+        applyToExistingBooks: Boolean = false
+    ) {
+        val sanitized = Category.sanitizeName(name)
+        if (sanitized.isEmpty()) return
         viewModelScope.launch {
-            val category = categoryRepository.getOrCreateCategory(trimmed)
-            categoryRepository.addBookToCategory(bookId, category.id)
+            val saved = categoryRepository.createCategory(
+                name = sanitized,
+                autoRule = autoRule,
+                applyToExistingBooks = applyToExistingBooks
+            )
+            categoryRepository.addBookToCategory(bookId, saved.category.id)
         }
     }
 

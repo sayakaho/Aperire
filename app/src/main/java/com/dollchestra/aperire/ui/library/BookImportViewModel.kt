@@ -12,9 +12,10 @@ import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
+import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookManagementSettings
-import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.Category
+import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
 import kotlinx.coroutines.CancellationException
@@ -345,10 +346,17 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         private const val MIN_SCAN_DWELL_MS = 450L
     }
 
+    private val bookRepository = AppDataRegistry.bookRepository(application)
     private val bookLibraryService = AppDataRegistry.bookLibraryService(application)
     private val categoryRepository = AppDataRegistry.categoryRepository(application)
     private val bookManagementStore = AppDataRegistry.bookManagementSettingsStore(application)
-    private val settingsStore = AppDataRegistry.bookshelfSettingsStore(application)
+
+    val bookshelfBooks: StateFlow<List<Book>> = bookRepository.getAllBooks()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
     private val selectionCoordinator = BookImportSelectionCoordinator()
     private val _importingStage = MutableStateFlow<ImportWorkspaceStage.Importing?>(null)
@@ -357,13 +365,10 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
 
     init {
         viewModelScope.launch {
-            val currentActiveCat = settingsStore.selectedCategoryFlow.first()
-            if (currentActiveCat is BookshelfCategory.Custom) {
-                val matchingCat = categoryRepository.getAllCategories().first().firstOrNull { it.name == currentActiveCat.name }
-                if (matchingCat != null) {
-                    _selectedCategoryIds.update { current ->
-                        if (current.isEmpty()) setOf(matchingCat.id) else current
-                    }
+            val activeCategoryId = categoryRepository.getSelectedCategoryId()
+            if (activeCategoryId != null) {
+                _selectedCategoryIds.update { current ->
+                    if (current.isEmpty()) setOf(activeCategoryId) else current
                 }
             }
         }
@@ -674,16 +679,22 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    /**
-     * 为待导入书籍快捷新建分类并追加至已选分类集合。
-     */
-    fun createCategoryForImport(name: String, onCreated: ((Long) -> Unit)? = null) {
-        val sanitized = name.replace("\n", "").replace("\r", "").trim()
+    fun createCategoryForImport(
+        name: String,
+        autoRule: CategoryAutoRule? = null,
+        applyToExistingBooks: Boolean = false,
+        onCreated: ((Long) -> Unit)? = null
+    ) {
+        val sanitized = Category.sanitizeName(name)
         if (sanitized.isEmpty()) return
         viewModelScope.launch {
-            val category = categoryRepository.getOrCreateCategory(sanitized)
-            _selectedCategoryIds.update { it + category.id }
-            onCreated?.invoke(category.id)
+            val saved = categoryRepository.createCategory(
+                name = sanitized,
+                autoRule = autoRule,
+                applyToExistingBooks = applyToExistingBooks
+            )
+            _selectedCategoryIds.update { it + saved.category.id }
+            onCreated?.invoke(saved.category.id)
         }
     }
 

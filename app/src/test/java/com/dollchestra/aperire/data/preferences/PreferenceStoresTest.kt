@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import org.robolectric.RuntimeEnvironment
-import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.FontClassification
@@ -110,26 +109,6 @@ class PreferenceStoresTest {
         store.removeScanDirectory(testDir)
         settings = store.settingsFlow.first()
         assertFalse(settings.scanDirectories.contains(testDir))
-    }
-
-    @Test
-    fun bookshelfStore_selectedCategoryCoherence() = runBlocking {
-        val store = BookshelfSettingsStore(context)
-
-        store.selectCategory(BookshelfCategory.Custom("科幻"))
-        assertEquals(BookshelfCategory.Custom("科幻"), store.selectedCategoryFlow.first())
-
-        store.syncSelectedCategoryOnRename("其他分类", "奇幻")
-        assertEquals(BookshelfCategory.Custom("科幻"), store.selectedCategoryFlow.first())
-
-        store.syncSelectedCategoryOnRename("科幻", " 硬核科幻\n ")
-        assertEquals(BookshelfCategory.Custom("硬核科幻"), store.selectedCategoryFlow.first())
-
-        store.clearSelectedCategoryIfDeleted("其他分类")
-        assertEquals(BookshelfCategory.Custom("硬核科幻"), store.selectedCategoryFlow.first())
-
-        store.clearSelectedCategoryIfDeleted(" 硬核科幻 ")
-        assertEquals(BookshelfCategory.All, store.selectedCategoryFlow.first())
     }
 
     @Test

@@ -1,0 +1,725 @@
+@file:OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class
+)
+
+package com.dollchestra.aperire.ui.components.category
+
+import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.library.Category
+import com.dollchestra.aperire.domain.library.CategoryAutoRule
+import com.dollchestra.aperire.domain.library.CategoryRuleCondition
+import com.dollchestra.aperire.domain.library.CategoryRuleField
+import com.dollchestra.aperire.domain.library.CategoryRuleMatchMode
+import com.dollchestra.aperire.domain.library.CategoryRuleOperator
+import com.dollchestra.aperire.domain.library.CategoryRuleSuggestions
+import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
+import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
+import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
+import com.dollchestra.aperire.ui.designsystem.kit.LocalSegmentedShape
+import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
+
+private const val MAX_FILTERED_SUGGESTIONS = 12
+private val FieldTextShape = RoundedCornerShape(14.dp)
+
+data class CategoryEditorResult(
+    val name: String,
+    val autoRule: CategoryAutoRule?,
+    val applyToExistingBooks: Boolean
+)
+
+private data class ConditionDraftRow(
+    val rowId: Long,
+    val condition: CategoryRuleCondition
+)
+
+@Composable
+fun CategoryEditorSheet(
+    books: List<Book>,
+    existingCategoryNames: Set<String>,
+    editingCategory: Category? = null,
+    onDismissRequest: () -> Unit,
+    onConfirm: (CategoryEditorResult) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isEditing = editingCategory != null
+
+    val initialRule = editingCategory?.autoRule
+    var nameInput by remember(editingCategory?.id) {
+        mutableStateOf(editingCategory?.name.orEmpty())
+    }
+    var ruleEnabled by remember(editingCategory?.id) {
+        mutableStateOf(initialRule?.enabled == true && initialRule.conditions.isNotEmpty())
+    }
+    var matchMode by remember(editingCategory?.id) {
+        mutableStateOf(initialRule?.matchMode ?: CategoryRuleMatchMode.ALL)
+    }
+    var nextRowId by remember(editingCategory?.id) {
+        mutableLongStateOf((initialRule?.conditions?.size?.toLong() ?: 0L) + 1L)
+    }
+    var conditionRows by remember(editingCategory?.id) {
+        val seed = initialRule?.conditions.orEmpty()
+        mutableStateOf(
+            if (seed.isNotEmpty()) {
+                seed.mapIndexed { index, condition -> ConditionDraftRow(index.toLong() + 1L, condition) }
+            } else {
+                listOf(ConditionDraftRow(1L, CategoryRuleCondition()))
+            }
+        )
+    }
+    var applyToExistingBooks by remember(editingCategory?.id) {
+        mutableStateOf(true)
+    }
+
+    val suggestions = remember(books) { CategoryRuleSuggestions.fromBooks(books) }
+    val sanitizedName = Category.sanitizeName(nameInput)
+    val isDuplicateName = remember(sanitizedName, existingCategoryNames, editingCategory) {
+        sanitizedName.isNotEmpty() && existingCategoryNames.any { existing ->
+            existing.equals(sanitizedName, ignoreCase = true) &&
+                !existing.equals(editingCategory?.name, ignoreCase = true)
+        }
+    }
+
+    val draftRule = remember(ruleEnabled, matchMode, conditionRows) {
+        if (!ruleEnabled) {
+            null
+        } else {
+            CategoryAutoRule(
+                enabled = true,
+                matchMode = matchMode,
+                conditions = conditionRows.map { it.condition }
+            )
+        }
+    }
+    val hasInvalidRegex = remember(draftRule) { draftRule?.hasInvalidRegex() == true }
+    val normalizedRule = remember(draftRule) { draftRule?.normalized() }
+    val matchedBookCount = remember(normalizedRule, books) {
+        if (normalizedRule == null || !normalizedRule.isActive || books.isEmpty()) {
+            0
+        } else {
+            books.count { normalizedRule.matches(it) }
+        }
+    }
+
+    val canSubmit = sanitizedName.isNotEmpty() && !isDuplicateName && !hasInvalidRegex
+
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+        shape = SheetShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+        ) {
+            Text(
+                text = stringResource(
+                    if (isEditing) R.string.bookshelf_edit_category_title
+                    else R.string.bookshelf_add_category_title
+                ),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 14.dp)
+            )
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it },
+                    label = { Text(stringResource(R.string.bookshelf_add_category_hint)) },
+                    singleLine = true,
+                    isError = isDuplicateName,
+                    supportingText = if (isDuplicateName) {
+                        { Text(stringResource(R.string.bookshelf_settings_category_exists)) }
+                    } else {
+                        null
+                    },
+                    trailingIcon = if (nameInput.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { nameInput = "" }) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.bookshelf_category_clear_input)
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    shape = FieldTextShape,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                SegmentedGroup(
+                    containerColor = MaterialTheme.colorScheme.surfaceBright,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    item(key = "rule_toggle") {
+                        SegmentedSwitchItem(
+                            title = stringResource(R.string.bookshelf_category_rule_title),
+                            subtitle = stringResource(R.string.bookshelf_category_rule_desc),
+                            icon = Icons.Default.AutoAwesome,
+                            checked = ruleEnabled,
+                            onCheckedChange = { enabled ->
+                                ruleEnabled = enabled
+                                if (enabled && conditionRows.isEmpty()) {
+                                    val id = ++nextRowId
+                                    conditionRows = listOf(ConditionDraftRow(id, CategoryRuleCondition()))
+                                }
+                            }
+                        )
+                    }
+
+                    item(key = "match_mode", visible = ruleEnabled) {
+                        MatchModeSegmentedRow(
+                            matchMode = matchMode,
+                            onMatchModeChange = { matchMode = it }
+                        )
+                    }
+
+                    items(
+                        items = conditionRows,
+                        key = { it.rowId },
+                        visible = { ruleEnabled }
+                    ) { row ->
+                        ConditionEditorSegmentedRow(
+                            condition = row.condition,
+                            suggestions = suggestions.forField(row.condition.field),
+                            canRemove = conditionRows.size > 1,
+                            onConditionChange = { updated ->
+                                conditionRows = conditionRows.map {
+                                    if (it.rowId == row.rowId) it.copy(condition = updated) else it
+                                }
+                            },
+                            onRemove = {
+                                conditionRows = conditionRows.filterNot { it.rowId == row.rowId }
+                            }
+                        )
+                    }
+
+                    item(key = "add_condition", visible = ruleEnabled) {
+                        ExpressiveSegmentedListItem(
+                            onClick = {
+                                val id = ++nextRowId
+                                conditionRows = conditionRows + ConditionDraftRow(id, CategoryRuleCondition())
+                            },
+                            leadingContent = {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        ) {
+                            Text(
+                                text = stringResource(R.string.bookshelf_category_rule_add_condition),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = normalizedRule != null && normalizedRule.isActive,
+                    enter = fadeIn(MotionTokens.SmoothPlacementFloat) + expandVertically(MotionTokens.SmoothPlacementIntSize),
+                    exit = fadeOut(MotionTokens.SmoothPlacementFloat) + shrinkVertically(MotionTokens.SmoothPlacementIntSize)
+                ) {
+                    RuleMatchPreviewSection(
+                        matchedBookCount = matchedBookCount,
+                        applyToExistingBooks = applyToExistingBooks,
+                        onApplyToExistingChange = { applyToExistingBooks = it }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 16.dp)
+            ) {
+                TextButton(onClick = onDismissRequest) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+                Button(
+                    enabled = canSubmit,
+                    onClick = {
+                        onConfirm(
+                            CategoryEditorResult(
+                                name = sanitizedName,
+                                autoRule = normalizedRule,
+                                applyToExistingBooks = applyToExistingBooks && matchedBookCount > 0
+                            )
+                        )
+                    }
+                ) {
+                    Text(
+                        stringResource(
+                            if (isEditing) R.string.bookshelf_category_save_action
+                            else R.string.bookshelf_category_create_action
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MatchModeSegmentedRow(
+    matchMode: CategoryRuleMatchMode,
+    onMatchModeChange: (CategoryRuleMatchMode) -> Unit
+) {
+    val shape = LocalSegmentedShape.current ?: RoundedCornerShape(16.dp)
+    val containerColor = defaultSegmentedContainerColor()
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(containerColor)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        ButtonGroup(
+            items = CategoryRuleMatchMode.entries,
+            selectedItem = matchMode,
+            onItemSelected = onMatchModeChange,
+            variant = ButtonGroupVariant.Connected,
+            itemLabel = { stringResource(it.labelRes) },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun ConditionEditorSegmentedRow(
+    condition: CategoryRuleCondition,
+    suggestions: List<String>,
+    canRemove: Boolean,
+    onConditionChange: (CategoryRuleCondition) -> Unit,
+    onRemove: () -> Unit
+) {
+    val shape = LocalSegmentedShape.current ?: RoundedCornerShape(16.dp)
+    val containerColor = defaultSegmentedContainerColor()
+    val isRegexInvalid = condition.isRegexInvalid()
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(containerColor)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            RuleOptionPillDropdown(
+                selectedValue = condition.field,
+                options = CategoryRuleField.entries,
+                labelProvider = { stringResource(it.labelRes) },
+                onSelected = { nextField ->
+                    val nextOperator = if (condition.operator in nextField.supportedOperators) {
+                        condition.operator
+                    } else {
+                        nextField.supportedOperators.first()
+                    }
+                    val nextValue = when {
+                        nextField == CategoryRuleField.Format -> {
+                            BookFormat.fromExtension(condition.trimmedValue)?.extension
+                                ?: BookFormat.EPUB.extension
+                        }
+                        condition.field == CategoryRuleField.Format -> ""
+                        else -> condition.value
+                    }
+                    onConditionChange(
+                        condition.copy(
+                            field = nextField,
+                            operator = nextOperator,
+                            value = nextValue
+                        )
+                    )
+                }
+            )
+
+            val supportedOperators = condition.field.supportedOperators
+            if (supportedOperators.size > 1) {
+                RuleOptionPillDropdown(
+                    selectedValue = condition.operator,
+                    options = supportedOperators,
+                    labelProvider = { stringResource(it.labelRes) },
+                    onSelected = { nextOp ->
+                        onConditionChange(condition.copy(operator = nextOp))
+                    },
+                    useSecondaryContainer = true
+                )
+            } else {
+                Surface(
+                    shape = PillShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ) {
+                    Text(
+                        text = stringResource(supportedOperators.first().labelRes),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            if (canRemove) {
+                IconButton(
+                    onClick = onRemove,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = stringResource(R.string.bookshelf_category_rule_remove_condition),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+
+        if (condition.field == CategoryRuleField.Format) {
+            val selectedFormat = BookFormat.fromExtension(condition.trimmedValue) ?: BookFormat.EPUB
+            ButtonGroup(
+                items = BookFormat.entries,
+                selectedItem = selectedFormat,
+                onItemSelected = { format ->
+                    onConditionChange(
+                        condition.copy(
+                            operator = CategoryRuleOperator.EQUALS,
+                            value = format.extension
+                        )
+                    )
+                },
+                variant = ButtonGroupVariant.Connected,
+                itemLabel = { it.displayName },
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            OutlinedTextField(
+                value = condition.value,
+                onValueChange = { onConditionChange(condition.copy(value = it)) },
+                placeholder = {
+                    Text(
+                        stringResource(
+                            if (condition.operator == CategoryRuleOperator.REGEX) {
+                                R.string.bookshelf_category_rule_regex_hint
+                            } else {
+                                R.string.bookshelf_category_rule_value_hint
+                            }
+                        )
+                    )
+                },
+                singleLine = true,
+                isError = isRegexInvalid,
+                supportingText = if (isRegexInvalid) {
+                    { Text(stringResource(R.string.bookshelf_category_rule_invalid_regex)) }
+                } else {
+                    null
+                },
+                trailingIcon = if (condition.value.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { onConditionChange(condition.copy(value = "")) }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.bookshelf_category_clear_input),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+                shape = FieldTextShape,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            val filteredSuggestions = remember(suggestions, condition.value, condition.operator) {
+                if (suggestions.isEmpty() || condition.operator == CategoryRuleOperator.REGEX) {
+                    emptyList()
+                } else {
+                    val query = condition.trimmedValue
+                    suggestions
+                        .asSequence()
+                        .filter { candidate ->
+                            !candidate.equals(query, ignoreCase = true) &&
+                                (query.isEmpty() || candidate.contains(query, ignoreCase = true))
+                        }
+                        .take(MAX_FILTERED_SUGGESTIONS)
+                        .toList()
+                }
+            }
+
+            if (filteredSuggestions.isNotEmpty()) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(items = filteredSuggestions, key = { it }) { candidate ->
+                        SuggestionChip(
+                            onClick = { onConditionChange(condition.copy(value = candidate)) },
+                            label = {
+                                Text(
+                                    text = candidate,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> RuleOptionPillDropdown(
+    selectedValue: T,
+    options: List<T>,
+    labelProvider: @Composable (T) -> String,
+    onSelected: (T) -> Unit,
+    useSecondaryContainer: Boolean = false
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val containerColor = if (useSecondaryContainer) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.tertiaryContainer
+    }
+    val contentColor = if (useSecondaryContainer) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onTertiaryContainer
+    }
+
+    Box {
+        Surface(
+            onClick = { expanded = true },
+            shape = PillShape,
+            color = containerColor,
+            contentColor = contentColor
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)
+            ) {
+                Text(
+                    text = labelProvider(selectedValue),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.width(2.dp))
+                Icon(
+                    imageVector = Icons.Default.ArrowDropDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        AperirePopoverMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            alignment = PopoverAlignment.Start,
+            width = 180.dp
+        ) {
+            options.forEach { option ->
+                AperireMenuItem(
+                    text = labelProvider(option),
+                    selected = option == selectedValue,
+                    onClick = {
+                        onSelected(option)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RuleMatchPreviewSection(
+    matchedBookCount: Int,
+    applyToExistingBooks: Boolean,
+    onApplyToExistingChange: (Boolean) -> Unit
+) {
+    SegmentedGroup(
+        containerColor = MaterialTheme.colorScheme.surfaceBright,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        item(key = "match_preview") {
+            val shape = LocalSegmentedShape.current ?: RoundedCornerShape(16.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(defaultSegmentedContainerColor())
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.LibraryBooks,
+                    contentDescription = null,
+                    tint = if (matchedBookCount > 0) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = if (matchedBookCount > 0) {
+                        pluralStringResource(
+                            R.plurals.bookshelf_category_rule_match_preview,
+                            matchedBookCount,
+                            matchedBookCount
+                        )
+                    } else {
+                        stringResource(R.string.bookshelf_category_rule_match_none)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (matchedBookCount > 0) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+        }
+
+        item(key = "apply_existing", visible = matchedBookCount > 0) {
+            SegmentedSwitchItem(
+                title = stringResource(R.string.bookshelf_category_rule_apply_existing),
+                subtitle = stringResource(R.string.bookshelf_category_rule_apply_existing_desc),
+                checked = applyToExistingBooks,
+                onCheckedChange = onApplyToExistingChange
+            )
+        }
+    }
+}
+
+@get:StringRes
+val CategoryRuleMatchMode.labelRes: Int
+    get() = when (this) {
+        CategoryRuleMatchMode.ALL -> R.string.bookshelf_category_rule_match_all
+        CategoryRuleMatchMode.ANY -> R.string.bookshelf_category_rule_match_any
+    }
+
+@get:StringRes
+val CategoryRuleField.labelRes: Int
+    get() = when (this) {
+        CategoryRuleField.Author -> R.string.bookshelf_category_rule_field_author
+        CategoryRuleField.Subject -> R.string.bookshelf_category_rule_field_subject
+        CategoryRuleField.Title -> R.string.bookshelf_category_rule_field_title
+        CategoryRuleField.Series -> R.string.bookshelf_category_rule_field_series
+        CategoryRuleField.Publisher -> R.string.bookshelf_category_rule_field_publisher
+        CategoryRuleField.Format -> R.string.bookshelf_category_rule_field_format
+        CategoryRuleField.SourcePath -> R.string.bookshelf_category_rule_field_source_path
+    }
+
+@get:StringRes
+val CategoryRuleOperator.labelRes: Int
+    get() = when (this) {
+        CategoryRuleOperator.CONTAINS -> R.string.bookshelf_category_rule_op_contains
+        CategoryRuleOperator.EQUALS -> R.string.bookshelf_category_rule_op_equals
+        CategoryRuleOperator.NOT_CONTAINS -> R.string.bookshelf_category_rule_op_not_contains
+        CategoryRuleOperator.REGEX -> R.string.bookshelf_category_rule_op_regex
+    }
