@@ -126,6 +126,7 @@ import com.dollchestra.aperire.ui.components.book.TocPane
 import com.dollchestra.aperire.ui.components.book.TopNodeRail
 import com.dollchestra.aperire.ui.components.book.rememberTocNavigationState
 import com.dollchestra.aperire.ui.components.book.resolveCoverFile
+import com.dollchestra.aperire.ui.components.book.resolveCoverTargetSizePx
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
@@ -619,10 +620,14 @@ fun BookDetailContent(
                                         clip = false
                                     }
                             ) {
+                                val heroCoverSizePx = remember(density) {
+                                    resolveCoverTargetSizePx(HERO_COVER_WIDTH, density)
+                                }
                                 BookCover(
                                     book = book,
                                     skeuomorphic = false,
                                     border = BorderStroke(1.dp, borderColor),
+                                    targetSizePx = heroCoverSizePx,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }

@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +60,7 @@ import com.dollchestra.aperire.ui.components.book.BookCover
 import com.dollchestra.aperire.ui.components.book.CoverBlurBackdrop
 import com.dollchestra.aperire.ui.components.book.CoverBlurScrim
 import com.dollchestra.aperire.ui.components.book.resolveCoverFile
+import com.dollchestra.aperire.ui.components.book.resolveCoverTargetSizePx
 import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
@@ -172,6 +174,8 @@ internal fun AsymmetricOverlapSpread(
             }
         }
 
+        val density = LocalDensity.current
+        val coverTargetSizePx = remember(density) { resolveCoverTargetSizePx(88.dp, density) }
         val baseTiltDeg = if (coverOnRight) 4.2f else -4.2f
         Box(
             modifier = Modifier
@@ -191,6 +195,7 @@ internal fun AsymmetricOverlapSpread(
                 book = node.book,
                 skeuomorphic = displayConfig.skeuomorphicCover,
                 isOpeningAsCover = openAsCover,
+                targetSizePx = coverTargetSizePx,
                 modifier = Modifier.width(88.dp),
             )
         }
@@ -272,6 +277,8 @@ internal fun MilestoneFullBleedSpread(
                         },
                 )
 
+                val density = LocalDensity.current
+                val coverTargetSizePx = remember(density) { resolveCoverTargetSizePx(96.dp, density) }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -282,6 +289,7 @@ internal fun MilestoneFullBleedSpread(
                         book = node.book,
                         skeuomorphic = displayConfig.skeuomorphicCover,
                         isOpeningAsCover = openAsCover,
+                        targetSizePx = coverTargetSizePx,
                         modifier = Modifier.width(96.dp),
                     )
 
@@ -420,6 +428,8 @@ private fun CompanionFoliageTile(
                 .fillMaxWidth()
                 .clip(ExpressiveShapes.medium),
         ) {
+            val density = LocalDensity.current
+            val coverTargetSizePx = remember(density) { resolveCoverTargetSizePx(42.dp, density) }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -430,6 +440,7 @@ private fun CompanionFoliageTile(
                     book = node.book,
                     skeuomorphic = skeuomorphicCover,
                     isOpeningAsCover = openAsCover,
+                    targetSizePx = coverTargetSizePx,
                     modifier = Modifier.width(42.dp),
                 )
 

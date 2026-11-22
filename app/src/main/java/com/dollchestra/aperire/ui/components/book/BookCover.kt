@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -294,13 +296,15 @@ fun BookCoverArtwork(
     val ratioModifier = if (enforceAspectRatio) modifier.aspectRatio(BUNKOBON_ASPECT_RATIO) else modifier
 
     if (coverFile != null) {
-        val request = remember(context, coverFile, targetSizePx) {
-            buildCoverImageRequest(context, coverFile, targetSizePx)
+        val decodeSizePx = remember(targetSizePx) { resolveCoverDecodeSize(targetSizePx) }
+        val request = remember(context, coverFile, decodeSizePx) {
+            buildCoverImageRequest(context, coverFile, decodeSizePx)
         }
         AsyncImage(
             model = request,
             contentDescription = title,
             contentScale = ContentScale.Crop,
+            filterQuality = FilterQuality.High,
             onError = { decodeFailed = true },
             modifier = ratioModifier
                 .clip(shape)
@@ -461,8 +465,49 @@ fun resolveCoverFile(
     }
 }
 
+private const val COVER_MICRO_MAX_WIDTH_PX = 170
+private const val COVER_STANDARD_MAX_WIDTH_PX = 360
+private const val COVER_LARGE_MAX_WIDTH_PX = 540
+private const val COVER_XLARGE_SUPERSAMPLE_FACTOR = 1.25f
+private const val COVER_XLARGE_MAX_WIDTH_PX = 1080
+private val COVER_DECODE_TIER_MICRO = IntSize(288, 408)
+private val COVER_DECODE_TIER_STANDARD = IntSize(540, 764)
+private val COVER_DECODE_TIER_LARGE = IntSize(768, 1086)
+
+fun resolveCoverTargetSizePx(width: Dp, density: Density): IntSize {
+    val widthPx = with(density) { width.toPx() }.roundToInt().coerceAtLeast(1)
+    val heightPx = (widthPx / BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
+    return IntSize(widthPx, heightPx)
+}
+
 /**
- * 预热封面缩略图至 Coil 内存缓存。指定 [targetSizePx] 时与视图卡片使用完全一致的缓存键。
+ * 将显示目标像素映射至阶梯清晰度分桶，保留约 1.4x~2.0x 超采样余量供 GPU Bicubic 高质量缩小，
+ * 并统一书架、列表、历史与转场的内存缓存键。
+ */
+internal fun resolveCoverDecodeSize(targetSizePx: IntSize?): IntSize {
+    if (targetSizePx == null || targetSizePx.width <= 0 || targetSizePx.height <= 0) {
+        return COVER_DECODE_TIER_STANDARD
+    }
+    val effectiveWidthPx = maxOf(
+        targetSizePx.width,
+        (targetSizePx.height * BUNKOBON_ASPECT_RATIO).roundToInt()
+    )
+    return when {
+        effectiveWidthPx <= COVER_MICRO_MAX_WIDTH_PX -> COVER_DECODE_TIER_MICRO
+        effectiveWidthPx <= COVER_STANDARD_MAX_WIDTH_PX -> COVER_DECODE_TIER_STANDARD
+        effectiveWidthPx <= COVER_LARGE_MAX_WIDTH_PX -> COVER_DECODE_TIER_LARGE
+        else -> {
+            val widthPx = (effectiveWidthPx * COVER_XLARGE_SUPERSAMPLE_FACTOR)
+                .roundToInt()
+                .coerceAtMost(COVER_XLARGE_MAX_WIDTH_PX)
+            val heightPx = (widthPx / BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
+            IntSize(widthPx, heightPx)
+        }
+    }
+}
+
+/**
+ * 预热封面缩略图至 Coil 内存缓存。按统一清晰度分桶构建请求，与视图卡片命中同一缓存键。
  */
 fun preloadBookCovers(
     context: Context,
@@ -472,25 +517,22 @@ fun preloadBookCovers(
     if (files.isEmpty()) return
     val appContext = context.applicationContext
     val imageLoader = appContext.imageLoader
+    val decodeSizePx = resolveCoverDecodeSize(targetSizePx)
     for (file in files) {
-        imageLoader.enqueue(buildCoverImageRequest(appContext, file, targetSizePx))
+        imageLoader.enqueue(buildCoverImageRequest(appContext, file, decodeSizePx))
     }
 }
 
 private fun buildCoverImageRequest(
     context: Context,
     file: File,
-    targetSizePx: IntSize?
+    decodeSizePx: IntSize
 ): ImageRequest = ImageRequest.Builder(context)
     .data(file)
     .crossfade(false)
-    .apply {
-        if (targetSizePx != null && targetSizePx.width > 0 && targetSizePx.height > 0) {
-            size(targetSizePx.width, targetSizePx.height)
-            scale(CoilScale.FILL)
-            precision(Precision.INEXACT)
-        }
-    }
+    .size(decodeSizePx.width, decodeSizePx.height)
+    .scale(CoilScale.FILL)
+    .precision(Precision.EXACT)
     .build()
 
 // endregion
