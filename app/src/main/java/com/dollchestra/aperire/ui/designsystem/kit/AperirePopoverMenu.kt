@@ -52,8 +52,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 
 enum class AperireMenuItemVariant {
     Default,
@@ -141,12 +143,19 @@ fun AperirePopoverMenu(
         }
     }
 
+    val shadowLevel = AperireShadowLevel.Panel
     val positionProvider = remember(direction, alignment, gap, density) {
         val gapPx = with(density) { gap.roundToPx() }
+        val bleedHorizontalPx = with(density) { shadowLevel.bleedHorizontal.roundToPx() }
+        val bleedTopPx = with(density) { shadowLevel.bleedTop.roundToPx() }
+        val bleedBottomPx = with(density) { shadowLevel.bleedBottom.roundToPx() }
         AperireAnchorPositionProvider(
             direction = direction,
             alignment = alignment,
             gapPx = gapPx,
+            bleedHorizontalPx = bleedHorizontalPx,
+            bleedTopPx = bleedTopPx,
+            bleedBottomPx = bleedBottomPx,
             onPlacementResolved = { currentPlacementResolved(it) }
         )
     }
@@ -159,17 +168,9 @@ fun AperirePopoverMenu(
             dismissOnClickOutside = expanded
         )
     ) {
-        Surface(
-            shape = ExpressiveShapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            shadowElevation = 6.dp,
-            border = BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-            ),
-            modifier = modifier
-                .width(width)
+        // 外层承接缩放与透明度离屏层并预留阴影安全留白，避免 Popup 窗口与 alpha 离屏层裁切 2D 阴影。
+        Box(
+            modifier = Modifier
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
@@ -180,7 +181,20 @@ fun AperirePopoverMenu(
                         TransformOrigin(0.5f, 0f)
                     }
                 }
+                .padding(shadowLevel.bleedInsets)
         ) {
+            Surface(
+                shape = ExpressiveShapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                ),
+                modifier = modifier
+                    .width(width)
+                    .aperireDropShadow(shape = ExpressiveShapes.large, level = shadowLevel)
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -234,6 +248,7 @@ fun AperirePopoverMenu(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -351,6 +366,9 @@ private class AperireAnchorPositionProvider(
     private val direction: PopoverDirection,
     private val alignment: PopoverAlignment,
     private val gapPx: Int,
+    private val bleedHorizontalPx: Int,
+    private val bleedTopPx: Int,
+    private val bleedBottomPx: Int,
     private val onPlacementResolved: (ResolvedPopoverPlacement) -> Unit
 ) : PopupPositionProvider {
     override fun calculatePosition(
@@ -359,18 +377,22 @@ private class AperireAnchorPositionProvider(
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize
     ): IntOffset {
-        val x = when (alignment) {
+        val cardWidth = (popupContentSize.width - bleedHorizontalPx * 2).coerceAtLeast(0)
+        val cardHeight = (popupContentSize.height - bleedTopPx - bleedBottomPx).coerceAtLeast(0)
+
+        val desiredCardX = when (alignment) {
             PopoverAlignment.Start -> anchorBounds.left
-            PopoverAlignment.Center -> anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2
-            PopoverAlignment.End -> anchorBounds.right - popupContentSize.width
-        }.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+            PopoverAlignment.Center -> anchorBounds.left + (anchorBounds.width - cardWidth) / 2
+            PopoverAlignment.End -> anchorBounds.right - cardWidth
+        }
+        val x = (desiredCardX - bleedHorizontalPx)
+            .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
 
         val spaceAbove = (anchorBounds.top - gapPx).coerceAtLeast(0)
         val spaceBelow = (windowSize.height - anchorBounds.bottom - gapPx).coerceAtLeast(0)
-        val contentHeight = popupContentSize.height
 
-        val fitsAbove = spaceAbove >= contentHeight
-        val fitsBelow = spaceBelow >= contentHeight
+        val fitsAbove = spaceAbove >= cardHeight
+        val fitsBelow = spaceBelow >= cardHeight
 
         val placement = when (direction) {
             PopoverDirection.Auto -> {
@@ -402,20 +424,12 @@ private class AperireAnchorPositionProvider(
 
         onPlacementResolved(placement)
 
-        val y = when (placement) {
-            ResolvedPopoverPlacement.Above -> {
-                (anchorBounds.top - contentHeight - gapPx).coerceIn(
-                    0,
-                    (windowSize.height - contentHeight).coerceAtLeast(0)
-                )
-            }
-            ResolvedPopoverPlacement.Below -> {
-                (anchorBounds.bottom + gapPx).coerceIn(
-                    0,
-                    (windowSize.height - contentHeight).coerceAtLeast(0)
-                )
-            }
+        val desiredCardY = when (placement) {
+            ResolvedPopoverPlacement.Above -> anchorBounds.top - cardHeight - gapPx
+            ResolvedPopoverPlacement.Below -> anchorBounds.bottom + gapPx
         }
+        val y = (desiredCardY - bleedTopPx)
+            .coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0))
 
         return IntOffset(x, y)
     }

@@ -63,8 +63,10 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.MagneticDetentResult
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -161,9 +163,9 @@ fun ReaderProgressPanel(
 
     val infoIslandBgColor by animateColorAsState(
         targetValue = if (isDragging) {
-            MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.96f)
+            MaterialTheme.colorScheme.inverseSurface
         } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f)
+            MaterialTheme.colorScheme.surfaceContainerHighest
         },
         animationSpec = MotionTokens.smoothPlacement(),
         label = "info_island_bg"
@@ -195,6 +197,12 @@ fun ReaderProgressPanel(
         label = "info_island_scale"
     )
 
+    val infoIslandDragElevation by animateFloatAsState(
+        targetValue = if (isDragging) 1f else 0f,
+        animationSpec = MotionTokens.smoothPlacement(),
+        label = "info_island_drag_elevation"
+    )
+
     val tapeTransitionSpec: AnimatedContentTransitionScope<Int>.() -> ContentTransform = {
         if (targetState > initialState) {
             (slideInHorizontally(
@@ -223,19 +231,30 @@ fun ReaderProgressPanel(
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = AperireShadowLevel.Floating.bleedTop)
     ) {
-        Surface(
-            shape = PillShape,
-            color = infoIslandBgColor,
-            shadowElevation = if (isDragging) 8.dp else 3.dp,
-            modifier = Modifier
-                .graphicsLayer {
-                    scaleX = infoIslandScale
-                    scaleY = infoIslandScale
-                }
-                .padding(bottom = 8.dp)
-        ) {
+        Box(modifier = Modifier.padding(bottom = 8.dp)) {
+            Surface(
+                shape = PillShape,
+                color = infoIslandBgColor,
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = infoIslandScale
+                        scaleY = infoIslandScale
+                    }
+                    .aperireDropShadow(
+                        shape = PillShape,
+                        level = AperireShadowLevel.Card,
+                        alpha = 1f - infoIslandDragElevation
+                    )
+                    .aperireDropShadow(
+                        shape = PillShape,
+                        level = AperireShadowLevel.Floating,
+                        alpha = infoIslandDragElevation
+                    )
+            ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
@@ -348,6 +367,7 @@ fun ReaderProgressPanel(
                 }
             }
         }
+        }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -367,13 +387,20 @@ fun ReaderProgressPanel(
                 enabled = canPrevChapter,
                 shape = CircleShape,
                 color = if (canPrevChapter) {
-                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.95f)
+                    MaterialTheme.colorScheme.surfaceContainerHighest
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.50f)
                 },
                 tonalElevation = if (canPrevChapter) 4.dp else 0.dp,
-                shadowElevation = if (canPrevChapter) 6.dp else 0.dp,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier
+                    .size(40.dp)
+                    .then(
+                        if (canPrevChapter) {
+                            Modifier.aperireDropShadow(shape = CircleShape, level = AperireShadowLevel.Panel)
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -394,10 +421,11 @@ fun ReaderProgressPanel(
 
             Surface(
                 shape = PillShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.95f),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 tonalElevation = 4.dp,
-                shadowElevation = 6.dp,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .aperireDropShadow(shape = PillShape, level = AperireShadowLevel.Panel)
             ) {
                 Slider(
                     value = displayProgress.coerceIn(0f, 1f),
@@ -475,13 +503,20 @@ fun ReaderProgressPanel(
                 enabled = canNextChapter,
                 shape = CircleShape,
                 color = if (canNextChapter) {
-                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.95f)
+                    MaterialTheme.colorScheme.surfaceContainerHighest
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.50f)
                 },
                 tonalElevation = if (canNextChapter) 4.dp else 0.dp,
-                shadowElevation = if (canNextChapter) 6.dp else 0.dp,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier
+                    .size(40.dp)
+                    .then(
+                        if (canNextChapter) {
+                            Modifier.aperireDropShadow(shape = CircleShape, level = AperireShadowLevel.Panel)
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 Box(
                     contentAlignment = Alignment.Center,

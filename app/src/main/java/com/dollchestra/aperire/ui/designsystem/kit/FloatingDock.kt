@@ -48,9 +48,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.DockShape
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 
 object DockMetrics {
     val Height: Dp = 58.dp
@@ -63,15 +65,21 @@ object DockMetrics {
 fun FloatingDockSurface(
     modifier: Modifier = Modifier,
     shape: Shape = DockShape,
-    color: Color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
-    shadowElevation: Dp = 8.dp,
+    color: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    shadowLevel: AperireShadowLevel? = AperireShadowLevel.Floating,
     content: @Composable () -> Unit
 ) {
+    val shadowModifier = if (shadowLevel != null) {
+        Modifier.aperireDropShadow(shape = shape, level = shadowLevel)
+    } else {
+        Modifier
+    }
     Surface(
         shape = shape,
         color = color,
-        shadowElevation = shadowElevation,
-        modifier = modifier.height(DockMetrics.Height)
+        modifier = modifier
+            .height(DockMetrics.Height)
+            .then(shadowModifier)
     ) {
         content()
     }

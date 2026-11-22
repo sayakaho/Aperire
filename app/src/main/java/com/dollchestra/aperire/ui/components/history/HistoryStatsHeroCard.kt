@@ -62,10 +62,12 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.domain.stats.WeeklyActivityBar
 import com.dollchestra.aperire.ui.components.formatReadingDuration
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccent
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.accentColors
+import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 import com.dollchestra.aperire.ui.designsystem.theme.rememberDayOfWeekNames
 import kotlinx.coroutines.isActive
 import java.time.DayOfWeek
@@ -142,7 +144,6 @@ fun HistoryStatsHeroCard(
         shape = ExpressiveShapes.extraLarge,
         color = colorScheme.surfaceContainer,
         tonalElevation = 2.dp,
-        shadowElevation = 2.dp,
         border = BorderStroke(
             width = 0.75.dp,
             color = colorScheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.18f)
@@ -153,7 +154,10 @@ fun HistoryStatsHeroCard(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .clip(ExpressiveShapes.extraLarge)
+            .aperireDropShadow(
+                shape = ExpressiveShapes.extraLarge,
+                level = AperireShadowLevel.Subtle
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -57,8 +58,10 @@ import com.dollchestra.aperire.domain.reader.SelectionAnchorMath
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 
 @Composable
 fun ReaderSelectionToolbar(
@@ -94,6 +97,11 @@ fun ReaderSelectionToolbar(
         SelectionAnchorMath.VerticalPlacement.BELOW -> TransformOrigin(0.5f, 0f)
     }
 
+    val density = LocalDensity.current
+    val shadowLevel = AperireShadowLevel.Floating
+    val bleedHorizontalPx = with(density) { shadowLevel.bleedHorizontal.toPx() }
+    val bleedTopPx = with(density) { shadowLevel.bleedTop.toPx() }
+
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(animationSpec = MotionTokens.smoothPlacement()) + scaleIn(
@@ -107,18 +115,20 @@ fun ReaderSelectionToolbar(
             targetScale = 0.9f
         ),
         modifier = modifier.graphicsLayer {
-            translationX = position.x
-            translationY = position.y
+            translationX = position.x - bleedHorizontalPx
+            translationY = position.y - bleedTopPx
         }
     ) {
-        Surface(
-            shape = PillShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            shadowElevation = 8.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-            modifier = Modifier.onSizeChanged { onSizeMeasured?.invoke(it) }
-        ) {
+        Box(modifier = Modifier.padding(shadowLevel.bleedInsets)) {
+            Surface(
+                shape = PillShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .aperireDropShadow(shape = PillShape, level = shadowLevel)
+                    .onSizeChanged { onSizeMeasured?.invoke(it) }
+            ) {
             Row(
                 modifier = Modifier
                     .height(44.dp)
@@ -278,6 +288,7 @@ fun ReaderSelectionToolbar(
                     }
                 }
             }
+        }
         }
     }
 }

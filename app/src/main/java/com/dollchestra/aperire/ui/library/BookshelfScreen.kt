@@ -187,6 +187,7 @@ import kotlin.math.min
 private val BOOKSHELF_CONTENT_TOP_SPACING = 6.dp
 private val BOOKSHELF_GRID_ITEM_SPACING = 12.dp
 private val BOOKSHELF_LIST_ITEM_SPACING = 10.dp
+private val BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT = AperireScaffoldDefaults.FeatherThreshold
 private const val BOOKSHELF_TOP_ANCHOR_KEY = "_bookshelf_top_anchor"
 
 sealed interface BookshelfAction {
@@ -2138,10 +2139,10 @@ private fun BookshelfItemCanvas(
     }
     val anchoredListPadding = remember(contentPadding, layoutDirection) {
         PaddingValues(
-            start = contentPadding.calculateStartPadding(layoutDirection),
-            top = (contentPadding.calculateTopPadding() - BOOKSHELF_LIST_ITEM_SPACING).coerceAtLeast(0.dp),
-            end = contentPadding.calculateEndPadding(layoutDirection),
-            bottom = contentPadding.calculateBottomPadding()
+            start = (contentPadding.calculateStartPadding(layoutDirection) - BookCardDefaults.ListShadowBleedHorizontal).coerceAtLeast(0.dp),
+            top = (contentPadding.calculateTopPadding() - BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT - BookCardDefaults.ListShadowBleedTop).coerceAtLeast(0.dp),
+            end = (contentPadding.calculateEndPadding(layoutDirection) - BookCardDefaults.ListShadowBleedHorizontal).coerceAtLeast(0.dp),
+            bottom = (contentPadding.calculateBottomPadding() - BookCardDefaults.ListShadowBleedBottom).coerceAtLeast(0.dp)
         )
     }
 
@@ -2275,11 +2276,11 @@ private fun BookshelfItemCanvas(
         LazyColumn(
             state = listState,
             contentPadding = anchoredListPadding,
-            verticalArrangement = Arrangement.spacedBy(BOOKSHELF_LIST_ITEM_SPACING),
             modifier = modifier.fillMaxSize()
         ) {
+            // 高度匹配顶栏羽化阈值，同时稳定首项锚点并保持顶部羽化滚动偏移连续递进。
             item(key = BOOKSHELF_TOP_ANCHOR_KEY, contentType = "top_anchor") {
-                Spacer(modifier = Modifier.fillMaxWidth().height(0.dp))
+                Spacer(modifier = Modifier.fillMaxWidth().height(BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT))
             }
             items(
                 items = items,

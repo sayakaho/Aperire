@@ -41,7 +41,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -84,10 +83,12 @@ import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 import com.dollchestra.aperire.ui.designsystem.theme.bookCoverShape
 import com.dollchestra.aperire.ui.navigation.coverAnchor
 import kotlin.math.roundToInt
@@ -96,6 +97,14 @@ import kotlin.math.roundToInt
 
 object BookCardDefaults {
     val ListCardHeight: Dp = 140.dp
+    /**
+     * 列表卡片外层阴影安全留白，由外层 [Modifier.animateItem] 容器承载以确保离屏淡入淡出不裁切 2D 阴影。
+     * 上下留白之和等于列表项 10.dp 视觉间距，调用方需从列表 contentPadding / spacedBy 中等量扣减。
+     */
+    val ListShadowBleedHorizontal: Dp = AperireShadowLevel.Card.bleedHorizontal
+    val ListShadowBleedTop: Dp = AperireShadowLevel.Card.bleedTop
+    val ListShadowBleedBottom: Dp = AperireShadowLevel.Card.bleedBottom
+    val ListShadowBleed: PaddingValues = AperireShadowLevel.Card.bleedInsets
     private val ListCardCoverVerticalPadding: Dp = 12.dp
     private val DarkCutEdgeColor = Color.White.copy(alpha = 0.08f)
     private val LightCutEdgeColor = Color.Black.copy(alpha = 0.05f)
@@ -386,7 +395,8 @@ private fun ListBookCard(
         selectionState = selectionState,
         isInSelectionMode = isInSelectionMode,
         showCardShadow = style.showCardShadow,
-        modifier = modifier.height(BookCardDefaults.ListCardHeight),
+        modifier = modifier,
+        cardModifier = Modifier.height(BookCardDefaults.ListCardHeight),
         onPressDown = onPressDown,
         prewarmKey = if (onPressDown != null) book.id to isOpeningAsCover else null
     ) {
@@ -841,6 +851,7 @@ private fun ListCardShell(
     isInSelectionMode: Boolean,
     showCardShadow: Boolean,
     modifier: Modifier = Modifier,
+    cardModifier: Modifier = Modifier,
     onPressDown: (() -> Unit)? = null,
     prewarmKey: Any? = onPressDown,
     content: @Composable BoxScope.() -> Unit
@@ -852,31 +863,38 @@ private fun ListCardShell(
         label = "list_card_select_scale"
     )
 
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val cutEdgeColor = BookCardDefaults.rememberCutEdgeColor()
-    val defaultBorder = remember(cutEdgeColor, showCardShadow) {
-        if (!showCardShadow) BorderStroke(0.5.dp, cutEdgeColor) else null
-    }
     val containerColorState = rememberAnimatedListContainerColorState(selectionState)
-    val shadowElevation = if (showCardShadow) 3.dp else 0.dp
+    val shadowModifier = remember(showCardShadow, isDark) {
+        if (showCardShadow) {
+            Modifier.aperireDropShadow(shape = cardShape, level = AperireShadowLevel.Card, isDark = isDark)
+        } else {
+            Modifier
+        }
+    }
+    val borderModifier = remember(showCardShadow, cutEdgeColor) {
+        if (showCardShadow) Modifier else Modifier.border(BorderStroke(0.5.dp, cutEdgeColor), cardShape)
+    }
 
-    Surface(
-        shape = cardShape,
-        shadowElevation = shadowElevation,
-        color = Color.Transparent,
-        border = defaultBorder,
+    // 外层承载 animateItem 等布局动画修饰符并预留阴影留白，避免离屏 alpha 合成裁切外扩阴影。
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                val scale = selectScaleState.value
-                scaleX = scale
-                scaleY = scale
-            }
+            .padding(BookCardDefaults.ListShadowBleed)
     ) {
         Box(
-            modifier = Modifier
+            modifier = cardModifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    val scale = selectScaleState.value
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .then(shadowModifier)
                 .clip(cardShape)
                 .drawBehind { drawRect(containerColorState.value) }
+                .then(borderModifier)
                 .onPressDownPrewarm(onPressDown, key = prewarmKey, guardScroll = true)
                 .combinedClickable(
                     onClick = onClick,
@@ -1061,42 +1079,42 @@ private fun SelectionBadge(
         label = "selection_badge_border"
     )
 
-    Surface(
-        shape = CircleShape,
-        color = backgroundColor,
-        border = BorderStroke(1.5.dp, borderColor),
-        shadowElevation = 2.dp,
-        modifier = modifier.size(24.dp)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(24.dp)
+            .aperireDropShadow(shape = CircleShape, level = AperireShadowLevel.Subtle)
+            .clip(CircleShape)
+            .background(backgroundColor)
+            .border(BorderStroke(1.5.dp, borderColor), CircleShape)
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            AnimatedVisibility(
-                visible = isActive,
-                enter = fadeIn(animationSpec = MotionTokens.snappyToggle()) +
-                    scaleIn(
-                        initialScale = 0.5f,
-                        animationSpec = MotionTokens.snappyToggle()
-                    ),
-                exit = fadeOut(animationSpec = MotionTokens.snappyToggle()) +
-                    scaleOut(
-                        targetScale = 0.5f,
-                        animationSpec = MotionTokens.snappyToggle()
-                    )
-            ) {
-                Icon(
-                    imageVector = if (state == CardSelectionState.Partial) {
-                        Icons.Default.Remove
-                    } else {
-                        Icons.Default.Check
-                    },
-                    contentDescription = null,
-                    tint = if (state == CardSelectionState.Partial) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onPrimary
-                    },
-                    modifier = Modifier.size(16.dp)
+        AnimatedVisibility(
+            visible = isActive,
+            enter = fadeIn(animationSpec = MotionTokens.snappyToggle()) +
+                scaleIn(
+                    initialScale = 0.5f,
+                    animationSpec = MotionTokens.snappyToggle()
+                ),
+            exit = fadeOut(animationSpec = MotionTokens.snappyToggle()) +
+                scaleOut(
+                    targetScale = 0.5f,
+                    animationSpec = MotionTokens.snappyToggle()
                 )
-            }
+        ) {
+            Icon(
+                imageVector = if (state == CardSelectionState.Partial) {
+                    Icons.Default.Remove
+                } else {
+                    Icons.Default.Check
+                },
+                contentDescription = null,
+                tint = if (state == CardSelectionState.Partial) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onPrimary
+                },
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }

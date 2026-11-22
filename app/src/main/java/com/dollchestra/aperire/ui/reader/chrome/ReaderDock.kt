@@ -100,9 +100,11 @@ import com.dollchestra.aperire.domain.reader.ReaderDockAction
 import com.dollchestra.aperire.domain.reader.ReaderDockMath
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -262,20 +264,21 @@ fun ReaderDock(
             }
         }
 
+        val panelShadowBleedH = AperireShadowLevel.Panel.bleedHorizontal
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .displayCutoutPadding()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 20.dp, vertical = DockMetrics.BottomMargin)
+                .padding(horizontal = 20.dp - panelShadowBleedH, vertical = DockMetrics.BottomMargin)
                 .onPlaced { reorderState.root = it },
             contentAlignment = Alignment.BottomCenter
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .widthIn(max = 560.dp)
+                    .widthIn(max = 560.dp + panelShadowBleedH * 2)
                     .fillMaxWidth()
             ) {
                 AnimatedContent(
@@ -348,30 +351,53 @@ fun ReaderDock(
                                 canNextChapter = canNextChapter,
                                 onProgressChange = onProgressChange,
                                 onPrevChapter = onPrevChapter,
-                                onNextChapter = onNextChapter
+                                onNextChapter = onNextChapter,
+                                modifier = Modifier.padding(horizontal = panelShadowBleedH)
                             )
                         }
                         ReaderDockPanel.MoreActions -> {
-                            ActionPanelSection(
-                                overflowActions = overflowActions,
-                                reorderState = reorderState,
-                                reorderEnabled = isReorderActive,
-                                onDismissRequest = { onSelectPanel(ReaderDockPanel.Progress) },
+                            Box(
+                                contentAlignment = Alignment.BottomCenter,
                                 modifier = Modifier
-                                    .widthIn(max = 480.dp)
                                     .fillMaxWidth()
-                                    .padding(bottom = 10.dp)
-                            )
+                                    .padding(
+                                        start = panelShadowBleedH,
+                                        end = panelShadowBleedH,
+                                        top = AperireShadowLevel.Panel.bleedTop,
+                                        bottom = 10.dp
+                                    )
+                            ) {
+                                ActionPanelSection(
+                                    overflowActions = overflowActions,
+                                    reorderState = reorderState,
+                                    reorderEnabled = isReorderActive,
+                                    onDismissRequest = { onSelectPanel(ReaderDockPanel.Progress) },
+                                    modifier = Modifier
+                                        .widthIn(max = 480.dp)
+                                        .fillMaxWidth()
+                                )
+                            }
                         }
                         is ReaderDockPanel.ActionConfig -> {
-                            ActionConfigPanelContainer(
-                                action = panel.action,
-                                content = actionConfigContent,
+                            Box(
+                                contentAlignment = Alignment.BottomCenter,
                                 modifier = Modifier
-                                    .widthIn(max = 480.dp)
                                     .fillMaxWidth()
-                                    .padding(bottom = 10.dp)
-                            )
+                                    .padding(
+                                        start = panelShadowBleedH,
+                                        end = panelShadowBleedH,
+                                        top = AperireShadowLevel.Panel.bleedTop,
+                                        bottom = 10.dp
+                                    )
+                            ) {
+                                ActionConfigPanelContainer(
+                                    action = panel.action,
+                                    content = actionConfigContent,
+                                    modifier = Modifier
+                                        .widthIn(max = 480.dp)
+                                        .fillMaxWidth()
+                                )
+                            }
                         }
                     }
                 }
@@ -379,6 +405,7 @@ fun ReaderDock(
                 if (orderedActions.isNotEmpty()) {
                     FloatingDockSurface(
                         modifier = Modifier
+                            .padding(horizontal = panelShadowBleedH)
                             .widthIn(max = 480.dp)
                             .fillMaxWidth()
                     ) {
@@ -446,9 +473,11 @@ private fun ActionConfigPanelContainer(
         shape = ExpressiveShapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 6.dp,
-        shadowElevation = 6.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-        modifier = modifier
+        modifier = modifier.aperireDropShadow(
+            shape = ExpressiveShapes.large,
+            level = AperireShadowLevel.Panel
+        )
     ) {
         Box(
             modifier = Modifier
@@ -627,9 +656,13 @@ private fun ActionPanelSection(
         shape = ExpressiveShapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 6.dp,
-        shadowElevation = 6.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-        modifier = modifier.onPlaced { panelCoordinates = it }
+        modifier = modifier
+            .aperireDropShadow(
+                shape = ExpressiveShapes.large,
+                level = AperireShadowLevel.Panel
+            )
+            .onPlaced { panelCoordinates = it }
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

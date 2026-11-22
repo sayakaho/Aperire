@@ -30,9 +30,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 
 @Composable
 fun ReaderTopBar(
@@ -59,16 +61,21 @@ fun ReaderTopBar(
                 .fillMaxWidth()
                 .displayCutoutPadding()
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = AperireShadowLevel.Floating.bleedTop,
+                    bottom = AperireShadowLevel.Floating.bleedBottom
+                ),
             contentAlignment = Alignment.Center
         ) {
             Surface(
                 shape = PillShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
-                shadowElevation = 8.dp,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
+                    .aperireDropShadow(shape = PillShape, level = AperireShadowLevel.Floating)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

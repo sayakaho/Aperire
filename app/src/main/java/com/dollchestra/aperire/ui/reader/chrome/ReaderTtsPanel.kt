@@ -76,8 +76,10 @@ import com.dollchestra.aperire.domain.reader.TtsErrorReason
 import com.dollchestra.aperire.domain.reader.TtsPlaybackState
 import com.dollchestra.aperire.domain.reader.TtsPlaybackStatus
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -553,16 +555,15 @@ fun ReaderTtsMiniBar(
             contentAlignment = Alignment.BottomCenter
         ) {
             Surface(
+                onClick = onOpenPanel,
                 shape = PillShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 tonalElevation = 6.dp,
-                shadowElevation = 6.dp,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                 modifier = Modifier
                     .widthIn(max = 400.dp)
                     .fillMaxWidth()
-                    .clip(PillShape)
-                    .clickable(onClick = onOpenPanel)
+                    .aperireDropShadow(shape = PillShape, level = AperireShadowLevel.Panel)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.settings
 
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +54,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
@@ -64,7 +66,10 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedColors
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedShapes
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 
 sealed interface CategoryManagementAction {
     data class AddCategory(val name: String) : CategoryManagementAction
@@ -175,6 +180,11 @@ fun CategoryManagementContent(
                     key = { _, category -> category.id }
                 ) { index, category ->
                     val isBeingDragged = category.id == draggedCategoryId
+                    val dragLift by animateFloatAsState(
+                        targetValue = if (isBeingDragged) 1f else 0f,
+                        animationSpec = MotionTokens.SmoothPlacementFloat,
+                        label = "category_drag_lift"
+                    )
                     val shapes = ListItemDefaults.expressiveSegmentedShapes(index = index, count = displayCategories.size)
 
                     Box(
@@ -186,15 +196,20 @@ fun CategoryManagementContent(
                                     stiffness = Spring.StiffnessMediumLow
                                 )
                             )
-                            .zIndex(if (isBeingDragged) 10f else 1f)
+                            .zIndex(if (isBeingDragged || dragLift > 0.01f) 10f else 1f)
                             .graphicsLayer {
                                 if (isBeingDragged) {
                                     translationY = dragOffsetY
-                                    shadowElevation = 8.dp.toPx()
-                                    scaleX = 1.02f
-                                    scaleY = 1.02f
                                 }
+                                val scale = lerp(1f, 1.02f, dragLift)
+                                scaleX = scale
+                                scaleY = scale
                             }
+                            .aperireDropShadow(
+                                shape = shapes.shape,
+                                level = AperireShadowLevel.Floating,
+                                alpha = dragLift
+                            )
                     ) {
                         CategoryItemRow(
                             category = category,

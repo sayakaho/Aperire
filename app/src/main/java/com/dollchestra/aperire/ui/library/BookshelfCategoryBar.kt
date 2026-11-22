@@ -69,9 +69,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookshelfCategory
-import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.DockShape
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -145,17 +147,17 @@ fun BookshelfCategoryFloatingDock(
     val leftMaxFadePx = with(density) { 6.dp.toPx() }
     val rightMaxFadePx = with(density) { 12.dp.toPx() }
     val indicatorColor = MaterialTheme.colorScheme.primaryContainer
-    val dockBgColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.90f)
+    val dockBgColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val fadeColorsLeft = remember(dockBgColor) { listOf(dockBgColor, Color.Transparent) }
     val fadeColorsRight = remember(dockBgColor) { listOf(Color.Transparent, dockBgColor) }
 
     Surface(
         shape = DockShape,
         color = dockBgColor,
-        shadowElevation = 6.dp,
         modifier = modifier
             .fillMaxWidth()
             .height(CategoryDockMetrics.Height)
+            .aperireDropShadow(shape = DockShape, level = AperireShadowLevel.Panel)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

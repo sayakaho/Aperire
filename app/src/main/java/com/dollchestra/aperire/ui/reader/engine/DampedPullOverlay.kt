@@ -36,7 +36,10 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.domain.reader.DampedPullDirection
 import com.dollchestra.aperire.domain.reader.DampedPullStep
 import com.dollchestra.aperire.domain.reader.DampedPullTracker
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 
 private val INDICATOR_EDGE_MARGIN = 32.dp
 private const val BASE_OFFSET_DP = 28f
@@ -48,8 +51,6 @@ private val PROGRESS_SIZE = 44.dp
 private val ARROW_SIZE = 20.dp
 private val ELEVATION_ACTIVE = 10.dp
 private val ELEVATION_REST = 6.dp
-private val SHADOW_ACTIVE = 12.dp
-private val SHADOW_REST = 8.dp
 
 @Stable
 class DampedPullController(
@@ -218,6 +219,12 @@ fun DampedPullIndicator(
         label = "DampedContentColor"
     )
 
+    val activeShadowProgress by animateFloatAsState(
+        targetValue = if (isThresholdReached) 1f else 0f,
+        animationSpec = MotionTokens.SmoothPlacementFloat,
+        label = "DampedShadowProgress"
+    )
+
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(
@@ -260,8 +267,18 @@ fun DampedPullIndicator(
             shape = CircleShape,
             color = surfaceColor,
             tonalElevation = if (isThresholdReached) ELEVATION_ACTIVE else ELEVATION_REST,
-            shadowElevation = if (isThresholdReached) SHADOW_ACTIVE else SHADOW_REST,
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier
+                .padding(16.dp)
+                .aperireDropShadow(
+                    shape = CircleShape,
+                    level = AperireShadowLevel.Panel,
+                    alpha = 1f - activeShadowProgress
+                )
+                .aperireDropShadow(
+                    shape = CircleShape,
+                    level = AperireShadowLevel.Floating,
+                    alpha = activeShadowProgress
+                )
         ) {
             Box(
                 modifier = Modifier

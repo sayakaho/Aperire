@@ -66,12 +66,14 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
 import com.dollchestra.aperire.ui.designsystem.kit.rememberHapticLongClick
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccent
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.accentColors
+import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 import com.dollchestra.aperire.ui.navigation.LocalActiveCoverTransition
 import java.time.Instant
 import java.time.format.DateTimeFormatter
@@ -123,7 +125,6 @@ internal fun AsymmetricOverlapSpread(
             shape = ExpressiveShapes.large,
             color = colorScheme.surfaceContainer,
             tonalElevation = 2.dp,
-            shadowElevation = 2.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
@@ -131,7 +132,10 @@ internal fun AsymmetricOverlapSpread(
                     end = if (coverOnRight) COVER_OVERLAP_OFFSET_DP.dp else 0.dp,
                     top = 14.dp,
                 )
-                .clip(ExpressiveShapes.large),
+                .aperireDropShadow(
+                    shape = ExpressiveShapes.large,
+                    level = AperireShadowLevel.Subtle,
+                ),
         ) {
             Box(
                 modifier = Modifier
@@ -222,10 +226,12 @@ internal fun MilestoneFullBleedSpread(
             shape = ExpressiveShapes.extraLarge,
             color = colorScheme.surfaceContainer,
             tonalElevation = 3.dp,
-            shadowElevation = 4.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(ExpressiveShapes.extraLarge),
+                .aperireDropShadow(
+                    shape = ExpressiveShapes.extraLarge,
+                    level = AperireShadowLevel.Card,
+                ),
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 if (coverFile != null) {
