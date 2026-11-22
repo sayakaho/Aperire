@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.components.history
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -13,11 +14,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Info
@@ -42,9 +43,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -55,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.ReadingMilestoneKind
+import com.dollchestra.aperire.domain.library.ReadingTimeOfDay
 import com.dollchestra.aperire.domain.library.ReadingTimelineNode
 import com.dollchestra.aperire.ui.components.book.BookCover
 import com.dollchestra.aperire.ui.components.book.CoverBlurBackdrop
@@ -112,6 +117,7 @@ internal fun AsymmetricOverlapSpread(
     callbacks: SpecimenNodeCallbacks,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val isDark = colorScheme.surface.luminance() < 0.5f
     val isCoverTransitionActive = LocalActiveCoverTransition.current?.bookId == node.book.id
     val lastTimeText = remember(node.lastReadAt, displayConfig.timeFormatter) {
         displayConfig.timeFormatter.format(Instant.ofEpochMilli(node.lastReadAt))
@@ -127,6 +133,10 @@ internal fun AsymmetricOverlapSpread(
             shape = ExpressiveShapes.large,
             color = colorScheme.surfaceContainer,
             tonalElevation = 2.dp,
+            border = BorderStroke(
+                width = 0.75.dp,
+                color = colorScheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.18f),
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
@@ -313,33 +323,29 @@ internal fun MilestoneFullBleedSpread(
 @Composable
 internal fun CompanionFoliageCluster(
     nodes: List<ReadingTimelineNode>,
+    leadTimeOfDay: ReadingTimeOfDay,
+    leadAccentPair: ExpressiveAccentPair,
     displayConfig: ZineDisplayConfig,
     nodeBindingProvider: (ReadingTimelineNode) -> Pair<Boolean, SpecimenNodeCallbacks>,
 ) {
-    val rows = remember(nodes) { nodes.chunked(2) }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        rows.forEach { rowNodes ->
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                rowNodes.forEachIndexed { idx, node ->
-                    val (openAsCover, callbacks) = nodeBindingProvider(node)
-                    CompanionFoliageTile(
-                        node = node,
-                        skeuomorphicCover = displayConfig.skeuomorphicCover,
-                        openAsCover = openAsCover,
-                        timeFormatter = displayConfig.timeFormatter,
-                        callbacks = callbacks,
-                        modifier = Modifier
-                            .weight(1f)
-                            .offset(y = if (idx == 1) 8.dp else 0.dp),
-                    )
-                }
-                if (rowNodes.size == 1) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
+    val totalCount = nodes.size
+    Column(
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        nodes.forEachIndexed { idx, node ->
+            val (openAsCover, callbacks) = nodeBindingProvider(node)
+            CompanionFoliageTile(
+                node = node,
+                index = idx,
+                totalCount = totalCount,
+                leadTimeOfDay = leadTimeOfDay,
+                leadAccentPair = leadAccentPair,
+                skeuomorphicCover = displayConfig.skeuomorphicCover,
+                openAsCover = openAsCover,
+                timeFormatter = displayConfig.timeFormatter,
+                callbacks = callbacks,
+            )
         }
     }
 }
@@ -398,9 +404,20 @@ private fun SpecimenCardShell(
     }
 }
 
+private val COMPANION_RIBBON_SHAPE = RoundedCornerShape(
+    topStart = 14.dp,
+    bottomStart = 14.dp,
+    topEnd = 4.dp,
+    bottomEnd = 4.dp,
+)
+
 @Composable
 private fun CompanionFoliageTile(
     node: ReadingTimelineNode,
+    index: Int,
+    totalCount: Int,
+    leadTimeOfDay: ReadingTimeOfDay,
+    leadAccentPair: ExpressiveAccentPair,
     skeuomorphicCover: Boolean,
     openAsCover: Boolean,
     timeFormatter: DateTimeFormatter,
@@ -408,46 +425,264 @@ private fun CompanionFoliageTile(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val isDark = colorScheme.surface.luminance() < 0.5f
     val accentPair = rememberTimeOfDayPair(node.timeOfDay)
+    val isCoverTransitionActive = LocalActiveCoverTransition.current?.bookId == node.book.id
     val timeText = remember(node.lastReadAt, timeFormatter) {
         timeFormatter.format(Instant.ofEpochMilli(node.lastReadAt))
     }
+    val density = LocalDensity.current
+    val coverTargetSizePx = remember(density) { resolveCoverTargetSizePx(34.dp, density) }
+    val ribbonStartColor = accentPair.container.copy(alpha = if (isDark) 0.48f else 0.44f)
+    val ribbonMidColor = accentPair.container.copy(alpha = 0.18f)
+    val stalkColor = lerp(colorScheme.outlineVariant, leadAccentPair.onContainer, 0.36f)
+        .copy(alpha = if (isDark) 0.56f else 0.48f)
+    val motifInkColor = lerp(colorScheme.outline, leadAccentPair.onContainer, 0.58f)
+        .copy(alpha = if (isDark) 0.76f else 0.66f)
+    val motifVeinColor = motifInkColor.copy(alpha = motifInkColor.alpha * 0.62f)
+    val motifWashColor = leadAccentPair.container.copy(alpha = if (isDark) 0.40f else 0.54f)
+    val coverTiltDeg = if (index % 2 == 0) -1.8f else 1.5f
+    val isFirst = index == 0
+    val isLast = index == totalCount - 1
 
-    SpecimenCardShell(
-        bookId = node.book.id,
-        openAsCover = openAsCover,
-        pressedScale = 0.96f,
-        callbacks = callbacks,
-        modifier = modifier,
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .drawWithCache {
+                val stemAxisX = 9.5.dp.toPx()
+                val nodeSign = if (index % 2 == 0) 1f else -1f
+                val nodeX = stemAxisX + nodeSign * 0.85.dp.toPx()
+                val nodeY = size.height * 0.50f
+                val topY = if (isFirst) (-10).dp.toPx() else (-3.5).dp.toPx()
+                val bottomY = if (isLast) {
+                    (nodeY + 18.dp.toPx()).coerceAtMost(size.height + 2.dp.toPx())
+                } else {
+                    size.height + 3.5.dp.toPx()
+                }
+
+                // 节间微弓主茎：上下衔接点锁定在 stemAxisX，保证多条伴随书间严丝合缝且富手绘弧度。
+                val upperStalkPath = Path().apply {
+                    moveTo(stemAxisX, topY)
+                    quadraticTo(
+                        stemAxisX + nodeSign * 0.55.dp.toPx(),
+                        (topY + nodeY) * 0.50f,
+                        nodeX,
+                        nodeY,
+                    )
+                }
+                val lowerStalkPath = Path().apply {
+                    moveTo(nodeX, nodeY)
+                    quadraticTo(
+                        stemAxisX + nodeSign * 0.45.dp.toPx(),
+                        (nodeY + bottomY) * 0.52f,
+                        stemAxisX,
+                        bottomY,
+                    )
+                }
+
+                val washPath = Path()
+                val outlinePath = Path()
+                val veinPath = Path()
+                val accentDots = mutableListOf<Pair<Offset, Float>>()
+                val nodeOrigin = Offset(nodeX, nodeY)
+
+                // 按当日主阅读时段呈现对应日式书签压花：朝・银杏 / 昼・笹竹 / 夕・红叶 / 夜・桔梗
+                when (leadTimeOfDay) {
+                    ReadingTimeOfDay.Dawn -> {
+                        val leafSize = (if (index % 2 == 0) 11.8f else 10.6f).dp.toPx()
+                        val angle = if (index % 2 == 0) -42f else -132f
+                        appendGinkgoLeaf(
+                            origin = nodeOrigin,
+                            sizePx = leafSize,
+                            angleDeg = angle,
+                            washPath = washPath,
+                            outlinePath = outlinePath,
+                            veinPath = veinPath,
+                        )
+                    }
+
+                    ReadingTimeOfDay.Day -> {
+                        // 竹节斜鞘 + 锐利三/两撇青竹叶
+                        outlinePath.moveTo(nodeX - 1.7.dp.toPx(), nodeY + 0.7.dp.toPx())
+                        outlinePath.lineTo(nodeX + 1.9.dp.toPx(), nodeY - 0.8.dp.toPx())
+                        appendBambooLeaf(
+                            origin = nodeOrigin,
+                            lengthPx = (if (index % 2 == 0) 12.2f else 11.0f).dp.toPx(),
+                            widthPx = 2.1.dp.toPx(),
+                            angleDeg = if (index % 2 == 0) -34f else -42f,
+                            curveSign = -1f,
+                            washPath = washPath,
+                            outlinePath = outlinePath,
+                            veinPath = veinPath,
+                        )
+                        if (index % 2 == 0) {
+                            appendBambooLeaf(
+                                origin = nodeOrigin,
+                                lengthPx = 9.4.dp.toPx(),
+                                widthPx = 1.7.dp.toPx(),
+                                angleDeg = 6f,
+                                curveSign = 1f,
+                                washPath = washPath,
+                                outlinePath = outlinePath,
+                            )
+                        }
+                        appendBambooLeaf(
+                            origin = nodeOrigin,
+                            lengthPx = 8.4.dp.toPx(),
+                            widthPx = 1.6.dp.toPx(),
+                            angleDeg = -134f,
+                            curveSign = 1f,
+                            washPath = washPath,
+                            outlinePath = outlinePath,
+                        )
+                    }
+
+                    ReadingTimeOfDay.Dusk -> {
+                        val mapleRadius = (if (index % 2 == 0) 10.4f else 9.2f).dp.toPx()
+                        val angle = if (index % 2 == 0) -38f else -128f
+                        appendMapleLeaf(
+                            origin = nodeOrigin,
+                            radiusPx = mapleRadius,
+                            angleDeg = angle,
+                            washPath = washPath,
+                            outlinePath = outlinePath,
+                            veinPath = veinPath,
+                        )
+                    }
+
+                    ReadingTimeOfDay.Night -> {
+                        // 偶数节盛放五角星形桔梗花冠，奇数节生出精致气球小花苞 + 对生细叶
+                        if (index % 2 == 0) {
+                            val blossomCenter = Offset(nodeX + 1.8.dp.toPx(), nodeY - 0.6.dp.toPx())
+                            appendKikyoBlossom(
+                                center = blossomCenter,
+                                radiusPx = 6.6.dp.toPx(),
+                                rotationDeg = -18f,
+                                washPath = washPath,
+                                outlinePath = outlinePath,
+                                veinPath = veinPath,
+                                accentDots = accentDots,
+                            )
+                        } else {
+                            appendKikyoBud(
+                                base = nodeOrigin,
+                                lengthPx = 9.2.dp.toPx(),
+                                angleDeg = -46f,
+                                washPath = washPath,
+                                outlinePath = outlinePath,
+                                veinPath = veinPath,
+                            )
+                            appendBambooLeaf(
+                                origin = nodeOrigin,
+                                lengthPx = 7.4.dp.toPx(),
+                                widthPx = 1.9.dp.toPx(),
+                                angleDeg = -138f,
+                                curveSign = 1f,
+                                washPath = washPath,
+                                outlinePath = outlinePath,
+                            )
+                        }
+                    }
+                }
+
+                val stalkStroke = Stroke(width = 1.0.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val outlineStroke = Stroke(width = 0.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val veinStroke = Stroke(width = 0.55.dp.toPx(), cap = StrokeCap.Round)
+                val upperBrush = if (isFirst) {
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.00f to stalkColor.copy(alpha = stalkColor.alpha * 0.65f),
+                            0.35f to stalkColor,
+                            1.00f to stalkColor,
+                        ),
+                        startY = topY,
+                        endY = nodeY,
+                    )
+                } else {
+                    null
+                }
+                val lowerFadeBrush = if (isLast) {
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.00f to stalkColor,
+                            0.45f to stalkColor.copy(alpha = stalkColor.alpha * 0.55f),
+                            1.00f to Color.Transparent,
+                        ),
+                        startY = nodeY,
+                        endY = bottomY,
+                    )
+                } else {
+                    null
+                }
+
+                onDrawBehind {
+                    if (upperBrush != null) {
+                        drawPath(path = upperStalkPath, brush = upperBrush, style = stalkStroke)
+                    } else {
+                        drawPath(path = upperStalkPath, color = stalkColor, style = stalkStroke)
+                    }
+                    if (lowerFadeBrush != null) {
+                        drawPath(path = lowerStalkPath, brush = lowerFadeBrush, style = stalkStroke)
+                    } else {
+                        drawPath(path = lowerStalkPath, color = stalkColor, style = stalkStroke)
+                    }
+                    drawPath(path = washPath, color = motifWashColor)
+                    drawPath(path = outlinePath, color = motifInkColor, style = outlineStroke)
+                    drawPath(path = veinPath, color = motifVeinColor, style = veinStroke)
+                    for ((dotCenter, dotRadius) in accentDots) {
+                        drawCircle(color = motifInkColor, radius = dotRadius, center = dotCenter)
+                    }
+                }
+            }
+            .padding(start = 24.dp),
     ) {
-        Surface(
-            shape = ExpressiveShapes.medium,
-            color = colorScheme.surfaceContainer,
-            tonalElevation = 1.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(ExpressiveShapes.medium),
+        SpecimenCardShell(
+            bookId = node.book.id,
+            openAsCover = openAsCover,
+            pressedScale = 0.975f,
+            callbacks = callbacks,
         ) {
-            val density = LocalDensity.current
-            val coverTargetSizePx = remember(density) { resolveCoverTargetSizePx(42.dp, density) }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .clip(COMPANION_RIBBON_SHAPE)
+                    .drawWithCache {
+                        val washBrush = Brush.horizontalGradient(
+                            colorStops = arrayOf(
+                                0.00f to ribbonStartColor,
+                                0.52f to ribbonMidColor,
+                                0.98f to Color.Transparent,
+                            ),
+                            startX = 0f,
+                            endX = size.width,
+                        )
+                        onDrawBehind {
+                            drawRect(brush = washBrush)
+                        }
+                    }
+                    .padding(start = 10.dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
             ) {
-                BookCover(
-                    book = node.book,
-                    skeuomorphic = skeuomorphicCover,
-                    isOpeningAsCover = openAsCover,
-                    targetSizePx = coverTargetSizePx,
-                    modifier = Modifier.width(42.dp),
-                )
+                Box(
+                    modifier = Modifier.graphicsLayer {
+                        if (!isCoverTransitionActive) {
+                            rotationZ = coverTiltDeg
+                        }
+                    },
+                ) {
+                    BookCover(
+                        book = node.book,
+                        skeuomorphic = skeuomorphicCover,
+                        isOpeningAsCover = openAsCover,
+                        targetSizePx = coverTargetSizePx,
+                        modifier = Modifier.width(34.dp),
+                    )
+                }
 
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(11.dp))
 
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(

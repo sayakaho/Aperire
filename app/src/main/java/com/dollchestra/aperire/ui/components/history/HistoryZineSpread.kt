@@ -222,9 +222,11 @@ private fun HistoryDayZineSpread(
             }
 
             if (companionNodes.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 CompanionFoliageCluster(
                     nodes = companionNodes,
+                    leadTimeOfDay = leadNode.timeOfDay,
+                    leadAccentPair = leadPair,
                     displayConfig = displayConfig,
                     nodeBindingProvider = callbacks::resolveNodeBinding,
                 )

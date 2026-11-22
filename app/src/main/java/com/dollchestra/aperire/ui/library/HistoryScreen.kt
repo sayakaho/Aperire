@@ -30,10 +30,12 @@ import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.ReadingDayCluster
 import com.dollchestra.aperire.domain.library.ReadingTimeOfDay
 import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
-import com.dollchestra.aperire.ui.components.history.ForegroundBokehPetalOverlay
+import com.dollchestra.aperire.ui.components.history.HistoryBotanicalBackdrop
+import com.dollchestra.aperire.ui.components.history.HistoryBotanicalForeground
 import com.dollchestra.aperire.ui.components.history.HistoryStatsHeroCard
 import com.dollchestra.aperire.ui.components.history.HistoryZineCallbacks
 import com.dollchestra.aperire.ui.components.history.historyZineItems
+import com.dollchestra.aperire.ui.components.history.rememberHistoryAtmosphereClock
 import com.dollchestra.aperire.ui.components.history.rememberZineDateFormatters
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
@@ -100,6 +102,9 @@ fun HistoryContent(
     val horizontalSafePadding = AperireScaffoldDefaults.ContentHorizontalPadding
     val itemHeightsPx = remember { mutableMapOf<Int, Int>() }
     val scrollParallaxState = remember { mutableFloatStateOf(0f) }
+    val ambientSecondsState = rememberHistoryAtmosphereClock(isAmbientActive = isAmbientActive)
+    val latestTimeOfDay = timeline.firstOrNull()?.nodes?.firstOrNull()?.timeOfDay
+        ?: ReadingTimeOfDay.Day
 
     // 缓存已滚过条目的实测像素高度，确保变高 Zine 跨栏滚动视差连续平滑且不触发重组。
     LaunchedEffect(listState, timeline) {
@@ -130,6 +135,12 @@ fun HistoryContent(
         modifier = modifier,
     ) { contentPadding ->
         Box(modifier = Modifier.fillMaxSize()) {
+            HistoryBotanicalBackdrop(
+                ambientSeconds = { ambientSecondsState.value },
+                scrollParallaxPx = { scrollParallaxState.floatValue },
+                timeOfDay = latestTimeOfDay,
+            )
+
             LazyColumn(
                 state = listState,
                 contentPadding = contentPadding,
@@ -183,12 +194,10 @@ fun HistoryContent(
             }
 
             if (timeline.isNotEmpty()) {
-                val latestTimeOfDay = timeline.firstOrNull()?.nodes?.firstOrNull()?.timeOfDay
-                    ?: ReadingTimeOfDay.Day
-                ForegroundBokehPetalOverlay(
+                HistoryBotanicalForeground(
+                    ambientSeconds = { ambientSecondsState.value },
                     scrollParallaxPx = { scrollParallaxState.floatValue },
                     timeOfDay = latestTimeOfDay,
-                    isAmbientActive = isAmbientActive,
                 )
             }
         }
