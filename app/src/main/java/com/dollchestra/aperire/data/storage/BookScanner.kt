@@ -24,6 +24,7 @@ class BookScanner(private val context: Context) {
 
     companion object {
         private const val TAG = "BookScanner"
+        private const val PROGRESS_EMIT_INTERVAL_MS = 100L
 
         fun extractDocumentId(uriString: String): String {
             val trimmed = uriString.trim()
@@ -158,7 +159,7 @@ class BookScanner(private val context: Context) {
                                         )
                                     )
                                     val now = SystemClock.uptimeMillis()
-                                    if (now - lastProgressEmitTime >= 60L) {
+                                    if (now - lastProgressEmitTime >= PROGRESS_EMIT_INTERVAL_MS) {
                                         lastProgressEmitTime = now
                                         lastEmittedCount = results.size
                                         onProgress?.invoke(results.size, currentDirName)

@@ -9,28 +9,20 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.rememberTransition
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,23 +33,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyItemScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.FolderOff
@@ -72,7 +58,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
@@ -94,15 +79,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.SpanStyle
@@ -112,39 +93,34 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.domain.book.formatFileSize
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
-import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
 import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuAction
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
-import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
-import com.dollchestra.aperire.ui.designsystem.kit.AperireInputDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.LocalSegmentedListItemShapes
-import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedShapes
-import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
-import com.dollchestra.aperire.ui.designsystem.theme.CardShape
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+
+private val SECTION_GROUP_GAP = 8.dp
+private const val STAGE_FADE_OUT_MS = 110
 
 internal sealed interface BookImportModal {
     data object None : BookImportModal
@@ -152,6 +128,20 @@ internal sealed interface BookImportModal {
         val initialTab: BookImportSettingsTab = BookImportSettingsTab.Sort
     ) : BookImportModal
     data object CreateCategory : BookImportModal
+}
+
+private enum class ImportStageKind {
+    Scanning,
+    Importing,
+    NoDirectories,
+    Empty,
+    Ready
+}
+
+private class RetainedStagePayload {
+    var scanning: ImportWorkspaceStage.Scanning = ImportWorkspaceStage.Scanning()
+    var importing: ImportWorkspaceStage.Importing = ImportWorkspaceStage.Importing()
+    var ready: ImportWorkspaceStage.Ready? = null
 }
 
 internal fun resolveBookImportModalOnStage(
@@ -169,9 +159,6 @@ internal fun openBookImportModal(
     return if (current == BookImportModal.None) target else current
 }
 
-/**
- * 书籍导入与目录同步全屏工作台界面。
- */
 @Composable
 fun BookImportScreen(
     viewModel: BookImportViewModel,
@@ -180,7 +167,6 @@ fun BookImportScreen(
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
-    val bookshelfBooks by viewModel.bookshelfBooks.collectAsState()
 
     val scanDirLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -220,7 +206,8 @@ fun BookImportScreen(
 
     BookImportContent(
         state = state,
-        bookshelfBooks = bookshelfBooks,
+        // Subscribe to the full library only while the category rule preview sheet is actually open.
+        bookshelfBooksProvider = { viewModel.bookshelfBooks.collectAsState().value },
         onBack = onBack,
         onRefreshScan = viewModel::refreshScan,
         onOpenFilePicker = {
@@ -253,15 +240,13 @@ fun BookImportScreen(
     )
 }
 
-/**
- * 书籍导入工作台内容区。
- */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BookImportContent(
     state: BookImportUiState,
     modifier: Modifier = Modifier,
     bookshelfBooks: List<Book> = emptyList(),
+    bookshelfBooksProvider: @Composable () -> List<Book> = { bookshelfBooks },
     allCategories: List<Category> = state.allCategories,
     mgmtSettings: BookManagementSettings = state.mgmtSettings,
     persistedUris: Set<String> = emptySet(),
@@ -297,435 +282,168 @@ fun BookImportContent(
     }
     val effectiveModal = resolveBookImportModalOnStage(activeModal, state.stage)
 
+    val retainedPayload = remember { RetainedStagePayload() }
+    val stageKind = when (val current = state.stage) {
+        is ImportWorkspaceStage.Scanning -> {
+            retainedPayload.scanning = current
+            ImportStageKind.Scanning
+        }
+        is ImportWorkspaceStage.Importing -> {
+            retainedPayload.importing = current
+            ImportStageKind.Importing
+        }
+        ImportWorkspaceStage.NoDirectories -> ImportStageKind.NoDirectories
+        ImportWorkspaceStage.Empty -> ImportStageKind.Empty
+        is ImportWorkspaceStage.Ready -> {
+            retainedPayload.ready = current
+            ImportStageKind.Ready
+        }
+    }
+
     AperireScaffold(
         title = stringResource(R.string.bookshelf_import_cd),
         actions = {
-            val hasSelectable = state.allSelectableBooks.isNotEmpty()
-            val canSelect = !state.isBusy && hasSelectable
-
-            IconButton(
-                onClick = onSelectAll,
-                enabled = canSelect
-            ) {
-                val isAllSelected = canSelect && state.selectedUris.size == state.allSelectableBooks.size
-                Icon(
-                    imageVector = Icons.Default.SelectAll,
-                    contentDescription = stringResource(R.string.book_import_select_all),
-                    tint = if (isAllSelected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-            }
-
-            IconButton(
-                onClick = onClearSelection,
-                enabled = canSelect && state.selectedUris.isNotEmpty()
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Deselect,
-                    contentDescription = stringResource(R.string.book_import_select_none),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            IconButton(
-                onClick = onRefreshScan,
-                enabled = !state.isBusy
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = stringResource(R.string.book_management_scan_now_button),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            IconButton(
-                onClick = {
+            ImportTopBarActions(
+                canSelect = !state.isBusy && state.allSelectableBooks.isNotEmpty(),
+                isAllSelected = !state.isBusy &&
+                    state.allSelectableBooks.isNotEmpty() &&
+                    state.selectedUris.size == state.allSelectableBooks.size,
+                hasSelection = state.selectedUris.isNotEmpty(),
+                isBusy = state.isBusy,
+                isImporting = isImporting,
+                onSelectAll = onSelectAll,
+                onClearSelection = onClearSelection,
+                onRefreshScan = onRefreshScan,
+                onOpenSettings = {
                     activeModal = openBookImportModal(
                         current = activeModal,
                         target = BookImportModal.Settings(BookImportSettingsTab.Sort),
                         stage = state.stage
                     )
-                },
-                enabled = !isImporting
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Tune,
-                    contentDescription = stringResource(R.string.bookshelf_import_settings_title),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+                }
+            )
         },
         bottomBar = {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                tonalElevation = 3.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        onClick = onBack,
-                        enabled = !isImporting
-                    ) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-
-                    ImportSplitButton(
-                        selectedBookCount = state.selectedUris.size,
-                        selectedCategoryCount = state.selectedCategoryIds.size,
-                        categories = allCategories,
-                        selectedCategoryIds = state.selectedCategoryIds,
-                        onToggleCategory = onToggleCategory,
-                        onAddCategoryClick = {
-                            activeModal = openBookImportModal(
-                                current = activeModal,
-                                target = BookImportModal.CreateCategory,
-                                stage = state.stage
-                            )
-                        },
-                        onConfirmImport = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onConfirmImport()
-                        },
-                        enabled = state.selectedUris.isNotEmpty() && !state.isBusy
+            ImportBottomBar(
+                isImporting = isImporting,
+                selectedBookCount = state.selectedUris.size,
+                selectedCategoryIds = state.selectedCategoryIds,
+                categories = allCategories,
+                importEnabled = state.selectedUris.isNotEmpty() && !state.isBusy,
+                onBack = onBack,
+                onToggleCategory = onToggleCategory,
+                onAddCategoryClick = {
+                    activeModal = openBookImportModal(
+                        current = activeModal,
+                        target = BookImportModal.CreateCategory,
+                        stage = state.stage
                     )
+                },
+                onConfirmImport = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onConfirmImport()
                 }
-            }
+            )
         },
         modifier = modifier,
     ) { contentPadding ->
-        val isReadyStage = state.stage is ImportWorkspaceStage.Ready
-        val isInspection = LocalInspectionMode.current
-        val readyEntranceProgress by animateFloatAsState(
-            targetValue = if (isReadyStage) 1f else 0f,
-            animationSpec = if (isInspection) snap() else MotionTokens.smoothPlacement(),
-            label = "ready_entrance_progress"
-        )
-
-        val readyStage = state.stage as? ImportWorkspaceStage.Ready
-        val isFlatList = when (val layout = readyStage?.layout) {
-            is ImportListLayout.Flat -> true
-            is ImportListLayout.Grouped -> layout.groups.isEmpty() && layout.manualBooks.isEmpty()
-            null -> false
-        }
-        val listArrangement = if (isFlatList) {
-            Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
-        } else {
-            Arrangement.spacedBy(10.dp)
-        }
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding,
-            verticalArrangement = listArrangement
-        ) {
-            if (isReadyStage) {
-                item(key = "_import_from_file_button") {
-                    FilePickerButton(
-                        onClick = onOpenFilePicker,
-                        enabled = !state.isBusy,
-                        modifier = readyItemModifier(readyEntranceProgress)
-                            .then(if (isFlatList) Modifier.padding(bottom = 8.dp) else Modifier)
+        AnimatedContent(
+            targetState = stageKind,
+            transitionSpec = {
+                val enter = if (targetState == ImportStageKind.Ready) {
+                    fadeIn(animationSpec = MotionTokens.smoothPlacement()) +
+                        slideInVertically(animationSpec = MotionTokens.smoothPlacement()) { it / 20 }
+                } else {
+                    fadeIn(animationSpec = MotionTokens.smoothPlacement())
+                }
+                enter.togetherWith(
+                    fadeOut(animationSpec = tween(durationMillis = STAGE_FADE_OUT_MS))
+                )
+            },
+            label = "import_stage_transition",
+            modifier = Modifier.fillMaxSize()
+        ) { targetKind ->
+            when (targetKind) {
+                ImportStageKind.Scanning -> {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(contentPadding)
+                    ) {
+                        WorkspaceLoadingIndicator(
+                            stage = (state.stage as? ImportWorkspaceStage.Scanning) ?: retainedPayload.scanning
+                        )
+                    }
+                }
+                ImportStageKind.Importing -> {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(contentPadding)
+                    ) {
+                        WorkspaceLoadingIndicator(
+                            stage = (state.stage as? ImportWorkspaceStage.Importing) ?: retainedPayload.importing
+                        )
+                    }
+                }
+                ImportStageKind.NoDirectories -> {
+                    ImportEmptyStageContainer(
+                        contentPadding = contentPadding,
+                        title = stringResource(R.string.book_management_scan_dirs_empty),
+                        icon = Icons.Default.FolderOff,
+                        decoration = EmptyStateDecoration.Stacked,
+                        primaryLabel = stringResource(R.string.book_management_add_scan_dir),
+                        primaryIcon = Icons.Default.Add,
+                        onPrimaryClick = {
+                            activeModal = openBookImportModal(
+                                current = activeModal,
+                                target = BookImportModal.Settings(BookImportSettingsTab.Directories),
+                                stage = state.stage
+                            )
+                        },
+                        onOpenFilePicker = onOpenFilePicker
                     )
                 }
-            }
-
-            when (val stage = state.stage) {
-                is ImportWorkspaceStage.Scanning -> {
-                    item(key = "_workspace_scanning") {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillParentMaxSize()
-                                .animateItem(
-                                    fadeInSpec = MotionTokens.SmoothPlacementFloat,
-                                    placementSpec = MotionTokens.SmoothPlacementIntOffset,
-                                    fadeOutSpec = tween(durationMillis = 150)
-                                )
-                        ) {
-                            WorkspaceLoadingIndicator(stage = stage)
-                        }
-                    }
-                }
-                is ImportWorkspaceStage.Importing -> {
-                    item(key = "_workspace_importing") {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillParentMaxSize()
-                                .animateItem(
-                                    fadeInSpec = MotionTokens.SmoothPlacementFloat,
-                                    placementSpec = MotionTokens.SmoothPlacementIntOffset,
-                                    fadeOutSpec = tween(durationMillis = 150)
-                                )
-                        ) {
-                            WorkspaceLoadingIndicator(stage = stage)
-                        }
-                    }
-                }
-                is ImportWorkspaceStage.NoDirectories -> {
-                    item(key = "_no_directories_empty_state") {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillParentMaxSize()
-                                .animateItem(
-                                    fadeInSpec = MotionTokens.SmoothPlacementFloat,
-                                    placementSpec = MotionTokens.SmoothPlacementIntOffset,
-                                    fadeOutSpec = tween(durationMillis = 120)
-                                )
-                        ) {
-                            ExpressiveEmptyState(
-                                title = stringResource(R.string.book_management_scan_dirs_empty),
-                                icon = Icons.Default.FolderOff,
-                                decoration = EmptyStateDecoration.Stacked,
-                                action = {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier
-                                            .width(IntrinsicSize.Max)
-                                            .widthIn(min = 160.dp)
-                                    ) {
-                                        Button(
-                                            onClick = {
-                                                activeModal = openBookImportModal(
-                                                    current = activeModal,
-                                                    target = BookImportModal.Settings(BookImportSettingsTab.Directories),
-                                                    stage = state.stage
-                                                )
-                                            },
-                                            shape = PillShape,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Add,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = stringResource(R.string.book_management_add_scan_dir),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                        OutlinedButton(
-                                            onClick = onOpenFilePicker,
-                                            shape = PillShape,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.FileOpen,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = stringResource(R.string.bookshelf_import_from_file_title),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                    }
-                                }
+                ImportStageKind.Empty -> {
+                    ImportEmptyStageContainer(
+                        contentPadding = contentPadding,
+                        title = stringResource(R.string.bookshelf_import_scan_none),
+                        icon = Icons.Default.Search,
+                        decoration = EmptyStateDecoration.Radar,
+                        primaryLabel = stringResource(R.string.bookshelf_import_settings_title),
+                        primaryIcon = Icons.Default.Tune,
+                        onPrimaryClick = {
+                            activeModal = openBookImportModal(
+                                current = activeModal,
+                                target = BookImportModal.Settings(BookImportSettingsTab.Filter),
+                                stage = state.stage
                             )
-                        }
-                    }
+                        },
+                        onOpenFilePicker = onOpenFilePicker
+                    )
                 }
-                is ImportWorkspaceStage.Empty -> {
-                    item(key = "_empty_books_empty_state") {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillParentMaxSize()
-                                .animateItem(
-                                    fadeInSpec = MotionTokens.SmoothPlacementFloat,
-                                    placementSpec = MotionTokens.SmoothPlacementIntOffset,
-                                    fadeOutSpec = tween(durationMillis = 120)
-                                )
-                        ) {
-                            ExpressiveEmptyState(
-                                title = stringResource(R.string.bookshelf_import_scan_none),
-                                icon = Icons.Default.Search,
-                                decoration = EmptyStateDecoration.Radar,
-                                action = {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier
-                                            .width(IntrinsicSize.Max)
-                                            .widthIn(min = 160.dp)
-                                    ) {
-                                        Button(
-                                            onClick = {
-                                                activeModal = openBookImportModal(
-                                                    current = activeModal,
-                                                    target = BookImportModal.Settings(BookImportSettingsTab.Filter),
-                                                    stage = state.stage
-                                                )
-                                            },
-                                            shape = PillShape,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Tune,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = stringResource(R.string.bookshelf_import_settings_title),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                        OutlinedButton(
-                                            onClick = onOpenFilePicker,
-                                            shape = PillShape,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.FileOpen,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = stringResource(R.string.bookshelf_import_from_file_title),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-                is ImportWorkspaceStage.Ready -> {
-                    when (val layout = stage.layout) {
-                        is ImportListLayout.Grouped -> {
-                            if (layout.manualBooks.isNotEmpty()) {
-                                item(key = "_manual_picked_books_group") {
-                                    val isExpanded = "_manual" !in collapsedGroupKeys
-                                    ImportFolderGroupCard(
-                                        folderName = stringResource(R.string.book_import_files_group),
-                                        books = layout.manualBooks,
-                                        isFilePath = false,
-                                        isExpanded = isExpanded,
-                                        onToggleExpand = {
-                                            collapsedGroupKeys = if (isExpanded) {
-                                                collapsedGroupKeys + "_manual"
-                                            } else {
-                                                collapsedGroupKeys - "_manual"
-                                            }
-                                        },
-                                        selectedUris = state.selectedUris,
-                                        onToggleBook = onToggleBook,
-                                        onToggleAllInGroup = onToggleGroup,
-                                        modifier = readyItemModifier(readyEntranceProgress)
-                                    )
-                                }
-                            }
-
-                            if (layout.standaloneBooks.isNotEmpty()) {
-                                if (layout.groups.isNotEmpty()) {
-                                    item(key = "_standalone_books_section") {
-                                        val sectionModifier = readyItemModifier(readyEntranceProgress)
-                                        val isExpanded = "/" !in collapsedGroupKeys
-                                        ImportFolderGroupCard(
-                                            folderName = "/",
-                                            books = layout.standaloneBooks,
-                                            isExpanded = isExpanded,
-                                            onToggleExpand = {
-                                                collapsedGroupKeys = if (isExpanded) {
-                                                    collapsedGroupKeys + "/"
-                                                } else {
-                                                    collapsedGroupKeys - "/"
-                                                }
-                                            },
-                                            selectedUris = state.selectedUris,
-                                            onToggleBook = onToggleBook,
-                                            onToggleAllInGroup = onToggleGroup,
-                                            modifier = sectionModifier
-                                        )
-                                    }
+                ImportStageKind.Ready -> {
+                    val readyStage = (state.stage as? ImportWorkspaceStage.Ready) ?: retainedPayload.ready
+                    if (readyStage != null) {
+                        ImportCandidateList(
+                            layout = readyStage.layout,
+                            selectedUris = state.selectedUris,
+                            collapsedGroupKeys = collapsedGroupKeys,
+                            filePickerEnabled = !state.isBusy,
+                            contentPadding = contentPadding,
+                            onOpenFilePicker = onOpenFilePicker,
+                            onToggleExpandGroup = { key ->
+                                collapsedGroupKeys = if (key in collapsedGroupKeys) {
+                                    collapsedGroupKeys - key
                                 } else {
-                                    itemsIndexed(
-                                        items = layout.standaloneBooks,
-                                        key = { _, book -> book.uriString },
-                                        contentType = { _, _ -> "import_candidate_book" }
-                                    ) { index, book ->
-                                        BookCandidateListItem(
-                                            book = book,
-                                            isChecked = book.uriString in state.selectedUris,
-                                            shapes = ListItemDefaults.expressiveSegmentedShapes(
-                                                index = index,
-                                                count = layout.standaloneBooks.size
-                                            ),
-                                            onToggle = { checked ->
-                                                onToggleBook(book.uriString, checked)
-                                            },
-                                            modifier = readyItemModifier(readyEntranceProgress).fillMaxWidth()
-                                        )
-                                    }
+                                    collapsedGroupKeys + key
                                 }
-                            }
-
-                            items(layout.groups, key = { it.directoryName }) { group ->
-                                val isExpanded = group.directoryName !in collapsedGroupKeys
-                                ImportFolderGroupCard(
-                                    folderName = group.directoryName,
-                                    books = group.books,
-                                    isExpanded = isExpanded,
-                                    onToggleExpand = {
-                                        collapsedGroupKeys = if (isExpanded) {
-                                            collapsedGroupKeys + group.directoryName
-                                        } else {
-                                            collapsedGroupKeys - group.directoryName
-                                        }
-                                    },
-                                    selectedUris = state.selectedUris,
-                                    onToggleBook = onToggleBook,
-                                    onToggleAllInGroup = onToggleGroup,
-                                    modifier = readyItemModifier(readyEntranceProgress)
-                                )
-                            }
-                        }
-                        is ImportListLayout.Flat -> {
-                            itemsIndexed(
-                                items = layout.books,
-                                key = { _, book -> book.uriString },
-                                contentType = { _, _ -> "import_candidate_book" }
-                            ) { index, book ->
-                                BookCandidateListItem(
-                                    book = book,
-                                    isChecked = book.uriString in state.selectedUris,
-                                    shapes = ListItemDefaults.expressiveSegmentedShapes(
-                                        index = index,
-                                        count = layout.books.size
-                                    ),
-                                    onToggle = { checked ->
-                                        onToggleBook(book.uriString, checked)
-                                    },
-                                    modifier = readyItemModifier(readyEntranceProgress).fillMaxWidth()
-                                )
-                            }
-                        }
+                            },
+                            onToggleBook = onToggleBook,
+                            onToggleGroup = onToggleGroup
+                        )
                     }
                 }
             }
@@ -735,9 +453,10 @@ fun BookImportContent(
     when (val modal = effectiveModal) {
         BookImportModal.None -> Unit
         BookImportModal.CreateCategory -> {
+            val modalBooks = bookshelfBooksProvider()
             val existingNames = remember(allCategories) { allCategories.map { it.name }.toSet() }
             CategoryEditorSheet(
-                books = bookshelfBooks,
+                books = modalBooks,
                 existingCategoryNames = existingNames,
                 onDismissRequest = { activeModal = BookImportModal.None },
                 onConfirm = { result ->
@@ -780,16 +499,377 @@ fun BookImportContent(
     }
 }
 
-private fun LazyItemScope.readyItemModifier(progress: Float): Modifier = Modifier
-    .animateItem(
-        fadeInSpec = MotionTokens.SmoothPlacementFloat,
-        placementSpec = MotionTokens.SmoothPlacementIntOffset,
-        fadeOutSpec = tween(durationMillis = 120)
-    )
-    .graphicsLayer {
-        alpha = progress
-        translationY = (1f - progress) * 24.dp.toPx()
+@Composable
+private fun ImportTopBarActions(
+    canSelect: Boolean,
+    isAllSelected: Boolean,
+    hasSelection: Boolean,
+    isBusy: Boolean,
+    isImporting: Boolean,
+    onSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
+    onRefreshScan: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    IconButton(
+        onClick = onSelectAll,
+        enabled = canSelect
+    ) {
+        Icon(
+            imageVector = Icons.Default.SelectAll,
+            contentDescription = stringResource(R.string.book_import_select_all),
+            tint = if (isAllSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+        )
     }
+
+    IconButton(
+        onClick = onClearSelection,
+        enabled = canSelect && hasSelection
+    ) {
+        Icon(
+            imageVector = Icons.Default.Deselect,
+            contentDescription = stringResource(R.string.book_import_select_none),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    IconButton(
+        onClick = onRefreshScan,
+        enabled = !isBusy
+    ) {
+        Icon(
+            imageVector = Icons.Default.Refresh,
+            contentDescription = stringResource(R.string.book_management_scan_now_button),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    IconButton(
+        onClick = onOpenSettings,
+        enabled = !isImporting
+    ) {
+        Icon(
+            imageVector = Icons.Default.Tune,
+            contentDescription = stringResource(R.string.bookshelf_import_settings_title),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun ImportBottomBar(
+    isImporting: Boolean,
+    selectedBookCount: Int,
+    selectedCategoryIds: Set<Long>,
+    categories: List<Category>,
+    importEnabled: Boolean,
+    onBack: () -> Unit,
+    onToggleCategory: (Long) -> Unit,
+    onAddCategoryClick: () -> Unit,
+    onConfirmImport: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 3.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(
+                onClick = onBack,
+                enabled = !isImporting
+            ) {
+                Text(stringResource(R.string.action_cancel))
+            }
+
+            ImportSplitButton(
+                selectedBookCount = selectedBookCount,
+                selectedCategoryCount = selectedCategoryIds.size,
+                categories = categories,
+                selectedCategoryIds = selectedCategoryIds,
+                onToggleCategory = onToggleCategory,
+                onAddCategoryClick = onAddCategoryClick,
+                onConfirmImport = onConfirmImport,
+                enabled = importEnabled
+            )
+        }
+    }
+}
+
+@Composable
+private fun ImportEmptyStageContainer(
+    contentPadding: PaddingValues,
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    decoration: EmptyStateDecoration,
+    primaryLabel: String,
+    primaryIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    onPrimaryClick: () -> Unit,
+    onOpenFilePicker: () -> Unit
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(contentPadding)
+    ) {
+        ExpressiveEmptyState(
+            title = title,
+            icon = icon,
+            decoration = decoration,
+            action = {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .width(IntrinsicSize.Max)
+                        .widthIn(min = 160.dp)
+                ) {
+                    Button(
+                        onClick = onPrimaryClick,
+                        shape = PillShape,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = primaryIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = primaryLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onOpenFilePicker,
+                        shape = PillShape,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FileOpen,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.bookshelf_import_from_file_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ImportCandidateList(
+    layout: ImportListLayout,
+    selectedUris: Set<String>,
+    collapsedGroupKeys: Set<String>,
+    filePickerEnabled: Boolean,
+    contentPadding: PaddingValues,
+    onOpenFilePicker: () -> Unit,
+    onToggleExpandGroup: (String) -> Unit,
+    onToggleBook: (String, Boolean) -> Unit,
+    onToggleGroup: (Set<String>, Boolean) -> Unit
+) {
+    val manualGroupLabel = stringResource(R.string.book_import_files_group)
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
+    ) {
+        item(key = "_import_from_file_button", contentType = "file_picker_button") {
+            FilePickerButton(
+                onClick = onOpenFilePicker,
+                enabled = filePickerEnabled,
+                modifier = Modifier.padding(bottom = SECTION_GROUP_GAP)
+            )
+        }
+
+        when (layout) {
+            is ImportListLayout.Grouped -> {
+                val hasStandaloneSection = layout.standaloneBooks.isNotEmpty()
+                val hasFolderGroups = layout.groups.isNotEmpty()
+
+                if (layout.manualBooks.isNotEmpty()) {
+                    importFolderSection(
+                        sectionKey = "_manual",
+                        folderName = manualGroupLabel,
+                        books = layout.manualBooks,
+                        selectableUris = layout.manualSelectableUris,
+                        isFilePath = false,
+                        isExpanded = "_manual" !in collapsedGroupKeys,
+                        addSectionBottomGap = hasStandaloneSection || hasFolderGroups,
+                        selectedUris = selectedUris,
+                        onToggleExpand = { onToggleExpandGroup("_manual") },
+                        onToggleBook = onToggleBook,
+                        onToggleAllInGroup = onToggleGroup
+                    )
+                }
+
+                if (hasStandaloneSection) {
+                    if (hasFolderGroups) {
+                        importFolderSection(
+                            sectionKey = "/",
+                            folderName = "/",
+                            books = layout.standaloneBooks,
+                            selectableUris = layout.standaloneSelectableUris,
+                            isFilePath = true,
+                            isExpanded = "/" !in collapsedGroupKeys,
+                            addSectionBottomGap = true,
+                            selectedUris = selectedUris,
+                            onToggleExpand = { onToggleExpandGroup("/") },
+                            onToggleBook = onToggleBook,
+                            onToggleAllInGroup = onToggleGroup
+                        )
+                    } else {
+                        itemsIndexed(
+                            items = layout.standaloneBooks,
+                            key = { _, book -> book.uriString },
+                            contentType = { _, _ -> "import_candidate_book" }
+                        ) { index, book ->
+                            BookCandidateListItem(
+                                book = book,
+                                isChecked = book.uriString in selectedUris,
+                                shapes = ListItemDefaults.expressiveSegmentedShapes(
+                                    index = index,
+                                    count = layout.standaloneBooks.size
+                                ),
+                                onToggle = { checked -> onToggleBook(book.uriString, checked) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+
+                layout.groups.forEachIndexed { groupIdx, group ->
+                    val isLastGroup = groupIdx == layout.groups.lastIndex
+                    importFolderSection(
+                        sectionKey = group.directoryName,
+                        folderName = group.directoryName,
+                        books = group.books,
+                        selectableUris = group.selectableUris,
+                        isFilePath = true,
+                        isExpanded = group.directoryName !in collapsedGroupKeys,
+                        addSectionBottomGap = !isLastGroup,
+                        selectedUris = selectedUris,
+                        onToggleExpand = { onToggleExpandGroup(group.directoryName) },
+                        onToggleBook = onToggleBook,
+                        onToggleAllInGroup = onToggleGroup
+                    )
+                }
+            }
+            is ImportListLayout.Flat -> {
+                itemsIndexed(
+                    items = layout.books,
+                    key = { _, book -> book.uriString },
+                    contentType = { _, _ -> "import_candidate_book" }
+                ) { index, book ->
+                    BookCandidateListItem(
+                        book = book,
+                        isChecked = book.uriString in selectedUris,
+                        shapes = ListItemDefaults.expressiveSegmentedShapes(
+                            index = index,
+                            count = layout.books.size
+                        ),
+                        onToggle = { checked -> onToggleBook(book.uriString, checked) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun LazyListScope.importFolderSection(
+    sectionKey: String,
+    folderName: String,
+    books: List<ImportCandidateBook>,
+    selectableUris: Set<String>,
+    isFilePath: Boolean,
+    isExpanded: Boolean,
+    addSectionBottomGap: Boolean,
+    selectedUris: Set<String>,
+    onToggleExpand: () -> Unit,
+    onToggleBook: (String, Boolean) -> Unit,
+    onToggleAllInGroup: (Set<String>, Boolean) -> Unit
+) {
+    item(key = "hdr_$sectionKey", contentType = "import_group_header") {
+        val selectedCount = remember(selectedUris, selectableUris) {
+            var count = 0
+            for (uri in selectableUris) {
+                if (uri in selectedUris) count++
+            }
+            count
+        }
+        ImportFolderHeaderItem(
+            folderName = folderName,
+            totalBookCount = books.size,
+            selectableCount = selectableUris.size,
+            selectedCount = selectedCount,
+            isFilePath = isFilePath,
+            isExpanded = isExpanded,
+            onToggleExpand = onToggleExpand,
+            onToggleAll = { selectAll -> onToggleAllInGroup(selectableUris, selectAll) },
+            modifier = if (!isExpanded && addSectionBottomGap) {
+                Modifier.padding(bottom = SECTION_GROUP_GAP)
+            } else {
+                Modifier
+            }
+        )
+    }
+
+    if (isExpanded) {
+        val totalSectionCount = 1 + books.size
+        itemsIndexed(
+            items = books,
+            key = { _, book -> "${sectionKey}_${book.uriString}" },
+            contentType = { _, _ -> "import_candidate_book" }
+        ) { subIndex, book ->
+            val isLast = subIndex == books.lastIndex
+            BookCandidateListItem(
+                book = book,
+                isChecked = book.uriString in selectedUris,
+                shapes = ListItemDefaults.expressiveSegmentedShapes(
+                    index = subIndex + 1,
+                    count = totalSectionCount
+                ),
+                onToggle = { checked -> onToggleBook(book.uriString, checked) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateItem(
+                        fadeInSpec = MotionTokens.SmoothPlacementFloat,
+                        placementSpec = MotionTokens.SmoothPlacementIntOffset,
+                        fadeOutSpec = tween(durationMillis = STAGE_FADE_OUT_MS)
+                    )
+                    .then(
+                        if (isLast && addSectionBottomGap) Modifier.padding(bottom = SECTION_GROUP_GAP)
+                        else Modifier
+                    )
+            )
+        }
+    }
+}
 
 @Composable
 private fun FilePickerButton(
@@ -926,39 +1006,32 @@ private fun WorkspaceLoadingIndicator(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ImportFolderGroupCard(
+private fun ImportFolderHeaderItem(
     folderName: String,
-    books: List<ImportCandidateBook>,
+    totalBookCount: Int,
+    selectableCount: Int,
+    selectedCount: Int,
+    isFilePath: Boolean,
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
-    selectedUris: Set<String>,
-    onToggleBook: (String, Boolean) -> Unit,
-    onToggleAllInGroup: (Set<String>, Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    isFilePath: Boolean = true
+    onToggleAll: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val selectableUris = remember(books) {
-        books.filter { !it.isAlreadyInBookshelf }.map { it.uriString }.toSet()
-    }
-    val selectedCount = remember(selectedUris, selectableUris) {
-        selectableUris.count { it in selectedUris }
-    }
-
     val toggleState = when {
-        selectableUris.isEmpty() -> ToggleableState.Off
-        selectedCount == selectableUris.size -> ToggleableState.On
+        selectableCount == 0 -> ToggleableState.Off
+        selectedCount == selectableCount -> ToggleableState.On
         selectedCount > 0 -> ToggleableState.Indeterminate
         else -> ToggleableState.Off
     }
 
-    val arrowRotation by animateFloatAsState(
+    val arrowRotationState = animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "folder_arrow_rotation"
     )
 
-    val morphProgress by animateFloatAsState(
-        targetValue = if (isExpanded && books.isNotEmpty()) 0f else 1f,
+    val morphProgressState = animateFloatAsState(
+        targetValue = if (isExpanded && totalBookCount > 0) 0f else 1f,
         animationSpec = spring(
             stiffness = Spring.StiffnessMediumLow,
             dampingRatio = Spring.DampingRatioNoBouncy
@@ -996,112 +1069,83 @@ private fun ImportFolderGroupCard(
         }
     }
 
-    val canToggle = selectableUris.isNotEmpty()
-    val toggleFolder = {
-        onToggleAllInGroup(selectableUris, toggleState != ToggleableState.On)
-    }
+    val canToggle = selectableCount > 0
+    val toggleFolder = { onToggleAll(toggleState != ToggleableState.On) }
 
-    Column(
-        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        ExpressiveSegmentedListItem(
-            onClick = onToggleExpand,
-            onLongClick = if (canToggle) toggleFolder else null,
-            shapes = baseHeaderShapes,
-            leadingContent = {
-                TriStateCheckbox(
-                    state = toggleState,
-                    onClick = toggleFolder,
-                    enabled = canToggle
-                )
-            },
-            content = {
-                Text(
-                    text = titleAnnotated,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            trailingContent = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        shape = PillShape,
-                        color = when (toggleState) {
-                            ToggleableState.On -> MaterialTheme.colorScheme.primaryContainer
-                            ToggleableState.Indeterminate -> MaterialTheme.colorScheme.tertiaryContainer
-                            ToggleableState.Off -> MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
-                        contentColor = when (toggleState) {
-                            ToggleableState.On -> MaterialTheme.colorScheme.onPrimaryContainer
-                            ToggleableState.Indeterminate -> MaterialTheme.colorScheme.onTertiaryContainer
-                            ToggleableState.Off -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    ) {
-                        Text(
-                            text = when (toggleState) {
-                                ToggleableState.On -> stringResource(R.string.book_import_badge_all, books.size)
-                                ToggleableState.Indeterminate -> stringResource(R.string.book_import_badge_selected, selectedCount, books.size)
-                                ToggleableState.Off -> stringResource(R.string.book_import_badge_count, books.size)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
+    ExpressiveSegmentedListItem(
+        onClick = onToggleExpand,
+        onLongClick = if (canToggle) toggleFolder else null,
+        shapes = baseHeaderShapes,
+        leadingContent = {
+            TriStateCheckbox(
+                state = toggleState,
+                onClick = toggleFolder,
+                enabled = canToggle
+            )
+        },
+        content = {
+            Text(
+                text = titleAnnotated,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        trailingContent = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = PillShape,
+                    color = when (toggleState) {
+                        ToggleableState.On -> MaterialTheme.colorScheme.primaryContainer
+                        ToggleableState.Indeterminate -> MaterialTheme.colorScheme.tertiaryContainer
+                        ToggleableState.Off -> MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                    contentColor = when (toggleState) {
+                        ToggleableState.On -> MaterialTheme.colorScheme.onPrimaryContainer
+                        ToggleableState.Indeterminate -> MaterialTheme.colorScheme.onTertiaryContainer
+                        ToggleableState.Off -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
+                ) {
+                    Text(
+                        text = when (toggleState) {
+                            ToggleableState.On -> stringResource(R.string.book_import_badge_all, totalBookCount)
+                            ToggleableState.Indeterminate -> stringResource(R.string.book_import_badge_selected, selectedCount, totalBookCount)
+                            ToggleableState.Off -> stringResource(R.string.book_import_badge_count, totalBookCount)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
 
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.outline,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .graphicsLayer { rotationZ = arrowRotation }
-                    )
-                }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    val bottomRadius = lerp(4.dp.toPx(), 16.dp.toPx(), morphProgress)
-                    val topRadius = 16.dp.toPx()
-                    shape = RoundedCornerShape(
-                        topStart = topRadius,
-                        topEnd = topRadius,
-                        bottomStart = bottomRadius,
-                        bottomEnd = bottomRadius
-                    )
-                    clip = true
-                }
-        )
-
-        AnimatedVisibility(
-            visible = isExpanded,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically()
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-                books.forEachIndexed { subIndex, book ->
-                    BookCandidateListItem(
-                        book = book,
-                        isChecked = book.uriString in selectedUris,
-                        shapes = ListItemDefaults.expressiveSegmentedShapes(
-                            index = subIndex + 1,
-                            count = 1 + books.size
-                        ),
-                        onToggle = { checked ->
-                            onToggleBook(book.uriString, checked)
-                        }
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer { rotationZ = arrowRotationState.value }
+                )
             }
-        }
-    }
+        },
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val bottomRadius = lerp(4.dp.toPx(), 16.dp.toPx(), morphProgressState.value)
+                val topRadius = 16.dp.toPx()
+                shape = RoundedCornerShape(
+                    topStart = topRadius,
+                    topEnd = topRadius,
+                    bottomStart = bottomRadius,
+                    bottomEnd = bottomRadius
+                )
+                clip = true
+            }
+    )
 }
 
 @Composable
@@ -1113,14 +1157,6 @@ private fun BookCandidateListItem(
     shapes: ListItemShapes = LocalSegmentedListItemShapes.current ?: ListItemDefaults.shapes()
 ) {
     val isAlreadyExists = book.isAlreadyInBookshelf
-    val cleanTitle = remember(book.name) { book.name.substringBeforeLast('.', book.name) }
-    val ext = remember(book.name) { book.name.substringAfterLast('.', "").uppercase() }
-    val sizeFormatted = remember(book.size) { book.size.formatFileSize() }
-    val formattedDate = remember(book.lastModified) {
-        if (book.lastModified > 0L) {
-            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(book.lastModified))
-        } else null
-    }
 
     val titleColor = if (isAlreadyExists) {
         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
@@ -1172,7 +1208,7 @@ private fun BookCandidateListItem(
                 modifier = Modifier.padding(vertical = 4.dp)
             ) {
                 Text(
-                    text = cleanTitle,
+                    text = book.displayTitle,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -1189,7 +1225,7 @@ private fun BookCandidateListItem(
                         color = extContainerColor
                     ) {
                         Text(
-                            text = ext,
+                            text = book.extension,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = extContentColor,
@@ -1201,17 +1237,17 @@ private fun BookCandidateListItem(
                         color = sizeContainerColor
                     ) {
                         Text(
-                            text = sizeFormatted,
+                            text = book.formattedSize,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Medium,
                             color = sizeContentColor,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
-                    if (formattedDate != null) {
+                    if (book.formattedDate != null) {
                         Spacer(modifier = Modifier.weight(1f))
                         Text(
-                            text = formattedDate,
+                            text = book.formattedDate,
                             style = MaterialTheme.typography.labelSmall,
                             color = dateColor
                         )
@@ -1257,7 +1293,9 @@ private fun NumberTickerText(
         Text(
             text = "$value",
             style = style,
-            fontWeight = fontWeight
+            fontWeight = fontWeight,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -1291,24 +1329,19 @@ private fun ImportSplitButton(
                 onClick = onConfirmImport,
                 enabled = enabled
             ) {
-                Row(
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.book_import_action_title),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.alignByBaseline()
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    NumberTickerText(
-                        count = selectedBookCount,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.alignByBaseline(),
-                        label = "split_confirm_number_ticker"
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.book_import_action_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                NumberTickerText(
+                    count = selectedBookCount,
+                    style = MaterialTheme.typography.labelLarge,
+                    label = "split_confirm_number_ticker"
+                )
             }
         },
         trailingButton = {
