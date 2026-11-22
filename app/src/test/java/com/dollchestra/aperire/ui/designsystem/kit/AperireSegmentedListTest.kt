@@ -46,4 +46,43 @@ class AperireSegmentedListTest {
         val expectedMiddle = RoundedCornerShape(4.dp)
         assertEquals(expectedMiddle, middle)
     }
+
+    @Test
+    fun testSectionBlockSpacingContract() {
+        // Standalone block or segmentedGroup followed by another block in the same section
+        assertEquals(
+            AperireListSpacing.BlockGap,
+            resolveSectionBlockBottomSpacing(isLastBlockInSection = false, isLastSection = false)
+        )
+        assertEquals(
+            AperireListSpacing.BlockGap,
+            resolveSectionBlockBottomSpacing(isLastBlockInSection = false, isLastSection = true)
+        )
+        // Last block in a non-final section separates from next section
+        assertEquals(
+            AperireListSpacing.SectionGap,
+            resolveSectionBlockBottomSpacing(isLastBlockInSection = true, isLastSection = false)
+        )
+        // Final block in final section adds no dead trailing padding
+        assertEquals(
+            0.dp,
+            resolveSectionBlockBottomSpacing(isLastBlockInSection = true, isLastSection = true)
+        )
+    }
+
+    @Test
+    fun testSectionHeaderSpacingContract() {
+        assertEquals(
+            AperireListSpacing.HeaderBottomGap,
+            resolveSectionHeaderBottomSpacing(hasBlocks = true, isLastSection = false)
+        )
+        assertEquals(
+            AperireListSpacing.SectionGap,
+            resolveSectionHeaderBottomSpacing(hasBlocks = false, isLastSection = false)
+        )
+        assertEquals(
+            0.dp,
+            resolveSectionHeaderBottomSpacing(hasBlocks = false, isLastSection = true)
+        )
+    }
 }

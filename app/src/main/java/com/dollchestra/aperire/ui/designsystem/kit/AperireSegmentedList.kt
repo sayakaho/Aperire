@@ -6,6 +6,7 @@
 package com.dollchestra.aperire.ui.designsystem.kit
 
 import android.content.res.Configuration
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
@@ -92,8 +93,15 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val DisabledAlpha = 0.38f
-private val SegmentedItemSpacing = 2.dp
+private val SegmentedItemSpacing = AperireListSpacing.SegmentedItemGap
 private val StandaloneShape: CornerBasedShape = segmentedShape(0, 1)
+
+object AperireListSpacing {
+    val SegmentedItemGap: Dp = 2.dp
+    val HeaderBottomGap: Dp = 6.dp
+    val BlockGap: Dp = 10.dp
+    val SectionGap: Dp = 20.dp
+}
 
 val LocalSegmentedListItemShapes = compositionLocalOf<ListItemShapes?> { null }
 val LocalSegmentedShape = compositionLocalOf<CornerBasedShape?> { null }
@@ -676,6 +684,235 @@ fun LazyListScope.segmentedGroup(
             )
         }
     }
+}
+
+/**
+ * Declares structured settings sections directly in a [LazyListScope] with automatic,
+ * contract-enforced vertical spacing across headers, standalone blocks (cards, button groups,
+ * galleries), and segmented groups without sacrificing per-row lazy virtualization.
+ */
+fun LazyListScope.settingsSections(
+    headerBottomSpacing: Dp = AperireListSpacing.HeaderBottomGap,
+    blockSpacing: Dp = AperireListSpacing.BlockGap,
+    sectionSpacing: Dp = AperireListSpacing.SectionGap,
+    content: SettingsSectionsScope.() -> Unit,
+) {
+    val scope = SettingsSectionsScope().apply(content)
+    val resolvedSections = scope.sections.mapNotNull { section ->
+        val visibleBlocks = section.blocks.mapNotNull { block ->
+            when (block) {
+                is SettingsSectionBlock.Standalone -> block
+                is SettingsSectionBlock.Segmented -> {
+                    val visibleEntries = block.entries.filter { it.data.visible }
+                    if (visibleEntries.isEmpty()) null else block.copy(entries = visibleEntries)
+                }
+            }
+        }
+        if (section.header == null && visibleBlocks.isEmpty()) null
+        else ResolvedSettingsSection(
+            keyPrefix = section.keyPrefix,
+            header = section.header,
+            blocks = visibleBlocks,
+        )
+    }
+
+    resolvedSections.forEachIndexed { sectionIndex, section ->
+        val isLastSection = sectionIndex == resolvedSections.lastIndex
+
+        section.header?.let { headerContent ->
+            val headerBottom = resolveSectionHeaderBottomSpacing(
+                hasBlocks = section.blocks.isNotEmpty(),
+                isLastSection = isLastSection,
+                headerBottomSpacing = headerBottomSpacing,
+                sectionSpacing = sectionSpacing,
+            )
+            item(
+                key = "${section.keyPrefix}_header",
+                contentType = "settings_section_header",
+            ) {
+                Box(modifier = Modifier.fillMaxWidth().padding(bottom = headerBottom)) {
+                    headerContent()
+                }
+            }
+        }
+
+        section.blocks.forEachIndexed { blockIndex, block ->
+            val isLastBlockInSection = blockIndex == section.blocks.lastIndex
+            val blockBottom = resolveSectionBlockBottomSpacing(
+                isLastBlockInSection = isLastBlockInSection,
+                isLastSection = isLastSection,
+                blockSpacing = blockSpacing,
+                sectionSpacing = sectionSpacing,
+            )
+
+            when (block) {
+                is SettingsSectionBlock.Standalone -> {
+                    item(
+                        key = "${section.keyPrefix}_${block.key}",
+                        contentType = block.contentType,
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(bottom = blockBottom)) {
+                            block.content()
+                        }
+                    }
+                }
+
+                is SettingsSectionBlock.Segmented -> {
+                    val lastEntryIndex = block.entries.lastIndex
+                    val groupPrefix = if (block.key != null) {
+                        "${section.keyPrefix}_${block.key}"
+                    } else {
+                        section.keyPrefix
+                    }
+
+                    block.entries.forEachIndexed { entryIndex, entry ->
+                        val isTop = entryIndex == 0
+                        val isBottom = entryIndex == lastEntryIndex
+                        val resolvedKey = entry.data.key?.let { "${groupPrefix}_$it" } ?: "${groupPrefix}_$entryIndex"
+                        val itemBottom = if (isBottom) blockBottom else SegmentedItemSpacing
+                        val slotModifier = if (itemBottom > 0.dp) {
+                            Modifier.padding(bottom = itemBottom)
+                        } else {
+                            Modifier
+                        }
+
+                        item(
+                            key = resolvedKey,
+                            contentType = entry.contentType,
+                        ) {
+                            SegmentedItemHost(
+                                itemData = entry.data,
+                                isTop = isTop,
+                                isBottom = isBottom,
+                                outerCorner = block.outerCorner,
+                                innerCorner = block.innerCorner,
+                                groupContainerColor = block.containerColor,
+                                modifier = slotModifier,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun resolveSectionHeaderBottomSpacing(
+    hasBlocks: Boolean,
+    isLastSection: Boolean,
+    headerBottomSpacing: Dp = AperireListSpacing.HeaderBottomGap,
+    sectionSpacing: Dp = AperireListSpacing.SectionGap,
+): Dp = when {
+    hasBlocks -> headerBottomSpacing
+    isLastSection -> 0.dp
+    else -> sectionSpacing
+}
+
+internal fun resolveSectionBlockBottomSpacing(
+    isLastBlockInSection: Boolean,
+    isLastSection: Boolean,
+    blockSpacing: Dp = AperireListSpacing.BlockGap,
+    sectionSpacing: Dp = AperireListSpacing.SectionGap,
+): Dp = when {
+    !isLastBlockInSection -> blockSpacing
+    !isLastSection -> sectionSpacing
+    else -> 0.dp
+}
+
+class SettingsSectionsScope {
+    internal val sections = mutableListOf<SettingsSectionData>()
+
+    fun section(
+        keyPrefix: String,
+        @StringRes titleRes: Int? = null,
+        header: (@Composable () -> Unit)? = null,
+        content: SettingsSectionScope.() -> Unit,
+    ) {
+        val resolvedHeader: (@Composable () -> Unit)? = header ?: titleRes?.let { res ->
+            {
+                Text(
+                    text = stringResource(res),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+        }
+        val sectionScope = SettingsSectionScope().apply(content)
+        sections.add(
+            SettingsSectionData(
+                keyPrefix = keyPrefix,
+                header = resolvedHeader,
+                blocks = sectionScope.blocks,
+            )
+        )
+    }
+}
+
+class SettingsSectionScope {
+    internal val blocks = mutableListOf<SettingsSectionBlock>()
+
+    fun block(
+        key: String,
+        contentType: Any? = "settings_block",
+        content: @Composable () -> Unit,
+    ) {
+        blocks.add(
+            SettingsSectionBlock.Standalone(
+                key = key,
+                contentType = contentType,
+                content = content,
+            )
+        )
+    }
+
+    fun segmentedGroup(
+        key: String? = null,
+        outerCorner: Dp = 16.dp,
+        innerCorner: Dp = 4.dp,
+        containerColor: Color? = null,
+        content: SegmentedLazyGroupScope.() -> Unit,
+    ) {
+        val groupScope = SegmentedLazyGroupScope().apply(content)
+        blocks.add(
+            SettingsSectionBlock.Segmented(
+                key = key,
+                outerCorner = outerCorner,
+                innerCorner = innerCorner,
+                containerColor = containerColor,
+                entries = groupScope.entries,
+            )
+        )
+    }
+}
+
+internal data class SettingsSectionData(
+    val keyPrefix: String,
+    val header: (@Composable () -> Unit)?,
+    val blocks: List<SettingsSectionBlock>,
+)
+
+internal data class ResolvedSettingsSection(
+    val keyPrefix: String,
+    val header: (@Composable () -> Unit)?,
+    val blocks: List<SettingsSectionBlock>,
+)
+
+internal sealed interface SettingsSectionBlock {
+    data class Standalone(
+        val key: String,
+        val contentType: Any?,
+        val content: @Composable () -> Unit,
+    ) : SettingsSectionBlock
+
+    data class Segmented(
+        val key: String?,
+        val outerCorner: Dp,
+        val innerCorner: Dp,
+        val containerColor: Color?,
+        val entries: List<SegmentedLazyEntry>,
+    ) : SettingsSectionBlock
 }
 
 class SegmentedLazyGroupScope {

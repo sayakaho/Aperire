@@ -67,7 +67,6 @@ sealed interface TypographyAction {
 
 sealed interface ControlsAction {
     data class SelectPageMode(val mode: PageMode) : ControlsAction
-    data class SelectWritingMode(val writingMode: WritingMode) : ControlsAction
     data class SelectDampedPullSensitivity(val sensitivity: DampedPullSensitivity) : ControlsAction
     data class SelectPageTurnAnimation(val animation: PageTurnAnimation) : ControlsAction
     data class SetScrollOverlapDp(val overlapDp: Float) : ControlsAction
@@ -107,6 +106,7 @@ sealed interface PageThemeAction {
         val darkText: String
     ) : PageThemeAction
     data class SelectThemeMode(val mode: DarkModePreference) : PageThemeAction
+    data class SelectWritingMode(val writingMode: WritingMode) : PageThemeAction
     data class SetMarginTopDp(val margin: Float) : PageThemeAction
     data class SetMarginBottomDp(val margin: Float) : PageThemeAction
     data class SetMarginLeftDp(val margin: Float) : PageThemeAction
@@ -353,10 +353,6 @@ class ReaderSettingsViewModel internal constructor(
                 _settings.update { it.copy(pageMode = action.mode) }
                 viewModelScope.launch { settingsStore.updatePageMode(action.mode) }
             }
-            is ControlsAction.SelectWritingMode -> {
-                _settings.update { it.copy(writingMode = action.writingMode) }
-                viewModelScope.launch { settingsStore.updateWritingMode(action.writingMode) }
-            }
             is ControlsAction.SelectDampedPullSensitivity -> updateControlsSlider { copy(dampedPullSensitivity = action.sensitivity) }
             is ControlsAction.SelectPageTurnAnimation -> {
                 _settings.update { it.copy(pageTurnAnimation = action.animation) }
@@ -501,6 +497,10 @@ class ReaderSettingsViewModel internal constructor(
             is PageThemeAction.SelectThemeMode -> {
                 _settings.update { it.copy(themeMode = action.mode) }
                 viewModelScope.launch { settingsStore.updateThemeMode(action.mode) }
+            }
+            is PageThemeAction.SelectWritingMode -> {
+                _settings.update { it.copy(writingMode = action.writingMode) }
+                viewModelScope.launch { settingsStore.updateWritingMode(action.writingMode) }
             }
             is PageThemeAction.SetMarginTopDp -> updateMarginsSlider { copy(pagePaddingTopDp = action.margin) }
             is PageThemeAction.SetMarginBottomDp -> updateMarginsSlider { copy(pagePaddingBottomDp = action.margin) }
