@@ -4,7 +4,6 @@
     <string name="bookshelf_unknown_book">Unknown Book</string>
     <string name="book_total_chapters">%1$d chapters</string>
     <string name="book_series_volume_format">Vol. %1$s</string>
-    <string name="bookshelf_search_meta_subtitle">%1$s · %2$s</string>
     <string name="bookshelf_empty_title">No books yet</string>
     <string name="bookshelf_empty_desc">Tap top-right to import local TXT or EPUB books</string>
     <string name="bookshelf_parsing">Parsing chapters…</string>

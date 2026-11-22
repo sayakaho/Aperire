@@ -7,7 +7,6 @@
     <string name="nav_history">History</string>
     <string name="nav_settings">Settings</string>
     <string name="nav_search">Search</string>
-    <string name="nav_resume_reading">Resume reading</string>
 
     <!-- Common Actions -->
     <string name="action_confirm">OK</string>
@@ -17,10 +16,11 @@
     <string name="action_reset">Reset to default</string>
 
     <!-- Search -->
-    <string name="search_title">Search Books</string>
-    <string name="search_placeholder">Search title, author…</string>
+    <string name="search_close">Close search</string>
+    <string name="search_placeholder">Search title, author, series…</string>
     <string name="search_clear">Clear</string>
     <string name="search_not_found">No books found matching \"%1$s\"</string>
+    <string name="search_view_all_results">Show %1$d in All</string>
 
     <!-- Relative Time -->
     <string name="time_just_now">Just now</string>

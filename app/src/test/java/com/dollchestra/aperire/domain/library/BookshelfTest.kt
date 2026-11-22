@@ -178,4 +178,35 @@ class BookshelfTest {
         val sortedBySeriesAsc = list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.series.orEmpty() })
         assertEquals(listOf(book3, book2, book1), sortedBySeriesAsc)
     }
+
+    @Test
+    fun matchesBookshelfQuery_matchesTitleAuthorSeriesDirectoryAndMultiTerms() {
+        val book = Book(
+            id = 1L,
+            title = "三体 II：黑暗森林",
+            originalTitle = "The Dark Forest",
+            subtitle = "地球往事三部曲",
+            author = "刘慈欣",
+            series = "地球往事",
+            originalFileName = "santi_02.epub",
+            sourceUri = "content://com.android.externalstorage.documents/document/primary%3ABooks%2FSciFi%2Fsanti_02.epub",
+            fileUri = "",
+            fileSize = 100,
+            charset = "UTF-8",
+            totalChapters = 10
+        )
+
+        assertTrue(book.matchesBookshelfQuery(""))
+        assertTrue(book.matchesBookshelfQuery("   "))
+        assertTrue(book.matchesBookshelfQuery("黑暗森林"))
+        assertTrue(book.matchesBookshelfQuery("刘慈欣"))
+        assertTrue(book.matchesBookshelfQuery("地球往事"))
+        assertTrue(book.matchesBookshelfQuery("dark forest"))
+        assertTrue(book.matchesBookshelfQuery("santi_02"))
+        assertTrue(book.matchesBookshelfQuery("scifi"))
+        assertTrue(book.matchesBookshelfQuery("刘慈欣   黑暗森林"))
+        assertTrue(book.matchesBookshelfQuery("地球往事 scifi"))
+        assertFalse(book.matchesBookshelfQuery("刘慈欣 流浪地球"))
+        assertFalse(book.matchesBookshelfQuery("东野圭吾"))
+    }
 }

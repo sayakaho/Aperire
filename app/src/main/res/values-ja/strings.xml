@@ -7,7 +7,6 @@
     <string name="nav_history">履歴</string>
     <string name="nav_settings">設定</string>
     <string name="nav_search">検索</string>
-    <string name="nav_resume_reading">続きを読む</string>
 
     <!-- 共通操作 (Common Actions) -->
     <string name="action_confirm">OK</string>
@@ -17,10 +16,11 @@
     <string name="action_reset">デフォルトに戻す</string>
 
     <!-- 検索 (Search) -->
-    <string name="search_title">本を検索</string>
-    <string name="search_placeholder">タイトル、著者名で検索…</string>
+    <string name="search_close">検索を閉じる</string>
+    <string name="search_placeholder">タイトル、著者、シリーズで検索…</string>
     <string name="search_clear">クリア</string>
     <string name="search_not_found">「%1$s」に一致する本は見つかりませんでした</string>
+    <string name="search_view_all_results">すべてで %1$d 件を表示</string>
 
     <!-- 相対時間 (Relative Time) -->
     <string name="time_just_now">たった今</string>

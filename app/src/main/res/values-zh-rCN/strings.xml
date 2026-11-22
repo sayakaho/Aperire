@@ -7,7 +7,6 @@
     <string name="nav_history">历史</string>
     <string name="nav_settings">设置</string>
     <string name="nav_search">搜索</string>
-    <string name="nav_resume_reading">继续阅读</string>
 
     <!-- 通用操作 (Common Actions) -->
     <string name="action_confirm">确定</string>
@@ -17,10 +16,11 @@
     <string name="action_reset">恢复默认</string>
 
     <!-- 全局搜索 (Search) -->
-    <string name="search_title">搜索书籍</string>
-    <string name="search_placeholder">搜索书名、作者…</string>
+    <string name="search_close">关闭搜索</string>
+    <string name="search_placeholder">搜索书名、作者、系列…</string>
     <string name="search_clear">清空</string>
     <string name="search_not_found">未找到与「%1$s」相关的书籍</string>
+    <string name="search_view_all_results">在「全部」中查看 (%1$d)</string>
 
     <!-- 相对时间 (Relative Time) -->
     <string name="time_just_now">刚刚</string>

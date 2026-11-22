@@ -1,7 +1,28 @@
 package com.dollchestra.aperire.domain.library
 
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import kotlinx.serialization.Serializable
+
+private val WHITESPACE_REGEX = Regex("\\s+")
+
+/**
+ * 按空白分词执行多关键词 AND 匹配（忽略大小写），覆盖书架的书名、作者、系列、目录与文件名维度。
+ */
+fun Book.matchesBookshelfQuery(query: String): Boolean {
+    val terms = query.trim().split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
+    if (terms.isEmpty()) return true
+    val directory = extractOriginalDirectoryName()
+    return terms.all { term ->
+        title.contains(term, ignoreCase = true) ||
+            author?.contains(term, ignoreCase = true) == true ||
+            series?.contains(term, ignoreCase = true) == true ||
+            originalTitle?.contains(term, ignoreCase = true) == true ||
+            subtitle?.contains(term, ignoreCase = true) == true ||
+            originalFileName.contains(term, ignoreCase = true) ||
+            directory?.contains(term, ignoreCase = true) == true
+    }
+}
 
 /**
  * 自定义分类实体。

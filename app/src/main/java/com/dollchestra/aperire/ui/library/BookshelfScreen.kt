@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,6 +61,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
@@ -103,16 +105,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -152,6 +159,7 @@ import com.dollchestra.aperire.ui.components.book.resolveCoverFileHandle
 import kotlin.math.roundToInt
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInputDialog
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
@@ -590,6 +598,17 @@ fun BookshelfContent(
     }
 
     val haptic = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
+    val dismissKeyboardOnScroll = remember(focusManager) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y != 0f) {
+                    focusManager.clearFocus()
+                }
+                return Offset.Zero
+            }
+        }
+    }
     val currentInteractionState by rememberUpdatedState(reconciledState)
     val currentValidBookIds by rememberUpdatedState(validBookIds)
 
@@ -627,15 +646,17 @@ fun BookshelfContent(
         }
     }
 
-    val onBookLongClick: (Long) -> Unit = remember {
+    val onBookLongClick: (Long) -> Unit = remember(focusManager) {
         { bookId ->
+            focusManager.clearFocus()
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             toggleBookSelection(bookId)
         }
     }
 
-    val onGroupLongClick: (BookGroup) -> Unit = remember {
+    val onGroupLongClick: (BookGroup) -> Unit = remember(focusManager) {
         { group ->
+            focusManager.clearFocus()
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             toggleGroupSelection(group)
         }
@@ -643,7 +664,13 @@ fun BookshelfContent(
 
     var drillDownGestureProgress by remember { mutableFloatStateOf(0f) }
 
+    val trimmedSearchQuery = uiState.searchQuery.trim()
+    val isSearchFiltering = trimmedSearchQuery.isNotEmpty()
     val isContentEmpty = isInitialDataLoaded && books.isEmpty()
+    val showCategoryDock = !isInitialDataLoaded ||
+        uiState.totalBookCount > 0 ||
+        isSearchFiltering ||
+        selectedCategory != BookshelfCategory.All
     val currentViewMode by rememberUpdatedState(settings.viewMode)
     val currentInitialDataLoaded by rememberUpdatedState(isInitialDataLoaded)
 
@@ -689,7 +716,10 @@ fun BookshelfContent(
                 onOpenDeleteConfirm = {
                     interactionState = currentInteractionState.openDeleteConfirm(currentValidBookIds)
                 },
-                onOpenViewOptions = { interactionState = currentInteractionState.openViewOptionsBottomSheet() },
+                onOpenViewOptions = {
+                    focusManager.clearFocus()
+                    interactionState = currentInteractionState.openViewOptionsBottomSheet()
+                },
                 onNavigateToImport = onNavigateToImport,
                 actions = actions,
             )
@@ -748,6 +778,18 @@ fun BookshelfContent(
                 masterContent = {
                         val masterGridState = rememberLazyGridState()
                         val masterListState = rememberLazyListState()
+                        var lastScrolledQuery by remember { mutableStateOf(trimmedSearchQuery) }
+                        LaunchedEffect(trimmedSearchQuery) {
+                            if (lastScrolledQuery != trimmedSearchQuery) {
+                                lastScrolledQuery = trimmedSearchQuery
+                                if (masterGridState.firstVisibleItemIndex > 0 || masterGridState.firstVisibleItemScrollOffset > 0) {
+                                    masterGridState.scrollToItem(0)
+                                }
+                                if (masterListState.firstVisibleItemIndex > 0 || masterListState.firstVisibleItemScrollOffset > 0) {
+                                    masterListState.scrollToItem(0)
+                                }
+                            }
+                        }
                         val masterFeatherScrollOffsetProvider = remember(masterGridState, masterListState) {
                             {
                                 if (!currentInitialDataLoaded) 0f
@@ -758,7 +800,7 @@ fun BookshelfContent(
                         val defaultCategoryDockHeightPx = with(density) { CategoryDockMetrics.SlotHeight.roundToPx() }
                         var categoryDockHeightPx by remember { mutableIntStateOf(defaultCategoryDockHeightPx) }
                         val categoryDockHeightDp = with(density) { categoryDockHeightPx.toDp() }
-                        val masterTopPadding = if (isContentEmpty) {
+                        val masterTopPadding = if (!showCategoryDock) {
                             topBarBottomDp + BOOKSHELF_CONTENT_TOP_SPACING
                         } else {
                             topBarBottomDp + categoryDockHeightDp + BOOKSHELF_CONTENT_TOP_SPACING
@@ -771,7 +813,7 @@ fun BookshelfContent(
                                 bottom = contentBottomPadding
                             )
                         }
-                        val masterIndicatorTopPadding = if (isContentEmpty) {
+                        val masterIndicatorTopPadding = if (!showCategoryDock) {
                             topBarBottomDp
                         } else {
                             topBarBottomDp + categoryDockHeightDp
@@ -782,7 +824,11 @@ fun BookshelfContent(
                                 isRefreshing = isRefreshing,
                                 onRefresh = { onAction(BookshelfAction.Refresh) },
                                 state = masterPullRefreshState,
-                                enabled = currentActiveGroup == null && !isInSelectionMode && activeModal == BookshelfModal.None && !isPinchingGrid,
+                                enabled = currentActiveGroup == null &&
+                                    !isInSelectionMode &&
+                                    activeModal == BookshelfModal.None &&
+                                    !isPinchingGrid &&
+                                    !isSearchFiltering,
                                 indicator = {
                                     PullToRefreshDefaults.LoadingIndicator(
                                         state = masterPullRefreshState,
@@ -798,15 +844,39 @@ fun BookshelfContent(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
+                                            .imePadding()
                                             .verticalScroll(rememberScrollState())
                                             .padding(masterContentPadding),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        ExpressiveEmptyState(
-                                            icon = Icons.Default.Explore,
-                                            title = stringResource(R.string.bookshelf_empty_title),
-                                            description = stringResource(R.string.bookshelf_empty_desc)
-                                        )
+                                        if (isSearchFiltering) {
+                                            val allMatchedCount = categoryBookCounts[BookshelfCategory.All.key] ?: 0
+                                            val showSwitchToAllAction = selectedCategory != BookshelfCategory.All && allMatchedCount > 0
+                                            ExpressiveEmptyState(
+                                                icon = Icons.Default.Search,
+                                                title = stringResource(R.string.search_not_found, trimmedSearchQuery),
+                                                decoration = EmptyStateDecoration.Radar,
+                                                action = if (showSwitchToAllAction) {
+                                                    {
+                                                        FilledTonalButton(
+                                                            onClick = {
+                                                                onAction(BookshelfAction.SelectCategory(BookshelfCategory.All))
+                                                            }
+                                                        ) {
+                                                            Text(stringResource(R.string.search_view_all_results, allMatchedCount))
+                                                        }
+                                                    }
+                                                } else {
+                                                    null
+                                                }
+                                            )
+                                        } else {
+                                            ExpressiveEmptyState(
+                                                icon = Icons.Default.Explore,
+                                                title = stringResource(R.string.bookshelf_empty_title),
+                                                description = stringResource(R.string.bookshelf_empty_desc)
+                                            )
+                                        }
                                     }
                                 } else {
                                     BookshelfItemCanvas(
@@ -837,15 +907,19 @@ fun BookshelfContent(
                                             }
                                         },
                                         onBookLongClick = onBookLongClick,
-                                        onGroupClick = { group -> onAction(BookshelfAction.SetActiveGroup(group)) },
+                                        onGroupClick = { group ->
+                                            focusManager.clearFocus()
+                                            onAction(BookshelfAction.SetActiveGroup(group))
+                                        },
                                         onGroupLongClick = onGroupLongClick,
                                         onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
                                         onPinchingChange = { isPinchingGrid = it },
+                                        modifier = Modifier.nestedScroll(dismissKeyboardOnScroll)
                                     )
                                 }
                             }
 
-                            if (!isContentEmpty) {
+                            if (showCategoryDock) {
                                 AperireHeaderFeatherOverlay(
                                     scrollOffsetPxProvider = masterFeatherScrollOffsetProvider,
                                     headerHeightPxProvider = { topBarHeightPx + categoryDockHeightPx },
@@ -857,9 +931,13 @@ fun BookshelfContent(
                                     selectedCategory = selectedCategory,
                                     onCategorySelect = { onAction(BookshelfAction.SelectCategory(it)) },
                                     onAddCategoryClick = {
+                                        focusManager.clearFocus()
                                         interactionState = currentInteractionState.openAddCategoryDialog()
                                     },
-                                    onManageCategoriesClick = onNavigateToCategoryManagement,
+                                    onManageCategoriesClick = {
+                                        focusManager.clearFocus()
+                                        onNavigateToCategoryManagement()
+                                    },
                                     counts = if (settings.showCategoryCount) categoryBookCounts else emptyMap(),
                                     modifier = Modifier
                                         .align(Alignment.TopStart)
@@ -902,7 +980,11 @@ fun BookshelfContent(
                                         isRefreshing = isRefreshing,
                                         onRefresh = { onAction(BookshelfAction.Refresh) },
                                         state = detailPullRefreshState,
-                                        enabled = currentActiveGroup != null && !isInSelectionMode && activeModal == BookshelfModal.None && !isPinchingGrid,
+                                        enabled = currentActiveGroup != null &&
+                                            !isInSelectionMode &&
+                                            activeModal == BookshelfModal.None &&
+                                            !isPinchingGrid &&
+                                            !isSearchFiltering,
                                         indicator = {
                                             PullToRefreshDefaults.LoadingIndicator(
                                                 state = detailPullRefreshState,
@@ -946,6 +1028,7 @@ fun BookshelfContent(
                                             onGroupLongClick = null,
                                             onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
                                             onPinchingChange = { isPinchingGrid = it },
+                                            modifier = Modifier.nestedScroll(dismissKeyboardOnScroll)
                                         )
                                     }
 

@@ -21,6 +21,7 @@ import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
+import com.dollchestra.aperire.domain.library.matchesBookshelfQuery
 import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import androidx.compose.runtime.Immutable
 import com.dollchestra.aperire.ui.designsystem.kit.preloadAvatarBitmap
@@ -146,7 +147,9 @@ data class BookshelfUiState(
     val settings: BookshelfSettings = BookshelfSettings(),
     val isInitialDataLoaded: Boolean = false,
     val isRefreshing: Boolean = false,
-    val activeGroupKey: ActiveGroupKey? = null
+    val activeGroupKey: ActiveGroupKey? = null,
+    val searchQuery: String = "",
+    val totalBookCount: Int = 0
 )
 
 /**
@@ -187,6 +190,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val _categoryBookCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
     val categoryBookCounts: StateFlow<Map<String, Int>> = _categoryBookCounts.asStateFlow()
 
+    private val _totalBookCount = MutableStateFlow(0)
+    val totalBookCount: StateFlow<Int> = _totalBookCount.asStateFlow()
+
     private val categorySelectionCoordinator = CategorySelectionCoordinator(
         scope = viewModelScope,
         storedCategoryFlow = settingsStore.selectedCategoryFlow,
@@ -201,6 +207,13 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             initialValue = BookshelfCategory.All
         )
 
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
     init {
         viewModelScope.launch {
             googleProfile.collect { profile ->
@@ -213,17 +226,39 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 bookRepository.getAllBooks(),
                 categoryRepository.getAllCategories(),
                 categoryRepository.observeCategoryBookIdMap(),
-                selectedCategory,
+                combine(selectedCategory, _searchQuery) { cat, query -> cat to query.trim() },
                 settingsStore.settingsState
-            ) { allBooks, categories, categoryBookMap, selectedCat, currentSettings ->
-                val fullList = filterAndSortBooks(allBooks, categories, categoryBookMap, selectedCat, currentSettings)
+            ) { allBooks, categories, categoryBookMap, (selectedCat, query), currentSettings ->
+                val searchMatchedBooks = if (query.isEmpty()) {
+                    allBooks
+                } else {
+                    allBooks.filter { it.matchesBookshelfQuery(query) }
+                }
+                val fullList = filterAndSortBooks(searchMatchedBooks, categories, categoryBookMap, selectedCat, currentSettings)
                 val displayItems = buildDisplayItems(fullList, currentSettings)
-                val counts = calculateCategoryBookCounts(allBooks, categories, categoryBookMap)
-                Triple(fullList, displayItems, counts)
-            }.flowOn(Dispatchers.Default).collect { (fullList, displayItems, counts) ->
-                _books.value = fullList
-                _displayItems.value = displayItems
-                _categoryBookCounts.value = counts
+                val counts = calculateCategoryBookCounts(searchMatchedBooks, categories, categoryBookMap)
+                BookshelfProjection(
+                    books = fullList,
+                    displayItems = displayItems,
+                    categoryBookCounts = counts,
+                    totalBookCount = allBooks.size
+                )
+            }.flowOn(Dispatchers.Default).collect { projection ->
+                _books.value = projection.books
+                _displayItems.value = projection.displayItems
+                _categoryBookCounts.value = projection.categoryBookCounts
+                _totalBookCount.value = projection.totalBookCount
+                _activeGroupKey.update { active ->
+                    if (active == null) null
+                    else {
+                        val stillExists = projection.displayItems.any { item ->
+                            item is BookshelfDisplayItem.Group &&
+                                item.group.type == active.type &&
+                                item.group.name == active.name
+                        }
+                        if (stillExists) active else null
+                    }
+                }
                 _isInitialDataLoaded.value = true
             }
         }
@@ -270,21 +305,21 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     )
 
     private fun filterAndSortBooks(
-        allBooks: List<Book>,
+        books: List<Book>,
         categories: List<Category>,
         categoryBookMap: Map<Long, Set<Long>>,
         selectedCat: BookshelfCategory,
         currentSettings: BookshelfSettings
     ): List<Book> {
         val filteredBooks = when (selectedCat) {
-            is BookshelfCategory.All -> allBooks
+            is BookshelfCategory.All -> books
             is BookshelfCategory.Custom -> {
                 val category = categories.find { it.name == selectedCat.name }
                 if (category == null) {
                     emptyList()
                 } else {
                     val bookIds = categoryBookMap[category.id].orEmpty()
-                    allBooks.filter { it.id in bookIds }
+                    books.filter { it.id in bookIds }
                 }
             }
         }
@@ -304,16 +339,17 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun calculateCategoryBookCounts(
-        allBooks: List<Book>,
+        books: List<Book>,
         categories: List<Category>,
         categoryBookMap: Map<Long, Set<Long>>
     ): Map<String, Int> {
+        val bookIds = books.mapTo(HashSet(books.size)) { it.id }
         val counts = mutableMapOf(
-            BookshelfCategory.All.key to allBooks.size
+            BookshelfCategory.All.key to books.size
         )
         for (category in categories) {
             val key = BookshelfCategory.Custom(category.name).key
-            counts[key] = categoryBookMap[category.id]?.size ?: 0
+            counts[key] = categoryBookMap[category.id]?.count { it in bookIds } ?: 0
         }
         return counts
     }
@@ -396,14 +432,14 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     val uiState: StateFlow<BookshelfUiState> = combine(
-        combine(books, displayItems, readingProgressMap) { b, di, rp ->
-            listOf(b, di, rp)
+        combine(books, displayItems, readingProgressMap, totalBookCount) { b, di, rp, tbc ->
+            listOf(b, di, rp, tbc)
         },
         combine(selectedCategory, allCategories, categoryBookCounts, roomCategories) { sc, ac, cbc, rc ->
             listOf(sc, ac, cbc, rc)
         },
-        combine(settings, isInitialDataLoaded, isRefreshing, _activeGroupKey) { st, init, ref, agk ->
-            listOf(st, init, ref, agk)
+        combine(settings, isInitialDataLoaded, isRefreshing, _activeGroupKey, _searchQuery) { st, init, ref, agk, q ->
+            listOf(st, init, ref, agk, q)
         }
     ) { p1, p2, p3 ->
         @Suppress("UNCHECKED_CAST")
@@ -418,7 +454,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             settings = p3[0] as BookshelfSettings,
             isInitialDataLoaded = p3[1] as Boolean,
             isRefreshing = p3[2] as Boolean,
-            activeGroupKey = p3[3] as ActiveGroupKey?
+            activeGroupKey = p3[3] as ActiveGroupKey?,
+            searchQuery = p3[4] as String,
+            totalBookCount = p1[3] as Int
         )
     }.stateIn(
         scope = viewModelScope,
@@ -628,6 +666,13 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             categoryRepository.setBooksCategories(bookIds, categoryIds)
         }
     }
+
+    private data class BookshelfProjection(
+        val books: List<Book>,
+        val displayItems: List<BookshelfDisplayItem>,
+        val categoryBookCounts: Map<String, Int>,
+        val totalBookCount: Int
+    )
 
     private companion object {
         const val REFRESH_MIN_VISIBLE_MS = 600L
