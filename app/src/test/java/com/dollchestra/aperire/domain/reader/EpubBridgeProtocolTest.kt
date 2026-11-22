@@ -51,14 +51,18 @@ class EpubBridgeProtocolTest {
         assertTrue(navJson.contains("\"type\":\"NAVIGATE\""))
 
         val setPageMode = ReaderInboundCommand.SetPageMode(
-            mode = ReaderPageMode.VERTICAL,
+            mode = ReaderPageMode.SCROLL,
+            writingMode = ReaderWritingMode.VERTICAL_RL,
+            progression = ReaderProgression.RTL,
             animation = ReaderPageTurnAnimation.SLIDE,
             scrollOverlapPx = 50f
         )
         val modeJson = ReaderJson.encodeToString<ReaderInboundCommand>(setPageMode)
         assertTrue(modeJson.contains("\"type\":\"SET_PAGE_MODE\""))
         assertTrue(modeJson.contains("\"scrollOverlapPx\":50.0"))
-        assertTrue(modeJson.contains("\"mode\":\"vertical\""))
+        assertTrue(modeJson.contains("\"mode\":\"scroll\""))
+        assertTrue(modeJson.contains("\"writingMode\":\"vertical-rl\""))
+        assertTrue(modeJson.contains("\"progression\":\"rtl\""))
 
         val applyPalette = ReaderInboundCommand.ApplyPalette(
             bgHex = "#121212",
@@ -196,8 +200,12 @@ class EpubBridgeProtocolTest {
 
     @Test
     fun testPageModeMapping() {
-        assertEquals(ReaderPageMode.PAGED, EpubSliceMapper.mapPageMode(PageMode.Horizontal))
-        assertEquals(ReaderPageMode.VERTICAL, EpubSliceMapper.mapPageMode(PageMode.Vertical))
+        assertEquals(ReaderPageMode.PAGED, EpubSliceMapper.mapPageMode(PageMode.Paged))
+        assertEquals(ReaderPageMode.SCROLL, EpubSliceMapper.mapPageMode(PageMode.Scroll))
+        assertEquals(ReaderWritingMode.HORIZONTAL_TB, EpubSliceMapper.mapWritingMode(WritingDirection.HorizontalTb))
+        assertEquals(ReaderWritingMode.VERTICAL_RL, EpubSliceMapper.mapWritingMode(WritingDirection.VerticalRl))
+        assertEquals(ReaderProgression.LTR, EpubSliceMapper.mapProgression(ReadingProgression.Ltr))
+        assertEquals(ReaderProgression.RTL, EpubSliceMapper.mapProgression(ReadingProgression.Rtl))
     }
 
     @Test
@@ -220,7 +228,7 @@ class EpubBridgeProtocolTest {
             fontSizeSp = 20f,
             lineHeightMultiplier = 1.6f,
             fontPreset = "noto_serif",
-            pageMode = PageMode.Horizontal,
+            pageMode = PageMode.Paged,
             tapSidesToTurn = true
         )
 
@@ -234,8 +242,14 @@ class EpubBridgeProtocolTest {
         assertEquals(1.6f, typographyCmd.lineHeight, 0.001f)
         assertEquals("serif", typographyCmd.fontFamily)
 
-        val pageModeCmd = EpubSliceMapper.createPageModeCommand(settings, scrollOverlapPx = 48f)
+        val pageModeCmd = EpubSliceMapper.createPageModeCommand(
+            settings = settings,
+            scrollOverlapPx = 48f,
+            resolvedLayout = ResolvedWritingLayout.VERTICAL_RTL
+        )
         assertEquals(ReaderPageMode.PAGED, pageModeCmd.mode)
+        assertEquals(ReaderWritingMode.VERTICAL_RL, pageModeCmd.writingMode)
+        assertEquals(ReaderProgression.RTL, pageModeCmd.progression)
         assertEquals(48f, pageModeCmd.scrollOverlapPx, 0.001f)
 
         val gesturesCmd = EpubSliceMapper.createGesturesCommand(settings)
@@ -283,7 +297,8 @@ class EpubBridgeProtocolTest {
         assertNotEquals(baseSig, base.copy(scrollOverlapDp = 64f).computeLayoutSignature())
         assertNotEquals(baseSig, base.copy(overrideBookLayout = true).computeLayoutSignature())
         assertNotEquals(baseSig, base.copy(pagePaddingTopDp = 32f).computeLayoutSignature())
-        assertNotEquals(baseSig, base.copy(pageMode = PageMode.Vertical).computeLayoutSignature())
+        assertNotEquals(baseSig, base.copy(pageMode = PageMode.Scroll).computeLayoutSignature())
+        assertNotEquals(baseSig, base.copy(writingMode = WritingMode.VerticalRtl).computeLayoutSignature())
     }
 
     @Test

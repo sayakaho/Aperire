@@ -82,6 +82,11 @@ fun ReaderWebCanvas(
     var webViewRecreateEpoch by remember { mutableIntStateOf(0) }
     var renderProcessCrashed by remember(webViewRecreateEpoch) { mutableStateOf(false) }
 
+    val resolvedLayout = remember(book.primaryWritingMode, book.pageProgressionDirection, settings.writingMode) {
+        book.resolveWritingLayout(settings.writingMode)
+    }
+    val latestResolvedLayout by rememberUpdatedState(resolvedLayout)
+
     val controller = remember(book.id) {
         WebEngineController().apply {
             seedSettingsSnapshot(
@@ -89,6 +94,7 @@ fun ReaderWebCanvas(
                 bgHex = bgHex,
                 fgHex = fgHex,
                 isDark = readingColors.isDark,
+                resolvedLayout = resolvedLayout,
                 virtualOrigin = READER_VIRTUAL_ORIGIN
             )
         }
@@ -137,11 +143,12 @@ fun ReaderWebCanvas(
         }
     }
 
-    val isPaged = settings.pageMode == PageMode.Horizontal
+    val isScrollMode = settings.pageMode == PageMode.Scroll
 
     LaunchedEffect(
         controller,
         settings,
+        resolvedLayout,
         bgHex,
         fgHex,
         readingColors.isDark
@@ -151,6 +158,7 @@ fun ReaderWebCanvas(
             bgHex = bgHex,
             fgHex = fgHex,
             isDark = readingColors.isDark,
+            resolvedLayout = resolvedLayout,
             virtualOrigin = READER_VIRTUAL_ORIGIN
         )
     }
@@ -302,6 +310,7 @@ fun ReaderWebCanvas(
                         }
                         onOverscrollRelease = {
                             dampedPullController.onRelease(
+                                isRtl = latestResolvedLayout.isRtl,
                                 onTurnHaptic = {
                                     if (latestState.settings.hapticFeedback) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -358,7 +367,9 @@ fun ReaderWebCanvas(
                     }
                 },
                 update = { webView ->
-                    webView.isVerticalMode = !isPaged
+                    webView.isScrollMode = isScrollMode
+                    webView.isVerticalWriting = resolvedLayout.isVertical
+                    webView.isRtlProgression = resolvedLayout.isRtl
                     webView.pullThresholdDp = settings.dampedPullSensitivity.thresholdDp
                     webView.canPullPrev = warmupChapter.index > 0
                     webView.canPullNext = chapters.isEmpty() || warmupChapter.index < chapters.size - 1

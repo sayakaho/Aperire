@@ -59,6 +59,8 @@ data class BookEntity(
     val language: String? = null,
     val subjects: String? = null,
     val rights: String? = null,
+    val pageProgressionDirection: String? = null,
+    val primaryWritingMode: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val lastReadAt: Long = 0L,
     val fileLastModified: Long = 0L
@@ -95,6 +97,8 @@ data class BookEntity(
         language = language,
         subjects = subjects,
         rights = rights,
+        pageProgressionDirection = pageProgressionDirection,
+        primaryWritingMode = primaryWritingMode,
         createdAt = createdAt,
         lastReadAt = lastReadAt,
         fileLastModified = fileLastModified,
@@ -135,6 +139,8 @@ data class BookEntity(
             language = book.language,
             subjects = book.subjects,
             rights = book.rights,
+            pageProgressionDirection = book.pageProgressionDirection,
+            primaryWritingMode = book.primaryWritingMode,
             createdAt = book.createdAt,
             lastReadAt = book.lastReadAt,
             fileLastModified = book.fileLastModified

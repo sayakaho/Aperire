@@ -6,8 +6,8 @@ import type {
     LayoutMetrics
 } from './types';
 import type { SearchMatchAnchor } from '../search-highlight';
-import { JUMP_TO_END_SENTINEL } from '../types';
-import { getPageTurnAnimation } from '../store';
+import { JUMP_TO_END_SENTINEL, LAYOUT_MANAGED_CLASSES } from '../types';
+import { getPageTurnAnimation, isVerticalWriting, isRtlProgression } from '../store';
 import {
     syncBodyClasses,
     findFirstVisibleBlock,
@@ -27,33 +27,40 @@ import {
 } from '../motion';
 import { groupMultiImagePagesForViewport } from './multi-image';
 
-const PAGED_PRESERVED_CLASSES = new Set(['mr-ready', 'mr-mode-paged', 'mr-mode-scroll', 'paged-mode', 'dark-mode', 'hide-scrollbar']);
-
 const PAGED_COLUMN_GAP = 16;
 
 /**
- * 水平多栏分页模式下的物理分页与归一化进度度量纯函数
+ * 多栏分页模式下的物理分页与归一化进度度量纯函数（横排 X 轴与竖排 Y 轴共用）
  */
 export function computePagedPagination(
-    currentX: number,
-    totalWidth: number,
-    windowWidth: number
+    currentOffset: number,
+    totalExtent: number,
+    pageStep: number
 ): { percent: number; currentPage: number; totalPages: number } {
-    const step = Math.max(1, windowWidth);
-    const maxScrollX = Math.max(0, totalWidth - step);
-    const clampedX = Math.min(maxScrollX, Math.max(0, Number.isFinite(currentX) ? currentX : 0));
-    const percent = maxScrollX > 2 ? Math.min(1.0, Math.max(0.0, clampedX / maxScrollX)) : 0.0;
-    const totalPages = Math.max(1, Math.ceil((totalWidth - 2) / step));
-    const currentPage = Math.min(totalPages, Math.max(1, Math.round(clampedX / step) + 1));
+    const step = Math.max(1, pageStep);
+    const maxScroll = Math.max(0, totalExtent - step);
+    const clamped = Math.min(maxScroll, Math.max(0, Number.isFinite(currentOffset) ? currentOffset : 0));
+    const percent = maxScroll > 2 ? Math.min(1.0, Math.max(0.0, clamped / maxScroll)) : 0.0;
+    const totalPages = Math.max(1, Math.ceil((totalExtent - 2) / step));
+    const currentPage = Math.min(totalPages, Math.max(1, Math.round(clamped / step) + 1));
 
     return { percent, currentPage, totalPages };
 }
 
 /**
- * 在水平多栏排版下，以 O(log N) 二分探查当前可视列的第一个段落块
+ * 在多栏分页排版下，以 O(log N) 二分探查当前可视页的第一个段落块：
+ * - 横排 (horizontal-tb)：分栏沿 +X 延伸，判 `rect.right > 20`
+ * - 竖排 (vertical-rl)：分栏沿 +Y 延伸，判 `rect.bottom > 20`
  */
-export function findPagedVisibleBlock(containerOrBlocks: HTMLElement | readonly HTMLElement[], _windowWidth?: number): VisibleBlock | null {
-    return findFirstVisibleBlock(containerOrBlocks, (rect) => rect.right > 20);
+export function findPagedVisibleBlock(
+    containerOrBlocks: HTMLElement | readonly HTMLElement[],
+    _viewportSize?: number,
+    vertical: boolean = isVerticalWriting()
+): VisibleBlock | null {
+    return findFirstVisibleBlock(
+        containerOrBlocks,
+        vertical ? (rect) => rect.bottom > 20 : (rect) => rect.right > 20
+    );
 }
 
 export type AnimationPhase =
@@ -143,12 +150,19 @@ export class PagedLayout implements LayoutEngine {
         return this.currentOffsetX;
     }
 
-    private applyStageOffset(offsetX: number): void {
+    private getBaseTranslate(offset: number = this.currentOffsetX): { tx: number; ty: number } {
+        return isVerticalWriting()
+            ? { tx: 0, ty: -offset }
+            : { tx: -offset, ty: 0 };
+    }
+
+    private applyStageOffset(offset: number): void {
         this.bumpAnimationGeneration();
-        const clamped = Math.min(this.metrics.maxScroll, Math.max(0, Number.isFinite(offsetX) ? offsetX : 0));
+        const clamped = Math.min(this.metrics.maxScroll, Math.max(0, Number.isFinite(offset) ? offset : 0));
         this.currentOffsetX = clamped;
         const stage = this.getStageElement();
-        resetAnimationLayers(stage, -clamped);
+        const { tx, ty } = this.getBaseTranslate(clamped);
+        resetAnimationLayers(stage, tx, ty);
     }
 
     markDirty(): void {
@@ -169,30 +183,34 @@ export class PagedLayout implements LayoutEngine {
         const sec = section || this.currentSection || document.querySelector<HTMLElement>('section.mr-chapter');
         const vw = Math.max(1, getViewportWidth());
         const vh = Math.max(1, getViewportHeight());
+        const vertical = isVerticalWriting();
         if (sec) {
             this.currentSection = sec;
             groupMultiImagePagesForViewport(sec, vw, vh);
             this.cachedBlocks = Array.from(sec.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
         }
-        const rawScrollWidth = sec?.scrollWidth || document.documentElement?.scrollWidth || document.body?.scrollWidth || vw;
-        const totalW = Math.max(vw, rawScrollWidth);
+        const primaryViewport = vertical ? vh : vw;
+        const rawExtent = vertical
+            ? (sec?.scrollHeight || document.documentElement?.scrollHeight || document.body?.scrollHeight || vh)
+            : (sec?.scrollWidth || document.documentElement?.scrollWidth || document.body?.scrollWidth || vw);
+        const totalExtentRaw = Math.max(primaryViewport, rawExtent);
         const gap = PAGED_COLUMN_GAP;
-        const step = vw + gap;
-        const totalPages = Math.max(1, Math.ceil((totalW + gap - 2) / step));
-        const maxScrollX = Math.max(0, (totalPages - 1) * step);
+        const step = primaryViewport + gap;
+        const totalPages = Math.max(1, Math.ceil((totalExtentRaw + gap - 2) / step));
+        const maxScroll = Math.max(0, (totalPages - 1) * step);
 
         this.metrics = {
             viewportWidth: vw,
             viewportHeight: vh,
-            totalExtent: maxScrollX + step,
-            maxScroll: maxScrollX,
+            totalExtent: maxScroll + step,
+            maxScroll,
             totalPages,
             step
         };
         this.isDirty = false;
 
-        if (this.currentOffsetX > maxScrollX) {
-            this.applyStageOffset(maxScrollX);
+        if (this.currentOffsetX > maxScroll) {
+            this.applyStageOffset(maxScroll);
         } else if (this.currentOffsetX > 0 && step > 0) {
             const alignedPage = Math.min(totalPages - 1, Math.round(this.currentOffsetX / step));
             const alignedOffset = alignedPage * step;
@@ -223,9 +241,9 @@ export class PagedLayout implements LayoutEngine {
                 el.remove();
             }
         });
-        syncBodyClasses(entry.newBodyClasses, PAGED_PRESERVED_CLASSES);
+        syncBodyClasses(entry.newBodyClasses, LAYOUT_MANAGED_CLASSES);
         groupMultiImagePagesForViewport(entry.section, Math.max(1, getViewportWidth()), Math.max(1, getViewportHeight()));
-        resetAnimationLayers(entry.section, 0);
+        resetAnimationLayers(entry.section, 0, 0);
         this.cachedBlocks = Array.from(entry.section.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
         this.lastVisibleBlockIndex = 0;
         this.markDirty();
@@ -235,10 +253,22 @@ export class PagedLayout implements LayoutEngine {
         const sec = section || this.currentSection;
         if (!sec) return this.lastVisibleBlockIndex;
         const blocks = this.cachedBlocks.length > 0 ? this.cachedBlocks : sec;
-        const visible = findPagedVisibleBlock(blocks, this.metrics.viewportWidth);
+        const vertical = isVerticalWriting();
+        const visible = findPagedVisibleBlock(
+            blocks,
+            vertical ? this.metrics.viewportHeight : this.metrics.viewportWidth,
+            vertical
+        );
         const idx = visible?.index ?? 0;
         this.lastVisibleBlockIndex = idx;
         return idx;
+    }
+
+    private resolvePageOffsetForRect(rect: DOMRect, step: number, maxScroll: number): number {
+        const axisStart = isVerticalWriting() ? rect.top : rect.left;
+        const absolutePos = axisStart + this.currentOffsetX;
+        const targetPage = Math.max(0, Math.floor((absolutePos + 2) / step));
+        return Math.min(maxScroll, targetPage * step);
     }
 
     scrollToBlock(blockIndex: number): void {
@@ -255,36 +285,32 @@ export class PagedLayout implements LayoutEngine {
         }
 
         const targetBlock = this.cachedBlocks[blockIndex];
-        const absoluteLeft = targetBlock.getBoundingClientRect().left + this.currentOffsetX;
-        const targetPage = Math.max(0, Math.floor((absoluteLeft + 2) / step));
-        const targetX = Math.min(maxScroll, targetPage * step);
+        const targetOffset = this.resolvePageOffsetForRect(targetBlock.getBoundingClientRect(), step, maxScroll);
 
-        this.applyStageOffset(targetX);
+        this.applyStageOffset(targetOffset);
         this.lastVisibleBlockIndex = blockIndex;
-        this.reportProgress(targetX, maxScroll, blockIndex, this.currentSection, undefined, true);
+        this.reportProgress(targetOffset, maxScroll, blockIndex, this.currentSection, undefined, true);
     }
 
-    scrollToOffset(offsetX: number): void {
+    scrollToOffset(offset: number): void {
         const { step, maxScroll } = this.getMetrics();
-        const targetPage = Math.max(0, Math.floor((offsetX + 2) / step));
-        const targetX = Math.min(maxScroll, targetPage * step);
-        this.applyStageOffset(targetX);
+        const targetPage = Math.max(0, Math.floor((offset + 2) / step));
+        const targetOffset = Math.min(maxScroll, targetPage * step);
+        this.applyStageOffset(targetOffset);
         const blockIdx = this.getVisibleBlockIndex();
-        this.reportProgress(targetX, maxScroll, blockIdx, this.currentSection, undefined, true);
+        this.reportProgress(targetOffset, maxScroll, blockIdx, this.currentSection, undefined, true);
     }
 
     ensureRectVisible(rect: DOMRect, blockIndex: number, chapterIndex: number): void {
         const { step, maxScroll } = this.getMetrics();
         if (step <= 0) return;
-        const absoluteLeft = rect.left + this.currentOffsetX;
-        const targetPage = Math.max(0, Math.floor((absoluteLeft + 2) / step));
-        const targetX = Math.min(maxScroll, targetPage * step);
-        if (Math.abs(targetX - this.currentOffsetX) < 1) {
+        const targetOffset = this.resolvePageOffsetForRect(rect, step, maxScroll);
+        if (Math.abs(targetOffset - this.currentOffsetX) < 1) {
             return;
         }
-        this.applyStageOffset(targetX);
+        this.applyStageOffset(targetOffset);
         this.lastVisibleBlockIndex = blockIndex;
-        this.reportProgress(targetX, maxScroll, blockIndex, this.currentSection, chapterIndex, true);
+        this.reportProgress(targetOffset, maxScroll, blockIndex, this.currentSection, chapterIndex, true);
     }
 
     scrollToChapter(
@@ -347,12 +373,10 @@ export class PagedLayout implements LayoutEngine {
         if (searchAnchor) {
             const anchorRect = searchAnchor.getClientRect();
             if (anchorRect) {
-                const absoluteLeft = anchorRect.left + this.currentOffsetX;
-                const targetPage = Math.max(0, Math.floor((absoluteLeft + 2) / step));
-                const targetX = Math.min(maxScroll, targetPage * step);
-                this.applyStageOffset(targetX);
+                const targetOffset = this.resolvePageOffsetForRect(anchorRect, step, maxScroll);
+                this.applyStageOffset(targetOffset);
                 this.lastVisibleBlockIndex = searchAnchor.blockIndex;
-                this.reportProgress(targetX, maxScroll, searchAnchor.blockIndex, currentSection, chapterIndex, true);
+                this.reportProgress(targetOffset, maxScroll, searchAnchor.blockIndex, currentSection, chapterIndex, true);
                 return;
             }
         }
@@ -360,11 +384,9 @@ export class PagedLayout implements LayoutEngine {
         if (currentSection && targetImagePath) {
             const targetImg = findImageElementByPath(currentSection, targetImagePath);
             if (targetImg) {
-                const absoluteImgLeft = targetImg.getBoundingClientRect().left + this.currentOffsetX;
-                const targetPage = Math.max(0, Math.floor((absoluteImgLeft + 2) / step));
-                const targetX = Math.min(maxScroll, targetPage * step);
-                this.applyStageOffset(targetX);
-                this.reportProgress(targetX, maxScroll, blockIndex ?? 0, currentSection, chapterIndex, true);
+                const targetOffset = this.resolvePageOffsetForRect(targetImg.getBoundingClientRect(), step, maxScroll);
+                this.applyStageOffset(targetOffset);
+                this.reportProgress(targetOffset, maxScroll, blockIndex ?? 0, currentSection, chapterIndex, true);
                 return;
             }
         }
@@ -372,12 +394,10 @@ export class PagedLayout implements LayoutEngine {
         if (typeof blockIndex === 'number' && blockIndex > 0) {
             const targetBlock = this.cachedBlocks[blockIndex];
             if (targetBlock) {
-                const absoluteBlockLeft = targetBlock.getBoundingClientRect().left + this.currentOffsetX;
-                const targetPage = Math.max(0, Math.floor((absoluteBlockLeft + 2) / step));
-                const targetX = Math.min(maxScroll, targetPage * step);
-                this.applyStageOffset(targetX);
+                const targetOffset = this.resolvePageOffsetForRect(targetBlock.getBoundingClientRect(), step, maxScroll);
+                this.applyStageOffset(targetOffset);
                 this.lastVisibleBlockIndex = blockIndex;
-                this.reportProgress(targetX, maxScroll, blockIndex, currentSection, chapterIndex, true);
+                this.reportProgress(targetOffset, maxScroll, blockIndex, currentSection, chapterIndex, true);
                 return;
             }
         }
@@ -462,18 +482,22 @@ export class PagedLayout implements LayoutEngine {
         const wasAnimating = this.animationPhase.kind === 'animating';
         this.bumpAnimationGeneration();
         if (wasAnimating) {
-            resetAnimationLayers(stage, -this.currentOffsetX);
+            const { tx, ty } = this.getBaseTranslate();
+            resetAnimationLayers(stage, tx, ty);
         }
         const currentChapterIndex = context.currentChapterIndex;
         const totalChapters = context.totalChapters;
         const dragDx = context.fromX !== undefined ? context.fromX : 0;
         const velocity = context.velocity ?? 0;
-        const { step, maxScroll } = this.getMetrics();
+        const { step, maxScroll, viewportWidth } = this.getMetrics();
         const fromOffsetX = this.currentOffsetX;
+        const vertical = isVerticalWriting();
+        const rtl = isRtlProgression();
 
         if (fromOffsetX >= maxScroll - 5) {
             if (totalChapters === 0 || currentChapterIndex < totalChapters - 1) {
-                resetAnimationLayers(stage, -fromOffsetX);
+                const { tx, ty } = this.getBaseTranslate(fromOffsetX);
+                resetAnimationLayers(stage, tx, ty);
                 this.callbacks?.onBoundary('next');
             } else if (dragDx !== 0) {
                 this.springBack(dragDx);
@@ -486,7 +510,8 @@ export class PagedLayout implements LayoutEngine {
         this.currentOffsetX = nextOffsetX;
         const generation = this.bumpAnimationGeneration();
         const animType = getPageTurnAnimation();
-        const remainingPx = Math.max(0, step - Math.abs(dragDx));
+        const gestureSpan = vertical ? viewportWidth : step;
+        const remainingPx = Math.max(0, gestureSpan - Math.abs(dragDx));
         const duration = computeTransitionDuration(remainingPx, velocity);
 
         executePageTurnTransition({
@@ -497,6 +522,8 @@ export class PagedLayout implements LayoutEngine {
             direction: 'next',
             animType,
             step,
+            axis: vertical ? 'y' : 'x',
+            isRtl: rtl,
             duration,
             isCurrentGeneration: () => this.isCurrentGeneration(generation),
             onCommitTarget: (targetOffsetX) => {
@@ -517,18 +544,22 @@ export class PagedLayout implements LayoutEngine {
         const wasAnimating = this.animationPhase.kind === 'animating';
         this.bumpAnimationGeneration();
         if (wasAnimating) {
-            resetAnimationLayers(stage, -this.currentOffsetX);
+            const { tx, ty } = this.getBaseTranslate();
+            resetAnimationLayers(stage, tx, ty);
         }
         const currentChapterIndex = context.currentChapterIndex;
         const dragDx = context.fromX !== undefined ? context.fromX : 0;
         const velocity = context.velocity ?? 0;
-        const { step, maxScroll } = this.getMetrics();
+        const { step, maxScroll, viewportWidth } = this.getMetrics();
         const fromOffsetX = this.currentOffsetX;
+        const vertical = isVerticalWriting();
+        const rtl = isRtlProgression();
 
         if (fromOffsetX <= 5) {
             // 与 gestures.ts 及 Native 契约对齐：正文第 1 章须允许向前回翻返回第 0 章封面，minChapterIndex 仅约束 Web 舞台不可直接渲染封面 HTML
             if (currentChapterIndex > 0) {
-                resetAnimationLayers(stage, -fromOffsetX);
+                const { tx, ty } = this.getBaseTranslate(fromOffsetX);
+                resetAnimationLayers(stage, tx, ty);
                 this.callbacks?.onBoundary('prev');
             } else if (dragDx !== 0) {
                 this.springBack(dragDx);
@@ -541,7 +572,8 @@ export class PagedLayout implements LayoutEngine {
         this.currentOffsetX = prevOffsetX;
         const generation = this.bumpAnimationGeneration();
         const animType = getPageTurnAnimation();
-        const remainingPx = Math.max(0, step - Math.abs(dragDx));
+        const gestureSpan = vertical ? viewportWidth : step;
+        const remainingPx = Math.max(0, gestureSpan - Math.abs(dragDx));
         const duration = computeTransitionDuration(remainingPx, velocity);
 
         executePageTurnTransition({
@@ -552,6 +584,8 @@ export class PagedLayout implements LayoutEngine {
             direction: 'prev',
             animType,
             step,
+            axis: vertical ? 'y' : 'x',
+            isRtl: rtl,
             duration,
             isCurrentGeneration: () => this.isCurrentGeneration(generation),
             onCommitTarget: (targetOffsetX) => {
@@ -571,18 +605,20 @@ export class PagedLayout implements LayoutEngine {
         const stage = this.getStageElement();
         const wasAnimating = this.animationPhase.kind === 'animating';
         this.bumpAnimationGeneration();
+        const { tx, ty } = this.getBaseTranslate();
         if (wasAnimating) {
-            resetAnimationLayers(stage, -this.currentOffsetX);
+            resetAnimationLayers(stage, tx, ty);
         }
         const animType = getPageTurnAnimation();
-        applyDragFollow(stage, -this.currentOffsetX, dx, animType);
+        applyDragFollow(stage, tx, dx, animType, ty);
     }
 
     cancelDrag(): void {
         this.bumpAnimationGeneration();
         const stage = this.getStageElement();
         if (stage) {
-            resetAnimationLayers(stage, -this.currentOffsetX);
+            const { tx, ty } = this.getBaseTranslate();
+            resetAnimationLayers(stage, tx, ty);
         }
     }
 
@@ -591,13 +627,15 @@ export class PagedLayout implements LayoutEngine {
         if (!stage) return;
         const wasAnimating = this.animationPhase.kind === 'animating';
         const generation = this.bumpAnimationGeneration();
+        const { tx, ty } = this.getBaseTranslate();
         if (wasAnimating) {
-            resetAnimationLayers(stage, -this.currentOffsetX);
+            resetAnimationLayers(stage, tx, ty);
         }
         const animType = getPageTurnAnimation();
         executeSpringBackTransition({
             stage,
-            baseTranslateX: -this.currentOffsetX,
+            baseTranslateX: tx,
+            baseTranslateY: ty,
             dragDx: fromX,
             animType,
             isCurrentGeneration: () => this.isCurrentGeneration(generation),

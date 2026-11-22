@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Toc
@@ -127,7 +129,7 @@ import com.dollchestra.aperire.ui.reader.engine.ReaderCanvasState
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineHandle
 import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsSheet
 
-private val VERTICAL_EDGE_FADE_HEIGHT = 28.dp
+private val SCROLL_EDGE_FADE_SIZE = 28.dp
 private val TOP_BAR_PARALLAX_OFFSET = 36.dp
 private val DOCK_PARALLAX_OFFSET = 56.dp
 private val DEFAULT_SELECTION_TOOLBAR_WIDTH = 180.dp
@@ -276,12 +278,12 @@ fun ReaderScreen(
             val bookStyleDesc = context.getString(R.string.reader_action_book_style)
             val keepScreenOnDesc = context.getString(R.string.reader_action_keep_screen_on)
             val oneHandedModeDesc = context.getString(R.string.reader_action_one_handed_mode)
-            val isVerticalPageMode = settings.pageMode == PageMode.Vertical
+            val isScrollPageMode = settings.pageMode == PageMode.Scroll
             val pageModeLabel = context.getString(
-                if (isVerticalPageMode) {
-                    R.string.reader_settings_page_mode_vertical
+                if (isScrollPageMode) {
+                    R.string.reader_settings_page_mode_scroll
                 } else {
-                    R.string.reader_settings_page_mode_horizontal
+                    R.string.reader_settings_page_mode_paged
                 }
             )
             val isPublisherStyleActive = !settings.overrideBookFont && !settings.overrideBookLayout
@@ -411,7 +413,7 @@ fun ReaderScreen(
                     activeIcon = Icons.Default.SwipeVertical,
                     contentDescription = pageModeLabel,
                     label = pageModeLabel,
-                    isActive = isVerticalPageMode,
+                    isActive = isScrollPageMode,
                     onToggle = { viewModel.togglePageMode() }
                 ),
                 ReaderDockAction.Search to DockActionItem.PanelLauncher(
@@ -829,29 +831,57 @@ fun ReaderScreen(
                         ) {
                             pageContent()
 
-                            if (settings.pageMode == PageMode.Vertical && settings.edgeFadeMask && !isCoverChapter) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .fillMaxWidth()
-                                        .height(VERTICAL_EDGE_FADE_HEIGHT)
-                                        .background(
-                                            Brush.verticalGradient(
-                                                colors = listOf(readingColors.background, Color.Transparent)
+                            if (settings.pageMode == PageMode.Scroll && settings.edgeFadeMask && !isCoverChapter) {
+                                val isVerticalWriting = uiState.book
+                                    ?.resolveWritingLayout(settings.writingMode)
+                                    ?.isVertical == true
+                                if (isVerticalWriting) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterStart)
+                                            .fillMaxHeight()
+                                            .width(SCROLL_EDGE_FADE_SIZE)
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    colors = listOf(readingColors.background, Color.Transparent)
+                                                )
                                             )
-                                        )
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
-                                        .height(VERTICAL_EDGE_FADE_HEIGHT)
-                                        .background(
-                                            Brush.verticalGradient(
-                                                colors = listOf(Color.Transparent, readingColors.background)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .fillMaxHeight()
+                                            .width(SCROLL_EDGE_FADE_SIZE)
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    colors = listOf(Color.Transparent, readingColors.background)
+                                                )
                                             )
-                                        )
-                                )
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .fillMaxWidth()
+                                            .height(SCROLL_EDGE_FADE_SIZE)
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    colors = listOf(readingColors.background, Color.Transparent)
+                                                )
+                                            )
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .height(SCROLL_EDGE_FADE_SIZE)
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    colors = listOf(Color.Transparent, readingColors.background)
+                                                )
+                                            )
+                                    )
+                                }
                             }
                         }
                     }

@@ -3,19 +3,19 @@ package com.dollchestra.aperire.domain.reader
 import kotlin.math.tanh
 
 /**
- * 阻尼拉动切章方向枚举。
+ * 阻尼拉动切章物理方向枚举（与书写方向解耦；通过 [isNextChapter] 映射语义）。
  */
 enum class DampedPullDirection {
-    /** 触底向上拉动（进下一章，居中靠底）。 */
+    /** 触底向上拉动（居中靠底）。 */
     Up,
 
-    /** 触顶向下拉动（退上一章，居中靠顶）。 */
+    /** 触顶向下拉动（居中靠顶）。 */
     Down,
 
-    /** 触右边缘向左拉动（进下一章，垂直居中靠右）。 */
+    /** 触右边缘向左拉动（垂直居中靠右）。 */
     Left,
 
-    /** 触左边缘向右拉动（退上一章，垂直居中靠左）。 */
+    /** 触左边缘向右拉动（垂直居中靠左）。 */
     Right;
 
     val isVertical: Boolean
@@ -24,8 +24,12 @@ enum class DampedPullDirection {
     val isPositiveEdge: Boolean
         get() = this == Up || this == Left
 
-    val isNextChapter: Boolean
-        get() = this == Up || this == Left
+    fun isNextChapter(isRtl: Boolean = false): Boolean = when (this) {
+        Up -> true
+        Down -> false
+        Left -> !isRtl
+        Right -> isRtl
+    }
 }
 
 /**

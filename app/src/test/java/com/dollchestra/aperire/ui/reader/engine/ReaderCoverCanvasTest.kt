@@ -128,33 +128,36 @@ class ReaderCoverCanvasTest {
 
     @Test
     fun testDirectionAndThresholdComputation() {
-        val verticalSettings = ReadingSettings(
-            pageMode = PageMode.Vertical,
+        val scrollSettings = ReadingSettings(
+            pageMode = PageMode.Scroll,
             dampedPullSensitivity = DampedPullSensitivity.Medium
         )
-        val horizontalSettings = ReadingSettings(
-            pageMode = PageMode.Horizontal,
+        val pagedSettings = ReadingSettings(
+            pageMode = PageMode.Paged,
             dampedPullSensitivity = DampedPullSensitivity.High
         )
 
-        val verticalDirection = if (verticalSettings.pageMode == PageMode.Vertical) {
+        val scrollDirection = if (scrollSettings.pageMode == PageMode.Scroll) {
             DampedPullDirection.Up
         } else {
             DampedPullDirection.Left
         }
-        assertEquals(DampedPullDirection.Up, verticalDirection)
+        assertEquals(DampedPullDirection.Up, scrollDirection)
+        assertTrue(DampedPullDirection.Up.isNextChapter(isRtl = false))
+        assertTrue(DampedPullDirection.Right.isNextChapter(isRtl = true))
+        assertFalse(DampedPullDirection.Left.isNextChapter(isRtl = true))
 
-        val horizontalDirection = if (horizontalSettings.pageMode == PageMode.Vertical) {
+        val pagedDirection = if (pagedSettings.pageMode == PageMode.Scroll) {
             DampedPullDirection.Up
         } else {
             DampedPullDirection.Left
         }
-        assertEquals(DampedPullDirection.Left, horizontalDirection)
+        assertEquals(DampedPullDirection.Left, pagedDirection)
 
         val density = 2.5f
         val calculatedThreshold = DampedOverscrollMath.thresholdPx(
             density = density,
-            thresholdDp = verticalSettings.dampedPullSensitivity.thresholdDp
+            thresholdDp = scrollSettings.dampedPullSensitivity.thresholdDp
         )
         assertEquals(72f * 2.5f, calculatedThreshold, 0.0001f)
     }

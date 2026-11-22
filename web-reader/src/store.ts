@@ -1,4 +1,4 @@
-import type { ReaderState, MetadataState, PageTurnAnimationType, TapConfig, TapAction } from './types';
+import type { ReaderState, MetadataState, LayoutState, PageTurnAnimationType, TapConfig, TapAction } from './types';
 
 const DEFAULT_TAP_CONFIG: Readonly<TapConfig> = Object.freeze({
     tapSidesToTurn: true,
@@ -31,6 +31,8 @@ export const DEFAULT_READER_STATE: Readonly<ReaderState> = Object.freeze({
     }),
     layout: Object.freeze({
         mode: 'paged',
+        writingMode: 'horizontal-tb',
+        progression: 'ltr',
         animation: 'slide',
         scrollOverlapPx: 40,
     }),
@@ -132,8 +134,20 @@ export function setMetadata(metadata: Partial<MetadataState>): void {
     readerStore.update('metadata', metadata);
 }
 
+export function getLayout(): Readonly<LayoutState> {
+    return readerStore.getState().layout;
+}
+
 export function isPaged(): boolean {
     return readerStore.getState().layout.mode === 'paged';
+}
+
+export function isVerticalWriting(): boolean {
+    return readerStore.getState().layout.writingMode === 'vertical-rl';
+}
+
+export function isRtlProgression(): boolean {
+    return readerStore.getState().layout.progression === 'rtl';
 }
 
 export function getPageTurnAnimation(): PageTurnAnimationType {

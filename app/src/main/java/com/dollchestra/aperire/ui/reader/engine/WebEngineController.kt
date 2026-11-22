@@ -11,6 +11,7 @@ import com.dollchestra.aperire.domain.reader.ReaderInboundCommand
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.ResolvedWritingLayout
 import com.dollchestra.aperire.domain.reader.TtsHighlightTarget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -223,6 +224,7 @@ class WebEngineController : ReaderEngineHandle {
     private var lastBgHex: String? = null
     private var lastFgHex: String? = null
     private var lastIsDark: Boolean = false
+    private var lastResolvedLayout: ResolvedWritingLayout = ResolvedWritingLayout.HORIZONTAL_LTR
 
     private var configuredBookUuid: String? = null
     private var configuredChapterCount: Int = -1
@@ -304,6 +306,7 @@ class WebEngineController : ReaderEngineHandle {
                     bgHex = lastBgHex.orEmpty(),
                     fgHex = lastFgHex.orEmpty(),
                     isDark = lastIsDark,
+                    resolvedLayout = lastResolvedLayout,
                     force = true,
                     virtualOrigin = READER_VIRTUAL_ORIGIN
                 )
@@ -423,17 +426,19 @@ class WebEngineController : ReaderEngineHandle {
         bgHex: String,
         fgHex: String,
         isDark: Boolean,
+        resolvedLayout: ResolvedWritingLayout = ResolvedWritingLayout.HORIZONTAL_LTR,
         virtualOrigin: String = READER_VIRTUAL_ORIGIN
     ) {
         lastSettings = settings
         lastBgHex = bgHex
         lastFgHex = fgHex
         lastIsDark = isDark
+        lastResolvedLayout = resolvedLayout
         lastCustomCssTimestamp = settings.customCssTimestamp
 
         lastPaletteCommand = EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark)
         lastTypographyCommand = EpubSliceMapper.createTypographyCommand(settings, virtualOrigin)
-        lastPageModeCommand = EpubSliceMapper.createPageModeCommand(settings, settings.scrollOverlapDp)
+        lastPageModeCommand = EpubSliceMapper.createPageModeCommand(settings, settings.scrollOverlapDp, resolvedLayout)
         lastGesturesCommand = EpubSliceMapper.createGesturesCommand(settings)
     }
 
@@ -442,6 +447,7 @@ class WebEngineController : ReaderEngineHandle {
         bgHex: String,
         fgHex: String,
         isDark: Boolean,
+        resolvedLayout: ResolvedWritingLayout = lastResolvedLayout,
         force: Boolean = false,
         virtualOrigin: String = hostBridge?.virtualOrigin ?: READER_VIRTUAL_ORIGIN
     ) {
@@ -449,6 +455,7 @@ class WebEngineController : ReaderEngineHandle {
         lastBgHex = bgHex
         lastFgHex = fgHex
         lastIsDark = isDark
+        lastResolvedLayout = resolvedLayout
 
         if (force || lastCustomCssTimestamp != settings.customCssTimestamp) {
             lastCustomCssTimestamp = settings.customCssTimestamp
@@ -470,7 +477,8 @@ class WebEngineController : ReaderEngineHandle {
 
         val pageModeCommand = EpubSliceMapper.createPageModeCommand(
             settings = settings,
-            scrollOverlapPx = settings.scrollOverlapDp
+            scrollOverlapPx = settings.scrollOverlapDp,
+            resolvedLayout = resolvedLayout
         )
         if (force || lastPageModeCommand != pageModeCommand) {
             lastPageModeCommand = pageModeCommand

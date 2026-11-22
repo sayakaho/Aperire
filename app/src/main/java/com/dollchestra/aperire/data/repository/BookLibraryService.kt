@@ -1432,6 +1432,8 @@ class BookLibraryService(
             language = parsed.language,
             subjects = parsed.subjects,
             rights = parsed.rights,
+            pageProgressionDirection = parsed.pageProgressionDirection,
+            primaryWritingMode = parsed.primaryWritingMode,
             fileLastModified = fileLastModified
         )
 
@@ -1495,7 +1497,9 @@ class BookLibraryService(
         isbn = parsed.isbn ?: isbn,
         language = parsed.language ?: language,
         subjects = parsed.subjects ?: subjects,
-        rights = parsed.rights ?: rights
+        rights = parsed.rights ?: rights,
+        pageProgressionDirection = parsed.pageProgressionDirection ?: pageProgressionDirection,
+        primaryWritingMode = parsed.primaryWritingMode ?: primaryWritingMode
     )
 
     private fun ParsedBook.toChapterEntities(bookId: Long): List<ChapterEntity> =

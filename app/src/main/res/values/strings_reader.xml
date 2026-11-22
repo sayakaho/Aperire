@@ -166,14 +166,18 @@
 
     <!-- Page Mode & Scroll -->
     <string name="reader_settings_page_mode">Page Mode</string>
-    <string name="reader_settings_page_mode_horizontal">Horizontal</string>
-    <string name="reader_settings_page_mode_vertical">Vertical</string>
-    <string name="reader_settings_scroll_overlap">Scroll Overlap Height</string>
+    <string name="reader_settings_page_mode_paged">Paged</string>
+    <string name="reader_settings_page_mode_scroll">Scroll</string>
+    <string name="reader_settings_writing_mode">Writing Direction</string>
+    <string name="reader_settings_writing_mode_auto">Auto</string>
+    <string name="reader_settings_writing_mode_horizontal">Horizontal</string>
+    <string name="reader_settings_writing_mode_vertical_rtl">Vertical</string>
+    <string name="reader_settings_scroll_overlap">Scroll Overlap</string>
     <string name="reader_settings_scroll_overlap_val">%1$d dp</string>
     <string name="reader_settings_scroll_overlap_min">0 dp</string>
     <string name="reader_settings_scroll_overlap_max">80 dp</string>
     <string name="reader_settings_edge_fade_mask">Edge Fade</string>
-    <string name="reader_settings_edge_fade_mask_desc">Smoothly fade top and bottom edges during scrolling</string>
+    <string name="reader_settings_edge_fade_mask_desc">Smoothly fade reading edges during scrolling</string>
     <string name="reader_settings_damped_pull_sensitivity">Chapter Pull Sensitivity</string>
     <string name="reader_settings_damped_pull_low">Low</string>
     <string name="reader_settings_damped_pull_medium">Medium</string>

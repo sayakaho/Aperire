@@ -23,8 +23,24 @@ private val DEFAULT_TAP_GRID_ACTIONS_STR: List<String> = listOf(
 enum class ReaderPageMode {
     @SerialName("paged")
     PAGED,
-    @SerialName("vertical")
-    VERTICAL
+    @SerialName("scroll")
+    SCROLL
+}
+
+@Serializable
+enum class ReaderWritingMode {
+    @SerialName("horizontal-tb")
+    HORIZONTAL_TB,
+    @SerialName("vertical-rl")
+    VERTICAL_RL
+}
+
+@Serializable
+enum class ReaderProgression {
+    @SerialName("ltr")
+    LTR,
+    @SerialName("rtl")
+    RTL
 }
 
 @Serializable
@@ -177,6 +193,8 @@ sealed class ReaderInboundCommand {
     @SerialName("SET_PAGE_MODE")
     data class SetPageMode(
         val mode: ReaderPageMode,
+        val writingMode: ReaderWritingMode = ReaderWritingMode.HORIZONTAL_TB,
+        val progression: ReaderProgression = ReaderProgression.LTR,
         val animation: ReaderPageTurnAnimation,
         val scrollOverlapPx: Float = 40f
     ) : ReaderInboundCommand()
@@ -377,7 +395,13 @@ object EpubSliceMapper {
     }
 
     fun mapPageMode(pageMode: PageMode): ReaderPageMode =
-        if (pageMode == PageMode.Horizontal) ReaderPageMode.PAGED else ReaderPageMode.VERTICAL
+        if (pageMode == PageMode.Paged) ReaderPageMode.PAGED else ReaderPageMode.SCROLL
+
+    fun mapWritingMode(direction: WritingDirection): ReaderWritingMode =
+        if (direction == WritingDirection.VerticalRl) ReaderWritingMode.VERTICAL_RL else ReaderWritingMode.HORIZONTAL_TB
+
+    fun mapProgression(progression: ReadingProgression): ReaderProgression =
+        if (progression == ReadingProgression.Rtl) ReaderProgression.RTL else ReaderProgression.LTR
 
     fun mapPageTurnAnimation(animation: PageTurnAnimation): ReaderPageTurnAnimation = when (animation) {
         PageTurnAnimation.Slide -> ReaderPageTurnAnimation.SLIDE
@@ -445,9 +469,12 @@ object EpubSliceMapper {
 
     fun createPageModeCommand(
         settings: ReadingSettings,
-        scrollOverlapPx: Float
+        scrollOverlapPx: Float,
+        resolvedLayout: ResolvedWritingLayout = ResolvedWritingLayout.HORIZONTAL_LTR
     ): ReaderInboundCommand.SetPageMode = ReaderInboundCommand.SetPageMode(
         mode = mapPageMode(settings.pageMode),
+        writingMode = mapWritingMode(resolvedLayout.writingDirection),
+        progression = mapProgression(resolvedLayout.progression),
         animation = mapPageTurnAnimation(settings.pageTurnAnimation),
         scrollOverlapPx = scrollOverlapPx
     )

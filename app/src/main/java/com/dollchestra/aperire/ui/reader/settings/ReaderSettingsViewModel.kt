@@ -15,6 +15,7 @@ import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.DampedPullSensitivity
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
+import com.dollchestra.aperire.domain.reader.WritingMode
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation
 import com.dollchestra.aperire.domain.reader.ProgressVariant
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
@@ -66,6 +67,7 @@ sealed interface TypographyAction {
 
 sealed interface ControlsAction {
     data class SelectPageMode(val mode: PageMode) : ControlsAction
+    data class SelectWritingMode(val writingMode: WritingMode) : ControlsAction
     data class SelectDampedPullSensitivity(val sensitivity: DampedPullSensitivity) : ControlsAction
     data class SelectPageTurnAnimation(val animation: PageTurnAnimation) : ControlsAction
     data class SetScrollOverlapDp(val overlapDp: Float) : ControlsAction
@@ -350,6 +352,10 @@ class ReaderSettingsViewModel internal constructor(
             is ControlsAction.SelectPageMode -> {
                 _settings.update { it.copy(pageMode = action.mode) }
                 viewModelScope.launch { settingsStore.updatePageMode(action.mode) }
+            }
+            is ControlsAction.SelectWritingMode -> {
+                _settings.update { it.copy(writingMode = action.writingMode) }
+                viewModelScope.launch { settingsStore.updateWritingMode(action.writingMode) }
             }
             is ControlsAction.SelectDampedPullSensitivity -> updateControlsSlider { copy(dampedPullSensitivity = action.sensitivity) }
             is ControlsAction.SelectPageTurnAnimation -> {

@@ -146,6 +146,14 @@
         user-select: none;
     }
 
+    /* Tate-chu-yoko (horizontal-in-vertical digits/punctuation common in Japanese light novels) */
+    .tcy,
+    .upright,
+    span[class*="tcy"] {
+        -webkit-text-combine: horizontal;
+        text-combine-upright: all;
+    }
+
     /* Pagination Break Guards */
     img,
     figure,
@@ -188,36 +196,36 @@
 
     h1 {
         font-size: 1.6em;
-        margin-top: calc(var(--reader-para-spacing) * 2.2);
-        margin-bottom: calc(var(--reader-para-spacing) * 1.2);
+        margin-block-start: calc(var(--reader-para-spacing) * 2.2);
+        margin-block-end: calc(var(--reader-para-spacing) * 1.2);
     }
 
     h2 {
         font-size: 1.35em;
-        margin-top: calc(var(--reader-para-spacing) * 1.8);
-        margin-bottom: var(--reader-para-spacing);
+        margin-block-start: calc(var(--reader-para-spacing) * 1.8);
+        margin-block-end: var(--reader-para-spacing);
     }
 
     h3 {
         font-size: 1.2em;
-        margin-top: calc(var(--reader-para-spacing) * 1.4);
-        margin-bottom: var(--reader-para-spacing);
+        margin-block-start: calc(var(--reader-para-spacing) * 1.4);
+        margin-block-end: var(--reader-para-spacing);
     }
 
     h4,
     h5,
     h6 {
         font-size: 1.05em;
-        margin-top: var(--reader-para-spacing);
-        margin-bottom: var(--reader-para-spacing);
+        margin-block-start: var(--reader-para-spacing);
+        margin-block-end: var(--reader-para-spacing);
     }
 
     /* Paragraphs & Thematic Breaks */
     p {
         orphans: 2;
         widows: 2;
-        margin-top: 0;
-        margin-bottom: var(--reader-para-spacing);
+        margin-block-start: 0;
+        margin-block-end: var(--reader-para-spacing);
         text-indent: var(--reader-indent);
         text-align: var(--reader-text-align);
     }
@@ -225,9 +233,9 @@
     /* Keep empty pause paragraphs compact instead of double-spacing */
     p:empty,
     p:has(> br:only-child) {
-        min-height: 0.7em;
+        min-block-size: 0.7em;
         line-height: 0.7em;
-        margin-bottom: 0;
+        margin-block-end: 0;
         text-indent: 0;
     }
 
@@ -283,41 +291,43 @@
     /* Lists & Definition Lists */
     ul,
     ol {
-        margin-top: 0;
-        margin-bottom: var(--reader-para-spacing);
-        padding-left: 1.75em;
+        margin-block-start: 0;
+        margin-block-end: var(--reader-para-spacing);
+        padding-inline-start: 1.75em;
     }
 
     li {
-        margin-bottom: calc(var(--reader-para-spacing) * 0.3);
+        margin-block-end: calc(var(--reader-para-spacing) * 0.3);
         text-indent: 0;
     }
 
     dl {
-        margin-top: 0;
-        margin-bottom: var(--reader-para-spacing);
+        margin-block-start: 0;
+        margin-block-end: var(--reader-para-spacing);
     }
 
     dt {
         font-weight: 600;
-        margin-top: calc(var(--reader-para-spacing) * 0.5);
+        margin-block-start: calc(var(--reader-para-spacing) * 0.5);
     }
 
     dd {
-        margin-left: 1.5em;
-        margin-bottom: calc(var(--reader-para-spacing) * 0.5);
+        margin-inline-start: 1.5em;
+        margin-block-end: calc(var(--reader-para-spacing) * 0.5);
     }
 
     /* Blockquotes & Inline Quotes */
     blockquote {
-        margin: calc(var(--reader-para-spacing) * 1.2) 1.2em;
-        padding: 0.25em 0 0.25em 0.9em;
-        border-left: 3px solid rgba(127, 127, 127, 0.35);
+        margin-block: calc(var(--reader-para-spacing) * 1.2);
+        margin-inline: 1.2em;
+        padding-block: 0.25em;
+        padding-inline: 0.9em 0;
+        border-inline-start: 3px solid rgba(127, 127, 127, 0.35);
         opacity: 0.92;
     }
 
     blockquote > p:last-child {
-        margin-bottom: 0;
+        margin-block-end: 0;
     }
 
     q {
@@ -334,11 +344,11 @@
     }
 
     sup {
-        top: -0.45em;
+        inset-block-start: -0.45em;
     }
 
     sub {
-        bottom: -0.2em;
+        inset-block-end: -0.2em;
     }
 
     /* Code & Preformatted Blocks */
@@ -550,8 +560,7 @@
     img.viewport-img,
     img.mr-block-img {
         display: block;
-        margin-left: auto;
-        margin-right: auto;
+        margin-inline: auto;
     }
 
     /* Inline icons / glyphs mixed with prose */
@@ -560,19 +569,21 @@
         display: inline-block;
         vertical-align: -0.15em;
         width: auto;
-        max-height: 1.35em;
-        margin: 0 0.2em;
+        max-block-size: 1.35em;
+        margin-inline: 0.2em;
+        margin-block: 0;
         border-radius: 2px;
     }
 
     figure {
-        margin: 1.5em auto;
+        margin-block: 1.5em;
+        margin-inline: auto;
     }
 
     figcaption {
         font-size: 0.85em;
         opacity: 0.75;
-        margin-top: 0.5em;
+        margin-block-start: 0.5em;
         text-align: center;
     }
 }
@@ -599,6 +610,35 @@ body {
     height: 0 !important;
 }
 
+/* --- Orthogonal Writing Mode Enforcement --- */
+html.writing-horizontal,
+body.writing-horizontal,
+.writing-horizontal section.mr-chapter,
+.writing-horizontal :is(section.mr-chapter, div, p, article, main, blockquote, ul, ol, li, h1, h2, h3, h4, h5, h6) {
+    writing-mode: horizontal-tb !important;
+    -webkit-writing-mode: horizontal-tb !important;
+}
+
+html.writing-vertical-rl,
+body.writing-vertical-rl,
+.writing-vertical-rl section.mr-chapter {
+    writing-mode: vertical-rl !important;
+    -webkit-writing-mode: vertical-rl !important;
+    text-orientation: mixed;
+    -webkit-text-orientation: mixed;
+    text-emphasis-position: over right;
+}
+
+.writing-vertical-rl hr {
+    width: 1px;
+    height: min(72%, 360px);
+    margin: auto calc(var(--reader-para-spacing) * 1.8);
+    -webkit-mask-image: none;
+    mask-image: none;
+    background: linear-gradient(to bottom, transparent 0%, currentColor 18%, currentColor 82%, transparent 100%);
+    opacity: 0.45;
+}
+
 /* Isolated chapter stage (BFC prevents first/last child margin collapse) */
 section.mr-chapter {
     box-sizing: border-box;
@@ -610,7 +650,7 @@ section.mr-chapter {
     display: flow-root;
 }
 
-/* --- Horizontal Multi-Column Paged Mode --- */
+/* --- Multi-Column Paged Mode (Horizontal LTR/RTL & Vertical-RL) --- */
 html.paged-mode,
 body.paged-mode {
     position: fixed;
@@ -635,6 +675,18 @@ body.paged-mode {
     will-change: transform, opacity;
 }
 
+.paged-mode.writing-vertical-rl section.mr-chapter {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    min-height: 100%;
+    max-height: 100%;
+    column-width: var(--reader-viewport-height, 100vh);
+    column-gap: 16px; /* Must match PAGED_COLUMN_GAP in paged-layout.ts */
+    column-fill: auto;
+    will-change: transform, opacity;
+}
+
 .paged-mode img,
 .paged-mode svg:not(:root),
 .paged-mode figure {
@@ -646,6 +698,8 @@ body.paged-mode {
 .paged-mode :not(.mr-multi-image-page) > .mr-image-container,
 .paged-mode section.mr-chapter > .mr-image-container,
 .paged-mode section.mr-single-illustration-chapter {
+    width: 100% !important;
+    max-width: 100% !important;
     height: 100% !important;
     max-height: 100% !important;
     display: flex !important;
@@ -684,8 +738,9 @@ body.paged-mode {
     padding: 0 !important;
 }
 
-/* --- Vertical Continuous Scroll Mode --- */
-html.vertical-mode {
+/* --- Continuous Scroll Mode: Horizontal Writing (Vertical Y-Axis Scroll) --- */
+html.scroll-mode,
+html.scroll-mode.writing-horizontal {
     width: 100%;
     height: auto;
     overflow-x: hidden;
@@ -694,7 +749,8 @@ html.vertical-mode {
     overscroll-behavior-x: none !important;
 }
 
-body.vertical-mode {
+body.scroll-mode,
+body.scroll-mode.writing-horizontal {
     width: auto;
     max-width: 100%;
     min-height: 100%;
@@ -707,7 +763,7 @@ body.vertical-mode {
     overscroll-behavior-x: none !important;
 }
 
-.vertical-mode section.mr-single-illustration-chapter {
+.scroll-mode.writing-horizontal section.mr-single-illustration-chapter {
     min-height: var(--reader-viewport-height, 100vh) !important;
     display: flex !important;
     flex-direction: column !important;
@@ -715,20 +771,74 @@ body.vertical-mode {
     align-items: center !important;
 }
 
-/* Unify vertical-mode image spacing to 10px via native CSS margin collapse */
-.vertical-mode section.mr-chapter:not(.mr-single-illustration-chapter) :is(.mr-image-container, figure) {
+/* --- Continuous Scroll Mode: Vertical-RL Writing (Horizontal RTL X-Axis Scroll) --- */
+html.scroll-mode.writing-vertical-rl {
+    width: auto;
+    height: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain !important;
+    overscroll-behavior-y: none !important;
+}
+
+body.scroll-mode.writing-vertical-rl {
+    width: auto;
+    min-width: 100%;
+    max-width: none;
+    height: 100%;
+    min-height: 100%;
+    max-height: 100%;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    column-width: auto;
+    column-gap: normal;
+    overscroll-behavior-x: contain !important;
+    overscroll-behavior-y: none !important;
+}
+
+.scroll-mode.writing-vertical-rl section.mr-chapter {
+    width: auto;
+    min-width: 100%;
+    max-width: none;
+    height: 100%;
+    min-height: 100%;
+    max-height: 100%;
+}
+
+.scroll-mode.writing-vertical-rl section.mr-single-illustration-chapter {
+    min-width: var(--reader-viewport-width, 100vw) !important;
+    width: var(--reader-viewport-width, 100vw) !important;
+    height: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    align-items: center !important;
+}
+
+.scroll-mode.writing-vertical-rl img:not(.mr-inline-img),
+.scroll-mode.writing-vertical-rl svg:not(:root) {
+    max-height: 100% !important;
+    max-width: var(--reader-viewport-width, 100vw) !important;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+}
+
+/* Unify scroll-mode image block spacing to 10px via logical margin collapse */
+.scroll-mode section.mr-chapter:not(.mr-single-illustration-chapter) :is(.mr-image-container, figure) {
     margin-block: 10px;
 }
 
-.vertical-mode section.mr-chapter:not(.mr-single-illustration-chapter) > :is(.mr-image-container, figure):first-child {
-    margin-top: 0;
+.scroll-mode section.mr-chapter:not(.mr-single-illustration-chapter) > :is(.mr-image-container, figure):first-child {
+    margin-block-start: 0;
 }
 
-.vertical-mode section.mr-chapter:not(.mr-single-illustration-chapter) > :is(.mr-image-container, figure):last-child {
-    margin-bottom: 0;
+.scroll-mode section.mr-chapter:not(.mr-single-illustration-chapter) > :is(.mr-image-container, figure):last-child {
+    margin-block-end: 0;
 }
 
-.vertical-mode section.mr-chapter:not(.mr-single-illustration-chapter) :not(.mr-image-container, figure) > img:not(.mr-inline-img) {
+.scroll-mode section.mr-chapter:not(.mr-single-illustration-chapter) :not(.mr-image-container, figure) > img:not(.mr-inline-img) {
     margin-block: 10px;
 }
 
@@ -843,8 +953,8 @@ body.override-font :not(h1, h2, h3, h4, h5, h6, b, strong, th, dt, code, code *,
 /* Override book layout spacing & alignment (targets paragraphs and leaf text divs, not layout wrappers or image containers) */
 body.override-layout :is(p:not(.mr-image-container), div:not([class^="mr-"]):not(:has(p, div, h1, h2, h3, h4, h5, h6, ul, ol, table, blockquote, pre, figure, section, article, img))) {
     line-height: var(--reader-line-height) !important;
-    margin-top: 0 !important;
-    margin-bottom: var(--reader-para-spacing) !important;
+    margin-block-start: 0 !important;
+    margin-block-end: var(--reader-para-spacing) !important;
     text-indent: var(--reader-indent) !important;
     text-align: var(--reader-text-align) !important;
     letter-spacing: var(--reader-letter-spacing) !important;
@@ -878,16 +988,15 @@ body.override-layout :is(p, div)[style*="text-align:right" i] {
 }
 
 body.override-layout :is(p:empty, p:has(> br:only-child)) {
-    min-height: 0.7em !important;
+    min-block-size: 0.7em !important;
     line-height: 0.7em !important;
-    margin-bottom: 0 !important;
+    margin-block-end: 0 !important;
     text-indent: 0 !important;
 }
 
 body.override-layout hr {
-    width: 100% !important;
-    margin-left: auto !important;
-    margin-right: auto !important;
+    inline-size: 100% !important;
+    margin-inline: auto !important;
 }
 
 /* BookCssStyleFilter: 6 independent switches */
@@ -915,10 +1024,8 @@ body.filter-sizes :is(p, div, span, h1, h2, h3, h4, h5, h6, li, a, blockquote) {
 }
 
 body.filter-margins :is(p, div:not([class^="mr-"])) {
-    margin-left: 0 !important;
-    margin-right: 0 !important;
-    padding-left: 0 !important;
-    padding-right: 0 !important;
+    margin-inline: 0 !important;
+    padding-inline: 0 !important;
 }
 
 body.filter-align :is(p, div:not([class^="mr-"])):not(:has(> img:only-child, > a:only-child > img:only-child)) {

@@ -166,14 +166,18 @@
 
     <!-- ページめくりとスクロール (Page Mode & Scroll) -->
     <string name="reader_settings_page_mode">ページめくり方式</string>
-    <string name="reader_settings_page_mode_horizontal">左右めくり</string>
-    <string name="reader_settings_page_mode_vertical">縦スクロール</string>
-    <string name="reader_settings_scroll_overlap">スクロール保持高さ</string>
+    <string name="reader_settings_page_mode_paged">ページ</string>
+    <string name="reader_settings_page_mode_scroll">スクロール</string>
+    <string name="reader_settings_writing_mode">文字方向</string>
+    <string name="reader_settings_writing_mode_auto">自動</string>
+    <string name="reader_settings_writing_mode_horizontal">横書き</string>
+    <string name="reader_settings_writing_mode_vertical_rtl">縦書き</string>
+    <string name="reader_settings_scroll_overlap">スクロール保持幅</string>
     <string name="reader_settings_scroll_overlap_val">%1$d dp</string>
     <string name="reader_settings_scroll_overlap_min">0 dp</string>
     <string name="reader_settings_scroll_overlap_max">80 dp</string>
-    <string name="reader_settings_edge_fade_mask">上下エッジフェード</string>
-    <string name="reader_settings_edge_fade_mask_desc">スクロール時に上下の境界を滑らかにフェード</string>
+    <string name="reader_settings_edge_fade_mask">エッジフェード</string>
+    <string name="reader_settings_edge_fade_mask_desc">スクロール時に閲覧方向の両端を滑らかにフェード</string>
     <string name="reader_settings_damped_pull_sensitivity">引っ張り切替感度</string>
     <string name="reader_settings_damped_pull_low">低</string>
     <string name="reader_settings_damped_pull_medium">中</string>

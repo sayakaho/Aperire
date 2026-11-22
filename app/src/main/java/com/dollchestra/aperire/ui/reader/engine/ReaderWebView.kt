@@ -21,7 +21,9 @@ private const val EDGE_EFFECT_PULL_GAIN = 1.8f
 // region 1. ReaderWebView Host Component
 @SuppressLint("ViewConstructor")
 open class ReaderWebView(context: Context) : WebView(context) {
-    var isVerticalMode: Boolean = false
+    var isScrollMode: Boolean = false
+    var isVerticalWriting: Boolean = false
+    var isRtlProgression: Boolean = false
     var canPullPrev: Boolean = false
     var canPullNext: Boolean = false
     var isAtFirstPageInChapter: Boolean = true
@@ -47,6 +49,7 @@ open class ReaderWebView(context: Context) : WebView(context) {
 
     private var touchSlop: Int = ViewConfiguration.get(context).scaledTouchSlop
     private var lastDownTimeMs: Long = 0L
+    private var currentTouchX: Float = 0f
     private var currentTouchY: Float = 0f
 
     private val topEdgeEffect = EdgeEffect(context)
@@ -146,24 +149,31 @@ open class ReaderWebView(context: Context) : WebView(context) {
 
         val tracking = touchCoordinator.currentPhase as? TouchPipelinePhase.Tracking
         val activatedDir = touchCoordinator.onOverScrollBy(
+            deltaX = deltaX,
             deltaY = deltaY,
+            scrollX = scrollX,
             scrollY = scrollY,
+            scrollRangeX = scrollRangeX,
             scrollRangeY = scrollRangeY,
             isTouchEvent = isTouchEvent,
+            currentTouchX = currentTouchX,
             currentTouchY = currentTouchY,
-            isVerticalMode = isVerticalMode,
+            isScrollMode = isScrollMode,
+            isVerticalWriting = isVerticalWriting,
+            isRtlProgression = isRtlProgression,
             canPullPrev = canPullPrev,
             canPullNext = canPullNext,
             isSelectionActive = isSelectionActive
         )
         if (activatedDir != null && tracking != null) {
-            dispatchSyntheticWebCancel(tracking.lastX, currentTouchY)
+            dispatchSyntheticWebCancel(currentTouchX, currentTouchY)
         }
 
         return result
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        currentTouchX = event.x
         currentTouchY = event.y
 
         when (event.actionMasked) {
@@ -205,7 +215,9 @@ open class ReaderWebView(context: Context) : WebView(context) {
                     x = event.x,
                     y = event.y,
                     pointerCount = event.pointerCount,
-                    isVerticalMode = isVerticalMode,
+                    isScrollMode = isScrollMode,
+                    isVerticalWriting = isVerticalWriting,
+                    isRtlProgression = isRtlProgression,
                     canPullPrev = canPullPrev,
                     canPullNext = canPullNext,
                     isAtFirstPageInChapter = isAtFirstPageInChapter,
@@ -348,6 +360,7 @@ open class ReaderWebView(context: Context) : WebView(context) {
     fun resetOverscrollState() {
         touchCoordinator.reset()
         lastDownTimeMs = 0L
+        currentTouchX = 0f
         currentTouchY = 0f
         finishAllEdgeEffects()
         onOverscrollPullDelta = null
@@ -357,7 +370,9 @@ open class ReaderWebView(context: Context) : WebView(context) {
         canPullNext = false
         isAtFirstPageInChapter = true
         isAtLastPageInChapter = true
-        isVerticalMode = false
+        isScrollMode = false
+        isVerticalWriting = false
+        isRtlProgression = false
         isSelectionActive = false
     }
 }
@@ -416,34 +431,51 @@ internal class ReaderWebViewTouchCoordinator {
     fun onActionPointerUp(): Boolean = !currentPhase.webCancelled
 
     fun onOverScrollBy(
-        deltaY: Int,
-        scrollY: Int,
-        scrollRangeY: Int,
+        deltaX: Int = 0,
+        deltaY: Int = 0,
+        scrollX: Int = 0,
+        scrollY: Int = 0,
+        scrollRangeX: Int = 0,
+        scrollRangeY: Int = 0,
         isTouchEvent: Boolean,
-        currentTouchY: Float,
-        isVerticalMode: Boolean,
+        currentTouchX: Float = 0f,
+        currentTouchY: Float = 0f,
+        isScrollMode: Boolean,
+        isVerticalWriting: Boolean = false,
+        isRtlProgression: Boolean = false,
         canPullPrev: Boolean,
         canPullNext: Boolean,
         isSelectionActive: Boolean
     ): DampedPullDirection? {
         val tracking = currentPhase as? TouchPipelinePhase.Tracking ?: return null
         val isTouch = isTouchEvent || isFingerTracking
-        if (!isVerticalMode || !isTouch || isSelectionActive || tracking.multiTouchSeen) {
+        if (!isScrollMode || !isTouch || isSelectionActive || tracking.multiTouchSeen) {
             return null
         }
 
-        val isAtTop = scrollY <= OVER_SCROLL_EDGE_TOLERANCE_PX || (scrollY + deltaY <= 0)
-        val isAtBottom = scrollY >= scrollRangeY - OVER_SCROLL_EDGE_TOLERANCE_PX || (scrollY + deltaY >= scrollRangeY)
-
-        val dir = when {
-            isAtTop && deltaY < 0 && canPullPrev -> DampedPullDirection.Down
-            isAtBottom && deltaY > 0 && canPullNext -> DampedPullDirection.Up
-            else -> null
+        val dir = if (isVerticalWriting) {
+            val isAtLeft = scrollX <= OVER_SCROLL_EDGE_TOLERANCE_PX || (scrollX + deltaX <= 0)
+            val isAtRight = scrollX >= scrollRangeX - OVER_SCROLL_EDGE_TOLERANCE_PX || (scrollX + deltaX >= scrollRangeX)
+            val canPullRight = if (isRtlProgression) canPullNext else canPullPrev
+            val canPullLeft = if (isRtlProgression) canPullPrev else canPullNext
+            when {
+                isAtLeft && deltaX < 0 && canPullRight -> DampedPullDirection.Right
+                isAtRight && deltaX > 0 && canPullLeft -> DampedPullDirection.Left
+                else -> null
+            }
+        } else {
+            val isAtTop = scrollY <= OVER_SCROLL_EDGE_TOLERANCE_PX || (scrollY + deltaY <= 0)
+            val isAtBottom = scrollY >= scrollRangeY - OVER_SCROLL_EDGE_TOLERANCE_PX || (scrollY + deltaY >= scrollRangeY)
+            when {
+                isAtTop && deltaY < 0 && canPullPrev -> DampedPullDirection.Down
+                isAtBottom && deltaY > 0 && canPullNext -> DampedPullDirection.Up
+                else -> null
+            }
         } ?: return null
 
         currentPhase = TouchPipelinePhase.DampedNative(
             direction = dir,
-            lastX = tracking.lastX,
+            lastX = if (currentTouchX != 0f) currentTouchX else tracking.lastX,
             lastY = currentTouchY
         )
         return dir
@@ -453,7 +485,9 @@ internal class ReaderWebViewTouchCoordinator {
         x: Float,
         y: Float,
         pointerCount: Int,
-        isVerticalMode: Boolean,
+        isScrollMode: Boolean,
+        isVerticalWriting: Boolean = false,
+        isRtlProgression: Boolean = false,
         canPullPrev: Boolean,
         canPullNext: Boolean,
         isAtFirstPageInChapter: Boolean,
@@ -502,7 +536,10 @@ internal class ReaderWebViewTouchCoordinator {
                 val deltaY = y - phase.lastY
                 var updated = phase.copy(lastX = x, lastY = y)
 
-                if (!isVerticalMode && !phase.horizontalDecided && !phase.multiTouchSeen && !isSelectionActive) {
+                val allowDirectHorizontalPull = !isScrollMode ||
+                    (isVerticalWriting && isAtFirstPageInChapter && isAtLastPageInChapter)
+
+                if (allowDirectHorizontalPull && !phase.horizontalDecided && !phase.multiTouchSeen && !isSelectionActive) {
                     val totalDx = x - phase.downX
                     val totalDy = y - phase.downY
                     val absDx = abs(totalDx)
@@ -510,10 +547,18 @@ internal class ReaderWebViewTouchCoordinator {
                     if (absDx >= touchSlop || absDy >= touchSlop) {
                         updated = updated.copy(horizontalDecided = true)
                         if (absDx > absDy) {
-                            val activatedDir = when {
-                                isAtFirstPageInChapter && totalDx > 0f && canPullPrev -> DampedPullDirection.Right
-                                isAtLastPageInChapter && totalDx < 0f && canPullNext -> DampedPullDirection.Left
-                                else -> null
+                            val activatedDir = if (isRtlProgression) {
+                                when {
+                                    isAtFirstPageInChapter && totalDx < 0f && canPullPrev -> DampedPullDirection.Left
+                                    isAtLastPageInChapter && totalDx > 0f && canPullNext -> DampedPullDirection.Right
+                                    else -> null
+                                }
+                            } else {
+                                when {
+                                    isAtFirstPageInChapter && totalDx > 0f && canPullPrev -> DampedPullDirection.Right
+                                    isAtLastPageInChapter && totalDx < 0f && canPullNext -> DampedPullDirection.Left
+                                    else -> null
+                                }
                             }
                             if (activatedDir != null) {
                                 currentPhase = TouchPipelinePhase.DampedNative(
@@ -558,7 +603,9 @@ internal class ReaderWebViewTouchCoordinator {
                     !isSelectionActive &&
                     canPullInDirection(
                         dir = dir,
-                        isVerticalMode = isVerticalMode,
+                        isScrollMode = isScrollMode,
+                        isVerticalWriting = isVerticalWriting,
+                        isRtlProgression = isRtlProgression,
                         canPullPrev = canPullPrev,
                         canPullNext = canPullNext,
                         isAtFirstPageInChapter = isAtFirstPageInChapter,
@@ -723,15 +770,35 @@ private fun framePullForDirection(
 
 private fun canPullInDirection(
     dir: DampedPullDirection,
-    isVerticalMode: Boolean,
+    isScrollMode: Boolean,
+    isVerticalWriting: Boolean,
+    isRtlProgression: Boolean,
     canPullPrev: Boolean,
     canPullNext: Boolean,
     isAtFirstPageInChapter: Boolean,
     isAtLastPageInChapter: Boolean
 ): Boolean = when (dir) {
-    DampedPullDirection.Up -> isVerticalMode && canPullNext
-    DampedPullDirection.Down -> isVerticalMode && canPullPrev
-    DampedPullDirection.Left -> !isVerticalMode && isAtLastPageInChapter && canPullNext
-    DampedPullDirection.Right -> !isVerticalMode && isAtFirstPageInChapter && canPullPrev
+    DampedPullDirection.Up -> isScrollMode && !isVerticalWriting && canPullNext
+    DampedPullDirection.Down -> isScrollMode && !isVerticalWriting && canPullPrev
+    DampedPullDirection.Left -> {
+        val isHorizontalPullMode = !isScrollMode || isVerticalWriting
+        if (!isHorizontalPullMode) {
+            false
+        } else if (isRtlProgression) {
+            (isScrollMode || isAtFirstPageInChapter) && canPullPrev
+        } else {
+            (isScrollMode || isAtLastPageInChapter) && canPullNext
+        }
+    }
+    DampedPullDirection.Right -> {
+        val isHorizontalPullMode = !isScrollMode || isVerticalWriting
+        if (!isHorizontalPullMode) {
+            false
+        } else if (isRtlProgression) {
+            (isScrollMode || isAtLastPageInChapter) && canPullNext
+        } else {
+            (isScrollMode || isAtFirstPageInChapter) && canPullPrev
+        }
+    }
 }
 // endregion

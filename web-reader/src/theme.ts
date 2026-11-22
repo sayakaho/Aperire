@@ -1,6 +1,7 @@
 import type {
     PaletteState,
     TypographyState,
+    LayoutState,
     CustomFontDto
 } from './types';
 import { THEME_MANAGED_CLASSES } from './types';
@@ -92,30 +93,30 @@ export function applyCustomCssToDom(cssText: string): void {
     styleEl.textContent = cssText;
 }
 
-export function applyLayoutClassesToDom(isPaged: boolean): void {
+export function applyLayoutClassesToDom(layout: Pick<LayoutState, 'mode' | 'writingMode' | 'progression'>): void {
     if (typeof document === 'undefined' || !document.documentElement) return;
     const html = document.documentElement;
     const body = document.body;
+    const paged = layout.mode === 'paged';
+    const vertical = layout.writingMode === 'vertical-rl';
+    const rtl = layout.progression === 'rtl';
+    const touchAction = paged ? '' : (vertical ? 'pan-x' : 'pan-y');
 
-    if (isPaged) {
-        html.classList?.remove?.('vertical-mode');
-        html.classList?.add?.('paged-mode');
-        if (html.style) html.style.touchAction = '';
-        if (body) {
-            body.classList?.remove?.('vertical-mode');
-            body.classList?.add?.('paged-mode');
-            if (body.style) body.style.touchAction = '';
+    const syncTarget = (el: HTMLElement | null) => {
+        if (!el) return;
+        el.classList?.toggle?.('paged-mode', paged);
+        el.classList?.toggle?.('scroll-mode', !paged);
+        el.classList?.toggle?.('writing-vertical-rl', vertical);
+        el.classList?.toggle?.('writing-horizontal', !vertical);
+        el.classList?.toggle?.('progression-rtl', rtl);
+        el.classList?.toggle?.('progression-ltr', !rtl);
+        if (el.style) {
+            el.style.touchAction = touchAction;
         }
-    } else {
-        html.classList?.remove?.('paged-mode');
-        html.classList?.add?.('vertical-mode');
-        if (html.style) html.style.touchAction = 'pan-y';
-        if (body) {
-            body.classList?.remove?.('paged-mode');
-            body.classList?.add?.('vertical-mode');
-            if (body.style) body.style.touchAction = 'pan-y';
-        }
-    }
+    };
+
+    syncTarget(html);
+    syncTarget(body);
 }
 
 export function setStyleClasses(classes: string[]): void {
@@ -139,7 +140,7 @@ export function syncAllThemeToDom(): void {
     const state = readerStore.getState();
     applyPaletteToDom(state.palette);
     applyTypographyToDom(state.typography);
-    applyLayoutClassesToDom(state.layout.mode === 'paged');
+    applyLayoutClassesToDom(state.layout);
 }
 
 readerStore.subscribeKey('palette', (curr) => {
@@ -151,7 +152,7 @@ readerStore.subscribeKey('typography', (curr) => {
 });
 
 readerStore.subscribeKey('layout', (curr) => {
-    applyLayoutClassesToDom(curr.mode === 'paged');
+    applyLayoutClassesToDom(curr);
 });
 
 let lastViewportW = 0;

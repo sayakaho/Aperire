@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.SerializationException
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
+import com.dollchestra.aperire.domain.reader.WritingMode
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation
 import com.dollchestra.aperire.domain.reader.DampedPullSensitivity
 import com.dollchestra.aperire.domain.reader.ReadingSettings
@@ -69,6 +70,7 @@ class ReadingSettingsStore(context: Context) {
         val CUSTOM_THEMES_SERIALIZED = stringPreferencesKey("custom_themes_serialized")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val PAGE_MODE = stringPreferencesKey("page_mode")
+        val WRITING_MODE = stringPreferencesKey("writing_mode")
 
         // 翻页模式专属 (公共项)
         val DAMPED_PULL_SENSITIVITY = stringPreferencesKey("damped_pull_sensitivity")
@@ -255,6 +257,7 @@ class ReadingSettingsStore(context: Context) {
                 customThemes = customThemes,
                 themeMode = preferences[Keys.THEME_MODE].toEnumOrDefault(default.themeMode),
                 pageMode = preferences[Keys.PAGE_MODE].toEnumOrDefault(default.pageMode),
+                writingMode = preferences[Keys.WRITING_MODE].toEnumOrDefault(default.writingMode),
                 dampedPullSensitivity = preferences[Keys.DAMPED_PULL_SENSITIVITY].toEnumOrDefault(default.dampedPullSensitivity),
                 pageTurnAnimation = preferences[Keys.PAGE_TURN_ANIMATION].toEnumOrDefault(default.pageTurnAnimation),
                 scrollOverlapDp = preferences[Keys.SCROLL_OVERLAP_DP] ?: default.scrollOverlapDp,
@@ -354,6 +357,7 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.CUSTOM_THEMES_SERIALIZED] = customThemesSerialized
             preferences[Keys.THEME_MODE] = settings.themeMode.name
             preferences[Keys.PAGE_MODE] = settings.pageMode.name
+            preferences[Keys.WRITING_MODE] = settings.writingMode.name
             preferences[Keys.DAMPED_PULL_SENSITIVITY] = settings.dampedPullSensitivity.name
             preferences[Keys.PAGE_TURN_ANIMATION] = settings.pageTurnAnimation.name
             preferences[Keys.SCROLL_OVERLAP_DP] = settings.scrollOverlapDp
@@ -421,6 +425,8 @@ class ReadingSettingsStore(context: Context) {
     }
 
     suspend fun updatePageMode(pageMode: PageMode) = updateKey(Keys.PAGE_MODE, pageMode.name)
+
+    suspend fun updateWritingMode(writingMode: WritingMode) = updateKey(Keys.WRITING_MODE, writingMode.name)
 
     suspend fun updatePageTurnAnimation(animation: PageTurnAnimation) =
         updateKey(Keys.PAGE_TURN_ANIMATION, animation.name)

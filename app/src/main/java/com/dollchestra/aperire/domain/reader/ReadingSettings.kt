@@ -4,16 +4,93 @@ import com.dollchestra.aperire.domain.system.DarkModePreference
 import kotlinx.serialization.Serializable
 
 /**
- * 阅读器页面排版模式。
+ * 阅读器交互形态：分页或连续滚动（与书写方向正交）。
  */
 @Serializable
 enum class PageMode {
-    Horizontal,
-    Vertical
+    Paged,
+    Scroll
 }
 
 /**
- * 水平翻页模式下的动效风格。
+ * 用户排版方向偏好。
+ */
+@Serializable
+enum class WritingMode {
+    Auto,
+    Horizontal,
+    VerticalRtl
+}
+
+/**
+ * 渲染层有效文字排布方向（映射至 CSS `writing-mode`）。
+ */
+@Serializable
+enum class WritingDirection {
+    HorizontalTb,
+    VerticalRl
+}
+
+/**
+ * 渲染层与手势层有效翻页/滚动推进方向。
+ */
+@Serializable
+enum class ReadingProgression {
+    Ltr,
+    Rtl
+}
+
+/**
+ * 结合书籍元数据与用户偏好裁决后的终态书写与推进契约。
+ */
+@Serializable
+data class ResolvedWritingLayout(
+    val writingDirection: WritingDirection = WritingDirection.HorizontalTb,
+    val progression: ReadingProgression = ReadingProgression.Ltr
+) {
+    val isVertical: Boolean
+        get() = writingDirection == WritingDirection.VerticalRl
+
+    val isRtl: Boolean
+        get() = progression == ReadingProgression.Rtl
+
+    companion object {
+        val HORIZONTAL_LTR = ResolvedWritingLayout(
+            writingDirection = WritingDirection.HorizontalTb,
+            progression = ReadingProgression.Ltr
+        )
+        val HORIZONTAL_RTL = ResolvedWritingLayout(
+            writingDirection = WritingDirection.HorizontalTb,
+            progression = ReadingProgression.Rtl
+        )
+        val VERTICAL_RTL = ResolvedWritingLayout(
+            writingDirection = WritingDirection.VerticalRl,
+            progression = ReadingProgression.Rtl
+        )
+
+        fun resolve(
+            preference: WritingMode,
+            bookPrimaryWritingMode: String?,
+            bookPageProgressionDirection: String?
+        ): ResolvedWritingLayout = when (preference) {
+            WritingMode.Horizontal -> HORIZONTAL_LTR
+            WritingMode.VerticalRtl -> VERTICAL_RTL
+            WritingMode.Auto -> {
+                val wm = bookPrimaryWritingMode?.trim()?.lowercase().orEmpty()
+                val ppd = bookPageProgressionDirection?.trim()?.lowercase().orEmpty()
+                when {
+                    wm.contains("vertical") -> VERTICAL_RTL
+                    wm.contains("horizontal") && ppd == "rtl" -> HORIZONTAL_RTL
+                    ppd == "rtl" -> VERTICAL_RTL
+                    else -> HORIZONTAL_LTR
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 分页模式下的动效风格。
  */
 @Serializable
 enum class PageTurnAnimation {
@@ -195,7 +272,8 @@ data class ReadingSettings(
     val selectedThemeId: String = DEFAULT_THEME_ID,
     val customThemes: List<ReaderThemeItem> = emptyList(),
     val themeMode: DarkModePreference = DarkModePreference.System,
-    val pageMode: PageMode = PageMode.Horizontal,
+    val pageMode: PageMode = PageMode.Paged,
+    val writingMode: WritingMode = WritingMode.Auto,
 
     val dampedPullSensitivity: DampedPullSensitivity = DampedPullSensitivity.Medium,
     val pageTurnAnimation: PageTurnAnimation = PageTurnAnimation.Slide,
@@ -288,6 +366,7 @@ data class ReadingSettings(
         result = 31 * result + overrideBookLayout.hashCode()
         result = 31 * result + disabledCssFilters.hashCode()
         result = 31 * result + pageMode.hashCode()
+        result = 31 * result + writingMode.hashCode()
         result = 31 * result + scrollOverlapDp.hashCode()
         result = 31 * result + pagePaddingTopDp.hashCode()
         result = 31 * result + pagePaddingBottomDp.hashCode()

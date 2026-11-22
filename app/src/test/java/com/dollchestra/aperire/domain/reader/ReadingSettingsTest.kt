@@ -13,7 +13,8 @@ class ReadingSettingsTest {
     @Test
     fun defaultSettings_haveExpectedDefaults() {
         val settings = ReadingSettings()
-        assertEquals(PageMode.Horizontal, settings.pageMode)
+        assertEquals(PageMode.Paged, settings.pageMode)
+        assertEquals(WritingMode.Auto, settings.writingMode)
         assertEquals(PageTurnAnimation.Slide, settings.pageTurnAnimation)
         assertEquals(40f, settings.scrollOverlapDp)
 
@@ -78,7 +79,8 @@ class ReadingSettingsTest {
 
     @Test
     fun enums_haveCorrectValues() {
-        assertEquals(listOf(PageMode.Horizontal, PageMode.Vertical), PageMode.entries)
+        assertEquals(listOf(PageMode.Paged, PageMode.Scroll), PageMode.entries)
+        assertEquals(listOf(WritingMode.Auto, WritingMode.Horizontal, WritingMode.VerticalRtl), WritingMode.entries)
         assertEquals(
             listOf(PageTurnAnimation.Slide, PageTurnAnimation.Cover, PageTurnAnimation.Fade, PageTurnAnimation.None),
             PageTurnAnimation.entries
@@ -149,21 +151,49 @@ class ReadingSettingsTest {
     @Test
     fun pageModeUpdateAndMutualExclusivity() {
         val initial = ReadingSettings()
-        assertEquals(PageMode.Horizontal, initial.pageMode)
+        assertEquals(PageMode.Paged, initial.pageMode)
 
-        val vertical = initial.copy(
-            pageMode = PageMode.Vertical,
+        val scroll = initial.copy(
+            pageMode = PageMode.Scroll,
             scrollOverlapDp = 60f
         )
-        assertEquals(PageMode.Vertical, vertical.pageMode)
-        assertEquals(60f, vertical.scrollOverlapDp)
+        assertEquals(PageMode.Scroll, scroll.pageMode)
+        assertEquals(60f, scroll.scrollOverlapDp)
 
-        val horizontal = vertical.copy(
-            pageMode = PageMode.Horizontal,
+        val paged = scroll.copy(
+            pageMode = PageMode.Paged,
             pageTurnAnimation = PageTurnAnimation.Cover
         )
-        assertEquals(PageMode.Horizontal, horizontal.pageMode)
-        assertEquals(PageTurnAnimation.Cover, horizontal.pageTurnAnimation)
+        assertEquals(PageMode.Paged, paged.pageMode)
+        assertEquals(PageTurnAnimation.Cover, paged.pageTurnAnimation)
+    }
+
+    @Test
+    fun resolvedWritingLayout_autoAndExplicitModes() {
+        assertEquals(
+            ResolvedWritingLayout.HORIZONTAL_LTR,
+            ResolvedWritingLayout.resolve(WritingMode.Auto, null, null)
+        )
+        assertEquals(
+            ResolvedWritingLayout.VERTICAL_RTL,
+            ResolvedWritingLayout.resolve(WritingMode.Auto, null, "rtl")
+        )
+        assertEquals(
+            ResolvedWritingLayout.VERTICAL_RTL,
+            ResolvedWritingLayout.resolve(WritingMode.Auto, "vertical-rl", null)
+        )
+        assertEquals(
+            ResolvedWritingLayout.HORIZONTAL_RTL,
+            ResolvedWritingLayout.resolve(WritingMode.Auto, "horizontal-tb", "rtl")
+        )
+        assertEquals(
+            ResolvedWritingLayout.HORIZONTAL_LTR,
+            ResolvedWritingLayout.resolve(WritingMode.Horizontal, "vertical-rl", "rtl")
+        )
+        assertEquals(
+            ResolvedWritingLayout.VERTICAL_RTL,
+            ResolvedWritingLayout.resolve(WritingMode.VerticalRtl, "horizontal-tb", "ltr")
+        )
     }
 
     @Test

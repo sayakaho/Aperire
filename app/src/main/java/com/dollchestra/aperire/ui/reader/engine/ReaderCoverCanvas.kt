@@ -88,10 +88,18 @@ fun ReaderCoverCanvas(
     val coverBitmap = remember(coverBundle) { coverBundle?.cover?.asImageBitmap() }
     val backdropBitmap = remember(coverBundle) { coverBundle?.backdrop?.asImageBitmap() }
 
-    val isVertical = settings.pageMode == PageMode.Vertical
+    val resolvedLayout = remember(book.primaryWritingMode, book.pageProgressionDirection, settings.writingMode) {
+        book.resolveWritingLayout(settings.writingMode)
+    }
+    val isRtl = resolvedLayout.isRtl
+    val isVerticalScroll = settings.pageMode == PageMode.Scroll && !resolvedLayout.isVertical
     val pullThresholdPx = DampedOverscrollMath.thresholdPx(density.density, settings.dampedPullSensitivity.thresholdDp)
     val edgeSlopPx = with(density) { SYSTEM_GESTURE_EDGE_SLOP.toPx() }
-    val forwardPullDirection = if (isVertical) DampedPullDirection.Up else DampedPullDirection.Left
+    val forwardPullDirection = when {
+        isVerticalScroll -> DampedPullDirection.Up
+        isRtl -> DampedPullDirection.Right
+        else -> DampedPullDirection.Left
+    }
 
     fun performHaptic(type: HapticFeedbackType) {
         if (settings.hapticFeedback) {
@@ -103,9 +111,9 @@ fun ReaderCoverCanvas(
         dampedPullController.reset()
     }
 
-    fun handleDragDelta(delta: Float) {
+    fun handleDragDelta(rawPullDeltaPx: Float) {
         dampedPullController.onPullDelta(
-            rawDeltaPx = -delta,
+            rawDeltaPx = rawPullDeltaPx,
             pullDirection = forwardPullDirection,
             thresholdPx = pullThresholdPx,
             onBoundaryHaptic = {
@@ -118,6 +126,7 @@ fun ReaderCoverCanvas(
 
     fun handleDragFinish() {
         dampedPullController.onRelease(
+            isRtl = isRtl,
             onTurnHaptic = { performHaptic(HapticFeedbackType.TextHandleMove) },
             onPrevChapter = onPrevChapter,
             onNextChapter = onNextChapter
@@ -132,7 +141,7 @@ fun ReaderCoverCanvas(
 
     // 退场淡出期不挂载 pointerInput，避免中止后的残余修饰符阻挡底层 WebView 命中测试
     val gestureModifier = if (isInteractive) {
-        Modifier.pointerInput(isVertical, edgeSlopPx, pullThresholdPx) {
+        Modifier.pointerInput(isVerticalScroll, isRtl, edgeSlopPx, pullThresholdPx) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val screenWidth = size.width
@@ -142,7 +151,7 @@ fun ReaderCoverCanvas(
                     return@awaitEachGesture
                 }
 
-                var accumulated = 0f
+                var accumulatedPull = 0f
                 var isDragging = false
                 var isFinished = false
 
@@ -158,24 +167,25 @@ fun ReaderCoverCanvas(
                             break
                         }
 
-                        val primaryDelta = if (isVertical) {
-                            change.position.y - change.previousPosition.y
-                        } else {
-                            change.position.x - change.previousPosition.x
+                        // 统一映射为沿翻入正文方向的正向增量：上拉 (-dy)、左拉 (-dx)、RTL 右拉 (+dx)
+                        val pullDelta = when {
+                            isVerticalScroll -> -(change.position.y - change.previousPosition.y)
+                            isRtl -> change.position.x - change.previousPosition.x
+                            else -> -(change.position.x - change.previousPosition.x)
                         }
 
                         if (!isDragging) {
-                            if (primaryDelta > 0f) continue
-                            accumulated += primaryDelta
-                            if (accumulated < -viewConfiguration.touchSlop) {
+                            if (pullDelta < 0f) continue
+                            accumulatedPull += pullDelta
+                            if (accumulatedPull > viewConfiguration.touchSlop) {
                                 isDragging = true
                                 handleDragStart()
                                 change.consume()
-                                handleDragDelta(accumulated)
+                                handleDragDelta(accumulatedPull)
                             }
                         } else {
                             change.consume()
-                            handleDragDelta(primaryDelta)
+                            handleDragDelta(pullDelta)
                         }
                     }
                 } finally {
@@ -190,13 +200,13 @@ fun ReaderCoverCanvas(
     }
 
     val tapModifier = if (isInteractive) {
-        Modifier.pointerInput(settings) {
+        Modifier.pointerInput(settings, isRtl) {
             detectTapGestures(
                 onDoubleTap = if (settings.doubleTapAction != DoubleTapAction.None) {
                     { onDoubleTap?.invoke() }
                 } else null,
                 onTap = { offset ->
-                    when (resolveTapAction(offset, size, settings)) {
+                    when (resolveTapAction(offset, size, settings, isRtl = isRtl)) {
                         ReaderTapAction.PrevPage -> {
                             if (settings.boundaryHapticFeedback) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)

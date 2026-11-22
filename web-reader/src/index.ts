@@ -232,12 +232,21 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
             readerStore.update('gestures', cmd.tapConfig);
             break;
         case 'SET_PAGE_MODE': {
-            const nextMode = cmd.mode === 'paged' ? 'paged' : 'vertical';
-            if (readerStore.getState().layout.mode !== nextMode) {
+            const nextMode = cmd.mode === 'paged' ? 'paged' : 'scroll';
+            const nextWritingMode = cmd.writingMode === 'vertical-rl' ? 'vertical-rl' : 'horizontal-tb';
+            const nextProgression = cmd.progression === 'rtl' ? 'rtl' : 'ltr';
+            const prevLayout = readerStore.getState().layout;
+            if (
+                prevLayout.mode !== nextMode ||
+                prevLayout.writingMode !== nextWritingMode ||
+                prevLayout.progression !== nextProgression
+            ) {
                 cancelPendingReanchor();
             }
             readerStore.update('layout', {
                 mode: nextMode,
+                writingMode: nextWritingMode,
+                progression: nextProgression,
                 ...(cmd.animation ? { animation: cmd.animation } : {}),
                 ...(typeof cmd.scrollOverlapPx === 'number' ? { scrollOverlapPx: cmd.scrollOverlapPx } : {})
             });

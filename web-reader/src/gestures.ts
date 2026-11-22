@@ -1,6 +1,6 @@
 import type { TapAction, TapConfig } from './types';
 import { Bridge } from './bridge';
-import { readerStore, getMetadata, isPaged } from './store';
+import { readerStore, getMetadata, isPaged, isRtlProgression } from './store';
 import { getScrollY, getViewportWidth, getViewportHeight } from './utils';
 import { stageManager } from './stage';
 import { isSelectionActive, clearSelection } from './selection';
@@ -93,7 +93,12 @@ export function findImageTargetAtPoint(clientX: number, clientY: number): ImageT
     return null;
 }
 
-export function resolveTapAction(fractionX: number, fractionY: number, config: TapConfig): TapAction {
+export function resolveTapAction(
+    fractionX: number,
+    fractionY: number,
+    config: TapConfig,
+    isRtl: boolean = false
+): TapAction {
     if (!config.tapSidesToTurn) {
         return 'toggle';
     }
@@ -101,14 +106,17 @@ export function resolveTapAction(fractionX: number, fractionY: number, config: T
     const fx = Math.max(0, Math.min(1, fractionX));
     const fy = Math.max(0, Math.min(1, fractionY));
 
+    const leftAction: TapAction = isRtl ? 'next' : 'prev';
+    const rightAction: TapAction = isRtl ? 'prev' : 'next';
+
     let baseAction: TapAction = 'toggle';
 
     switch (config.tapZoneLayout) {
         case 'left_right':
             if (fx < 0.30) {
-                baseAction = 'prev';
+                baseAction = leftAction;
             } else if (fx > 0.70) {
-                baseAction = 'next';
+                baseAction = rightAction;
             } else {
                 baseAction = 'toggle';
             }
@@ -124,9 +132,9 @@ export function resolveTapAction(fractionX: number, fractionY: number, config: T
             break;
         case 'edge_only':
             if (fx < 0.15) {
-                baseAction = 'prev';
+                baseAction = leftAction;
             } else if (fx > 0.85) {
-                baseAction = 'next';
+                baseAction = rightAction;
             } else {
                 baseAction = 'toggle';
             }
@@ -162,7 +170,7 @@ export function resolveTapAction(fractionX: number, fractionY: number, config: T
 }
 
 function handleTap(fractionX: number, fractionY: number): void {
-    const action = resolveTapAction(fractionX, fractionY, readerStore.getState().gestures);
+    const action = resolveTapAction(fractionX, fractionY, readerStore.getState().gestures, isRtlProgression());
     if (action === 'toggle') {
         Bridge.onTapCenter();
         return;
@@ -207,10 +215,10 @@ function createTouchState(touch: Touch): TouchState {
 }
 
 interface BoundaryState {
-    isAtLeftBoundary: boolean;
-    isAtRightBoundary: boolean;
-    canPullPrev: boolean;
-    canPullNext: boolean;
+    /** 物理向右拉 (dx > 0) 触发跨章边界：LTR 首页拉回上一章；RTL 末页拉进下一章 */
+    canBoundaryPullRight: boolean;
+    /** 物理向左拉 (dx < 0) 触发跨章边界：LTR 末页拉进下一章；RTL 首页拉回上一章 */
+    canBoundaryPullLeft: boolean;
 }
 
 function resolveBoundaryState(state: TouchState): BoundaryState {
@@ -220,16 +228,15 @@ function resolveBoundaryState(state: TouchState): BoundaryState {
     const currentChapterIdx = stageManager.getCurrentChapterIndex();
     const { totalChapters } = getMetadata();
 
-    const isAtLeftBoundary = state.startScrollX <= BOUNDARY_SCROLL_TOLERANCE_PX;
-    const isAtRightBoundary = state.startScrollX >= maxScroll - BOUNDARY_SCROLL_TOLERANCE_PX;
+    const isAtFirstPage = state.startScrollX <= BOUNDARY_SCROLL_TOLERANCE_PX;
+    const isAtLastPage = state.startScrollX >= maxScroll - BOUNDARY_SCROLL_TOLERANCE_PX;
     const canPullPrev = currentChapterIdx > 0;
     const canPullNext = totalChapters === 0 || currentChapterIdx < totalChapters - 1;
+    const isRtl = isRtlProgression();
 
     return {
-        isAtLeftBoundary,
-        isAtRightBoundary,
-        canPullPrev,
-        canPullNext,
+        canBoundaryPullRight: isRtl ? (isAtLastPage && canPullNext) : (isAtFirstPage && canPullPrev),
+        canBoundaryPullLeft: isRtl ? (isAtFirstPage && canPullPrev) : (isAtLastPage && canPullNext),
     };
 }
 
@@ -270,9 +277,9 @@ function handlePagedMove(
     if (state.gestureMode === 'undecided') {
         if (absDx < dragSlop || absDx <= absDy) return;
 
-        const { isAtLeftBoundary, isAtRightBoundary, canPullPrev, canPullNext } = resolveBoundaryState(state);
-        const isBoundaryPullRight = isAtLeftBoundary && dx > 0 && canPullPrev;
-        const isBoundaryPullLeft = isAtRightBoundary && dx < 0 && canPullNext;
+        const { canBoundaryPullRight, canBoundaryPullLeft } = resolveBoundaryState(state);
+        const isBoundaryPullRight = dx > 0 && canBoundaryPullRight;
+        const isBoundaryPullLeft = dx < 0 && canBoundaryPullLeft;
 
         if (isBoundaryPullRight || isBoundaryPullLeft) {
             enterBoundaryMode(state, isBoundaryPullRight ? 'left' : 'right', currentX);
@@ -280,7 +287,7 @@ function handlePagedMove(
         }
         state.gestureMode = 'drag';
     } else if (state.gestureMode === 'boundary') {
-        const { isAtLeftBoundary, isAtRightBoundary, canPullPrev, canPullNext } = resolveBoundaryState(state);
+        const { canBoundaryPullRight, canBoundaryPullLeft } = resolveBoundaryState(state);
 
         if (state.boundarySide === 'left') {
             const extremeX = state.boundaryExtremeX ?? currentX;
@@ -288,7 +295,7 @@ function handlePagedMove(
                 state.boundaryExtremeX = currentX;
                 return;
             }
-            const canDragLeft = !isAtRightBoundary || !canPullNext;
+            const canDragLeft = !canBoundaryPullLeft;
             if (!canDragLeft) {
                 return;
             }
@@ -306,7 +313,7 @@ function handlePagedMove(
                 state.boundaryExtremeX = currentX;
                 return;
             }
-            const canDragRight = !isAtLeftBoundary || !canPullPrev;
+            const canDragRight = !canBoundaryPullRight;
             if (!canDragRight) {
                 return;
             }
@@ -324,12 +331,12 @@ function handlePagedMove(
     }
 
     if (state.gestureMode === 'drag') {
-        const { isAtLeftBoundary, isAtRightBoundary, canPullPrev, canPullNext } = resolveBoundaryState(state);
-        if (isAtLeftBoundary && dx > 0 && canPullPrev) {
+        const { canBoundaryPullRight, canBoundaryPullLeft } = resolveBoundaryState(state);
+        if (dx > 0 && canBoundaryPullRight) {
             enterBoundaryMode(state, 'left', currentX);
             return;
         }
-        if (isAtRightBoundary && dx < 0 && canPullNext) {
+        if (dx < 0 && canBoundaryPullLeft) {
             enterBoundaryMode(state, 'right', currentX);
             return;
         }

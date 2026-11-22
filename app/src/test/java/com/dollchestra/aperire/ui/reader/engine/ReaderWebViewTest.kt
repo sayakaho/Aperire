@@ -38,11 +38,14 @@ class ReaderWebViewTest {
         }
 
         fun triggerOverScrollBy(
-            deltaY: Int,
+            deltaX: Int = 0,
+            deltaY: Int = 0,
+            scrollX: Int = 0,
             scrollY: Int = 0,
+            scrollRangeX: Int = 0,
             scrollRangeY: Int = 1000,
             isTouchEvent: Boolean = true
-        ): Boolean = overScrollBy(0, deltaY, 0, scrollY, 0, scrollRangeY, 0, 0, isTouchEvent)
+        ): Boolean = overScrollBy(deltaX, deltaY, scrollX, scrollY, scrollRangeX, scrollRangeY, 0, 0, isTouchEvent)
     }
 
     private lateinit var context: Context
@@ -84,6 +87,7 @@ class ReaderWebViewTest {
             onOverscrollRelease = {
                 releaseCalls++
                 dampedPullController.onRelease(
+                    isRtl = isRtlProgression,
                     onTurnHaptic = {},
                     onPrevChapter = { prevChapterCalls++ },
                     onNextChapter = { nextChapterCalls++ }
@@ -169,7 +173,7 @@ class ReaderWebViewTest {
 
     @Test
     fun horizontalPull_cancelOnce_pullBackToZero_neverLeaksToWebView_andReEngagesSeamlessly() {
-        webView.isVerticalMode = false
+        webView.isScrollMode = false
         webView.isAtFirstPageInChapter = true
         webView.isAtLastPageInChapter = false
         webView.canPullPrev = true
@@ -244,7 +248,7 @@ class ReaderWebViewTest {
 
     @Test
     fun verticalOverScrollBy_cancelOnce_pullBack_neverLeaksBeforeUp() {
-        webView.isVerticalMode = true
+        webView.isScrollMode = true
         webView.canPullPrev = true
         webView.canPullNext = true
 
@@ -291,7 +295,7 @@ class ReaderWebViewTest {
 
     @Test
     fun verticalOverScrollBy_duringFlingWhenIdle_neverActivatesDampedPull() {
-        webView.isVerticalMode = true
+        webView.isScrollMode = true
         webView.canPullPrev = true
         webView.canPullNext = true
 
@@ -302,7 +306,7 @@ class ReaderWebViewTest {
 
     @Test
     fun multiTouchDuringDampedPull_abortsSafelyAndStaysIsolatedUntilNextDown() {
-        webView.isVerticalMode = false
+        webView.isScrollMode = false
         webView.isAtLastPageInChapter = true
         webView.isAtFirstPageInChapter = false
         webView.canPullNext = true
@@ -351,7 +355,7 @@ class ReaderWebViewTest {
 
     @Test
     fun multiTouchBeforeCancel_forwardsCleanlyAndBlocksDampedActivation() {
-        webView.isVerticalMode = false
+        webView.isScrollMode = false
         webView.isAtFirstPageInChapter = true
         webView.canPullPrev = true
 
@@ -395,7 +399,7 @@ class ReaderWebViewTest {
 
     @Test
     fun singlePageChapter_allowsHorizontalDampedPullInBothDirections() {
-        webView.isVerticalMode = false
+        webView.isScrollMode = false
         webView.canPullPrev = true
         webView.canPullNext = true
         webView.isAtFirstPageInChapter = true
@@ -418,6 +422,65 @@ class ReaderWebViewTest {
         val leftPhase = webView.touchPhase as TouchPipelinePhase.DampedNative
         assertEquals(DampedPullDirection.Left, leftPhase.direction)
         dispatchSingleTouch(secondDownTime, secondDownTime + 20, MotionEvent.ACTION_UP, startX - touchSlop - 20f, y)
+        assertEquals(TouchPipelinePhase.Idle, webView.touchPhase)
+    }
+
+    @Test
+    fun verticalRtlPaged_mirrorsPullDirectionsForPrevAndNextChapter() {
+        webView.isScrollMode = false
+        webView.isVerticalWriting = true
+        webView.isRtlProgression = true
+        webView.canPullPrev = true
+        webView.canPullNext = true
+
+        // 首页向左拉 -> DampedPullDirection.Left（RTL 下对应上一章）
+        webView.isAtFirstPageInChapter = true
+        webView.isAtLastPageInChapter = false
+        val down1 = SystemClock.uptimeMillis()
+        dispatchSingleTouch(down1, down1, MotionEvent.ACTION_DOWN, 500f, 400f)
+        dispatchSingleTouch(down1, down1 + 10, MotionEvent.ACTION_MOVE, 500f - touchSlop - 30f, 400f)
+        val prevPhase = webView.touchPhase as TouchPipelinePhase.DampedNative
+        assertEquals(DampedPullDirection.Left, prevPhase.direction)
+        assertFalse(prevPhase.direction.isNextChapter(isRtl = true))
+        dispatchSingleTouch(down1, down1 + 20, MotionEvent.ACTION_UP, 500f - touchSlop - 30f, 400f)
+
+        // 末页向右拉 -> DampedPullDirection.Right（RTL 下对应下一章）
+        webView.isAtFirstPageInChapter = false
+        webView.isAtLastPageInChapter = true
+        val down2 = down1 + 200
+        dispatchSingleTouch(down2, down2, MotionEvent.ACTION_DOWN, 300f, 400f)
+        dispatchSingleTouch(down2, down2 + 10, MotionEvent.ACTION_MOVE, 300f + touchSlop + 30f, 400f)
+        val nextPhase = webView.touchPhase as TouchPipelinePhase.DampedNative
+        assertEquals(DampedPullDirection.Right, nextPhase.direction)
+        assertTrue(nextPhase.direction.isNextChapter(isRtl = true))
+        dispatchSingleTouch(down2, down2 + 20, MotionEvent.ACTION_UP, 300f + touchSlop + 30f, 400f)
+    }
+
+    @Test
+    fun verticalRtlScroll_overScrollByTriggersHorizontalDampedPull() {
+        webView.isScrollMode = true
+        webView.isVerticalWriting = true
+        webView.isRtlProgression = true
+        webView.canPullPrev = true
+        webView.canPullNext = true
+        webView.isAtFirstPageInChapter = false
+        webView.isAtLastPageInChapter = true
+
+        val downTime = SystemClock.uptimeMillis()
+        dispatchSingleTouch(downTime, downTime, MotionEvent.ACTION_DOWN, 400f, 500f)
+
+        // 触达左边缘（RTL 章节末）且继续向右拖（deltaX < 0）-> 激活 Right 阻尼拉动进下一章
+        webView.onForwardToSuper = { event ->
+            if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+                webView.onForwardToSuper = null
+                webView.triggerOverScrollBy(deltaX = -20, scrollX = 0, scrollRangeX = 1200, isTouchEvent = true)
+            }
+        }
+        dispatchSingleTouch(downTime, downTime + 10, MotionEvent.ACTION_MOVE, 430f, 500f)
+        val phase = webView.touchPhase as TouchPipelinePhase.DampedNative
+        assertEquals(DampedPullDirection.Right, phase.direction)
+        assertTrue(phase.direction.isNextChapter(isRtl = true))
+        dispatchSingleTouch(downTime, downTime + 20, MotionEvent.ACTION_UP, 430f, 500f)
         assertEquals(TouchPipelinePhase.Idle, webView.touchPhase)
     }
 }

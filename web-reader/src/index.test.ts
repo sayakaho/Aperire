@@ -895,7 +895,7 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
         // 5. Mode-changing SET_PAGE_MODE cancels pending reanchor
         harness.fontsReadyDeferred = createDeferred<void>();
         handleReaderCommand(buildTypographyCmd({ fontSizePx: 24 }));
-        handleReaderCommand({ type: 'SET_PAGE_MODE', mode: 'vertical', animation: 'none' });
+        handleReaderCommand({ type: 'SET_PAGE_MODE', mode: 'scroll', animation: 'none' });
         harness.fontsReadyDeferred.resolve();
         await harness.flushAllRafs();
         expect(scrollSpy).not.toHaveBeenCalled();

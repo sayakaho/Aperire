@@ -256,7 +256,11 @@ class EpubChapterPipeline(
             ?.filter { cls ->
                 !cls.startsWith("mr-") &&
                     cls != "paged-mode" &&
-                    cls != "vertical-mode" &&
+                    cls != "scroll-mode" &&
+                    cls != "writing-horizontal" &&
+                    cls != "writing-vertical-rl" &&
+                    cls != "progression-ltr" &&
+                    cls != "progression-rtl" &&
                     cls != "dark-mode" &&
                     cls != "hide-scrollbar"
             }

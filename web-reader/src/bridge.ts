@@ -1,4 +1,4 @@
-import type { TapConfig, PageMode, PageTurnAnimationType, CustomFontDto } from './types';
+import type { TapConfig, PageMode, WritingMode, ReadingProgression, PageTurnAnimationType, CustomFontDto } from './types';
 
 export interface NativeBridge {
     onNativeEvent(type: string, payloadJson: string): void;
@@ -105,6 +105,8 @@ export interface InboundUpdateGesturesCommand {
 export interface InboundSetPageModeCommand {
     type: 'SET_PAGE_MODE';
     mode: PageMode;
+    writingMode?: WritingMode;
+    progression?: ReadingProgression;
     animation: PageTurnAnimationType;
     scrollOverlapPx?: number;
 }

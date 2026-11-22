@@ -82,6 +82,7 @@ class DampedPullController(
     }
 
     fun onRelease(
+        isRtl: Boolean = false,
         onTurnHaptic: () -> Unit,
         onPrevChapter: () -> Unit,
         onNextChapter: () -> Unit
@@ -91,7 +92,7 @@ class DampedPullController(
         progress = 0f
         if (triggeredDirection != null) {
             onTurnHaptic()
-            if (triggeredDirection.isNextChapter) {
+            if (triggeredDirection.isNextChapter(isRtl)) {
                 onNextChapter()
             } else {
                 onPrevChapter()

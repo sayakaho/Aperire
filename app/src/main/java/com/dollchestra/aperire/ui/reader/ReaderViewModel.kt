@@ -506,8 +506,8 @@ class ReaderViewModel(
     fun togglePageMode() {
         viewModelScope.launch {
             val nextMode = when (settings.value.pageMode) {
-                PageMode.Horizontal -> PageMode.Vertical
-                PageMode.Vertical -> PageMode.Horizontal
+                PageMode.Paged -> PageMode.Scroll
+                PageMode.Scroll -> PageMode.Paged
             }
             settingsStore.updatePageMode(nextMode)
         }

@@ -31,5 +31,7 @@ data class ParsedBook(
     val isbn: String? = null,
     val language: String? = null,
     val subjects: String? = null,
-    val rights: String? = null
+    val rights: String? = null,
+    val pageProgressionDirection: String? = null,
+    val primaryWritingMode: String? = null
 )

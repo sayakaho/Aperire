@@ -165,15 +165,19 @@
     <string name="status_bar_sample_chapter">第一章 序幕初现</string>
 
     <!-- 翻页模式与滚动控制 (Page Mode & Scroll) -->
-    <string name="reader_settings_page_mode">翻页模式</string>
-    <string name="reader_settings_page_mode_horizontal">左右翻页</string>
-    <string name="reader_settings_page_mode_vertical">上下滚动</string>
-    <string name="reader_settings_scroll_overlap">翻页保留高度</string>
+    <string name="reader_settings_page_mode">翻页方式</string>
+    <string name="reader_settings_page_mode_paged">分页</string>
+    <string name="reader_settings_page_mode_scroll">滚动</string>
+    <string name="reader_settings_writing_mode">排版方向</string>
+    <string name="reader_settings_writing_mode_auto">跟随书籍</string>
+    <string name="reader_settings_writing_mode_horizontal">横排</string>
+    <string name="reader_settings_writing_mode_vertical_rtl">竖排</string>
+    <string name="reader_settings_scroll_overlap">翻页保留距离</string>
     <string name="reader_settings_scroll_overlap_val">%1$d dp</string>
     <string name="reader_settings_scroll_overlap_min">0 dp</string>
     <string name="reader_settings_scroll_overlap_max">80 dp</string>
-    <string name="reader_settings_edge_fade_mask">上下边缘渐隐</string>
-    <string name="reader_settings_edge_fade_mask_desc">滚动时平滑过渡页面上下边缘</string>
+    <string name="reader_settings_edge_fade_mask">边缘渐隐</string>
+    <string name="reader_settings_edge_fade_mask_desc">滚动时平滑过渡阅读方向两端边缘</string>
     <string name="reader_settings_damped_pull_sensitivity">拉动切章灵敏度</string>
     <string name="reader_settings_damped_pull_low">低</string>
     <string name="reader_settings_damped_pull_medium">中</string>

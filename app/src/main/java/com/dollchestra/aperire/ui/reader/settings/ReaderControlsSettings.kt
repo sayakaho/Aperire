@@ -75,6 +75,7 @@ import com.dollchestra.aperire.domain.reader.DEFAULT_CUSTOM_TAP_GRID_ACTIONS
 import com.dollchestra.aperire.domain.reader.DampedPullSensitivity
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
+import com.dollchestra.aperire.domain.reader.WritingMode
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
@@ -127,12 +128,23 @@ internal fun ControlsSettingsContent(
 ) {
     var showCustomGridEditor by remember { mutableStateOf(false) }
 
-    val horizontalLabel = stringResource(R.string.reader_settings_page_mode_horizontal)
-    val verticalLabel = stringResource(R.string.reader_settings_page_mode_vertical)
-    val modeItems = remember(horizontalLabel, verticalLabel) {
+    val pagedLabel = stringResource(R.string.reader_settings_page_mode_paged)
+    val scrollLabel = stringResource(R.string.reader_settings_page_mode_scroll)
+    val modeItems = remember(pagedLabel, scrollLabel) {
         listOf(
-            ButtonGroupItem(label = horizontalLabel, icon = Icons.Default.Swipe),
-            ButtonGroupItem(label = verticalLabel, icon = Icons.Default.SwipeVertical)
+            ButtonGroupItem(label = pagedLabel, icon = Icons.Default.Swipe),
+            ButtonGroupItem(label = scrollLabel, icon = Icons.Default.SwipeVertical)
+        )
+    }
+
+    val writingAutoLabel = stringResource(R.string.reader_settings_writing_mode_auto)
+    val writingHorizontalLabel = stringResource(R.string.reader_settings_writing_mode_horizontal)
+    val writingVerticalLabel = stringResource(R.string.reader_settings_writing_mode_vertical_rtl)
+    val writingModeItems = remember(writingAutoLabel, writingHorizontalLabel, writingVerticalLabel) {
+        listOf(
+            ButtonGroupItem(label = writingAutoLabel),
+            ButtonGroupItem(label = writingHorizontalLabel),
+            ButtonGroupItem(label = writingVerticalLabel)
         )
     }
 
@@ -140,7 +152,7 @@ internal fun ControlsSettingsContent(
         contentPadding = contentPadding,
         modifier = modifier.fillMaxSize()
     ) {
-        // --- 翻页模式与排版动效 ---
+        // --- 翻页方式与排版动效 ---
         item(key = "header_page_mode") {
             SectionHeader(title = stringResource(R.string.reader_settings_page_mode))
         }
@@ -148,14 +160,14 @@ internal fun ControlsSettingsContent(
         item(key = "page_mode_button_group") {
             ButtonGroup(
                 items = modeItems,
-                selectedIndex = if (settings.pageMode == PageMode.Horizontal) 0 else 1,
+                selectedIndex = if (settings.pageMode == PageMode.Paged) 0 else 1,
                 onSelectIndex = { index ->
-                    onAction(ControlsAction.SelectPageMode(if (index == 0) PageMode.Horizontal else PageMode.Vertical))
+                    onAction(ControlsAction.SelectPageMode(if (index == 0) PageMode.Paged else PageMode.Scroll))
                 }
             )
         }
 
-        if (settings.pageMode == PageMode.Horizontal) {
+        if (settings.pageMode == PageMode.Paged) {
             segmentedGroup(
                 keyPrefix = "page_motion_h",
                 bottomSpacing = 16.dp
@@ -209,6 +221,31 @@ internal fun ControlsSettingsContent(
                     )
                 }
             }
+        }
+
+        // --- 排版方向（自动 / 横排 / 竖排 RTL） ---
+        item(key = "header_writing_mode") {
+            SectionHeader(title = stringResource(R.string.reader_settings_writing_mode))
+        }
+
+        item(key = "writing_mode_button_group") {
+            ButtonGroup(
+                items = writingModeItems,
+                selectedIndex = when (settings.writingMode) {
+                    WritingMode.Auto -> 0
+                    WritingMode.Horizontal -> 1
+                    WritingMode.VerticalRtl -> 2
+                },
+                onSelectIndex = { index ->
+                    val mode = when (index) {
+                        0 -> WritingMode.Auto
+                        1 -> WritingMode.Horizontal
+                        else -> WritingMode.VerticalRtl
+                    }
+                    onAction(ControlsAction.SelectWritingMode(mode))
+                }
+            )
+            Spacer(modifier = Modifier.height(16.dp))
         }
 
         // --- 屏幕热区与点击映射 ---

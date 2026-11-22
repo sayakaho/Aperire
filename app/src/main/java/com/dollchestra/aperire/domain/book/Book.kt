@@ -1,5 +1,7 @@
 package com.dollchestra.aperire.domain.book
 
+import com.dollchestra.aperire.domain.reader.ResolvedWritingLayout
+import com.dollchestra.aperire.domain.reader.WritingMode
 import java.util.Locale
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -97,6 +99,8 @@ data class Book(
     val language: String? = null,
     val subjects: String? = null,
     val rights: String? = null,
+    val pageProgressionDirection: String? = null,
+    val primaryWritingMode: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val lastReadAt: Long = 0L,
     val fileLastModified: Long = 0L,
@@ -126,6 +130,13 @@ data class Book(
             emptyList()
         }
     }
+
+    fun resolveWritingLayout(preference: WritingMode): ResolvedWritingLayout =
+        ResolvedWritingLayout.resolve(
+            preference = preference,
+            bookPrimaryWritingMode = primaryWritingMode,
+            bookPageProgressionDirection = pageProgressionDirection
+        )
 }
 
 /**

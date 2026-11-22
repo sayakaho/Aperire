@@ -53,11 +53,32 @@ export function getScrollY(): number {
     return window.scrollY || document.documentElement?.scrollTop || document.body?.scrollTop || 0;
 }
 
+export function getScrollX(): number {
+    return window.scrollX || document.documentElement?.scrollLeft || document.body?.scrollLeft || 0;
+}
+
+/**
+ * 读取竖排 RTL 滚动模式下的非负逻辑阅读位移（原点在最右侧为 0，向左推进为正值）。
+ * 现代 Chromium/Blink 在 `writing-mode: vertical-rl` 下 `scrollLeft` 为非正数 `[0, -maxScroll]`。
+ */
+export function getRtlScrollOffset(): number {
+    const raw = getScrollX();
+    return Number.isFinite(raw) ? Math.abs(raw) : 0;
+}
+
 export function getScrollHeight(): number {
     return Math.max(
         document.documentElement?.scrollHeight || 0,
         document.body?.scrollHeight || 0,
         getViewportHeight()
+    );
+}
+
+export function getScrollWidth(): number {
+    return Math.max(
+        document.documentElement?.scrollWidth || 0,
+        document.body?.scrollWidth || 0,
+        getViewportWidth()
     );
 }
 

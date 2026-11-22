@@ -1,8 +1,19 @@
 /** Kotlin Int.MAX_VALUE 跳转末尾哨兵，与 EpubBridgeProtocol 的 initialCharOffset 契约对齐 */
 export const JUMP_TO_END_SENTINEL = 2147483647;
 
-export type PageMode = 'paged' | 'vertical';
+export type PageMode = 'paged' | 'scroll';
+export type WritingMode = 'horizontal-tb' | 'vertical-rl';
+export type ReadingProgression = 'ltr' | 'rtl';
 export type PageTurnAnimationType = 'slide' | 'cover' | 'fade' | 'none';
+
+/** 布局引擎管理的 html/body 保留类名集合，章节切换与 DOM 清洗时受统一白名单保护 */
+export const LAYOUT_MANAGED_CLASSES: ReadonlySet<string> = new Set([
+    'mr-ready', 'mr-mode-paged', 'mr-mode-scroll',
+    'paged-mode', 'scroll-mode',
+    'writing-horizontal', 'writing-vertical-rl',
+    'progression-ltr', 'progression-rtl',
+    'dark-mode', 'hide-scrollbar'
+]);
 
 export type TapAction = 'prev' | 'next' | 'toggle';
 
@@ -60,6 +71,8 @@ export interface TypographyState {
 
 export interface LayoutState {
     mode: PageMode;
+    writingMode: WritingMode;
+    progression: ReadingProgression;
     animation: PageTurnAnimationType;
     scrollOverlapPx: number;
 }

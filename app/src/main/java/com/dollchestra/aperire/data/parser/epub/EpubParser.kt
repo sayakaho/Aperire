@@ -78,7 +78,9 @@ object EpubParser {
             isbn = pkg.isbn,
             language = pkg.language,
             subjects = pkg.subjects,
-            rights = pkg.rights
+            rights = pkg.rights,
+            pageProgressionDirection = pkg.pageProgressionDirection,
+            primaryWritingMode = pkg.primaryWritingMode
         )
     }
 

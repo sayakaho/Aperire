@@ -17,7 +17,7 @@ import androidx.room.RoomDatabase
         BookshelfStateEntity::class,
         BookmarkEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

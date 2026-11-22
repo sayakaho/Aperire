@@ -1,10 +1,11 @@
 import type { ChapterBundlePayload } from '../types';
+import { LAYOUT_MANAGED_CLASSES } from '../types';
 import type { StageEntry, LayoutEngine, ScrollProgressInfo } from './types';
 import { PagedLayout } from './paged-layout';
 import { ScrollLayout } from './scroll-layout';
 import { ChapterCache } from './cache';
 import { Bridge } from '../bridge';
-import { readerStore, getMetadata, isPaged, getScrollOverlapPx } from '../store';
+import { readerStore, getMetadata, isPaged, isVerticalWriting, isRtlProgression, getScrollOverlapPx } from '../store';
 import { ensureImagesLoaded, revealStageOnce, getViewportWidth } from '../utils';
 import { animateChapterTransition } from '../motion';
 import { clearSelection } from '../selection';
@@ -594,7 +595,7 @@ export class StageManager implements StageEngine {
                 (typeof targetImagePath === 'string' && targetImagePath.length > 0);
 
             engine.scrollToChapter(section, toEnd, initialProgress, initialCharOffset, targetImagePath, activeSearchAnchor);
-            animateChapterTransition(section, direction).catch((animErr) => {
+            animateChapterTransition(section, direction, { verticalWriting: isVerticalWriting() }).catch((animErr) => {
                 console.warn('[StageManager] chapter transition animation failed:', animErr);
             });
 
@@ -768,12 +769,19 @@ export class StageManager implements StageEngine {
     }
 
     handleDragEnd(dx: number, duration: number): void {
-        const step = isPaged() ? this.pagedLayout.getMetrics().step : getViewportWidth();
+        const gestureSpan = isVerticalWriting()
+            ? getViewportWidth()
+            : (isPaged() ? this.pagedLayout.getMetrics().step : getViewportWidth());
         const velocity = duration > 0 ? dx / duration : 0;
-        const threshold = step * 0.20;
+        const threshold = gestureSpan * 0.20;
+        const isRtl = isRtlProgression();
 
-        const shouldTurnNext = (dx < -threshold || velocity < -0.40) && dx < 0;
-        const shouldTurnPrev = (dx > threshold || velocity > 0.40) && dx > 0;
+        const shouldTurnNext = isRtl
+            ? ((dx > threshold || velocity > 0.40) && dx > 0)
+            : ((dx < -threshold || velocity < -0.40) && dx < 0);
+        const shouldTurnPrev = isRtl
+            ? ((dx < -threshold || velocity < -0.40) && dx < 0)
+            : ((dx > threshold || velocity > 0.40) && dx > 0);
 
         if (shouldTurnNext) {
             this.turnNextPage(dx, Math.abs(velocity));
@@ -824,7 +832,7 @@ export class StageManager implements StageEngine {
                 chapterIndex: currentIdx,
                 section: currentSection,
                 newBodyClasses: Array.from(currentSection.classList).filter(
-                    (cls) => !cls.startsWith('mr-') && cls !== 'paged-mode' && cls !== 'vertical-mode' && cls !== 'dark-mode' && cls !== 'hide-scrollbar'
+                    (cls) => !cls.startsWith('mr-') && !LAYOUT_MANAGED_CLASSES.has(cls)
                 )
             });
             engine.restoreProgress(0, currentBlockIndex, currentIdx);
@@ -878,7 +886,11 @@ export const stageManager = new StageManager();
 
 readerStore.subscribeKey('layout', (curr, prev) => {
     if (!stageManager.hasMountedStage()) return;
-    if ((curr.mode === 'paged') !== (prev.mode === 'paged')) {
+    if (
+        (curr.mode === 'paged') !== (prev.mode === 'paged') ||
+        curr.writingMode !== prev.writingMode ||
+        curr.progression !== prev.progression
+    ) {
         stageManager.onPageModeChanged(prev.mode === 'paged');
     } else if (curr.scrollOverlapPx !== prev.scrollOverlapPx) {
         stageManager.checkScrollState();
