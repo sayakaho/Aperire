@@ -7,21 +7,15 @@ package com.dollchestra.aperire.ui.designsystem.kit
 
 import android.content.res.Configuration
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -577,37 +571,46 @@ fun SegmentedGroup(
     content: SegmentedGroupScope.() -> Unit
 ) {
     val scope = SegmentedGroupScope().apply(content)
-    val visibleElements = scope.elements.filter { it.hasVisibleItems() }
-    if (visibleElements.isEmpty()) return
+    // 动态块即便当前目标态为空也必须保持挂载，避免直接卸载丢失退场收缩动画
+    val mountedElements = scope.elements.filter { element ->
+        element is AnimatedSegmentedGroupItems<*> || element.hasVisibleItems()
+    }
+    if (mountedElements.isEmpty()) return
 
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(SegmentedItemSpacing)
-    ) {
-        val lastIndex = visibleElements.lastIndex
-        visibleElements.forEachIndexed { elemIndex, element ->
-            val hasPrior = elemIndex > 0
-            val hasSubsequent = elemIndex < lastIndex
+    val hasAnimatedBlocks = mountedElements.any { it is AnimatedSegmentedGroupItems<*> }
+    val activeFlags = mountedElements.map { it.hasVisibleItems() }
+
+    Column(modifier = modifier) {
+        mountedElements.forEachIndexed { elemIndex, element ->
+            val hasActivePrior = (0 until elemIndex).any { activeFlags[it] }
+            val hasActiveSubsequent = ((elemIndex + 1) until mountedElements.size).any { activeFlags[it] }
 
             when (element) {
                 is SingleSegmentedGroupItem -> key(element.data.key ?: elemIndex) {
+                    val slotModifier = if (hasActivePrior) {
+                        Modifier.padding(top = SegmentedItemSpacing)
+                    } else {
+                        Modifier
+                    }
                     SegmentedItemHost(
                         itemData = element.data,
-                        isTop = !hasPrior,
-                        isBottom = !hasSubsequent,
+                        isTop = !hasActivePrior,
+                        isBottom = !hasActiveSubsequent,
                         outerCorner = outerCorner,
                         innerCorner = innerCorner,
-                        groupContainerColor = containerColor
+                        groupContainerColor = containerColor,
+                        animateCorners = hasAnimatedBlocks,
+                        modifier = slotModifier,
                     )
                 }
 
                 is AnimatedSegmentedGroupItems<*> -> RenderAnimatedSegmentedItems(
                     element = element,
-                    hasPrior = hasPrior,
-                    hasSubsequent = hasSubsequent,
+                    hasActivePrior = hasActivePrior,
+                    hasActiveSubsequent = hasActiveSubsequent,
                     outerCorner = outerCorner,
                     innerCorner = innerCorner,
-                    containerColor = containerColor
+                    containerColor = containerColor,
                 )
             }
         }
@@ -622,10 +625,30 @@ private fun SegmentedItemHost(
     outerCorner: Dp,
     innerCorner: Dp,
     groupContainerColor: Color?,
+    animateCorners: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val baseShape = remember(isTop, isBottom, outerCorner, innerCorner) {
-        segmentedItemShape(isTop, isBottom, outerCorner, innerCorner)
+    val baseShape: CornerBasedShape = if (animateCorners) {
+        val topCorner by animateDpAsState(
+            targetValue = if (isTop) outerCorner else innerCorner,
+            animationSpec = MotionTokens.smoothPlacement(),
+            label = "segmented_item_top_corner",
+        )
+        val bottomCorner by animateDpAsState(
+            targetValue = if (isBottom) outerCorner else innerCorner,
+            animationSpec = MotionTokens.smoothPlacement(),
+            label = "segmented_item_bottom_corner",
+        )
+        RoundedCornerShape(
+            topStart = topCorner,
+            topEnd = topCorner,
+            bottomStart = bottomCorner,
+            bottomEnd = bottomCorner,
+        )
+    } else {
+        remember(isTop, isBottom, outerCorner, innerCorner) {
+            segmentedItemShape(isTop, isBottom, outerCorner, innerCorner)
+        }
     }
     val itemShapes = rememberExpressiveShapes(baseShape)
     val itemContainerColor = itemData.containerColor ?: groupContainerColor ?: MaterialTheme.colorScheme.surfaceBright
@@ -885,6 +908,106 @@ class SettingsSectionScope {
             )
         )
     }
+
+    /**
+     * 声明由 [ButtonGroup] 驱动的模式设置块：支持在同一分段卡片组内混排静止共通项（`item`）
+     * 与随模式定向滑切的独有项（`modeItems`），自动维持圆角衔接与平滑高度变形。
+     */
+    fun <T> modeSegmentedGroup(
+        key: String,
+        modes: List<T>,
+        selectedMode: T,
+        onSelectMode: (T) -> Unit,
+        variant: ButtonGroupVariant = ButtonGroupVariant.Connected,
+        enabled: Boolean = true,
+        minItemWidth: Dp? = null,
+        outerCorner: Dp = 16.dp,
+        innerCorner: Dp = 4.dp,
+        containerColor: Color? = null,
+        modeIcon: ((T) -> ImageVector?)? = null,
+        customModeIcon: (@Composable (T) -> Unit)? = null,
+        modeLabel: @Composable (T) -> String = { it.toString() },
+        content: ModeSegmentedGroupScope<T>.() -> Unit,
+    ) {
+        block(key = "${key}_selector", contentType = "mode_selector") {
+            ButtonGroup(
+                items = modes,
+                selectedItem = selectedMode,
+                onItemSelected = onSelectMode,
+                variant = variant,
+                enabled = enabled,
+                minItemWidth = minItemWidth,
+                itemIcon = modeIcon,
+                customIcon = customModeIcon,
+                itemLabel = modeLabel,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        block(key = "${key}_content", contentType = "mode_segmented_group") {
+            SegmentedGroup(
+                outerCorner = outerCorner,
+                innerCorner = innerCorner,
+                containerColor = containerColor ?: defaultSegmentedContainerColor(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                ModeSegmentedGroupScope(
+                    selectedMode = selectedMode,
+                    modes = modes,
+                    delegate = this,
+                ).apply(content)
+            }
+        }
+    }
+}
+
+class ModeSegmentedGroupScope<T> internal constructor(
+    private val selectedMode: T,
+    private val modes: List<T>,
+    private val delegate: SegmentedGroupScope,
+) {
+    fun item(
+        key: Any? = null,
+        visible: Boolean = true,
+        containerColor: Color? = null,
+        content: @Composable () -> Unit,
+    ) {
+        delegate.item(
+            key = key,
+            visible = visible,
+            containerColor = containerColor,
+            content = content,
+        )
+    }
+
+    fun <I> items(
+        items: List<I>,
+        key: ((I) -> Any)? = null,
+        visible: (I) -> Boolean = { true },
+        containerColor: ((I) -> Color?)? = null,
+        itemContent: @Composable (I) -> Unit,
+    ) {
+        delegate.items(
+            items = items,
+            key = key,
+            visible = visible,
+            containerColor = containerColor,
+            itemContent = itemContent,
+        )
+    }
+
+    fun modeItems(
+        key: ((T) -> Any)? = null,
+        slideRatio: Float = MotionTokens.DefaultSlideRatio,
+        content: SegmentedGroupScope.(T) -> Unit,
+    ) {
+        delegate.animatedItems(
+            targetState = selectedMode,
+            orderedStates = modes,
+            key = key,
+            slideRatio = slideRatio,
+            content = content,
+        )
+    }
 }
 
 internal data class SettingsSectionData(
@@ -1006,15 +1129,17 @@ class SegmentedGroupScope {
 
     fun <S> animatedItems(
         targetState: S,
+        orderedStates: List<S> = emptyList(),
         key: ((S) -> Any)? = null,
-        transitionSpec: (AnimatedContentTransitionScope<S>.() -> ContentTransform)? = null,
+        slideRatio: Float = MotionTokens.DefaultSlideRatio,
         content: SegmentedGroupScope.(S) -> Unit
     ) {
         elements.add(
             AnimatedSegmentedGroupItems(
                 targetState = targetState,
+                orderedStates = orderedStates,
                 key = key,
-                transitionSpec = transitionSpec,
+                slideRatio = slideRatio,
                 content = content
             )
         )
@@ -1033,8 +1158,9 @@ internal data class SingleSegmentedGroupItem(
 
 internal class AnimatedSegmentedGroupItems<S>(
     val targetState: S,
+    val orderedStates: List<S> = emptyList(),
     val key: ((S) -> Any)? = null,
-    val transitionSpec: (AnimatedContentTransitionScope<S>.() -> ContentTransform)? = null,
+    val slideRatio: Float = MotionTokens.DefaultSlideRatio,
     val content: SegmentedGroupScope.(S) -> Unit
 ) : SegmentedGroupElement {
     private var cachedTargetItems: List<SegmentedGroupItemData>? = null
@@ -1057,21 +1183,34 @@ internal data class SegmentedGroupItemData(
 @Composable
 private fun <S> RenderAnimatedSegmentedItems(
     element: AnimatedSegmentedGroupItems<S>,
-    hasPrior: Boolean,
-    hasSubsequent: Boolean,
+    hasActivePrior: Boolean,
+    hasActiveSubsequent: Boolean,
     outerCorner: Dp,
     innerCorner: Dp,
-    containerColor: Color
+    containerColor: Color,
 ) {
-    val transitionSpec: AnimatedContentTransitionScope<S>.() -> ContentTransform =
-        element.transitionSpec ?: { defaultSegmentedTransition() }
+    // 使用跟随动态尺寸的圆角外框裁切，避免 SizeTransform 默认矩形裁切在高度收缩时把底部圆角削平
+    val topClipCorner = if (hasActivePrior) 0.dp else outerCorner
+    val bottomClipCorner = if (hasActiveSubsequent) innerCorner else outerCorner
+    val blockClipShape = remember(topClipCorner, bottomClipCorner) {
+        RoundedCornerShape(
+            topStart = topClipCorner,
+            topEnd = topClipCorner,
+            bottomStart = bottomClipCorner,
+            bottomEnd = bottomClipCorner,
+        )
+    }
 
-    AnimatedContent(
+    DirectionalSwitchContent(
         targetState = element.targetState,
-        transitionSpec = transitionSpec,
+        orderedItems = element.orderedStates,
+        slideRatio = element.slideRatio,
+        clip = false,
+        contentKey = element.key ?: { state: S -> state ?: Unit },
         label = "segmented_animated_items",
-        contentKey = element.key ?: { state: S -> state },
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(blockClipShape),
     ) { state ->
         val subItems = if (state == element.targetState) {
             element.getTargetItems()
@@ -1082,46 +1221,26 @@ private fun <S> RenderAnimatedSegmentedItems(
         if (subItems.isNotEmpty()) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(SegmentedItemSpacing),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (hasActivePrior) Modifier.padding(top = SegmentedItemSpacing) else Modifier),
             ) {
                 val lastIndex = subItems.lastIndex
                 subItems.forEachIndexed { subIndex, itemData ->
                     key(itemData.key ?: subIndex) {
                         SegmentedItemHost(
                             itemData = itemData,
-                            isTop = !hasPrior && subIndex == 0,
-                            isBottom = !hasSubsequent && subIndex == lastIndex,
+                            isTop = !hasActivePrior && subIndex == 0,
+                            isBottom = !hasActiveSubsequent && subIndex == lastIndex,
                             outerCorner = outerCorner,
                             innerCorner = innerCorner,
-                            groupContainerColor = containerColor
+                            groupContainerColor = containerColor,
                         )
                     }
                 }
             }
         }
     }
-}
-
-private fun <S> AnimatedContentTransitionScope<S>.defaultSegmentedTransition(): ContentTransform {
-    val target = targetState
-    val initial = initialState
-    val isForward = if (target is Enum<*> && initial is Enum<*>) {
-        target.ordinal > initial.ordinal
-    } else {
-        true
-    }
-    val direction = if (isForward) 1 else -1
-    val slideRatio = 0.15f
-
-    return (fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) + slideInHorizontally(
-        animationSpec = MotionTokens.SmoothPlacementIntOffset,
-        initialOffsetX = { (it * slideRatio * direction).toInt() }
-    )).togetherWith(
-        fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat) + slideOutHorizontally(
-            animationSpec = MotionTokens.SmoothPlacementIntOffset,
-            targetOffsetX = { (-it * slideRatio * direction).toInt() }
-        )
-    ) using SizeTransform(clip = false)
 }
 
 // endregion

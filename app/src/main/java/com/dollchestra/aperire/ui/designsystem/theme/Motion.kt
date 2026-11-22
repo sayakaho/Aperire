@@ -7,6 +7,7 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -40,8 +41,16 @@ object MotionTokens {
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = 900f,
     )
-    val SmoothPlacementIntOffset = smoothPlacement<IntOffset>()
-    val SmoothPlacementIntSize = smoothPlacement<IntSize>()
+    val SmoothPlacementIntOffset = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+        visibilityThreshold = IntOffset.VisibilityThreshold,
+    )
+    val SmoothPlacementIntSize = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+        visibilityThreshold = IntSize.VisibilityThreshold,
+    )
     /** 列表/网格卡片重排位移：无回弹且刚度略低于 SmoothPlacement，使跨行跨列换位轨迹清晰可感知。 */
     val ItemReorderPlacement = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
@@ -64,22 +73,55 @@ object MotionTokens {
     val M3DecelerateEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
     val M3AccelerateEasing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
-    /** 无回弹先快后慢的轻微横向切换，适用于同级内容翻页与日期切页。 */
+    const val DefaultSlideRatio = 0.08f
+    private const val SharedAxisExitFadeMs = 90
+    private const val SharedAxisExitSlideMs = 150
+    private const val SharedAxisEnterDelayMs = 60
+    private const val SharedAxisEnterFadeMs = 210
+
+    /** 按有序项位置解析横向切换方向：目标在右侧返回 +1，左侧返回 -1。 */
+    fun <T> resolveSlideDirection(
+        orderedItems: List<T>,
+        initial: T,
+        target: T,
+    ): Int {
+        val initialIndex = orderedItems.indexOf(initial)
+        val targetIndex = orderedItems.indexOf(target)
+        return when {
+            initialIndex >= 0 && targetIndex >= 0 -> if (targetIndex >= initialIndex) 1 else -1
+            initial is Enum<*> && target is Enum<*> -> if (target.ordinal >= initial.ordinal) 1 else -1
+            else -> 1
+        }
+    }
+
+    /** Material 3 Shared Axis X 两段式横向切换：快退慢进避免新旧内容重叠糊影，配合像素阈值对齐的无回弹高度变形。 */
     fun horizontalSlideTransition(
         direction: Int,
-        slideRatio: Float = 0.15f,
-        clip: Boolean = false,
+        slideRatio: Float = DefaultSlideRatio,
+        clip: Boolean = true,
     ): ContentTransform = ContentTransform(
-        targetContentEnter = fadeIn(animationSpec = SmoothPlacementFloat) +
-            slideInHorizontally(
-                animationSpec = SmoothPlacementIntOffset,
-                initialOffsetX = { (it * slideRatio * direction).toInt() },
+        targetContentEnter = fadeIn(
+            animationSpec = tween(
+                durationMillis = SharedAxisEnterFadeMs,
+                delayMillis = SharedAxisEnterDelayMs,
+                easing = M3DecelerateEasing,
             ),
-        initialContentExit = fadeOut(animationSpec = SmoothPlacementFloat) +
-            slideOutHorizontally(
-                animationSpec = SmoothPlacementIntOffset,
-                targetOffsetX = { (-it * slideRatio * direction).toInt() },
+        ) + slideInHorizontally(
+            animationSpec = SmoothPlacementIntOffset,
+            initialOffsetX = { (it * slideRatio * direction).toInt() },
+        ),
+        initialContentExit = fadeOut(
+            animationSpec = tween(
+                durationMillis = SharedAxisExitFadeMs,
+                easing = M3AccelerateEasing,
             ),
+        ) + slideOutHorizontally(
+            animationSpec = tween(
+                durationMillis = SharedAxisExitSlideMs,
+                easing = M3AccelerateEasing,
+            ),
+            targetOffsetX = { (-it * slideRatio * direction).toInt() },
+        ),
         sizeTransform = SizeTransform(
             clip = clip,
             sizeAnimationSpec = { _, _ -> SmoothPlacementIntSize },

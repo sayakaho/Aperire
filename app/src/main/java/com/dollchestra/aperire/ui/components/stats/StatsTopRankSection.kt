@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.ui.components.stats
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -56,6 +55,7 @@ import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
+import com.dollchestra.aperire.ui.designsystem.kit.DirectionalSwitchContent
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedShape
@@ -81,7 +81,6 @@ private object StatsTopRankDefaults {
     val OuterCorner = 16.dp
     val InnerCorner = 4.dp
     val MinTabWidth = 56.dp
-    const val TabSlideRatio = 0.12f
 }
 
 fun LazyListScope.statsTopRankItems(
@@ -115,17 +114,9 @@ fun LazyListScope.statsTopRankItems(
     }
 
     item(key = "stats_rank_content", contentType = "stats_rank_content") {
-        AnimatedContent(
+        DirectionalSwitchContent(
             targetState = selectedDimension,
-            transitionSpec = {
-                val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                MotionTokens.horizontalSlideTransition(
-                    direction = direction,
-                    slideRatio = StatsTopRankDefaults.TabSlideRatio,
-                    clip = true,
-                )
-            },
-            contentKey = { it },
+            orderedItems = StatsRankDimension.entries,
             label = "stats_rank_dimension_transition",
             modifier = Modifier.fillMaxWidth(),
         ) { dimension ->

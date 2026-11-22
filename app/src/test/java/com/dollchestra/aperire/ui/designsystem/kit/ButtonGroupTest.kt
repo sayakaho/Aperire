@@ -1,64 +1,14 @@
 package com.dollchestra.aperire.ui.designsystem.kit
 
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ButtonGroupTest {
 
-    @Test
-    fun testButtonGroupScopeSingleItem() {
-        val scope = ButtonGroupScope()
-        var clicked = false
-
-        scope.item(
-            label = "Test Option",
-            selected = true,
-            onClick = { clicked = true },
-            icon = null,
-            enabled = true
-        )
-
-        assertEquals(1, scope.items.size)
-        val item = scope.items.first()
-        assertEquals("Test Option", item.label)
-        assertTrue(item.selected)
-        assertTrue(item.enabled)
-        assertNull(item.icon)
-
-        item.onClick()
-        assertTrue(clicked)
-    }
-
-    @Test
-    fun testButtonGroupScopeBatchItems() {
-        val scope = ButtonGroupScope()
-        val options = listOf("A", "B", "C")
-        var selectedOption = "B"
-
-        scope.items(
-            items = options,
-            isSelected = { it == selectedOption },
-            onSelect = { selectedOption = it },
-            label = { "Option $it" }
-        )
-
-        assertEquals(3, scope.items.size)
-        assertEquals("Option A", scope.items[0].label)
-        assertFalse(scope.items[0].selected)
-
-        assertEquals("Option B", scope.items[1].label)
-        assertTrue(scope.items[1].selected)
-
-        assertEquals("Option C", scope.items[2].label)
-        assertFalse(scope.items[2].selected)
-
-        // 模拟点击第三项
-        scope.items[2].onClick()
-        assertEquals("C", selectedOption)
-    }
+    private enum class SampleMode { First, Second, Third }
 
     @Test
     fun testButtonGroupVariantEntries() {
@@ -70,23 +20,106 @@ class ButtonGroupTest {
     }
 
     @Test
-    fun testButtonGroupItemDefaults() {
-        val item = ButtonGroupItem(label = "Default Item")
-        assertEquals("Default Item", item.label)
-        assertNull(item.icon)
-        assertTrue(item.enabled)
+    fun testResolveSlideDirectionFollowsOrderedItems() {
+        val ordered = listOf("C", "A", "B")
+        assertEquals(1, MotionTokens.resolveSlideDirection(ordered, initial = "C", target = "A"))
+        assertEquals(1, MotionTokens.resolveSlideDirection(ordered, initial = "A", target = "B"))
+        assertEquals(-1, MotionTokens.resolveSlideDirection(ordered, initial = "B", target = "C"))
+        assertEquals(1, MotionTokens.resolveSlideDirection(ordered, initial = "A", target = "A"))
     }
 
     @Test
-    fun testButtonGroupScopeCustomIcon() {
-        val scope = ButtonGroupScope()
-        scope.item(
-            label = "Custom",
-            selected = false,
-            onClick = {},
-            customIcon = {}
+    fun testResolveSlideDirectionFallsBackToEnumOrdinalWhenUnordered() {
+        assertEquals(
+            1,
+            MotionTokens.resolveSlideDirection(emptyList(), initial = SampleMode.First, target = SampleMode.Third),
         )
-        assertEquals(1, scope.items.size)
-        assertTrue(scope.items.first().customIcon != null)
+        assertEquals(
+            -1,
+            MotionTokens.resolveSlideDirection(emptyList(), initial = SampleMode.Third, target = SampleMode.Second),
+        )
+    }
+
+    @Test
+    fun testModeSegmentedGroupScopeSeparatesCommonAndModeItems() {
+        val rootScope = SegmentedGroupScope()
+        val modeScope = ModeSegmentedGroupScope(
+            selectedMode = SampleMode.First,
+            modes = SampleMode.entries,
+            delegate = rootScope,
+        )
+
+        modeScope.item(key = "common") {}
+        modeScope.modeItems { mode ->
+            when (mode) {
+                SampleMode.First -> {
+                    item(key = "first_a") {}
+                    item(key = "first_b") {}
+                }
+                SampleMode.Second -> {
+                    item(key = "second_a") {}
+                }
+                SampleMode.Third -> Unit
+            }
+        }
+
+        assertEquals(2, rootScope.elements.size)
+        val common = rootScope.elements[0] as SingleSegmentedGroupItem
+        val animated = rootScope.elements[1] as AnimatedSegmentedGroupItems<*>
+        assertTrue(common.hasVisibleItems())
+        assertTrue(animated.hasVisibleItems())
+        assertEquals(2, animated.getTargetItems().size)
+
+        @Suppress("UNCHECKED_CAST")
+        val typedAnimated = animated as AnimatedSegmentedGroupItems<SampleMode>
+        assertEquals(1, typedAnimated.build(SampleMode.Second).visibleItems().size)
+        assertFalse(typedAnimated.build(SampleMode.Third).visibleItems().isNotEmpty())
+    }
+
+    @Test
+    fun testFlexibleHorizontalPaddingAbsorbsCompressionBeforeText() {
+        // 静止态（无界宽度）：上报文本宽 + 理想双侧留白
+        val unboundedMax = resolveFlexibleContentMaxWidth(
+            availableMaxWidth = Int.MAX_VALUE,
+            hasBoundedWidth = false,
+            minPaddingPx = 6,
+        )
+        val (restWidth, restStart) = resolveFlexibleHorizontalLayout(
+            availableMinWidth = 0,
+            availableMaxWidth = Int.MAX_VALUE,
+            hasBoundedWidth = false,
+            contentWidth = 60,
+            idealStartPx = 16,
+            idealEndPx = 20,
+        )
+        assertEquals(Int.MAX_VALUE, unboundedMax)
+        assertEquals(96, restWidth)
+        assertEquals(16, restStart)
+
+        // 挤压态：总宽从 96 压窄到 80（压缩 16px），内容可用上限 80 - 12 = 68 >= 60，文本零截断
+        val squeezedContentMax = resolveFlexibleContentMaxWidth(
+            availableMaxWidth = 80,
+            hasBoundedWidth = true,
+            minPaddingPx = 6,
+        )
+        assertTrue(squeezedContentMax >= 60)
+        val (squeezedWidth, squeezedStart) = resolveFlexibleHorizontalLayout(
+            availableMinWidth = 0,
+            availableMaxWidth = 80,
+            hasBoundedWidth = true,
+            contentWidth = 60,
+            idealStartPx = 16,
+            idealEndPx = 20,
+        )
+        assertEquals(80, squeezedWidth)
+        assertEquals(9, squeezedStart)
+
+        // 极端窄宽态：总宽仅 50，保留双侧 6px 安全留白，将 38px 交给文本触发省略号
+        val tightContentMax = resolveFlexibleContentMaxWidth(
+            availableMaxWidth = 50,
+            hasBoundedWidth = true,
+            minPaddingPx = 6,
+        )
+        assertEquals(38, tightContentMax)
     }
 }

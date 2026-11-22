@@ -1,20 +1,9 @@
 package com.dollchestra.aperire.ui.library
 
-import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -35,14 +24,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.FileSizeOption
 import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
-import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupSwitcher
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
@@ -121,42 +109,13 @@ fun BookImportSettingsBottomSheet(
                 modifier = Modifier.padding(bottom = 12.dp)
             )
 
-            // 顶层三栏连结胶囊按钮组
-            ButtonGroup(
+            ButtonGroupSwitcher(
                 items = BookImportSettingsTab.entries,
                 selectedItem = currentTab,
                 onItemSelected = { currentTab = it },
                 variant = ButtonGroupVariant.Connected,
+                contentSpacing = 14.dp,
                 itemLabel = { stringResource(it.titleRes) },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // 各 Tab 内容动态转场切换：根据切换方向自适应左右滑入滑出
-            AnimatedContent(
-                targetState = currentTab,
-                transitionSpec = {
-                    val direction = when {
-                        targetState.ordinal > initialState.ordinal -> 1
-                        targetState.ordinal < initialState.ordinal -> -1
-                        else -> 0
-                    }
-                    if (direction != 0) {
-                        (slideInHorizontally(
-                            animationSpec = MotionTokens.SmoothPlacementIntOffset,
-                            initialOffsetX = { fullWidth -> (fullWidth * 0.35f * direction).toInt() }
-                        ) + fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat)).togetherWith(
-                            slideOutHorizontally(
-                                animationSpec = MotionTokens.SmoothPlacementIntOffset,
-                                targetOffsetX = { fullWidth -> (-fullWidth * 0.35f * direction).toInt() }
-                            ) + fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat)
-                        )
-                    } else {
-                        fadeIn(MotionTokens.SmoothPlacementFloat) togetherWith fadeOut(MotionTokens.SmoothPlacementFloat)
-                    }
-                },
-                label = "import_settings_tab_content",
                 modifier = Modifier.fillMaxWidth()
             ) { tab ->
                 Column(

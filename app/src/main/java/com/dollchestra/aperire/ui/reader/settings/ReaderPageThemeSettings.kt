@@ -86,7 +86,6 @@ import com.dollchestra.aperire.domain.reader.StatusBarSlot
 import com.dollchestra.aperire.domain.reader.TimeBatteryVariant
 import com.dollchestra.aperire.domain.reader.WritingMode
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
-import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupItem
 import com.dollchestra.aperire.ui.designsystem.kit.ColorPickerDialog
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
@@ -400,18 +399,17 @@ internal fun PageThemeSettingsContent(
 
                 block(key = "mode_selector") {
                     ButtonGroup(
-                        items = modes.map { mode ->
-                            ButtonGroupItem(
-                                label = stringResource(mode.labelRes),
-                                icon = when (mode) {
-                                    DarkModePreference.System -> Icons.Default.BrightnessAuto
-                                    DarkModePreference.Light -> Icons.Default.LightMode
-                                    DarkModePreference.Dark -> Icons.Default.DarkMode
-                                }
-                            )
+                        items = modes,
+                        selectedItem = settings.themeMode,
+                        onItemSelected = { onAction(PageThemeAction.SelectThemeMode(it)) },
+                        itemIcon = { mode ->
+                            when (mode) {
+                                DarkModePreference.System -> Icons.Default.BrightnessAuto
+                                DarkModePreference.Light -> Icons.Default.LightMode
+                                DarkModePreference.Dark -> Icons.Default.DarkMode
+                            }
                         },
-                        selectedIndex = modes.indexOf(settings.themeMode),
-                        onSelectIndex = { onAction(PageThemeAction.SelectThemeMode(modes[it])) },
+                        itemLabel = { stringResource(it.labelRes) },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

@@ -5,12 +5,6 @@ import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,6 +78,9 @@ import com.dollchestra.aperire.domain.system.SyncSettings
 import com.dollchestra.aperire.domain.system.toDataScopeOptions
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
+import com.dollchestra.aperire.ui.designsystem.kit.DirectionalSwitchContent
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveUserAvatar
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
@@ -91,10 +88,8 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
-import com.dollchestra.aperire.ui.designsystem.kit.StandardButtonGroupRow
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
-import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 
 // region 1. 入口与交互契约
@@ -249,10 +244,11 @@ fun AccountsSettingsContent(
                     modifier = Modifier.padding(bottom = 16.dp)
                 ) {
                     SectionHeader(title = stringResource(R.string.accounts_section_services))
-                    StandardButtonGroupRow(
+                    ButtonGroup(
                         items = CloudServiceType.entries,
                         selectedItem = uiState.selectedService,
                         onItemSelected = { onAction(AccountsAction.SelectCloudService(it)) },
+                        variant = ButtonGroupVariant.Standard,
                         customIcon = { service ->
                             when (service) {
                                 CloudServiceType.WebDAV -> {
@@ -646,24 +642,10 @@ private fun CloudServiceConfigurationCard(
         color = MaterialTheme.colorScheme.surfaceBright,
         modifier = Modifier.fillMaxWidth()
     ) {
-        AnimatedContent(
+        DirectionalSwitchContent(
             targetState = uiState.selectedService,
-            transitionSpec = {
-                val isForward = targetState.ordinal > initialState.ordinal
-                val slideDirection = if (isForward) 1 else -1
-
-                (fadeIn(animationSpec = MotionTokens.smoothPlacement()) +
-                    slideInHorizontally(
-                        animationSpec = MotionTokens.smoothPlacement(),
-                        initialOffsetX = { (it * 0.12f * slideDirection).toInt() }
-                    )).togetherWith(
-                        fadeOut(animationSpec = MotionTokens.smoothPlacement()) +
-                            slideOutHorizontally(
-                                animationSpec = MotionTokens.smoothPlacement(),
-                                targetOffsetX = { (-it * 0.12f * slideDirection).toInt() }
-                            )
-                    )
-            },
+            orderedItems = CloudServiceType.entries,
+            clip = false,
             label = "cloud_service_card_transition",
             modifier = Modifier.fillMaxWidth()
         ) { targetService ->

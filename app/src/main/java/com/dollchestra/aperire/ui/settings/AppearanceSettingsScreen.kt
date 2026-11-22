@@ -77,7 +77,6 @@ import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
-import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupItem
 import com.dollchestra.aperire.ui.designsystem.kit.ColorPickerDialog
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
@@ -196,22 +195,19 @@ fun AppearanceSettingsContent(
             item(key = "theme_mode_selector") {
                 SectionHeader(title = stringResource(R.string.appearance_theme_mode))
 
-                val modes = remember { DarkModePreference.entries }
-                val systemModeLabel = stringResource(DarkModePreference.System.labelRes)
-                val lightModeLabel = stringResource(DarkModePreference.Light.labelRes)
-                val darkModeLabel = stringResource(DarkModePreference.Dark.labelRes)
-                val themeModeItems = remember(systemModeLabel, lightModeLabel, darkModeLabel) {
-                    listOf(
-                        ButtonGroupItem(label = systemModeLabel, icon = Icons.Default.BrightnessAuto),
-                        ButtonGroupItem(label = lightModeLabel, icon = Icons.Default.LightMode),
-                        ButtonGroupItem(label = darkModeLabel, icon = Icons.Default.DarkMode)
-                    )
-                }
-
                 ButtonGroup(
-                    items = themeModeItems,
-                    selectedIndex = modes.indexOf(settings.darkMode),
-                    onSelectIndex = { onAction(AppearanceAction.SelectDarkMode(modes[it])) }
+                    items = DarkModePreference.entries,
+                    selectedItem = settings.darkMode,
+                    onItemSelected = { onAction(AppearanceAction.SelectDarkMode(it)) },
+                    itemIcon = { mode ->
+                        when (mode) {
+                            DarkModePreference.System -> Icons.Default.BrightnessAuto
+                            DarkModePreference.Light -> Icons.Default.LightMode
+                            DarkModePreference.Dark -> Icons.Default.DarkMode
+                        }
+                    },
+                    itemLabel = { stringResource(it.labelRes) },
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))

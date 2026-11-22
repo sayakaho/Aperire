@@ -79,8 +79,6 @@ import com.dollchestra.aperire.domain.reader.PageTurnAnimation
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
-import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
-import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
@@ -125,15 +123,6 @@ internal fun ControlsSettingsContent(
 ) {
     var showCustomGridEditor by remember { mutableStateOf(false) }
 
-    val pagedLabel = stringResource(R.string.reader_settings_page_mode_paged)
-    val scrollLabel = stringResource(R.string.reader_settings_page_mode_scroll)
-    val modeItems = remember(pagedLabel, scrollLabel) {
-        listOf(
-            ButtonGroupItem(label = pagedLabel, icon = Icons.Default.Swipe),
-            ButtonGroupItem(label = scrollLabel, icon = Icons.Default.SwipeVertical)
-        )
-    }
-
     LazyColumn(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.Top,
@@ -145,63 +134,73 @@ internal fun ControlsSettingsContent(
                 keyPrefix = "page_mode",
                 titleRes = R.string.reader_settings_page_mode
             ) {
-                block(key = "button_group") {
-                    ButtonGroup(
-                        items = modeItems,
-                        selectedIndex = if (settings.pageMode == PageMode.Paged) 0 else 1,
-                        onSelectIndex = { index ->
-                            onAction(ControlsAction.SelectPageMode(if (index == 0) PageMode.Paged else PageMode.Scroll))
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                if (settings.pageMode == PageMode.Paged) {
-                    segmentedGroup(key = "motion_paged") {
-                        item(key = "pageTurnAnimation") {
-                            SegmentedDropdownItem(
-                                title = stringResource(R.string.reader_settings_animation),
-                                selectedValue = settings.pageTurnAnimation,
-                                options = PageTurnAnimationOptions,
-                                onOptionSelected = { onAction(ControlsAction.SelectPageTurnAnimation(it)) },
-                                labelProvider = { anim ->
-                                    when (anim) {
-                                        PageTurnAnimation.Cover -> stringResource(R.string.reader_settings_anim_cover)
-                                        PageTurnAnimation.Slide -> stringResource(R.string.reader_settings_anim_slide)
-                                        PageTurnAnimation.Fade -> stringResource(R.string.reader_settings_anim_fade)
-                                        PageTurnAnimation.None -> stringResource(R.string.reader_settings_anim_none)
-                                    }
+                modeSegmentedGroup(
+                    key = "motion",
+                    modes = PageMode.entries,
+                    selectedMode = settings.pageMode,
+                    onSelectMode = { onAction(ControlsAction.SelectPageMode(it)) },
+                    modeLabel = { mode ->
+                        when (mode) {
+                            PageMode.Paged -> stringResource(R.string.reader_settings_page_mode_paged)
+                            PageMode.Scroll -> stringResource(R.string.reader_settings_page_mode_scroll)
+                        }
+                    },
+                    modeIcon = { mode ->
+                        when (mode) {
+                            PageMode.Paged -> Icons.Default.Swipe
+                            PageMode.Scroll -> Icons.Default.SwipeVertical
+                        }
+                    },
+                ) {
+                    modeItems { mode ->
+                        when (mode) {
+                            PageMode.Paged -> {
+                                item(key = "pageTurnAnimation") {
+                                    SegmentedDropdownItem(
+                                        title = stringResource(R.string.reader_settings_animation),
+                                        selectedValue = settings.pageTurnAnimation,
+                                        options = PageTurnAnimationOptions,
+                                        onOptionSelected = { onAction(ControlsAction.SelectPageTurnAnimation(it)) },
+                                        labelProvider = { anim ->
+                                            when (anim) {
+                                                PageTurnAnimation.Cover -> stringResource(R.string.reader_settings_anim_cover)
+                                                PageTurnAnimation.Slide -> stringResource(R.string.reader_settings_anim_slide)
+                                                PageTurnAnimation.Fade -> stringResource(R.string.reader_settings_anim_fade)
+                                                PageTurnAnimation.None -> stringResource(R.string.reader_settings_anim_none)
+                                            }
+                                        }
+                                    )
                                 }
-                            )
-                        }
-                    }
-                } else {
-                    segmentedGroup(key = "motion_scroll") {
-                        item(key = "scrollOverlap") {
-                            SegmentedSliderItem(
-                                title = stringResource(R.string.reader_settings_scroll_overlap),
-                                valueBadgeText = stringResource(
-                                    R.string.reader_settings_scroll_overlap_val,
-                                    settings.scrollOverlapDp.toInt()
-                                ),
-                                value = settings.scrollOverlapDp,
-                                onValueChange = { onAction(ControlsAction.SetScrollOverlapDp(it)) },
-                                onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
-                                valueRange = 0f..80f,
-                                step = 10f,
-                                defaultValue = ReadingSettings.DEFAULT.scrollOverlapDp,
-                                minLabel = stringResource(R.string.reader_settings_scroll_overlap_min),
-                                maxLabel = stringResource(R.string.reader_settings_scroll_overlap_max)
-                            )
-                        }
+                            }
 
-                        item(key = "edgeFadeMask") {
-                            SegmentedSwitchItem(
-                                title = stringResource(R.string.reader_settings_edge_fade_mask),
-                                subtitle = stringResource(R.string.reader_settings_edge_fade_mask_desc),
-                                checked = settings.edgeFadeMask,
-                                onCheckedChange = { onAction(ControlsAction.ToggleEdgeFadeMask(it)) }
-                            )
+                            PageMode.Scroll -> {
+                                item(key = "scrollOverlap") {
+                                    SegmentedSliderItem(
+                                        title = stringResource(R.string.reader_settings_scroll_overlap),
+                                        valueBadgeText = stringResource(
+                                            R.string.reader_settings_scroll_overlap_val,
+                                            settings.scrollOverlapDp.toInt()
+                                        ),
+                                        value = settings.scrollOverlapDp,
+                                        onValueChange = { onAction(ControlsAction.SetScrollOverlapDp(it)) },
+                                        onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
+                                        valueRange = 0f..80f,
+                                        step = 10f,
+                                        defaultValue = ReadingSettings.DEFAULT.scrollOverlapDp,
+                                        minLabel = stringResource(R.string.reader_settings_scroll_overlap_min),
+                                        maxLabel = stringResource(R.string.reader_settings_scroll_overlap_max)
+                                    )
+                                }
+
+                                item(key = "edgeFadeMask") {
+                                    SegmentedSwitchItem(
+                                        title = stringResource(R.string.reader_settings_edge_fade_mask),
+                                        subtitle = stringResource(R.string.reader_settings_edge_fade_mask_desc),
+                                        checked = settings.edgeFadeMask,
+                                        onCheckedChange = { onAction(ControlsAction.ToggleEdgeFadeMask(it)) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }

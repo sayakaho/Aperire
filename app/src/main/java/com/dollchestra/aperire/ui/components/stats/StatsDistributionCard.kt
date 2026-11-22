@@ -58,7 +58,7 @@ import com.dollchestra.aperire.domain.stats.ReadingDistributionSlice
 import com.dollchestra.aperire.domain.stats.StatsDistributionDimension
 import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.components.labelRes
-import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupSwitcher
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
@@ -103,14 +103,57 @@ fun StatsDistributionCard(
     if (distribution.totalDurationMs <= 0L) return
 
     var selectedDimension by rememberSaveable { mutableStateOf(StatsDistributionDimension.Category) }
-    val slices = remember(distribution, selectedDimension) {
-        distribution.slicesFor(selectedDimension)
+    val hasAnySlices = remember(distribution) {
+        StatsDistributionDimension.entries.any { distribution.slicesFor(it).isNotEmpty() }
+    }
+    if (!hasAnySlices) return
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = StatsDistributionDefaults.SectionTopGap),
+    ) {
+        SectionHeader(
+            title = stringResource(R.string.stats_section_distribution),
+            modifier = Modifier.padding(horizontal = StatsDistributionDefaults.HorizontalPadding),
+        )
+        Spacer(modifier = Modifier.height(StatsDistributionDefaults.HeaderGap))
+        ButtonGroupSwitcher(
+            items = StatsDistributionDimension.entries,
+            selectedItem = selectedDimension,
+            onItemSelected = { selectedDimension = it },
+            variant = ButtonGroupVariant.Connected,
+            contentSpacing = StatsDistributionDefaults.CardTopGap,
+            buttonGroupModifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = StatsDistributionDefaults.HorizontalPadding),
+            itemLabel = { stringResource(it.labelRes) },
+            modifier = Modifier.fillMaxWidth(),
+        ) { dimension ->
+            StatsDistributionDimensionContent(
+                distribution = distribution,
+                dimension = dimension,
+                periodAccent = periodAccent,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun StatsDistributionDimensionContent(
+    distribution: PeriodReadingDistribution,
+    dimension: StatsDistributionDimension,
+    periodAccent: ExpressiveAccentPair,
+) {
+    val slices = remember(distribution, dimension) {
+        distribution.slicesFor(dimension)
     }
     if (slices.isEmpty()) return
 
-    var focusedKey by remember(selectedDimension, slices) { mutableStateOf<String?>(null) }
+    var focusedKey by remember(dimension, slices) { mutableStateOf<String?>(null) }
     val sliceColors = resolveSliceColors(slices)
-    val resolvedNames = slices.map { resolveSliceLabel(it, selectedDimension) }
+    val resolvedNames = slices.map { resolveSliceLabel(it, dimension) }
 
     val focusedIndex = remember(focusedKey, slices) {
         val idx = focusedKey?.let { key -> slices.indexOfFirst { it.key == key } } ?: -1
@@ -124,32 +167,19 @@ fun StatsDistributionCard(
         focusedKey = if (focusedKey == key) null else key
     }
 
+    val totalSegments = 1 + slices.size
+    val topShape = segmentedShape(
+        index = 0,
+        count = totalSegments,
+        outerCorner = StatsDistributionDefaults.OuterCorner,
+        innerCorner = StatsDistributionDefaults.InnerCorner,
+    )
+
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = StatsDistributionDefaults.HorizontalPadding)
-            .padding(top = StatsDistributionDefaults.SectionTopGap),
+            .padding(horizontal = StatsDistributionDefaults.HorizontalPadding),
     ) {
-        SectionHeader(title = stringResource(R.string.stats_section_distribution))
-        Spacer(modifier = Modifier.height(StatsDistributionDefaults.HeaderGap))
-        ButtonGroup(
-            items = StatsDistributionDimension.entries,
-            selectedItem = selectedDimension,
-            onItemSelected = { selectedDimension = it },
-            variant = ButtonGroupVariant.Connected,
-            modifier = Modifier.fillMaxWidth(),
-            itemLabel = { stringResource(it.labelRes) },
-        )
-        Spacer(modifier = Modifier.height(StatsDistributionDefaults.CardTopGap))
-
-        val totalSegments = 1 + slices.size
-        val topShape = segmentedShape(
-            index = 0,
-            count = totalSegments,
-            outerCorner = StatsDistributionDefaults.OuterCorner,
-            innerCorner = StatsDistributionDefaults.InnerCorner,
-        )
-
         Surface(
             shape = topShape,
             color = defaultSegmentedContainerColor(),
@@ -164,7 +194,7 @@ fun StatsDistributionCard(
             ) {
                 Text(
                     text = stringResource(
-                        when (selectedDimension) {
+                        when (dimension) {
                             StatsDistributionDimension.Category -> R.string.stats_dist_subtitle_category
                             StatsDistributionDimension.Subject -> R.string.stats_dist_subtitle_subject
                         }
@@ -201,7 +231,7 @@ fun StatsDistributionCard(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                val activeDimensionCount = distribution.activeCountFor(selectedDimension)
+                val activeDimensionCount = distribution.activeCountFor(dimension)
                 val showBookCountMetric = activeDimensionCount <= 0
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -222,7 +252,7 @@ fun StatsDistributionCard(
                         label = stringResource(
                             when {
                                 showBookCountMetric -> R.string.stats_dist_metric_books_count
-                                selectedDimension == StatsDistributionDimension.Category ->
+                                dimension == StatsDistributionDimension.Category ->
                                     R.string.stats_dist_metric_categories_count
                                 else -> R.string.stats_dist_metric_subjects_count
                             }
