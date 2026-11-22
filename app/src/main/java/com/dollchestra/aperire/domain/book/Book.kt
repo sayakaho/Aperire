@@ -15,13 +15,29 @@ enum class BookFormat(
     val displayName: String
 ) {
     TXT("txt", "TXT"),
-    EPUB("epub", "EPUB");
+    EPUB("epub", "EPUB"),
+    MOBI("mobi", "MOBI"),
+    AZW3("azw3", "AZW3");
+
+    val isArchiveBased: Boolean
+        get() = this != TXT
+
+    val isMobiFamily: Boolean
+        get() = this == MOBI || this == AZW3
 
     companion object {
         val DEFAULT_EXTENSIONS: Set<String> = entries.map { it.extension }.toSet()
 
         fun fromExtension(ext: String): BookFormat? {
             return entries.firstOrNull { it.extension.equals(ext, ignoreCase = true) }
+        }
+
+        fun isArchiveFormat(ext: String): Boolean {
+            return fromExtension(ext)?.isArchiveBased == true
+        }
+
+        fun isMobiFormat(ext: String): Boolean {
+            return fromExtension(ext)?.isMobiFamily == true
         }
     }
 }
@@ -138,7 +154,7 @@ fun Book.isOpeningAsCover(chapterIndex: Int): Boolean {
     if (chapterIndex != 0) return false
     if (coverProbeState == CoverProbeState.MISSING) return false
     if (coverPath != null) return true
-    return format.equals(BookFormat.EPUB.extension, ignoreCase = true)
+    return BookFormat.isArchiveFormat(format)
 }
 
 /**

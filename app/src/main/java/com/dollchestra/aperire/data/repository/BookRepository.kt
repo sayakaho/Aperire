@@ -11,8 +11,11 @@ import com.dollchestra.aperire.data.db.BookManifestEntity
 import com.dollchestra.aperire.data.db.ReadingHistoryDao
 import com.dollchestra.aperire.data.db.ReadingHistoryEntity
 import com.dollchestra.aperire.data.db.ReadingProgressEntity
+import com.dollchestra.aperire.data.parser.BookArchiveOpener
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.parser.epub.EpubParser
+import com.dollchestra.aperire.data.parser.mobi.MobiArchive
+import com.dollchestra.aperire.data.parser.mobi.MobiParser
 import com.dollchestra.aperire.data.parser.txt.TxtParser
 import com.dollchestra.aperire.data.remote.sync.SyncBookManifestRecord
 import com.dollchestra.aperire.data.storage.BookStorageHelper
@@ -102,9 +105,9 @@ class BookRepository internal constructor(
     suspend fun readEpubEntryBytes(bookId: Long, entryPath: String): ByteArray? = withContext(ioDispatcher) {
         if (entryPath.isBlank()) return@withContext null
         val book = getBook(bookId) ?: return@withContext null
-        if (!book.format.equals("epub", ignoreCase = true)) return@withContext null
+        if (!BookFormat.isArchiveFormat(book.format)) return@withContext null
         runCatching {
-            EpubArchive.open(context, book.fileUri).use { archive ->
+            BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
                 if (archive.hasEntry(entryPath)) archive.readBytes(entryPath) else null
             }
         }.getOrNull()
@@ -470,7 +473,7 @@ class BookRepository internal constructor(
             return@withContext coverFile
         }
 
-        if (!book.format.equals(BookFormat.EPUB.extension, ignoreCase = true)) {
+        if (!BookFormat.isArchiveFormat(book.format)) {
             updateCoverState(book, null, CoverProbeState.MISSING)
             return@withContext null
         }
@@ -483,8 +486,12 @@ class BookRepository internal constructor(
             coversDir
         )
         try {
-            val extracted = EpubArchive.open(context, book.fileUri).use { archive ->
-                EpubParser.extractCover(archive, stagingFile)
+            val extracted = BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
+                when (archive) {
+                    is EpubArchive -> EpubParser.extractCover(archive, stagingFile)
+                    is MobiArchive -> MobiParser.extractCover(archive, stagingFile)
+                    else -> false
+                }
             }
             if (extracted && stagingFile.isFile && stagingFile.length() > 0L) {
                 if (BookStorageHelper.commitStagingFile(stagingFile, coverFile)) {
@@ -564,12 +571,12 @@ class BookRepository internal constructor(
     ): String = withContext(ioDispatcher) {
         val (book, chapter) = resolveBookAndChapter(bookId, chapterIndex) ?: return@withContext ""
 
-        if (book.format.equals("epub", ignoreCase = true)) {
+        if (BookFormat.isArchiveFormat(book.format)) {
             val paths = chapter.resourcePaths.ifEmpty {
                 listOf(chapter.primaryResourcePath)
             }
             if (paths.isEmpty()) return@withContext ""
-            EpubArchive.open(context, book.fileUri).use { openedArchive ->
+            BookArchiveOpener.open(context, book.fileUri, book.format).use { openedArchive ->
                 EpubParser.extractChapterSnippet(openedArchive, paths, maxLength)
             }
         } else {
@@ -595,8 +602,8 @@ class BookRepository internal constructor(
         val (book, chapter) = resolveBookAndChapter(bookId, chapterIndex) ?: return@withContext emptyList()
         if (chapter.isCover) return@withContext emptyList()
 
-        if (book.format.equals(BookFormat.EPUB.extension, ignoreCase = true)) {
-            EpubArchive.open(context, book.fileUri).use { archive ->
+        if (BookFormat.isArchiveFormat(book.format)) {
+            BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
                 EpubParser.extractChapterBlocks(archive, chapter)
             }
         } else {
@@ -657,8 +664,8 @@ class BookRepository internal constructor(
             }
         }
 
-        if (book.format.equals(BookFormat.EPUB.extension, ignoreCase = true)) {
-            EpubArchive.open(context, book.fileUri).use { archive ->
+        if (BookFormat.isArchiveFormat(book.format)) {
+            BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
                 for ((idx, chapter) in chapters.withIndex()) {
                     currentCoroutineContext().ensureActive()
                     val remaining = maxResults - collected.size

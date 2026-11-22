@@ -13,8 +13,13 @@ import com.dollchestra.aperire.data.db.BookManifestEntity
 import com.dollchestra.aperire.data.db.ChapterEntity
 import com.dollchestra.aperire.data.db.ReadingProgressEntity
 import com.dollchestra.aperire.data.parser.ParsedBook
+import com.dollchestra.aperire.data.parser.BookArchive
+import com.dollchestra.aperire.data.parser.BookArchiveOpener
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.parser.epub.EpubParser
+import com.dollchestra.aperire.data.parser.mobi.MobiArchive
+import com.dollchestra.aperire.data.parser.mobi.MobiParser
+import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.data.parser.txt.TxtParser
 import com.dollchestra.aperire.data.remote.sync.SyncBookManifestRecord
 import com.dollchestra.aperire.data.storage.BookScanner
@@ -257,19 +262,23 @@ class BookLibraryService(
         val entity = bookDao.getBookById(bookId) ?: return null
         val manifest = bookDao.getManifest(bookId)
 
-        if (!entity.format.equals("epub", ignoreCase = true) || manifest != null) {
+        if (!BookFormat.isArchiveFormat(entity.format) || manifest != null) {
             val domain = entity.toDomain(manifest)
             bookRepository.cache.putBook(domain, includesManifest = manifest != null)
             return domain
         }
 
         return try {
-            EpubArchive.open(context, entity.fileUri).use { archive ->
-                val epubInfo = EpubParser.parseEpub(archive, entity.title)
-                val updated = entity.mergeParsedMetadata(epubInfo)
+            BookArchiveOpener.open(context, entity.fileUri, entity.format).use { archive ->
+                val parsedInfo = when (archive) {
+                    is EpubArchive -> EpubParser.parseEpub(archive, entity.title)
+                    is MobiArchive -> MobiParser.parseMobi(archive, entity.title, entity.format)
+                    else -> error("Unsupported archive type for metadata backfill: ${entity.format}")
+                }
+                val updated = entity.mergeParsedMetadata(parsedInfo)
                 val updatedManifest = BookManifestEntity(
                     bookId = bookId,
-                    tocJson = if (epubInfo.tocTree.isNotEmpty()) Json.encodeToString(epubInfo.tocTree) else null,
+                    tocJson = if (parsedInfo.tocTree.isNotEmpty()) Json.encodeToString(parsedInfo.tocTree) else null,
                     illustrationsJson = null
                 )
 
@@ -496,7 +505,7 @@ class BookLibraryService(
                 if (healedBook != null && healedBook.fileSize == probe.size) {
                     healedCount++
                 }
-            } else if (book.format.equals("epub", ignoreCase = true) && book.id !in existingManifestBookIds) {
+            } else if (BookFormat.isArchiveFormat(book.format) && book.id !in existingManifestBookIds) {
                 ensureBookMetadata(book.id)
             }
         }
@@ -707,9 +716,15 @@ class BookLibraryService(
             }
 
             payload = when {
-                extension.equals("epub", ignoreCase = true) -> {
-                    EpubArchive.open(targetFile).use { archive ->
-                        parseEpubFromArchive(archive, cleanTitle, fixedBookUuid = null, fallbackCoverPath = null)
+                BookFormat.isArchiveFormat(extension) -> {
+                    BookArchiveOpener.open(targetFile, extension).use { archive ->
+                        parseArchivePayload(
+                            archive = archive,
+                            extension = extension,
+                            cleanTitle = cleanTitle,
+                            fixedBookUuid = null,
+                            fallbackCoverPath = null
+                        )
                     }
                 }
                 extension.equals("txt", ignoreCase = true) -> {
@@ -1042,10 +1057,11 @@ class BookLibraryService(
                 }
 
                 payload = when {
-                    extension.equals("epub", ignoreCase = true) -> {
-                        EpubArchive.open(targetFile).use { archive ->
-                            parseEpubFromArchive(
+                    BookFormat.isArchiveFormat(extension) -> {
+                        BookArchiveOpener.open(targetFile, extension).use { archive ->
+                            parseArchivePayload(
                                 archive = archive,
+                                extension = extension,
                                 cleanTitle = cleanTitle,
                                 fixedBookUuid = null,
                                 fallbackCoverPath = null,
@@ -1186,13 +1202,14 @@ class BookLibraryService(
         fallbackCoverProbeState: CoverProbeState = CoverProbeState.UNPROBED,
         reservedUuids: MutableSet<String>? = null
     ): ParsedBookPayload {
-        return if (extension.equals("epub", ignoreCase = true)) {
+        return if (BookFormat.isArchiveFormat(extension)) {
             val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, fileUri)
             if (sandboxFile != null) {
                 if (!sandboxFile.exists()) throw BookFileNotFoundException(fileUri)
-                EpubArchive.open(sandboxFile).use { archive ->
-                    parseEpubFromArchive(
+                BookArchiveOpener.open(sandboxFile, extension).use { archive ->
+                    parseArchivePayload(
                         archive = archive,
+                        extension = extension,
                         cleanTitle = cleanTitle,
                         fixedBookUuid = fixedBookUuid,
                         fallbackCoverPath = fallbackCoverPath,
@@ -1202,11 +1219,12 @@ class BookLibraryService(
                 }
             } else {
                 val pfd = BookStorageHelper.openFileDescriptor(context, fileUri)
-                var archive: EpubArchive? = null
+                var archive: BookArchive? = null
                 try {
-                    archive = EpubArchive.open(pfd)
-                    parseEpubFromArchive(
+                    archive = BookArchiveOpener.open(pfd, extension)
+                    parseArchivePayload(
                         archive = archive,
+                        extension = extension,
                         cleanTitle = cleanTitle,
                         fixedBookUuid = fixedBookUuid,
                         fallbackCoverPath = fallbackCoverPath,
@@ -1242,15 +1260,20 @@ class BookLibraryService(
         }
     }
 
-    private suspend fun parseEpubFromArchive(
-        archive: EpubArchive,
+    private suspend fun parseArchivePayload(
+        archive: BookArchive,
+        extension: String,
         cleanTitle: String,
         fixedBookUuid: String?,
         fallbackCoverPath: String?,
         fallbackCoverProbeState: CoverProbeState = CoverProbeState.UNPROBED,
         reservedUuids: MutableSet<String>? = null
     ): ParsedBookPayload {
-        val info = EpubParser.parseEpub(archive, cleanTitle)
+        val info = when (archive) {
+            is EpubArchive -> EpubParser.parseEpub(archive, cleanTitle)
+            is MobiArchive -> MobiParser.parseMobi(archive, cleanTitle, extension)
+            else -> error("Unsupported archive type: $extension")
+        }
         val finalUuid = fixedBookUuid ?: if (reservedUuids != null) {
             reserveUniqueBookUuid(info.bookUuid, reservedUuids)
         } else {

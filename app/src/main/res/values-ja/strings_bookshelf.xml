@@ -5,7 +5,7 @@
     <string name="book_total_chapters">全 %1$d 章</string>
     <string name="book_series_volume_format">第%1$s巻</string>
     <string name="bookshelf_empty_title">本がありません</string>
-    <string name="bookshelf_empty_desc">右上のボタンからローカルのTXTまたはEPUBファイルを追加</string>
+    <string name="bookshelf_empty_desc">右上のボタンからローカルのTXT、EPUB、MOBI、AZW3ファイルを追加</string>
     <string name="bookshelf_parsing">章を解析中…</string>
 
     <!-- 一括操作と選択 (Batch Actions & Selection) -->
@@ -205,7 +205,7 @@
     <!-- 書籍のインポートとフォルダスキャン (Bookshelf Import & Scan) -->
     <string name="bookshelf_import_cd">本を追加</string>
     <string name="bookshelf_import_from_file_title">ファイルを選択</string>
-    <string name="bookshelf_import_from_file_desc">端末内のTXTまたはEPUBファイルを選択</string>
+    <string name="bookshelf_import_from_file_desc">端末内のTXT、EPUB、MOBI、AZW3ファイルを選択</string>
     <string name="bookshelf_import_from_directory_title">フォルダをスキャン</string>
     <string name="bookshelf_import_from_directory_desc">設定されたフォルダとルールに従って新着書籍を追加</string>
     <string name="bookshelf_import_settings_title">インポート設定</string>

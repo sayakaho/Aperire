@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.data.parser.epub
 
+import com.dollchestra.aperire.data.parser.BookArchive
 import com.dollchestra.aperire.data.parser.ParsedBook
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.Chapter
@@ -97,7 +98,7 @@ object EpubParser {
      * 先写入同目录临时文件再原子改名为终态路径：解压异常或进程中被并发读取时，
      * 终态封面文件要么完整存在，要么完全不存在，杜绝库预检 (`length() > 0`) 命中半截文件后永不重试。
      */
-    fun extractCover(archive: EpubArchive, coverPath: String?, outputFile: File): Boolean {
+    fun extractCover(archive: BookArchive, coverPath: String?, outputFile: File): Boolean {
         if (coverPath == null || coverPath.endsWith(".svg", ignoreCase = true) || !archive.hasEntry(coverPath)) return false
         val parent = outputFile.parentFile ?: return false
         parent.mkdirs()
@@ -150,7 +151,7 @@ object EpubParser {
      * 采用流式标签跳过扫描，提取满足目标长度即刻短路返回，消除 DOM 树构建开销。
      */
     fun extractChapterSnippet(
-        archive: EpubArchive,
+        archive: BookArchive,
         resourcePaths: List<String>,
         maxLength: Int
     ): String {
@@ -214,7 +215,7 @@ object EpubParser {
     }
 
     fun extractChapterBlocks(
-        archive: EpubArchive,
+        archive: BookArchive,
         chapter: Chapter
     ): List<String> {
         if (chapter.isCover) return emptyList()
@@ -248,7 +249,7 @@ object EpubParser {
     }
 
     fun searchChapter(
-        archive: EpubArchive,
+        archive: BookArchive,
         chapter: Chapter,
         query: String,
         maxMatches: Int

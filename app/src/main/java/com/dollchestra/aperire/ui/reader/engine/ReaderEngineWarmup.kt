@@ -27,6 +27,7 @@ import com.dollchestra.aperire.domain.reader.READER_INTERNAL_PREFIX
 import com.dollchestra.aperire.domain.reader.READER_VIRTUAL_ORIGIN
 import com.dollchestra.aperire.domain.reader.ReaderInboundCommand
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
+import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import java.io.ByteArrayInputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -284,7 +285,7 @@ object ReaderEngineWarmup {
                     repository.loadCoverBitmaps(bookId, reqWidth, reqHeight)
                 }
                 if (book != null && chapters.isNotEmpty() &&
-                    (book.format.equals("epub", ignoreCase = true) || book.format.equals("txt", ignoreCase = true))
+                    BookFormat.fromExtension(book.format) != null
                 ) {
                     val targetIdx = (progress?.resumeChapterIndex ?: 0).coerceIn(0, chapters.lastIndex)
                     val minContentIdx = ReaderSeekMath.resolveMinChapterIndex(chapters)

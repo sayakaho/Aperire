@@ -24,3 +24,8 @@ class FileDescriptorOpenFailedException(
     val fileUri: String,
     cause: Throwable? = null
 ) : BookStorageException("Failed to open file descriptor for: $fileUri", cause)
+
+class BookDrmProtectedException(
+    val fileUri: String,
+    cause: Throwable? = null
+) : BookStorageException("DRM-protected book is not supported: $fileUri", cause)

@@ -1,0 +1,386 @@
+package com.dollchestra.aperire.data.parser.mobi
+
+import com.dollchestra.aperire.domain.book.BookDrmProtectedException
+import java.io.IOException
+import java.nio.charset.Charset
+
+internal data class MobiMetadata(
+    val title: String,
+    val author: String?,
+    val publisher: String?,
+    val publishDate: String?,
+    val description: String?,
+    val isbn: String?,
+    val language: String?,
+    val subjects: String?,
+    val rights: String?,
+    val sourceUrl: String?,
+    val coverOffset: Int?,
+    val thumbnailOffset: Int?,
+    val hasFakeCover: Boolean
+)
+
+internal data class MobiSectionHeader(
+    val headerRecordIndex: Int,
+    val compression: Int,
+    val textLength: Long,
+    val textRecordCount: Int,
+    val recordSize: Int,
+    val encryptionType: Int,
+    val textEncoding: Int,
+    val charset: Charset,
+    val uniqueId: Long,
+    val fileVersion: Int,
+    val firstNonBookIndex: Int,
+    val firstImageIndex: Int,
+    val huffRecordOffset: Int,
+    val huffRecordCount: Int,
+    val extraDataFlags: Int,
+    val ncxIndex: Int,
+    val fdstIndex: Int,
+    val fdstCount: Int,
+    val fragmentIndex: Int,
+    val skeletonIndex: Int,
+    val guideIndex: Int,
+    val kf8BoundaryOffset: Int?,
+    val resourceCount: Int?,
+    val metadata: MobiMetadata
+) {
+    val isKf8: Boolean get() = fileVersion >= 8
+    val firstTextRecord: Int get() = headerRecordIndex + 1
+
+    fun resolveRecordIndex(relative: Int): Int? {
+        if (relative < 0 || relative == NO_INDEX) return null
+        return headerRecordIndex + relative
+    }
+
+    companion object {
+        const val NO_INDEX = -1
+    }
+}
+
+internal data class MobiBookHeaders(
+    val active: MobiSectionHeader,
+    val resourceStart: Int,
+    val isCombo: Boolean,
+    val metadata: MobiMetadata
+)
+
+internal object MobiHeaderParser {
+
+    private const val UNSIGNED_NONE = 0xFFFF_FFFFL
+    private const val ENCODING_CP1252 = 1252
+    private const val ENCODING_UTF8 = 65001
+
+    private val CHARSET_CP1252: Charset by lazy {
+        runCatching { Charset.forName("windows-1252") }.getOrElse { Charsets.ISO_8859_1 }
+    }
+
+    fun parse(pdb: PdbReader): MobiBookHeaders {
+        val primaryRecord = pdb.readRecord(0)
+        val primary = parseSectionHeader(primaryRecord, headerRecordIndex = 0, pdbName = pdb.name, sourceUri = pdb.sourceUri)
+
+        val boundary = primary.kf8BoundaryOffset
+        if (!primary.isKf8 && boundary != null && boundary in 1 until pdb.recordCount) {
+            val boundaryRecord = pdb.readRecord(boundary)
+            if (boundaryRecord.size >= 24 && readAscii(boundaryRecord, 16, 4) == "MOBI") {
+                val kf8 = parseSectionHeader(boundaryRecord, headerRecordIndex = boundary, pdbName = pdb.name, sourceUri = pdb.sourceUri)
+                if (kf8.isKf8) {
+                    val resourceStart = when {
+                        primary.firstImageIndex in 1 until pdb.recordCount -> primary.firstImageIndex
+                        kf8.firstImageIndex in 1 until pdb.recordCount -> kf8.firstImageIndex
+                        else -> pdb.recordCount
+                    }
+                    val mergedMeta = mergeMetadata(primary = kf8.metadata, fallback = primary.metadata)
+                    return MobiBookHeaders(
+                        active = kf8,
+                        resourceStart = resourceStart,
+                        isCombo = true,
+                        metadata = mergedMeta
+                    )
+                }
+            }
+        }
+
+        val resourceStart = if (primary.firstImageIndex in 1 until pdb.recordCount) {
+            primary.firstImageIndex
+        } else {
+            pdb.recordCount
+        }
+        return MobiBookHeaders(
+            active = primary,
+            resourceStart = resourceStart,
+            isCombo = false,
+            metadata = primary.metadata
+        )
+    }
+
+    private fun parseSectionHeader(
+        record: ByteArray,
+        headerRecordIndex: Int,
+        pdbName: String,
+        sourceUri: String
+    ): MobiSectionHeader {
+        if (record.size < 16) {
+            throw IOException("MOBI header record $headerRecordIndex is truncated (${record.size} bytes)")
+        }
+        val compression = readU16BE(record, 0)
+        val textLength = readU32BE(record, 4)
+        val textRecordCount = readU16BE(record, 8)
+        val recordSize = readU16BE(record, 10).takeIf { it > 0 } ?: 4096
+        val encryptionType = readU16BE(record, 12)
+
+        if (encryptionType != 0) {
+            throw BookDrmProtectedException(sourceUri)
+        }
+
+        val hasMobiHeader = record.size >= 24 && readAscii(record, 16, 4) == "MOBI"
+        if (!hasMobiHeader) {
+            return MobiSectionHeader(
+                headerRecordIndex = headerRecordIndex,
+                compression = compression,
+                textLength = textLength,
+                textRecordCount = textRecordCount,
+                recordSize = recordSize,
+                encryptionType = 0,
+                textEncoding = ENCODING_UTF8,
+                charset = Charsets.UTF_8,
+                uniqueId = 0L,
+                fileVersion = 1,
+                firstNonBookIndex = textRecordCount + 1,
+                firstImageIndex = MobiSectionHeader.NO_INDEX,
+                huffRecordOffset = MobiSectionHeader.NO_INDEX,
+                huffRecordCount = 0,
+                extraDataFlags = 0,
+                ncxIndex = MobiSectionHeader.NO_INDEX,
+                fdstIndex = MobiSectionHeader.NO_INDEX,
+                fdstCount = 0,
+                fragmentIndex = MobiSectionHeader.NO_INDEX,
+                skeletonIndex = MobiSectionHeader.NO_INDEX,
+                guideIndex = MobiSectionHeader.NO_INDEX,
+                kf8BoundaryOffset = null,
+                resourceCount = null,
+                metadata = MobiMetadata(
+                    title = pdbName,
+                    author = null,
+                    publisher = null,
+                    publishDate = null,
+                    description = null,
+                    isbn = null,
+                    language = null,
+                    subjects = null,
+                    rights = null,
+                    sourceUrl = null,
+                    coverOffset = null,
+                    thumbnailOffset = null,
+                    hasFakeCover = false
+                )
+            )
+        }
+
+        val headerLength = readU32BE(record, 20).toInt()
+        val textEncoding = readU32BE(record, 28).toInt()
+        val charset = resolveCharset(textEncoding)
+        val uniqueId = readU32BE(record, 32)
+        val fileVersion = readU32BE(record, 36).toInt()
+        val firstNonBookIndex = readOptionalIndex(record, 80)
+        val fullNameOffset = readU32BE(record, 84).toInt()
+        val fullNameLength = readU32BE(record, 88).toInt()
+        val localeCode = readU32BE(record, 92).toInt()
+        val firstImageIndex = readOptionalIndex(record, 108)
+        val huffRecordOffset = readOptionalIndex(record, 112)
+        val huffRecordCount = readU32BE(record, 116).toInt()
+        val exthFlags = readU32BE(record, 128).toInt()
+
+        val fullName = if (fullNameOffset > 0 && fullNameLength > 0 && fullNameOffset + fullNameLength <= record.size) {
+            String(record, fullNameOffset, fullNameLength, charset).trim()
+        } else {
+            pdbName.trim()
+        }
+
+        val isKf8 = fileVersion >= 8
+        val fdstIndex = if (isKf8 && headerLength >= 180) readOptionalIndex(record, 192) else MobiSectionHeader.NO_INDEX
+        val fdstCount = if (isKf8 && headerLength >= 184) readU32BE(record, 196).toInt() else 0
+        val extraDataFlags = if (headerLength >= 228 && record.size >= 244) readU16BE(record, 242) else 0
+        val ncxIndex = if (headerLength >= 232 && record.size >= 248) readOptionalIndex(record, 244) else MobiSectionHeader.NO_INDEX
+        val fragmentIndex = if (isKf8 && headerLength >= 236 && record.size >= 252) readOptionalIndex(record, 248) else MobiSectionHeader.NO_INDEX
+        val skeletonIndex = if (isKf8 && headerLength >= 240 && record.size >= 256) readOptionalIndex(record, 252) else MobiSectionHeader.NO_INDEX
+        val guideIndex = if (isKf8 && headerLength >= 248 && record.size >= 264) readOptionalIndex(record, 260) else MobiSectionHeader.NO_INDEX
+
+        val exth = if ((exthFlags and 0x40) != 0) {
+            parseExth(record, 16 + headerLength, charset)
+        } else {
+            ExthData()
+        }
+
+        val title = exth.updatedTitle?.takeIf { it.isNotBlank() } ?: fullName.ifBlank { pdbName }
+        val language = exth.language?.takeIf { it.isNotBlank() } ?: mapKindleLocale(localeCode)
+
+        val metadata = MobiMetadata(
+            title = title,
+            author = exth.authors.takeIf { it.isNotEmpty() }?.joinToString(", "),
+            publisher = exth.publisher,
+            publishDate = exth.publishDate,
+            description = exth.description,
+            isbn = exth.isbn,
+            language = language,
+            subjects = exth.subjects.takeIf { it.isNotEmpty() }?.joinToString(", "),
+            rights = exth.rights,
+            sourceUrl = exth.source,
+            coverOffset = exth.coverOffset,
+            thumbnailOffset = exth.thumbnailOffset,
+            hasFakeCover = exth.hasFakeCover
+        )
+
+        return MobiSectionHeader(
+            headerRecordIndex = headerRecordIndex,
+            compression = compression,
+            textLength = textLength,
+            textRecordCount = textRecordCount,
+            recordSize = recordSize,
+            encryptionType = 0,
+            textEncoding = textEncoding,
+            charset = charset,
+            uniqueId = uniqueId,
+            fileVersion = fileVersion,
+            firstNonBookIndex = firstNonBookIndex,
+            firstImageIndex = firstImageIndex,
+            huffRecordOffset = huffRecordOffset,
+            huffRecordCount = huffRecordCount,
+            extraDataFlags = extraDataFlags,
+            ncxIndex = ncxIndex,
+            fdstIndex = fdstIndex,
+            fdstCount = fdstCount,
+            fragmentIndex = fragmentIndex,
+            skeletonIndex = skeletonIndex,
+            guideIndex = guideIndex,
+            kf8BoundaryOffset = exth.kf8Boundary,
+            resourceCount = exth.resourceCount,
+            metadata = metadata
+        )
+    }
+
+    private data class ExthData(
+        val authors: MutableList<String> = mutableListOf(),
+        var publisher: String? = null,
+        var description: String? = null,
+        var isbn: String? = null,
+        val subjects: MutableList<String> = mutableListOf(),
+        var publishDate: String? = null,
+        var rights: String? = null,
+        var source: String? = null,
+        var updatedTitle: String? = null,
+        var language: String? = null,
+        var kf8Boundary: Int? = null,
+        var resourceCount: Int? = null,
+        var coverOffset: Int? = null,
+        var thumbnailOffset: Int? = null,
+        var hasFakeCover: Boolean = false
+    )
+
+    private fun parseExth(record: ByteArray, startOffset: Int, charset: Charset): ExthData {
+        val result = ExthData()
+        if (startOffset < 0 || startOffset + 12 > record.size) return result
+        if (readAscii(record, startOffset, 4) != "EXTH") return result
+
+        val exthLength = readU32BE(record, startOffset + 4).toInt()
+        val recordCount = readU32BE(record, startOffset + 8).toInt()
+        val limit = minOf(startOffset + exthLength, record.size)
+        var pos = startOffset + 12
+
+        for (i in 0 until recordCount) {
+            if (pos + 8 > limit) break
+            val type = readU32BE(record, pos).toInt()
+            val len = readU32BE(record, pos + 4).toInt()
+            if (len < 8 || pos + len > limit) break
+            val payloadStart = pos + 8
+            val payloadLen = len - 8
+
+            when (type) {
+                100 -> decodeExthString(record, payloadStart, payloadLen, charset)?.let { result.authors.add(it) }
+                101 -> result.publisher = decodeExthString(record, payloadStart, payloadLen, charset)
+                103 -> result.description = decodeExthString(record, payloadStart, payloadLen, charset)
+                104 -> result.isbn = decodeExthString(record, payloadStart, payloadLen, charset)
+                105 -> decodeExthString(record, payloadStart, payloadLen, charset)?.let { result.subjects.add(it) }
+                106 -> result.publishDate = decodeExthString(record, payloadStart, payloadLen, charset)
+                109 -> result.rights = decodeExthString(record, payloadStart, payloadLen, charset)
+                112 -> result.source = decodeExthString(record, payloadStart, payloadLen, charset)
+                121 -> readExthU32(record, payloadStart, payloadLen)?.let { result.kf8Boundary = it }
+                125 -> readExthU32(record, payloadStart, payloadLen)?.let { result.resourceCount = it }
+                201 -> readExthU32(record, payloadStart, payloadLen)?.let { result.coverOffset = it }
+                202 -> readExthU32(record, payloadStart, payloadLen)?.let { result.thumbnailOffset = it }
+                203 -> readExthU32(record, payloadStart, payloadLen)?.let { result.hasFakeCover = (it == 1) }
+                503 -> result.updatedTitle = decodeExthString(record, payloadStart, payloadLen, charset)
+                524 -> result.language = decodeExthString(record, payloadStart, payloadLen, charset)
+            }
+            pos += len
+        }
+        return result
+    }
+
+    private fun decodeExthString(data: ByteArray, offset: Int, length: Int, charset: Charset): String? {
+        if (length <= 0) return null
+        val text = String(data, offset, length, charset).trim().trim('\u0000')
+        return text.takeIf { it.isNotEmpty() }
+    }
+
+    private fun readExthU32(data: ByteArray, offset: Int, length: Int): Int? {
+        if (length < 4) return null
+        val v = readU32BE(data, offset)
+        return if (v == UNSIGNED_NONE) null else v.toInt()
+    }
+
+    private fun readOptionalIndex(record: ByteArray, offset: Int): Int {
+        if (offset + 4 > record.size) return MobiSectionHeader.NO_INDEX
+        val v = readU32BE(record, offset)
+        return if (v == UNSIGNED_NONE) MobiSectionHeader.NO_INDEX else v.toInt()
+    }
+
+    private fun resolveCharset(encoding: Int): Charset {
+        return when (encoding) {
+            ENCODING_UTF8 -> Charsets.UTF_8
+            ENCODING_CP1252 -> CHARSET_CP1252
+            else -> Charsets.UTF_8
+        }
+    }
+
+    private fun mergeMetadata(primary: MobiMetadata, fallback: MobiMetadata): MobiMetadata {
+        return MobiMetadata(
+            title = primary.title.ifBlank { fallback.title },
+            author = primary.author ?: fallback.author,
+            publisher = primary.publisher ?: fallback.publisher,
+            publishDate = primary.publishDate ?: fallback.publishDate,
+            description = primary.description ?: fallback.description,
+            isbn = primary.isbn ?: fallback.isbn,
+            language = primary.language ?: fallback.language,
+            subjects = primary.subjects ?: fallback.subjects,
+            rights = primary.rights ?: fallback.rights,
+            sourceUrl = primary.sourceUrl ?: fallback.sourceUrl,
+            coverOffset = primary.coverOffset ?: fallback.coverOffset,
+            thumbnailOffset = primary.thumbnailOffset ?: fallback.thumbnailOffset,
+            hasFakeCover = primary.hasFakeCover && fallback.hasFakeCover
+        )
+    }
+
+    private fun mapKindleLocale(locale: Int): String? {
+        val primary = locale and 0xFF
+        val sub = (locale ushr 8) and 0xFF
+        return when (primary) {
+            0x04 -> when (sub) {
+                0x04, 0x0C -> "zh-TW"
+                0x08 -> "zh-CN"
+                else -> "zh"
+            }
+            0x09 -> "en"
+            0x07 -> "de"
+            0x0A -> "es"
+            0x0C -> "fr"
+            0x10 -> "it"
+            0x11 -> "ja"
+            0x12 -> "ko"
+            0x16 -> "pt"
+            0x19 -> "ru"
+            else -> null
+        }
+    }
+}

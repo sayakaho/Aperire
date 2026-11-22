@@ -3,6 +3,7 @@ package com.dollchestra.aperire.data.parser.epub
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import androidx.collection.LruCache
+import com.dollchestra.aperire.data.parser.BookArchive
 import com.dollchestra.aperire.data.parser.trimIncompleteUtf8TrailingBytes
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.reader.ReaderPathMath.normalizePath
@@ -47,7 +48,7 @@ class EpubEncodingException(
 class EpubArchive private constructor(
     private val zipFile: CommonsZipFile,
     private val pfdToClose: ParcelFileDescriptor? = null
-) : AutoCloseable {
+) : BookArchive {
 
     @Volatile
     private var isClosed = false
@@ -59,7 +60,7 @@ class EpubArchive private constructor(
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
 
-    fun <T> withForegroundPriority(block: () -> T): T {
+    override fun <T> withForegroundPriority(block: () -> T): T {
         activeForegroundReads.incrementAndGet()
         try {
             return block()
@@ -68,7 +69,7 @@ class EpubArchive private constructor(
         }
     }
 
-    fun hasPendingForegroundRead(): Boolean = activeForegroundReads.get() > 0
+    override fun hasPendingForegroundRead(): Boolean = activeForegroundReads.get() > 0
 
     private class ArchiveEntry(val path: String, val entry: ZipArchiveEntry)
 
@@ -166,7 +167,7 @@ class EpubArchive private constructor(
     /**
      * 检查归档内是否存在指定路径的文件条目（大小写不敏感匹配）。
      */
-    fun hasEntry(path: String): Boolean {
+    override fun hasEntry(path: String): Boolean {
         checkNotClosed()
         return entryIndex.containsKey(entryKey(path))
     }
@@ -183,7 +184,7 @@ class EpubArchive private constructor(
      * 安全地打开并消费条目输入流，流在代码块执行完毕后自动关闭。
      * 优先检查内存 LRU 热缓存，命中则零锁零 I/O 直出。
      */
-    fun <T> useEntryStream(path: String, block: (InputStream) -> T): T? {
+    override fun <T> useEntryStream(path: String, block: (InputStream) -> T): T? {
         checkNotClosed()
         val key = entryKey(path)
         val cached = synchronized(cacheLock) { smallResourceCache.get(key) }
@@ -204,7 +205,7 @@ class EpubArchive private constructor(
     /**
      * 读取指定条目的完整原始字节数组，具备 LRU 热缓存加速与零多余内存拷贝。
      */
-    fun readBytes(path: String): ByteArray {
+    override fun readBytes(path: String): ByteArray {
         checkNotClosed()
         val key = entryKey(path)
         val cached = synchronized(cacheLock) { smallResourceCache.get(key) }
@@ -260,7 +261,7 @@ class EpubArchive private constructor(
         }
     }
 
-    fun readBytesOrNull(path: String): ByteArray? {
+    override fun readBytesOrNull(path: String): ByteArray? {
         checkNotClosed()
         val key = entryKey(path)
         if (!entryIndex.containsKey(key)) return null
@@ -272,7 +273,7 @@ class EpubArchive private constructor(
      * 执行严格确定性瀑布流：UTF-8 严格校验（带 BOM 剥离） -> 多编码 BOM 探测 -> 显式声明字符集 -> GB18030 -> Shift-JIS。
      * 无法严格解析时快速失败抛出 [EpubEncodingException]。
      */
-    fun readText(path: String, charset: Charset = Charsets.UTF_8): String {
+    override fun readText(path: String, charset: Charset): String {
         val raw = readBytes(path)
         if (raw.isEmpty()) return ""
 
@@ -318,7 +319,7 @@ class EpubArchive private constructor(
         }
     }
 
-    fun readTextOrNull(path: String, charset: Charset = Charsets.UTF_8): String? {
+    override fun readTextOrNull(path: String, charset: Charset): String? {
         checkNotClosed()
         val key = entryKey(path)
         if (!entryIndex.containsKey(key)) return null
@@ -329,7 +330,7 @@ class EpubArchive private constructor(
      * 读取条目前部有限字节并解码为文本前缀，用于无需全量解压的摘要提取。
      * 遵循严格瀑布流解码并在尾部不完整多字节截断处安全回退修剪。
      */
-    fun readTextPrefix(path: String, maxBytes: Int = PREFIX_READ_BYTES): String {
+    override fun readTextPrefix(path: String, maxBytes: Int): String {
         checkNotClosed()
         val key = entryKey(path)
         val cached = synchronized(cacheLock) { smallResourceCache.get(key) }
@@ -481,12 +482,12 @@ class EpubArchive private constructor(
     /**
      * 从可能带有分卷管道符 '|' 或锚点 '#' 的复合路径中精确析出归档内真实存在的规范条目路径。
      */
-    fun extractEntryPath(rawPath: String): String = splitHref(rawPath).first
+    override fun extractEntryPath(rawPath: String): String = splitHref(rawPath).first
 
     /**
      * 将带有锚点的 href 拆解为归档内真实文件路径与锚点名称的二元组。
      */
-    fun splitHref(href: String): Pair<String, String?> {
+    override fun splitHref(href: String): Pair<String, String?> {
         checkNotClosed()
         if (href.isEmpty()) return Pair("", null)
         val pathWithoutPipe = href.substringBefore('|')

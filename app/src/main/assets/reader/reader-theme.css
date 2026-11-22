@@ -86,6 +86,7 @@
         padding: 0;
         background-color: var(--reader-bg);
         color: var(--reader-fg);
+        font-size: var(--reader-font-size) !important;
         -webkit-text-size-adjust: 100%;
         overscroll-behavior: none !important;
     }
@@ -785,6 +786,7 @@ section.mr-chapter {
     min-height: 100%;
     margin: 0;
     padding: 0;
+    font-size: var(--reader-font-size) !important;
     display: flow-root; /* 建立独立 BFC，彻底杜绝首尾子元素外边距塌陷 (Margin Collapse) */
 }
 

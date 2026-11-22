@@ -5,7 +5,7 @@
     <string name="book_total_chapters">%1$d chapters</string>
     <string name="book_series_volume_format">Vol. %1$s</string>
     <string name="bookshelf_empty_title">No books yet</string>
-    <string name="bookshelf_empty_desc">Tap top-right to import local TXT or EPUB books</string>
+    <string name="bookshelf_empty_desc">Tap top-right to import local TXT, EPUB, MOBI, or AZW3 books</string>
     <string name="bookshelf_parsing">Parsing chapters…</string>
 
     <!-- Batch Actions & Selection -->
@@ -210,7 +210,7 @@
     <!-- Bookshelf Import & Scan -->
     <string name="bookshelf_import_cd">Import Books</string>
     <string name="bookshelf_import_from_file_title">Select File</string>
-    <string name="bookshelf_import_from_file_desc">Manually select local TXT or EPUB files</string>
+    <string name="bookshelf_import_from_file_desc">Manually select local TXT, EPUB, MOBI, or AZW3 files</string>
     <string name="bookshelf_import_from_directory_title">Scan Directory</string>
     <string name="bookshelf_import_from_directory_desc">Auto-import new books using configured folders and rules</string>
     <string name="bookshelf_import_settings_title">Import Settings</string>

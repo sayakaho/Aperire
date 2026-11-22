@@ -7,11 +7,13 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.webkit.WebResourceResponse
 import androidx.collection.LruCache
-import com.dollchestra.aperire.data.parser.epub.EpubArchive
+import com.dollchestra.aperire.data.parser.BookArchive
+import com.dollchestra.aperire.data.parser.BookArchiveOpener
 import com.dollchestra.aperire.data.parser.epub.EpubChapterPipeline
 import com.dollchestra.aperire.data.parser.txt.TxtParser
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.READER_CHAPTER_QUERY_PARAM
@@ -37,11 +39,11 @@ internal class BookSession(
     private val context: Context,
     val book: Book,
     val pipeline: EpubChapterPipeline,
-    private val archiveFactory: (() -> EpubArchive)? = null,
+    private val archiveFactory: (() -> BookArchive)? = null,
     private val txtChannelFactory: (() -> FileChannel)? = null
 ) : AutoCloseable {
     private val isClosed = AtomicBoolean(false)
-    private var internalArchive: EpubArchive? = null
+    private var internalArchive: BookArchive? = null
     private val archiveLock = Any()
 
     private var txtChannel: FileChannel? = null
@@ -69,7 +71,7 @@ internal class BookSession(
 
     fun hasOpenTxtChannel(): Boolean = synchronized(txtLock) { txtChannel != null }
 
-    fun resolveArchive(): EpubArchive? {
+    fun resolveArchive(): BookArchive? {
         if (isClosed.get()) return null
         return synchronized(archiveLock) {
             if (isClosed.get()) {
@@ -77,7 +79,7 @@ internal class BookSession(
             } else {
                 internalArchive ?: run {
                     val opened = runCatching {
-                        archiveFactory?.invoke() ?: EpubArchive.open(context, book.fileUri)
+                        archiveFactory?.invoke() ?: BookArchiveOpener.open(context, book.fileUri, book.format)
                     }.getOrNull()
                     if (opened == null) {
                         null
@@ -246,7 +248,7 @@ object BookSessionPool {
         if (chapterIndices.isEmpty() || chapters.isEmpty()) return
         val session = acquire(context, book, EpubChapterPipeline())
         try {
-            if (book.format.equals("epub", ignoreCase = true)) {
+            if (BookFormat.isArchiveFormat(book.format)) {
                 val archive = session.resolveArchive() ?: return
                 val prefix = BookAssetProvider.getResourcePrefix(book.bookUuid)
                 for (idx in chapterIndices) {
@@ -333,7 +335,7 @@ class BookAssetProvider(
     private val book: Book,
     private val chaptersProvider: () -> List<Chapter>,
     pipeline: EpubChapterPipeline = EpubChapterPipeline(),
-    archiveFactory: (() -> EpubArchive)? = null,
+    archiveFactory: (() -> BookArchive)? = null,
     txtChannelFactory: (() -> FileChannel)? = null
 ) : AutoCloseable {
     private val isPooledSession = archiveFactory == null && txtChannelFactory == null
@@ -403,10 +405,10 @@ class BookAssetProvider(
             }
             val needsHarvest = onHarvestComplete != null && (
                 book.wordCount <= 0L ||
-                    (book.format.equals("epub", ignoreCase = true) && book.illustrationsJson == null)
+                    (BookFormat.isArchiveFormat(book.format) && book.illustrationsJson == null)
                 )
 
-            if (book.format.equals("epub", ignoreCase = true)) {
+            if (BookFormat.isArchiveFormat(book.format)) {
                 val archive = session.resolveArchive() ?: return@launch
                 val chapterIllustrations = ConcurrentHashMap<Int, List<BookIllustration>>()
                 val chapterWordCounts = ConcurrentHashMap<Int, Long>()
@@ -523,7 +525,7 @@ class BookAssetProvider(
         val chapterParam = extractChapterQueryParam(reqUrl)
         val targetPath = ReaderPathMath.normalizePath(relPath)
 
-        if (book.format.equals("epub", ignoreCase = true)) {
+        if (BookFormat.isArchiveFormat(book.format)) {
             val archive = session.resolveArchive() ?: return ReaderAssetCache.createNotFoundResponse()
             val isChapterDocument = chapterParam != null ||
                 targetPath.endsWith(".xhtml", ignoreCase = true) ||

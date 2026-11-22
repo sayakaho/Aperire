@@ -211,7 +211,16 @@ fun BookImportScreen(
         onBack = onBack,
         onRefreshScan = viewModel::refreshScan,
         onOpenFilePicker = {
-            filePicker.launch(arrayOf("text/plain", "application/epub+zip", "application/octet-stream", "*/*"))
+            filePicker.launch(
+                arrayOf(
+                    "text/plain",
+                    "application/epub+zip",
+                    "application/x-mobipocket-ebook",
+                    "application/vnd.amazon.ebook",
+                    "application/octet-stream",
+                    "*/*"
+                )
+            )
         },
         onSelectAll = viewModel::selectAll,
         onClearSelection = viewModel::clearSelection,

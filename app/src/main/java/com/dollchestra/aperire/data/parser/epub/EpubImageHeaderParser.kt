@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.data.parser.epub
 
 import android.graphics.BitmapFactory
+import com.dollchestra.aperire.data.parser.BookArchive
 import java.io.InputStream
 
 /**
@@ -23,7 +24,7 @@ internal object EpubImageHeaderParser {
         RegexOption.IGNORE_CASE
     )
 
-    fun resolveArchiveImageDimensions(archive: EpubArchive, normalizedPath: String): Pair<Int, Int>? {
+    fun resolveArchiveImageDimensions(archive: BookArchive, normalizedPath: String): Pair<Int, Int>? {
         val ext = normalizedPath.substringAfterLast('.', "").lowercase()
         return if (ext == "svg") {
             resolveSvgDimensions(archive, normalizedPath)
@@ -42,7 +43,7 @@ internal object EpubImageHeaderParser {
         }
     }
 
-    private fun resolveSvgDimensions(archive: EpubArchive, imagePath: String): Pair<Int, Int>? {
+    private fun resolveSvgDimensions(archive: BookArchive, imagePath: String): Pair<Int, Int>? {
         return archive.useEntryStream(imagePath) { stream ->
             val reader = stream.bufferedReader()
             val buffer = CharArray(2048)

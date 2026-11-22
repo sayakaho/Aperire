@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.data.parser.epub
 
 import androidx.collection.LruCache
+import com.dollchestra.aperire.data.parser.BookArchive
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.WordCounter
@@ -84,7 +85,7 @@ class EpubChapterPipeline(
     }
 
     fun processChapterBundleJson(
-        archive: EpubArchive,
+        archive: BookArchive,
         bookId: Long,
         targetPath: String,
         chapters: List<Chapter> = emptyList(),
@@ -102,7 +103,7 @@ class EpubChapterPipeline(
     }
 
     fun processAndHarvestBundle(
-        archive: EpubArchive,
+        archive: BookArchive,
         bookId: Long,
         targetPath: String,
         chapters: List<Chapter> = emptyList(),
@@ -126,7 +127,7 @@ class EpubChapterPipeline(
      * 若已在内存 LRU 缓存中则直接零 I/O 命中返回，未命中时执行清洗、变基与包装。
      */
     fun processChapterHtml(
-        archive: EpubArchive,
+        archive: BookArchive,
         bookId: Long,
         targetPath: String,
         chapters: List<Chapter> = emptyList(),
@@ -140,7 +141,7 @@ class EpubChapterPipeline(
      * 处理章节 HTML，并伴随收获当前章节的精准字数统计与按阅读顺序排列的真实插图列表。
      */
     fun processAndHarvestChapter(
-        archive: EpubArchive,
+        archive: BookArchive,
         bookId: Long,
         targetPath: String,
         chapters: List<Chapter> = emptyList(),
@@ -160,7 +161,7 @@ class EpubChapterPipeline(
     }
 
     private fun processAndHarvestInternal(
-        archive: EpubArchive,
+        archive: BookArchive,
         bookId: Long,
         targetPath: String,
         chapters: List<Chapter>,
@@ -384,7 +385,7 @@ class EpubChapterPipeline(
      * 在各自原始路径下完成 URL 绝对化变基后，将后续切片的样式和正文节点无损追加到首个分卷中。
      */
     internal fun mergeSplitHtml(
-        archive: EpubArchive,
+        archive: BookArchive,
         splitPaths: List<String>,
         chapterIndex: Int = 0,
         bookId: Long = 0L,
@@ -465,14 +466,14 @@ class EpubChapterPipeline(
     /**
      * 合并多分卷 HTML 并输出字符串。
      */
-    internal fun mergeSplitHtml(archive: EpubArchive, splitPaths: List<String>): String {
+    internal fun mergeSplitHtml(archive: BookArchive, splitPaths: List<String>): String {
         return mergeSplitHtml(archive, splitPaths, 0).outerHtml()
     }
 
     internal fun rebaseRelativeUrls(
         doc: Document,
         chapterFilePath: String,
-        archive: EpubArchive? = null,
+        archive: BookArchive? = null,
         bookId: Long = 0L,
         resourcePrefix: String = "/"
     ) {
@@ -499,7 +500,7 @@ class EpubChapterPipeline(
     internal fun rebaseAndHarvest(
         doc: Document,
         chapterFilePath: String,
-        archive: EpubArchive? = null,
+        archive: BookArchive? = null,
         bookId: Long = 0L,
         chapterIndex: Int = 0,
         chapterTitle: String = "",
@@ -791,7 +792,7 @@ class EpubChapterPipeline(
      * 解析指定图片资源的真实固有像素宽高。
      * 优先通过文件头快速解码，带内存 LRU 缓存加速。
      */
-    private fun resolveImageDimensions(archive: EpubArchive, imagePath: String, bookId: Long = 0L): Pair<Int, Int>? {
+    private fun resolveImageDimensions(archive: BookArchive, imagePath: String, bookId: Long = 0L): Pair<Int, Int>? {
         val normalized = ReaderPathMath.normalizePath(imagePath)
         val cacheKey = if (bookId != 0L) "$bookId:$normalized" else normalized
         imageDimensionsCache.get(cacheKey)?.let { return it }
