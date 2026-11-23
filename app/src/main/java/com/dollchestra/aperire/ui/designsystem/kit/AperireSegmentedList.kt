@@ -17,7 +17,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,8 +48,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -56,6 +61,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -72,10 +79,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
@@ -87,6 +96,14 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val DisabledAlpha = 0.38f
+private const val LeadingIconPressScaleDelta = 0.08f
+private const val DropdownPillPressScaleDelta = 0.05f
+private const val RadioPressScaleDelta = 0.06f
+private val NavigationArrowPressNudge = 2.5.dp
+private val PressedInnerCorner = 12.dp
+private val PressedOuterCornerDelta = 2.dp
+private val PressedStandaloneCornerDelta = 4.dp
+private val PressedCornerMax = 22.dp
 private val SegmentedItemSpacing = AperireListSpacing.SegmentedItemGap
 private val StandaloneShape: CornerBasedShape = segmentedShape(0, 1)
 
@@ -136,30 +153,55 @@ fun SegmentedNavigationItem(
 ) {
     val hapticLongClick = rememberHapticLongClick(onLongClick)
     val interactionSource = remember { MutableInteractionSource() }
-
-    SegmentedListItem(
-        onClick = onClick,
-        onLongClick = hapticLongClick,
+    val shapes = currentSegmentedShapes()
+    val pressFeedback = rememberSegmentedPressFeedback(
         interactionSource = interactionSource,
-        shapes = currentSegmentedShapes(),
-        verticalAlignment = Alignment.CenterVertically,
-        colors = ListItemDefaults.expressiveSegmentedColors(),
-        leadingContent = icon?.let { { SegmentedLeadingIcon(it) } },
-        content = { SegmentedItemTitle(title, enabled) },
-        supportingContent = subtitle?.let { { SegmentedItemSubtitle(it, enabled) } },
-        trailingContent = {
-            Icon(
-                imageVector = trailingIcon,
-                contentDescription = null,
-                tint = if (enabled) MaterialTheme.colorScheme.outline
-                else MaterialTheme.colorScheme.outline.copy(alpha = DisabledAlpha)
-            )
-        },
-        modifier = modifier
-            .fillMaxWidth()
-            .onPressDownPrewarm(onPressDown, guardScroll = guardScroll),
-        enabled = enabled
+        shapes = shapes,
+        enabled = enabled,
     )
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+
+    CompositionLocalProvider(LocalRippleConfiguration provides null) {
+        SegmentedListItem(
+            onClick = onClick,
+            onLongClick = hapticLongClick,
+            interactionSource = interactionSource,
+            shapes = shapes,
+            verticalAlignment = Alignment.CenterVertically,
+            colors = ListItemDefaults.expressiveSegmentedColors(),
+            leadingContent = icon?.let {
+                {
+                    SegmentedLeadingIcon(
+                        icon = it,
+                        modifier = Modifier.graphicsLayer {
+                            val scale = 1f - LeadingIconPressScaleDelta * pressFeedback.pressProgress.value
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                    )
+                }
+            },
+            content = { SegmentedItemTitle(title, enabled) },
+            supportingContent = subtitle?.let { { SegmentedItemSubtitle(it, enabled) } },
+            trailingContent = {
+                Icon(
+                    imageVector = trailingIcon,
+                    contentDescription = null,
+                    tint = if (enabled) MaterialTheme.colorScheme.outline
+                    else MaterialTheme.colorScheme.outline.copy(alpha = DisabledAlpha),
+                    modifier = Modifier.graphicsLayer {
+                        val nudge = NavigationArrowPressNudge.toPx() * pressFeedback.pressProgress.value
+                        translationX = if (isRtl) -nudge else nudge
+                    }
+                )
+            },
+            modifier = modifier
+                .fillMaxWidth()
+                .indication(interactionSource, pressFeedback.ripple)
+                .onPressDownPrewarm(onPressDown, guardScroll = guardScroll),
+            enabled = enabled
+        )
+    }
 }
 
 @Composable
@@ -175,28 +217,49 @@ fun SegmentedSwitchItem(
 ) {
     val hapticLongClick = rememberHapticLongClick(onLongClick)
     val interactionSource = remember { MutableInteractionSource() }
-
-    SegmentedListItem(
-        onClick = { onCheckedChange(!checked) },
-        onLongClick = hapticLongClick,
+    val shapes = currentSegmentedShapes()
+    val pressFeedback = rememberSegmentedPressFeedback(
         interactionSource = interactionSource,
-        shapes = currentSegmentedShapes(),
-        verticalAlignment = Alignment.CenterVertically,
-        colors = ListItemDefaults.expressiveSegmentedColors(),
-        leadingContent = icon?.let { { SegmentedLeadingIcon(it) } },
-        content = { SegmentedItemTitle(title, enabled) },
-        supportingContent = subtitle?.let { { SegmentedItemSubtitle(it, enabled) } },
-        trailingContent = {
-            Switch(
-                checked = checked,
-                onCheckedChange = null,
-                enabled = enabled,
-                interactionSource = interactionSource
-            )
-        },
-        modifier = modifier.fillMaxWidth(),
-        enabled = enabled
+        shapes = shapes,
+        enabled = enabled,
     )
+
+    CompositionLocalProvider(LocalRippleConfiguration provides null) {
+        SegmentedListItem(
+            onClick = { onCheckedChange(!checked) },
+            onLongClick = hapticLongClick,
+            interactionSource = interactionSource,
+            shapes = shapes,
+            verticalAlignment = Alignment.CenterVertically,
+            colors = ListItemDefaults.expressiveSegmentedColors(),
+            leadingContent = icon?.let {
+                {
+                    SegmentedLeadingIcon(
+                        icon = it,
+                        modifier = Modifier.graphicsLayer {
+                            val scale = 1f - LeadingIconPressScaleDelta * pressFeedback.pressProgress.value
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                    )
+                }
+            },
+            content = { SegmentedItemTitle(title, enabled) },
+            supportingContent = subtitle?.let { { SegmentedItemSubtitle(it, enabled) } },
+            trailingContent = {
+                Switch(
+                    checked = checked,
+                    onCheckedChange = null,
+                    enabled = enabled,
+                    interactionSource = interactionSource
+                )
+            },
+            modifier = modifier
+                .fillMaxWidth()
+                .indication(interactionSource, pressFeedback.ripple),
+            enabled = enabled
+        )
+    }
 }
 
 @Composable
@@ -224,73 +287,102 @@ fun <T> SegmentedDropdownItem(
     )
 
     val interactionSource = remember { MutableInteractionSource() }
-
-    SegmentedListItem(
-        onClick = openMenu,
+    val shapes = currentSegmentedShapes()
+    val pressFeedback = rememberSegmentedPressFeedback(
         interactionSource = interactionSource,
-        shapes = currentSegmentedShapes(),
-        verticalAlignment = Alignment.CenterVertically,
-        colors = ListItemDefaults.expressiveSegmentedColors(),
-        leadingContent = icon?.let { { SegmentedLeadingIcon(it) } },
-        content = { SegmentedItemTitle(title, enabled) },
-        supportingContent = subtitle?.let { { SegmentedItemSubtitle(it, enabled) } },
-        trailingContent = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                pillLeadingContent?.invoke()
+        shapes = shapes,
+        enabled = enabled,
+    )
+    val parentRippleConfig = LocalRippleConfiguration.current
 
-                Box {
-                    Surface(
-                        shape = PillShape,
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = labelProvider(selectedValue),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .graphicsLayer { rotationZ = arrowRotationState.value }
-                            )
+    CompositionLocalProvider(LocalRippleConfiguration provides null) {
+        SegmentedListItem(
+            onClick = openMenu,
+            interactionSource = interactionSource,
+            shapes = shapes,
+            verticalAlignment = Alignment.CenterVertically,
+            colors = ListItemDefaults.expressiveSegmentedColors(),
+            leadingContent = icon?.let {
+                {
+                    SegmentedLeadingIcon(
+                        icon = it,
+                        modifier = Modifier.graphicsLayer {
+                            val scale = 1f - LeadingIconPressScaleDelta * pressFeedback.pressProgress.value
+                            scaleX = scale
+                            scaleY = scale
                         }
-                    }
-
-                    AperirePopoverMenu(
-                        expanded = expanded,
-                        onDismissRequest = { expanded = false },
-                        alignment = PopoverAlignment.End,
-                        width = menuWidth
+                    )
+                }
+            },
+            content = { SegmentedItemTitle(title, enabled) },
+            supportingContent = subtitle?.let { { SegmentedItemSubtitle(it, enabled) } },
+            trailingContent = {
+                CompositionLocalProvider(LocalRippleConfiguration provides parentRippleConfig) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        options.forEach { option ->
-                            AperireMenuItem(
-                                text = labelProvider(option),
-                                selected = option == selectedValue,
-                                leadingIcon = itemLeadingContent?.let { { it(option) } },
-                                onClick = {
-                                    onOptionSelected(option)
-                                    expanded = false
+                        pillLeadingContent?.invoke()
+
+                        Box {
+                            Surface(
+                                shape = PillShape,
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.graphicsLayer {
+                                    val scale = 1f - DropdownPillPressScaleDelta * pressFeedback.pressProgress.value
+                                    scaleX = scale
+                                    scaleY = scale
                                 }
-                            )
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = labelProvider(selectedValue),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDropDown,
+                                        contentDescription = null,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .graphicsLayer { rotationZ = arrowRotationState.value }
+                                    )
+                                }
+                            }
+
+                            AperirePopoverMenu(
+                                expanded = expanded,
+                                onDismissRequest = { expanded = false },
+                                alignment = PopoverAlignment.End,
+                                width = menuWidth
+                            ) {
+                                options.forEach { option ->
+                                    AperireMenuItem(
+                                        text = labelProvider(option),
+                                        selected = option == selectedValue,
+                                        leadingIcon = itemLeadingContent?.let { { it(option) } },
+                                        onClick = {
+                                            onOptionSelected(option)
+                                            expanded = false
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            }
-        },
-        modifier = modifier.fillMaxWidth(),
-        enabled = enabled
-    )
+            },
+            modifier = modifier
+                .fillMaxWidth()
+                .indication(interactionSource, pressFeedback.ripple),
+            enabled = enabled
+        )
+    }
 }
 
 @Composable
@@ -307,57 +399,82 @@ fun SegmentedRadioItem(
 ) {
     val hapticLongClick = rememberHapticLongClick(onLongClick)
     val interactionSource = remember { MutableInteractionSource() }
-
-    SegmentedListItem(
-        selected = selected,
-        onClick = onClick,
-        onLongClick = hapticLongClick,
+    val baseShapes = currentSegmentedShapes()
+    val shapes = remember(baseShapes, selected) {
+        if (selected) baseShapes.copy(pressedShape = baseShapes.selectedShape) else baseShapes
+    }
+    val pressFeedback = rememberSegmentedPressFeedback(
         interactionSource = interactionSource,
-        shapes = currentSegmentedShapes(),
-        verticalAlignment = Alignment.CenterVertically,
-        colors = colors,
-        leadingContent = icon?.let {
-            {
-                SegmentedLeadingIcon(
-                    icon = it,
-                    containerColor = if (selected) MaterialTheme.colorScheme.surfaceBright
-                    else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = if (selected) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        content = {
-            SegmentedItemTitle(
-                text = title,
-                enabled = enabled,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = Color.Unspecified
-            )
-        },
-        supportingContent = subtitle?.let {
-            {
-                SegmentedItemSubtitle(
-                    text = it,
+        shapes = shapes,
+        enabled = enabled,
+        selected = selected,
+        rippleColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary,
+    )
+
+    CompositionLocalProvider(LocalRippleConfiguration provides null) {
+        SegmentedListItem(
+            selected = selected,
+            onClick = onClick,
+            onLongClick = hapticLongClick,
+            interactionSource = interactionSource,
+            shapes = shapes,
+            verticalAlignment = Alignment.CenterVertically,
+            colors = colors,
+            leadingContent = icon?.let {
+                {
+                    SegmentedLeadingIcon(
+                        icon = it,
+                        modifier = Modifier.graphicsLayer {
+                            val scale = 1f - LeadingIconPressScaleDelta * pressFeedback.pressProgress.value
+                            scaleX = scale
+                            scaleY = scale
+                        },
+                        containerColor = if (selected) MaterialTheme.colorScheme.surfaceBright
+                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (selected) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            content = {
+                SegmentedItemTitle(
+                    text = title,
                     enabled = enabled,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
-                    } else {
-                        subtitleColor(enabled)
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = Color.Unspecified
+                )
+            },
+            supportingContent = subtitle?.let {
+                {
+                    SegmentedItemSubtitle(
+                        text = it,
+                        enabled = enabled,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                        } else {
+                            subtitleColor(enabled)
+                        }
+                    )
+                }
+            },
+            trailingContent = {
+                RadioButton(
+                    selected = selected,
+                    onClick = null,
+                    enabled = enabled,
+                    modifier = Modifier.graphicsLayer {
+                        val scale = 1f - RadioPressScaleDelta * pressFeedback.pressProgress.value
+                        scaleX = scale
+                        scaleY = scale
                     }
                 )
-            }
-        },
-        trailingContent = {
-            RadioButton(
-                selected = selected,
-                onClick = null,
-                enabled = enabled
-            )
-        },
-        modifier = modifier.fillMaxWidth(),
-        enabled = enabled
-    )
+            },
+            modifier = modifier
+                .fillMaxWidth()
+                .indication(interactionSource, pressFeedback.ripple),
+            enabled = enabled
+        )
+    }
 }
 
 @Composable
@@ -529,7 +646,7 @@ fun ExpressiveSegmentedListItem(
     onLongClick: (() -> Unit)? = null,
     onPressDown: (() -> Unit)? = null,
     guardScroll: Boolean = true,
-    shapes: ListItemShapes = LocalSegmentedListItemShapes.current ?: ListItemDefaults.shapes(),
+    shapes: ListItemShapes = currentSegmentedShapes(),
     selected: Boolean = false,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     colors: ListItemColors? = null,
@@ -539,23 +656,48 @@ fun ExpressiveSegmentedListItem(
     content: @Composable () -> Unit
 ) {
     val hapticLongClick = rememberHapticLongClick(onLongClick)
-
-    SegmentedListItem(
-        selected = selected,
-        onClick = onClick ?: {},
-        onLongClick = hapticLongClick,
-        shapes = shapes,
-        verticalAlignment = Alignment.CenterVertically,
-        colors = colors ?: ListItemDefaults.expressiveSegmentedColors(),
-        leadingContent = leadingContent,
-        trailingContent = trailingContent,
-        supportingContent = supportingContent,
-        content = content,
+    val resolvedShapes = remember(shapes, selected) {
+        if (selected) shapes.copy(pressedShape = shapes.selectedShape) else shapes
+    }
+    val pressFeedback = rememberSegmentedPressFeedback(
         interactionSource = interactionSource,
-        modifier = modifier
-            .fillMaxWidth()
-            .onPressDownPrewarm(onPressDown, guardScroll = guardScroll)
+        shapes = resolvedShapes,
+        enabled = true,
+        selected = selected,
+        rippleColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary,
     )
+    val parentRippleConfig = LocalRippleConfiguration.current
+
+    CompositionLocalProvider(LocalRippleConfiguration provides null) {
+        SegmentedListItem(
+            selected = selected,
+            onClick = onClick ?: {},
+            onLongClick = hapticLongClick,
+            shapes = resolvedShapes,
+            verticalAlignment = Alignment.CenterVertically,
+            colors = colors ?: ListItemDefaults.expressiveSegmentedColors(),
+            leadingContent = restoreRippleSlot(parentRippleConfig, leadingContent),
+            trailingContent = restoreRippleSlot(parentRippleConfig, trailingContent),
+            supportingContent = restoreRippleSlot(parentRippleConfig, supportingContent),
+            content = {
+                CompositionLocalProvider(LocalRippleConfiguration provides parentRippleConfig, content = content)
+            },
+            interactionSource = interactionSource,
+            modifier = modifier
+                .fillMaxWidth()
+                .indication(interactionSource, pressFeedback.ripple)
+                .onPressDownPrewarm(onPressDown, guardScroll = guardScroll)
+        )
+    }
+}
+
+private fun restoreRippleSlot(
+    configuration: RippleConfiguration?,
+    slot: (@Composable () -> Unit)?,
+): (@Composable () -> Unit)? = slot?.let { content ->
+    {
+        CompositionLocalProvider(LocalRippleConfiguration provides configuration, content = content)
+    }
 }
 
 // endregion
@@ -650,7 +792,10 @@ private fun SegmentedItemHost(
             segmentedItemShape(isTop, isBottom, outerCorner, innerCorner)
         }
     }
-    val itemShapes = rememberExpressiveShapes(baseShape)
+    val pressedShape: CornerBasedShape = remember(isTop, isBottom, outerCorner, innerCorner) {
+        pressedSegmentedItemShape(isTop, isBottom, outerCorner, innerCorner)
+    }
+    val itemShapes = rememberExpressiveShapes(baseShape, pressedShape)
     val itemContainerColor = itemData.containerColor ?: groupContainerColor ?: MaterialTheme.colorScheme.surfaceBright
 
     CompositionLocalProvider(
@@ -1265,6 +1410,52 @@ internal fun rememberHapticLongClick(onLongClick: (() -> Unit)?): (() -> Unit)? 
     }
 }
 
+@Stable
+internal class SegmentedPressFeedback(
+    val ripple: IndicationNodeFactory,
+    val pressProgress: State<Float>,
+)
+
+@Composable
+internal fun rememberSegmentedPressFeedback(
+    interactionSource: MutableInteractionSource,
+    shapes: ListItemShapes,
+    enabled: Boolean,
+    selected: Boolean = false,
+    rippleColor: Color = MaterialTheme.colorScheme.primary,
+): SegmentedPressFeedback {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val activePressed = isPressed && enabled
+
+    val choreographyProgress = animateFloatAsState(
+        targetValue = if (activePressed) 1f else 0f,
+        animationSpec = MotionTokens.BouncyInteractiveFloat,
+        label = "segmented_press_choreography",
+    )
+    val cornerProgress = animateFloatAsState(
+        targetValue = if (activePressed) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "segmented_press_corner",
+    )
+
+    val rippleShape = rememberMorphingCornerShape(
+        restShape = if (selected) shapes.selectedShape else shapes.shape,
+        pressedShape = if (selected) shapes.selectedShape else shapes.pressedShape,
+        progress = cornerProgress,
+    )
+    val ripple = rememberLuminousRipple(
+        shape = rippleShape,
+        color = rippleColor,
+    )
+
+    return remember(ripple, choreographyProgress) {
+        SegmentedPressFeedback(
+            ripple = ripple,
+            pressProgress = choreographyProgress,
+        )
+    }
+}
+
 @Composable
 internal fun currentSegmentedShapes(): ListItemShapes =
     LocalSegmentedListItemShapes.current ?: ListItemDefaults.expressiveSegmentedShapes(0, 1)
@@ -1272,14 +1463,15 @@ internal fun currentSegmentedShapes(): ListItemShapes =
 @Composable
 private fun rememberExpressiveShapes(
     baseShape: CornerBasedShape,
+    pressedShape: CornerBasedShape,
     defaultShapes: ListItemShapes = ListItemDefaults.shapes(),
-): ListItemShapes = remember(baseShape, defaultShapes) {
+): ListItemShapes = remember(baseShape, pressedShape, defaultShapes) {
     defaultShapes.copy(
         shape = baseShape,
         selectedShape = PillShape,
         focusedShape = baseShape,
         hoveredShape = baseShape,
-        pressedShape = baseShape,
+        pressedShape = pressedShape,
     )
 }
 
@@ -1324,13 +1516,14 @@ private fun SegmentedItemSubtitle(
 @Composable
 fun SegmentedLeadingIcon(
     icon: ImageVector,
+    modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
     contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer
 ) {
     Surface(
         shape = CircleShape,
         color = containerColor,
-        modifier = Modifier.size(38.dp)
+        modifier = modifier.size(38.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -1347,6 +1540,46 @@ private val DefaultSingleSegmentShape = RoundedCornerShape(16.dp)
 private val DefaultTopSegmentShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
 private val DefaultBottomSegmentShape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
 private val DefaultMiddleSegmentShape = RoundedCornerShape(4.dp)
+
+private val DefaultPressedSingleSegmentShape = RoundedCornerShape(20.dp)
+private val DefaultPressedTopSegmentShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
+private val DefaultPressedBottomSegmentShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+private val DefaultPressedMiddleSegmentShape = RoundedCornerShape(12.dp)
+
+private fun pressedSegmentedItemShape(
+    isTop: Boolean,
+    isBottom: Boolean,
+    outerCorner: Dp = 16.dp,
+    innerCorner: Dp = 4.dp,
+): CornerBasedShape {
+    if (outerCorner == 16.dp && innerCorner == 4.dp) {
+        return when {
+            isTop && isBottom -> DefaultPressedSingleSegmentShape
+            isTop -> DefaultPressedTopSegmentShape
+            isBottom -> DefaultPressedBottomSegmentShape
+            else -> DefaultPressedMiddleSegmentShape
+        }
+    }
+    val pressedInner = maxOf(innerCorner, minOf(outerCorner, PressedInnerCorner))
+    val pressedOuter = (outerCorner + PressedOuterCornerDelta).coerceAtMost(PressedCornerMax)
+    val pressedStandalone = (outerCorner + PressedStandaloneCornerDelta).coerceAtMost(PressedCornerMax)
+    return when {
+        isTop && isBottom -> RoundedCornerShape(pressedStandalone)
+        isTop -> RoundedCornerShape(
+            topStart = pressedOuter,
+            topEnd = pressedOuter,
+            bottomStart = pressedInner,
+            bottomEnd = pressedInner,
+        )
+        isBottom -> RoundedCornerShape(
+            topStart = pressedInner,
+            topEnd = pressedInner,
+            bottomStart = pressedOuter,
+            bottomEnd = pressedOuter,
+        )
+        else -> RoundedCornerShape(pressedInner)
+    }
+}
 
 fun segmentedItemShape(
     isTop: Boolean,
@@ -1400,10 +1633,15 @@ fun ListItemDefaults.expressiveSegmentedShapes(
     innerCorner: Dp = 4.dp,
     defaultShapes: ListItemShapes = shapes(),
 ): ListItemShapes {
-    val baseShape = remember(index, count, outerCorner, innerCorner) {
-        segmentedShape(index, count, outerCorner, innerCorner)
+    val isTop = index == 0
+    val isBottom = count <= 1 || index == count - 1
+    val baseShape = remember(isTop, isBottom, outerCorner, innerCorner) {
+        segmentedItemShape(isTop, isBottom, outerCorner, innerCorner)
     }
-    return rememberExpressiveShapes(baseShape, defaultShapes)
+    val pressedShape = remember(isTop, isBottom, outerCorner, innerCorner) {
+        pressedSegmentedItemShape(isTop, isBottom, outerCorner, innerCorner)
+    }
+    return rememberExpressiveShapes(baseShape, pressedShape, defaultShapes)
 }
 
 @Composable

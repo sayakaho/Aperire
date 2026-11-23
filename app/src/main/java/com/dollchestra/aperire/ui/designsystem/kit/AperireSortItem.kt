@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -29,11 +30,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -110,98 +113,108 @@ fun SegmentedSortOrderItem(
     }
 
     val iconContainerColor = activeContentColor.copy(alpha = if (enabled) 0.16f else 0.08f)
-
-    SegmentedListItem(
-        onClick = {
-            haptic.performHapticFeedback(
-                if (isAscending) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn
-            )
-            onClick()
-        },
-        onLongClick = hapticLongClick,
+    val shapes = currentSegmentedShapes()
+    val pressFeedback = rememberSegmentedPressFeedback(
         interactionSource = interactionSource,
-        shapes = currentSegmentedShapes(),
-        verticalAlignment = Alignment.CenterVertically,
-        colors = ListItemDefaults.segmentedColors(
-            containerColor = activeContainerColor
-        ),
-        leadingContent = {
-            Surface(
-                shape = CircleShape,
-                color = iconContainerColor,
-                modifier = Modifier
-                    .size(LeadingIconContainerSize)
-                    .graphicsLayer {
-                        val pressScale = pressScaleState.value
-                        scaleX = pressScale
-                        scaleY = pressScale
-                        alpha = leadingAlphaState.value
-                    }
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowDownward,
-                        contentDescription = null,
-                        tint = activeContentColor,
-                        modifier = Modifier
-                            .size(LeadingIconSize)
-                            .graphicsLayer {
-                                val p = progressState.value
-                                rotationZ = 180f * p
-                                val pop = 1f + 0.16f * sin(PI.toFloat() * p.coerceIn(0f, 1f))
-                                scaleX = pop
-                                scaleY = pop
-                            }
-                    )
-                }
-            }
-        },
-        content = {
-            Column(
-                modifier = Modifier.padding(vertical = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = activeContentColor.copy(alpha = if (enabled) 0.80f else 0.38f)
-                )
-
-                AnimatedContent(
-                    targetState = isAscending to orderLabel,
-                    transitionSpec = {
-                        val up = targetState.first
-                        val enter = slideInVertically(
-                            animationSpec = MotionTokens.SmoothPlacementIntOffset,
-                            initialOffsetY = { if (up) it / 2 else -it / 2 }
-                        ) + fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat)
-                        val exit = slideOutVertically(
-                            animationSpec = MotionTokens.SmoothPlacementIntOffset,
-                            targetOffsetY = { if (up) -it / 2 else it / 2 }
-                        ) + fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat)
-                        (enter togetherWith exit).using(
-                            SizeTransform(clip = true) { _, _ -> snap() }
-                        )
-                    },
-                    contentAlignment = Alignment.CenterStart,
-                    label = "sortOrderTextTransition"
-                ) { (_, label) ->
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (enabled) activeContentColor else activeContentColor.copy(alpha = 0.38f),
-                        maxLines = 1
-                    )
-                }
-            }
-        },
-        modifier = modifier
-            .fillMaxWidth()
-            .semantics { stateDescription = orderLabel },
-        enabled = enabled
+        shapes = shapes,
+        enabled = enabled,
+        rippleColor = if (useAccentContainer) activeContentColor else colorScheme.primary,
     )
+
+    CompositionLocalProvider(LocalRippleConfiguration provides null) {
+        SegmentedListItem(
+            onClick = {
+                haptic.performHapticFeedback(
+                    if (isAscending) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn
+                )
+                onClick()
+            },
+            onLongClick = hapticLongClick,
+            interactionSource = interactionSource,
+            shapes = shapes,
+            verticalAlignment = Alignment.CenterVertically,
+            colors = ListItemDefaults.segmentedColors(
+                containerColor = activeContainerColor
+            ),
+            leadingContent = {
+                Surface(
+                    shape = CircleShape,
+                    color = iconContainerColor,
+                    modifier = Modifier
+                        .size(LeadingIconContainerSize)
+                        .graphicsLayer {
+                            val pressScale = pressScaleState.value
+                            scaleX = pressScale
+                            scaleY = pressScale
+                            alpha = leadingAlphaState.value
+                        }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDownward,
+                            contentDescription = null,
+                            tint = activeContentColor,
+                            modifier = Modifier
+                                .size(LeadingIconSize)
+                                .graphicsLayer {
+                                    val p = progressState.value
+                                    rotationZ = 180f * p
+                                    val pop = 1f + 0.16f * sin(PI.toFloat() * p.coerceIn(0f, 1f))
+                                    scaleX = pop
+                                    scaleY = pop
+                                }
+                        )
+                    }
+                }
+            },
+            content = {
+                Column(
+                    modifier = Modifier.padding(vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = activeContentColor.copy(alpha = if (enabled) 0.80f else 0.38f)
+                    )
+
+                    AnimatedContent(
+                        targetState = isAscending to orderLabel,
+                        transitionSpec = {
+                            val up = targetState.first
+                            val enter = slideInVertically(
+                                animationSpec = MotionTokens.SmoothPlacementIntOffset,
+                                initialOffsetY = { if (up) it / 2 else -it / 2 }
+                            ) + fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat)
+                            val exit = slideOutVertically(
+                                animationSpec = MotionTokens.SmoothPlacementIntOffset,
+                                targetOffsetY = { if (up) -it / 2 else it / 2 }
+                            ) + fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat)
+                            (enter togetherWith exit).using(
+                                SizeTransform(clip = true) { _, _ -> snap() }
+                            )
+                        },
+                        contentAlignment = Alignment.CenterStart,
+                        label = "sortOrderTextTransition"
+                    ) { (_, label) ->
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (enabled) activeContentColor else activeContentColor.copy(alpha = 0.38f),
+                            maxLines = 1
+                        )
+                    }
+                }
+            },
+            modifier = modifier
+                .fillMaxWidth()
+                .indication(interactionSource, pressFeedback.ripple)
+                .semantics { stateDescription = orderLabel },
+            enabled = enabled
+        )
+    }
 }
 
 @Composable
