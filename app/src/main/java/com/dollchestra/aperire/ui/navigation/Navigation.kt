@@ -10,11 +10,13 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -69,11 +71,14 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.ui.MainScreen
+import com.dollchestra.aperire.ui.components.import.CloudDownloadTopBarAction
+import com.dollchestra.aperire.ui.designsystem.kit.LocalScaffoldTopBarLeadingAction
 import com.dollchestra.aperire.ui.library.BookDetailScreen
 import com.dollchestra.aperire.ui.library.BookDetailViewModel
 import com.dollchestra.aperire.ui.library.BookImportScreen
 import com.dollchestra.aperire.ui.library.BookImportViewModel
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
+import com.dollchestra.aperire.ui.library.CloudDownloadsScreen
 import com.dollchestra.aperire.ui.library.HistoryViewModel
 import com.dollchestra.aperire.ui.library.ReadingStatsScreen
 import com.dollchestra.aperire.ui.reader.ReaderScreen
@@ -801,6 +806,7 @@ fun AperireNavigation(
     bookshelfViewModel: BookshelfViewModel = viewModel(),
     historyViewModel: HistoryViewModel = viewModel(),
     appearanceSettings: AppearanceSettings = AppearanceSettings(),
+    openCloudDownloadsTrigger: Int = 0,
 ) {
     val context = LocalContext.current
     val application = context.applicationContext as Application
@@ -959,12 +965,19 @@ fun AperireNavigation(
                 )
                 is MainNavAction.OpenBookDetail -> navigateTo(BookDetailRoute(action.bookId))
                 MainNavAction.OpenImport -> navigateTo(BookshelfImportRoute)
+                MainNavAction.OpenCloudDownloads -> navigateTo(CloudDownloadsRoute)
                 MainNavAction.OpenReadingStats -> navigateTo(ReadingStatsRoute)
                 MainNavAction.OpenCategoryManagement -> navigateTo(CategoryManagementRoute)
                 MainNavAction.OpenAccounts -> navigateTo(AccountsSettingsRoute)
                 is MainNavAction.OpenSettingsCategory -> navigateTo(action.category.toRoute())
                 is MainNavAction.PrewarmBook -> prewarmBook(action.bookId, action.isOpeningAsCover)
             }
+        }
+    }
+
+    LaunchedEffect(openCloudDownloadsTrigger) {
+        if (openCloudDownloadsTrigger > 0 && regularStack.lastOrNull()?.route != CloudDownloadsRoute) {
+            navigateTo(CloudDownloadsRoute)
         }
     }
 
@@ -1331,6 +1344,22 @@ fun AperireNavigation(
     }
 }
 
+private fun RegularRoute.isSettingsSubRoute(): Boolean = when (this) {
+    AppearanceSettingsRoute,
+    PalettePreviewRoute,
+    BookshelfSettingsRoute,
+    CategoryManagementRoute,
+    StorageSettingsRoute,
+    BookManagementSettingsRoute,
+    ReaderSettingsRoute,
+    CustomCssEditorRoute,
+    ReaderFontSettingsRoute,
+    AboutSettingsRoute,
+    LicensesRoute,
+    AccountsSettingsRoute -> true
+    else -> false
+}
+
 /**
  * 渲染常规页面栈中的单个目的地。
  */
@@ -1349,10 +1378,24 @@ private fun RenderRegularDestination(
     navigateTo: (AperireRoute) -> Unit,
     popBackStack: () -> Unit,
 ) {
+    val settingsTopBarDownloadAction: (@Composable RowScope.() -> Unit)? = if (entry.route.isSettingsSubRoute()) {
+        val openDownloads = remember(navigateTo) { { navigateTo(CloudDownloadsRoute) } }
+        remember(openDownloads) {
+            {
+                CloudDownloadTopBarAction(
+                    onClick = openDownloads,
+                )
+            }
+        }
+    } else {
+        null
+    }
+
     CompositionLocalProvider(
         LocalViewModelStoreOwner provides entry,
         LocalLifecycleOwner provides entry,
         LocalSavedStateRegistryOwner provides entry,
+        LocalScaffoldTopBarLeadingAction provides settingsTopBarDownloadAction,
     ) {
         saveableStateHolder.SaveableStateProvider(key = entry.key) {
             when (val route = entry.route) {
@@ -1373,7 +1416,17 @@ private fun RenderRegularDestination(
                     BookImportScreen(
                         viewModel = importViewModel,
                         onBack = popBackStack,
-                        onNavigateToSettings = { navigateTo(BookManagementSettingsRoute) }
+                        onNavigateToSettings = { navigateTo(BookManagementSettingsRoute) },
+                        onNavigateToAccounts = { navigateTo(AccountsSettingsRoute) },
+                        onOpenCloudDownloads = { navigateTo(CloudDownloadsRoute) }
+                    )
+                }
+
+                CloudDownloadsRoute -> {
+                    CloudDownloadsScreen(
+                        onBack = popBackStack,
+                        onOpenBook = { bookId -> navigateTo(ReaderRoute(bookId)) },
+                        onOpenBookDetail = { bookId -> navigateTo(BookDetailRoute(bookId)) },
                     )
                 }
 
@@ -1444,6 +1497,7 @@ private fun RenderRegularDestination(
                         viewModel = bookManagementViewModel,
                         onBack = popBackStack,
                         onNavigateToImport = { navigateTo(BookshelfImportRoute) },
+                        onNavigateToAccounts = { navigateTo(AccountsSettingsRoute) },
                     )
                 }
 

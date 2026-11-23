@@ -15,6 +15,7 @@ sealed interface MainNavAction {
 
     data class OpenBookDetail(val bookId: Long) : MainNavAction
     data object OpenImport : MainNavAction
+    data object OpenCloudDownloads : MainNavAction
     data object OpenReadingStats : MainNavAction
     data object OpenCategoryManagement : MainNavAction
     data object OpenAccounts : MainNavAction
@@ -51,6 +52,12 @@ data object BookshelfRoute : RegularRoute
  */
 @Serializable
 data object BookshelfImportRoute : RegularRoute
+
+/**
+ * 云端书籍下载与导入任务详情页路由。
+ */
+@Serializable
+data object CloudDownloadsRoute : RegularRoute
 
 @Serializable
 data object ReadingStatsRoute : RegularRoute
@@ -158,6 +165,7 @@ fun SettingsCategory.toRoute(): RegularRoute = when (this) {
 internal fun AperireRoute.serialize(): String = when (this) {
     BookshelfRoute -> "BookshelfRoute"
     BookshelfImportRoute -> "BookshelfImportRoute"
+    CloudDownloadsRoute -> "CloudDownloadsRoute"
     ReadingStatsRoute -> "ReadingStatsRoute"
     is ReaderRoute -> "ReaderRoute:$bookId:${initialChapterIndex ?: -1}:$isOpeningAsCover"
     is BookDetailRoute -> "BookDetailRoute:$bookId"
@@ -199,6 +207,7 @@ internal fun deserializeRegularRoute(raw: String): RegularRoute {
     return when (parts.getOrNull(0)) {
         "BookshelfRoute" -> BookshelfRoute
         "BookshelfImportRoute" -> BookshelfImportRoute
+        "CloudDownloadsRoute" -> CloudDownloadsRoute
         "ReadingStatsRoute" -> ReadingStatsRoute
         "BookDetailRoute" -> BookDetailRoute(parts.getOrNull(1)?.toLongOrNull() ?: 0L)
         "AppearanceSettingsRoute" -> AppearanceSettingsRoute

@@ -7,18 +7,32 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.library.BookManagementSettings
+import com.dollchestra.aperire.domain.library.CloudScanDirectory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class BookManagementSettingsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val settingsStore = AppDataRegistry.bookManagementSettingsStore(application)
+    private val webDavConfigStore = AppDataRegistry.webDavConfigStore(application)
+    private val googleAccountStore = AppDataRegistry.googleAccountStore(application)
 
     val settings: StateFlow<BookManagementSettings> = settingsStore.settingsState
+
+    val isWebDavConfigured: StateFlow<Boolean> = webDavConfigStore.configFlow
+        .map { it.isValid }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val isGoogleConfigured: StateFlow<Boolean> = googleAccountStore.profileFlow
+        .map { it.isConfigured }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     private val _persistedUris = MutableStateFlow<Set<String>>(emptySet())
     val persistedUris: StateFlow<Set<String>> = _persistedUris.asStateFlow()
@@ -63,6 +77,22 @@ class BookManagementSettingsViewModel(application: Application) : AndroidViewMod
             runCatching {
                 settingsStore.removeScanDirectory(path)
                 refreshPersistedUris()
+            }
+        }
+    }
+
+    fun addCloudScanDirectory(directory: CloudScanDirectory) {
+        viewModelScope.launch {
+            runCatching {
+                settingsStore.addCloudScanDirectory(directory)
+            }
+        }
+    }
+
+    fun removeCloudScanDirectory(directoryId: String) {
+        viewModelScope.launch {
+            runCatching {
+                settingsStore.removeCloudScanDirectory(directoryId)
             }
         }
     }

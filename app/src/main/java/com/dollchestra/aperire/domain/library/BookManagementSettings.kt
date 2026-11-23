@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.domain.library
 
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.system.CloudServiceType
 import kotlinx.serialization.Serializable
 
 /**
@@ -19,6 +20,29 @@ enum class ImportSortOrder {
     Ascending,
     Descending
 }
+
+/**
+ * 导入工作台候选书籍来源筛选视图。
+ */
+@Serializable
+enum class ImportSourceFilter {
+    All,
+    Local,
+    WebDAV,
+    GoogleDrive
+}
+
+/**
+ * 绑定至导入扫描管线的远端用户自管目录。
+ */
+@Serializable
+data class CloudScanDirectory(
+    val id: String,
+    val serviceType: CloudServiceType,
+    val remotePathOrId: String,
+    val displayName: String,
+    val displayPath: String
+)
 
 /**
  * 最小文件大小过滤预设选项。
@@ -44,6 +68,7 @@ data class FileSizeOption(
 @Serializable
 data class BookManagementSettings(
     val scanDirectories: List<String> = emptyList(),
+    val cloudScanDirectories: List<CloudScanDirectory> = emptyList(),
     val excludedDirectories: List<String> = emptyList(),
     val supportedExtensions: Set<String> = BookFormat.DEFAULT_EXTENSIONS,
     val minFileSizeKb: Int = 0,

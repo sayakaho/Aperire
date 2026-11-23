@@ -18,6 +18,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOff
+import androidx.compose.material.icons.rounded.AddToDrive
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -38,6 +40,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.library.CloudScanDirectory
+import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -154,6 +158,179 @@ fun DirectoryListSection(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(text = addBtnLabel)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun CloudDirectoryListSection(
+    directories: List<CloudScanDirectory>,
+    isWebDavConfigured: Boolean,
+    isGoogleConfigured: Boolean,
+    onAddWebDavClick: () -> Unit,
+    onAddGoogleDriveClick: () -> Unit,
+    onRemoveClick: (String) -> Unit,
+    onConfigureCloudAccounts: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        if (directories.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = stringResource(R.string.cloud_import_dirs_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
+        } else {
+            SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                items(
+                    items = directories,
+                    key = { it.id }
+                ) { dir ->
+                    val isConfigured = when (dir.serviceType) {
+                        CloudServiceType.WebDAV -> isWebDavConfigured
+                        CloudServiceType.GoogleDrive -> isGoogleConfigured
+                    }
+                    val serviceLabel = when (dir.serviceType) {
+                        CloudServiceType.WebDAV -> stringResource(R.string.cloud_import_source_webdav)
+                        CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_source_google_drive)
+                    }
+                    ExpressiveSegmentedListItem(
+                        onClick = if (!isConfigured) onConfigureCloudAccounts else null,
+                        leadingContent = {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (isConfigured) {
+                                    MaterialTheme.colorScheme.tertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.errorContainer
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = when (dir.serviceType) {
+                                            CloudServiceType.WebDAV -> Icons.Rounded.Cloud
+                                            CloudServiceType.GoogleDrive -> Icons.Rounded.AddToDrive
+                                        },
+                                        contentDescription = null,
+                                        tint = if (isConfigured) {
+                                            MaterialTheme.colorScheme.onTertiaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onErrorContainer
+                                        },
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        },
+                        content = {
+                            Text(
+                                text = dir.displayPath,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                text = if (isConfigured) {
+                                    serviceLabel
+                                } else {
+                                    stringResource(R.string.cloud_import_account_not_connected, serviceLabel)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isConfigured) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                }
+                            )
+                        },
+                        trailingContent = {
+                            IconButton(onClick = { onRemoveClick(dir.id) }) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.book_management_remove_dir),
+                                    tint = MaterialTheme.colorScheme.outline
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        if (!isWebDavConfigured && !isGoogleConfigured) {
+            OutlinedButton(
+                onClick = onConfigureCloudAccounts,
+                shape = PillShape,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Cloud,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = stringResource(R.string.cloud_import_configure_accounts))
+            }
+        } else {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (isWebDavConfigured) {
+                    OutlinedButton(
+                        onClick = onAddWebDavClick,
+                        shape = PillShape,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.cloud_import_add_webdav_dir),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (isGoogleConfigured) {
+                    OutlinedButton(
+                        onClick = onAddGoogleDriveClick,
+                        shape = PillShape,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.cloud_import_add_drive_dir),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }

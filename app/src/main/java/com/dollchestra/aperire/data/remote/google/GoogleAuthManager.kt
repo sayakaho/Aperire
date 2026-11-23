@@ -40,6 +40,7 @@ class GoogleAuthManager(context: Context) {
     companion object {
         const val DEFAULT_SERVER_CLIENT_ID = "1046992832918-glcokvg4v56si3qhe7ie2dndfc0drgmq.apps.googleusercontent.com"
         private const val DRIVE_APPDATA_SCOPE = "https://www.googleapis.com/auth/drive.appdata"
+        private const val DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
         private const val GOOGLE_ACCOUNT_TYPE = "com.google"
     }
 
@@ -103,15 +104,31 @@ class GoogleAuthManager(context: Context) {
     }
 
     /**
-     * 获取指定 Google 账号当前有效的 Google Drive OAuth 2.0 Access Token。
+     * 获取指定 Google 账号当前有效的 Google Drive OAuth 2.0 Access Token（仅 AppData 隐藏空间）。
      * 由 Play Services 在后台自动命中缓存或静默续期。
      */
-    suspend fun getAccessToken(accountEmail: String): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun getAccessToken(accountEmail: String): Result<String> =
+        authorizeScopeToken(accountEmail = accountEmail, scopes = listOf(DRIVE_APPDATA_SCOPE))
+
+    /**
+     * 按需增量申请用户 Google Drive 只读访问权限（`drive.readonly`），用于浏览并导入用户自管目录。
+     * 未获授权时返回 [GoogleAuthResolutionRequiredException] 携带系统确认弹窗 [PendingIntent]。
+     */
+    suspend fun getDriveReadOnlyAccessToken(accountEmail: String): Result<String> =
+        authorizeScopeToken(
+            accountEmail = accountEmail,
+            scopes = listOf(DRIVE_APPDATA_SCOPE, DRIVE_READONLY_SCOPE)
+        )
+
+    private suspend fun authorizeScopeToken(
+        accountEmail: String,
+        scopes: List<String>
+    ): Result<String> = withContext(Dispatchers.IO) {
         if (accountEmail.isBlank()) {
             return@withContext Result.failure(RemoteBodyException("Missing Google account email"))
         }
         try {
-            val authRequest = buildDriveAuthRequest(accountEmail)
+            val authRequest = buildDriveAuthRequest(accountEmail, scopes)
             val authClient = Identity.getAuthorizationClient(applicationContext)
             val authResult = authClient.authorize(authRequest).awaitTask()
             val token = authResult.accessToken
@@ -147,11 +164,13 @@ class GoogleAuthManager(context: Context) {
         }
     }
 
-    private fun buildDriveAuthRequest(accountEmail: String): AuthorizationRequest {
-        val driveScope = Scope(DRIVE_APPDATA_SCOPE)
+    private fun buildDriveAuthRequest(
+        accountEmail: String,
+        scopes: List<String> = listOf(DRIVE_APPDATA_SCOPE)
+    ): AuthorizationRequest {
         val account = Account(accountEmail, GOOGLE_ACCOUNT_TYPE)
         return AuthorizationRequest.builder()
-            .setRequestedScopes(listOf(driveScope))
+            .setRequestedScopes(scopes.map(::Scope))
             .setAccount(account)
             .build()
     }

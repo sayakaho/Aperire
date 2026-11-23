@@ -1,9 +1,11 @@
 package com.dollchestra.aperire.ui.library
 
+import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -43,6 +45,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.FileOpen
@@ -52,16 +55,28 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.rounded.AddToDrive
+import androidx.compose.material.icons.rounded.AllInbox
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SplitButtonDefaults
@@ -71,6 +86,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -79,10 +95,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
@@ -100,11 +119,17 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
+import com.dollchestra.aperire.domain.library.CloudDownloadStatus
+import com.dollchestra.aperire.domain.library.CloudScanDirectory
 import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
+import com.dollchestra.aperire.domain.library.ImportSourceFilter
+import kotlin.math.roundToInt
 import com.dollchestra.aperire.domain.system.AppearanceSettings
+import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
+import com.dollchestra.aperire.ui.components.import.CloudDirectoryPickerSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuAction
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
@@ -120,6 +145,9 @@ import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 
 private val SECTION_GROUP_GAP = 8.dp
+private val IMPORT_LEADING_SLOT_SIZE = 24.dp
+private val CANDIDATE_PROGRESS_RING_SIZE = 22.dp
+private val CANDIDATE_PROGRESS_STROKE = 2.2.dp
 private const val STAGE_FADE_OUT_MS = 110
 
 internal sealed interface BookImportModal {
@@ -128,6 +156,9 @@ internal sealed interface BookImportModal {
         val initialTab: BookImportSettingsTab = BookImportSettingsTab.Sort
     ) : BookImportModal
     data object CreateCategory : BookImportModal
+    data class PickCloudDirectory(
+        val serviceType: CloudServiceType
+    ) : BookImportModal
 }
 
 private enum class ImportStageKind {
@@ -163,7 +194,9 @@ internal fun openBookImportModal(
 fun BookImportScreen(
     viewModel: BookImportViewModel,
     onBack: () -> Unit,
-    onNavigateToSettings: () -> Unit = {}
+    onNavigateToSettings: () -> Unit = {},
+    onNavigateToAccounts: () -> Unit = {},
+    onOpenCloudDownloads: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
@@ -204,6 +237,14 @@ fun BookImportScreen(
         }
     }
 
+    val driveAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            viewModel.refreshScan()
+        }
+    }
+
     BookImportContent(
         state = state,
         // Subscribe to the full library only while the category rule preview sheet is actually open.
@@ -222,8 +263,8 @@ fun BookImportScreen(
                 )
             )
         },
-        onSelectAll = viewModel::selectAll,
-        onClearSelection = viewModel::clearSelection,
+        onToggleSelectAll = viewModel::toggleSelectAllVisible,
+        onSelectSourceFilter = viewModel::setSourceFilter,
         onToggleBook = viewModel::toggleBook,
         onToggleGroup = viewModel::toggleGroup,
         onToggleCategory = viewModel::toggleCategory,
@@ -244,8 +285,17 @@ fun BookImportScreen(
         onMinFileSizeKbChange = viewModel::setMinFileSizeKb,
         onRequestAddScanDirectory = { scanDirLauncher.launch(null) },
         onRemoveScanDirectory = viewModel::removeScanDirectory,
+        onAddCloudScanDirectory = viewModel::addCloudScanDirectory,
+        onRemoveCloudScanDirectory = viewModel::removeCloudScanDirectory,
         onRequestAddExcludedDirectory = { excludedDirLauncher.launch(null) },
-        onRemoveExcludedDirectory = viewModel::removeExcludedDirectory
+        onRemoveExcludedDirectory = viewModel::removeExcludedDirectory,
+        onNavigateToAccounts = onNavigateToAccounts,
+        onOpenCloudDownloads = onOpenCloudDownloads,
+        onLaunchDriveAuth = {
+            state.pendingDriveAuthIntent?.let { pending ->
+                driveAuthLauncher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+            }
+        }
     )
 }
 
@@ -262,8 +312,8 @@ fun BookImportContent(
     onBack: () -> Unit = {},
     onRefreshScan: () -> Unit = {},
     onOpenFilePicker: () -> Unit = {},
-    onSelectAll: () -> Unit = {},
-    onClearSelection: () -> Unit = {},
+    onToggleSelectAll: () -> Unit = {},
+    onSelectSourceFilter: (ImportSourceFilter) -> Unit = {},
     onToggleBook: (String, Boolean) -> Unit = { _, _ -> },
     onToggleGroup: (Set<String>, Boolean) -> Unit = { _, _ -> },
     onToggleCategory: (Long) -> Unit = {},
@@ -277,8 +327,13 @@ fun BookImportContent(
     onMinFileSizeKbChange: (Int) -> Unit = {},
     onRequestAddScanDirectory: () -> Unit = {},
     onRemoveScanDirectory: (String) -> Unit = {},
+    onAddCloudScanDirectory: (CloudScanDirectory) -> Unit = {},
+    onRemoveCloudScanDirectory: (String) -> Unit = {},
     onRequestAddExcludedDirectory: () -> Unit = {},
-    onRemoveExcludedDirectory: (String) -> Unit = {}
+    onRemoveExcludedDirectory: (String) -> Unit = {},
+    onNavigateToAccounts: () -> Unit = {},
+    onOpenCloudDownloads: () -> Unit = {},
+    onLaunchDriveAuth: () -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
     var collapsedGroupKeys by remember { mutableStateOf(emptySet<String>()) }
@@ -311,17 +366,14 @@ fun BookImportContent(
 
     AperireScaffold(
         title = stringResource(R.string.bookshelf_import_cd),
+        onBack = onBack,
         actions = {
             ImportTopBarActions(
-                canSelect = !state.isBusy && state.allSelectableBooks.isNotEmpty(),
-                isAllSelected = !state.isBusy &&
-                    state.allSelectableBooks.isNotEmpty() &&
-                    state.selectedUris.size == state.allSelectableBooks.size,
-                hasSelection = state.selectedUris.isNotEmpty(),
+                canSelect = !state.isBusy && state.visibleSelectableUris.isNotEmpty(),
+                isAllSelected = !state.isBusy && state.isAllVisibleSelected,
                 isBusy = state.isBusy,
                 isImporting = isImporting,
-                onSelectAll = onSelectAll,
-                onClearSelection = onClearSelection,
+                onToggleSelectAll = onToggleSelectAll,
                 onRefreshScan = onRefreshScan,
                 onOpenSettings = {
                     activeModal = openBookImportModal(
@@ -335,11 +387,12 @@ fun BookImportContent(
         bottomBar = {
             ImportBottomBar(
                 isImporting = isImporting,
+                selectedSourceFilter = state.selectedSourceFilter,
                 selectedBookCount = state.selectedUris.size,
                 selectedCategoryIds = state.selectedCategoryIds,
                 categories = allCategories,
                 importEnabled = state.selectedUris.isNotEmpty() && !state.isBusy,
-                onBack = onBack,
+                onSelectSourceFilter = onSelectSourceFilter,
                 onToggleCategory = onToggleCategory,
                 onAddCategoryClick = {
                     activeModal = openBookImportModal(
@@ -416,19 +469,71 @@ fun BookImportContent(
                     )
                 }
                 ImportStageKind.Empty -> {
+                    val isDriveAuthNeeded = state.pendingDriveAuthIntent != null &&
+                        (state.selectedSourceFilter == ImportSourceFilter.All ||
+                            state.selectedSourceFilter == ImportSourceFilter.GoogleDrive)
+                    val emptyPrimaryLabel = when {
+                        isDriveAuthNeeded -> stringResource(R.string.cloud_import_drive_auth_action)
+                        state.selectedSourceFilter == ImportSourceFilter.WebDAV && !state.isWebDavConfigured ->
+                            stringResource(R.string.cloud_import_configure_accounts)
+                        state.selectedSourceFilter == ImportSourceFilter.GoogleDrive && !state.isGoogleDriveConfigured ->
+                            stringResource(R.string.cloud_import_configure_accounts)
+                        state.selectedSourceFilter == ImportSourceFilter.WebDAV &&
+                            mgmtSettings.cloudScanDirectories.none { it.serviceType == CloudServiceType.WebDAV } ->
+                            stringResource(R.string.cloud_import_add_webdav_dir)
+                        state.selectedSourceFilter == ImportSourceFilter.GoogleDrive &&
+                            mgmtSettings.cloudScanDirectories.none { it.serviceType == CloudServiceType.GoogleDrive } ->
+                            stringResource(R.string.cloud_import_add_drive_dir)
+                        else -> stringResource(R.string.bookshelf_import_settings_title)
+                    }
+                    val emptyPrimaryIcon = when {
+                        isDriveAuthNeeded -> Icons.Rounded.LockOpen
+                        state.selectedSourceFilter == ImportSourceFilter.WebDAV ||
+                            state.selectedSourceFilter == ImportSourceFilter.GoogleDrive -> Icons.Default.Add
+                        else -> Icons.Default.Tune
+                    }
                     ImportEmptyStageContainer(
                         contentPadding = contentPadding,
-                        title = stringResource(R.string.bookshelf_import_scan_none),
-                        icon = Icons.Default.Search,
+                        title = if (isDriveAuthNeeded) {
+                            stringResource(R.string.cloud_import_drive_auth_title)
+                        } else {
+                            stringResource(R.string.bookshelf_import_scan_none)
+                        },
+                        icon = if (isDriveAuthNeeded) Icons.Rounded.LockOpen else Icons.Default.Search,
                         decoration = EmptyStateDecoration.Radar,
-                        primaryLabel = stringResource(R.string.bookshelf_import_settings_title),
-                        primaryIcon = Icons.Default.Tune,
+                        primaryLabel = emptyPrimaryLabel,
+                        primaryIcon = emptyPrimaryIcon,
                         onPrimaryClick = {
-                            activeModal = openBookImportModal(
-                                current = activeModal,
-                                target = BookImportModal.Settings(BookImportSettingsTab.Filter),
-                                stage = state.stage
-                            )
+                            when {
+                                isDriveAuthNeeded -> onLaunchDriveAuth()
+                                state.selectedSourceFilter == ImportSourceFilter.WebDAV && !state.isWebDavConfigured ->
+                                    onNavigateToAccounts()
+                                state.selectedSourceFilter == ImportSourceFilter.GoogleDrive && !state.isGoogleDriveConfigured ->
+                                    onNavigateToAccounts()
+                                state.selectedSourceFilter == ImportSourceFilter.WebDAV &&
+                                    mgmtSettings.cloudScanDirectories.none { it.serviceType == CloudServiceType.WebDAV } -> {
+                                    activeModal = openBookImportModal(
+                                        current = activeModal,
+                                        target = BookImportModal.PickCloudDirectory(CloudServiceType.WebDAV),
+                                        stage = state.stage
+                                    )
+                                }
+                                state.selectedSourceFilter == ImportSourceFilter.GoogleDrive &&
+                                    mgmtSettings.cloudScanDirectories.none { it.serviceType == CloudServiceType.GoogleDrive } -> {
+                                    activeModal = openBookImportModal(
+                                        current = activeModal,
+                                        target = BookImportModal.PickCloudDirectory(CloudServiceType.GoogleDrive),
+                                        stage = state.stage
+                                    )
+                                }
+                                else -> {
+                                    activeModal = openBookImportModal(
+                                        current = activeModal,
+                                        target = BookImportModal.Settings(BookImportSettingsTab.Filter),
+                                        stage = state.stage
+                                    )
+                                }
+                            }
                         },
                         onOpenFilePicker = onOpenFilePicker
                     )
@@ -441,8 +546,12 @@ fun BookImportContent(
                             selectedUris = state.selectedUris,
                             collapsedGroupKeys = collapsedGroupKeys,
                             filePickerEnabled = !state.isBusy,
+                            isCloudScanning = state.isCloudScanning,
+                            hasPendingDriveAuth = state.pendingDriveAuthIntent != null,
+                            cloudScanErrors = state.cloudScanErrors,
                             contentPadding = contentPadding,
                             onOpenFilePicker = onOpenFilePicker,
+                            onLaunchDriveAuth = onLaunchDriveAuth,
                             onToggleExpandGroup = { key ->
                                 collapsedGroupKeys = if (key in collapsedGroupKeys) {
                                     collapsedGroupKeys - key
@@ -451,7 +560,8 @@ fun BookImportContent(
                                 }
                             },
                             onToggleBook = onToggleBook,
-                            onToggleGroup = onToggleGroup
+                            onToggleGroup = onToggleGroup,
+                            onOpenCloudDownloads = onOpenCloudDownloads
                         )
                     }
                 }
@@ -492,6 +602,8 @@ fun BookImportContent(
                 settings = mgmtSettings,
                 initialTab = modal.initialTab,
                 persistedUris = resolvedPersistedUris,
+                isWebDavConfigured = state.isWebDavConfigured,
+                isGoogleConfigured = state.isGoogleDriveConfigured,
                 onImportGroupByDirectoryChange = onUpdateImportGroupByDirectory,
                 onImportSortByChange = onUpdateImportSortBy,
                 onImportSortOrderChange = onUpdateImportSortOrder,
@@ -500,8 +612,26 @@ fun BookImportContent(
                 onMinFileSizeKbChange = onMinFileSizeKbChange,
                 onRequestAddScanDirectory = onRequestAddScanDirectory,
                 onRemoveScanDirectory = onRemoveScanDirectory,
+                onRequestAddCloudScanDirectory = { serviceType ->
+                    activeModal = BookImportModal.PickCloudDirectory(serviceType)
+                },
+                onRemoveCloudScanDirectory = onRemoveCloudScanDirectory,
+                onNavigateToAccounts = {
+                    activeModal = BookImportModal.None
+                    onNavigateToAccounts()
+                },
                 onRequestAddExcludedDirectory = onRequestAddExcludedDirectory,
                 onRemoveExcludedDirectory = onRemoveExcludedDirectory,
+                onDismissRequest = { activeModal = BookImportModal.None }
+            )
+        }
+        is BookImportModal.PickCloudDirectory -> {
+            CloudDirectoryPickerSheet(
+                serviceType = modal.serviceType,
+                onDirectorySelected = { dir ->
+                    onAddCloudScanDirectory(dir)
+                    activeModal = BookImportModal.None
+                },
                 onDismissRequest = { activeModal = BookImportModal.None }
             )
         }
@@ -512,37 +642,26 @@ fun BookImportContent(
 private fun ImportTopBarActions(
     canSelect: Boolean,
     isAllSelected: Boolean,
-    hasSelection: Boolean,
     isBusy: Boolean,
     isImporting: Boolean,
-    onSelectAll: () -> Unit,
-    onClearSelection: () -> Unit,
+    onToggleSelectAll: () -> Unit,
     onRefreshScan: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     IconButton(
-        onClick = onSelectAll,
+        onClick = onToggleSelectAll,
         enabled = canSelect
     ) {
         Icon(
-            imageVector = Icons.Default.SelectAll,
-            contentDescription = stringResource(R.string.book_import_select_all),
+            imageVector = if (isAllSelected) Icons.Default.Deselect else Icons.Default.SelectAll,
+            contentDescription = stringResource(
+                if (isAllSelected) R.string.book_import_select_none else R.string.book_import_select_all
+            ),
             tint = if (isAllSelected) {
                 MaterialTheme.colorScheme.primary
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             }
-        )
-    }
-
-    IconButton(
-        onClick = onClearSelection,
-        enabled = canSelect && hasSelection
-    ) {
-        Icon(
-            imageVector = Icons.Default.Deselect,
-            contentDescription = stringResource(R.string.book_import_select_none),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 
@@ -572,11 +691,12 @@ private fun ImportTopBarActions(
 @Composable
 private fun ImportBottomBar(
     isImporting: Boolean,
+    selectedSourceFilter: ImportSourceFilter,
     selectedBookCount: Int,
     selectedCategoryIds: Set<Long>,
     categories: List<Category>,
     importEnabled: Boolean,
-    onBack: () -> Unit,
+    onSelectSourceFilter: (ImportSourceFilter) -> Unit,
     onToggleCategory: (Long) -> Unit,
     onAddCategoryClick: () -> Unit,
     onConfirmImport: () -> Unit
@@ -594,12 +714,11 @@ private fun ImportBottomBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(
-                onClick = onBack,
-                enabled = !isImporting
-            ) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            ImportSourceMenuButton(
+                selectedSourceFilter = selectedSourceFilter,
+                enabled = !isImporting,
+                onSelectSourceFilter = onSelectSourceFilter
+            )
 
             ImportSplitButton(
                 selectedBookCount = selectedBookCount,
@@ -613,6 +732,93 @@ private fun ImportBottomBar(
             )
         }
     }
+}
+
+@Composable
+private fun ImportSourceMenuButton(
+    selectedSourceFilter: ImportSourceFilter,
+    enabled: Boolean,
+    onSelectSourceFilter: (ImportSourceFilter) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (menuExpanded) 180f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "source_filter_arrow_rotation"
+    )
+
+    Box(modifier = modifier) {
+        TextButton(
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                menuExpanded = !menuExpanded
+            },
+            enabled = enabled,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Icon(
+                imageVector = selectedSourceFilter.sourceIcon(),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = stringResource(selectedSourceFilter.labelRes()),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.width(2.dp))
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.cloud_import_source_menu_title),
+                modifier = Modifier
+                    .size(18.dp)
+                    .graphicsLayer {
+                        rotationZ = arrowRotation
+                        transformOrigin = TransformOrigin.Center
+                    }
+            )
+        }
+
+        AperirePopoverMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            title = stringResource(R.string.cloud_import_source_menu_title),
+            alignment = PopoverAlignment.Start,
+            width = 220.dp,
+            gap = 8.dp,
+            maxHeight = 260.dp,
+        ) {
+            ImportSourceFilter.entries.forEach { option ->
+                AperireMenuItem(
+                    text = stringResource(option.labelRes()),
+                    selected = option == selectedSourceFilter,
+                    onClick = {
+                        menuExpanded = false
+                        onSelectSourceFilter(option)
+                    }
+                )
+            }
+        }
+    }
+}
+
+private fun ImportSourceFilter.labelRes(): Int = when (this) {
+    ImportSourceFilter.All -> R.string.cloud_import_source_all
+    ImportSourceFilter.Local -> R.string.cloud_import_source_local
+    ImportSourceFilter.WebDAV -> R.string.cloud_import_source_webdav
+    ImportSourceFilter.GoogleDrive -> R.string.cloud_import_source_google_drive
+}
+
+private fun ImportSourceFilter.sourceIcon() = when (this) {
+    ImportSourceFilter.All -> Icons.Rounded.AllInbox
+    ImportSourceFilter.Local -> Icons.Rounded.Smartphone
+    ImportSourceFilter.WebDAV -> Icons.Rounded.Cloud
+    ImportSourceFilter.GoogleDrive -> Icons.Rounded.AddToDrive
 }
 
 @Composable
@@ -693,13 +899,20 @@ private fun ImportCandidateList(
     selectedUris: Set<String>,
     collapsedGroupKeys: Set<String>,
     filePickerEnabled: Boolean,
+    isCloudScanning: Boolean,
+    hasPendingDriveAuth: Boolean,
+    cloudScanErrors: Map<CloudServiceType, String>,
     contentPadding: PaddingValues,
     onOpenFilePicker: () -> Unit,
+    onLaunchDriveAuth: () -> Unit,
     onToggleExpandGroup: (String) -> Unit,
     onToggleBook: (String, Boolean) -> Unit,
-    onToggleGroup: (Set<String>, Boolean) -> Unit
+    onToggleGroup: (Set<String>, Boolean) -> Unit,
+    onOpenCloudDownloads: () -> Unit = {}
 ) {
     val manualGroupLabel = stringResource(R.string.book_import_files_group)
+    val webDavSourceLabel = stringResource(R.string.cloud_import_source_webdav)
+    val googleDriveSourceLabel = stringResource(R.string.cloud_import_source_google_drive)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -712,6 +925,103 @@ private fun ImportCandidateList(
                 enabled = filePickerEnabled,
                 modifier = Modifier.padding(bottom = SECTION_GROUP_GAP)
             )
+        }
+
+        if (isCloudScanning) {
+            item(key = "_cloud_scanning_banner", contentType = "cloud_status_banner") {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = SECTION_GROUP_GAP)
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.cloud_import_scanning_cloud),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LinearWavyProgressIndicator(
+                            wavelength = 24.dp,
+                            waveSpeed = 12.dp,
+                            amplitude = 0.8f,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+
+        if (hasPendingDriveAuth) {
+            item(key = "_drive_auth_banner", contentType = "cloud_status_banner") {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = SECTION_GROUP_GAP)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LockOpen,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.cloud_import_drive_auth_title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilledTonalButton(
+                            onClick = onLaunchDriveAuth,
+                            shape = PillShape
+                        ) {
+                            Text(text = stringResource(R.string.cloud_import_drive_auth_action))
+                        }
+                    }
+                }
+            }
+        }
+
+        if (cloudScanErrors.isNotEmpty()) {
+            item(key = "_cloud_error_banner", contentType = "cloud_status_banner") {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = SECTION_GROUP_GAP)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudOff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.cloud_import_scan_partial_error),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
         }
 
         when (layout) {
@@ -731,7 +1041,8 @@ private fun ImportCandidateList(
                         selectedUris = selectedUris,
                         onToggleExpand = { onToggleExpandGroup("_manual") },
                         onToggleBook = onToggleBook,
-                        onToggleAllInGroup = onToggleGroup
+                        onToggleAllInGroup = onToggleGroup,
+                        onOpenCloudDownloads = onOpenCloudDownloads
                     )
                 }
 
@@ -748,7 +1059,8 @@ private fun ImportCandidateList(
                             selectedUris = selectedUris,
                             onToggleExpand = { onToggleExpandGroup("/") },
                             onToggleBook = onToggleBook,
-                            onToggleAllInGroup = onToggleGroup
+                            onToggleAllInGroup = onToggleGroup,
+                            onOpenCloudDownloads = onOpenCloudDownloads
                         )
                     } else {
                         itemsIndexed(
@@ -764,6 +1076,7 @@ private fun ImportCandidateList(
                                     count = layout.standaloneBooks.size
                                 ),
                                 onToggle = { checked -> onToggleBook(book.uriString, checked) },
+                                onOpenCloudDownloads = onOpenCloudDownloads,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -772,18 +1085,25 @@ private fun ImportCandidateList(
 
                 layout.groups.forEachIndexed { groupIdx, group ->
                     val isLastGroup = groupIdx == layout.groups.lastIndex
+                    val sectionKey = group.serviceType?.let { "${it.name}:${group.directoryName}" } ?: group.directoryName
+                    val displayFolderName = when (group.serviceType) {
+                        CloudServiceType.WebDAV -> "$webDavSourceLabel · ${group.directoryName}"
+                        CloudServiceType.GoogleDrive -> "$googleDriveSourceLabel · ${group.directoryName}"
+                        null -> group.directoryName
+                    }
                     importFolderSection(
-                        sectionKey = group.directoryName,
-                        folderName = group.directoryName,
+                        sectionKey = sectionKey,
+                        folderName = displayFolderName,
                         books = group.books,
                         selectableUris = group.selectableUris,
-                        isFilePath = true,
-                        isExpanded = group.directoryName !in collapsedGroupKeys,
+                        isFilePath = group.serviceType == null,
+                        isExpanded = sectionKey !in collapsedGroupKeys,
                         addSectionBottomGap = !isLastGroup,
                         selectedUris = selectedUris,
-                        onToggleExpand = { onToggleExpandGroup(group.directoryName) },
+                        onToggleExpand = { onToggleExpandGroup(sectionKey) },
                         onToggleBook = onToggleBook,
-                        onToggleAllInGroup = onToggleGroup
+                        onToggleAllInGroup = onToggleGroup,
+                        onOpenCloudDownloads = onOpenCloudDownloads
                     )
                 }
             }
@@ -801,6 +1121,7 @@ private fun ImportCandidateList(
                             count = layout.books.size
                         ),
                         onToggle = { checked -> onToggleBook(book.uriString, checked) },
+                        onOpenCloudDownloads = onOpenCloudDownloads,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -821,7 +1142,8 @@ private fun LazyListScope.importFolderSection(
     selectedUris: Set<String>,
     onToggleExpand: () -> Unit,
     onToggleBook: (String, Boolean) -> Unit,
-    onToggleAllInGroup: (Set<String>, Boolean) -> Unit
+    onToggleAllInGroup: (Set<String>, Boolean) -> Unit,
+    onOpenCloudDownloads: () -> Unit = {}
 ) {
     item(key = "hdr_$sectionKey", contentType = "import_group_header") {
         val selectedCount = remember(selectedUris, selectableUris) {
@@ -864,6 +1186,7 @@ private fun LazyListScope.importFolderSection(
                     count = totalSectionCount
                 ),
                 onToggle = { checked -> onToggleBook(book.uriString, checked) },
+                onOpenCloudDownloads = onOpenCloudDownloads,
                 modifier = Modifier
                     .fillMaxWidth()
                     .animateItem(
@@ -1086,11 +1409,18 @@ private fun ImportFolderHeaderItem(
         onLongClick = if (canToggle) toggleFolder else null,
         shapes = baseHeaderShapes,
         leadingContent = {
-            TriStateCheckbox(
-                state = toggleState,
-                onClick = toggleFolder,
-                enabled = canToggle
-            )
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides IMPORT_LEADING_SLOT_SIZE) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(IMPORT_LEADING_SLOT_SIZE)
+                ) {
+                    TriStateCheckbox(
+                        state = toggleState,
+                        onClick = toggleFolder,
+                        enabled = canToggle
+                    )
+                }
+            }
         },
         content = {
             Text(
@@ -1157,15 +1487,19 @@ private fun ImportFolderHeaderItem(
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun BookCandidateListItem(
     book: ImportCandidateBook,
     isChecked: Boolean,
     onToggle: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenCloudDownloads: () -> Unit = {},
     shapes: ListItemShapes = LocalSegmentedListItemShapes.current ?: ListItemDefaults.shapes()
 ) {
     val isAlreadyExists = book.isAlreadyInBookshelf
+    val isInActiveTransfer = book.isInActiveTransfer
+    val isFailedTransfer = !isAlreadyExists && book.transferStatus == CloudDownloadStatus.Failed
 
     val titleColor = if (isAlreadyExists) {
         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
@@ -1199,17 +1533,117 @@ private fun BookCandidateListItem(
     }
 
     ExpressiveSegmentedListItem(
-        onClick = if (!isAlreadyExists) {
-            { onToggle(!isChecked) }
-        } else null,
+        onClick = when {
+            isInActiveTransfer -> onOpenCloudDownloads
+            book.isSelectable -> {
+                { onToggle(!isChecked) }
+            }
+            else -> null
+        },
         shapes = shapes,
         leadingContent = {
-            Checkbox(
-                checked = if (isAlreadyExists) false else isChecked,
-                onCheckedChange = if (!isAlreadyExists) onToggle else null,
-                enabled = !isAlreadyExists
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(IMPORT_LEADING_SLOT_SIZE)
+            ) {
+                if (isInActiveTransfer) {
+                    val density = LocalDensity.current
+                    val strokePx = with(density) { CANDIDATE_PROGRESS_STROKE.toPx() }
+                    val ringStroke = remember(strokePx) {
+                        Stroke(width = strokePx, cap = StrokeCap.Round)
+                    }
+                    when (book.transferStatus) {
+                        CloudDownloadStatus.Downloading -> {
+                            val p = book.transferProgress
+                            if (p != null) {
+                                val animP by animateFloatAsState(
+                                    targetValue = p.coerceIn(0f, 1f),
+                                    animationSpec = MotionTokens.SmoothPlacementFloat,
+                                    label = "candidate_transfer_progress"
+                                )
+                                CircularWavyProgressIndicator(
+                                    progress = { animP },
+                                    stroke = ringStroke,
+                                    trackStroke = ringStroke,
+                                    wavelength = 9.dp,
+                                    waveSpeed = 3.5.dp,
+                                    amplitude = { prog -> if (prog <= 0.01f || prog >= 0.99f) 0f else 0.35f },
+                                    modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
+                                )
+                            } else {
+                                CircularWavyProgressIndicator(
+                                    stroke = ringStroke,
+                                    trackStroke = ringStroke,
+                                    wavelength = 9.dp,
+                                    waveSpeed = 3.5.dp,
+                                    amplitude = 0.35f,
+                                    modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
+                                )
+                            }
+                        }
+                        CloudDownloadStatus.Importing -> {
+                            CircularWavyProgressIndicator(
+                                stroke = ringStroke,
+                                trackStroke = ringStroke,
+                                wavelength = 9.dp,
+                                waveSpeed = 3.5.dp,
+                                amplitude = 0.35f,
+                                modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
+                            )
+                        }
+                        CloudDownloadStatus.Paused -> {
+                            val pausedProgress = (book.transferProgress ?: 0f).coerceIn(0f, 1f)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
+                            ) {
+                                CircularWavyProgressIndicator(
+                                    progress = { pausedProgress },
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    stroke = ringStroke,
+                                    trackStroke = ringStroke,
+                                    wavelength = 9.dp,
+                                    waveSpeed = 3.5.dp,
+                                    amplitude = { 0f },
+                                    modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.Pause,
+                                    contentDescription = stringResource(R.string.cloud_downloads_status_paused),
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                            }
+                        }
+                        else -> {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = stringResource(R.string.cloud_downloads_status_queued),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Checkbox(
+                        checked = if (!book.isSelectable) false else isChecked,
+                        onCheckedChange = null,
+                        enabled = book.isSelectable
+                    )
+                }
+            }
         },
+        trailingContent = if (isInActiveTransfer) {
+            {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = stringResource(R.string.cloud_downloads_title),
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        } else null,
         supportingContent = null,
         content = {
             Column(
@@ -1252,6 +1686,89 @@ private fun BookCandidateListItem(
                             color = sizeContentColor,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
+                    }
+                    if (isInActiveTransfer) {
+                        val badgeLabel = when (book.transferStatus) {
+                            CloudDownloadStatus.Downloading -> {
+                                val pct = book.transferProgress?.let { (it * 100f).roundToInt().coerceIn(0, 100) }
+                                if (pct != null) {
+                                    stringResource(R.string.cloud_import_badge_downloading_pct, pct)
+                                } else {
+                                    stringResource(R.string.cloud_downloads_status_downloading)
+                                }
+                            }
+                            CloudDownloadStatus.Importing -> stringResource(R.string.cloud_downloads_status_importing)
+                            CloudDownloadStatus.Paused -> {
+                                val pct = book.transferProgress?.let { (it * 100f).roundToInt().coerceIn(0, 100) }
+                                if (pct != null) {
+                                    stringResource(R.string.cloud_import_badge_paused_pct, pct)
+                                } else {
+                                    stringResource(R.string.cloud_downloads_status_paused)
+                                }
+                            }
+                            else -> stringResource(R.string.cloud_downloads_status_queued)
+                        }
+                        val badgeContainer = when (book.transferStatus) {
+                            CloudDownloadStatus.Downloading,
+                            CloudDownloadStatus.Importing -> MaterialTheme.colorScheme.primaryContainer
+                            else -> MaterialTheme.colorScheme.secondaryContainer
+                        }
+                        val badgeContent = when (book.transferStatus) {
+                            CloudDownloadStatus.Downloading,
+                            CloudDownloadStatus.Importing -> MaterialTheme.colorScheme.onPrimaryContainer
+                            else -> MaterialTheme.colorScheme.onSecondaryContainer
+                        }
+                        Surface(
+                            shape = PillShape,
+                            color = badgeContainer
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = badgeContent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    } else if (isFailedTransfer) {
+                        Surface(
+                            shape = PillShape,
+                            color = MaterialTheme.colorScheme.errorContainer
+                        ) {
+                            Text(
+                                text = stringResource(R.string.cloud_downloads_status_failed),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    } else {
+                        book.cloudSource?.let { cloud ->
+                            Surface(
+                                shape = PillShape,
+                                color = if (isAlreadyExists) {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                }
+                            ) {
+                                Text(
+                                    text = when (cloud.serviceType) {
+                                        CloudServiceType.WebDAV -> stringResource(R.string.cloud_import_source_webdav)
+                                        CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_source_google_drive)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (isAlreadyExists) {
+                                        MaterialTheme.colorScheme.outline
+                                    } else {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    },
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
                     if (book.formattedDate != null) {
                         Spacer(modifier = Modifier.weight(1f))

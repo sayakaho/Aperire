@@ -1,5 +1,6 @@
 package com.dollchestra.aperire
 
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -15,11 +16,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.remote.CloudImportForegroundService
 import com.dollchestra.aperire.ui.navigation.AperireNavigation
 import com.dollchestra.aperire.ui.reader.LocalVolumeKeyDispatcher
 import com.dollchestra.aperire.ui.reader.VolumeKeyManager
@@ -33,7 +36,21 @@ class MainActivity : ComponentActivity() {
 
     private val volumeKeyManager = VolumeKeyManager()
     private var isSplashCleared by mutableStateOf(false)
+    private var openCloudDownloadsTrigger by mutableIntStateOf(0)
     private var splashWatchdog: Runnable? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(CloudImportForegroundService.EXTRA_OPEN_CLOUD_DOWNLOADS, false) == true) {
+            intent.removeExtra(CloudImportForegroundService.EXTRA_OPEN_CLOUD_DOWNLOADS)
+            openCloudDownloadsTrigger += 1
+        }
+    }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (volumeKeyManager.handleKeyEvent(keyCode, isDown = true)) {
@@ -70,6 +87,8 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        handleLaunchIntent(intent)
+
         val appearanceStore = AppDataRegistry.appearanceSettingsStore(applicationContext)
 
         setContent {
@@ -99,7 +118,10 @@ class MainActivity : ComponentActivity() {
                     LocalVolumeKeyDispatcher provides volumeKeyManager,
                     LocalStartupSplashCleared provides isSplashCleared,
                 ) {
-                    AperireNavigation(appearanceSettings = appearanceSettings)
+                    AperireNavigation(
+                        appearanceSettings = appearanceSettings,
+                        openCloudDownloadsTrigger = openCloudDownloadsTrigger,
+                    )
                 }
             }
         }

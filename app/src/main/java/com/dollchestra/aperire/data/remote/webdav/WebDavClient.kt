@@ -1,13 +1,18 @@
 package com.dollchestra.aperire.data.remote.webdav
 
 import com.dollchestra.aperire.data.remote.RemoteBodyException
+import com.dollchestra.aperire.data.remote.RemoteFileEntry
 import com.dollchestra.aperire.data.remote.RemoteNetworkException
 import com.dollchestra.aperire.data.remote.RemoteSyncException
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -16,12 +21,19 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.BufferedSink
 import okio.source
+import org.w3c.dom.Element
+import org.xml.sax.InputSource
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.io.StringReader
 import java.net.URLDecoder
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * WebDAV 协议轻量网络通信客户端。
@@ -36,16 +48,30 @@ class WebDavClient(
         private const val MAX_UPLOAD_ATTEMPTS = 2
         private const val HTTP_CREATED = 201
         private const val HTTP_NO_CONTENT = 204
+        private const val HTTP_PARTIAL_CONTENT = 206
         private const val HTTP_MULTI_STATUS = 207
         private const val HTTP_UNAUTHORIZED = 401
         private const val HTTP_FORBIDDEN = 403
         private const val HTTP_NOT_FOUND = 404
         private const val HTTP_METHOD_NOT_ALLOWED = 405
         private const val HTTP_CONFLICT = 409
+        private const val HTTP_RANGE_NOT_SATISFIABLE = 416
+        private const val STREAM_BUFFER_SIZE = 32 * 1024
+        private const val PROGRESS_EMIT_INTERVAL_MS = 120L
         private val HREF_REGEX = Regex("""<(?:\w+:)?href[^>]*>(.*?)</(?:\w+:)?href>""", RegexOption.IGNORE_CASE)
         private val JsonMediaType = "application/json; charset=utf-8".toMediaType()
+        private val XmlMediaType = "application/xml; charset=utf-8".toMediaType()
         private val BinaryMediaType = "application/octet-stream".toMediaType()
         private val EmptyRequestBody = ByteArray(0).toRequestBody(null, 0, 0)
+        private const val PROPFIND_LIST_BODY = """<?xml version="1.0" encoding="utf-8"?>
+<d:propfind xmlns:d="DAV:">
+  <d:prop>
+    <d:displayname/>
+    <d:resourcetype/>
+    <d:getcontentlength/>
+    <d:getlastmodified/>
+  </d:prop>
+</d:propfind>"""
 
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -523,4 +549,275 @@ class WebDavClient(
 
     private fun buildBasicAuthHeader(config: WebDavConfig): String =
         Credentials.basic(config.username.trim(), config.password)
+
+    /**
+     * 基于服务器根路径（不拼接同步专用 `rootDirectory`）列出用户自管目录的直接子项元数据。
+     */
+    suspend fun listDirectoryEntries(
+        config: WebDavConfig,
+        pathFromBase: String = ""
+    ): Result<List<RemoteFileEntry>> = withContext(Dispatchers.IO) {
+        if (!config.isValid) {
+            return@withContext Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
+        }
+
+        val targetUrl = buildEncodedUrl(config.normalizedBaseUrl, pathFromBase, trailingSlash = true)
+            ?: return@withContext Result.failure(RemoteBodyException("Invalid WebDAV server URL"))
+        val baseUrl = runCatching { config.normalizedBaseUrl.toHttpUrl() }.getOrNull()
+            ?: return@withContext Result.failure(RemoteBodyException("Invalid WebDAV server URL"))
+        val credential = buildBasicAuthHeader(config)
+
+        try {
+            val request = Request.Builder()
+                .url(targetUrl)
+                .header("Authorization", credential)
+                .header("Depth", "1")
+                .method("PROPFIND", PROPFIND_LIST_BODY.toRequestBody(XmlMediaType))
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                if (response.code == HTTP_NOT_FOUND) {
+                    return@withContext Result.success(emptyList())
+                }
+                if (!response.isSuccessful && response.code != HTTP_MULTI_STATUS) {
+                    return@withContext Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+                }
+                val xmlBody = response.body?.string().orEmpty()
+                val entries = parseWebDavPropfindXml(
+                    xmlBody = xmlBody,
+                    baseUrlEncodedPath = baseUrl.encodedPath,
+                    requestedPathFromBase = pathFromBase
+                )
+                Result.success(entries)
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
+        }
+    }
+
+    /**
+     * 基于服务器根路径流式下载指定远端文件，支持断点续传（HTTP Range）与字节进度回调。
+     */
+    suspend fun downloadAbsoluteFileWithProgress(
+        config: WebDavConfig,
+        pathFromBase: String,
+        targetFile: File,
+        resumeFromExisting: Boolean = false,
+        deletePartialOnCancel: Boolean = false,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!config.isValid) {
+            return@withContext Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
+        }
+        val targetUrl = buildEncodedUrl(config.normalizedBaseUrl, pathFromBase, trailingSlash = false)
+            ?: return@withContext Result.failure(RemoteBodyException("Invalid WebDAV file URL"))
+        val credential = buildBasicAuthHeader(config)
+        val existingBytes = if (resumeFromExisting && targetFile.isFile) targetFile.length() else 0L
+
+        val requestBuilder = Request.Builder()
+            .url(targetUrl)
+            .header("Authorization", credential)
+            .get()
+        if (existingBytes > 0L) {
+            requestBuilder.header("Range", "bytes=$existingBytes-")
+        }
+
+        val call = okHttpClient.newCall(requestBuilder.build())
+        try {
+            call.execute().use { response ->
+                if (response.code == HTTP_RANGE_NOT_SATISFIABLE && existingBytes > 0L) {
+                    targetFile.delete()
+                    return@withContext downloadAbsoluteFileWithProgress(
+                        config = config,
+                        pathFromBase = pathFromBase,
+                        targetFile = targetFile,
+                        resumeFromExisting = false,
+                        deletePartialOnCancel = deletePartialOnCancel,
+                        onProgress = onProgress
+                    )
+                }
+                if (!response.isSuccessful && response.code != HTTP_PARTIAL_CONTENT) {
+                    return@withContext Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+                }
+                val body = response.body ?: return@withContext Result.failure(RemoteBodyException("Empty response body"))
+                val isAppending = response.code == HTTP_PARTIAL_CONTENT && existingBytes > 0L
+                val startOffset = if (isAppending) existingBytes else 0L
+                val contentLength = body.contentLength()
+                val totalBytes = if (contentLength > 0L) startOffset + contentLength else -1L
+
+                targetFile.parentFile?.mkdirs()
+                val buffer = ByteArray(STREAM_BUFFER_SIZE)
+                var downloaded = startOffset
+                var lastEmitTime = 0L
+
+                try {
+                    body.byteStream().use { input ->
+                        FileOutputStream(targetFile, isAppending).use { output ->
+                            onProgress(downloaded, totalBytes)
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                                downloaded += read
+                                val now = System.currentTimeMillis()
+                                if (now - lastEmitTime >= PROGRESS_EMIT_INTERVAL_MS) {
+                                    lastEmitTime = now
+                                    onProgress(downloaded, totalBytes)
+                                }
+                            }
+                            output.flush()
+                        }
+                    }
+                    onProgress(downloaded, totalBytes)
+                    Result.success(Unit)
+                } catch (ce: CancellationException) {
+                    call.cancel()
+                    if (deletePartialOnCancel) targetFile.delete()
+                    throw ce
+                } catch (t: Throwable) {
+                    targetFile.delete()
+                    throw t
+                }
+            }
+        } catch (ce: CancellationException) {
+            call.cancel()
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
+        }
+    }
+
+    private fun buildEncodedUrl(
+        normalizedBaseUrl: String,
+        pathFromBase: String,
+        trailingSlash: Boolean
+    ): HttpUrl? {
+        val base = runCatching { normalizedBaseUrl.toHttpUrl() }.getOrNull() ?: return null
+        val builder = base.newBuilder()
+        val segments = pathFromBase.split('/').filter { it.isNotEmpty() }
+        for (segment in segments) {
+            builder.addPathSegment(segment)
+        }
+        if (trailingSlash && segments.isNotEmpty()) {
+            builder.addPathSegment("")
+        }
+        return builder.build()
+    }
 }
+
+internal fun parseWebDavPropfindXml(
+    xmlBody: String,
+    baseUrlEncodedPath: String,
+    requestedPathFromBase: String
+): List<RemoteFileEntry> {
+    if (xmlBody.isBlank()) return emptyList()
+
+    val factory = DocumentBuilderFactory.newInstance().apply {
+        isNamespaceAware = true
+        runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+        runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+        runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+    }
+    val document = runCatching {
+        factory.newDocumentBuilder().parse(InputSource(StringReader(xmlBody)))
+    }.getOrNull() ?: return emptyList()
+
+    val decodedBasePath = decodeWebDavPath(baseUrlEncodedPath).trimEnd('/')
+    val normalizedRequested = requestedPathFromBase.trim().trim('/')
+    val requestedFullPath = when {
+        decodedBasePath.isEmpty() && normalizedRequested.isEmpty() -> ""
+        decodedBasePath.isEmpty() -> "/$normalizedRequested"
+        normalizedRequested.isEmpty() -> decodedBasePath
+        else -> "$decodedBasePath/$normalizedRequested"
+    }.trimEnd('/')
+
+    val responseNodes = document.getElementsByTagNameNS("*", "response")
+    val entries = mutableListOf<RemoteFileEntry>()
+    val seenPaths = mutableSetOf<String>()
+
+    for (i in 0 until responseNodes.length) {
+        val responseEl = responseNodes.item(i) as? Element ?: continue
+        val rawHref = responseEl.firstChildTextByLocalName("href")?.trim().orEmpty()
+        if (rawHref.isEmpty()) continue
+
+        val pathOnly = extractUrlPath(rawHref)
+        val isTrailingSlash = pathOnly.endsWith("/")
+        val decodedHrefPath = decodeWebDavPath(pathOnly).trimEnd('/')
+
+        // 跳过当前请求目录自身条目
+        if (decodedHrefPath.equals(requestedFullPath, ignoreCase = true)) continue
+
+        val relativeToBase = when {
+            decodedBasePath.isEmpty() -> decodedHrefPath
+            decodedHrefPath.startsWith("$decodedBasePath/", ignoreCase = true) ->
+                decodedHrefPath.substring(decodedBasePath.length)
+            decodedHrefPath.equals(decodedBasePath, ignoreCase = true) -> continue
+            else -> decodedHrefPath
+        }.let { if (it.startsWith("/")) it else "/$it" }
+
+        val cleanRel = relativeToBase.trimEnd('/')
+        if (cleanRel.isEmpty() || !seenPaths.add(cleanRel)) continue
+
+        val isCollection = responseEl.hasElementByLocalName("collection") || isTrailingSlash
+        val size = responseEl.firstChildTextByLocalName("getcontentlength")?.trim()?.toLongOrNull() ?: 0L
+        val lastModifiedMillis = responseEl.firstChildTextByLocalName("getlastmodified")
+            ?.trim()
+            ?.let(::parseHttpDateMillis)
+            ?: 0L
+        val fallbackName = cleanRel.substringAfterLast('/')
+        val displayName = responseEl.firstChildTextByLocalName("displayname")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && '/' !in it }
+            ?: fallbackName
+        if (displayName.isBlank()) continue
+
+        entries.add(
+            RemoteFileEntry(
+                idOrPath = cleanRel,
+                name = displayName,
+                isDirectory = isCollection,
+                size = if (isCollection) 0L else size,
+                lastModifiedMillis = lastModifiedMillis,
+                displayPath = cleanRel
+            )
+        )
+    }
+
+    return entries.sortedWith(
+        compareByDescending<RemoteFileEntry> { it.isDirectory }
+            .thenBy { it.name.lowercase() }
+    )
+}
+
+private fun extractUrlPath(rawHref: String): String {
+    val afterScheme = if ("://" in rawHref) {
+        val rest = rawHref.substringAfter("://")
+        val slashIndex = rest.indexOf('/')
+        if (slashIndex >= 0) rest.substring(slashIndex) else "/"
+    } else {
+        rawHref
+    }
+    return afterScheme.substringBefore('?').substringBefore('#')
+}
+
+private fun decodeWebDavPath(path: String): String =
+    runCatching { URLDecoder.decode(path.replace("+", "%2B"), Charsets.UTF_8.name()) }.getOrDefault(path)
+
+private fun parseHttpDateMillis(raw: String): Long =
+    runCatching { ZonedDateTime.parse(raw, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }
+        .recoverCatching { Instant.parse(raw).toEpochMilli() }
+        .getOrDefault(0L)
+
+private fun Element.firstChildTextByLocalName(localName: String): String? {
+    val nodes = getElementsByTagNameNS("*", localName)
+    for (i in 0 until nodes.length) {
+        val text = nodes.item(i)?.textContent
+        if (!text.isNullOrBlank()) return text
+    }
+    return null
+}
+
+private fun Element.hasElementByLocalName(localName: String): Boolean =
+    getElementsByTagNameNS("*", localName).length > 0

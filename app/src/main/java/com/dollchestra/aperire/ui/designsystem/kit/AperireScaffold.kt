@@ -38,6 +38,7 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +77,11 @@ enum class AperireTopBarTier {
     Primary,
     Secondary,
 }
+
+/**
+ * 可选顶栏前置动作槽位，由顶层导航容器按路由注入（例如设置子界面的全局云端下载进度图标）。
+ */
+val LocalScaffoldTopBarLeadingAction = compositionLocalOf<(@Composable RowScope.() -> Unit)?> { null }
 
 @Composable
 fun AperireTopBarTier.titleStyle(): androidx.compose.ui.text.TextStyle = when (this) {
@@ -309,7 +315,10 @@ fun AperireScaffold(
                         tier = tier,
                         onBack = onBack,
                         navigationIcon = navigationIcon,
-                        actions = actions,
+                        actions = {
+                            LocalScaffoldTopBarLeadingAction.current?.invoke(this)
+                            actions()
+                        },
                         scrollBehavior = if (tracksScroll) scrollBehavior else null,
                         modifier = Modifier.fillMaxWidth()
                     )

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.library.BookManagementSettings
+import com.dollchestra.aperire.domain.library.CloudScanDirectory
 import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.IOException
 
 private const val DATA_STORE_NAME = "book_management_settings"
@@ -35,8 +38,11 @@ class BookManagementSettingsStore(context: Context) {
     private val context: Context = context.applicationContext
     private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val json = Json { ignoreUnknownKeys = true }
+
     private object Keys {
         val SCAN_DIRECTORIES = stringPreferencesKey("scan_directories")
+        val CLOUD_SCAN_DIRECTORIES = stringPreferencesKey("cloud_scan_directories")
         val EXCLUDED_DIRECTORIES = stringPreferencesKey("excluded_directories")
         val SUPPORTED_EXTENSIONS = stringSetPreferencesKey("supported_extensions")
         val MIN_FILE_SIZE_KB = intPreferencesKey("min_file_size_kb")
@@ -47,6 +53,11 @@ class BookManagementSettingsStore(context: Context) {
         val IMPORT_SORT_BY = stringPreferencesKey("import_sort_by")
         val IMPORT_SORT_ORDER = stringPreferencesKey("import_sort_order")
         val HIDE_IMPORTED_BOOKS = booleanPreferencesKey("hide_imported_books")
+    }
+
+    private fun parseCloudDirectories(raw: String?): List<CloudScanDirectory> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<CloudScanDirectory>>(raw) }.getOrDefault(emptyList())
     }
 
     private fun parsePaths(raw: String?): List<String> {
@@ -91,6 +102,7 @@ class BookManagementSettingsStore(context: Context) {
         }
         .map { preferences ->
             val scanDirectories = parsePaths(preferences[Keys.SCAN_DIRECTORIES])
+            val cloudScanDirectories = parseCloudDirectories(preferences[Keys.CLOUD_SCAN_DIRECTORIES])
             val excludedDirectories = parsePaths(preferences[Keys.EXCLUDED_DIRECTORIES])
             val supportedExts = preferences[Keys.SUPPORTED_EXTENSIONS].orEmpty().ifEmpty { BookFormat.DEFAULT_EXTENSIONS }
             val minFileSizeKb = preferences[Keys.MIN_FILE_SIZE_KB] ?: BookManagementSettings.DEFAULT.minFileSizeKb
@@ -104,6 +116,7 @@ class BookManagementSettingsStore(context: Context) {
 
             BookManagementSettings(
                 scanDirectories = scanDirectories,
+                cloudScanDirectories = cloudScanDirectories,
                 excludedDirectories = excludedDirectories,
                 supportedExtensions = supportedExts,
                 minFileSizeKb = minFileSizeKb,
@@ -133,6 +146,29 @@ class BookManagementSettingsStore(context: Context) {
     suspend fun addScanDirectory(path: String) = addPath(Keys.SCAN_DIRECTORIES, path)
 
     suspend fun removeScanDirectory(path: String) = removePath(Keys.SCAN_DIRECTORIES, path)
+
+    suspend fun addCloudScanDirectory(directory: CloudScanDirectory) {
+        context.bookManagementDataStore.edit { preferences ->
+            val current = parseCloudDirectories(preferences[Keys.CLOUD_SCAN_DIRECTORIES])
+            val exists = current.any {
+                it.serviceType == directory.serviceType && it.remotePathOrId == directory.remotePathOrId
+            }
+            if (!exists) {
+                preferences[Keys.CLOUD_SCAN_DIRECTORIES] = json.encodeToString(current + directory)
+            }
+        }
+    }
+
+    suspend fun removeCloudScanDirectory(directoryId: String) {
+        if (directoryId.isBlank()) return
+        context.bookManagementDataStore.edit { preferences ->
+            val current = parseCloudDirectories(preferences[Keys.CLOUD_SCAN_DIRECTORIES])
+            val next = current.filterNot { it.id == directoryId }
+            if (next.size != current.size) {
+                preferences[Keys.CLOUD_SCAN_DIRECTORIES] = json.encodeToString(next)
+            }
+        }
+    }
 
     suspend fun addExcludedDirectory(path: String) = addPath(Keys.EXCLUDED_DIRECTORIES, path)
 

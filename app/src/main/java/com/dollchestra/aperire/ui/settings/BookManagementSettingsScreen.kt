@@ -37,8 +37,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -51,7 +53,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.FileSizeOption
+import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.ui.components.import.BookFormatFilterGrid
+import com.dollchestra.aperire.ui.components.import.CloudDirectoryListSection
+import com.dollchestra.aperire.ui.components.import.CloudDirectoryPickerSheet
 import com.dollchestra.aperire.ui.components.import.formatDisplayPath
 import com.dollchestra.aperire.ui.components.import.formatFileSizeLabel
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
@@ -69,6 +74,8 @@ private val FILE_SIZE_OPTIONS = FileSizeOption.PRESETS.map { it.sizeKb }
 sealed interface BookManagementAction {
     data object RequestAddScanDirectory : BookManagementAction
     data class RemoveScanDirectory(val path: String) : BookManagementAction
+    data class RequestAddCloudScanDirectory(val serviceType: CloudServiceType) : BookManagementAction
+    data class RemoveCloudScanDirectory(val directoryId: String) : BookManagementAction
     data object RequestAddExcludedDirectory : BookManagementAction
     data class RemoveExcludedDirectory(val path: String) : BookManagementAction
     data class ToggleExtension(val extension: String) : BookManagementAction
@@ -77,6 +84,7 @@ sealed interface BookManagementAction {
     data class ToggleSyncCloudOnRefresh(val enabled: Boolean) : BookManagementAction
     data class ToggleSingleFileDirectImport(val enabled: Boolean) : BookManagementAction
     data object NavigateToImport : BookManagementAction
+    data object NavigateToAccounts : BookManagementAction
     data object NavigateBack : BookManagementAction
 }
 
@@ -85,12 +93,16 @@ fun BookManagementSettingsScreen(
     viewModel: BookManagementSettingsViewModel,
     onBack: () -> Unit,
     onNavigateToImport: () -> Unit = {},
+    onNavigateToAccounts: () -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val persistedUris by viewModel.persistedUris.collectAsStateWithLifecycle()
+    val isWebDavConfigured by viewModel.isWebDavConfigured.collectAsStateWithLifecycle()
+    val isGoogleConfigured by viewModel.isGoogleConfigured.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    var pickingCloudService by remember { mutableStateOf<CloudServiceType?>(null) }
 
     val permissionRevokedMsg = stringResource(R.string.bookshelf_import_permission_revoked)
 
@@ -123,11 +135,15 @@ fun BookManagementSettingsScreen(
     BookManagementSettingsContent(
         settings = settings,
         persistedUris = persistedUris,
+        isWebDavConfigured = isWebDavConfigured,
+        isGoogleConfigured = isGoogleConfigured,
         onAction = { action ->
             when (action) {
                 BookManagementAction.NavigateBack -> onBack()
                 BookManagementAction.RequestAddScanDirectory -> scanDirLauncher.launch(null)
                 is BookManagementAction.RemoveScanDirectory -> viewModel.removeScanDirectory(action.path)
+                is BookManagementAction.RequestAddCloudScanDirectory -> pickingCloudService = action.serviceType
+                is BookManagementAction.RemoveCloudScanDirectory -> viewModel.removeCloudScanDirectory(action.directoryId)
                 BookManagementAction.RequestAddExcludedDirectory -> excludedDirLauncher.launch(null)
                 is BookManagementAction.RemoveExcludedDirectory -> viewModel.removeExcludedDirectory(action.path)
                 is BookManagementAction.ToggleExtension -> viewModel.toggleExtension(action.extension)
@@ -136,10 +152,22 @@ fun BookManagementSettingsScreen(
                 is BookManagementAction.ToggleSyncCloudOnRefresh -> viewModel.setSyncCloudOnRefresh(action.enabled)
                 is BookManagementAction.ToggleSingleFileDirectImport -> viewModel.setSingleFileDirectImport(action.enabled)
                 BookManagementAction.NavigateToImport -> onNavigateToImport()
+                BookManagementAction.NavigateToAccounts -> onNavigateToAccounts()
             }
         },
         snackbarHostState = snackbarHostState
     )
+
+    pickingCloudService?.let { serviceType ->
+        CloudDirectoryPickerSheet(
+            serviceType = serviceType,
+            onDirectorySelected = { dir ->
+                viewModel.addCloudScanDirectory(dir)
+                pickingCloudService = null
+            },
+            onDismissRequest = { pickingCloudService = null }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -147,6 +175,8 @@ fun BookManagementSettingsScreen(
 fun BookManagementSettingsContent(
     settings: BookManagementSettings,
     persistedUris: Set<String> = emptySet(),
+    isWebDavConfigured: Boolean = false,
+    isGoogleConfigured: Boolean = false,
     onAction: (BookManagementAction) -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     modifier: Modifier = Modifier
@@ -273,6 +303,32 @@ fun BookManagementSettingsContent(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(text = stringResource(R.string.book_management_add_scan_dir))
                 }
+            }
+
+            // 1.5 云端扫描目录
+            item(key = "cloud_scan_dirs_header") {
+                SectionHeader(title = stringResource(R.string.cloud_import_section_cloud_dirs))
+            }
+
+            item(key = "cloud_scan_dirs_section") {
+                CloudDirectoryListSection(
+                    directories = settings.cloudScanDirectories,
+                    isWebDavConfigured = isWebDavConfigured,
+                    isGoogleConfigured = isGoogleConfigured,
+                    onAddWebDavClick = {
+                        onAction(BookManagementAction.RequestAddCloudScanDirectory(CloudServiceType.WebDAV))
+                    },
+                    onAddGoogleDriveClick = {
+                        onAction(BookManagementAction.RequestAddCloudScanDirectory(CloudServiceType.GoogleDrive))
+                    },
+                    onRemoveClick = { id ->
+                        onAction(BookManagementAction.RemoveCloudScanDirectory(id))
+                    },
+                    onConfigureCloudAccounts = {
+                        onAction(BookManagementAction.NavigateToAccounts)
+                    },
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
             }
 
             // 2. 排除目录

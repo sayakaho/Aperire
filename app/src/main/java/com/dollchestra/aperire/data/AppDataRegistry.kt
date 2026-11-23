@@ -9,6 +9,8 @@ import com.dollchestra.aperire.data.preferences.LocalBackupSettingsStore
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
+import com.dollchestra.aperire.data.remote.CloudDirectoryScanner
+import com.dollchestra.aperire.data.remote.CloudImportTransferManager
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.sync.CloudAutoSyncManager
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
@@ -123,6 +125,23 @@ object AppDataRegistry {
                 settingsStore = readingSettingsStore
             )
         }
+        val cloudDirectoryScanner by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            CloudDirectoryScanner(
+                webDavConfigStore = webDavConfigStore,
+                googleAccountStore = googleAccountStore,
+                googleAuthManager = googleAuthManager
+            )
+        }
+        val cloudImportTransferManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            CloudImportTransferManager(
+                context = context,
+                bookLibraryService = bookLibraryService,
+                categoryRepository = categoryRepository,
+                webDavConfigStore = webDavConfigStore,
+                googleAccountStore = googleAccountStore,
+                googleAuthManager = googleAuthManager
+            )
+        }
     }
 
     private fun holder(context: Context): Holder {
@@ -176,4 +195,8 @@ object AppDataRegistry {
     fun appUpdateRepository(context: Context): AppUpdateRepository = holder(context).appUpdateRepository
 
     fun ttsPlaybackController(context: Context): TtsPlaybackController = holder(context).ttsPlaybackController
+
+    fun cloudDirectoryScanner(context: Context): CloudDirectoryScanner = holder(context).cloudDirectoryScanner
+
+    fun cloudImportTransferManager(context: Context): CloudImportTransferManager = holder(context).cloudImportTransferManager
 }

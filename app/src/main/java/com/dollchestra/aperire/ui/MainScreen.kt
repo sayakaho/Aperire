@@ -97,6 +97,7 @@ import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.UserAvatar
 import com.dollchestra.aperire.domain.system.WebDavConfig
+import com.dollchestra.aperire.ui.components.import.CloudDownloadTopBarAction
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveDockTabItem
@@ -336,6 +337,12 @@ fun MainScreen(
 
     val appearanceStore = remember(context) { AppDataRegistry.appearanceSettingsStore(context.applicationContext) }
     val currentDarkMode by rememberUpdatedState(appearanceSettings.darkMode)
+    val onOpenCloudDownloads: () -> Unit = remember(onAction, focusManager) {
+        {
+            focusManager.clearFocus()
+            onAction(MainNavAction.OpenCloudDownloads)
+        }
+    }
     val onToggleTheme: () -> Unit = remember(appearanceStore, coroutineScope) {
         {
             coroutineScope.launch {
@@ -343,8 +350,11 @@ fun MainScreen(
             }
         }
     }
-    val themeToggleAction: @Composable RowScope.() -> Unit = remember(onToggleTheme) {
+    val themeToggleAction: @Composable RowScope.() -> Unit = remember(onToggleTheme, onOpenCloudDownloads) {
         {
+            CloudDownloadTopBarAction(
+                onClick = onOpenCloudDownloads,
+            )
             ThemeModeIconButton(
                 darkMode = currentDarkMode,
                 onToggle = onToggleTheme,

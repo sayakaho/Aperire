@@ -27,9 +27,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookManagementSettings
+import com.dollchestra.aperire.domain.library.CloudScanDirectory
 import com.dollchestra.aperire.domain.library.FileSizeOption
 import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
+import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupSwitcher
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
@@ -38,6 +40,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.SortOptionsSection
 import com.dollchestra.aperire.ui.components.import.BookFormatFilterGrid
+import com.dollchestra.aperire.ui.components.import.CloudDirectoryListSection
 import com.dollchestra.aperire.ui.components.import.DirectoryListSection
 import com.dollchestra.aperire.ui.components.import.formatFileSizeLabel
 import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
@@ -75,6 +78,8 @@ fun BookImportSettingsBottomSheet(
     settings: BookManagementSettings,
     initialTab: BookImportSettingsTab = BookImportSettingsTab.Sort,
     persistedUris: Set<String> = emptySet(),
+    isWebDavConfigured: Boolean = false,
+    isGoogleConfigured: Boolean = false,
     onImportGroupByDirectoryChange: (Boolean) -> Unit,
     onImportSortByChange: (ImportSortBy) -> Unit,
     onImportSortOrderChange: (ImportSortOrder) -> Unit,
@@ -83,6 +88,9 @@ fun BookImportSettingsBottomSheet(
     onMinFileSizeKbChange: (Int) -> Unit,
     onRequestAddScanDirectory: () -> Unit,
     onRemoveScanDirectory: (String) -> Unit,
+    onRequestAddCloudScanDirectory: (CloudServiceType) -> Unit = {},
+    onRemoveCloudScanDirectory: (String) -> Unit = {},
+    onNavigateToAccounts: () -> Unit = {},
     onRequestAddExcludedDirectory: () -> Unit,
     onRemoveExcludedDirectory: (String) -> Unit,
     onDismissRequest: () -> Unit
@@ -149,10 +157,16 @@ fun BookImportSettingsBottomSheet(
                         BookImportSettingsTab.Directories -> {
                             ImportDirectoriesSettingsTabContent(
                                 scanDirectories = settings.scanDirectories,
+                                cloudScanDirectories = settings.cloudScanDirectories,
                                 excludedDirectories = settings.excludedDirectories,
                                 persistedUris = persistedUris,
+                                isWebDavConfigured = isWebDavConfigured,
+                                isGoogleConfigured = isGoogleConfigured,
                                 onRequestAddScanDirectory = onRequestAddScanDirectory,
                                 onRemoveScanDirectory = onRemoveScanDirectory,
+                                onRequestAddCloudScanDirectory = onRequestAddCloudScanDirectory,
+                                onRemoveCloudScanDirectory = onRemoveCloudScanDirectory,
+                                onNavigateToAccounts = onNavigateToAccounts,
                                 onRequestAddExcludedDirectory = onRequestAddExcludedDirectory,
                                 onRemoveExcludedDirectory = onRemoveExcludedDirectory
                             )
@@ -269,10 +283,16 @@ private fun ImportFilterSettingsTabContent(
 @Composable
 private fun ImportDirectoriesSettingsTabContent(
     scanDirectories: List<String>,
+    cloudScanDirectories: List<CloudScanDirectory>,
     excludedDirectories: List<String>,
     persistedUris: Set<String>,
+    isWebDavConfigured: Boolean,
+    isGoogleConfigured: Boolean,
     onRequestAddScanDirectory: () -> Unit,
     onRemoveScanDirectory: (String) -> Unit,
+    onRequestAddCloudScanDirectory: (CloudServiceType) -> Unit,
+    onRemoveCloudScanDirectory: (String) -> Unit,
+    onNavigateToAccounts: () -> Unit,
     onRequestAddExcludedDirectory: () -> Unit,
     onRemoveExcludedDirectory: (String) -> Unit
 ) {
@@ -286,6 +306,18 @@ private fun ImportDirectoriesSettingsTabContent(
         persistedUris = persistedUris,
         onAddClick = onRequestAddScanDirectory,
         onRemoveClick = onRemoveScanDirectory
+    )
+
+    SectionHeader(title = stringResource(R.string.cloud_import_section_cloud_dirs))
+
+    CloudDirectoryListSection(
+        directories = cloudScanDirectories,
+        isWebDavConfigured = isWebDavConfigured,
+        isGoogleConfigured = isGoogleConfigured,
+        onAddWebDavClick = { onRequestAddCloudScanDirectory(CloudServiceType.WebDAV) },
+        onAddGoogleDriveClick = { onRequestAddCloudScanDirectory(CloudServiceType.GoogleDrive) },
+        onRemoveClick = onRemoveCloudScanDirectory,
+        onConfigureCloudAccounts = onNavigateToAccounts
     )
 
     SectionHeader(title = stringResource(R.string.book_management_section_excluded_dirs))
