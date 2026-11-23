@@ -38,8 +38,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Swipe
 import androidx.compose.material.icons.filled.SwipeVertical
 import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -79,6 +77,8 @@ import com.dollchestra.aperire.domain.reader.PageTurnAnimation
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
+import com.dollchestra.aperire.ui.designsystem.kit.AperireDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireDialogConfirmButton
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
@@ -740,33 +740,47 @@ private fun CustomTapGridEditorDialog(
 
     val haptic = LocalHapticFeedback.current
 
-    AlertDialog(
+    AperireDialog(
+        title = stringResource(R.string.reader_settings_tap_zone_custom),
+        icon = Icons.Default.TouchApp,
         onDismissRequest = onDismiss,
-        shape = CardShape,
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        confirmButton = {
+            AperireDialogConfirmButton(
+                text = stringResource(R.string.reader_settings_tap_zone_save),
+                onClick = { onSave(x1, x2, y1, y2, actions) }
+            )
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    x1 = ReadingSettings.DEFAULT.customTapGridX1
+                    x2 = ReadingSettings.DEFAULT.customTapGridX2
+                    y1 = ReadingSettings.DEFAULT.customTapGridY1
+                    y2 = ReadingSettings.DEFAULT.customTapGridY2
+                    actions = DEFAULT_CUSTOM_TAP_GRID_ACTIONS
+                },
+                shape = PillShape
             ) {
                 Icon(
-                    imageVector = Icons.Default.TouchApp,
+                    imageVector = Icons.Default.Refresh,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
                 )
+                Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = stringResource(R.string.reader_settings_tap_zone_custom),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    text = stringResource(R.string.reader_settings_tap_zone_reset_grid),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium
                 )
             }
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+        }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
                 Text(
                     text = stringResource(R.string.reader_settings_tap_zone_edit_hint),
                     style = MaterialTheme.typography.bodySmall,
@@ -889,32 +903,7 @@ private fun CustomTapGridEditorDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(onClick = { onSave(x1, x2, y1, y2, actions) }) {
-                Text(stringResource(R.string.reader_settings_tap_zone_save))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = {
-                    x1 = ReadingSettings.DEFAULT.customTapGridX1
-                    x2 = ReadingSettings.DEFAULT.customTapGridX2
-                    y1 = ReadingSettings.DEFAULT.customTapGridY1
-                    y2 = ReadingSettings.DEFAULT.customTapGridY2
-                    actions = DEFAULT_CUSTOM_TAP_GRID_ACTIONS
-                }
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(stringResource(R.string.reader_settings_tap_zone_reset_grid))
-            }
-        }
-    )
+    }
 }
 
 // endregion

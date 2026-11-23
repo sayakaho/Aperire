@@ -73,8 +73,6 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -160,6 +158,7 @@ import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
+import com.dollchestra.aperire.ui.components.category.CategoryAssignmentDialog
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
@@ -176,7 +175,6 @@ import com.dollchestra.aperire.ui.components.book.BookGroupCard
 import com.dollchestra.aperire.ui.components.book.preloadBookCovers
 import com.dollchestra.aperire.ui.components.book.resolveCoverFileHandle
 import kotlin.math.roundToInt
-import com.dollchestra.aperire.ui.designsystem.kit.AperireInputDialog
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
@@ -1189,18 +1187,24 @@ fun BookshelfContent(
             )
         }
         is BookshelfModal.CategoryAssignment -> {
+            val singleBookId = modal.bookIds.singleOrNull()
+            val assignedCategories by if (singleBookId != null) {
+                getCategoriesForBook(singleBookId).collectAsState(initial = emptyList())
+            } else {
+                remember(singleBookId) { mutableStateOf(emptyList()) }
+            }
+
             CategoryAssignmentDialog(
-                selectedBookIds = modal.bookIds,
-                roomCategories = roomCategories,
-                getCategoriesForBook = getCategoriesForBook,
+                allCategories = roomCategories,
+                assignedCategories = assignedCategories,
                 onDismissRequest = {
                     interactionState = currentInteractionState.dismissModal(currentValidBookIds)
                 },
-                onAddNewCategory = {
+                onCreateCategory = {
                     interactionState = currentInteractionState.openAddCategoryFromAssignment()
                 },
-                onConfirm = { bookIds, categoryIds ->
-                    onAction(BookshelfAction.SetBooksCategories(bookIds, categoryIds))
+                onConfirm = { categoryIds ->
+                    onAction(BookshelfAction.SetBooksCategories(modal.bookIds, categoryIds))
                     interactionState = currentInteractionState.completeModalAction()
                 }
             )
@@ -2477,113 +2481,6 @@ private fun BookshelfItemCanvas(
 // ============================================================================
 // 6. 对话框与辅助组件 (BookshelfDialogs)
 // ============================================================================
-
-/**
- * 书籍分类分配对话框，封装多选与分类状态维护。
- */
-@Composable
-private fun CategoryAssignmentDialog(
-    selectedBookIds: Set<Long>,
-    roomCategories: List<Category>,
-    getCategoriesForBook: (Long) -> Flow<List<Category>>,
-    onDismissRequest: () -> Unit,
-    onAddNewCategory: () -> Unit,
-    onConfirm: (Set<Long>, List<Long>) -> Unit
-) {
-    val singleBookId = if (selectedBookIds.size == 1) selectedBookIds.first() else null
-    val singleBookCategories by if (singleBookId != null) {
-        getCategoriesForBook(singleBookId).collectAsState(initial = emptyList())
-    } else {
-        remember { mutableStateOf<List<Category>>(emptyList()) }
-    }
-
-    var selectedCategoryIds by remember(singleBookCategories) {
-        mutableStateOf(singleBookCategories.map { it.id }.toSet())
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismissRequest,
-        icon = { Icon(Icons.Default.Category, contentDescription = null) },
-        title = { Text(stringResource(R.string.bookshelf_set_category_title)) },
-        text = {
-            if (roomCategories.isEmpty()) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.bookshelf_no_custom_categories),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    FilledTonalButton(onClick = onAddNewCategory) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.bookshelf_category_add))
-                    }
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    roomCategories.forEach { cat ->
-                        val isChecked = cat.id in selectedCategoryIds
-                        Surface(
-                            onClick = {
-                                selectedCategoryIds = if (isChecked) {
-                                    selectedCategoryIds - cat.id
-                                } else {
-                                    selectedCategoryIds + cat.id
-                                }
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isChecked) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else Color.Transparent,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
-                            ) {
-                                Checkbox(
-                                    checked = isChecked,
-                                    onCheckedChange = { checked ->
-                                        selectedCategoryIds = if (checked) {
-                                            selectedCategoryIds + cat.id
-                                        } else {
-                                            selectedCategoryIds - cat.id
-                                        }
-                                    }
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = cat.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(selectedBookIds, selectedCategoryIds.toList()) }) {
-                Text(stringResource(R.string.action_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismissRequest) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        }
-    )
-}
 
 private data class CurtainRoundedRect(
     val topLeft: Offset,

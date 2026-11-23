@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,11 +47,118 @@ import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 
-object AperireConfirmDialogDefaults {
+object AperireDialogDefaults {
     val IconContainerSize = 56.dp
     val IconSize = 28.dp
     const val IconInitialScale = 0.72f
     val ContentSpacing = 16.dp
+}
+
+@Composable
+fun AperireDialog(
+    title: String,
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    isDestructive: Boolean = false,
+    dismissButton: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
+
+    AlertDialog(
+        onDismissRequest = currentOnDismiss,
+        icon = if (icon != null) {
+            { DialogIconContainer(icon = icon, isDestructive = isDestructive) }
+        } else {
+            null
+        },
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = if (icon != null) TextAlign.Center else TextAlign.Start,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        text = content,
+        confirmButton = confirmButton,
+        dismissButton = dismissButton,
+        shape = ExpressiveShapes.extraLarge,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun AperireDialogConfirmButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    isDestructive: Boolean = false,
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding
+) {
+    if (isDestructive) {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            shape = PillShape,
+            contentPadding = contentPadding,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError
+            ),
+            modifier = modifier
+        ) {
+            Text(
+                text = text,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    } else {
+        FilledTonalButton(
+            onClick = onClick,
+            enabled = enabled,
+            shape = PillShape,
+            contentPadding = contentPadding,
+            modifier = modifier
+        ) {
+            Text(
+                text = text,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+fun AperireDialogDismissButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding
+) {
+    TextButton(
+        onClick = onClick,
+        shape = PillShape,
+        contentPadding = contentPadding,
+        modifier = modifier
+    ) {
+        Text(
+            text = text,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
 }
 
 @Composable
@@ -69,80 +177,42 @@ fun AperireConfirmDialog(
     val currentOnConfirm by rememberUpdatedState(onConfirm)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
 
-    AlertDialog(
+    AperireDialog(
+        title = title,
         onDismissRequest = currentOnDismiss,
-        icon = if (icon != null) {
-            { DialogIconContainer(icon = icon, isDestructive = isDestructive) }
-        } else null,
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = if (icon != null) TextAlign.Center else TextAlign.Start,
-                modifier = Modifier.fillMaxWidth()
+        icon = icon,
+        isDestructive = isDestructive,
+        confirmButton = {
+            AperireDialogConfirmButton(
+                text = confirmText,
+                onClick = currentOnConfirm,
+                isDestructive = isDestructive
             )
         },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = if (icon != null) Alignment.CenterHorizontally else Alignment.Start
-            ) {
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = if (icon != null) TextAlign.Center else TextAlign.Start
-                )
-                if (content != null) {
-                    Spacer(modifier = Modifier.height(AperireConfirmDialogDefaults.ContentSpacing))
-                    content()
-                }
-            }
-        },
-        confirmButton = {
-            if (isDestructive) {
-                Button(
-                    onClick = currentOnConfirm,
-                    shape = PillShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    )
-                ) {
-                    Text(
-                        text = confirmText,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            } else {
-                FilledTonalButton(
-                    onClick = currentOnConfirm,
-                    shape = PillShape
-                ) {
-                    Text(
-                        text = confirmText,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        },
         dismissButton = {
-            TextButton(
-                onClick = currentOnDismiss,
-                shape = PillShape
-            ) {
-                Text(
-                    text = dismissText,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Medium
-                )
-            }
+            AperireDialogDismissButton(
+                text = dismissText,
+                onClick = currentOnDismiss
+            )
         },
-        shape = ExpressiveShapes.extraLarge,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier
-    )
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = if (icon != null) Alignment.CenterHorizontally else Alignment.Start
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = if (icon != null) TextAlign.Center else TextAlign.Start
+            )
+            if (content != null) {
+                Spacer(modifier = Modifier.height(AperireDialogDefaults.ContentSpacing))
+                content()
+            }
+        }
+    }
 }
 
 @Composable
@@ -164,56 +234,36 @@ fun AperireInputDialog(
     val currentOnConfirm by rememberUpdatedState(onConfirm)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
 
-    AlertDialog(
+    AperireDialog(
+        title = title,
         onDismissRequest = currentOnDismiss,
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-        },
-        text = {
-            OutlinedTextField(
-                value = textValue,
-                onValueChange = { textValue = it },
-                label = label?.let { { Text(it) } },
-                singleLine = true,
-                shape = ExpressiveShapes.medium,
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
         confirmButton = {
-            FilledTonalButton(
+            AperireDialogConfirmButton(
+                text = confirmText,
                 onClick = {
                     currentOnConfirm(trimmed)
                     currentOnDismiss()
                 },
-                enabled = canConfirm,
-                shape = PillShape
-            ) {
-                Text(
-                    text = confirmText,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+                enabled = canConfirm
+            )
         },
         dismissButton = {
-            TextButton(
-                onClick = currentOnDismiss,
-                shape = PillShape
-            ) {
-                Text(
-                    text = dismissText,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Medium
-                )
-            }
+            AperireDialogDismissButton(
+                text = dismissText,
+                onClick = currentOnDismiss
+            )
         },
-        shape = ExpressiveShapes.extraLarge,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier
-    )
+    ) {
+        OutlinedTextField(
+            value = textValue,
+            onValueChange = { textValue = it },
+            label = label?.let { { Text(it) } },
+            singleLine = true,
+            shape = ExpressiveShapes.medium,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
 
 @Composable
@@ -221,7 +271,7 @@ private fun DialogIconContainer(
     icon: ImageVector,
     isDestructive: Boolean
 ) {
-    val scale = remember { Animatable(AperireConfirmDialogDefaults.IconInitialScale) }
+    val scale = remember { Animatable(AperireDialogDefaults.IconInitialScale) }
     LaunchedEffect(Unit) {
         scale.animateTo(
             targetValue = 1f,
@@ -237,7 +287,7 @@ private fun DialogIconContainer(
             MaterialTheme.colorScheme.secondaryContainer
         },
         modifier = Modifier
-            .size(AperireConfirmDialogDefaults.IconContainerSize)
+            .size(AperireDialogDefaults.IconContainerSize)
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
@@ -247,7 +297,7 @@ private fun DialogIconContainer(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(AperireConfirmDialogDefaults.IconSize),
+                modifier = Modifier.size(AperireDialogDefaults.IconSize),
                 tint = if (isDestructive) {
                     MaterialTheme.colorScheme.onErrorContainer
                 } else {

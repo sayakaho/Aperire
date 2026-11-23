@@ -56,9 +56,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -123,6 +121,7 @@ import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.book.resolveImportOrigin
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
+import com.dollchestra.aperire.ui.components.category.CategoryAssignmentDialog
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
 import com.dollchestra.aperire.ui.components.book.BookCardDefaults
 import com.dollchestra.aperire.ui.components.book.BookCover
@@ -326,11 +325,11 @@ fun BookDetailContent(
 
     val readyState = uiState.loadState as? BookDetailLoadState.Ready
     if (showCategoryDialog && readyState != null) {
-        BookDetailCategoryDialog(
+        CategoryAssignmentDialog(
             allCategories = readyState.allCategories,
             assignedCategories = readyState.bookCategories,
             onDismissRequest = { showCategoryDialog = false },
-            onRequestCreateCategory = {
+            onCreateCategory = {
                 showCategoryDialog = false
                 showCreateCategorySheet = true
             },
@@ -1725,160 +1724,6 @@ private fun StaticInfoPill(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
         )
     }
-}
-
-@Composable
-private fun BookDetailCategoryDialog(
-    allCategories: List<Category>,
-    assignedCategories: List<Category>,
-    onDismissRequest: () -> Unit,
-    onRequestCreateCategory: () -> Unit,
-    onConfirm: (List<Long>) -> Unit
-) {
-    var selectedIds by remember {
-        mutableStateOf(assignedCategories.map { it.id }.toSet())
-    }
-    var knownIds by remember {
-        mutableStateOf(allCategories.map { it.id }.toSet())
-    }
-
-    var knownAssignedIds by remember {
-        mutableStateOf(assignedCategories.map { it.id }.toSet())
-    }
-
-    LaunchedEffect(allCategories, assignedCategories) {
-        val currentIds = allCategories.map { it.id }.toSet()
-        val newlyAddedCategories = currentIds - knownIds
-        val currentAssigned = assignedCategories.map { it.id }.toSet()
-        val newlyAssigned = currentAssigned - knownAssignedIds
-        if (newlyAddedCategories.isNotEmpty() || newlyAssigned.isNotEmpty()) {
-            selectedIds = selectedIds + newlyAddedCategories + newlyAssigned
-            knownIds = currentIds
-            knownAssignedIds = currentAssigned
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismissRequest,
-        icon = { Icon(Icons.Default.Category, contentDescription = null) },
-        title = {
-            Text(
-                text = stringResource(R.string.bookshelf_set_category_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-        },
-        text = {
-            if (allCategories.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.bookshelf_no_custom_categories),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            } else {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    allCategories.forEach { category ->
-                        val isChecked = category.id in selectedIds
-                        Surface(
-                            onClick = {
-                                selectedIds = if (isChecked) selectedIds - category.id else selectedIds + category.id
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isChecked) {
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-                            } else {
-                                Color.Transparent
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                            ) {
-                                Checkbox(
-                                    checked = isChecked,
-                                    onCheckedChange = { checked ->
-                                        selectedIds = if (checked) selectedIds + category.id else selectedIds - category.id
-                                    }
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = category.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                TextButton(
-                    onClick = onRequestCreateCategory,
-                    shape = PillShape,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.book_detail_category_create),
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-
-                Spacer(modifier = Modifier.weight(1f))
-
-                TextButton(
-                    onClick = onDismissRequest,
-                    shape = PillShape,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_cancel),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                FilledTonalButton(
-                    onClick = { onConfirm(selectedIds.toList()) },
-                    shape = PillShape,
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_confirm),
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        },
-        shape = ExpressiveShapes.extraLarge,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    )
 }
 
 @Composable

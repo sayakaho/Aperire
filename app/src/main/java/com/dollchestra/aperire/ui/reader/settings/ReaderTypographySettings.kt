@@ -9,11 +9,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
 import androidx.compose.material.icons.filled.FormatAlignCenter
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,6 +28,8 @@ import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.components.descRes
 import com.dollchestra.aperire.ui.components.titleRes
+import com.dollchestra.aperire.ui.designsystem.kit.AperireDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireDialogConfirmButton
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
@@ -332,31 +331,31 @@ private fun DisabledCssFiltersDialog(
     onDismiss: () -> Unit,
     onToggleFilter: (String) -> Unit
 ) {
-    AlertDialog(
+    AperireDialog(
+        title = stringResource(R.string.reader_settings_disable_css_title),
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.reader_settings_disable_css_title)) },
-        text = {
-            SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                items(
-                    items = BookCssStyleFilter.entries,
-                    key = { it.name }
-                ) { filter ->
-                    val isChecked = filter.name in disabledFilters
-                    SegmentedSwitchItem(
-                        title = stringResource(filter.titleRes),
-                        subtitle = stringResource(filter.descRes),
-                        checked = isChecked,
-                        onCheckedChange = { onToggleFilter(filter.name) }
-                    )
-                }
-            }
-        },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_confirm))
+            AperireDialogConfirmButton(
+                text = stringResource(R.string.action_confirm),
+                onClick = onDismiss
+            )
+        }
+    ) {
+        SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+            items(
+                items = BookCssStyleFilter.entries,
+                key = { it.name }
+            ) { filter ->
+                val isChecked = filter.name in disabledFilters
+                SegmentedSwitchItem(
+                    title = stringResource(filter.titleRes),
+                    subtitle = stringResource(filter.descRes),
+                    checked = isChecked,
+                    onCheckedChange = { onToggleFilter(filter.name) }
+                )
             }
         }
-    )
+    }
 }
 
 // endregion
