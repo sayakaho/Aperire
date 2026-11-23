@@ -2,6 +2,8 @@ package com.dollchestra.aperire.domain.library
 
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import com.dollchestra.aperire.ui.components.labelRes
 import org.junit.Assert.assertEquals
@@ -239,5 +241,165 @@ class BookshelfTest {
         assertTrue(book.matchesBookshelfQuery("地球往事 scifi"))
         assertFalse(book.matchesBookshelfQuery("刘慈欣 流浪地球"))
         assertFalse(book.matchesBookshelfQuery("东野圭吾"))
+    }
+
+    @Test
+    fun matchesBookshelfQuery_coversExtendedMetadataAndNfkcNormalization() {
+        val book = Book(
+            id = 10L,
+            title = "Re：从零开始的异世界生活 01",
+            author = "长月达平",
+            translator = "黄薇嫔",
+            illustrator = "大冢真一郎",
+            publisher = "角川文库",
+            subjects = "轻小说, 奇幻",
+            isbn = "978-7-5356-0000-1",
+            format = BookFormat.EPUB.extension,
+            originalFileName = "rezero_01.epub",
+            fileUri = "",
+            fileSize = 100,
+            charset = "UTF-8",
+            totalChapters = 10
+        )
+
+        assertTrue(book.matchesBookshelfQuery("大冢真一郎"))
+        assertTrue(book.matchesBookshelfQuery("黄薇嫔"))
+        assertTrue(book.matchesBookshelfQuery("角川"))
+        assertTrue(book.matchesBookshelfQuery("奇幻"))
+        assertTrue(book.matchesBookshelfQuery("978-7-5356"))
+        assertTrue(book.matchesBookshelfQuery("EPUB"))
+        // 全角空格、全角字母数字与全角冒号经 NFKC 归一化后仍可命中
+        assertTrue(book.matchesBookshelfQuery("Ｒｅ:从零\u3000０１"))
+    }
+
+    @Test
+    fun bookshelfSearchScore_ranksTitleMatchesAboveAuthorAndMetadataMatches() {
+        val exactTitle = Book(id = 1L, title = "三体", fileUri = "", fileSize = 100, charset = "UTF-8", totalChapters = 1)
+        val prefixTitle = Book(id = 2L, title = "三体 II：黑暗森林", fileUri = "", fileSize = 100, charset = "UTF-8", totalChapters = 1)
+        val containsTitle = Book(id = 3L, title = "走进三体世界", fileUri = "", fileSize = 100, charset = "UTF-8", totalChapters = 1)
+        val seriesOnly = Book(id = 4L, title = "球状闪电", series = "三体前传", fileUri = "", fileSize = 100, charset = "UTF-8", totalChapters = 1)
+        val fileOnly = Book(id = 5L, title = "未命名", originalFileName = "三体合集.epub", fileUri = "", fileSize = 100, charset = "UTF-8", totalChapters = 1)
+
+        val scores = listOf(exactTitle, prefixTitle, containsTitle, seriesOnly, fileOnly)
+            .map { it.bookshelfSearchScore("三体") }
+
+        assertTrue(scores[0] > scores[1])
+        assertTrue(scores[1] > scores[2])
+        assertTrue(scores[2] > scores[3])
+        assertTrue(scores[3] > scores[4])
+        assertTrue(scores[4] > 0)
+    }
+
+    @Test
+    fun matchesSearchFilter_filtersByReadingStatusFormatAndOrigin() {
+        val unreadLocalTxt = Book(
+            id = 1L,
+            title = "Unread Local",
+            format = BookFormat.TXT.extension,
+            fileUri = "/local/a.txt",
+            fileSize = 100,
+            charset = "UTF-8",
+            totalChapters = 5
+        )
+        val readingCloudEpub = Book(
+            id = 2L,
+            title = "Reading Cloud",
+            format = BookFormat.EPUB.extension,
+            sourceUri = "webdav://books/b.epub",
+            fileUri = "/local/b.epub",
+            fileSize = 200,
+            charset = "UTF-8",
+            totalChapters = 10
+        )
+        val finishedLocalEpub = Book(
+            id = 3L,
+            title = "Finished Local",
+            format = BookFormat.EPUB.extension,
+            fileUri = "/local/c.epub",
+            fileSize = 300,
+            charset = "UTF-8",
+            totalChapters = 10
+        )
+        val readingProgress = ReadingProgress(
+            bookId = 2L,
+            resumeChapterIndex = 2,
+            resumeCharOffset = 50,
+            resumeProgressPercent = 0.25f,
+            readProgressPercent = 0.25f
+        )
+        val finishedProgress = ReadingProgress(
+            bookId = 3L,
+            resumeChapterIndex = 9,
+            resumeCharOffset = 0,
+            resumeProgressPercent = 1f,
+            readProgressPercent = COMPLETED_PROGRESS_THRESHOLD
+        )
+
+        val unreadFilter = BookshelfSearchFilter(readingStatus = BookshelfReadingStatusFilter.Unread)
+        assertTrue(unreadLocalTxt.matchesSearchFilter(unreadFilter, null))
+        assertFalse(readingCloudEpub.matchesSearchFilter(unreadFilter, readingProgress))
+        assertFalse(finishedLocalEpub.matchesSearchFilter(unreadFilter, finishedProgress))
+
+        val readingFilter = BookshelfSearchFilter(readingStatus = BookshelfReadingStatusFilter.Reading)
+        assertFalse(unreadLocalTxt.matchesSearchFilter(readingFilter, null))
+        assertTrue(readingCloudEpub.matchesSearchFilter(readingFilter, readingProgress))
+        assertFalse(finishedLocalEpub.matchesSearchFilter(readingFilter, finishedProgress))
+
+        val finishedFilter = BookshelfSearchFilter(readingStatus = BookshelfReadingStatusFilter.Finished)
+        assertTrue(finishedLocalEpub.matchesSearchFilter(finishedFilter, finishedProgress))
+        assertFalse(readingCloudEpub.matchesSearchFilter(finishedFilter, readingProgress))
+
+        val cloudEpubFilter = BookshelfSearchFilter(
+            format = BookFormat.EPUB,
+            origin = BookshelfOriginFilter.Cloud
+        )
+        assertTrue(readingCloudEpub.matchesSearchFilter(cloudEpubFilter, readingProgress))
+        assertFalse(finishedLocalEpub.matchesSearchFilter(cloudEpubFilter, finishedProgress))
+        assertFalse(unreadLocalTxt.matchesSearchFilter(cloudEpubFilter, null))
+    }
+
+    @Test
+    fun buildBookshelfSearchSuggestions_returnsFrequentAuthorsAndSeriesExcludingExactQuery() {
+        val books = listOf(
+            Book(id = 1L, title = "Book 1", author = "刘慈欣", series = "地球往事", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
+            Book(id = 2L, title = "Book 2", author = "刘慈欣", series = "地球往事", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
+            Book(id = 3L, title = "Book 3", author = "刘宇昆", series = "地球纪元", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)
+        )
+
+        val authorSuggestions = buildBookshelfSearchSuggestions(books, "刘")
+        assertEquals(
+            listOf(
+                BookshelfSearchSuggestion(BookshelfSearchSuggestionKind.Author, "刘慈欣"),
+                BookshelfSearchSuggestion(BookshelfSearchSuggestionKind.Author, "刘宇昆")
+            ),
+            authorSuggestions
+        )
+
+        val exactExcluded = buildBookshelfSearchSuggestions(books, "刘慈欣")
+        assertTrue(exactExcluded.none { it.value == "刘慈欣" })
+    }
+
+    @Test
+    fun appendRecentSearchQuery_deduplicatesNormalizesAndCapsHistory() {
+        val initial = listOf("三体", "东野圭吾", "科幻")
+        val updated = appendRecentSearchQuery(initial, "  ＳｃｉＦｉ  ", maxSize = 4)
+        assertEquals(listOf("ＳｃｉＦｉ", "三体", "东野圭吾", "科幻"), updated)
+
+        val movedToFront = appendRecentSearchQuery(updated, "scifi", maxSize = 4)
+        assertEquals(listOf("scifi", "三体", "东野圭吾", "科幻"), movedToFront)
+
+        val capped = appendRecentSearchQuery(movedToFront, "银河帝国", maxSize = 3)
+        assertEquals(listOf("银河帝国", "scifi", "三体"), capped)
+
+        assertEquals(capped, appendRecentSearchQuery(capped, "   ", maxSize = 3))
+    }
+
+    @Test
+    fun searchFilterEnums_haveCorrectStringResources() {
+        assertEquals(R.string.search_filter_status_reading, BookshelfReadingStatusFilter.Reading.labelRes)
+        assertEquals(R.string.search_filter_status_unread, BookshelfReadingStatusFilter.Unread.labelRes)
+        assertEquals(R.string.search_filter_status_finished, BookshelfReadingStatusFilter.Finished.labelRes)
+        assertEquals(R.string.search_filter_origin_local, BookshelfOriginFilter.Local.labelRes)
+        assertEquals(R.string.search_filter_origin_cloud, BookshelfOriginFilter.Cloud.labelRes)
     }
 }

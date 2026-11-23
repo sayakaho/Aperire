@@ -2,10 +2,19 @@ package com.dollchestra.aperire.ui
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,11 +24,15 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -27,17 +40,21 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
@@ -57,12 +74,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -72,10 +97,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -92,6 +121,11 @@ import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.LocalStartupSplashCleared
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.library.BookshelfOriginFilter
+import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
+import com.dollchestra.aperire.domain.library.BookshelfSearchSuggestion
+import com.dollchestra.aperire.domain.library.BookshelfSearchSuggestionKind
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
@@ -103,10 +137,14 @@ import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveDockTabItem
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveToggleIconButton
 import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
 import com.dollchestra.aperire.ui.library.BookshelfScreen
+import com.dollchestra.aperire.ui.library.BookshelfSearchBarState
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.library.HistoryScreen
 import com.dollchestra.aperire.ui.library.HistoryViewModel
@@ -138,11 +176,33 @@ private const val DOCK_SEARCH_INPUT_FADE_IN_START = 0.25f
 private const val DOCK_SEARCH_CLOSE_FADE_IN_START = 0.32f
 private const val DOCK_SEARCH_CLOSE_INITIAL_SCALE = 0.76f
 private const val DOCK_SEARCH_CLOSE_INITIAL_ROTATION = -45f
-private const val DOCK_SEARCH_ICON_ACTIVE_SCALE = 0.92f
+private const val DOCK_SEARCH_ICON_ACTIVE_SCALE = 0.90f
 private const val DOCK_SEARCH_BACK_DAMPING = 0.42f
+private const val DOCK_SEARCH_ACCESSORY_FADE_IN_START = 0.18f
 private val DOCK_ITEM_GAP = 10.dp
 private val DOCK_TABS_HORIZONTAL_PADDING = 6.dp
 private val DOCK_SEARCH_INPUT_SLIDE_DISTANCE = 10.dp
+private val DOCK_SEARCH_LEADING_EXPANDED_WIDTH = 46.dp
+private val DOCK_SEARCH_TRAILING_BUTTON_SIZE = 40.dp
+private val DOCK_SEARCH_CLEAR_BACKDROP_SIZE = 32.dp
+private val DOCK_SEARCH_ACCESSORY_HEIGHT = 34.dp
+private val DOCK_SEARCH_ACCESSORY_GAP = 8.dp
+private val DOCK_SEARCH_ACCESSORY_SLIDE = 10.dp
+
+@Immutable
+data class DockSearchActions(
+    val onOpen: () -> Unit = {},
+    val onClose: () -> Unit = {},
+    val onQueryChange: (String) -> Unit = {},
+    val onSubmitQuery: (String) -> Unit = {},
+    val onToggleReadingStatus: (BookshelfReadingStatusFilter) -> Unit = {},
+    val onToggleFormat: (BookFormat) -> Unit = {},
+    val onToggleOrigin: (BookshelfOriginFilter) -> Unit = {},
+    val onClearFilters: () -> Unit = {},
+    val onApplySuggestion: (String) -> Unit = {},
+    val onSelectHistory: (String) -> Unit = {},
+    val onRemoveHistory: (String) -> Unit = {},
+)
 
 /**
  * 主界面底部主导航分类项。
@@ -239,7 +299,8 @@ fun MainScreen(
     val selectedTabState = rememberSaveable { mutableStateOf(MainNavTab.Bookshelf) }
     var selectedTab by selectedTabState
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
-    val searchQuery by bookshelfViewModel.searchQuery.collectAsState()
+    val searchBarState by bookshelfViewModel.searchBarState.collectAsState()
+    val currentSearchQuery by rememberUpdatedState(searchBarState.query)
     val context = LocalContext.current
     // 冷启动首帧仅挂载当前 Tab；待启动揭幕落稳后再释放 WebView 预热并分帧挂载其余 Tab，确保揭幕全程满帧。
     var mountedTabs by remember { mutableStateOf(setOf(selectedTab)) }
@@ -292,7 +353,7 @@ fun MainScreen(
         {
             searchBackProgress = 0f
             isSearchActive = false
-            bookshelfViewModel.updateSearchQuery("")
+            bookshelfViewModel.clearSearch()
         }
     }
 
@@ -410,18 +471,36 @@ fun MainScreen(
             }
         }
     }
-    val onSearchOpen = remember(onTabSelected, bookshelfViewModel) {
-        {
-            bookshelfViewModel.setActiveGroup(null)
-            onTabSelected(MainNavTab.Bookshelf)
-            isSearchActive = true
-        }
+    val searchActions = remember(onTabSelected, onSearchClose, bookshelfViewModel) {
+        DockSearchActions(
+            onOpen = {
+                bookshelfViewModel.setActiveGroup(null)
+                onTabSelected(MainNavTab.Bookshelf)
+                isSearchActive = true
+            },
+            onClose = onSearchClose,
+            onQueryChange = { bookshelfViewModel.updateSearchQuery(it) },
+            onSubmitQuery = { bookshelfViewModel.recordSearchHistory(it) },
+            onToggleReadingStatus = { bookshelfViewModel.toggleReadingStatusFilter(it) },
+            onToggleFormat = { bookshelfViewModel.toggleFormatFilter(it) },
+            onToggleOrigin = { bookshelfViewModel.toggleOriginFilter(it) },
+            onClearFilters = { bookshelfViewModel.clearSearchFilters() },
+            onApplySuggestion = { suggestion ->
+                bookshelfViewModel.updateSearchQuery(suggestion)
+                bookshelfViewModel.recordSearchHistory(suggestion)
+            },
+            onSelectHistory = { historyQuery ->
+                bookshelfViewModel.updateSearchQuery(historyQuery)
+                bookshelfViewModel.recordSearchHistory(historyQuery)
+            },
+            onRemoveHistory = { bookshelfViewModel.removeRecentSearchQuery(it) },
+        )
     }
-    val onSearchQueryChange: (String) -> Unit = remember(bookshelfViewModel) {
-        { bookshelfViewModel.updateSearchQuery(it) }
-    }
-    val onOpenBook = remember(onAction, focusManager) {
+    val onOpenBook = remember(onAction, focusManager, bookshelfViewModel) {
         { bookId: Long, chapter: Int?, cover: Boolean ->
+            if (isSearchActive && currentSearchQuery.isNotBlank()) {
+                bookshelfViewModel.recordSearchHistory(currentSearchQuery)
+            }
             focusManager.clearFocus()
             onAction(MainNavAction.OpenBook(bookId, chapter, cover))
         }
@@ -431,8 +510,11 @@ fun MainScreen(
             onAction(MainNavAction.PrewarmBook(bookId, isOpeningAsCover))
         }
     }
-    val onOpenBookDetail = remember(onAction, focusManager) {
+    val onOpenBookDetail = remember(onAction, focusManager, bookshelfViewModel) {
         { bookId: Long ->
+            if (isSearchActive && currentSearchQuery.isNotBlank()) {
+                bookshelfViewModel.recordSearchHistory(currentSearchQuery)
+            }
             focusManager.clearFocus()
             onAction(MainNavAction.OpenBookDetail(bookId))
         }
@@ -471,12 +553,10 @@ fun MainScreen(
     MainScreenContent(
         selectedTab = selectedTab,
         isSearchActive = isSearchActive,
-        searchQuery = searchQuery,
+        searchBarState = searchBarState,
+        searchActions = searchActions,
         onTabSelected = onTabSelected,
         onTabPrewarm = onTabPrewarm,
-        onSearchOpen = onSearchOpen,
-        onSearchClose = onSearchClose,
-        onSearchQueryChange = onSearchQueryChange,
         searchBackProgressProvider = { searchBackProgress },
         modifier = Modifier.onSizeChanged { containerSize = it },
         mainScreenAlphaProvider = mainScreenAlphaProvider,
@@ -583,11 +663,9 @@ fun MainScreen(
 fun MainScreenContent(
     selectedTab: MainNavTab,
     isSearchActive: Boolean,
-    searchQuery: String,
+    searchBarState: BookshelfSearchBarState,
+    searchActions: DockSearchActions,
     onTabSelected: (MainNavTab) -> Unit,
-    onSearchOpen: () -> Unit,
-    onSearchClose: () -> Unit,
-    onSearchQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     onTabPrewarm: (MainNavTab) -> Unit = {},
     searchBackProgressProvider: () -> Float = { 0f },
@@ -617,12 +695,10 @@ fun MainScreenContent(
         MainFloatingNavBar(
             selectedTab = selectedTab,
             isSearchActive = isSearchActive,
-            searchQuery = searchQuery,
+            searchBarState = searchBarState,
+            searchActions = searchActions,
             onTabSelected = onTabSelected,
             onTabPrewarm = onTabPrewarm,
-            onSearchOpen = onSearchOpen,
-            onSearchClose = onSearchClose,
-            onSearchQueryChange = onSearchQueryChange,
             searchBackProgressProvider = searchBackProgressProvider,
             modifier = navBarModifier,
         )
@@ -630,21 +706,19 @@ fun MainScreenContent(
 }
 
 /**
- * 主界面悬浮导航条：左侧为 Tab 药丸，右侧为可展开搜索药丸。
+ * 主界面悬浮导航条：左侧为 Tab 药丸，右侧为可展开搜索药丸，展开态上方浮出快捷筛选/搜索历史条。
  *
  * 全部几何宽度与分层过渡由单一弹簧进度 `expansion`（0 = 导航态，1 = 搜索态）驱动，且仅在 Layout / Draw 阶段求值：
- * Tab 药丸向起始侧收缩为书架圆标，搜索框同步向末端铺满，整组在单遍测量中居中排布；
+ * Tab 药丸向起始侧收缩为书架圆标，搜索框同步向末端铺满，上方辅助胶囊条向上生长不牵动底座纵向位置；
  * 底部避让取导航栏、系统手势区与输入法三者最大值，在 Layout 阶段读取以消除键盘升降期间的重组开销。
  */
 @Composable
 fun MainFloatingNavBar(
     selectedTab: MainNavTab,
     isSearchActive: Boolean,
-    searchQuery: String,
+    searchBarState: BookshelfSearchBarState,
+    searchActions: DockSearchActions,
     onTabSelected: (MainNavTab) -> Unit,
-    onSearchOpen: () -> Unit,
-    onSearchClose: () -> Unit,
-    onSearchQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     onTabPrewarm: (MainNavTab) -> Unit = {},
     searchBackProgressProvider: () -> Float = { 0f },
@@ -677,16 +751,20 @@ fun MainFloatingNavBar(
                 expansionProvider = expansionProvider,
                 onTabSelected = onTabSelected,
                 onTabPrewarm = onTabPrewarm,
-                onCollapse = onSearchClose,
+                onCollapse = searchActions.onClose,
             )
             DockSearchPill(
                 isActive = isSearchActive,
-                query = searchQuery,
+                searchBarState = searchBarState,
+                searchActions = searchActions,
                 expansionProvider = expansionProvider,
                 expandedWidthPxProvider = { expandedSearchWidthHolder[0] },
-                onOpen = onSearchOpen,
-                onClose = onSearchClose,
-                onQueryChange = onSearchQueryChange,
+            )
+            DockSearchAccessoryStrip(
+                isSearchActive = isSearchActive,
+                searchBarState = searchBarState,
+                searchActions = searchActions,
+                expansionProvider = expansionProvider,
             )
         },
         modifier = modifier
@@ -700,27 +778,42 @@ fun MainFloatingNavBar(
                 val placeable = measurable.measure(constraints.offset(vertical = -bottom))
                 layout(placeable.width, placeable.height + bottom) { placeable.place(0, 0) }
             }
-            .padding(
-                start = DockMetrics.HorizontalMargin,
-                end = DockMetrics.HorizontalMargin,
-                top = DockMetrics.ContentGap,
-            ),
+            .padding(top = DockMetrics.ContentGap),
     ) { measurables, constraints ->
-        val maxWidth = constraints.maxWidth
+        val fullWidth = constraints.maxWidth
+        val horizontalMarginPx = DockMetrics.HorizontalMargin.roundToPx()
+        val dockRowMaxWidth = (fullWidth - horizontalMarginPx * 2).coerceAtLeast(0)
         val dockHeight = DockMetrics.Height.roundToPx()
         val gap = DOCK_ITEM_GAP.roundToPx()
-        expandedSearchWidthHolder[0] = (maxWidth - dockHeight - gap).coerceAtLeast(dockHeight)
+        val accessoryGap = DOCK_SEARCH_ACCESSORY_GAP.roundToPx()
+        expandedSearchWidthHolder[0] = (dockRowMaxWidth - dockHeight - gap).coerceAtLeast(dockHeight)
 
-        val tabsPlaceable = measurables[0].measure(Constraints(maxWidth = maxWidth, maxHeight = dockHeight))
-        val searchPlaceable = measurables[1].measure(Constraints(maxWidth = maxWidth, maxHeight = dockHeight))
-        val totalWidth = (tabsPlaceable.width + gap + searchPlaceable.width).coerceAtMost(maxWidth)
-        val startX = ((maxWidth - totalWidth) / 2).coerceAtLeast(0)
+        val tabsPlaceable = measurables[0].measure(Constraints(maxWidth = dockRowMaxWidth, maxHeight = dockHeight))
+        val searchPlaceable = measurables[1].measure(Constraints(maxWidth = dockRowMaxWidth, maxHeight = dockHeight))
+        val stripProgress = expansionProvider().progressIn(DOCK_SEARCH_ACCESSORY_FADE_IN_START, 1f)
+        val showAccessory = isSearchActive || stripProgress > 0.001f
+        val accessoryPlaceable = if (showAccessory) {
+            measurables[2].measure(Constraints(minWidth = fullWidth, maxWidth = fullWidth))
+        } else {
+            null
+        }
+        val accessorySlotHeight = if (accessoryPlaceable != null && accessoryPlaceable.height > 0) {
+            lerp(0, accessoryPlaceable.height + accessoryGap, stripProgress)
+        } else {
+            0
+        }
 
-        layout(maxWidth, dockHeight) {
-            tabsPlaceable.placeRelative(startX, (dockHeight - tabsPlaceable.height) / 2)
+        val totalWidth = (tabsPlaceable.width + gap + searchPlaceable.width).coerceAtMost(dockRowMaxWidth)
+        val startX = horizontalMarginPx + ((dockRowMaxWidth - totalWidth) / 2).coerceAtLeast(0)
+        val totalHeight = dockHeight + accessorySlotHeight
+        val dockTop = accessorySlotHeight
+
+        layout(fullWidth, totalHeight) {
+            accessoryPlaceable?.placeRelative(0, 0)
+            tabsPlaceable.placeRelative(startX, dockTop + (dockHeight - tabsPlaceable.height) / 2)
             searchPlaceable.placeRelative(
                 startX + tabsPlaceable.width + gap,
-                (dockHeight - searchPlaceable.height) / 2,
+                dockTop + (dockHeight - searchPlaceable.height) / 2,
             )
         }
     }
@@ -795,26 +888,42 @@ private fun DockTabsPill(
 }
 
 /**
- * 搜索药丸：左端圆帽固定承载搜索图标，右端圆帽随药丸右缘同步推进并旋入关闭/清除按钮，
- * 中段文本域恒以最终展开宽度测量并按当前中段视口裁切揭示，杜绝动画过程中的文本重排与截断抖动。
+ * 搜索药丸：收起态为独立圆标按钮；展开态左端搜索图标转为无涟漪前置视觉锚点并收紧间距，
+ * 中段文本域恒以最终展开宽度测量并按当前视口裁切揭示，右端圆帽区分清除与关闭视觉层级。
  */
 @Composable
 private fun DockSearchPill(
     isActive: Boolean,
-    query: String,
+    searchBarState: BookshelfSearchBarState,
+    searchActions: DockSearchActions,
     expansionProvider: () -> Float,
     expandedWidthPxProvider: () -> Int,
-    onOpen: () -> Unit,
-    onClose: () -> Unit,
-    onQueryChange: (String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val haptic = LocalHapticFeedback.current
     val focusRequester = remember { FocusRequester() }
+    val collapsedInteractionSource = remember { MutableInteractionSource() }
+    val activeInteractionSource = remember { MutableInteractionSource() }
+    val query = searchBarState.query
+    val hasActiveFilter = searchBarState.filter.isActive
+    val hasClearableContent = query.isNotEmpty() || hasActiveFilter
     val searchLabel = stringResource(R.string.nav_search)
-    val closeOrClearLabel = stringResource(
-        if (query.isEmpty()) R.string.search_close else R.string.search_clear,
+    val trailingActionLabel = stringResource(
+        when {
+            query.isNotEmpty() -> R.string.search_clear
+            hasActiveFilter -> R.string.search_clear_filters
+            else -> R.string.search_close
+        },
+    )
+    val matchCountContentDesc = stringResource(R.string.search_results_count, searchBarState.matchedCount)
+
+    var isTextFieldFocused by remember { mutableStateOf(false) }
+    val focusProgressState = animateFloatAsState(
+        targetValue = if (isActive && isTextFieldFocused) 1f else 0f,
+        animationSpec = MotionTokens.SnappyNoBounceFloat,
+        label = "dock_search_focus_border",
     )
 
     var wasActive by remember { mutableStateOf(false) }
@@ -824,35 +933,71 @@ private fun DockSearchPill(
             focusRequester.requestFocus()
         } else if (wasActive) {
             wasActive = false
+            isTextFieldFocused = false
             focusManager.clearFocus(force = true)
         }
     }
 
-    FloatingDockSurface {
+    val searchIconPainter = rememberVectorPainter(Icons.Default.Search)
+
+    FloatingDockSurface(
+        modifier = Modifier.drawWithContent {
+            drawContent()
+            val expansion = expansionProvider()
+            if (expansion > 0.01f) {
+                val strokePx = 1.dp.toPx()
+                val halfStroke = strokePx / 2f
+                val cornerRadius = (size.height - strokePx) / 2f
+                val borderColor = lerp(
+                    colors.outlineVariant.copy(alpha = 0.48f),
+                    colors.primary.copy(alpha = 0.42f),
+                    focusProgressState.value,
+                )
+                drawRoundRect(
+                    color = borderColor,
+                    topLeft = Offset(halfStroke, halfStroke),
+                    size = Size(size.width - strokePx, size.height - strokePx),
+                    cornerRadius = CornerRadius(cornerRadius, cornerRadius),
+                    style = Stroke(width = strokePx),
+                    alpha = expansion,
+                )
+            }
+        },
+    ) {
         Layout(
             content = {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(DockMetrics.Height)
-                        .clip(CircleShape)
                         .then(
                             if (isActive) {
-                                Modifier.clickable(onClickLabel = searchLabel) {
-                                    focusRequester.requestFocus()
-                                }
+                                Modifier
+                                    .clickable(
+                                        interactionSource = activeInteractionSource,
+                                        indication = null,
+                                    ) {
+                                        focusRequester.requestFocus()
+                                        keyboardController?.show()
+                                    }
+                                    .clearAndSetSemantics {}
                             } else {
-                                Modifier.clickable(onClickLabel = searchLabel) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onOpen()
-                                }
+                                Modifier
+                                    .clip(CircleShape)
+                                    .clickable(
+                                        interactionSource = collapsedInteractionSource,
+                                        indication = LocalIndication.current,
+                                        onClickLabel = searchLabel,
+                                    ) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        searchActions.onOpen()
+                                    }
                             },
                         ),
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = searchLabel,
-                        tint = colors.primary,
+                        painter = searchIconPainter,
+                        contentDescription = if (isActive) null else searchLabel,
+                        tint = { lerp(colors.primary, colors.onSurfaceVariant, expansionProvider()) },
                         modifier = Modifier
                             .size(24.dp)
                             .graphicsLayer {
@@ -874,49 +1019,87 @@ private fun DockSearchPill(
                         }
                         .then(if (isActive) Modifier else Modifier.clearAndSetSemantics {}),
                 ) {
-                    BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        enabled = isActive,
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
-                        cursorBrush = SolidColor(colors.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                        decorationBox = { innerTextField ->
-                            Box(contentAlignment = Alignment.CenterStart) {
-                                if (query.isEmpty()) {
-                                    Text(
-                                        text = stringResource(R.string.search_placeholder),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = colors.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                innerTextField()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.layout { measurable, constraints ->
+                            val expandedLeadingPx = DOCK_SEARCH_LEADING_EXPANDED_WIDTH.roundToPx()
+                            val steadyWidth = (expandedWidthPxProvider() - expandedLeadingPx - constraints.maxHeight)
+                                .coerceAtLeast(0)
+                            val placeable = measurable.measure(
+                                Constraints.fixed(steadyWidth, constraints.maxHeight),
+                            )
+                            layout(constraints.maxWidth, constraints.maxHeight) {
+                                placeable.placeRelative(0, 0)
                             }
                         },
-                        modifier = Modifier
-                            .layout { measurable, constraints ->
-                                val steadyWidth = (expandedWidthPxProvider() - constraints.maxHeight * 2)
-                                    .coerceAtLeast(0)
-                                val placeable = measurable.measure(
-                                    Constraints.fixed(steadyWidth, constraints.maxHeight),
-                                )
-                                layout(constraints.maxWidth, constraints.maxHeight) {
-                                    placeable.placeRelative(0, 0)
+                    ) {
+                        BasicTextField(
+                            value = query,
+                            onValueChange = searchActions.onQueryChange,
+                            enabled = isActive,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                            cursorBrush = SolidColor(colors.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    if (query.isNotBlank()) {
+                                        searchActions.onSubmitQuery(query)
+                                    }
+                                    focusManager.clearFocus()
+                                },
+                            ),
+                            decorationBox = { innerTextField ->
+                                Box(contentAlignment = Alignment.CenterStart) {
+                                    if (query.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.search_placeholder),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    innerTextField()
                                 }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(focusRequester)
+                                .onFocusChanged { isTextFieldFocused = it.isFocused },
+                        )
+
+                        AnimatedVisibility(
+                            visible = isActive && searchBarState.isFiltering,
+                            enter = fadeIn(MotionTokens.SnappyNoBounceFloat) +
+                                scaleIn(initialScale = 0.85f, animationSpec = MotionTokens.SnappyToggleFloat),
+                            exit = fadeOut(MotionTokens.SnappyNoBounceFloat) +
+                                scaleOut(targetScale = 0.85f, animationSpec = MotionTokens.SnappyNoBounceFloat),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .background(colors.surfaceContainerHigh, PillShape)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    .semantics { contentDescription = matchCountContentDesc },
+                            ) {
+                                Text(
+                                    text = searchBarState.matchedCount.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
                             }
-                            .focusRequester(focusRequester),
-                    )
+                        }
+                    }
                 }
 
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(DockMetrics.Height)
-                        .clip(CircleShape)
                         .graphicsLayer {
                             val progress = expansionProvider().progressIn(DOCK_SEARCH_CLOSE_FADE_IN_START, 1f)
                             alpha = progress
@@ -924,24 +1107,52 @@ private fun DockSearchPill(
                             scaleX = scale
                             scaleY = scale
                             rotationZ = lerp(DOCK_SEARCH_CLOSE_INITIAL_ROTATION, 0f, progress)
-                        }
-                        .then(
-                            if (isActive) {
-                                Modifier.clickable(onClickLabel = closeOrClearLabel) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (query.isEmpty()) onClose() else onQueryChange("")
-                                }
-                            } else {
-                                Modifier.clearAndSetSemantics {}
-                            },
-                        ),
+                        },
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = closeOrClearLabel,
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp),
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(DOCK_SEARCH_TRAILING_BUTTON_SIZE)
+                            .clip(CircleShape)
+                            .then(
+                                if (isActive) {
+                                    Modifier.clickable(onClickLabel = trailingActionLabel) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        when {
+                                            query.isNotEmpty() -> {
+                                                searchActions.onQueryChange("")
+                                                focusRequester.requestFocus()
+                                                keyboardController?.show()
+                                            }
+                                            hasActiveFilter -> searchActions.onClearFilters()
+                                            else -> searchActions.onClose()
+                                        }
+                                    }
+                                } else {
+                                    Modifier.clearAndSetSemantics {}
+                                },
+                            ),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(DOCK_SEARCH_CLEAR_BACKDROP_SIZE)
+                                .then(
+                                    if (hasClearableContent) {
+                                        Modifier.background(colors.surfaceContainerHigh, CircleShape)
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = trailingActionLabel,
+                                tint = if (hasClearableContent) colors.onSurface else colors.onSurfaceVariant,
+                                modifier = Modifier.size(if (hasClearableContent) 18.dp else 20.dp),
+                            )
+                        }
+                    }
                 }
             },
             modifier = Modifier.layout { measurable, constraints ->
@@ -956,18 +1167,258 @@ private fun DockSearchPill(
             val currentWidth = constraints.maxWidth
             val height = constraints.maxHeight
             val capSize = height
-            val currentInputWindowWidth = (currentWidth - capSize * 2).coerceAtLeast(0)
+            val expandedLeadingWidth = DOCK_SEARCH_LEADING_EXPANDED_WIDTH.roundToPx()
+            val leadingWidth = lerp(capSize, expandedLeadingWidth, expansionProvider())
+            val currentInputWindowWidth = (currentWidth - leadingWidth - capSize).coerceAtLeast(0)
 
-            val searchCap = measurables[0].measure(Constraints.fixed(capSize, height))
+            val searchCap = measurables[0].measure(Constraints.fixed(leadingWidth, height))
             val textInput = measurables[1].measure(Constraints.fixed(currentInputWindowWidth, height))
             val closeCap = measurables[2].measure(Constraints.fixed(capSize, height))
 
             layout(currentWidth, height) {
                 searchCap.placeRelative(0, 0)
                 if (currentInputWindowWidth > 0) {
-                    textInput.placeRelative(capSize, 0)
+                    textInput.placeRelative(leadingWidth, 0)
                 }
                 closeCap.placeRelative(currentWidth - capSize, 0)
+            }
+        }
+    }
+}
+
+/**
+ * 搜索框上方悬浮辅助条：在输入为空时提供快捷筛选与最近搜索记录，输入非空时前置展示作者/系列联想并可组合筛选。
+ */
+@Composable
+private fun DockSearchAccessoryStrip(
+    isSearchActive: Boolean,
+    searchBarState: BookshelfSearchBarState,
+    searchActions: DockSearchActions,
+    expansionProvider: () -> Float,
+) {
+    val colors = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val scrollState = rememberScrollState()
+    val queryBlank = searchBarState.query.isBlank()
+    val showSuggestions = !queryBlank && searchBarState.suggestions.isNotEmpty()
+    val showFormats = searchBarState.availableFormats.size >= 2 || searchBarState.filter.format != null
+    val showOrigins = searchBarState.hasCloudBooks || searchBarState.filter.origin != null
+    val showHistory = queryBlank && searchBarState.recentQueries.isNotEmpty()
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val progress = expansionProvider().progressIn(DOCK_SEARCH_ACCESSORY_FADE_IN_START, 1f)
+                alpha = progress
+                translationY = DOCK_SEARCH_ACCESSORY_SLIDE.toPx() * (1f - progress)
+            }
+            .then(if (isSearchActive) Modifier else Modifier.clearAndSetSemantics {})
+            .horizontalScroll(scrollState)
+            .padding(horizontal = DockMetrics.HorizontalMargin),
+    ) {
+        if (showSuggestions) {
+            searchBarState.suggestions.forEach { suggestion ->
+                DockSearchChip(
+                    label = suggestion.value,
+                    selected = false,
+                    leadingIcon = when (suggestion.kind) {
+                        BookshelfSearchSuggestionKind.Author -> Icons.Default.Person
+                        BookshelfSearchSuggestionKind.Series -> Icons.AutoMirrored.Filled.MenuBook
+                    },
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        searchActions.onApplySuggestion(suggestion.value)
+                    },
+                )
+            }
+            DockSearchStripDivider()
+        }
+
+        BookshelfReadingStatusFilter.entries.forEach { status ->
+            val selected = searchBarState.filter.readingStatus == status
+            DockSearchChip(
+                label = stringResource(status.labelRes),
+                selected = selected,
+                leadingIcon = if (selected) Icons.Default.Check else null,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    searchActions.onToggleReadingStatus(status)
+                },
+            )
+        }
+
+        if (showFormats) {
+            val formatsToShow = buildList {
+                addAll(searchBarState.availableFormats)
+                searchBarState.filter.format?.let { active ->
+                    if (active !in this) add(active)
+                }
+            }
+            formatsToShow.forEach { format ->
+                val selected = searchBarState.filter.format == format
+                DockSearchChip(
+                    label = format.displayName,
+                    selected = selected,
+                    leadingIcon = if (selected) Icons.Default.Check else null,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        searchActions.onToggleFormat(format)
+                    },
+                )
+            }
+        }
+
+        if (showOrigins) {
+            BookshelfOriginFilter.entries.forEach { origin ->
+                val selected = searchBarState.filter.origin == origin
+                DockSearchChip(
+                    label = stringResource(origin.labelRes),
+                    selected = selected,
+                    leadingIcon = if (selected) Icons.Default.Check else null,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        searchActions.onToggleOrigin(origin)
+                    },
+                )
+            }
+        }
+
+        if (showHistory) {
+            DockSearchStripDivider()
+            val removeHistoryLabel = stringResource(R.string.search_remove_history)
+            searchBarState.recentQueries.forEach { historyQuery ->
+                DockSearchHistoryChip(
+                    query = historyQuery,
+                    removeContentDescription = removeHistoryLabel,
+                    onSelect = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        searchActions.onSelectHistory(historyQuery)
+                    },
+                    onRemove = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        searchActions.onRemoveHistory(historyQuery)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockSearchStripDivider() {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(16.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), CircleShape),
+    )
+}
+
+@Composable
+private fun DockSearchChip(
+    label: String,
+    selected: Boolean,
+    leadingIcon: ImageVector?,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val containerColor = if (selected) colors.secondaryContainer else colors.surfaceContainerHighest
+    val contentColor = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
+    val border = if (selected) {
+        null
+    } else {
+        BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = 0.55f))
+    }
+
+    Surface(
+        shape = PillShape,
+        color = containerColor,
+        contentColor = contentColor,
+        border = border,
+        modifier = Modifier
+            .height(DOCK_SEARCH_ACCESSORY_HEIGHT)
+            .aperireDropShadow(shape = PillShape, level = AperireShadowLevel.Panel)
+            .clip(PillShape)
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.padding(
+                start = if (leadingIcon != null) 10.dp else 13.dp,
+                end = 13.dp,
+            ),
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 160.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DockSearchHistoryChip(
+    query: String,
+    removeContentDescription: String,
+    onSelect: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = PillShape,
+        color = colors.surfaceContainerHighest,
+        contentColor = colors.onSurfaceVariant,
+        border = BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .height(DOCK_SEARCH_ACCESSORY_HEIGHT)
+            .aperireDropShadow(shape = PillShape, level = AperireShadowLevel.Panel)
+            .clip(PillShape)
+            .clickable(onClick = onSelect),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.padding(start = 10.dp, end = 4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.History,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = query,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 140.dp),
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .clickable(onClickLabel = removeContentDescription, onClick = onRemove),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = removeContentDescription,
+                    modifier = Modifier.size(14.dp),
+                )
             }
         }
     }
@@ -1150,11 +1601,9 @@ private fun MainScreenContentPreview() {
         MainScreenContent(
             selectedTab = MainNavTab.Bookshelf,
             isSearchActive = false,
-            searchQuery = "",
+            searchBarState = BookshelfSearchBarState(),
+            searchActions = DockSearchActions(),
             onTabSelected = {},
-            onSearchOpen = {},
-            onSearchClose = {},
-            onSearchQueryChange = {},
         ) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -1183,11 +1632,9 @@ private fun MainFloatingNavBarPreview() {
             MainFloatingNavBar(
                 selectedTab = MainNavTab.Bookshelf,
                 isSearchActive = false,
-                searchQuery = "",
+                searchBarState = BookshelfSearchBarState(),
+                searchActions = DockSearchActions(),
                 onTabSelected = {},
-                onSearchOpen = {},
-                onSearchClose = {},
-                onSearchQueryChange = {},
             )
         }
     }

@@ -5,6 +5,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
+import com.dollchestra.aperire.domain.library.BookshelfOriginFilter
+import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
@@ -84,6 +86,21 @@ val BookshelfSortOrder.labelRes: Int
     get() = when (this) {
         BookshelfSortOrder.Descending -> R.string.bookshelf_settings_sort_descending
         BookshelfSortOrder.Ascending -> R.string.bookshelf_settings_sort_ascending
+    }
+
+@get:StringRes
+val BookshelfReadingStatusFilter.labelRes: Int
+    get() = when (this) {
+        BookshelfReadingStatusFilter.Reading -> R.string.search_filter_status_reading
+        BookshelfReadingStatusFilter.Unread -> R.string.search_filter_status_unread
+        BookshelfReadingStatusFilter.Finished -> R.string.search_filter_status_finished
+    }
+
+@get:StringRes
+val BookshelfOriginFilter.labelRes: Int
+    get() = when (this) {
+        BookshelfOriginFilter.Local -> R.string.search_filter_origin_local
+        BookshelfOriginFilter.Cloud -> R.string.search_filter_origin_cloud
     }
 
 // 阅读器排版与样式过滤

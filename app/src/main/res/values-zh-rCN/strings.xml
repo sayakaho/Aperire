@@ -19,8 +19,17 @@
     <string name="search_close">关闭搜索</string>
     <string name="search_placeholder">搜索书名、作者、系列…</string>
     <string name="search_clear">清空</string>
+    <string name="search_clear_filters">清除筛选</string>
     <string name="search_not_found">未找到与「%1$s」相关的书籍</string>
+    <string name="search_filter_not_found">没有符合筛选条件的书籍</string>
     <string name="search_view_all_results">在「全部」中查看 (%1$d)</string>
+    <string name="search_results_count">%1$d 本结果</string>
+    <string name="search_filter_status_reading">在读</string>
+    <string name="search_filter_status_unread">未读</string>
+    <string name="search_filter_status_finished">已读完</string>
+    <string name="search_filter_origin_local">本地</string>
+    <string name="search_filter_origin_cloud">云端</string>
+    <string name="search_remove_history">移除搜索记录</string>
 
     <!-- 相对时间 (Relative Time) -->
     <string name="time_just_now">刚刚</string>

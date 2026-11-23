@@ -233,6 +233,7 @@ sealed interface BookshelfAction {
     data class SetSortOrder(val order: BookshelfSortOrder) : BookshelfAction
     data class SetGridColumns(val columns: Int) : BookshelfAction
     data class SetActiveGroup(val group: BookGroup?) : BookshelfAction
+    data object ClearSearchFilters : BookshelfAction
     data object NavigateToBookManagement : BookshelfAction
 }
 
@@ -545,6 +546,7 @@ fun BookshelfScreen(
                 is BookshelfAction.SetSortOrder -> viewModel.setSortOrder(action.order)
                 is BookshelfAction.SetGridColumns -> viewModel.setGridColumns(action.columns)
                 is BookshelfAction.SetActiveGroup -> viewModel.setActiveGroup(action.group)
+                BookshelfAction.ClearSearchFilters -> viewModel.clearSearchFilters()
                 BookshelfAction.NavigateToBookManagement -> onNavigateToBookManagement()
             }
         }
@@ -707,7 +709,8 @@ fun BookshelfContent(
     var drillDownGestureProgress by remember { mutableFloatStateOf(0f) }
 
     val trimmedSearchQuery = uiState.searchQuery.trim()
-    val isSearchFiltering = trimmedSearchQuery.isNotEmpty()
+    val hasActiveSearchFilter = uiState.searchFilter.isActive
+    val isSearchFiltering = trimmedSearchQuery.isNotEmpty() || hasActiveSearchFilter
     val isContentEmpty = isInitialDataLoaded && books.isEmpty()
     val showCategoryDock = !isInitialDataLoaded ||
         uiState.totalBookCount > 0 ||
@@ -993,22 +996,39 @@ fun BookshelfContent(
                                             if (isSearchFiltering) {
                                                 val allMatchedCount = categoryBookCounts[BookshelfCategory.All.key] ?: 0
                                                 val showSwitchToAllAction = selectedCategory != BookshelfCategory.All && allMatchedCount > 0
+                                                val emptyTitle = if (trimmedSearchQuery.isNotEmpty()) {
+                                                    stringResource(R.string.search_not_found, trimmedSearchQuery)
+                                                } else {
+                                                    stringResource(R.string.search_filter_not_found)
+                                                }
                                                 ExpressiveEmptyState(
                                                     icon = Icons.Default.Search,
-                                                    title = stringResource(R.string.search_not_found, trimmedSearchQuery),
+                                                    title = emptyTitle,
                                                     decoration = EmptyStateDecoration.Radar,
-                                                    action = if (showSwitchToAllAction) {
-                                                        {
-                                                            FilledTonalButton(
-                                                                onClick = {
-                                                                    onAction(BookshelfAction.SelectCategory(BookshelfCategory.All))
+                                                    action = when {
+                                                        showSwitchToAllAction -> {
+                                                            {
+                                                                FilledTonalButton(
+                                                                    onClick = {
+                                                                        onAction(BookshelfAction.SelectCategory(BookshelfCategory.All))
+                                                                    }
+                                                                ) {
+                                                                    Text(stringResource(R.string.search_view_all_results, allMatchedCount))
                                                                 }
-                                                            ) {
-                                                                Text(stringResource(R.string.search_view_all_results, allMatchedCount))
                                                             }
                                                         }
-                                                    } else {
-                                                        null
+                                                        hasActiveSearchFilter -> {
+                                                            {
+                                                                FilledTonalButton(
+                                                                    onClick = {
+                                                                        onAction(BookshelfAction.ClearSearchFilters)
+                                                                    }
+                                                                ) {
+                                                                    Text(stringResource(R.string.search_clear_filters))
+                                                                }
+                                                            }
+                                                        }
+                                                        else -> null
                                                     }
                                                 )
                                             } else {

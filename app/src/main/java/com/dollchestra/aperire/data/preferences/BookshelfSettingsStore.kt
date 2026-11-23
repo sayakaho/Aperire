@@ -13,6 +13,7 @@ import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
+import com.dollchestra.aperire.domain.library.appendRecentSearchQuery
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,10 +27,16 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.IOException
 
 private const val DATA_STORE_NAME = "bookshelf_settings"
 private val Context.bookshelfDataStore by preferencesDataStore(name = DATA_STORE_NAME)
+private val recentSearchJson = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+}
 
 /**
  * 书架视图呈现与排序偏好持久化数据源。
@@ -51,6 +58,7 @@ class BookshelfSettingsStore(context: Context) {
         val SORT_BY = stringPreferencesKey("sort_by")
         val SORT_ORDER = stringPreferencesKey("sort_order")
         val SHOW_CATEGORY_COUNT = booleanPreferencesKey("show_category_count")
+        val RECENT_SEARCH_QUERIES = stringPreferencesKey("recent_search_queries")
     }
 
     private suspend fun <T> updateKey(key: Preferences.Key<T>, value: T) {
@@ -173,4 +181,43 @@ class BookshelfSettingsStore(context: Context) {
     suspend fun updateSortOrder(order: BookshelfSortOrder) = updateKey(Keys.SORT_ORDER, order.name)
 
     suspend fun updateShowCategoryCount(showCount: Boolean) = updateKey(Keys.SHOW_CATEGORY_COUNT, showCount)
+
+    val recentSearchQueriesFlow: Flow<List<String>> = context.bookshelfDataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { preferences -> decodeRecentQueries(preferences[Keys.RECENT_SEARCH_QUERIES]) }
+        .distinctUntilChanged()
+
+    suspend fun addRecentSearchQuery(query: String) {
+        context.bookshelfDataStore.edit { preferences ->
+            val current = decodeRecentQueries(preferences[Keys.RECENT_SEARCH_QUERIES])
+            val updated = appendRecentSearchQuery(current, query)
+            if (updated != current) {
+                preferences[Keys.RECENT_SEARCH_QUERIES] = recentSearchJson.encodeToString(updated)
+            }
+        }
+    }
+
+    suspend fun removeRecentSearchQuery(query: String) {
+        context.bookshelfDataStore.edit { preferences ->
+            val current = decodeRecentQueries(preferences[Keys.RECENT_SEARCH_QUERIES])
+            val updated = current.filterNot { it == query }
+            if (updated != current) {
+                preferences[Keys.RECENT_SEARCH_QUERIES] = recentSearchJson.encodeToString(updated)
+            }
+        }
+    }
+
+    suspend fun clearRecentSearchQueries() {
+        context.bookshelfDataStore.edit { preferences ->
+            preferences.remove(Keys.RECENT_SEARCH_QUERIES)
+        }
+    }
+
+    private fun decodeRecentQueries(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { recentSearchJson.decodeFromString<List<String>>(raw) }
+            .getOrDefault(emptyList())
+    }
 }

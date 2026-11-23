@@ -7,22 +7,31 @@ import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
+import com.dollchestra.aperire.domain.book.resolveImportOrigin
 import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfInspectionResult
+import com.dollchestra.aperire.domain.library.BookshelfOriginFilter
+import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.BookshelfRefreshSummary
+import com.dollchestra.aperire.domain.library.BookshelfSearchFilter
+import com.dollchestra.aperire.domain.library.BookshelfSearchSuggestion
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
-import com.dollchestra.aperire.domain.library.matchesBookshelfQuery
-import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
+import com.dollchestra.aperire.domain.library.bookshelfSearchScore
+import com.dollchestra.aperire.domain.library.buildBookshelfSearchSuggestions
+import com.dollchestra.aperire.domain.library.matchesSearchFilter
+import com.dollchestra.aperire.domain.library.tokenizeSearchQuery
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +59,20 @@ data class ActiveGroupKey(
     val name: String
 )
 
+@Immutable
+data class BookshelfSearchBarState(
+    val query: String = "",
+    val filter: BookshelfSearchFilter = BookshelfSearchFilter.EMPTY,
+    val recentQueries: List<String> = emptyList(),
+    val suggestions: List<BookshelfSearchSuggestion> = emptyList(),
+    val availableFormats: List<BookFormat> = emptyList(),
+    val hasCloudBooks: Boolean = false,
+    val matchedCount: Int = 0
+) {
+    val isFiltering: Boolean
+        get() = query.trim().isNotEmpty() || filter.isActive
+}
+
 /**
  * 书架视图状态。
  */
@@ -67,6 +90,7 @@ data class BookshelfUiState(
     val isRefreshing: Boolean = false,
     val activeGroupKey: ActiveGroupKey? = null,
     val searchQuery: String = "",
+    val searchFilter: BookshelfSearchFilter = BookshelfSearchFilter.EMPTY,
     val totalBookCount: Int = 0
 )
 
@@ -126,37 +150,148 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
+    private val _searchFilter = MutableStateFlow(BookshelfSearchFilter.EMPTY)
+    val searchFilter: StateFlow<BookshelfSearchFilter> = _searchFilter.asStateFlow()
+
+    val recentSearchQueries: StateFlow<List<String>> = settingsStore.recentSearchQueriesFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val readingProgressMap: StateFlow<Map<Long, ReadingProgress>> = bookRepository.getAllProgress()
+        .map { progressMap ->
+            progressMap.values
+                .maxByOrNull { it.updatedAt }
+                ?.let { recent ->
+                    AppWarmupCoordinator.prewarmRecentBookMetadataOnce(getApplication(), recent.bookId)
+                }
+            progressMap
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyMap()
+        )
+
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
     }
 
+    fun toggleReadingStatusFilter(status: BookshelfReadingStatusFilter) {
+        _searchFilter.update { it.toggleReadingStatus(status) }
+    }
+
+    fun toggleFormatFilter(format: BookFormat) {
+        _searchFilter.update { it.toggleFormat(format) }
+    }
+
+    fun toggleOriginFilter(origin: BookshelfOriginFilter) {
+        _searchFilter.update { it.toggleOrigin(origin) }
+    }
+
+    fun clearSearchFilters() {
+        _searchFilter.value = BookshelfSearchFilter.EMPTY
+    }
+
+    fun clearSearch() {
+        _searchQuery.value = ""
+        _searchFilter.value = BookshelfSearchFilter.EMPTY
+    }
+
+    fun recordSearchHistory(query: String) {
+        if (query.isBlank()) return
+        viewModelScope.launch {
+            settingsStore.addRecentSearchQuery(query)
+        }
+    }
+
+    fun removeRecentSearchQuery(query: String) {
+        viewModelScope.launch {
+            settingsStore.removeRecentSearchQuery(query)
+        }
+    }
+
+    fun clearRecentSearchQueries() {
+        viewModelScope.launch {
+            settingsStore.clearRecentSearchQueries()
+        }
+    }
+
     init {
         viewModelScope.launch {
+            val searchCriteriaFlow = combine(
+                categoryRepository.observeSelectedCategoryId(),
+                _searchQuery,
+                _searchFilter,
+                readingProgressMap
+            ) { selectedId, query, filter, progressMap ->
+                SearchCriteria(
+                    selectedCategoryId = selectedId,
+                    query = query.trim(),
+                    filter = filter,
+                    progressSnapshot = if (filter.readingStatus != null) progressMap else emptyMap()
+                )
+            }.distinctUntilChanged()
+
             // 等待 Room 书库/分类与磁盘持久化配置全部就绪后原子提交整份快照，消除多流异步汇合导致的中间撕裂帧。
             combine(
                 bookRepository.getAllBooks(),
                 categoryRepository.getAllCategories(),
                 categoryRepository.observeCategoryBookIdMap(),
-                combine(categoryRepository.observeSelectedCategoryId(), _searchQuery) { id, query ->
-                    id to query.trim()
-                },
+                searchCriteriaFlow,
                 settingsStore.loadedSettingsFlow
-            ) { allBooks, categories, categoryBookMap, (selectedId, query), currentSettings ->
-                val selectedCat = if (selectedId == null) {
+            ) { allBooks, categories, categoryBookMap, criteria, currentSettings ->
+                val selectedCat = if (criteria.selectedCategoryId == null) {
                     BookshelfCategory.All
                 } else {
-                    categories.firstOrNull { it.id == selectedId }
+                    categories.firstOrNull { it.id == criteria.selectedCategoryId }
                         ?.let { BookshelfCategory.Custom(it.id, it.name) }
                         ?: BookshelfCategory.All
                 }
-                val searchMatchedBooks = if (query.isEmpty()) {
+                val normalizedTerms = tokenizeSearchQuery(criteria.query)
+                val isSearchActive = normalizedTerms.isNotEmpty() || criteria.filter.isActive
+
+                val scoreMap = if (normalizedTerms.isNotEmpty()) HashMap<Long, Int>() else emptyMap()
+                val searchMatchedBooks = if (!isSearchActive) {
                     allBooks
                 } else {
-                    allBooks.filter { it.matchesBookshelfQuery(query) }
+                    allBooks.filter { book ->
+                        if (!book.matchesSearchFilter(criteria.filter, criteria.progressSnapshot[book.id])) {
+                            return@filter false
+                        }
+                        if (normalizedTerms.isEmpty()) return@filter true
+                        val score = book.bookshelfSearchScore(normalizedTerms)
+                        if (score > 0) {
+                            (scoreMap as MutableMap<Long, Int>)[book.id] = score
+                            true
+                        } else {
+                            false
+                        }
+                    }
                 }
-                val fullList = filterAndSortBooks(searchMatchedBooks, categoryBookMap, selectedCat, currentSettings)
-                val displayItems = buildDisplayItems(fullList, currentSettings)
+
+                val fullList = filterAndSortBooks(
+                    books = searchMatchedBooks,
+                    categoryBookMap = categoryBookMap,
+                    selectedCat = selectedCat,
+                    currentSettings = currentSettings,
+                    relevanceScores = scoreMap
+                )
+                val displayItems = if (isSearchActive) {
+                    fullList.map { BookshelfDisplayItem.SingleBook(it) }
+                } else {
+                    buildDisplayItems(fullList, currentSettings)
+                }
                 val counts = calculateCategoryBookCounts(searchMatchedBooks, categories, categoryBookMap)
+                val availableFormats = allBooks
+                    .mapNotNull { BookFormat.fromExtension(it.format) }
+                    .distinct()
+                    .sortedBy { it.ordinal }
+                val hasCloudBooks = allBooks.any { it.resolveImportOrigin().isCloud }
+                val suggestions = if (normalizedTerms.isNotEmpty()) {
+                    buildBookshelfSearchSuggestions(searchMatchedBooks, criteria.query)
+                } else {
+                    emptyList()
+                }
+
                 BookshelfSnapshot(
                     books = fullList,
                     displayItems = displayItems,
@@ -166,7 +301,10 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     allCategories = BookshelfCategory.BUILT_IN + categories.map { BookshelfCategory.Custom(it.id, it.name) },
                     selectedCategory = selectedCat,
                     settings = currentSettings,
-                    isInitialDataLoaded = true
+                    isInitialDataLoaded = true,
+                    availableFormats = availableFormats,
+                    hasCloudBooks = hasCloudBooks,
+                    searchSuggestions = suggestions
                 )
             }.flowOn(Dispatchers.Default).collect { snapshot ->
                 _snapshot.value = snapshot
@@ -189,6 +327,34 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    val searchBarState: StateFlow<BookshelfSearchBarState> = combine(
+        _searchQuery,
+        _searchFilter,
+        recentSearchQueries,
+        _snapshot.map { snap ->
+            SearchBarSnapshotSlice(
+                suggestions = snap.searchSuggestions,
+                availableFormats = snap.availableFormats,
+                hasCloudBooks = snap.hasCloudBooks,
+                matchedCount = snap.books.size
+            )
+        }.distinctUntilChanged()
+    ) { query, filter, recent, slice ->
+        BookshelfSearchBarState(
+            query = query,
+            filter = filter,
+            recentQueries = recent,
+            suggestions = slice.suggestions,
+            availableFormats = slice.availableFormats,
+            hasCloudBooks = slice.hasCloudBooks,
+            matchedCount = slice.matchedCount
+        )
+    }.distinctUntilChanged().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = BookshelfSearchBarState()
+    )
+
     val settings: StateFlow<BookshelfSettings> = settingsStore.settingsState
 
     val customCategories: StateFlow<List<BookshelfCategory.Custom>> = roomCategories
@@ -210,26 +376,12 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
     val bookManagementSettings: StateFlow<BookManagementSettings> = bookManagementStore.settingsState
 
-    val readingProgressMap: StateFlow<Map<Long, ReadingProgress>> = bookRepository.getAllProgress()
-        .map { progressMap ->
-            progressMap.values
-                .maxByOrNull { it.updatedAt }
-                ?.let { recent ->
-                    AppWarmupCoordinator.prewarmRecentBookMetadataOnce(getApplication(), recent.bookId)
-                }
-            progressMap
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = emptyMap()
-        )
-
     private fun filterAndSortBooks(
         books: List<Book>,
         categoryBookMap: Map<Long, Set<Long>>,
         selectedCat: BookshelfCategory,
-        currentSettings: BookshelfSettings
+        currentSettings: BookshelfSettings,
+        relevanceScores: Map<Long, Int> = emptyMap()
     ): List<Book> {
         val filteredBooks = when (selectedCat) {
             is BookshelfCategory.All -> books
@@ -239,18 +391,24 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
 
-        val comparator: Comparator<Book> = when (currentSettings.sortBy) {
+        val baseComparator: Comparator<Book> = when (currentSettings.sortBy) {
             BookshelfSortBy.Title -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }
             BookshelfSortBy.Author -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.author.orEmpty() }
             BookshelfSortBy.Series -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.series.orEmpty() }
             BookshelfSortBy.DateAdded -> compareBy { it.createdAt }
             BookshelfSortBy.PublishDate -> compareBy(nullsLast()) { it.publishDate }
         }
-        return if (currentSettings.sortOrder == BookshelfSortOrder.Descending) {
-            filteredBooks.sortedWith(comparator.reversed())
+        val orderedComparator = if (currentSettings.sortOrder == BookshelfSortOrder.Descending) {
+            baseComparator.reversed()
         } else {
-            filteredBooks.sortedWith(comparator)
+            baseComparator
         }
+        if (relevanceScores.isNotEmpty()) {
+            val relevanceComparator = compareByDescending<Book> { relevanceScores[it.id] ?: 0 }
+                .thenComparing(orderedComparator)
+            return filteredBooks.sortedWith(relevanceComparator)
+        }
+        return filteredBooks.sortedWith(orderedComparator)
     }
 
     private fun calculateCategoryBookCounts(
@@ -351,8 +509,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         readingProgressMap,
         _isRefreshing,
         _activeGroupKey,
-        _searchQuery
-    ) { snap, progressMap, refreshing, activeGroup, query ->
+        combine(_searchQuery, _searchFilter) { query, filter -> query to filter }
+    ) { snap, progressMap, refreshing, activeGroup, (query, filter) ->
         BookshelfUiState(
             books = snap.books,
             displayItems = snap.displayItems,
@@ -366,6 +524,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             isRefreshing = refreshing,
             activeGroupKey = activeGroup,
             searchQuery = query,
+            searchFilter = filter,
             totalBookCount = snap.totalBookCount
         )
     }.stateIn(
@@ -598,6 +757,20 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private data class SearchCriteria(
+        val selectedCategoryId: Long?,
+        val query: String,
+        val filter: BookshelfSearchFilter,
+        val progressSnapshot: Map<Long, ReadingProgress>
+    )
+
+    private data class SearchBarSnapshotSlice(
+        val suggestions: List<BookshelfSearchSuggestion>,
+        val availableFormats: List<BookFormat>,
+        val hasCloudBooks: Boolean,
+        val matchedCount: Int
+    )
+
     private data class BookshelfSnapshot(
         val books: List<Book> = emptyList(),
         val displayItems: List<BookshelfDisplayItem> = emptyList(),
@@ -607,7 +780,10 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val allCategories: List<BookshelfCategory> = BookshelfCategory.BUILT_IN,
         val selectedCategory: BookshelfCategory = BookshelfCategory.All,
         val settings: BookshelfSettings = BookshelfSettings.DEFAULT,
-        val isInitialDataLoaded: Boolean = false
+        val isInitialDataLoaded: Boolean = false,
+        val availableFormats: List<BookFormat> = emptyList(),
+        val hasCloudBooks: Boolean = false,
+        val searchSuggestions: List<BookshelfSearchSuggestion> = emptyList()
     )
 
     private companion object {

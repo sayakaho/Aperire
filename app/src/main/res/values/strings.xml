@@ -19,8 +19,17 @@
     <string name="search_close">Close search</string>
     <string name="search_placeholder">Search title, author, series…</string>
     <string name="search_clear">Clear</string>
+    <string name="search_clear_filters">Clear filters</string>
     <string name="search_not_found">No books found matching \"%1$s\"</string>
+    <string name="search_filter_not_found">No books match current filters</string>
     <string name="search_view_all_results">Show %1$d in All</string>
+    <string name="search_results_count">%1$d results</string>
+    <string name="search_filter_status_reading">Reading</string>
+    <string name="search_filter_status_unread">Unread</string>
+    <string name="search_filter_status_finished">Finished</string>
+    <string name="search_filter_origin_local">Local</string>
+    <string name="search_filter_origin_cloud">Cloud</string>
+    <string name="search_remove_history">Remove search history</string>
 
     <!-- Relative Time -->
     <string name="time_just_now">Just now</string>
