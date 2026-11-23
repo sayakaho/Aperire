@@ -72,6 +72,8 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
+import com.dollchestra.aperire.ui.designsystem.theme.headerFeatherContainer
 
 enum class AperireTopBarTier {
     Primary,
@@ -96,7 +98,7 @@ enum class AperireBottomInset {
 
 object AperireScaffoldDefaults {
     val containerColor: Color
-        @Composable get() = MaterialTheme.colorScheme.surfaceContainer
+        @Composable get() = MaterialTheme.colorScheme.canvasContainer
 
     // 仅避让顶部状态栏，让列表与舞台画布天然通底至系统导航手势区。
     val contentWindowInsets: WindowInsets
@@ -527,7 +529,7 @@ fun AperireHeaderFeatherOverlay(
     enabled: Boolean = true,
     featherBleed: Dp = AperireScaffoldDefaults.FeatherBleed,
 ) {
-    val featherColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val featherColor = MaterialTheme.colorScheme.headerFeatherContainer
     val currentScrollOffsetPxProvider by rememberUpdatedState(scrollOffsetPxProvider)
 
     // 在滚动舞台上方、透明顶栏下方绘制无碰撞羽化层，突破 topBar 测量边界防裁剪。

@@ -86,6 +86,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.DefaultSeedColorPresets
 import com.dollchestra.aperire.ui.designsystem.theme.FourZoneColors
+import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
 import com.dollchestra.aperire.ui.designsystem.theme.getSystemDynamicSwatch
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
 import com.dollchestra.aperire.ui.designsystem.theme.previewColorsForStyle
@@ -537,7 +538,7 @@ private fun FourZoneSquareSwatch(
 private fun AperirePhoneMockupHero() {
     Surface(
         shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.canvasContainer,
         modifier = Modifier
             .width(234.dp)
             .height(394.dp)
@@ -581,7 +582,7 @@ private fun AperirePhoneMockupHero() {
 
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = MaterialTheme.colorScheme.surfaceBright,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -661,7 +662,7 @@ private fun AperirePhoneMockupHero() {
 
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = MaterialTheme.colorScheme.surfaceBright,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -779,7 +780,7 @@ private fun MockupMiniBookItem(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceBright,
         modifier = modifier.height(64.dp)
     ) {
         Row(

@@ -146,6 +146,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.FlatBookShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
 import com.dollchestra.aperire.ui.navigation.findActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -578,7 +579,7 @@ fun BookDetailContent(
                     CoverBlurBackdrop(
                         coverFile = coverFile,
                         alignment = Alignment.TopCenter,
-                        scrim = CoverBlurScrim.HeroGradient(MaterialTheme.colorScheme.surface),
+                        scrim = CoverBlurScrim.HeroGradient(MaterialTheme.colorScheme.canvasContainer),
                         modifier = Modifier.fillMaxSize()
                     )
 

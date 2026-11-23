@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
-import com.dollchestra.aperire.domain.system.DarkModePreference
 import androidx.annotation.StringRes
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
@@ -24,7 +23,9 @@ import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamicColorScheme
 import com.materialkolor.ktx.harmonize
+import com.materialkolor.ktx.toDynamicScheme
 import com.materialkolor.palettes.TonalPalette
+import com.materialkolor.scheme.DynamicScheme
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
@@ -271,37 +272,99 @@ fun warmupSeedPresetSwatches(style: PaletteStylePreference) {
     }
 }
 
+private const val PURE_DARK_CONTAINER_LOW_TONE = 4
+private const val PURE_DARK_CONTAINER_TONE = 7
+private const val PURE_DARK_CONTAINER_HIGH_TONE = 10
+private const val PURE_DARK_SURFACE_BRIGHT_TONE = 13
+private const val PURE_DARK_CONTAINER_HIGHEST_TONE = 17
+
+val ColorScheme.isDark: Boolean
+    get() = surface.luminance() < 0.5f
+
+val ColorScheme.isPureDark: Boolean
+    get() = isDark && surface == Color.Black
+
+/**
+ * 页面主画布底色：浅色沿用 `surfaceContainer` 衬托亮白分组卡片，深色与纯黑模式回归 `surface`。
+ */
+val ColorScheme.canvasContainer: Color
+    get() = if (isDark) surface else surfaceContainer
+
+/**
+ * 顶栏滚动羽化遮罩色：纯黑模式直融纯黑状态栏，常规深色平齐卡片层，浅色略深于画布。
+ */
+val ColorScheme.headerFeatherContainer: Color
+    get() = when {
+        isPureDark -> surface
+        isDark -> surfaceContainer
+        else -> surfaceContainerHigh
+    }
+
+fun resolveDynamicScheme(
+    seedColor: Color,
+    isDark: Boolean,
+    style: PaletteStylePreference,
+): DynamicScheme = seedColor.toDynamicScheme(
+    isDark = isDark,
+    style = style.toMaterialKolorStyle(),
+    contrastLevel = 0.0,
+)
+
+/**
+ * 全应用唯一配色引擎。Pure Dark 模式下基于种子中性色盘重塑完整 OLED Surface 阶梯，
+ * 避免仅置黑 `surface` 而遗留亮灰容器断层。
+ */
+fun buildAppColorScheme(
+    seedColor: Color,
+    isDark: Boolean,
+    isAmoled: Boolean,
+    style: PaletteStylePreference,
+    specVersion: ColorSpecVersion,
+    dynamicScheme: DynamicScheme = resolveDynamicScheme(seedColor, isDark, style),
+): ColorScheme {
+    val base = dynamicColorScheme(
+        seedColor = seedColor,
+        isDark = isDark,
+        isAmoled = isDark && isAmoled,
+        style = style.toMaterialKolorStyle(),
+        isExtendedFidelity = specVersion == ColorSpecVersion.Spec2025,
+    )
+    if (!isDark || !isAmoled) return base
+
+    val neutral = dynamicScheme.neutralPalette
+    return base.copy(
+        background = Color.Black,
+        surface = Color.Black,
+        surfaceDim = Color.Black,
+        surfaceContainerLowest = Color.Black,
+        surfaceContainerLow = Color(neutral.tone(PURE_DARK_CONTAINER_LOW_TONE)),
+        surfaceContainer = Color(neutral.tone(PURE_DARK_CONTAINER_TONE)),
+        surfaceContainerHigh = Color(neutral.tone(PURE_DARK_CONTAINER_HIGH_TONE)),
+        surfaceBright = Color(neutral.tone(PURE_DARK_SURFACE_BRIGHT_TONE)),
+        surfaceContainerHighest = Color(neutral.tone(PURE_DARK_CONTAINER_HIGHEST_TONE)),
+    )
+}
+
 @Composable
 fun rememberAppColorScheme(
     settings: AppearanceSettings,
     systemInDark: Boolean = isSystemInDarkTheme()
 ): ColorScheme {
     val context = LocalContext.current
-
-    val isDark = when (settings.darkMode) {
-        DarkModePreference.System -> systemInDark
-        DarkModePreference.Light -> false
-        DarkModePreference.Dark -> true
-    }
+    val isDark = settings.isDark(systemInDark)
 
     return remember(settings, isDark, context) {
-        val isAmoled = isDark && settings.amoledDark
-        val isSystemDynamic = settings.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX
-
-        val seedColor = if (isSystemDynamic) {
+        val seedColor = if (settings.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX) {
             getSystemDynamicSwatch(context).primary
         } else {
             parseHexColor(settings.seedColorHex)
         }
-        val style = settings.paletteStyle.toMaterialKolorStyle()
-        val isExtended = settings.specVersion == ColorSpecVersion.Spec2025
-
-        dynamicColorScheme(
+        buildAppColorScheme(
             seedColor = seedColor,
             isDark = isDark,
-            isAmoled = isAmoled,
-            style = style,
-            isExtendedFidelity = isExtended
+            isAmoled = settings.amoledDark,
+            style = settings.paletteStyle,
+            specVersion = settings.specVersion,
         )
     }
 }
@@ -312,16 +375,10 @@ fun rememberAppAccentColors(
     systemInDark: Boolean = isSystemInDarkTheme()
 ): ExpressiveAccentColors {
     val context = LocalContext.current
-
-    val isDark = when (settings.darkMode) {
-        DarkModePreference.System -> systemInDark
-        DarkModePreference.Light -> false
-        DarkModePreference.Dark -> true
-    }
+    val isDark = settings.isDark(systemInDark)
 
     return remember(settings, isDark, context) {
-        val isSystemDynamic = settings.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX
-        val seedColor = if (isSystemDynamic) {
+        val seedColor = if (settings.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX) {
             getSystemDynamicSwatch(context).primary
         } else {
             parseHexColor(settings.seedColorHex)

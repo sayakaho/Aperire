@@ -28,6 +28,7 @@ import com.dollchestra.aperire.ui.reader.LocalVolumeKeyDispatcher
 import com.dollchestra.aperire.ui.reader.VolumeKeyManager
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
 
 /** 指示冷启动系统 Splash 退场动画是否已完成；默认 true 以确保预览与测试环境无需宿主注入。 */
 val LocalStartupSplashCleared = compositionLocalOf { true }
@@ -96,7 +97,7 @@ class MainActivity : ComponentActivity() {
 
             AperireTheme(appearanceSettings = appearanceSettings) {
                 val isDark = appearanceSettings.isDark(isSystemInDarkTheme())
-                val windowBackgroundColor = MaterialTheme.colorScheme.surfaceContainer
+                val windowBackgroundColor = MaterialTheme.colorScheme.canvasContainer
 
                 DisposableEffect(isDark, windowBackgroundColor) {
                     enableEdgeToEdge(
