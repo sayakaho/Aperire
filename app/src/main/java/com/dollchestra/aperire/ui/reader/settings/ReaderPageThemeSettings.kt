@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,6 +88,8 @@ import com.dollchestra.aperire.domain.reader.TimeBatteryVariant
 import com.dollchestra.aperire.domain.reader.WritingMode
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ColorPickerDialog
+import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
+import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
@@ -118,7 +121,9 @@ private val FooterSlots = listOf(
 fun ReaderPageThemeSettings(
     viewModel: ReaderSettingsViewModel = viewModel(),
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scrollToTopController: DockScrollToTopController? = null,
+    onScrollRemainingPx: (Float) -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsState()
 
@@ -126,7 +131,9 @@ fun ReaderPageThemeSettings(
         settings = settings,
         onAction = viewModel::onPageThemeAction,
         contentPadding = contentPadding,
-        modifier = modifier
+        modifier = modifier,
+        scrollToTopController = scrollToTopController,
+        onScrollRemainingPx = onScrollRemainingPx,
     )
 }
 
@@ -136,8 +143,17 @@ internal fun PageThemeSettingsContent(
     settings: ReadingSettings,
     onAction: (PageThemeAction) -> Unit,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scrollToTopController: DockScrollToTopController? = null,
+    onScrollRemainingPx: (Float) -> Unit = {},
 ) {
+    val listState = rememberLazyListState()
+    DockScrollToTopEffect(
+        controller = scrollToTopController,
+        listState = listState,
+        onRemainingDistancePx = onScrollRemainingPx,
+    )
+
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val builtInThemes = rememberBuiltInReaderThemes()
@@ -170,6 +186,7 @@ internal fun PageThemeSettingsContent(
     val modes = remember { DarkModePreference.entries }
 
     LazyColumn(
+        state = listState,
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.Top,
         modifier = modifier.fillMaxSize()

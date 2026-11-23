@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,12 +22,14 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
+import com.dollchestra.aperire.ui.designsystem.kit.rememberDockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsCategory
 import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsDock
 import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsPanel
 import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsViewModel
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReaderSettingsScreen(
     onBack: () -> Unit,
@@ -35,14 +39,25 @@ fun ReaderSettingsScreen(
     modifier: Modifier = Modifier
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf(ReaderSettingsCategory.Typography) }
+    val scrollToTopController = rememberDockScrollToTopController()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val handleCategorySelected: (ReaderSettingsCategory) -> Unit = { category ->
+        if (category == selectedCategory) {
+            scrollToTopController.scrollToTop()
+        } else {
+            selectedCategory = category
+            scrollBehavior.state.contentOffset = 0f
+        }
+    }
 
     AperireScaffold(
         title = stringResource(R.string.reader_settings_title),
         onBack = onBack,
+        scrollBehavior = scrollBehavior,
         bottomBar = {
             ReaderSettingsDock(
                 selectedCategory = selectedCategory,
-                onCategorySelected = { selectedCategory = it },
+                onCategorySelected = handleCategorySelected,
                 modifier = Modifier
                     .fillMaxWidth()
                     .wrapContentWidth(Alignment.CenterHorizontally)
@@ -58,11 +73,15 @@ fun ReaderSettingsScreen(
     ) { contentPadding ->
         ReaderSettingsPanel(
             selectedCategory = selectedCategory,
-            onCategorySelected = { selectedCategory = it },
+            onCategorySelected = handleCategorySelected,
             viewModel = viewModel,
             onNavigateToCustomCss = onNavigateToCustomCss,
             onNavigateToFontSettings = onNavigateToFontSettings,
             showBottomDock = false,
+            scrollToTopController = scrollToTopController,
+            onScrollRemainingPx = { remainingPx ->
+                scrollBehavior.state.contentOffset = -remainingPx.coerceAtLeast(0f)
+            },
             contentPadding = contentPadding,
             modifier = Modifier.fillMaxSize()
         )

@@ -137,6 +137,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveDockTabItem
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveToggleIconButton
 import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
+import com.dollchestra.aperire.ui.designsystem.kit.rememberDockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -298,6 +299,9 @@ fun MainScreen(
     val currentView = LocalView.current
     val selectedTabState = rememberSaveable { mutableStateOf(MainNavTab.Bookshelf) }
     var selectedTab by selectedTabState
+    val bookshelfScrollToTopController = rememberDockScrollToTopController()
+    val historyScrollToTopController = rememberDockScrollToTopController()
+    val settingsScrollToTopController = rememberDockScrollToTopController()
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
     val searchBarState by bookshelfViewModel.searchBarState.collectAsState()
     val currentSearchQuery by rememberUpdatedState(searchBarState.query)
@@ -458,16 +462,24 @@ fun MainScreen(
             if (isSearchActive) {
                 onSearchClose()
             }
-            if (!tabStageController.isActive && selectedTab != targetTab) {
-                val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else currentFallbackSize
-                val from = selectedTab
-                selectedTab = targetTab
-                peerTabController.startTransition(
-                    fromTab = from,
-                    toTab = targetTab,
-                    containerWidthPx = effectiveSize.width.toFloat(),
-                    isRtl = currentIsRtl,
-                )
+            if (!tabStageController.isActive) {
+                if (selectedTab != targetTab) {
+                    val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else currentFallbackSize
+                    val from = selectedTab
+                    selectedTab = targetTab
+                    peerTabController.startTransition(
+                        fromTab = from,
+                        toTab = targetTab,
+                        containerWidthPx = effectiveSize.width.toFloat(),
+                        isRtl = currentIsRtl,
+                    )
+                } else {
+                    when (targetTab) {
+                        MainNavTab.Bookshelf -> bookshelfScrollToTopController.scrollToTop()
+                        MainNavTab.History -> historyScrollToTopController.scrollToTop()
+                        MainNavTab.Settings -> settingsScrollToTopController.scrollToTop()
+                    }
+                }
             }
         }
     }
@@ -475,7 +487,9 @@ fun MainScreen(
         DockSearchActions(
             onOpen = {
                 bookshelfViewModel.setActiveGroup(null)
-                onTabSelected(MainNavTab.Bookshelf)
+                if (selectedTab != MainNavTab.Bookshelf) {
+                    onTabSelected(MainNavTab.Bookshelf)
+                }
                 isSearchActive = true
             },
             onClose = onSearchClose,
@@ -628,6 +642,7 @@ fun MainScreen(
                                         actions = themeToggleAction,
                                         isTopActiveProvider = isBookshelfTopActiveProvider,
                                         onInitialRevealComplete = onBookshelfInitialRevealComplete,
+                                        scrollToTopController = bookshelfScrollToTopController,
                                     )
                                     MainNavTab.History -> HistoryScreen(
                                         viewModel = historyViewModel,
@@ -637,6 +652,7 @@ fun MainScreen(
                                         onOpenStats = onOpenStats,
                                         actions = themeToggleAction,
                                         isAmbientActive = selectedTab == MainNavTab.History && currentIsTopActiveProvider(),
+                                        scrollToTopController = historyScrollToTopController,
                                     )
                                     MainNavTab.Settings -> SettingsScreen(
                                         googleProfile = googleProfile,
@@ -645,6 +661,7 @@ fun MainScreen(
                                         onNavigateToCategory = onNavigateToSettingsCategory,
                                         onAccountClick = onAccountClick,
                                         actions = settingsTopBarActions,
+                                        scrollToTopController = settingsScrollToTopController,
                                     )
                                 }
                             }

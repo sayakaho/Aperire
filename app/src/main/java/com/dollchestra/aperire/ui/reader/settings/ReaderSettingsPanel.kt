@@ -18,8 +18,10 @@ import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,8 +33,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInWindowModalSheet
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
+import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveDockTabItem
 import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
+import com.dollchestra.aperire.ui.designsystem.kit.rememberDockScrollToTopController
 
 enum class ReaderSettingsCategory(
     @get:StringRes val titleRes: Int,
@@ -76,6 +80,8 @@ fun ReaderSettingsPanel(
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
     showBottomDock: Boolean = true,
+    scrollToTopController: DockScrollToTopController? = null,
+    onScrollRemainingPx: (Float) -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(
         start = 16.dp,
         end = 16.dp,
@@ -84,6 +90,23 @@ fun ReaderSettingsPanel(
     ),
     modifier: Modifier = Modifier
 ) {
+    val typographyScrollController = rememberDockScrollToTopController()
+    val pageThemeScrollController = rememberDockScrollToTopController()
+    val controlsScrollController = rememberDockScrollToTopController()
+    val currentCategory by rememberUpdatedState(selectedCategory)
+    val dispatchScrollToTop = {
+        when (currentCategory) {
+            ReaderSettingsCategory.Typography -> typographyScrollController.scrollToTop()
+            ReaderSettingsCategory.PageTheme -> pageThemeScrollController.scrollToTop()
+            ReaderSettingsCategory.Controls -> controlsScrollController.scrollToTop()
+        }
+    }
+    LaunchedEffect(scrollToTopController) {
+        scrollToTopController?.events?.collect {
+            dispatchScrollToTop()
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = selectedCategory,
@@ -99,19 +122,25 @@ fun ReaderSettingsPanel(
                         viewModel = viewModel,
                         onNavigateToCustomCss = onNavigateToCustomCss,
                         onNavigateToFontSettings = onNavigateToFontSettings,
-                        contentPadding = contentPadding
+                        contentPadding = contentPadding,
+                        scrollToTopController = typographyScrollController,
+                        onScrollRemainingPx = onScrollRemainingPx,
                     )
                 }
                 ReaderSettingsCategory.PageTheme -> {
                     ReaderPageThemeSettings(
                         viewModel = viewModel,
-                        contentPadding = contentPadding
+                        contentPadding = contentPadding,
+                        scrollToTopController = pageThemeScrollController,
+                        onScrollRemainingPx = onScrollRemainingPx,
                     )
                 }
                 ReaderSettingsCategory.Controls -> {
                     ReaderControlsSettings(
                         viewModel = viewModel,
-                        contentPadding = contentPadding
+                        contentPadding = contentPadding,
+                        scrollToTopController = controlsScrollController,
+                        onScrollRemainingPx = onScrollRemainingPx,
                     )
                 }
             }
@@ -120,7 +149,13 @@ fun ReaderSettingsPanel(
         if (showBottomDock) {
             ReaderSettingsDock(
                 selectedCategory = selectedCategory,
-                onCategorySelected = onCategorySelected,
+                onCategorySelected = { category ->
+                    if (category == selectedCategory) {
+                        dispatchScrollToTop()
+                    } else {
+                        onCategorySelected(category)
+                    }
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()

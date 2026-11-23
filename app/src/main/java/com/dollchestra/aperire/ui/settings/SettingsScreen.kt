@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
@@ -17,10 +18,12 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -44,6 +47,8 @@ import com.dollchestra.aperire.domain.system.resolveUserProfile
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
+import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
+import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveUserAvatar
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
@@ -101,6 +106,7 @@ fun SettingsScreen(
     onNavigateToCategory: (SettingsCategory) -> Unit = {},
     onAccountClick: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
+    scrollToTopController: DockScrollToTopController? = null,
 ) {
     val context = LocalContext.current
     LaunchedEffect(context) {
@@ -122,9 +128,11 @@ fun SettingsScreen(
         userAvatar = userAvatar,
         onAction = handleAction,
         actions = actions,
+        scrollToTopController = scrollToTopController,
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsContent(
     googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
@@ -132,16 +140,29 @@ fun SettingsContent(
     userAvatar: UserAvatar = UserAvatar.DEFAULT,
     onAction: (SettingsAction) -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scrollToTopController: DockScrollToTopController? = null,
 ) {
+    val listState = rememberLazyListState()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    DockScrollToTopEffect(
+        controller = scrollToTopController,
+        listState = listState,
+        onRemainingDistancePx = { remainingPx ->
+            scrollBehavior.state.contentOffset = -remainingPx.coerceAtLeast(0f)
+        },
+    )
+
     AperireScaffold(
         title = stringResource(R.string.settings_global_title),
         tier = AperireTopBarTier.Primary,
+        scrollBehavior = scrollBehavior,
         actions = actions,
         bottomInset = AperireBottomInset.MainFloatingBar,
         modifier = modifier,
     ) { contentPadding ->
         LazyColumn(
+            state = listState,
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.Top,
             modifier = Modifier.fillMaxSize()

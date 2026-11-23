@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -79,6 +80,8 @@ import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDialogConfirmButton
+import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
+import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
@@ -101,7 +104,9 @@ private val PageTurnAnimationOptions = listOf(
 fun ReaderControlsSettings(
     viewModel: ReaderSettingsViewModel = viewModel(),
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scrollToTopController: DockScrollToTopController? = null,
+    onScrollRemainingPx: (Float) -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsState()
 
@@ -109,7 +114,9 @@ fun ReaderControlsSettings(
         settings = settings,
         onAction = viewModel::onControlsAction,
         contentPadding = contentPadding,
-        modifier = modifier
+        modifier = modifier,
+        scrollToTopController = scrollToTopController,
+        onScrollRemainingPx = onScrollRemainingPx,
     )
 }
 
@@ -119,11 +126,21 @@ internal fun ControlsSettingsContent(
     settings: ReadingSettings,
     onAction: (ControlsAction) -> Unit,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scrollToTopController: DockScrollToTopController? = null,
+    onScrollRemainingPx: (Float) -> Unit = {},
 ) {
+    val listState = rememberLazyListState()
+    DockScrollToTopEffect(
+        controller = scrollToTopController,
+        listState = listState,
+        onRemainingDistancePx = onScrollRemainingPx,
+    )
+
     var showCustomGridEditor by remember { mutableStateOf(false) }
 
     LazyColumn(
+        state = listState,
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.Top,
         modifier = modifier.fillMaxSize()

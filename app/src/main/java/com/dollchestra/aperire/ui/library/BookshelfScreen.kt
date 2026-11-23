@@ -167,7 +167,10 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireHeaderFeatherOverlay
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffoldDefaults
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
+import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
+import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
 import com.dollchestra.aperire.ui.designsystem.kit.headerFeatherScrollOffsetPx
+import com.dollchestra.aperire.ui.designsystem.kit.scrollToTopSmoothly
 import com.dollchestra.aperire.ui.components.book.BookCard
 import com.dollchestra.aperire.ui.components.book.BookCardDefaults
 import com.dollchestra.aperire.ui.components.book.BookCardStyle
@@ -464,6 +467,7 @@ fun BookshelfScreen(
     actions: @Composable RowScope.() -> Unit = {},
     isTopActiveProvider: () -> Boolean = { true },
     onInitialRevealComplete: () -> Unit = {},
+    scrollToTopController: DockScrollToTopController? = null,
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -565,6 +569,7 @@ fun BookshelfScreen(
         onNavigateToCategoryManagement = onNavigateToCategoryManagement,
         onNavigateToImport = onNavigateToImport,
         onInitialRevealComplete = onInitialRevealComplete,
+        scrollToTopController = scrollToTopController,
     )
 }
 
@@ -591,6 +596,7 @@ fun BookshelfContent(
     getCategoriesForBook: (Long) -> Flow<List<Category>> = { emptyFlow() },
     onNavigateToCategoryManagement: () -> Unit = {},
     onInitialRevealComplete: () -> Unit = {},
+    scrollToTopController: DockScrollToTopController? = null,
 ) {
     val books = uiState.books
     val readingProgressMap = uiState.readingProgressMap
@@ -823,15 +829,27 @@ fun BookshelfContent(
                 masterContent = {
                         val masterGridState = rememberLazyGridState()
                         val masterListState = rememberLazyListState()
+                        val listTopAnchorHeightPx = with(density) { BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT.toPx() }
+                        DockScrollToTopEffect(
+                            controller = scrollToTopController,
+                            gridState = masterGridState,
+                            enabled = currentActiveGroup == null && settings.viewMode == BookshelfViewMode.Grid,
+                            hasZeroHeightTopAnchor = true,
+                        )
+                        DockScrollToTopEffect(
+                            controller = scrollToTopController,
+                            listState = masterListState,
+                            enabled = currentActiveGroup == null && settings.viewMode != BookshelfViewMode.Grid,
+                            topAnchorHeightPx = listTopAnchorHeightPx,
+                        )
                         var lastScrolledQuery by remember { mutableStateOf(trimmedSearchQuery) }
                         LaunchedEffect(trimmedSearchQuery) {
                             if (lastScrolledQuery != trimmedSearchQuery) {
                                 lastScrolledQuery = trimmedSearchQuery
-                                if (masterGridState.firstVisibleItemIndex > 0 || masterGridState.firstVisibleItemScrollOffset > 0) {
-                                    masterGridState.animateScrollToItem(0)
-                                }
-                                if (masterListState.firstVisibleItemIndex > 0 || masterListState.firstVisibleItemScrollOffset > 0) {
-                                    masterListState.animateScrollToItem(0)
+                                if (currentViewMode == BookshelfViewMode.Grid) {
+                                    masterGridState.scrollToTopSmoothly(hasZeroHeightTopAnchor = true)
+                                } else {
+                                    masterListState.scrollToTopSmoothly(topAnchorHeightPx = listTopAnchorHeightPx)
                                 }
                             }
                         }
@@ -1099,6 +1117,19 @@ fun BookshelfContent(
                                 val detailPullRefreshState = rememberPullToRefreshState()
                                 val detailGridState = rememberLazyGridState()
                                 val detailListState = rememberLazyListState()
+                                val detailListTopAnchorHeightPx = with(density) { BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT.toPx() }
+                                DockScrollToTopEffect(
+                                    controller = scrollToTopController,
+                                    gridState = detailGridState,
+                                    enabled = currentActiveGroup != null && settings.viewMode == BookshelfViewMode.Grid,
+                                    hasZeroHeightTopAnchor = true,
+                                )
+                                DockScrollToTopEffect(
+                                    controller = scrollToTopController,
+                                    listState = detailListState,
+                                    enabled = currentActiveGroup != null && settings.viewMode != BookshelfViewMode.Grid,
+                                    topAnchorHeightPx = detailListTopAnchorHeightPx,
+                                )
                                 val detailFeatherScrollOffsetProvider = remember(detailGridState, detailListState) {
                                     {
                                         if (!currentInitialDataLoaded) 0f

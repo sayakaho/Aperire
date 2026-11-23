@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
 import androidx.compose.material.icons.filled.FormatAlignCenter
@@ -30,6 +31,8 @@ import com.dollchestra.aperire.ui.components.descRes
 import com.dollchestra.aperire.ui.components.titleRes
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDialogConfirmButton
+import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
+import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
@@ -50,7 +53,9 @@ fun ReaderTypographySettings(
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scrollToTopController: DockScrollToTopController? = null,
+    onScrollRemainingPx: (Float) -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsState()
 
@@ -60,7 +65,9 @@ fun ReaderTypographySettings(
         onNavigateToCustomCss = onNavigateToCustomCss,
         onNavigateToFontSettings = onNavigateToFontSettings,
         contentPadding = contentPadding,
-        modifier = modifier
+        modifier = modifier,
+        scrollToTopController = scrollToTopController,
+        onScrollRemainingPx = onScrollRemainingPx,
     )
 }
 
@@ -72,8 +79,17 @@ internal fun TypographySettingsContent(
     onNavigateToCustomCss: () -> Unit,
     onNavigateToFontSettings: () -> Unit,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scrollToTopController: DockScrollToTopController? = null,
+    onScrollRemainingPx: (Float) -> Unit = {},
 ) {
+    val listState = rememberLazyListState()
+    DockScrollToTopEffect(
+        controller = scrollToTopController,
+        listState = listState,
+        onRemainingDistancePx = onScrollRemainingPx,
+    )
+
     var showDisableCssDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val (fontTitle, isStaticCustomFont) = remember(settings.fontPreset, settings.customFonts) {
@@ -95,6 +111,7 @@ internal fun TypographySettingsContent(
     }
 
     LazyColumn(
+        state = listState,
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.Top,
         modifier = modifier.fillMaxSize()
