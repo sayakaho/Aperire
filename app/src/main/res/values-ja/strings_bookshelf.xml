@@ -154,7 +154,12 @@
     <string name="book_detail_bookmarks_empty">しおりはまだありません</string>
     <string name="book_detail_bookmarks_expand">すべてのしおり（%1$d 件）を表示</string>
     <string name="book_detail_bookmarks_collapse">折りたたむ</string>
-    <string name="book_detail_source_folder">インポート元</string>
+    <string name="book_detail_import_source">インポート元</string>
+    <string name="book_detail_import_source_local">ローカルストレージ</string>
+    <string name="book_detail_import_source_webdav">WebDAV</string>
+    <string name="book_detail_import_source_google_drive">Google Drive</string>
+    <string name="book_detail_source_folder">元フォルダ</string>
+    <string name="book_detail_remote_path">リモートパス</string>
     <string name="book_detail_category_new_hint">新しいカテゴリ名</string>
     <string name="book_detail_category_create">作成</string>
 

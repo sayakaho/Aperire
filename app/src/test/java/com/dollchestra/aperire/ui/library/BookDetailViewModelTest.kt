@@ -384,4 +384,35 @@ class BookDetailViewModelTest {
         viewModel.toggleBookmarksExpanded()
         assertTrue(viewModel.uiState.value.isBookmarksExpanded)
     }
+
+    @Test
+    fun fileItems_displaysImportSourceAndCloudRemotePath() {
+        val gdriveBook = Book(
+            id = 101L,
+            title = "雪国",
+            format = "epub",
+            totalChapters = 3,
+            fileUri = "/sandbox/yukiguni.epub",
+            fileSize = 2048L,
+            charset = "UTF-8",
+            sourceUri = "gdrive://file-12345",
+            sourceDisplayPath = "My Drive/轻小说/雪国.epub"
+        )
+        val gdriveVm = BookDetailViewModel(
+            application = application,
+            bookId = 101L,
+            initialBook = gdriveBook,
+            bookRepository = bookRepository,
+            annotationRepository = annotationRepository,
+            bookLibraryService = bookLibraryService
+        )
+        val gdriveReady = gdriveVm.uiState.value.loadState as BookDetailLoadState.Ready
+        val sourceItem = gdriveReady.fileItems.firstOrNull { it.labelRes == R.string.book_detail_import_source }
+        val remotePathItem = gdriveReady.fileItems.firstOrNull { it.labelRes == R.string.book_detail_remote_path }
+        assertNotNull(sourceItem)
+        assertEquals(R.string.book_detail_import_source_google_drive, sourceItem?.valueRes)
+        assertNotNull(remotePathItem)
+        assertEquals("My Drive/轻小说", remotePathItem?.value)
+        assertTrue(gdriveReady.fileItems.none { it.labelRes == R.string.book_detail_source_folder })
+    }
 }

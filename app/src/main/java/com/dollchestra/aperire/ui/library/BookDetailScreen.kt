@@ -54,10 +54,13 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
@@ -95,6 +98,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -115,6 +119,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookImportOrigin
+import com.dollchestra.aperire.domain.book.resolveImportOrigin
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
@@ -730,6 +736,7 @@ private fun BookDetailPinnedHeader(
 
     val creatorSummary = rememberPinnedCreatorText(book)
     val seriesLabel = rememberBookSeriesLabel(book)
+    val importOrigin = remember(book.sourceUri) { book.resolveImportOrigin() }
     val subtitle = book.subtitle?.takeIf { it.isNotBlank() }
     val originalTitle = book.originalTitle?.takeIf { it.isNotBlank() }
 
@@ -843,22 +850,37 @@ private fun BookDetailPinnedHeader(
                                 }
                             }
 
-                            if (seriesLabel != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                                 Box(
-                                    modifier = Modifier
-                                        .clip(PillShape)
-                                        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    contentAlignment = Alignment.CenterStart,
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    Text(
-                                        text = seriesLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    if (seriesLabel != null) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(PillShape)
+                                                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f))
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(
+                                                text = seriesLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
+                                BookImportOriginIcon(
+                                    origin = importOrigin,
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
                         }
                     }
@@ -929,6 +951,39 @@ private fun BookDetailPinnedHeader(
                     onResetProgress = onResetProgress
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun BookImportOriginIcon(
+    origin: BookImportOrigin,
+    modifier: Modifier = Modifier
+) {
+    when (origin) {
+        BookImportOrigin.GoogleDrive -> {
+            Icon(
+                painter = painterResource(R.drawable.ic_google_drive),
+                contentDescription = stringResource(R.string.book_detail_import_source_google_drive),
+                tint = Color.Unspecified,
+                modifier = modifier
+            )
+        }
+        BookImportOrigin.WebDAV -> {
+            Icon(
+                imageVector = Icons.Rounded.Cloud,
+                contentDescription = stringResource(R.string.book_detail_import_source_webdav),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = modifier
+            )
+        }
+        BookImportOrigin.Local -> {
+            Icon(
+                imageVector = Icons.Rounded.Smartphone,
+                contentDescription = stringResource(R.string.book_detail_import_source_local),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = modifier
+            )
         }
     }
 }
@@ -1706,86 +1761,123 @@ private fun BookDetailCategoryDialog(
     AlertDialog(
         onDismissRequest = onDismissRequest,
         icon = { Icon(Icons.Default.Category, contentDescription = null) },
-        title = { Text(stringResource(R.string.bookshelf_set_category_title)) },
+        title = {
+            Text(
+                text = stringResource(R.string.bookshelf_set_category_title),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
         text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (allCategories.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.bookshelf_no_custom_categories),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .weight(1f, fill = false)
-                    ) {
-                        allCategories.forEach { category ->
-                            val isChecked = category.id in selectedIds
-                            Surface(
-                                onClick = {
-                                    selectedIds = if (isChecked) selectedIds - category.id else selectedIds + category.id
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isChecked) {
-                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-                                } else {
-                                    Color.Transparent
-                                },
-                                modifier = Modifier.fillMaxWidth()
+            if (allCategories.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.bookshelf_no_custom_categories),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    allCategories.forEach { category ->
+                        val isChecked = category.id in selectedIds
+                        Surface(
+                            onClick = {
+                                selectedIds = if (isChecked) selectedIds - category.id else selectedIds + category.id
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isChecked) {
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                            } else {
+                                Color.Transparent
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                                ) {
-                                    Checkbox(
-                                        checked = isChecked,
-                                        onCheckedChange = { checked ->
-                                            selectedIds = if (checked) selectedIds + category.id else selectedIds - category.id
-                                        }
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = category.name,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
+                                Checkbox(
+                                    checked = isChecked,
+                                    onCheckedChange = { checked ->
+                                        selectedIds = if (checked) selectedIds + category.id else selectedIds - category.id
+                                    }
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = category.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
                             }
                         }
                     }
                 }
-
+            }
+        },
+        confirmButton = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 TextButton(
                     onClick = onRequestCreateCategory,
-                    modifier = Modifier.fillMaxWidth()
+                    shape = PillShape,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.bookshelf_add_category_title))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.book_detail_category_create),
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                TextButton(
+                    onClick = onDismissRequest,
+                    shape = PillShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_cancel),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                FilledTonalButton(
+                    onClick = { onConfirm(selectedIds.toList()) },
+                    shape = PillShape,
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_confirm),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(selectedIds.toList()) }) {
-                Text(stringResource(R.string.action_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismissRequest) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        }
+        shape = ExpressiveShapes.extraLarge,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     )
 }
 

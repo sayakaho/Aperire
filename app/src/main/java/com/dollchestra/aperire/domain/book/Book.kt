@@ -64,6 +64,15 @@ enum class CoverProbeState {
     MISSING
 }
 
+enum class BookImportOrigin {
+    Local,
+    WebDAV,
+    GoogleDrive;
+
+    val isCloud: Boolean
+        get() = this != Local
+}
+
 /**
  * 图书领域核心聚合根实体 (Domain Entity)。
  */
@@ -73,6 +82,7 @@ data class Book(
     val title: String,
     val originalFileName: String = "",
     val sourceUri: String? = null,
+    val sourceDisplayPath: String? = null,
     val fileHash: String? = null,
     val fileUri: String,
     val fileSize: Long,
@@ -183,13 +193,55 @@ fun Long.formatFileSize(decimals: Int = 1): String {
     }
 }
 
+fun Book.resolveImportOrigin(): BookImportOrigin {
+    val uri = sourceUri?.trim().orEmpty()
+    return when {
+        uri.startsWith("webdav://", ignoreCase = true) -> BookImportOrigin.WebDAV
+        uri.startsWith("gdrive://", ignoreCase = true) -> BookImportOrigin.GoogleDrive
+        else -> BookImportOrigin.Local
+    }
+}
+
 /**
- * 从原始来源 URI 或文件路径中提取书籍所属的上一级目录名称。
- * 支持 SAF Tree/Document URI 与标准文件系统路径；若无有效父目录则返回 null。
+ * 从可读来源路径、原始来源 URI 或文件路径中提取书籍所属的上一级目录名称。
+ * 优先解析 [Book.sourceDisplayPath]（适配 Google Drive 等不透明 fileId 来源），再回退至 SAF URI 与标准文件系统路径。
  */
 fun Book.extractOriginalDirectoryName(): String? {
+    val displayPath = sourceDisplayPath?.takeIf { it.isNotBlank() }
+    if (displayPath != null) {
+        return extractParentDirectoryName(displayPath)
+    }
     val raw = sourceUri?.takeIf { it.isNotBlank() } ?: fileUri.takeIf { it.isNotBlank() } ?: return null
     return extractParentDirectoryName(raw)
+}
+
+/**
+ * 提取云端导入书籍的可读远端目录路径（去除末段文件名）。
+ * 优先使用 [Book.sourceDisplayPath]；WebDAV 存量记录无显示路径时回退解析 `webdav://` URI。
+ */
+fun Book.extractCloudDirectoryPath(): String? {
+    val origin = resolveImportOrigin()
+    if (!origin.isCloud) return null
+
+    val rawPath = sourceDisplayPath?.trim()?.takeIf { it.isNotBlank() }
+        ?: when (origin) {
+            BookImportOrigin.WebDAV -> {
+                val stripped = sourceUri?.trim()?.substringAfter("://", "")?.trimStart('/')
+                if (!stripped.isNullOrBlank()) "/${decodePercentUtf8(stripped)}" else null
+            }
+            BookImportOrigin.GoogleDrive,
+            BookImportOrigin.Local -> null
+        }
+        ?: return null
+
+    val normalized = rawPath.replace('\\', '/').trim()
+    val hasLeadingSlash = normalized.startsWith("/")
+    val segments = normalized.split('/').map { it.trim() }.filter { it.isNotEmpty() }
+    if (segments.isEmpty()) return if (hasLeadingSlash) "/" else null
+    if (segments.size == 1) return if (hasLeadingSlash) "/" else null
+
+    val parent = segments.dropLast(1).joinToString("/")
+    return if (hasLeadingSlash) "/$parent" else parent
 }
 
 /**
@@ -253,6 +305,12 @@ internal fun extractParentDirectoryName(rawPath: String): String? {
         }
         trimmed.startsWith("file://", ignoreCase = true) -> {
             decodePercentUtf8(trimmed.substringAfter("://"))
+        }
+        trimmed.startsWith("webdav://", ignoreCase = true) -> {
+            decodePercentUtf8(trimmed.substringAfter("://"))
+        }
+        trimmed.startsWith("gdrive://", ignoreCase = true) -> {
+            return null
         }
         else -> {
             val withoutScheme = if (trimmed.contains("://")) {

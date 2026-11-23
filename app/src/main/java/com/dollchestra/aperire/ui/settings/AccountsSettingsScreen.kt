@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -294,14 +295,14 @@ fun AccountsSettingsContent(
                             when (service) {
                                 CloudServiceType.WebDAV -> {
                                     Icon(
-                                        imageVector = Icons.Default.Dns,
+                                        imageVector = Icons.Rounded.Cloud,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
                                 CloudServiceType.GoogleDrive -> {
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_google),
+                                        painter = painterResource(R.drawable.ic_google_drive),
                                         contentDescription = null,
                                         tint = Color.Unspecified,
                                         modifier = Modifier.size(18.dp)
@@ -567,7 +568,7 @@ private fun AccountProfileHero(
             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
             text = stringResource(R.string.accounts_status_connecting),
-            icon = Icons.Default.Dns
+            icon = Icons.Rounded.Cloud
         )
         uiState.taskState == AccountTaskState.GoogleSigningIn && uiState.selectedService == CloudServiceType.GoogleDrive -> AccountStatusBadge(
             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
@@ -579,7 +580,7 @@ private fun AccountProfileHero(
                 containerColor = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 text = currentServiceState.message,
-                icon = if (uiState.selectedService == CloudServiceType.WebDAV) Icons.Default.Dns else null
+                icon = if (uiState.selectedService == CloudServiceType.WebDAV) Icons.Rounded.Cloud else null
             )
             !isCurrentServiceConfigured -> AccountStatusBadge(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,

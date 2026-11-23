@@ -14,13 +14,16 @@ import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
+import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.buildFullTocTree
+import com.dollchestra.aperire.domain.book.extractCloudDirectoryPath
 import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import com.dollchestra.aperire.domain.book.formatFileSize
+import com.dollchestra.aperire.domain.book.resolveImportOrigin
 import com.dollchestra.aperire.domain.library.BookReadingHistorySummary
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
@@ -469,6 +472,13 @@ private fun buildWordCountFileItem(count: Long): BookDetailFileItem {
 private val importDateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
     .withZone(ZoneId.systemDefault())
 
+@StringRes
+private fun BookImportOrigin.labelRes(): Int = when (this) {
+    BookImportOrigin.Local -> R.string.book_detail_import_source_local
+    BookImportOrigin.WebDAV -> R.string.book_detail_import_source_webdav
+    BookImportOrigin.GoogleDrive -> R.string.book_detail_import_source_google_drive
+}
+
 private fun buildFileItems(
     book: Book,
     chapters: List<Chapter>
@@ -480,15 +490,30 @@ private fun buildFileItems(
     }
     val formattedSize = book.fileSize.formatFileSize()
     val formattedImportTime = importDateTimeFormatter.format(Instant.ofEpochMilli(book.createdAt))
-    val sourceFolder = book.extractOriginalDirectoryName()
+    val importOrigin = book.resolveImportOrigin()
     return buildList {
         add(BookDetailFileItem(R.string.book_detail_file_name, book.originalFileName.ifEmpty { book.title }))
         add(BookDetailFileItem(R.string.book_detail_file_format, book.format.uppercase()))
         add(BookDetailFileItem(R.string.book_detail_file_size, formattedSize))
         add(buildWordCountFileItem(resolvedWordCount))
         add(BookDetailFileItem(R.string.book_detail_charset, book.charset))
-        if (!sourceFolder.isNullOrBlank()) {
-            add(BookDetailFileItem(R.string.book_detail_source_folder, sourceFolder))
+        add(
+            BookDetailFileItem(
+                labelRes = R.string.book_detail_import_source,
+                value = "",
+                valueRes = importOrigin.labelRes()
+            )
+        )
+        if (importOrigin.isCloud) {
+            val remotePath = book.extractCloudDirectoryPath()
+            if (!remotePath.isNullOrBlank()) {
+                add(BookDetailFileItem(R.string.book_detail_remote_path, remotePath))
+            }
+        } else {
+            val sourceFolder = book.extractOriginalDirectoryName()
+            if (!sourceFolder.isNullOrBlank()) {
+                add(BookDetailFileItem(R.string.book_detail_source_folder, sourceFolder))
+            }
         }
         add(BookDetailFileItem(R.string.book_detail_import_date, formattedImportTime))
     }

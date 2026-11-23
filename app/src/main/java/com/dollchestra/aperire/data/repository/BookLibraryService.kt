@@ -138,10 +138,11 @@ class BookLibraryService(
         displayName: String,
         categoryName: String? = null,
         sourceUri: String? = null,
+        sourceDisplayPath: String? = null,
         isReference: Boolean = true
     ): Long = withContext(Dispatchers.IO) {
         importMutex.withLock {
-            importBookLocked(uri, displayName, categoryName, sourceUri, isReference)
+            importBookLocked(uri, displayName, categoryName, sourceUri, sourceDisplayPath, isReference)
         }
     }
 
@@ -559,13 +560,21 @@ class BookLibraryService(
         displayName: String,
         categoryName: String?,
         sourceUri: String?,
+        sourceDisplayPath: String?,
         isReference: Boolean,
         initialCategoryIds: List<Long>? = null
     ): Long {
         val effectiveSourceUri = sourceUri ?: uri.toString()
+        val normalizedDisplayPath = sourceDisplayPath?.trim()?.takeIf { it.isNotEmpty() }
 
         val existingBySource = bookDao.getBookBySourceUri(effectiveSourceUri)
         if (existingBySource != null) {
+            if (normalizedDisplayPath != null && existingBySource.sourceDisplayPath != normalizedDisplayPath) {
+                val updated = existingBySource.copy(sourceDisplayPath = normalizedDisplayPath)
+                bookDao.updateBook(updated)
+                val manifest = bookDao.getManifest(existingBySource.id)
+                bookRepository.cache.putBook(updated.toDomain(manifest), includesManifest = true)
+            }
             bindCategoriesIfPresent(existingBySource.id, categoryName, initialCategoryIds)
             return existingBySource.id
         }
@@ -574,9 +583,9 @@ class BookLibraryService(
         val cleanTitle = displayName.substringBeforeLast('.')
 
         return if (isReference) {
-            importReferenceBook(uri, displayName, cleanTitle, extension, effectiveSourceUri, categoryName, initialCategoryIds)
+            importReferenceBook(uri, displayName, cleanTitle, extension, effectiveSourceUri, normalizedDisplayPath, categoryName, initialCategoryIds)
         } else {
-            importSandboxCopyBook(uri, displayName, cleanTitle, extension, effectiveSourceUri, categoryName, initialCategoryIds)
+            importSandboxCopyBook(uri, displayName, cleanTitle, extension, effectiveSourceUri, normalizedDisplayPath, categoryName, initialCategoryIds)
         }
     }
 
@@ -586,6 +595,7 @@ class BookLibraryService(
         cleanTitle: String,
         extension: String,
         effectiveSourceUri: String,
+        sourceDisplayPath: String?,
         categoryName: String?,
         initialCategoryIds: List<Long>? = null
     ): Long {
@@ -601,10 +611,15 @@ class BookLibraryService(
         val existingByFile = bookDao.getBookByOriginalFile(displayName, fileSize)
             ?: bookDao.getBookByHash(hash)
         if (existingByFile != null) {
-            if (existingByFile.sourceUri != effectiveSourceUri || existingByFile.fileUri != uri.toString()) {
+            val resolvedDisplayPath = sourceDisplayPath ?: existingByFile.sourceDisplayPath
+            if (existingByFile.sourceUri != effectiveSourceUri ||
+                existingByFile.fileUri != uri.toString() ||
+                existingByFile.sourceDisplayPath != resolvedDisplayPath
+            ) {
                 val probe = BookStorageHelper.probeFile(context, uri.toString())
                 val updated = existingByFile.copy(
                     sourceUri = effectiveSourceUri,
+                    sourceDisplayPath = resolvedDisplayPath,
                     fileUri = uri.toString(),
                     originalFileName = displayName,
                     fileSize = fileSize,
@@ -636,6 +651,7 @@ class BookLibraryService(
                 payload = committedPayload,
                 displayName = displayName,
                 effectiveSourceUri = effectiveSourceUri,
+                sourceDisplayPath = sourceDisplayPath,
                 storedFileUri = effectiveSourceUri,
                 fileHash = hash,
                 fileSize = fileSize,
@@ -660,6 +676,7 @@ class BookLibraryService(
         cleanTitle: String,
         extension: String,
         effectiveSourceUri: String,
+        sourceDisplayPath: String?,
         categoryName: String?,
         initialCategoryIds: List<Long>? = null
     ): Long {
@@ -689,6 +706,15 @@ class BookLibraryService(
                 ?: bookDao.getBookByHash(hash)
             if (existingByFile != null) {
                 targetFile.delete()
+                if (sourceDisplayPath != null &&
+                    existingByFile.sourceDisplayPath != sourceDisplayPath &&
+                    (existingByFile.sourceUri == effectiveSourceUri || existingByFile.sourceDisplayPath.isNullOrBlank())
+                ) {
+                    val updated = existingByFile.copy(sourceDisplayPath = sourceDisplayPath)
+                    bookDao.updateBook(updated)
+                    val manifest = bookDao.getManifest(existingByFile.id)
+                    bookRepository.cache.putBook(updated.toDomain(manifest), includesManifest = true)
+                }
                 bindCategoriesIfPresent(existingByFile.id, categoryName, initialCategoryIds)
                 return existingByFile.id
             }
@@ -727,6 +753,7 @@ class BookLibraryService(
                 payload = committedPayload,
                 displayName = displayName,
                 effectiveSourceUri = effectiveSourceUri,
+                sourceDisplayPath = sourceDisplayPath,
                 storedFileUri = targetFile.absolutePath,
                 fileHash = hash,
                 fileSize = fileSize,
@@ -1371,6 +1398,7 @@ class BookLibraryService(
         payload: ParsedBookPayload,
         displayName: String,
         effectiveSourceUri: String,
+        sourceDisplayPath: String? = null,
         storedFileUri: String,
         fileHash: String,
         fileSize: Long,
@@ -1384,6 +1412,7 @@ class BookLibraryService(
             title = parsed.title,
             originalFileName = displayName,
             sourceUri = effectiveSourceUri,
+            sourceDisplayPath = sourceDisplayPath,
             fileHash = fileHash,
             fileUri = storedFileUri,
             fileSize = fileSize,

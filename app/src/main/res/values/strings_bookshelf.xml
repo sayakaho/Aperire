@@ -159,7 +159,12 @@
     <string name="book_detail_bookmarks_empty">No bookmarks yet</string>
     <string name="book_detail_bookmarks_expand">Show all %1$d bookmarks</string>
     <string name="book_detail_bookmarks_collapse">Show fewer</string>
+    <string name="book_detail_import_source">Import Source</string>
+    <string name="book_detail_import_source_local">Local Storage</string>
+    <string name="book_detail_import_source_webdav">WebDAV</string>
+    <string name="book_detail_import_source_google_drive">Google Drive</string>
     <string name="book_detail_source_folder">Source Folder</string>
+    <string name="book_detail_remote_path">Remote Path</string>
     <string name="book_detail_category_new_hint">New category name</string>
     <string name="book_detail_category_create">Create</string>
 

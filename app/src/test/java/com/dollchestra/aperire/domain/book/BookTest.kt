@@ -2,6 +2,7 @@ package com.dollchestra.aperire.domain.book
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -70,5 +71,50 @@ class BookTest {
         assertFalse(sampleBook("txt", null, CoverProbeState.UNPROBED).isOpeningAsCover(0))
         assertFalse(sampleBook("txt", null, CoverProbeState.MISSING).isOpeningAsCover(0))
         assertTrue(sampleBook("txt", "covers/uuid-1.jpg", CoverProbeState.READY).isOpeningAsCover(0))
+    }
+
+    @Test
+    fun importOriginAndPathExtraction_handlesLocalWebDavAndGoogleDrive() {
+        fun sampleBook(sourceUri: String?, sourceDisplayPath: String? = null) = Book(
+            id = 1L,
+            bookUuid = "uuid-1",
+            title = "雪国",
+            fileUri = "/sandbox/uuid-1.epub",
+            fileSize = 1024L,
+            format = "epub",
+            charset = "UTF-8",
+            totalChapters = 3,
+            sourceUri = sourceUri,
+            sourceDisplayPath = sourceDisplayPath
+        )
+
+        val gdriveWithPath = sampleBook(
+            sourceUri = "gdrive://1AbCdEfGhIjK",
+            sourceDisplayPath = "My Drive/Books/日本文学/雪国.epub"
+        )
+        assertEquals(BookImportOrigin.GoogleDrive, gdriveWithPath.resolveImportOrigin())
+        assertEquals("日本文学", gdriveWithPath.extractOriginalDirectoryName())
+        assertEquals("My Drive/Books/日本文学", gdriveWithPath.extractCloudDirectoryPath())
+
+        val gdriveLegacy = sampleBook(sourceUri = "gdrive://1AbCdEfGhIjK")
+        assertEquals(BookImportOrigin.GoogleDrive, gdriveLegacy.resolveImportOrigin())
+        assertNull(gdriveLegacy.extractOriginalDirectoryName())
+        assertNull(gdriveLegacy.extractCloudDirectoryPath())
+
+        val webDavSingleFolder = sampleBook(sourceUri = "webdav://Books/%E9%9B%AA%E5%9B%BD.epub")
+        assertEquals(BookImportOrigin.WebDAV, webDavSingleFolder.resolveImportOrigin())
+        assertEquals("Books", webDavSingleFolder.extractOriginalDirectoryName())
+        assertEquals("/Books", webDavSingleFolder.extractCloudDirectoryPath())
+
+        val webDavRoot = sampleBook(sourceUri = "webdav://book.epub", sourceDisplayPath = "/book.epub")
+        assertNull(webDavRoot.extractOriginalDirectoryName())
+        assertEquals("/", webDavRoot.extractCloudDirectoryPath())
+
+        val localBook = sampleBook(
+            sourceUri = "content://com.android.externalstorage.documents/document/primary%3ABooks%2FNovels%2Fbook.epub"
+        )
+        assertEquals(BookImportOrigin.Local, localBook.resolveImportOrigin())
+        assertEquals("Novels", localBook.extractOriginalDirectoryName())
+        assertNull(localBook.extractCloudDirectoryPath())
     }
 }

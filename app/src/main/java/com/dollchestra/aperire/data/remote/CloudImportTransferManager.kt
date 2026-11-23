@@ -494,6 +494,7 @@ class CloudImportTransferManager(
                     uri = Uri.fromFile(partFile),
                     displayName = importTask.fileName,
                     sourceUri = importTask.source.canonicalUri,
+                    sourceDisplayPath = importTask.source.displayPath,
                     isReference = false
                 )
                 if (importTask.targetCategoryIds.isNotEmpty()) {
