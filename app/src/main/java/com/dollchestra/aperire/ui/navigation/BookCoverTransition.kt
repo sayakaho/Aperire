@@ -652,6 +652,7 @@ fun CoverFlightOverlay(
                         showSpineLine = skeuomorphicCover,
                         targetSizePx = sourceTargetSizePx,
                         enforceAspectRatio = false,
+                        crossfadeMillis = 0,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

@@ -13,7 +13,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.dollchestra.aperire.data.AppDataRegistry
@@ -23,9 +26,14 @@ import com.dollchestra.aperire.ui.reader.VolumeKeyManager
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
+/** 指示冷启动系统 Splash 退场动画是否已完成；默认 true 以确保预览与测试环境无需宿主注入。 */
+val LocalStartupSplashCleared = compositionLocalOf { true }
+
 class MainActivity : ComponentActivity() {
 
     private val volumeKeyManager = VolumeKeyManager()
+    private var isSplashCleared by mutableStateOf(false)
+    private var splashWatchdog: Runnable? = null
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (volumeKeyManager.handleKeyEvent(keyCode, isDown = true)) {
@@ -42,10 +50,25 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced = false
+
+        isSplashCleared = savedInstanceState != null
+        if (savedInstanceState == null) {
+            splashScreen.setOnExitAnimationListener { splashScreenViewProvider ->
+                cancelSplashWatchdog()
+                splashScreenViewProvider.view.animate()
+                    .alpha(0f)
+                    .setDuration(SPLASH_EXIT_FADE_MS)
+                    .withEndAction {
+                        splashScreenViewProvider.remove()
+                        isSplashCleared = true
+                    }
+                    .start()
+            }
+        }
 
         val appearanceStore = AppDataRegistry.appearanceSettingsStore(applicationContext)
 
@@ -72,13 +95,40 @@ class MainActivity : ComponentActivity() {
                     onDispose {}
                 }
 
-                CompositionLocalProvider(LocalVolumeKeyDispatcher provides volumeKeyManager) {
+                CompositionLocalProvider(
+                    LocalVolumeKeyDispatcher provides volumeKeyManager,
+                    LocalStartupSplashCleared provides isSplashCleared,
+                ) {
                     AperireNavigation(appearanceSettings = appearanceSettings)
                 }
             }
         }
 
+        if (savedInstanceState == null && !isSplashCleared) {
+            val watchdog = Runnable {
+                splashWatchdog = null
+                isSplashCleared = true
+            }
+            splashWatchdog = watchdog
+            window.decorView.postDelayed(watchdog, SPLASH_EXIT_WATCHDOG_MS)
+        }
+
         AppWarmupCoordinator.schedulePostFirstFrameWarmup(this)
+    }
+
+    override fun onDestroy() {
+        cancelSplashWatchdog()
+        super.onDestroy()
+    }
+
+    private fun cancelSplashWatchdog() {
+        splashWatchdog?.let { window?.decorView?.removeCallbacks(it) }
+        splashWatchdog = null
+    }
+
+    private companion object {
+        const val SPLASH_EXIT_FADE_MS = 120L
+        const val SPLASH_EXIT_WATCHDOG_MS = 350L
     }
 
     override fun onStart() {

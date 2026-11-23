@@ -86,44 +86,42 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         AppDataRegistry.cloudSyncRepository(application)
     }
 
-    private val _isInitialDataLoaded = MutableStateFlow(false)
-    val isInitialDataLoaded: StateFlow<Boolean> = _isInitialDataLoaded.asStateFlow()
+    private val _snapshot = MutableStateFlow(BookshelfSnapshot())
 
-    private val _books = MutableStateFlow<List<Book>>(emptyList())
-    val books: StateFlow<List<Book>> = _books.asStateFlow()
+    val isInitialDataLoaded: StateFlow<Boolean> = _snapshot
+        .map { it.isInitialDataLoaded }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    private val _displayItems = MutableStateFlow<List<BookshelfDisplayItem>>(emptyList())
-    val displayItems: StateFlow<List<BookshelfDisplayItem>> = _displayItems.asStateFlow()
+    val books: StateFlow<List<Book>> = _snapshot
+        .map { it.books }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    private val _categoryBookCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
-    val categoryBookCounts: StateFlow<Map<String, Int>> = _categoryBookCounts.asStateFlow()
+    val displayItems: StateFlow<List<BookshelfDisplayItem>> = _snapshot
+        .map { it.displayItems }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    private val _totalBookCount = MutableStateFlow(0)
-    val totalBookCount: StateFlow<Int> = _totalBookCount.asStateFlow()
+    val categoryBookCounts: StateFlow<Map<String, Int>> = _snapshot
+        .map { it.categoryBookCounts }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
-    val roomCategories: StateFlow<List<Category>> = categoryRepository.getAllCategories().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = emptyList()
-    )
+    val totalBookCount: StateFlow<Int> = _snapshot
+        .map { it.totalBookCount }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
-    val selectedCategory: StateFlow<BookshelfCategory> =
-        combine(
-            categoryRepository.observeSelectedCategoryId(),
-            roomCategories
-        ) { selectedId, categories ->
-            if (selectedId == null) {
-                BookshelfCategory.All
-            } else {
-                categories.firstOrNull { it.id == selectedId }
-                    ?.let { BookshelfCategory.Custom(it.id, it.name) }
-                    ?: BookshelfCategory.All
-            }
-        }.distinctUntilChanged().stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = BookshelfCategory.All
-        )
+    val roomCategories: StateFlow<List<Category>> = _snapshot
+        .map { it.roomCategories }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val selectedCategory: StateFlow<BookshelfCategory> = _snapshot
+        .map { it.selectedCategory }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, BookshelfCategory.All)
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -134,14 +132,23 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         viewModelScope.launch {
-            // 响应式监听全量书籍与分类过滤设置（统一依用户排序规则产出，避免阶段性排序冲突导致的列表锚点滚动跳跃）
+            // 等待 Room 书库/分类与磁盘持久化配置全部就绪后原子提交整份快照，消除多流异步汇合导致的中间撕裂帧。
             combine(
                 bookRepository.getAllBooks(),
-                roomCategories,
+                categoryRepository.getAllCategories(),
                 categoryRepository.observeCategoryBookIdMap(),
-                combine(selectedCategory, _searchQuery) { cat, query -> cat to query.trim() },
-                settingsStore.settingsState
-            ) { allBooks, categories, categoryBookMap, (selectedCat, query), currentSettings ->
+                combine(categoryRepository.observeSelectedCategoryId(), _searchQuery) { id, query ->
+                    id to query.trim()
+                },
+                settingsStore.loadedSettingsFlow
+            ) { allBooks, categories, categoryBookMap, (selectedId, query), currentSettings ->
+                val selectedCat = if (selectedId == null) {
+                    BookshelfCategory.All
+                } else {
+                    categories.firstOrNull { it.id == selectedId }
+                        ?.let { BookshelfCategory.Custom(it.id, it.name) }
+                        ?: BookshelfCategory.All
+                }
                 val searchMatchedBooks = if (query.isEmpty()) {
                     allBooks
                 } else {
@@ -150,21 +157,23 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 val fullList = filterAndSortBooks(searchMatchedBooks, categoryBookMap, selectedCat, currentSettings)
                 val displayItems = buildDisplayItems(fullList, currentSettings)
                 val counts = calculateCategoryBookCounts(searchMatchedBooks, categories, categoryBookMap)
-                BookshelfProjection(
+                BookshelfSnapshot(
                     books = fullList,
                     displayItems = displayItems,
                     categoryBookCounts = counts,
-                    totalBookCount = allBooks.size
+                    totalBookCount = allBooks.size,
+                    roomCategories = categories,
+                    allCategories = BookshelfCategory.BUILT_IN + categories.map { BookshelfCategory.Custom(it.id, it.name) },
+                    selectedCategory = selectedCat,
+                    settings = currentSettings,
+                    isInitialDataLoaded = true
                 )
-            }.flowOn(Dispatchers.Default).collect { projection ->
-                _books.value = projection.books
-                _displayItems.value = projection.displayItems
-                _categoryBookCounts.value = projection.categoryBookCounts
-                _totalBookCount.value = projection.totalBookCount
+            }.flowOn(Dispatchers.Default).collect { snapshot ->
+                _snapshot.value = snapshot
                 _activeGroupKey.update { active ->
                     if (active == null) null
                     else {
-                        val stillExists = projection.displayItems.any { item ->
+                        val stillExists = snapshot.displayItems.any { item ->
                             item is BookshelfDisplayItem.Group &&
                                 item.group.type == active.type &&
                                 item.group.name == active.name
@@ -172,7 +181,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                         if (stillExists) active else null
                     }
                 }
-                _isInitialDataLoaded.value = true
             }
         }
     }
@@ -187,8 +195,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             initialValue = emptyList()
         )
 
-    val allCategories: StateFlow<List<BookshelfCategory>> = roomCategories
-        .map { categories -> BookshelfCategory.BUILT_IN + categories.map { BookshelfCategory.Custom(it.id, it.name) } }
+    val allCategories: StateFlow<List<BookshelfCategory>> = _snapshot
+        .map { it.allCategories }
+        .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
@@ -334,31 +343,26 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     val uiState: StateFlow<BookshelfUiState> = combine(
-        combine(books, displayItems, readingProgressMap, totalBookCount) { b, di, rp, tbc ->
-            listOf(b, di, rp, tbc)
-        },
-        combine(selectedCategory, allCategories, categoryBookCounts, roomCategories) { sc, ac, cbc, rc ->
-            listOf(sc, ac, cbc, rc)
-        },
-        combine(settings, isInitialDataLoaded, isRefreshing, _activeGroupKey, _searchQuery) { st, init, ref, agk, q ->
-            listOf(st, init, ref, agk, q)
-        }
-    ) { p1, p2, p3 ->
-        @Suppress("UNCHECKED_CAST")
+        _snapshot,
+        readingProgressMap,
+        _isRefreshing,
+        _activeGroupKey,
+        _searchQuery
+    ) { snap, progressMap, refreshing, activeGroup, query ->
         BookshelfUiState(
-            books = p1[0] as List<Book>,
-            displayItems = p1[1] as List<BookshelfDisplayItem>,
-            readingProgressMap = p1[2] as Map<Long, ReadingProgress>,
-            selectedCategory = p2[0] as BookshelfCategory,
-            allCategories = p2[1] as List<BookshelfCategory>,
-            categoryBookCounts = p2[2] as Map<String, Int>,
-            roomCategories = p2[3] as List<Category>,
-            settings = p3[0] as BookshelfSettings,
-            isInitialDataLoaded = p3[1] as Boolean,
-            isRefreshing = p3[2] as Boolean,
-            activeGroupKey = p3[3] as ActiveGroupKey?,
-            searchQuery = p3[4] as String,
-            totalBookCount = p1[3] as Int
+            books = snap.books,
+            displayItems = snap.displayItems,
+            readingProgressMap = progressMap,
+            selectedCategory = snap.selectedCategory,
+            allCategories = snap.allCategories,
+            categoryBookCounts = snap.categoryBookCounts,
+            roomCategories = snap.roomCategories,
+            settings = snap.settings,
+            isInitialDataLoaded = snap.isInitialDataLoaded,
+            isRefreshing = refreshing,
+            activeGroupKey = activeGroup,
+            searchQuery = query,
+            totalBookCount = snap.totalBookCount
         )
     }.stateIn(
         scope = viewModelScope,
@@ -570,11 +574,16 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private data class BookshelfProjection(
-        val books: List<Book>,
-        val displayItems: List<BookshelfDisplayItem>,
-        val categoryBookCounts: Map<String, Int>,
-        val totalBookCount: Int
+    private data class BookshelfSnapshot(
+        val books: List<Book> = emptyList(),
+        val displayItems: List<BookshelfDisplayItem> = emptyList(),
+        val categoryBookCounts: Map<String, Int> = emptyMap(),
+        val totalBookCount: Int = 0,
+        val roomCategories: List<Category> = emptyList(),
+        val allCategories: List<BookshelfCategory> = BookshelfCategory.BUILT_IN,
+        val selectedCategory: BookshelfCategory = BookshelfCategory.All,
+        val settings: BookshelfSettings = BookshelfSettings.DEFAULT,
+        val isInitialDataLoaded: Boolean = false
     )
 
     private companion object {

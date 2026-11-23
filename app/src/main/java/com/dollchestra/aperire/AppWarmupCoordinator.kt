@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 object AppWarmupCoordinator {
 
     private const val BACKGROUND_SCHEDULE_SYNC_DELAY_MS = 1_500L
+    private const val STARTUP_REVEAL_WARMUP_FALLBACK_MS = 1_500L
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val defaultScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -35,6 +36,10 @@ object AppWarmupCoordinator {
     private val schedulesSynced = AtomicBoolean(false)
     private val settingsHubWarmed = AtomicBoolean(false)
     private val recentBookWarmed = AtomicBoolean(false)
+    private val startupRevealCompleted = AtomicBoolean(false)
+
+    @Volatile
+    private var deferredWarmupContext: Context? = null
 
     fun warmupApplication(context: Context) {
         if (!appWarmed.compareAndSet(false, true)) return
@@ -65,7 +70,11 @@ object AppWarmupCoordinator {
 
     fun onForeground(context: Context) {
         val appContext = context.applicationContext
-        ReaderEngineWarmup.ensurePoolWarmedOnIdle(appContext)
+        if (startupRevealCompleted.get()) {
+            ReaderEngineWarmup.ensurePoolWarmedOnIdle(appContext)
+        } else {
+            deferredWarmupContext = appContext
+        }
 
         ioScope.launch {
             val syncSettings = runCatching {
@@ -75,6 +84,15 @@ object AppWarmupCoordinator {
             if (!syncSettings.autoSyncScope.hasAnySelected && !syncSettings.syncBookFiles) return@launch
             AppDataRegistry.cloudAutoSyncManager(appContext).requestPullOnForeground()
         }
+    }
+
+    /** 书架启动揭幕动画落稳后调用，释放被屏障暂缓的 WebView 池预热，避免冷创建阻塞揭幕帧率。 */
+    fun onStartupRevealCompleted(context: Context) {
+        val appContext = context.applicationContext
+        if (!startupRevealCompleted.compareAndSet(false, true)) return
+        val targetContext = deferredWarmupContext ?: appContext
+        deferredWarmupContext = null
+        ReaderEngineWarmup.warmupOnIdle(targetContext)
     }
 
     fun warmupSettingsHub(context: Context) {
@@ -106,7 +124,15 @@ object AppWarmupCoordinator {
     }
 
     private fun onFirstFrameCommitted(appContext: Context) {
-        ReaderEngineWarmup.warmupOnIdle(appContext)
+        if (startupRevealCompleted.get()) {
+            ReaderEngineWarmup.warmupOnIdle(appContext)
+        } else {
+            deferredWarmupContext = appContext
+            ioScope.launch {
+                delay(STARTUP_REVEAL_WARMUP_FALLBACK_MS)
+                onStartupRevealCompleted(appContext)
+            }
+        }
 
         if (schedulesSynced.compareAndSet(false, true)) {
             ioScope.launch {

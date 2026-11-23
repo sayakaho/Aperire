@@ -8,9 +8,15 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -68,9 +74,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -106,10 +110,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -134,6 +146,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import com.dollchestra.aperire.LocalStartupSplashCleared
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.ReadingProgress
@@ -167,7 +180,6 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireInputDialog
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
-import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
 import com.dollchestra.aperire.ui.navigation.ACTIVITY_OFFSET_DP
@@ -183,14 +195,26 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 private val BOOKSHELF_CONTENT_TOP_SPACING = 6.dp
 private val BOOKSHELF_GRID_ITEM_SPACING = 12.dp
 private val BOOKSHELF_LIST_ITEM_SPACING = 10.dp
 private val BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT = AperireScaffoldDefaults.FeatherThreshold
 private const val BOOKSHELF_TOP_ANCHOR_KEY = "_bookshelf_top_anchor"
+private const val BOOKSHELF_REVEAL_DURATION_MS = 680
+private const val BOOKSHELF_REVEAL_SCROLL_DISMISS_MS = 180
+private val BOOKSHELF_REVEAL_EASING = CubicBezierEasing(0.30f, 0.05f, 0.65f, 1.0f)
+private const val BOOKSHELF_REVEAL_COS = 0.5f
+private const val BOOKSHELF_REVEAL_SIN = 0.8660254f
+private const val BOOKSHELF_REVEAL_FEATHER_RATIO = 0.22f
+private const val BOOKSHELF_REVEAL_BEAM_TRAIL_RATIO = 0.06f
+private const val BOOKSHELF_REVEAL_BEAM_LEAD_RATIO = 0.05f
+private const val BOOKSHELF_SHIMMER_DURATION_MS = 1100
+private const val BOOKSHELF_SHIMMER_BAND_RATIO = 0.42f
 
 sealed interface BookshelfAction {
     data class OpenBook(val bookId: Long, val chapterIndex: Int?, val isCover: Boolean) : BookshelfAction
@@ -439,7 +463,8 @@ fun BookshelfScreen(
     onNavigateToBookManagement: () -> Unit = {},
     onNavigateToCategoryManagement: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
-    isTopActiveProvider: () -> Boolean = { true }
+    isTopActiveProvider: () -> Boolean = { true },
+    onInitialRevealComplete: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -542,7 +567,8 @@ fun BookshelfScreen(
         snackbarHostState = snackbarHostState,
         getCategoriesForBook = getCategoriesForBook,
         onNavigateToCategoryManagement = onNavigateToCategoryManagement,
-        onNavigateToImport = onNavigateToImport
+        onNavigateToImport = onNavigateToImport,
+        onInitialRevealComplete = onInitialRevealComplete,
     )
 }
 
@@ -567,7 +593,8 @@ fun BookshelfContent(
     actions: @Composable RowScope.() -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     getCategoriesForBook: (Long) -> Flow<List<Category>> = { emptyFlow() },
-    onNavigateToCategoryManagement: () -> Unit = {}
+    onNavigateToCategoryManagement: () -> Unit = {},
+    onInitialRevealComplete: () -> Unit = {},
 ) {
     val books = uiState.books
     val readingProgressMap = uiState.readingProgressMap
@@ -840,142 +867,213 @@ fun BookshelfContent(
                             topBarBottomDp + categoryDockHeightDp
                         }
 
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            PullToRefreshBox(
-                                isRefreshing = isRefreshing,
-                                onRefresh = { onAction(BookshelfAction.Refresh) },
-                                state = masterPullRefreshState,
-                                enabled = currentActiveGroup == null &&
-                                    !isInSelectionMode &&
-                                    activeModal == BookshelfModal.None &&
-                                    !isPinchingGrid &&
-                                    !isSearchFiltering,
-                                indicator = {
-                                    PullToRefreshDefaults.LoadingIndicator(
-                                        state = masterPullRefreshState,
-                                        isRefreshing = isRefreshing,
-                                        modifier = Modifier
-                                            .align(Alignment.TopCenter)
-                                            .padding(top = masterIndicatorTopPadding)
-                                    )
-                                },
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                BookshelfItemCanvas(
-                                    items = uiState.displayItems,
-                                    viewMode = settings.viewMode,
-                                    gridColumns = columnCount,
-                                    cardStyle = cardStyle,
-                                    isInitialDataLoaded = isInitialDataLoaded,
-                                    readingProgressMap = readingProgressMap,
-                                    selectedBookIds = selectedBookIds,
-                                    isInSelectionMode = isInSelectionMode,
-                                    directReading = settings.directReading,
-                                    contentPadding = masterContentPadding,
-                                    gridState = masterGridState,
-                                    listState = masterListState,
-                                    onBookClick = { book, lastChapter, isOpeningAsCover ->
-                                        if (isInSelectionMode) {
-                                            toggleBookSelection(book.id)
-                                        } else if (settings.directReading) {
-                                            onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
-                                        } else {
-                                            onAction(BookshelfAction.OpenBookDetail(book.id))
-                                        }
-                                    },
-                                    onBookPrewarm = { book, isOpeningAsCover ->
-                                        if (!isInSelectionMode && settings.directReading) {
-                                            onAction(BookshelfAction.PrewarmBook(book.id, isOpeningAsCover))
-                                        }
-                                    },
-                                    onBookLongClick = onBookLongClick,
-                                    onGroupClick = { group ->
-                                        focusManager.clearFocus()
-                                        onAction(BookshelfAction.SetActiveGroup(group))
-                                    },
-                                    onGroupLongClick = onGroupLongClick,
-                                    onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
-                                    onPinchingChange = { isPinchingGrid = it },
-                                    modifier = Modifier.nestedScroll(dismissKeyboardOnScroll)
-                                )
+                        // 启动页淡出且首份原子快照就绪后，以纯 Canvas 零拦截帷幕对角揭开分类栏与书架画布。
+                        val isSplashCleared = LocalStartupSplashCleared.current
+                        val isReadyForReveal = isInitialDataLoaded && isSplashCleared
+                        val masterRevealProgress = remember { Animatable(if (isReadyForReveal) 1f else 0f) }
+                        var isMasterRevealActive by remember { mutableStateOf(!isReadyForReveal) }
+                        val currentOnInitialRevealComplete by rememberUpdatedState(onInitialRevealComplete)
 
-                                AnimatedVisibility(
-                                    visible = isContentEmpty,
-                                    enter = fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) +
-                                        scaleIn(initialScale = 0.94f, animationSpec = MotionTokens.SmoothPlacementFloat),
-                                    exit = fadeOut(animationSpec = MotionTokens.SnappyNoBounceFloat) +
-                                        scaleOut(targetScale = 0.96f, animationSpec = MotionTokens.SnappyNoBounceFloat),
+                        LaunchedEffect(isReadyForReveal) {
+                            if (!isMasterRevealActive) {
+                                currentOnInitialRevealComplete()
+                                return@LaunchedEffect
+                            }
+                            if (isReadyForReveal) {
+                                // 先完成一帧真实内容测量与封面预热派发，再满帧拉开扫光帷幕。
+                                withFrameNanos { }
+                                masterRevealProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(
+                                        durationMillis = BOOKSHELF_REVEAL_DURATION_MS,
+                                        easing = BOOKSHELF_REVEAL_EASING,
+                                    ),
+                                )
+                                isMasterRevealActive = false
+                                currentOnInitialRevealComplete()
+                            }
+                        }
+
+                        // 若用户在揭幕中途立即滑动列表，抢占动画并在 180ms 内平滑退场让路而不阻断交互。
+                        val isMasterScrolling = isMasterRevealActive &&
+                            (masterGridState.isScrollInProgress || masterListState.isScrollInProgress)
+                        LaunchedEffect(isMasterScrolling) {
+                            if (isMasterScrolling && isReadyForReveal && masterRevealProgress.value < 1f) {
+                                masterRevealProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(
+                                        durationMillis = BOOKSHELF_REVEAL_SCROLL_DISMISS_MS,
+                                        easing = LinearEasing,
+                                    ),
+                                )
+                                isMasterRevealActive = false
+                                currentOnInitialRevealComplete()
+                            }
+                        }
+
+                        val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                        val revealSheenColor = if (isDarkSurface) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLowest
+                        }
+                        val revealSheenMaxAlpha = if (isDarkSurface) 0.16f else 0.42f
+                        val skeletonContentTopDp = topBarBottomDp + CategoryDockMetrics.SlotHeight + BOOKSHELF_CONTENT_TOP_SPACING
+
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            // 真实书架原生绘制垫底（零离屏 FBO），上方仅由单层轻量不透明骨架帷幕对角剥离显影。
+                            if (isInitialDataLoaded) {
+                                PullToRefreshBox(
+                                    isRefreshing = isRefreshing,
+                                    onRefresh = { onAction(BookshelfAction.Refresh) },
+                                    state = masterPullRefreshState,
+                                    enabled = currentActiveGroup == null &&
+                                        !isInSelectionMode &&
+                                        activeModal == BookshelfModal.None &&
+                                        !isPinchingGrid &&
+                                        !isSearchFiltering,
+                                    indicator = {
+                                        PullToRefreshDefaults.LoadingIndicator(
+                                            state = masterPullRefreshState,
+                                            isRefreshing = isRefreshing,
+                                            modifier = Modifier
+                                                .align(Alignment.TopCenter)
+                                                .padding(top = masterIndicatorTopPadding)
+                                        )
+                                    },
                                     modifier = Modifier.fillMaxSize()
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .imePadding()
-                                            .verticalScroll(rememberScrollState())
-                                            .padding(masterContentPadding),
-                                        contentAlignment = Alignment.Center
+                                    BookshelfItemCanvas(
+                                        items = uiState.displayItems,
+                                        viewMode = settings.viewMode,
+                                        gridColumns = columnCount,
+                                        cardStyle = cardStyle,
+                                        readingProgressMap = readingProgressMap,
+                                        selectedBookIds = selectedBookIds,
+                                        isInSelectionMode = isInSelectionMode,
+                                        directReading = settings.directReading,
+                                        contentPadding = masterContentPadding,
+                                        gridState = masterGridState,
+                                        listState = masterListState,
+                                        onBookClick = { book, lastChapter, isOpeningAsCover ->
+                                            if (isInSelectionMode) {
+                                                toggleBookSelection(book.id)
+                                            } else if (settings.directReading) {
+                                                onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
+                                            } else {
+                                                onAction(BookshelfAction.OpenBookDetail(book.id))
+                                            }
+                                        },
+                                        onBookPrewarm = { book, isOpeningAsCover ->
+                                            if (!isInSelectionMode && settings.directReading) {
+                                                onAction(BookshelfAction.PrewarmBook(book.id, isOpeningAsCover))
+                                            }
+                                        },
+                                        onBookLongClick = onBookLongClick,
+                                        onGroupClick = { group ->
+                                            focusManager.clearFocus()
+                                            onAction(BookshelfAction.SetActiveGroup(group))
+                                        },
+                                        onGroupLongClick = onGroupLongClick,
+                                        onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
+                                        onPinchingChange = { isPinchingGrid = it },
+                                        modifier = Modifier.nestedScroll(dismissKeyboardOnScroll)
+                                    )
+
+                                    AnimatedVisibility(
+                                        visible = isContentEmpty,
+                                        enter = fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) +
+                                            scaleIn(initialScale = 0.94f, animationSpec = MotionTokens.SmoothPlacementFloat),
+                                        exit = fadeOut(animationSpec = MotionTokens.SnappyNoBounceFloat) +
+                                            scaleOut(targetScale = 0.96f, animationSpec = MotionTokens.SnappyNoBounceFloat),
+                                        modifier = Modifier.fillMaxSize()
                                     ) {
-                                        if (isSearchFiltering) {
-                                            val allMatchedCount = categoryBookCounts[BookshelfCategory.All.key] ?: 0
-                                            val showSwitchToAllAction = selectedCategory != BookshelfCategory.All && allMatchedCount > 0
-                                            ExpressiveEmptyState(
-                                                icon = Icons.Default.Search,
-                                                title = stringResource(R.string.search_not_found, trimmedSearchQuery),
-                                                decoration = EmptyStateDecoration.Radar,
-                                                action = if (showSwitchToAllAction) {
-                                                    {
-                                                        FilledTonalButton(
-                                                            onClick = {
-                                                                onAction(BookshelfAction.SelectCategory(BookshelfCategory.All))
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .imePadding()
+                                                .verticalScroll(rememberScrollState())
+                                                .padding(masterContentPadding),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (isSearchFiltering) {
+                                                val allMatchedCount = categoryBookCounts[BookshelfCategory.All.key] ?: 0
+                                                val showSwitchToAllAction = selectedCategory != BookshelfCategory.All && allMatchedCount > 0
+                                                ExpressiveEmptyState(
+                                                    icon = Icons.Default.Search,
+                                                    title = stringResource(R.string.search_not_found, trimmedSearchQuery),
+                                                    decoration = EmptyStateDecoration.Radar,
+                                                    action = if (showSwitchToAllAction) {
+                                                        {
+                                                            FilledTonalButton(
+                                                                onClick = {
+                                                                    onAction(BookshelfAction.SelectCategory(BookshelfCategory.All))
+                                                                }
+                                                            ) {
+                                                                Text(stringResource(R.string.search_view_all_results, allMatchedCount))
                                                             }
-                                                        ) {
-                                                            Text(stringResource(R.string.search_view_all_results, allMatchedCount))
                                                         }
+                                                    } else {
+                                                        null
                                                     }
-                                                } else {
-                                                    null
-                                                }
-                                            )
-                                        } else {
-                                            ExpressiveEmptyState(
-                                                icon = Icons.Default.Explore,
-                                                title = stringResource(R.string.bookshelf_empty_title),
-                                                description = stringResource(R.string.bookshelf_empty_desc)
-                                            )
+                                                )
+                                            } else {
+                                                ExpressiveEmptyState(
+                                                    icon = Icons.Default.Explore,
+                                                    title = stringResource(R.string.bookshelf_empty_title),
+                                                    description = stringResource(R.string.bookshelf_empty_desc)
+                                                )
+                                            }
                                         }
                                     }
                                 }
+
+                                if (showCategoryDock) {
+                                    AperireHeaderFeatherOverlay(
+                                        scrollOffsetPxProvider = masterFeatherScrollOffsetProvider,
+                                        headerHeightPxProvider = { topBarHeightPx + categoryDockHeightPx },
+                                        topBarHeightPxProvider = { topBarHeightPx },
+                                    )
+
+                                    BookshelfCategoryFloatingDock(
+                                        categories = allCategories,
+                                        selectedCategory = selectedCategory,
+                                        onCategorySelect = { onAction(BookshelfAction.SelectCategory(it)) },
+                                        onAddCategoryClick = {
+                                            focusManager.clearFocus()
+                                            interactionState = currentInteractionState.openAddCategoryDialog()
+                                        },
+                                        onManageCategoriesClick = {
+                                            focusManager.clearFocus()
+                                            onNavigateToCategoryManagement()
+                                        },
+                                        counts = if (settings.showCategoryCount) categoryBookCounts else emptyMap(),
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .fillMaxWidth()
+                                            .padding(top = topBarBottomDp)
+                                            .onSizeChanged { categoryDockHeightPx = it.height }
+                                            .padding(
+                                                horizontal = horizontalPadding,
+                                                vertical = CategoryDockMetrics.VerticalPadding
+                                            )
+                                    )
+                                }
                             }
 
-                            if (showCategoryDock) {
-                                AperireHeaderFeatherOverlay(
-                                    scrollOffsetPxProvider = masterFeatherScrollOffsetProvider,
-                                    headerHeightPxProvider = { topBarHeightPx + categoryDockHeightPx },
-                                    topBarHeightPxProvider = { topBarHeightPx },
-                                )
-
-                                BookshelfCategoryFloatingDock(
-                                    categories = allCategories,
-                                    selectedCategory = selectedCategory,
-                                    onCategorySelect = { onAction(BookshelfAction.SelectCategory(it)) },
-                                    onAddCategoryClick = {
-                                        focusManager.clearFocus()
-                                        interactionState = currentInteractionState.openAddCategoryDialog()
-                                    },
-                                    onManageCategoriesClick = {
-                                        focusManager.clearFocus()
-                                        onNavigateToCategoryManagement()
-                                    },
-                                    counts = if (settings.showCategoryCount) categoryBookCounts else emptyMap(),
-                                    modifier = Modifier
-                                        .align(Alignment.TopStart)
-                                        .fillMaxWidth()
-                                        .padding(top = topBarBottomDp)
-                                        .onSizeChanged { categoryDockHeightPx = it.height }
-                                        .padding(
-                                            horizontal = horizontalPadding,
-                                            vertical = CategoryDockMetrics.VerticalPadding
-                                        )
+                            if (isMasterRevealActive) {
+                                BookshelfRevealCurtain(
+                                    viewMode = settings.viewMode,
+                                    gridColumns = columnCount,
+                                    cardStyle = cardStyle,
+                                    topBarBottomDp = topBarBottomDp,
+                                    contentTopDp = skeletonContentTopDp,
+                                    horizontalPadding = horizontalPadding,
+                                    revealProgressProvider = { masterRevealProgress.value },
+                                    sheenColor = revealSheenColor,
+                                    sheenMaxAlpha = revealSheenMaxAlpha,
+                                    isDarkSurface = isDarkSurface,
+                                    modifier = Modifier.fillMaxSize()
                                 )
                             }
                         }
@@ -1029,7 +1127,6 @@ fun BookshelfContent(
                                             viewMode = settings.viewMode,
                                             gridColumns = columnCount,
                                             cardStyle = cardStyle,
-                                            isInitialDataLoaded = isInitialDataLoaded,
                                             readingProgressMap = readingProgressMap,
                                             selectedBookIds = selectedBookIds,
                                             isInSelectionMode = isInSelectionMode,
@@ -2014,7 +2111,6 @@ private fun BookshelfItemCanvas(
     viewMode: BookshelfViewMode,
     gridColumns: Int,
     cardStyle: BookCardStyle,
-    isInitialDataLoaded: Boolean,
     readingProgressMap: Map<Long, ReadingProgress>,
     selectedBookIds: Set<Long>,
     isInSelectionMode: Boolean,
@@ -2061,8 +2157,8 @@ private fun BookshelfItemCanvas(
         BookCardDefaults.resolveListCoverSizePx(density)
     }
 
-    LaunchedEffect(items, viewMode, gridColumns, gridCoverSizePx, listCoverSizePx, isInitialDataLoaded) {
-        if (!isInitialDataLoaded || items.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(items, viewMode, gridColumns, gridCoverSizePx, listCoverSizePx) {
+        if (items.isEmpty()) return@LaunchedEffect
         val targetSize = if (viewMode == BookshelfViewMode.Grid) gridCoverSizePx else listCoverSizePx
         val lookaheadCount = if (viewMode == BookshelfViewMode.Grid) gridColumns * 3 else 8
         var highestPrefetched = -1
@@ -2162,35 +2258,7 @@ private fun BookshelfItemCanvas(
         )
     }
 
-    if (!isInitialDataLoaded) {
-        if (viewMode == BookshelfViewMode.Grid) {
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Fixed(gridColumns),
-                contentPadding = contentPadding,
-                horizontalArrangement = Arrangement.spacedBy(BOOKSHELF_GRID_ITEM_SPACING),
-                verticalArrangement = Arrangement.spacedBy(BOOKSHELF_GRID_ITEM_SPACING),
-                modifier = modifier
-                    .fillMaxSize()
-                    .then(pinchToZoomModifier)
-            ) {
-                items(gridColumns * 2) {
-                    GridSkeletonCard(coverOnly = cardStyle.coverOnly)
-                }
-            }
-        } else {
-            LazyColumn(
-                state = listState,
-                contentPadding = contentPadding,
-                verticalArrangement = Arrangement.spacedBy(BOOKSHELF_LIST_ITEM_SPACING),
-                modifier = modifier.fillMaxSize()
-            ) {
-                items(6) {
-                    ListSkeletonCard()
-                }
-            }
-        }
-    } else if (viewMode == BookshelfViewMode.Grid) {
+    if (viewMode == BookshelfViewMode.Grid) {
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(gridColumns),
@@ -2521,107 +2589,317 @@ private fun CategoryAssignmentDialog(
     )
 }
 
-@Composable
-private fun GridSkeletonCard(coverOnly: Boolean) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Surface(
-            shape = CardShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(BUNKOBON_ASPECT_RATIO)
-        ) {}
-        if (!coverOnly) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
-                modifier = Modifier
-                    .fillMaxWidth(0.85f)
-                    .height(14.dp)
-            ) {}
-            Spacer(modifier = Modifier.height(4.dp))
-            Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.3f),
-                modifier = Modifier
-                    .fillMaxWidth(0.5f)
-                    .height(11.dp)
-            ) {}
-        }
-    }
-}
+private data class CurtainRoundedRect(
+    val topLeft: Offset,
+    val size: Size,
+    val cornerRadius: CornerRadius,
+    val color: Color,
+)
 
+/**
+ * 纯 Canvas 硬件绘制的冷启动扫光揭幕帷幕。
+ *
+ * 零子组件树与零指针拦截（100% 透传滑动与点击）；所有骨架几何在 [drawWithCache] 内按真实视口尺寸一次计算并铺满全屏，
+ * 沿精确单位对角向量 `(cos60°, sin60°)` 执行单层离屏 `DstIn` 剥离与零离屏前沿光带，做到 `p = 1f` 与视觉揭完精确同帧收束。
+ */
 @Composable
-private fun ListSkeletonCard(cardHeight: Dp = 140.dp) {
-    ElevatedCard(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceBright
+private fun BookshelfRevealCurtain(
+    viewMode: BookshelfViewMode,
+    gridColumns: Int,
+    cardStyle: BookCardStyle,
+    topBarBottomDp: Dp,
+    contentTopDp: Dp,
+    horizontalPadding: Dp,
+    revealProgressProvider: () -> Float,
+    sheenColor: Color,
+    sheenMaxAlpha: Float,
+    isDarkSurface: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val shimmerTransition = rememberInfiniteTransition(label = "bookshelf_curtain_shimmer")
+    val shimmerPhaseState = shimmerTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = BOOKSHELF_SHIMMER_DURATION_MS,
+                easing = LinearEasing,
+            ),
+            repeatMode = RepeatMode.Restart,
         ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 3.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(cardHeight)
-    ) {
-        Row(
+        label = "bookshelf_curtain_shimmer_phase",
+    )
+
+    val curtainBgColor = AperireScaffoldDefaults.containerColor
+    val dockContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val dockActivePillColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+    val listCardContainerColor = MaterialTheme.colorScheme.surfaceBright
+    val boneBaseColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val shimmerIdleAlpha = if (isDarkSurface) 0.08f else 0.28f
+
+    Box(modifier = modifier) {
+        Spacer(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 6.dp, top = 6.dp, end = 12.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .aspectRatio(BUNKOBON_ASPECT_RATIO)
-            ) {}
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithCache {
+                    val canvasWidth = size.width
+                    val canvasHeight = size.height
+                    val totalSpan = canvasWidth * BOOKSHELF_REVEAL_COS + canvasHeight * BOOKSHELF_REVEAL_SIN
+                    val feather = totalSpan * BOOKSHELF_REVEAL_FEATHER_RATIO
+                    val shimmerBand = totalSpan * BOOKSHELF_SHIMMER_BAND_RATIO
 
-            Spacer(modifier = Modifier.width(12.dp))
+                    val padH = horizontalPadding.toPx()
+                    val topBarPx = topBarBottomDp.toPx()
+                    val contentTopPx = contentTopDp.toPx()
+                    val coverRadiusPx = (if (cardStyle.skeuomorphicCover) 3.dp else 6.dp).toPx()
+                    val coverCorner = CornerRadius(coverRadiusPx, coverRadiusPx)
+                    val textCorner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                    val boneStrong = boneBaseColor.copy(alpha = 0.60f)
+                    val boneMedium = boneBaseColor.copy(alpha = 0.48f)
+                    val boneLight = boneBaseColor.copy(alpha = 0.34f)
+                    val boneFaint = boneBaseColor.copy(alpha = 0.24f)
 
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(vertical = 4.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
-                        modifier = Modifier
-                            .fillMaxWidth(0.7f)
-                            .height(18.dp)
-                    ) {}
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.35f),
-                        modifier = Modifier
-                            .fillMaxWidth(0.45f)
-                            .height(13.dp)
-                    ) {}
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.25f),
-                        modifier = Modifier
-                            .fillMaxWidth(0.3f)
-                            .height(11.dp)
-                    ) {}
+                    val shapes = buildList {
+                        // 1. 悬浮分类栏骨架（与 BookshelfCategoryFloatingDock 像素级对齐）
+                        val dockTop = topBarPx + CategoryDockMetrics.VerticalPadding.toPx()
+                        val dockHeight = CategoryDockMetrics.Height.toPx()
+                        val dockWidth = (canvasWidth - padH * 2f).coerceAtLeast(0f)
+                        val dockCorner = CornerRadius(dockHeight / 2f, dockHeight / 2f)
+                        add(CurtainRoundedRect(Offset(padH, dockTop), Size(dockWidth, dockHeight), dockCorner, dockContainerColor))
+
+                        val pillGap = 6.dp.toPx()
+                        val dockInnerPad = 6.dp.toPx()
+                        var pillX = padH + dockInnerPad
+                        val pillSpecs = listOf(
+                            Triple(64.dp.toPx(), 26.dp.toPx(), dockActivePillColor),
+                            Triple(54.dp.toPx(), 22.dp.toPx(), boneMedium),
+                            Triple(68.dp.toPx(), 22.dp.toPx(), boneLight),
+                        )
+                        for ((pw, ph, color) in pillSpecs) {
+                            if (pillX + pw < padH + dockWidth - 36.dp.toPx()) {
+                                add(
+                                    CurtainRoundedRect(
+                                        topLeft = Offset(pillX, dockTop + (dockHeight - ph) / 2f),
+                                        size = Size(pw, ph),
+                                        cornerRadius = CornerRadius(ph / 2f, ph / 2f),
+                                        color = color,
+                                    )
+                                )
+                                pillX += pw + pillGap
+                            }
+                        }
+                        val dotSize = 22.dp.toPx()
+                        if (dockWidth > dotSize + dockInnerPad * 2f) {
+                            add(
+                                CurtainRoundedRect(
+                                    topLeft = Offset(
+                                        padH + dockWidth - dockInnerPad - dotSize,
+                                        dockTop + (dockHeight - dotSize) / 2f
+                                    ),
+                                    size = Size(dotSize, dotSize),
+                                    cornerRadius = CornerRadius(dotSize / 2f, dotSize / 2f),
+                                    color = boneLight,
+                                )
+                            )
+                        }
+
+                        // 2. 书架网格 / 列表骨架（自动铺满视口高度）
+                        if (viewMode == BookshelfViewMode.Grid) {
+                            val cols = gridColumns.coerceAtLeast(1)
+                            val spacing = BOOKSHELF_GRID_ITEM_SPACING.toPx()
+                            val cellWidth = ((canvasWidth - padH * 2f - spacing * (cols - 1)) / cols).coerceAtLeast(1f)
+                            val coverHeight = cellWidth / BUNKOBON_ASPECT_RATIO
+                            val titleGap = 6.dp.toPx()
+                            val lineGap = 4.dp.toPx()
+                            val titleH = 14.dp.toPx()
+                            val subH = 11.dp.toPx()
+                            val textInset = 2.dp.toPx()
+                            val rowHeight = if (cardStyle.coverOnly) {
+                                coverHeight
+                            } else {
+                                coverHeight + titleGap + titleH +
+                                    (if (cardStyle.twoLineTitle) lineGap + titleH else 0f) +
+                                    lineGap + subH
+                            }
+
+                            var rowTop = contentTopPx
+                            while (rowTop < canvasHeight) {
+                                for (col in 0 until cols) {
+                                    val left = padH + col * (cellWidth + spacing)
+                                    add(
+                                        CurtainRoundedRect(
+                                            Offset(left, rowTop),
+                                            Size(cellWidth, coverHeight),
+                                            coverCorner,
+                                            boneStrong,
+                                        )
+                                    )
+                                    if (!cardStyle.coverOnly) {
+                                        var textY = rowTop + coverHeight + titleGap
+                                        val innerW = (cellWidth - textInset * 2f).coerceAtLeast(0f)
+                                        add(
+                                            CurtainRoundedRect(
+                                                Offset(left + textInset, textY),
+                                                Size(innerW * 0.85f, titleH),
+                                                textCorner,
+                                                boneMedium,
+                                            )
+                                        )
+                                        textY += titleH + lineGap
+                                        if (cardStyle.twoLineTitle) {
+                                            add(
+                                                CurtainRoundedRect(
+                                                    Offset(left + textInset, textY),
+                                                    Size(innerW * 0.62f, titleH),
+                                                    textCorner,
+                                                    boneLight,
+                                                )
+                                            )
+                                            textY += titleH + lineGap
+                                        }
+                                        add(
+                                            CurtainRoundedRect(
+                                                Offset(left + textInset, textY),
+                                                Size(innerW * 0.50f, subH),
+                                                textCorner,
+                                                boneLight,
+                                            )
+                                        )
+                                    }
+                                }
+                                rowTop += rowHeight + spacing
+                            }
+                        } else {
+                            val cardHeight = BookCardDefaults.ListCardHeight.toPx()
+                            val cardGap = BOOKSHELF_LIST_ITEM_SPACING.toPx()
+                            val cardWidth = (canvasWidth - padH * 2f).coerceAtLeast(0f)
+                            val cardCorner = CornerRadius(12.dp.toPx(), 12.dp.toPx())
+                            val innerPad = 6.dp.toPx()
+                            val coverH = (cardHeight - innerPad * 2f).coerceAtLeast(1f)
+                            val coverW = coverH * BUNKOBON_ASPECT_RATIO
+                            val textStartOffset = innerPad + coverW + 12.dp.toPx()
+                            val textWidth = (cardWidth - textStartOffset - innerPad - 2.dp.toPx()).coerceAtLeast(0f)
+                            val titleH = 16.dp.toPx()
+                            val authorH = 12.dp.toPx()
+                            val descH = 11.dp.toPx()
+                            val lineGap = 6.dp.toPx()
+                            val progressH = 4.dp.toPx()
+                            val progressCorner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+
+                            var cardTop = contentTopPx
+                            while (cardTop < canvasHeight) {
+                                add(
+                                    CurtainRoundedRect(
+                                        Offset(padH, cardTop),
+                                        Size(cardWidth, cardHeight),
+                                        cardCorner,
+                                        listCardContainerColor,
+                                    )
+                                )
+                                add(
+                                    CurtainRoundedRect(
+                                        Offset(padH + innerPad, cardTop + innerPad),
+                                        Size(coverW, coverH),
+                                        coverCorner,
+                                        boneStrong,
+                                    )
+                                )
+                                val textLeft = padH + textStartOffset
+                                var textY = cardTop + innerPad + 4.dp.toPx()
+                                add(CurtainRoundedRect(Offset(textLeft, textY), Size(textWidth * 0.70f, titleH), textCorner, boneMedium))
+                                textY += titleH + lineGap
+                                add(CurtainRoundedRect(Offset(textLeft, textY), Size(textWidth * 0.45f, authorH), textCorner, boneLight))
+                                textY += authorH + lineGap
+                                add(CurtainRoundedRect(Offset(textLeft, textY), Size(textWidth * 0.60f, descH), textCorner, boneFaint))
+                                if (cardStyle.showProgressIndicator) {
+                                    add(
+                                        CurtainRoundedRect(
+                                            Offset(textLeft, cardTop + cardHeight - innerPad - 4.dp.toPx() - progressH),
+                                            Size(textWidth, progressH),
+                                            progressCorner,
+                                            boneLight,
+                                        )
+                                    )
+                                }
+                                cardTop += cardHeight + cardGap
+                            }
+                        }
+                    }
+
+                    onDrawBehind {
+                        drawRect(curtainBgColor)
+                        for (index in shapes.indices) {
+                            val rect = shapes[index]
+                            drawRoundRect(
+                                color = rect.color,
+                                topLeft = rect.topLeft,
+                                size = rect.size,
+                                cornerRadius = rect.cornerRadius,
+                            )
+                        }
+
+                        val p = revealProgressProvider()
+                        if (p <= 0.001f) {
+                            val phase = shimmerPhaseState.value
+                            val bandStart = lerp(-shimmerBand, totalSpan, phase)
+                            val bandEnd = bandStart + shimmerBand
+                            drawRect(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        sheenColor.copy(alpha = shimmerIdleAlpha),
+                                        Color.Transparent,
+                                    ),
+                                    start = Offset(BOOKSHELF_REVEAL_COS * bandStart, BOOKSHELF_REVEAL_SIN * bandStart),
+                                    end = Offset(BOOKSHELF_REVEAL_COS * bandEnd, BOOKSHELF_REVEAL_SIN * bandEnd),
+                                ),
+                            )
+                        } else {
+                            val tailDist = lerp(-feather, totalSpan, p)
+                            val headDist = tailDist + feather
+                            drawRect(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(Color.Transparent, Color.Black),
+                                    start = Offset(BOOKSHELF_REVEAL_COS * tailDist, BOOKSHELF_REVEAL_SIN * tailDist),
+                                    end = Offset(BOOKSHELF_REVEAL_COS * headDist, BOOKSHELF_REVEAL_SIN * headDist),
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        }
+                    }
                 }
+        )
 
-                Surface(
-                    shape = RoundedCornerShape(2.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.3f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                ) {}
-            }
-        }
+        // 零离屏前景光带，紧贴帷幕剥离前沿自左上向右下扫过。
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val p = revealProgressProvider()
+                    if (p in 0.001f..0.999f) {
+                        val envelope = sin(p * PI).toFloat().coerceIn(0f, 1f)
+                        if (envelope > 0.001f) {
+                            val totalSpan = size.width * BOOKSHELF_REVEAL_COS + size.height * BOOKSHELF_REVEAL_SIN
+                            val feather = totalSpan * BOOKSHELF_REVEAL_FEATHER_RATIO
+                            val tailDist = lerp(-feather, totalSpan, p)
+                            val headDist = tailDist + feather
+                            val beamStart = tailDist - totalSpan * BOOKSHELF_REVEAL_BEAM_TRAIL_RATIO
+                            val beamEnd = headDist + totalSpan * BOOKSHELF_REVEAL_BEAM_LEAD_RATIO
+                            drawRect(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        sheenColor.copy(alpha = sheenMaxAlpha * envelope),
+                                        Color.Transparent,
+                                    ),
+                                    start = Offset(BOOKSHELF_REVEAL_COS * beamStart, BOOKSHELF_REVEAL_SIN * beamStart),
+                                    end = Offset(BOOKSHELF_REVEAL_COS * beamEnd, BOOKSHELF_REVEAL_SIN * beamEnd),
+                                ),
+                            )
+                        }
+                    }
+                }
+        )
     }
 }

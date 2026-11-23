@@ -88,6 +88,8 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.dollchestra.aperire.AppWarmupCoordinator
+import com.dollchestra.aperire.LocalStartupSplashCleared
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.system.AppearanceSettings
@@ -236,11 +238,20 @@ fun MainScreen(
     var selectedTab by selectedTabState
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
     val searchQuery by bookshelfViewModel.searchQuery.collectAsState()
-    // 冷启动首帧仅挂载当前 Tab；首帧落稳后分帧后台挂载其余 Tab 并常驻组合树，切走仅跳过 place()，彻底消除冷组合与 Lookahead 重建。
+    val context = LocalContext.current
+    // 冷启动首帧仅挂载当前 Tab；待启动揭幕落稳后再释放 WebView 预热并分帧挂载其余 Tab，确保揭幕全程满帧。
     var mountedTabs by remember { mutableStateOf(setOf(selectedTab)) }
+    val isSplashCleared = LocalStartupSplashCleared.current
+    var isBookshelfInitialRevealDone by remember {
+        mutableStateOf(selectedTab != MainNavTab.Bookshelf)
+    }
+    val onBookshelfInitialRevealComplete = remember {
+        { isBookshelfInitialRevealDone = true }
+    }
 
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
+    LaunchedEffect(isSplashCleared, isBookshelfInitialRevealDone) {
+        if (!isSplashCleared || !isBookshelfInitialRevealDone) return@LaunchedEffect
+        AppWarmupCoordinator.onStartupRevealCompleted(context)
         withFrameNanos { }
         MainNavTab.entries.forEach { tab ->
             if (tab !in mountedTabs) {
@@ -250,7 +261,6 @@ fun MainScreen(
         }
     }
 
-    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current.density
@@ -514,6 +524,7 @@ fun MainScreen(
                                         onNavigateToCategoryManagement = onNavigateToCategoryManagement,
                                         actions = themeToggleAction,
                                         isTopActiveProvider = isBookshelfTopActiveProvider,
+                                        onInitialRevealComplete = onBookshelfInitialRevealComplete,
                                     )
                                     MainNavTab.History -> HistoryScreen(
                                         viewModel = historyViewModel,

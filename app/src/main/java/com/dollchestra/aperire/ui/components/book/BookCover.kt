@@ -285,6 +285,7 @@ fun BookCoverArtwork(
     showSpineLine: Boolean = true,
     targetSizePx: IntSize? = null,
     enforceAspectRatio: Boolean = true,
+    crossfadeMillis: Int = DEFAULT_COVER_CROSSFADE_MILLIS,
 ) {
     val context = LocalContext.current
     var decodeFailed by remember(bookId, coverPath) { mutableStateOf(false) }
@@ -297,9 +298,10 @@ fun BookCoverArtwork(
 
     if (coverFile != null) {
         val decodeSizePx = remember(targetSizePx) { resolveCoverDecodeSize(targetSizePx) }
-        val request = remember(context, coverFile, decodeSizePx) {
-            buildCoverImageRequest(context, coverFile, decodeSizePx)
+        val request = remember(context, coverFile, decodeSizePx, crossfadeMillis) {
+            buildCoverImageRequest(context, coverFile, decodeSizePx, crossfadeMillis)
         }
+        val placeholderColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f)
         AsyncImage(
             model = request,
             contentDescription = title,
@@ -308,6 +310,7 @@ fun BookCoverArtwork(
             onError = { decodeFailed = true },
             modifier = ratioModifier
                 .clip(shape)
+                .background(placeholderColor)
                 .coverLighting(shape, cutEdgeColor, showSpineLine)
         )
     } else {
@@ -523,13 +526,18 @@ fun preloadBookCovers(
     }
 }
 
+private const val DEFAULT_COVER_CROSSFADE_MILLIS = 160
+
 private fun buildCoverImageRequest(
     context: Context,
     file: File,
-    decodeSizePx: IntSize
+    decodeSizePx: IntSize,
+    crossfadeMillis: Int = 0,
 ): ImageRequest = ImageRequest.Builder(context)
     .data(file)
-    .crossfade(false)
+    .apply {
+        if (crossfadeMillis > 0) crossfade(crossfadeMillis) else crossfade(false)
+    }
     .size(decodeSizePx.width, decodeSizePx.height)
     .scale(CoilScale.FILL)
     .precision(Precision.EXACT)

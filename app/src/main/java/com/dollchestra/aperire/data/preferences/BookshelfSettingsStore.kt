@@ -17,11 +17,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import java.io.IOException
 
@@ -98,13 +101,24 @@ class BookshelfSettingsStore(context: Context) {
         }
         .distinctUntilChanged()
 
+    private val _persistedSettings = MutableStateFlow<BookshelfSettings?>(null)
+
     val settingsState: StateFlow<BookshelfSettings> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        settingsFlow.stateIn(
-            scope = cacheScope,
-            started = SharingStarted.Eagerly,
-            initialValue = BookshelfSettings.DEFAULT
-        )
+        settingsFlow
+            .onEach { _persistedSettings.value = it }
+            .stateIn(
+                scope = cacheScope,
+                started = SharingStarted.Eagerly,
+                initialValue = BookshelfSettings.DEFAULT
+            )
     }
+
+    /** 仅在磁盘持久化配置首次读出后发射，用于避免首帧以默认布局抢跑导致的二次跳变。 */
+    val loadedSettingsFlow: Flow<BookshelfSettings>
+        get() {
+            settingsState
+            return _persistedSettings.filterNotNull()
+        }
 
     fun warmup() {
         settingsState
