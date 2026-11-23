@@ -81,7 +81,6 @@
 
     <!-- 书架下拉刷新与状态同步 (Refresh & Sync Status) -->
     <string name="bookshelf_refresh_healed_count">已更新 %1$d 本书籍</string>
-    <string name="bookshelf_refresh_imported_count">已导入 %1$d 本新书</string>
     <string name="bookshelf_refresh_missing_count">%1$d 本书籍源文件缺失</string>
     <string name="bookshelf_refresh_cloud_synced">云端进度已同步</string>
     <string name="bookshelf_refresh_cloud_failed">云端同步失败</string>
@@ -196,21 +195,15 @@
     <string name="bookshelf_settings_category_delete_title">删除分类</string>
     <string name="bookshelf_settings_category_delete_confirm">确定删除分类「%1$s」吗？分类下的书籍不会被移除。</string>
     <string name="bookshelf_settings_category_drag_handle">长按拖动排序</string>
-    <string name="bookshelf_settings_refresh_title">下拉刷新</string>
-    <string name="bookshelf_settings_refresh_auto_scan">自动扫描目录</string>
-    <string name="bookshelf_settings_refresh_auto_scan_desc">下拉刷新时扫描并导入新书</string>
-    <string name="bookshelf_settings_refresh_cloud_sync">同步云端进度</string>
-    <string name="bookshelf_settings_refresh_cloud_sync_desc">下拉刷新时同步最新云端进度</string>
 
     <!-- 图书导入与目录扫描 (Bookshelf Import & Scan) -->
     <string name="bookshelf_import_cd">导入书籍</string>
     <string name="bookshelf_import_from_file_title">选择文件</string>
     <string name="bookshelf_import_from_file_desc">手动选择本地 TXT、EPUB、MOBI 或 AZW3 文件</string>
     <string name="bookshelf_import_from_directory_title">扫描目录</string>
-    <string name="bookshelf_import_from_directory_desc">按设定的目录与规则自动导入新书</string>
+    <string name="bookshelf_import_from_directory_desc">按设定的目录与规则扫描并选择导入书籍</string>
     <string name="bookshelf_import_settings_title">导入设置</string>
     <string name="bookshelf_import_settings_desc">管理扫描目录与文件过滤规则</string>
-    <string name="bookshelf_import_scan_result">已导入 %1$d 本新书</string>
     <string name="bookshelf_import_scan_none">未发现新书籍</string>
     <string name="bookshelf_import_permission_revoked">目录权限已失效，请重新授权</string>
     <string name="bookshelf_sync_scanning">正在扫描目录…</string>
@@ -236,17 +229,17 @@
     <string name="book_management_size_unlimited">不限制 (0 KB)</string>
     <string name="book_management_size_kb">%1$d KB</string>
     <string name="book_management_size_mb">%1$d MB</string>
-    <string name="book_management_section_scan_controls">扫描控制</string>
-    <string name="book_management_auto_scan_title">启动时自动扫描</string>
-    <string name="book_management_auto_scan_desc">启动应用时在后台自动导入目录中的新书</string>
+    <string name="book_management_section_sync_controls">同步与导入</string>
+    <string name="book_management_auto_sync_title">启动时自动同步</string>
+    <string name="book_management_auto_sync_desc">启动时后台核验本地文件状态并按需同步云端，不自动导入新书</string>
+    <string name="book_management_sync_cloud_title">同步云端数据</string>
+    <string name="book_management_sync_cloud_desc">下拉刷新或启动同步时一并同步云端阅读进度与书架</string>
     <string name="book_management_single_file_direct_import_title">单文件直接阅读</string>
     <string name="book_management_single_file_direct_import_desc">手动导入单本书籍时，跳过确认直接打开阅读</string>
-    <string name="book_management_scan_now_button">立即扫描</string>
-    <string name="book_management_last_scan_never">从未扫描</string>
-    <string name="book_management_last_scan_prefix">上次扫描：%1$s</string>
-    <string name="book_management_scan_triggered">已开始扫描</string>
+    <string name="book_management_open_import_button">导入书籍</string>
     <string name="book_import_select_all">全选</string>
     <string name="book_import_select_none">取消全选</string>
+    <string name="book_import_rescan">重新扫描</string>
     <string name="book_import_category_section">添加至分类</string>
     <string name="book_import_action_title">导入</string>
     <string name="book_import_action_confirm">导入 %1$d</string>

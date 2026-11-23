@@ -51,8 +51,6 @@ class BookshelfSettingsStore(context: Context) {
         val SORT_BY = stringPreferencesKey("sort_by")
         val SORT_ORDER = stringPreferencesKey("sort_order")
         val SHOW_CATEGORY_COUNT = booleanPreferencesKey("show_category_count")
-        val REFRESH_AUTO_SCAN = booleanPreferencesKey("refresh_auto_scan")
-        val REFRESH_CLOUD_SYNC = booleanPreferencesKey("refresh_cloud_sync")
     }
 
     private suspend fun <T> updateKey(key: Preferences.Key<T>, value: T) {
@@ -79,8 +77,6 @@ class BookshelfSettingsStore(context: Context) {
             val sortBy = preferences[Keys.SORT_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.sortBy)
             val sortOrder = preferences[Keys.SORT_ORDER].toEnumOrDefault(BookshelfSettings.DEFAULT.sortOrder)
             val showCount = preferences[Keys.SHOW_CATEGORY_COUNT] ?: BookshelfSettings.DEFAULT.showCategoryCount
-            val refreshAutoScan = preferences[Keys.REFRESH_AUTO_SCAN] ?: BookshelfSettings.DEFAULT.refreshAutoScan
-            val refreshCloudSync = preferences[Keys.REFRESH_CLOUD_SYNC] ?: BookshelfSettings.DEFAULT.refreshCloudSync
 
             BookshelfSettings(
                 viewMode = viewMode,
@@ -94,9 +90,7 @@ class BookshelfSettingsStore(context: Context) {
                 twoLineTitle = twoLineTitle,
                 sortBy = sortBy,
                 sortOrder = sortOrder,
-                showCategoryCount = showCount,
-                refreshAutoScan = refreshAutoScan,
-                refreshCloudSync = refreshCloudSync
+                showCategoryCount = showCount
             )
         }
         .distinctUntilChanged()
@@ -141,9 +135,7 @@ class BookshelfSettingsStore(context: Context) {
                 preferences[Keys.TWO_LINE_TITLE] == settings.twoLineTitle &&
                 preferences[Keys.SORT_BY] == settings.sortBy.name &&
                 preferences[Keys.SORT_ORDER] == settings.sortOrder.name &&
-                preferences[Keys.SHOW_CATEGORY_COUNT] == settings.showCategoryCount &&
-                preferences[Keys.REFRESH_AUTO_SCAN] == settings.refreshAutoScan &&
-                preferences[Keys.REFRESH_CLOUD_SYNC] == settings.refreshCloudSync
+                preferences[Keys.SHOW_CATEGORY_COUNT] == settings.showCategoryCount
             ) {
                 return@edit
             }
@@ -159,8 +151,6 @@ class BookshelfSettingsStore(context: Context) {
             preferences[Keys.SORT_BY] = settings.sortBy.name
             preferences[Keys.SORT_ORDER] = settings.sortOrder.name
             preferences[Keys.SHOW_CATEGORY_COUNT] = settings.showCategoryCount
-            preferences[Keys.REFRESH_AUTO_SCAN] = settings.refreshAutoScan
-            preferences[Keys.REFRESH_CLOUD_SYNC] = settings.refreshCloudSync
         }
     }
 
@@ -183,8 +173,4 @@ class BookshelfSettingsStore(context: Context) {
     suspend fun updateSortOrder(order: BookshelfSortOrder) = updateKey(Keys.SORT_ORDER, order.name)
 
     suspend fun updateShowCategoryCount(showCount: Boolean) = updateKey(Keys.SHOW_CATEGORY_COUNT, showCount)
-
-    suspend fun updateRefreshAutoScan(enabled: Boolean) = updateKey(Keys.REFRESH_AUTO_SCAN, enabled)
-
-    suspend fun updateRefreshCloudSync(enabled: Boolean) = updateKey(Keys.REFRESH_CLOUD_SYNC, enabled)
 }

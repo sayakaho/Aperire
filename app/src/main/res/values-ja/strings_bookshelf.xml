@@ -81,7 +81,6 @@
 
     <!-- プルダウン更新と同期状態 (Refresh & Sync Status) -->
     <string name="bookshelf_refresh_healed_count">%1$d 冊の本を更新しました</string>
-    <string name="bookshelf_refresh_imported_count">%1$d 冊の新しい本を追加しました</string>
     <string name="bookshelf_refresh_missing_count">%1$d 冊の書籍ファイルが見つかりません</string>
     <string name="bookshelf_refresh_cloud_synced">クラウド進捗を同期しました</string>
     <string name="bookshelf_refresh_cloud_failed">クラウド同期に失敗しました</string>
@@ -196,21 +195,15 @@
     <string name="bookshelf_settings_category_delete_title">カテゴリの削除</string>
     <string name="bookshelf_settings_category_delete_confirm">カテゴリ「%1$s」を削除しますか？本棚の書籍は削除されません。</string>
     <string name="bookshelf_settings_category_drag_handle">ドラッグして並べ替え</string>
-    <string name="bookshelf_settings_refresh_title">プルダウン更新</string>
-    <string name="bookshelf_settings_refresh_auto_scan">フォルダを自動スキャン</string>
-    <string name="bookshelf_settings_refresh_auto_scan_desc">更新時に新しい本をスキャンして追加</string>
-    <string name="bookshelf_settings_refresh_cloud_sync">クラウド進捗を同期</string>
-    <string name="bookshelf_settings_refresh_cloud_sync_desc">更新時にクラウドの最新進捗を同期</string>
 
     <!-- 書籍のインポートとフォルダスキャン (Bookshelf Import & Scan) -->
     <string name="bookshelf_import_cd">本を追加</string>
     <string name="bookshelf_import_from_file_title">ファイルを選択</string>
     <string name="bookshelf_import_from_file_desc">端末内のTXT、EPUB、MOBI、AZW3ファイルを選択</string>
     <string name="bookshelf_import_from_directory_title">フォルダをスキャン</string>
-    <string name="bookshelf_import_from_directory_desc">設定されたフォルダとルールに従って新着書籍を追加</string>
+    <string name="bookshelf_import_from_directory_desc">設定されたフォルダをスキャンしてインポートする本を選択</string>
     <string name="bookshelf_import_settings_title">インポート設定</string>
     <string name="bookshelf_import_settings_desc">スキャン先フォルダとファイル除外ルールを管理</string>
-    <string name="bookshelf_import_scan_result">%1$d 冊の新しい本を追加しました</string>
     <string name="bookshelf_import_scan_none">新しい本は見つかりませんでした</string>
     <string name="bookshelf_import_permission_revoked">フォルダの権限が切れました。再許可してください</string>
     <string name="bookshelf_sync_scanning">フォルダをスキャン中…</string>
@@ -236,17 +229,17 @@
     <string name="book_management_size_unlimited">制限なし (0 KB)</string>
     <string name="book_management_size_kb">%1$d KB</string>
     <string name="book_management_size_mb">%1$d MB</string>
-    <string name="book_management_section_scan_controls">スキャン制御</string>
-    <string name="book_management_auto_scan_title">起動時に自動スキャン</string>
-    <string name="book_management_auto_scan_desc">アプリ起動時にフォルダ内の新しい本をバックグラウンドで自動追加</string>
+    <string name="book_management_section_sync_controls">同期とインポート</string>
+    <string name="book_management_auto_sync_title">起動時に自動同期</string>
+    <string name="book_management_auto_sync_desc">起動時にローカルファイル状態とクラウド同期をバックグラウンドで確認（新規追加は行いません）</string>
+    <string name="book_management_sync_cloud_title">クラウドデータを同期</string>
+    <string name="book_management_sync_cloud_desc">更新や起動時の同期で最新のクラウド読書進捗と本棚を同期</string>
     <string name="book_management_single_file_direct_import_title">単一ファイルを直接読書</string>
     <string name="book_management_single_file_direct_import_desc">1冊のみ手動で追加する場合、確認をスキップしてすぐに読書を開始</string>
-    <string name="book_management_scan_now_button">今すぐスキャン</string>
-    <string name="book_management_last_scan_never">未スキャン</string>
-    <string name="book_management_last_scan_prefix">前回スキャン: %1$s</string>
-    <string name="book_management_scan_triggered">スキャンを開始しました</string>
+    <string name="book_management_open_import_button">本をインポート</string>
     <string name="book_import_select_all">全選択</string>
     <string name="book_import_select_none">選択解除</string>
+    <string name="book_import_rescan">再スキャン</string>
     <string name="book_import_category_section">カテゴリに追加</string>
     <string name="book_import_action_title">インポート</string>
     <string name="book_import_action_confirm">インポート %1$d</string>

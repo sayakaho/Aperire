@@ -1443,6 +1443,7 @@ private fun RenderRegularDestination(
                     BookManagementSettingsScreen(
                         viewModel = bookManagementViewModel,
                         onBack = popBackStack,
+                        onNavigateToImport = { navigateTo(BookshelfImportRoute) },
                     )
                 }
 

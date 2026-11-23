@@ -694,7 +694,6 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             if (_importingStage.value != null) return
 
             selectionCoordinator.applyDirectoryScanResult(readyStage)
-            bookManagementStore.updateLastScanTimestamp(System.currentTimeMillis())
         } catch (e: CancellationException) {
             throw e
         }

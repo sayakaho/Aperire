@@ -472,7 +472,6 @@ fun BookshelfScreen(
     val uiState by viewModel.uiState.collectAsState()
 
     val refreshHealedTemplate = stringResource(R.string.bookshelf_refresh_healed_count)
-    val refreshImportedTemplate = stringResource(R.string.bookshelf_refresh_imported_count)
     val refreshMissingTemplate = stringResource(R.string.bookshelf_refresh_missing_count)
     val refreshCloudSyncedMsg = stringResource(R.string.bookshelf_refresh_cloud_synced)
     val refreshCloudFailedMsg = stringResource(R.string.bookshelf_refresh_cloud_failed)
@@ -481,23 +480,20 @@ fun BookshelfScreen(
     LaunchedEffect(Unit) {
         viewModel.refreshSummary.collect { summary ->
             val parts = mutableListOf<String>()
-            if (summary.importedCount > 0) {
-                parts.add(refreshImportedTemplate.format(summary.importedCount))
-            }
-            if (summary.inspection.healedCount > 0) {
+            if (!summary.silent && summary.inspection.healedCount > 0) {
                 parts.add(refreshHealedTemplate.format(summary.inspection.healedCount))
             }
             if (summary.inspection.missingCount > 0) {
                 parts.add(refreshMissingTemplate.format(summary.inspection.missingCount))
             }
             when (summary.cloudSyncOutcome) {
-                is CloudSyncOutcome.Success -> parts.add(refreshCloudSyncedMsg)
+                is CloudSyncOutcome.Success -> if (!summary.silent) parts.add(refreshCloudSyncedMsg)
                 is CloudSyncOutcome.Failed -> parts.add(refreshCloudFailedMsg)
                 is CloudSyncOutcome.Skipped -> Unit
             }
             if (parts.isNotEmpty()) {
                 snackbarHostState.showSnackbar(parts.joinToString(" · "), withDismissAction = true)
-            } else {
+            } else if (!summary.silent) {
                 snackbarHostState.showSnackbar(refreshUpToDateMsg, withDismissAction = true)
             }
         }

@@ -4,7 +4,7 @@
     <string name="settings_account_title">Cloud Sync</string>
     <string name="settings_account_desc">Sign in to sync reading progress and bookshelf across devices</string>
     <string name="settings_category_book_management">Book Management</string>
-    <string name="settings_category_book_management_desc">Scan directories, filter rules, auto-import</string>
+    <string name="settings_category_book_management_desc">Scan directories, filter rules, bookshelf sync</string>
     <string name="settings_category_appearance">Appearance</string>
     <string name="settings_category_appearance_desc">Dark mode, dynamic colors, theme and language</string>
     <string name="settings_category_bookshelf">Bookshelf</string>

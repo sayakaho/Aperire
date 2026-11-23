@@ -181,6 +181,10 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                         if (stillExists) active else null
                     }
                 }
+                if (!launchSyncTriggered) {
+                    launchSyncTriggered = true
+                    triggerLaunchSyncIfEnabled()
+                }
             }
         }
     }
@@ -370,27 +374,51 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         initialValue = BookshelfUiState()
     )
 
-    private val _refreshSummary = MutableSharedFlow<BookshelfRefreshSummary>()
+    private val _refreshSummary = MutableSharedFlow<BookshelfRefreshSummary>(extraBufferCapacity = 4)
     val refreshSummary: SharedFlow<BookshelfRefreshSummary> = _refreshSummary.asSharedFlow()
 
-    private var refreshJob: Job? = null
+    private var launchSyncTriggered = false
+    private var syncJob: Job? = null
+    private var activeSyncElevatedByUser = false
+    private var activeUserRefreshStartedAt = 0L
+
+    fun refreshBookshelf() {
+        if (syncJob?.isActive == true) {
+            if (!activeSyncElevatedByUser) {
+                activeSyncElevatedByUser = true
+                activeUserRefreshStartedAt = SystemClock.elapsedRealtime()
+                _isRefreshing.value = true
+            }
+            return
+        }
+        startBookshelfSync(silent = false)
+    }
+
+    private fun triggerLaunchSyncIfEnabled() {
+        viewModelScope.launch {
+            val mgmtSettings = bookManagementStore.settingsFlow.first()
+            if (mgmtSettings.autoSyncOnLaunch && syncJob?.isActive != true) {
+                startBookshelfSync(silent = true)
+            }
+        }
+    }
 
     /**
-     * 下拉刷新总调度入口，严格执行两阶段串行屏障：
-     * 阶段一顺序完成本地存量巡检与增量扫描入库，确保本地 fileHash 与书籍集合处于权威一致态；
-     * 阶段二再拉取并合并云端快照，消除 SQLite 写锁竞争与脏基线合并风险。
+     * 书架状态同步总调度（手动下拉与启动后台同步共用），严格执行两阶段串行屏障：
+     * 阶段一仅对存量书籍做本地物理探针巡检与原位自愈（不自动导入目录新书）；
+     * 阶段二按配置决定是否拉取并合并云端快照。
      */
-    fun refreshBookshelf() {
-        if (_isRefreshing.value || refreshJob?.isActive == true) return
-
-        refreshJob = viewModelScope.launch {
+    private fun startBookshelfSync(silent: Boolean) {
+        activeSyncElevatedByUser = !silent
+        activeUserRefreshStartedAt = if (silent) 0L else SystemClock.elapsedRealtime()
+        if (!silent) {
             _isRefreshing.value = true
-            val startedAt = SystemClock.elapsedRealtime()
+        }
+
+        syncJob = viewModelScope.launch {
             try {
-                val currentBookshelfSettings = settingsStore.settingsFlow.first()
                 val currentMgmtSettings = bookManagementStore.settingsFlow.first()
 
-                // 阶段一：本地存量巡检与增量扫描入库
                 val inspection = try {
                     bookLibraryService.inspectAndHealAllBooks()
                 } catch (e: CancellationException) {
@@ -399,22 +427,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     BookshelfInspectionResult()
                 }
 
-                var importedCount = 0
-                if (currentBookshelfSettings.refreshAutoScan && currentMgmtSettings.scanDirectories.isNotEmpty()) {
-                    try {
-                        importedCount = bookLibraryService.scanAndImport(currentMgmtSettings)
-                        if (importedCount > 0) {
-                            bookManagementStore.updateLastScanTimestamp(System.currentTimeMillis())
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                    }
-                }
-
-                // 阶段二：基于一致的本地书籍基线执行云端拉取与合并
                 val cloudSyncOutcome = try {
-                    if (currentBookshelfSettings.refreshCloudSync) {
+                    if (currentMgmtSettings.syncCloudOnRefresh) {
                         val syncResult = cloudSyncRepository.pullActive()
                         syncResult.fold(
                             onSuccess = { content ->
@@ -431,24 +445,34 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     CloudSyncOutcome.Failed(e.message)
                 }
 
+                val isSilent = !activeSyncElevatedByUser
                 val summary = BookshelfRefreshSummary(
                     inspection = inspection,
-                    importedCount = importedCount,
-                    cloudSyncOutcome = cloudSyncOutcome
+                    cloudSyncOutcome = cloudSyncOutcome,
+                    silent = isSilent
                 )
 
-                awaitMinimumRefreshVisible(startedAt)
-                _refreshSummary.emit(summary)
+                if (!isSilent) {
+                    awaitMinimumRefreshVisible(activeUserRefreshStartedAt)
+                    _refreshSummary.emit(summary)
+                } else if (summary.inspection.missingCount > 0 || summary.cloudSyncOutcome is CloudSyncOutcome.Failed) {
+                    _refreshSummary.emit(summary)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                awaitMinimumRefreshVisible(startedAt)
+                val isSilent = !activeSyncElevatedByUser
+                if (!isSilent) {
+                    awaitMinimumRefreshVisible(activeUserRefreshStartedAt)
+                }
                 _refreshSummary.emit(
                     BookshelfRefreshSummary(
-                        cloudSyncOutcome = CloudSyncOutcome.Failed(e.message)
+                        cloudSyncOutcome = CloudSyncOutcome.Failed(e.message),
+                        silent = isSilent
                     )
                 )
             } finally {
+                activeSyncElevatedByUser = false
                 _isRefreshing.value = false
             }
         }

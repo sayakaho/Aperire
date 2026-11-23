@@ -134,9 +134,7 @@ data class BookshelfSettings(
     val twoLineTitle: Boolean = false,
     val sortBy: BookshelfSortBy = BookshelfSortBy.DateAdded,
     val sortOrder: BookshelfSortOrder = BookshelfSortOrder.Descending,
-    val showCategoryCount: Boolean = false,
-    val refreshAutoScan: Boolean = false,
-    val refreshCloudSync: Boolean = false
+    val showCategoryCount: Boolean = false
 ) {
     companion object {
         val DEFAULT = BookshelfSettings()
@@ -191,10 +189,10 @@ sealed interface CloudSyncOutcome {
 }
 
 /**
- * 下拉刷新三级任务聚合概要。
+ * 书架同步任务聚合概要。
  */
 data class BookshelfRefreshSummary(
     val inspection: BookshelfInspectionResult = BookshelfInspectionResult(),
-    val importedCount: Int = 0,
-    val cloudSyncOutcome: CloudSyncOutcome = CloudSyncOutcome.Skipped
+    val cloudSyncOutcome: CloudSyncOutcome = CloudSyncOutcome.Skipped,
+    val silent: Boolean = false
 )

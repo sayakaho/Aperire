@@ -552,7 +552,7 @@ private fun ImportTopBarActions(
     ) {
         Icon(
             imageVector = Icons.Default.Refresh,
-            contentDescription = stringResource(R.string.book_management_scan_now_button),
+            contentDescription = stringResource(R.string.book_import_rescan),
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

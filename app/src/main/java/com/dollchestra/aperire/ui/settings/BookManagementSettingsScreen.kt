@@ -6,8 +6,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,13 +18,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOff
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -39,7 +36,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,9 +62,6 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.launch
 
 private val FILE_SIZE_OPTIONS = FileSizeOption.PRESETS.map { it.sizeKb }
@@ -80,52 +73,26 @@ sealed interface BookManagementAction {
     data class RemoveExcludedDirectory(val path: String) : BookManagementAction
     data class ToggleExtension(val extension: String) : BookManagementAction
     data class SetMinFileSizeKb(val sizeKb: Int) : BookManagementAction
-    data class ToggleAutoScanOnLaunch(val enabled: Boolean) : BookManagementAction
+    data class ToggleAutoSyncOnLaunch(val enabled: Boolean) : BookManagementAction
+    data class ToggleSyncCloudOnRefresh(val enabled: Boolean) : BookManagementAction
     data class ToggleSingleFileDirectImport(val enabled: Boolean) : BookManagementAction
-    data object TriggerScanNow : BookManagementAction
+    data object NavigateToImport : BookManagementAction
     data object NavigateBack : BookManagementAction
 }
 
 @Composable
 fun BookManagementSettingsScreen(
     viewModel: BookManagementSettingsViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNavigateToImport: () -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
-    val lastScanResult by viewModel.lastScanResult.collectAsStateWithLifecycle()
     val persistedUris by viewModel.persistedUris.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    val scanTriggeredMsg = stringResource(R.string.book_management_scan_triggered)
-    val scanNoneMsg = stringResource(R.string.bookshelf_import_scan_none)
     val permissionRevokedMsg = stringResource(R.string.bookshelf_import_permission_revoked)
-
-    LaunchedEffect(Unit) {
-        viewModel.scanEvent.collect { event ->
-            when (event) {
-                is DirectoryScanEvent.Completed -> {
-                    val msg = if (event.count > 0) {
-                        context.getString(R.string.bookshelf_import_scan_result, event.count)
-                    } else {
-                        scanNoneMsg
-                    }
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    snackbarHostState.showSnackbar(msg)
-                }
-                DirectoryScanEvent.PermissionRevoked -> {
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    snackbarHostState.showSnackbar(permissionRevokedMsg)
-                }
-                is DirectoryScanEvent.Failed -> {
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    snackbarHostState.showSnackbar(event.reason)
-                }
-            }
-        }
-    }
 
     val scanDirLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -155,8 +122,6 @@ fun BookManagementSettingsScreen(
 
     BookManagementSettingsContent(
         settings = settings,
-        isScanning = isScanning,
-        lastScanResult = lastScanResult,
         persistedUris = persistedUris,
         onAction = { action ->
             when (action) {
@@ -167,14 +132,10 @@ fun BookManagementSettingsScreen(
                 is BookManagementAction.RemoveExcludedDirectory -> viewModel.removeExcludedDirectory(action.path)
                 is BookManagementAction.ToggleExtension -> viewModel.toggleExtension(action.extension)
                 is BookManagementAction.SetMinFileSizeKb -> viewModel.setMinFileSizeKb(action.sizeKb)
-                is BookManagementAction.ToggleAutoScanOnLaunch -> viewModel.setAutoScanOnLaunch(action.enabled)
+                is BookManagementAction.ToggleAutoSyncOnLaunch -> viewModel.setAutoSyncOnLaunch(action.enabled)
+                is BookManagementAction.ToggleSyncCloudOnRefresh -> viewModel.setSyncCloudOnRefresh(action.enabled)
                 is BookManagementAction.ToggleSingleFileDirectImport -> viewModel.setSingleFileDirectImport(action.enabled)
-                BookManagementAction.TriggerScanNow -> {
-                    coroutineScope.launch {
-                        snackbarHostState.showSnackbar(scanTriggeredMsg)
-                    }
-                    viewModel.triggerScanNow()
-                }
+                BookManagementAction.NavigateToImport -> onNavigateToImport()
             }
         },
         snackbarHostState = snackbarHostState
@@ -185,8 +146,6 @@ fun BookManagementSettingsScreen(
 @Composable
 fun BookManagementSettingsContent(
     settings: BookManagementSettings,
-    isScanning: Boolean,
-    lastScanResult: DirectoryScanEvent? = null,
     persistedUris: Set<String> = emptySet(),
     onAction: (BookManagementAction) -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
@@ -444,22 +403,31 @@ fun BookManagementSettingsContent(
                 }
             }
 
-            // 4. 扫描控制
-            item(key = "scan_controls_header") {
-                SectionHeader(title = stringResource(R.string.book_management_section_scan_controls))
+            // 4. 同步与导入控制
+            item(key = "sync_controls_header") {
+                SectionHeader(title = stringResource(R.string.book_management_section_sync_controls))
             }
 
             segmentedGroup(
                 keyPrefix = "book_management_controls",
-                bottomSpacing = 10.dp,
+                bottomSpacing = 12.dp,
             ) {
-                item(key = "auto_scan") {
+                item(key = "auto_sync_on_launch") {
                     SegmentedSwitchItem(
-                        title = stringResource(R.string.book_management_auto_scan_title),
-                        subtitle = stringResource(R.string.book_management_auto_scan_desc),
+                        title = stringResource(R.string.book_management_auto_sync_title),
+                        subtitle = stringResource(R.string.book_management_auto_sync_desc),
                         icon = Icons.Default.Sync,
-                        checked = settings.autoScanOnLaunch,
-                        onCheckedChange = { onAction(BookManagementAction.ToggleAutoScanOnLaunch(it)) }
+                        checked = settings.autoSyncOnLaunch,
+                        onCheckedChange = { onAction(BookManagementAction.ToggleAutoSyncOnLaunch(it)) }
+                    )
+                }
+                item(key = "sync_cloud_on_refresh") {
+                    SegmentedSwitchItem(
+                        title = stringResource(R.string.book_management_sync_cloud_title),
+                        subtitle = stringResource(R.string.book_management_sync_cloud_desc),
+                        icon = Icons.Default.CloudSync,
+                        checked = settings.syncCloudOnRefresh,
+                        onCheckedChange = { onAction(BookManagementAction.ToggleSyncCloudOnRefresh(it)) }
                     )
                 }
                 item(key = "single_file_direct_import") {
@@ -473,120 +441,27 @@ fun BookManagementSettingsContent(
                 }
             }
 
-            // 5. 立即扫描操作卡片
-            item(key = "scan_now_card") {
-                ScanNowActionCard(
-                    lastScanTimestamp = settings.lastScanTimestamp,
-                    lastScanResult = lastScanResult,
-                    isScanning = isScanning,
-                    onScanClick = { onAction(BookManagementAction.TriggerScanNow) }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScanNowActionCard(
-    lastScanTimestamp: Long,
-    lastScanResult: DirectoryScanEvent?,
-    isScanning: Boolean,
-    onScanClick: () -> Unit
-) {
-    val lastScanFormatted = remember(lastScanTimestamp) {
-        if (lastScanTimestamp > 0L) {
-            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(lastScanTimestamp))
-        } else {
-            null
-        }
-    }
-
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    imageVector = Icons.Default.History,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                val lastScanText = if (lastScanFormatted == null) {
-                    stringResource(R.string.book_management_last_scan_never)
-                } else {
-                    stringResource(R.string.book_management_last_scan_prefix, lastScanFormatted)
-                }
-                Text(
-                    text = lastScanText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (lastScanResult != null) {
-                val (resultText, resultColor) = when (lastScanResult) {
-                    is DirectoryScanEvent.Completed -> {
-                        val text = if (lastScanResult.count > 0) {
-                            stringResource(R.string.bookshelf_import_scan_result, lastScanResult.count)
-                        } else {
-                            stringResource(R.string.bookshelf_import_scan_none)
-                        }
-                        text to MaterialTheme.colorScheme.primary
-                    }
-                    DirectoryScanEvent.PermissionRevoked -> {
-                        stringResource(R.string.bookshelf_import_permission_revoked) to MaterialTheme.colorScheme.error
-                    }
-                    is DirectoryScanEvent.Failed -> {
-                        lastScanResult.reason to MaterialTheme.colorScheme.error
-                    }
-                }
-                Text(
-                    text = resultText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = resultColor
-                )
-            }
-
-            FilledTonalButton(
-                onClick = onScanClick,
-                enabled = !isScanning,
-                shape = PillShape,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-            ) {
-                if (isScanning) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                } else {
+            // 5. 前往导入界面
+            item(key = "open_import_btn") {
+                FilledTonalButton(
+                    onClick = { onAction(BookManagementAction.NavigateToImport) },
+                    shape = PillShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
                     Icon(
-                        imageVector = Icons.Default.Refresh,
+                        imageVector = Icons.Default.FileOpen,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.book_management_open_import_button),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
-                Text(
-                    text = stringResource(R.string.book_management_scan_now_button),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
             }
         }
     }
@@ -598,7 +473,6 @@ private fun BookManagementSettingsContentPreview() {
     AperireTheme {
         BookManagementSettingsContent(
             settings = BookManagementSettings(),
-            isScanning = false,
             onAction = {}
         )
     }

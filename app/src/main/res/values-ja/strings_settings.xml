@@ -4,7 +4,7 @@
     <string name="settings_account_title">クラウド同期</string>
     <string name="settings_account_desc">ログインして読書進捗と本棚を端末間で同期</string>
     <string name="settings_category_book_management">書籍管理</string>
-    <string name="settings_category_book_management_desc">スキャンフォルダ、除外ルール、自動追加</string>
+    <string name="settings_category_book_management_desc">スキャンフォルダ、除外ルール、本棚同期</string>
     <string name="settings_category_appearance">外観</string>
     <string name="settings_category_appearance_desc">ダークモード、ダイナミックカラー、テーマと言語</string>
     <string name="settings_category_bookshelf">本棚</string>

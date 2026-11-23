@@ -207,28 +207,6 @@ class BookLibraryService(
         )
     }
 
-    suspend fun scanAndImport(settings: BookManagementSettings): Int = withContext(Dispatchers.IO) {
-        val scannedFiles = BookScanner(context).scan(settings)
-        if (scannedFiles.isEmpty()) return@withContext 0
-
-        val fingerprints = getExistingBookFingerprints()
-        val pendingRequests = scannedFiles
-            .filterNot { scanned -> fingerprints.matches(scanned.uri.toString(), scanned.name, scanned.size) }
-            .map { scanned ->
-                ImportBookRequest(
-                    uri = scanned.uri,
-                    displayName = scanned.name,
-                    knownLastModified = scanned.lastModified
-                )
-            }
-        if (pendingRequests.isEmpty()) return@withContext 0
-
-        importBooksBatch(
-            requests = pendingRequests,
-            isReference = true
-        ).size
-    }
-
     suspend fun importSyncedBookFile(
         downloadedFile: File,
         manifest: SyncBookManifestRecord

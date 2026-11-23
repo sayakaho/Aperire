@@ -436,6 +436,7 @@ fun AperireScaffold(
                 when {
                     fabHeight > 0 -> fabOffsetFromBottom + fabHeight + fabSpacingPx
                     bottomBarHeight > 0 -> bottomBarHeight + fabSpacingPx
+                    bottomInset == AperireBottomInset.MainFloatingBar -> resolvedBottomBase.roundToPx()
                     else -> systemBottomPx + fabSpacingPx
                 }
             } else {

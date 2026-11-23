@@ -6,7 +6,6 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -41,9 +40,9 @@ class BookManagementSettingsStore(context: Context) {
         val EXCLUDED_DIRECTORIES = stringPreferencesKey("excluded_directories")
         val SUPPORTED_EXTENSIONS = stringSetPreferencesKey("supported_extensions")
         val MIN_FILE_SIZE_KB = intPreferencesKey("min_file_size_kb")
-        val AUTO_SCAN_ON_LAUNCH = booleanPreferencesKey("auto_scan_on_launch")
+        val AUTO_SYNC_ON_LAUNCH = booleanPreferencesKey("auto_sync_on_launch")
+        val SYNC_CLOUD_ON_REFRESH = booleanPreferencesKey("sync_cloud_on_refresh")
         val SINGLE_FILE_DIRECT_IMPORT = booleanPreferencesKey("single_file_direct_import")
-        val LAST_SCAN_TIMESTAMP = longPreferencesKey("last_scan_timestamp")
         val IMPORT_GROUP_BY_DIRECTORY = booleanPreferencesKey("import_group_by_directory")
         val IMPORT_SORT_BY = stringPreferencesKey("import_sort_by")
         val IMPORT_SORT_ORDER = stringPreferencesKey("import_sort_order")
@@ -95,9 +94,9 @@ class BookManagementSettingsStore(context: Context) {
             val excludedDirectories = parsePaths(preferences[Keys.EXCLUDED_DIRECTORIES])
             val supportedExts = preferences[Keys.SUPPORTED_EXTENSIONS].orEmpty().ifEmpty { BookFormat.DEFAULT_EXTENSIONS }
             val minFileSizeKb = preferences[Keys.MIN_FILE_SIZE_KB] ?: BookManagementSettings.DEFAULT.minFileSizeKb
-            val autoScanOnLaunch = preferences[Keys.AUTO_SCAN_ON_LAUNCH] ?: BookManagementSettings.DEFAULT.autoScanOnLaunch
+            val autoSyncOnLaunch = preferences[Keys.AUTO_SYNC_ON_LAUNCH] ?: BookManagementSettings.DEFAULT.autoSyncOnLaunch
+            val syncCloudOnRefresh = preferences[Keys.SYNC_CLOUD_ON_REFRESH] ?: BookManagementSettings.DEFAULT.syncCloudOnRefresh
             val singleFileDirectImport = preferences[Keys.SINGLE_FILE_DIRECT_IMPORT] ?: BookManagementSettings.DEFAULT.singleFileDirectImport
-            val lastScanTimestamp = preferences[Keys.LAST_SCAN_TIMESTAMP] ?: BookManagementSettings.DEFAULT.lastScanTimestamp
             val importGroupByDirectory = preferences[Keys.IMPORT_GROUP_BY_DIRECTORY] ?: BookManagementSettings.DEFAULT.importGroupByDirectory
             val importSortBy = preferences[Keys.IMPORT_SORT_BY]?.let { runCatching { ImportSortBy.valueOf(it) }.getOrNull() } ?: BookManagementSettings.DEFAULT.importSortBy
             val importSortOrder = preferences[Keys.IMPORT_SORT_ORDER]?.let { runCatching { ImportSortOrder.valueOf(it) }.getOrNull() } ?: BookManagementSettings.DEFAULT.importSortOrder
@@ -108,9 +107,9 @@ class BookManagementSettingsStore(context: Context) {
                 excludedDirectories = excludedDirectories,
                 supportedExtensions = supportedExts,
                 minFileSizeKb = minFileSizeKb,
-                autoScanOnLaunch = autoScanOnLaunch,
+                autoSyncOnLaunch = autoSyncOnLaunch,
+                syncCloudOnRefresh = syncCloudOnRefresh,
                 singleFileDirectImport = singleFileDirectImport,
-                lastScanTimestamp = lastScanTimestamp,
                 importGroupByDirectory = importGroupByDirectory,
                 importSortBy = importSortBy,
                 importSortOrder = importSortOrder,
@@ -158,11 +157,11 @@ class BookManagementSettingsStore(context: Context) {
 
     suspend fun updateMinFileSizeKb(sizeKb: Int) = updateKey(Keys.MIN_FILE_SIZE_KB, sizeKb.coerceAtLeast(0))
 
-    suspend fun updateAutoScanOnLaunch(enabled: Boolean) = updateKey(Keys.AUTO_SCAN_ON_LAUNCH, enabled)
+    suspend fun updateAutoSyncOnLaunch(enabled: Boolean) = updateKey(Keys.AUTO_SYNC_ON_LAUNCH, enabled)
+
+    suspend fun updateSyncCloudOnRefresh(enabled: Boolean) = updateKey(Keys.SYNC_CLOUD_ON_REFRESH, enabled)
 
     suspend fun updateSingleFileDirectImport(enabled: Boolean) = updateKey(Keys.SINGLE_FILE_DIRECT_IMPORT, enabled)
-
-    suspend fun updateLastScanTimestamp(timestamp: Long) = updateKey(Keys.LAST_SCAN_TIMESTAMP, timestamp)
 
     suspend fun updateImportGroupByDirectory(enabled: Boolean) = updateKey(Keys.IMPORT_GROUP_BY_DIRECTORY, enabled)
 
@@ -180,7 +179,8 @@ class BookManagementSettingsStore(context: Context) {
         context.bookManagementDataStore.edit { preferences ->
             val currentExtensions = preferences[Keys.SUPPORTED_EXTENSIONS].orEmpty().ifEmpty { BookFormat.DEFAULT_EXTENSIONS }
             val currentMinSize = preferences[Keys.MIN_FILE_SIZE_KB] ?: BookManagementSettings.DEFAULT.minFileSizeKb
-            val currentAutoScan = preferences[Keys.AUTO_SCAN_ON_LAUNCH] ?: BookManagementSettings.DEFAULT.autoScanOnLaunch
+            val currentAutoSync = preferences[Keys.AUTO_SYNC_ON_LAUNCH] ?: BookManagementSettings.DEFAULT.autoSyncOnLaunch
+            val currentSyncCloud = preferences[Keys.SYNC_CLOUD_ON_REFRESH] ?: BookManagementSettings.DEFAULT.syncCloudOnRefresh
             val currentDirectImport = preferences[Keys.SINGLE_FILE_DIRECT_IMPORT] ?: BookManagementSettings.DEFAULT.singleFileDirectImport
             val currentGroupBy = preferences[Keys.IMPORT_GROUP_BY_DIRECTORY] ?: BookManagementSettings.DEFAULT.importGroupByDirectory
             val currentSortBy = preferences[Keys.IMPORT_SORT_BY]?.let { runCatching { ImportSortBy.valueOf(it) }.getOrNull() } ?: BookManagementSettings.DEFAULT.importSortBy
@@ -189,7 +189,8 @@ class BookManagementSettingsStore(context: Context) {
 
             if (currentExtensions == targetExtensions &&
                 currentMinSize == settings.minFileSizeKb &&
-                currentAutoScan == settings.autoScanOnLaunch &&
+                currentAutoSync == settings.autoSyncOnLaunch &&
+                currentSyncCloud == settings.syncCloudOnRefresh &&
                 currentDirectImport == settings.singleFileDirectImport &&
                 currentGroupBy == settings.importGroupByDirectory &&
                 currentSortBy == settings.importSortBy &&
@@ -201,7 +202,8 @@ class BookManagementSettingsStore(context: Context) {
 
             preferences[Keys.SUPPORTED_EXTENSIONS] = targetExtensions
             preferences[Keys.MIN_FILE_SIZE_KB] = settings.minFileSizeKb
-            preferences[Keys.AUTO_SCAN_ON_LAUNCH] = settings.autoScanOnLaunch
+            preferences[Keys.AUTO_SYNC_ON_LAUNCH] = settings.autoSyncOnLaunch
+            preferences[Keys.SYNC_CLOUD_ON_REFRESH] = settings.syncCloudOnRefresh
             preferences[Keys.SINGLE_FILE_DIRECT_IMPORT] = settings.singleFileDirectImport
             preferences[Keys.IMPORT_GROUP_BY_DIRECTORY] = settings.importGroupByDirectory
             preferences[Keys.IMPORT_SORT_BY] = settings.importSortBy.name

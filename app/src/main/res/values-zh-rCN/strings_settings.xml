@@ -4,7 +4,7 @@
     <string name="settings_account_title">云端同步</string>
     <string name="settings_account_desc">登录以同步多端阅读进度、书签与书架</string>
     <string name="settings_category_book_management">书籍管理</string>
-    <string name="settings_category_book_management_desc">扫描目录、过滤规则与自动导入</string>
+    <string name="settings_category_book_management_desc">扫描目录、过滤规则与书架同步</string>
     <string name="settings_category_appearance">外观</string>
     <string name="settings_category_appearance_desc">深色模式、动态取色、主题与界面语言</string>
     <string name="settings_category_bookshelf">书架</string>

@@ -91,14 +91,4 @@ class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(ap
         transform = { copy(showCategoryCount = showCount) },
         persist = { settingsStore.updateShowCategoryCount(showCount) },
     )
-
-    fun setRefreshAutoScan(enabled: Boolean) = updateOptimistic(
-        transform = { copy(refreshAutoScan = enabled) },
-        persist = { settingsStore.updateRefreshAutoScan(enabled) },
-    )
-
-    fun setRefreshCloudSync(enabled: Boolean) = updateOptimistic(
-        transform = { copy(refreshCloudSync = enabled) },
-        persist = { settingsStore.updateRefreshCloudSync(enabled) },
-    )
 }

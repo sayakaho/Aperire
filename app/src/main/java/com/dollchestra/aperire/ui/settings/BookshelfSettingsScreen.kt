@@ -38,8 +38,6 @@ sealed interface BookshelfSettingsAction {
     data class SetGridColumns(val columns: Int) : BookshelfSettingsAction
     data class ToggleShowProgressIndicator(val enabled: Boolean) : BookshelfSettingsAction
     data class ToggleShowCardShadow(val enabled: Boolean) : BookshelfSettingsAction
-    data class ToggleRefreshAutoScan(val enabled: Boolean) : BookshelfSettingsAction
-    data class ToggleRefreshCloudSync(val enabled: Boolean) : BookshelfSettingsAction
     data class ToggleShowCategoryCount(val enabled: Boolean) : BookshelfSettingsAction
     data object NavigateToCategoryManagement : BookshelfSettingsAction
     data object NavigateBack : BookshelfSettingsAction
@@ -67,8 +65,6 @@ fun BookshelfSettingsScreen(
                 is BookshelfSettingsAction.SetGridColumns -> viewModel.setGridColumns(action.columns)
                 is BookshelfSettingsAction.ToggleShowProgressIndicator -> viewModel.setShowProgressIndicator(action.enabled)
                 is BookshelfSettingsAction.ToggleShowCardShadow -> viewModel.setShowCardShadow(action.enabled)
-                is BookshelfSettingsAction.ToggleRefreshAutoScan -> viewModel.setRefreshAutoScan(action.enabled)
-                is BookshelfSettingsAction.ToggleRefreshCloudSync -> viewModel.setRefreshCloudSync(action.enabled)
                 is BookshelfSettingsAction.ToggleShowCategoryCount -> viewModel.setShowCategoryCount(action.enabled)
             }
         }
@@ -178,33 +174,7 @@ fun BookshelfSettingsContent(
                     }
                 }
 
-                // 2. 下拉刷新自愈与同步
-                section(
-                    keyPrefix = "bookshelf_refresh",
-                    titleRes = R.string.bookshelf_settings_refresh_title,
-                ) {
-                    segmentedGroup {
-                        item(key = "autoScan") {
-                            SegmentedSwitchItem(
-                                title = stringResource(R.string.bookshelf_settings_refresh_auto_scan),
-                                subtitle = stringResource(R.string.bookshelf_settings_refresh_auto_scan_desc),
-                                checked = settings.refreshAutoScan,
-                                onCheckedChange = { onAction(BookshelfSettingsAction.ToggleRefreshAutoScan(it)) }
-                            )
-                        }
-
-                        item(key = "cloudSync") {
-                            SegmentedSwitchItem(
-                                title = stringResource(R.string.bookshelf_settings_refresh_cloud_sync),
-                                subtitle = stringResource(R.string.bookshelf_settings_refresh_cloud_sync_desc),
-                                checked = settings.refreshCloudSync,
-                                onCheckedChange = { onAction(BookshelfSettingsAction.ToggleRefreshCloudSync(it)) }
-                            )
-                        }
-                    }
-                }
-
-                // 3. 分类管理与显示
+                // 2. 分类管理与显示
                 section(
                     keyPrefix = "bookshelf_category",
                     titleRes = R.string.bookshelf_settings_category_title,
