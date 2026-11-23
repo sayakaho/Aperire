@@ -1,15 +1,52 @@
 import type { ChapterBundlePayload } from '../types';
 import { getMetadata } from '../store';
 
-const FIRST_IMG_SRC_REGEX = /<img\b[^>]*?\bsrc=["']([^"']+)["']/i;
+const IMG_SRC_GLOBAL_REGEX = /<img\b[^>]*?\bsrc=["']([^"']+)["']/gi;
+const MAX_CACHED_CHAPTERS = 10;
+const MAX_PREWARM_IMAGES_PER_CHAPTER = 3;
+
+interface IdleDeadlineLike {
+    didTimeout: boolean;
+    timeRemaining(): number;
+}
+
+type IdleScheduleFn = (cb: (deadline: IdleDeadlineLike) => void, opts?: { timeout: number }) => number;
+type IdleCancelFn = (id: number) => void;
+
+function scheduleIdleTask(cb: () => void): { id: number; isIdle: boolean } {
+    const g = globalThis as unknown as {
+        requestIdleCallback?: IdleScheduleFn;
+    };
+    if (typeof g.requestIdleCallback === 'function') {
+        const id = g.requestIdleCallback(() => cb(), { timeout: 350 });
+        return { id, isIdle: true };
+    }
+    const id = setTimeout(cb, 0) as unknown as number;
+    return { id, isIdle: false };
+}
+
+function cancelIdleTask(handle: { id: number; isIdle: boolean } | null): void {
+    if (!handle) return;
+    const g = globalThis as unknown as {
+        cancelIdleCallback?: IdleCancelFn;
+    };
+    if (handle.isIdle && typeof g.cancelIdleCallback === 'function') {
+        g.cancelIdleCallback(handle.id);
+    } else {
+        clearTimeout(handle.id as unknown as ReturnType<typeof setTimeout>);
+    }
+}
 
 /**
- * ChapterCache - 终态章节载荷内存常驻缓存、并发拉取去重与邻章资源预热。
+ * ChapterCache - 有界章节载荷内存缓存、并发拉取去重与错峰邻章资源预热。
  */
 export class ChapterCache {
     private bundleCache = new Map<number, ChapterBundlePayload>();
     private loadingPromises = new Map<number, Promise<ChapterBundlePayload | null>>();
     private warmedResourceUrls = new Set<string>();
+    private lastAnchorIndex = 0;
+    private preloadGeneration = 0;
+    private pendingIdleHandle: { id: number; isIdle: boolean } | null = null;
 
     has(chapterIndex: number): boolean {
         return this.bundleCache.has(chapterIndex);
@@ -21,6 +58,7 @@ export class ChapterCache {
 
     set(chapterIndex: number, bundle: ChapterBundlePayload): void {
         this.bundleCache.set(chapterIndex, bundle);
+        this.evictFarthestIfNeeded(chapterIndex);
     }
 
     isLoading(chapterIndex: number): boolean {
@@ -66,6 +104,7 @@ export class ChapterCache {
                         ? await res.json() as ChapterBundlePayload
                         : JSON.parse(await res.text()) as ChapterBundlePayload;
                     this.bundleCache.set(chapterIndex, payload);
+                    this.evictFarthestIfNeeded(chapterIndex);
                     return payload;
                 })
                 .catch((err) => {
@@ -83,29 +122,103 @@ export class ChapterCache {
         return promise;
     }
 
+    prewarmChapter(chapterIndex: number, fallbackUrl?: string): void {
+        this.lastAnchorIndex = chapterIndex;
+        const cached = this.bundleCache.get(chapterIndex);
+        if (cached) {
+            this.prewarmBundleAssets(cached);
+            return;
+        }
+        if (this.isLoading(chapterIndex)) return;
+        this.loadChapter(chapterIndex, fallbackUrl).then((bundle) => {
+            if (bundle) {
+                this.prewarmBundleAssets(bundle);
+            }
+        }).catch(() => {});
+    }
+
     scheduleWindowPreload(centerIndex: number): void {
+        this.lastAnchorIndex = centerIndex;
+        this.evictFarthestIfNeeded(centerIndex);
+        this.cancelScheduledPreload();
+
         const meta = getMetadata();
         const total = meta.totalChapters;
         const minIdx = meta.minChapterIndex;
+        const queue = [centerIndex + 1, centerIndex - 1, centerIndex + 2]
+            .filter((idx) => idx >= minIdx && idx < total);
 
-        const targets = [centerIndex + 1, centerIndex + 2, centerIndex - 1];
-        for (let i = 0; i < targets.length; i++) {
-            const idx = targets[i];
-            if (idx < minIdx || idx >= total) continue;
+        if (queue.length === 0) return;
+
+        const generation = this.preloadGeneration;
+        let cursor = 0;
+
+        const runNext = () => {
+            if (generation !== this.preloadGeneration || cursor >= queue.length) {
+                this.pendingIdleHandle = null;
+                return;
+            }
+            const idx = queue[cursor++];
+            const shouldWarmAssets = idx === centerIndex + 1 || idx === centerIndex - 1;
             const cached = this.bundleCache.get(idx);
+
+            const scheduleStep = () => {
+                if (generation !== this.preloadGeneration || cursor >= queue.length) {
+                    this.pendingIdleHandle = null;
+                    return;
+                }
+                this.pendingIdleHandle = scheduleIdleTask(runNext);
+            };
+
             if (cached) {
-                if (idx === centerIndex + 1) {
+                if (shouldWarmAssets) {
                     this.prewarmBundleAssets(cached);
                 }
-                continue;
+                scheduleStep();
+                return;
             }
-            if (!this.isLoading(idx)) {
-                this.loadChapter(idx).then((bundle) => {
-                    if (bundle && idx === centerIndex + 1) {
+
+            if (this.isLoading(idx)) {
+                scheduleStep();
+                return;
+            }
+
+            this.loadChapter(idx)
+                .then((bundle) => {
+                    if (generation !== this.preloadGeneration) return;
+                    if (bundle && shouldWarmAssets) {
                         this.prewarmBundleAssets(bundle);
                     }
-                }).catch(() => {});
+                })
+                .catch(() => {})
+                .finally(() => {
+                    scheduleStep();
+                });
+        };
+
+        this.pendingIdleHandle = scheduleIdleTask(runNext);
+    }
+
+    private cancelScheduledPreload(): void {
+        this.preloadGeneration += 1;
+        cancelIdleTask(this.pendingIdleHandle);
+        this.pendingIdleHandle = null;
+    }
+
+    private evictFarthestIfNeeded(protectedIndex: number): void {
+        while (this.bundleCache.size > MAX_CACHED_CHAPTERS) {
+            let victimKey: number | null = null;
+            let maxDistance = -1;
+            for (const key of this.bundleCache.keys()) {
+                if (key === protectedIndex || key === this.lastAnchorIndex) continue;
+                const dist = Math.abs(key - this.lastAnchorIndex);
+                if (dist > maxDistance) {
+                    maxDistance = dist;
+                    victimKey = key;
+                }
             }
+            if (victimKey === null) break;
+            this.bundleCache.delete(victimKey);
         }
     }
 
@@ -118,20 +231,30 @@ export class ChapterCache {
                 fetch(cssUrl).catch(() => {});
             }
         }
-        const imgMatch = FIRST_IMG_SRC_REGEX.exec(bundle.sectionHtml);
-        const firstImgSrc = imgMatch?.[1];
-        if (firstImgSrc && !firstImgSrc.startsWith('data:') && !this.warmedResourceUrls.has(firstImgSrc)) {
-            this.warmedResourceUrls.add(firstImgSrc);
+
+        IMG_SRC_GLOBAL_REGEX.lastIndex = 0;
+        let warmedImages = 0;
+        let match: RegExpExecArray | null;
+        while (warmedImages < MAX_PREWARM_IMAGES_PER_CHAPTER && (match = IMG_SRC_GLOBAL_REGEX.exec(bundle.sectionHtml)) !== null) {
+            const imgSrc = match[1];
+            if (!imgSrc || imgSrc.startsWith('data:')) continue;
+            warmedImages += 1;
+            if (this.warmedResourceUrls.has(imgSrc)) continue;
+            this.warmedResourceUrls.add(imgSrc);
             if (typeof Image === 'function') {
                 const img = new Image();
-                img.src = firstImgSrc;
+                img.src = imgSrc;
+                if (typeof img.decode === 'function') {
+                    img.decode().catch(() => {});
+                }
             } else {
-                fetch(firstImgSrc).catch(() => {});
+                fetch(imgSrc).catch(() => {});
             }
         }
     }
 
     clear(): void {
+        this.cancelScheduledPreload();
         this.bundleCache.clear();
         this.loadingPromises.clear();
         this.warmedResourceUrls.clear();

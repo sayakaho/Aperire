@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import com.dollchestra.aperire.domain.reader.CustomFontItem
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -97,15 +98,25 @@ object ReaderResourceStorage {
         }
     }
 
-    fun warmupFontFiles(context: Context) {
+    fun warmupCustomCss(context: Context) {
+        runCatching { readCustomCss(context) }
+    }
+
+    /**
+     * 仅预热当前激活的自定义字体文件进系统页缓存，避免冷启动遍历无关字体产生无效磁盘 I/O。
+     */
+    fun warmupActiveFont(
+        context: Context,
+        fontPreset: String,
+        customFonts: List<CustomFontItem>
+    ) {
+        if (!fontPreset.startsWith("custom_")) return
+        val activeFont = customFonts.firstOrNull { it.id == fontPreset } ?: return
         runCatching {
-            val dir = fontsDir(context)
-            if (dir.exists() && dir.isDirectory) {
-                val fontFiles = dir.listFiles()?.filter { it.isFile } ?: return
+            val file = resolveFontFile(context, activeFont.fileName)
+            if (file.exists() && file.isFile) {
                 val buf = ByteArray(FONT_WARMUP_BYTES)
-                for (file in fontFiles) {
-                    file.inputStream().use { it.read(buf, 0, buf.size) }
-                }
+                file.inputStream().use { it.read(buf, 0, buf.size) }
             }
         }
     }

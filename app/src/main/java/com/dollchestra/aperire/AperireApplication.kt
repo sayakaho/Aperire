@@ -10,6 +10,11 @@ import coil3.request.crossfade
 
 class AperireApplication : Application(), SingletonImageLoader.Factory {
 
+    override fun onCreate() {
+        super.onCreate()
+        AppWarmupCoordinator.warmupApplication(this)
+    }
+
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         return ImageLoader.Builder(context)
             .memoryCache {

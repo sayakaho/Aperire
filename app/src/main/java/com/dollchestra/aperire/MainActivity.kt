@@ -16,19 +16,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.lifecycle.lifecycleScope
 import com.dollchestra.aperire.data.AppDataRegistry
-import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.ui.navigation.AperireNavigation
 import com.dollchestra.aperire.ui.reader.LocalVolumeKeyDispatcher
 import com.dollchestra.aperire.ui.reader.VolumeKeyManager
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
-import com.dollchestra.aperire.ui.settings.AboutSettingsViewModel
-import com.dollchestra.aperire.ui.settings.warmupCurrentAppLanguage
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
-import com.dollchestra.aperire.ui.designsystem.theme.warmupSeedPresetSwatches
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -54,11 +47,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced = false
 
-        val initialAppearanceSettings = AppearanceSettingsStore.getInitialSettingsSync(applicationContext)
         val appearanceStore = AppDataRegistry.appearanceSettingsStore(applicationContext)
 
         setContent {
-            val appearanceSettings by appearanceStore.settingsFlow.collectAsState(initial = initialAppearanceSettings)
+            val appearanceSettings by appearanceStore.settingsState.collectAsState()
 
             AperireTheme(appearanceSettings = appearanceSettings) {
                 val isDark = appearanceSettings.isDark(isSystemInDarkTheme())
@@ -86,29 +78,17 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        ReaderEngineWarmup.warmupOnIdle(applicationContext)
-
-        lifecycleScope.launch(Dispatchers.IO) {
-            appearanceStore.warmup()
-            warmupCurrentAppLanguage(applicationContext)
-            warmupSeedPresetSwatches(initialAppearanceSettings.paletteStyle)
-            AboutSettingsViewModel.warmupVersionInfo(applicationContext)
-            AppDataRegistry.bookshelfSettingsStore(applicationContext).warmup()
-            AppDataRegistry.bookManagementSettingsStore(applicationContext).warmup()
-            AppDataRegistry.readingSettingsStore(applicationContext).warmup()
-            AppDataRegistry.localBackupSettingsStore(applicationContext).warmup()
-            AppDataRegistry.cloudAutoSyncManager(applicationContext).syncWorkSchedule()
-            AppDataRegistry.localAutoBackupManager(applicationContext).syncWorkSchedule()
-        }
+        AppWarmupCoordinator.schedulePostFirstFrameWarmup(this)
     }
 
     override fun onStart() {
         super.onStart()
-        AppDataRegistry.cloudAutoSyncManager(applicationContext).requestPullOnForeground()
+        AppWarmupCoordinator.onForeground(applicationContext)
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         ReaderEngineWarmup.trimMemory(level)
+        AppDataRegistry.bookRepository(applicationContext).trimMemory(level)
     }
 }

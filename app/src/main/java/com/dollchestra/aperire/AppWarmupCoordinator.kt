@@ -1,0 +1,123 @@
+package com.dollchestra.aperire
+
+import android.app.Activity
+import android.content.Context
+import android.view.Choreographer
+import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.db.AppDatabase
+import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
+import com.dollchestra.aperire.ui.designsystem.theme.warmupSeedPresetSwatches
+import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
+import com.dollchestra.aperire.ui.settings.AboutSettingsViewModel
+import com.dollchestra.aperire.ui.settings.warmupCurrentAppLanguage
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/**
+ * 进程级分层预热编排器：
+ * - Stage 0 (Application): 提前异步暖 SharedPreferences、Room 实例及首屏强依赖偏好存储。
+ * - Stage 1 (首帧提交后): 调度阅读器静态资源与 WebView 常驻池，延迟同步后台周期任务避免抢占首屏 I/O。
+ * - Stage 2 (设置入口按需): 在进入设置页时并发预热低频设置存储、语言、版本号及色板预览。
+ */
+object AppWarmupCoordinator {
+
+    private const val BACKGROUND_SCHEDULE_SYNC_DELAY_MS = 1_500L
+
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val defaultScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val appWarmed = AtomicBoolean(false)
+    private val schedulesSynced = AtomicBoolean(false)
+    private val settingsHubWarmed = AtomicBoolean(false)
+    private val recentBookWarmed = AtomicBoolean(false)
+
+    fun warmupApplication(context: Context) {
+        if (!appWarmed.compareAndSet(false, true)) return
+        val appContext = context.applicationContext
+
+        AppearanceSettingsStore.preloadSyncMirror(appContext)
+
+        ioScope.launch { AppDatabase.getInstance(appContext) }
+        ioScope.launch { AppDataRegistry.appearanceSettingsStore(appContext).warmup() }
+        ioScope.launch { AppDataRegistry.bookshelfSettingsStore(appContext).warmup() }
+        ioScope.launch { AppDataRegistry.readingSettingsStore(appContext).warmup() }
+        ioScope.launch { ReaderEngineWarmup.warmupStaticAssets(appContext) }
+    }
+
+    fun schedulePostFirstFrameWarmup(activity: Activity) {
+        val appContext = activity.applicationContext
+        val decorView = activity.window?.decorView
+        if (decorView == null) {
+            onFirstFrameCommitted(appContext)
+            return
+        }
+        decorView.post {
+            Choreographer.getInstance().postFrameCallback {
+                onFirstFrameCommitted(appContext)
+            }
+        }
+    }
+
+    fun onForeground(context: Context) {
+        val appContext = context.applicationContext
+        ReaderEngineWarmup.ensurePoolWarmedOnIdle(appContext)
+
+        ioScope.launch {
+            val syncSettings = runCatching {
+                AppDataRegistry.syncSettingsStore(appContext).settingsFlow.first()
+            }.getOrNull() ?: return@launch
+            if (!syncSettings.autoSyncEnabled || !syncSettings.autoSyncOnAppStart) return@launch
+            if (!syncSettings.autoSyncScope.hasAnySelected && !syncSettings.syncBookFiles) return@launch
+            AppDataRegistry.cloudAutoSyncManager(appContext).requestPullOnForeground()
+        }
+    }
+
+    fun warmupSettingsHub(context: Context) {
+        if (!settingsHubWarmed.compareAndSet(false, true)) return
+        val appContext = context.applicationContext
+
+        ioScope.launch { warmupCurrentAppLanguage(appContext) }
+        ioScope.launch { AboutSettingsViewModel.warmupVersionInfo(appContext) }
+        ioScope.launch { AppDataRegistry.bookManagementSettingsStore(appContext).warmup() }
+        ioScope.launch { AppDataRegistry.localBackupSettingsStore(appContext).warmup() }
+        defaultScope.launch {
+            val style = AppDataRegistry.appearanceSettingsStore(appContext).settingsState.value.paletteStyle
+            warmupSeedPresetSwatches(style)
+        }
+    }
+
+    fun prewarmRecentBookMetadataOnce(context: Context, bookId: Long) {
+        if (bookId <= 0L) return
+        if (!recentBookWarmed.compareAndSet(false, true)) return
+        val appContext = context.applicationContext
+        ioScope.launch {
+            runCatching {
+                val repository = AppDataRegistry.bookRepository(appContext)
+                repository.getBook(bookId)
+                repository.getChapters(bookId)
+                repository.getProgress(bookId)
+            }
+        }
+    }
+
+    private fun onFirstFrameCommitted(appContext: Context) {
+        ReaderEngineWarmup.warmupOnIdle(appContext)
+
+        if (schedulesSynced.compareAndSet(false, true)) {
+            ioScope.launch {
+                delay(BACKGROUND_SCHEDULE_SYNC_DELAY_MS)
+                runCatching {
+                    AppDataRegistry.cloudAutoSyncManager(appContext).syncWorkSchedule()
+                }
+                runCatching {
+                    AppDataRegistry.localAutoBackupManager(appContext).syncWorkSchedule()
+                }
+            }
+        }
+    }
+}

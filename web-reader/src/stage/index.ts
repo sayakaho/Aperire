@@ -439,6 +439,10 @@ export class StageManager implements StageEngine {
         this.cache.scheduleWindowPreload(centerIndex);
     }
 
+    prewarmChapter(chapterIndex: number, url?: string): void {
+        this.cache.prewarmChapter(chapterIndex, url);
+    }
+
     private applyChapterAssets(externalCssUrls: readonly string[], inlineCss: string): void {
         if (typeof document === 'undefined' || !document.head) return;
 
@@ -614,7 +618,6 @@ export class StageManager implements StageEngine {
                 activeEngine.scrollToChapter(section, toEnd, initialProgress, initialCharOffset, targetImagePath, this.activeSearchAnchor);
             }
             revealStageOnce();
-            this.cache.scheduleWindowPreload(resolvedChapter);
 
             const frameActive = await this.waitForTransitionFrame(epoch);
             if (!frameActive || epoch !== this.stageEpoch) {
@@ -623,6 +626,7 @@ export class StageManager implements StageEngine {
 
             this.completeTransition(epoch, true);
             this.notifyNavigationComplete(requestId, resolvedChapter, true);
+            this.cache.scheduleWindowPreload(resolvedChapter);
             if (this.activeTtsAnchor && this.ttsHighlightTarget?.autoScroll && this.ttsHighlightTarget.chapterIndex === resolvedChapter) {
                 const ttsRect = this.activeTtsAnchor.getClientRect();
                 if (ttsRect) {

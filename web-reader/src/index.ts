@@ -300,6 +300,9 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 autoScroll: cmd.autoScroll ?? true
             });
             break;
+        case 'PREWARM_CHAPTER':
+            stageManager.prewarmChapter(cmd.chapterIndex, cmd.url);
+            break;
         default: {
             const unknownCmd = cmd as { type?: string };
             throw new Error(`Unsupported ReaderInboundCommand type: ${unknownCmd?.type}`);

@@ -168,6 +168,13 @@ class AppearanceSettingsStore(context: Context) {
         private const val KEY_SPEC_VERSION = "spec_version"
 
         /**
+         * 触发 Android SharedPreferences 底层异步磁盘读取，抢占 Application 到首帧的间隔窗口。
+         */
+        fun preloadSyncMirror(context: Context) {
+            context.applicationContext.getSharedPreferences(SYNC_PREFS_NAME, Context.MODE_PRIVATE)
+        }
+
+        /**
          * 同步读取冷启动首帧所需的外观设置镜像，供首帧无阻塞读取防闪烁。
          */
         fun getInitialSettingsSync(context: Context): AppearanceSettings {

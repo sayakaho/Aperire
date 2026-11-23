@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.ReadingProgress
@@ -76,10 +77,14 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val bookRepository = AppDataRegistry.bookRepository(application)
     private val categoryRepository = AppDataRegistry.categoryRepository(application)
-    private val bookLibraryService = AppDataRegistry.bookLibraryService(application)
+    private val bookLibraryService by lazy(LazyThreadSafetyMode.NONE) {
+        AppDataRegistry.bookLibraryService(application)
+    }
     private val settingsStore = AppDataRegistry.bookshelfSettingsStore(application)
     private val bookManagementStore = AppDataRegistry.bookManagementSettingsStore(application)
-    private val cloudSyncRepository = AppDataRegistry.cloudSyncRepository(application)
+    private val cloudSyncRepository by lazy(LazyThreadSafetyMode.NONE) {
+        AppDataRegistry.cloudSyncRepository(application)
+    }
 
     private val _isInitialDataLoaded = MutableStateFlow(false)
     val isInitialDataLoaded: StateFlow<Boolean> = _isInitialDataLoaded.asStateFlow()
@@ -96,10 +101,16 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val _totalBookCount = MutableStateFlow(0)
     val totalBookCount: StateFlow<Int> = _totalBookCount.asStateFlow()
 
+    val roomCategories: StateFlow<List<Category>> = categoryRepository.getAllCategories().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyList()
+    )
+
     val selectedCategory: StateFlow<BookshelfCategory> =
         combine(
             categoryRepository.observeSelectedCategoryId(),
-            categoryRepository.getAllCategories()
+            roomCategories
         ) { selectedId, categories ->
             if (selectedId == null) {
                 BookshelfCategory.All
@@ -126,7 +137,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             // 响应式监听全量书籍与分类过滤设置（统一依用户排序规则产出，避免阶段性排序冲突导致的列表锚点滚动跳跃）
             combine(
                 bookRepository.getAllBooks(),
-                categoryRepository.getAllCategories(),
+                roomCategories,
                 categoryRepository.observeCategoryBookIdMap(),
                 combine(selectedCategory, _searchQuery) { cat, query -> cat to query.trim() },
                 settingsStore.settingsState
@@ -166,13 +177,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    val settings: StateFlow<BookshelfSettings> = settingsStore.settingsFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = BookshelfSettings()
-    )
+    val settings: StateFlow<BookshelfSettings> = settingsStore.settingsState
 
-    val customCategories: StateFlow<List<BookshelfCategory.Custom>> = categoryRepository.getAllCategories()
+    val customCategories: StateFlow<List<BookshelfCategory.Custom>> = roomCategories
         .map { categories -> categories.map { BookshelfCategory.Custom(it.id, it.name) } }
         .stateIn(
             scope = viewModelScope,
@@ -180,7 +187,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             initialValue = emptyList()
         )
 
-    val allCategories: StateFlow<List<BookshelfCategory>> = categoryRepository.getAllCategories()
+    val allCategories: StateFlow<List<BookshelfCategory>> = roomCategories
         .map { categories -> BookshelfCategory.BUILT_IN + categories.map { BookshelfCategory.Custom(it.id, it.name) } }
         .stateIn(
             scope = viewModelScope,
@@ -188,23 +195,22 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             initialValue = BookshelfCategory.BUILT_IN
         )
 
-    val roomCategories: StateFlow<List<Category>> = categoryRepository.getAllCategories().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = emptyList()
-    )
+    val bookManagementSettings: StateFlow<BookManagementSettings> = bookManagementStore.settingsState
 
-    val bookManagementSettings: StateFlow<BookManagementSettings> = bookManagementStore.settingsFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = BookManagementSettings.DEFAULT
-    )
-
-    val readingProgressMap: StateFlow<Map<Long, ReadingProgress>> = bookRepository.getAllProgress().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = emptyMap()
-    )
+    val readingProgressMap: StateFlow<Map<Long, ReadingProgress>> = bookRepository.getAllProgress()
+        .map { progressMap ->
+            progressMap.values
+                .maxByOrNull { it.updatedAt }
+                ?.let { recent ->
+                    AppWarmupCoordinator.prewarmRecentBookMetadataOnce(getApplication(), recent.bookId)
+                }
+            progressMap
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyMap()
+        )
 
     private fun filterAndSortBooks(
         books: List<Book>,

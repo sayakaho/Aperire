@@ -7,7 +7,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.withTimeoutOrNull
 
-private const val SCROLL_GUARD_PREWARM_WINDOW_MS = 55L
+private const val SCROLL_GUARD_PREWARM_WINDOW_MS = 32L
 
 /**
  * 监听非消费式的初始按下（ACTION_DOWN）事件，在手指抬起触发点击前执行投机预热，

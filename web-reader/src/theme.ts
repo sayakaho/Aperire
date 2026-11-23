@@ -53,7 +53,31 @@ export function applyTypographyToDom(typography: TypographyState): void {
 
     if (typography.customFonts) {
         applyCustomFontsToDom(typography.customFonts);
+        prewarmActiveCustomFont(typography.fontFamily, typography.fontWeight, typography.customFonts);
     }
+}
+
+const prewarmedFontSignatures = new Set<string>();
+
+function prewarmActiveCustomFont(
+    fontFamily: string | undefined,
+    fontWeight: number | undefined,
+    customFonts: CustomFontDto[]
+): void {
+    if (!fontFamily || customFonts.length === 0) return;
+    if (typeof document === 'undefined' || typeof document.fonts?.load !== 'function') return;
+
+    const activeFont = customFonts.find((font) => font.id && fontFamily.includes(font.id));
+    if (!activeFont) return;
+
+    const weight = fontWeight ?? activeFont.nativeWeight ?? 400;
+    const signature = `${activeFont.id}:${activeFont.url}:${weight}`;
+    if (prewarmedFontSignatures.has(signature)) return;
+    prewarmedFontSignatures.add(signature);
+
+    document.fonts.load(`${weight} 16px '${activeFont.id}'`, '阅读Ab1').catch(() => {
+        prewarmedFontSignatures.delete(signature);
+    });
 }
 
 export function applyCustomFontsToDom(fonts?: CustomFontDto[]): void {

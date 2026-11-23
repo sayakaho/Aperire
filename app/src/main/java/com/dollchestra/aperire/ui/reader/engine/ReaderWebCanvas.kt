@@ -253,10 +253,19 @@ fun ReaderWebCanvas(
     }
 
     LaunchedEffect(assetProvider, warmupChapter.index) {
-        assetProvider.preloadChaptersAsync(
+        assetProvider.preloadWindowAsync(
             scope = this,
-            centerChapterIndex = warmupChapter.index,
-            onHarvestComplete = state.onChaptersHarvested
+            centerChapterIndex = warmupChapter.index
+        )
+    }
+
+    LaunchedEffect(assetProvider) {
+        assetProvider.harvestBookMetadataAsync(
+            scope = this,
+            initialCenterChapterIndex = warmupChapter.index,
+            onHarvestComplete = { illustrations, totalWords ->
+                latestState.onChaptersHarvested?.invoke(illustrations, totalWords)
+            }
         )
     }
 
@@ -359,7 +368,8 @@ fun ReaderWebCanvas(
                             view = this,
                             isPageFinished = acquired.isPageFinished,
                             isInitReady = acquired.isInitReady,
-                            isShellLoading = acquired.isShellLoading
+                            isShellLoading = acquired.isShellLoading,
+                            warmedStyleSnapshot = acquired.warmedStyleSnapshot
                         )
                         if (acquired.isPageFinished && acquired.isInitReady) {
                             syncTouchSlopToWeb()
@@ -376,6 +386,7 @@ fun ReaderWebCanvas(
                 },
                 onRelease = { webView ->
                     val shellReadyNow = controller.isReady
+                    val appliedStyleSnapshot = controller.exportAppliedStyleSnapshot()
                     controller.bridgeHandler.deactivate()
                     controller.detachWebView()
                     val acquired = acquiredWebViewRef
@@ -384,7 +395,8 @@ fun ReaderWebCanvas(
                         ReaderEngineWarmup.releaseWebView(
                             acquired = acquired,
                             crashed = renderProcessCrashed,
-                            shellReadyNow = shellReadyNow
+                            shellReadyNow = shellReadyNow,
+                            appliedStyleSnapshot = appliedStyleSnapshot
                         )
                     }
                 },

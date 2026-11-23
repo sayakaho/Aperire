@@ -236,7 +236,8 @@ class WebEngineController : ReaderEngineHandle {
         view: WebView,
         isPageFinished: Boolean = false,
         isInitReady: Boolean = false,
-        isShellLoading: Boolean = false
+        isShellLoading: Boolean = false,
+        warmedStyleSnapshot: WarmedShellStyleSnapshot? = null
     ) {
         if (this.webView === view && _phase.value !is WebEnginePhase.Detached) {
             return
@@ -246,7 +247,8 @@ class WebEngineController : ReaderEngineHandle {
             newTransport = AndroidWebViewTransport(view),
             isPageFinished = isPageFinished,
             isInitReady = isInitReady,
-            isShellLoading = isShellLoading
+            isShellLoading = isShellLoading,
+            warmedStyleSnapshot = warmedStyleSnapshot
         )
     }
 
@@ -254,22 +256,49 @@ class WebEngineController : ReaderEngineHandle {
         transport: WebViewTransport,
         isPageFinished: Boolean = false,
         isInitReady: Boolean = false,
-        isShellLoading: Boolean = false
+        isShellLoading: Boolean = false,
+        warmedStyleSnapshot: WarmedShellStyleSnapshot? = null
     ) {
         this.webView = null
         attachTransportInternal(
             newTransport = transport,
             isPageFinished = isPageFinished,
             isInitReady = isInitReady,
-            isShellLoading = isShellLoading
+            isShellLoading = isShellLoading,
+            warmedStyleSnapshot = warmedStyleSnapshot
         )
+    }
+
+    fun exportAppliedStyleSnapshot(): WarmedShellStyleSnapshot? {
+        if (!isReady) return null
+        return WarmedShellStyleSnapshot(
+            customCssTimestamp = lastCustomCssTimestamp,
+            paletteCommand = lastPaletteCommand,
+            typographyCommand = lastTypographyCommand,
+            pageModeCommand = lastPageModeCommand,
+            gesturesCommand = lastGesturesCommand
+        )
+    }
+
+    private fun applyWarmedStyleSnapshot(snapshot: WarmedShellStyleSnapshot?) {
+        if (snapshot == null) {
+            resetSettingsCommandSnapshots()
+            lastCustomCssTimestamp = -1L
+            return
+        }
+        lastCustomCssTimestamp = snapshot.customCssTimestamp
+        lastPaletteCommand = snapshot.paletteCommand
+        lastTypographyCommand = snapshot.typographyCommand
+        lastPageModeCommand = snapshot.pageModeCommand
+        lastGesturesCommand = snapshot.gesturesCommand
     }
 
     private fun attachTransportInternal(
         newTransport: WebViewTransport,
         isPageFinished: Boolean,
         isInitReady: Boolean,
-        isShellLoading: Boolean
+        isShellLoading: Boolean,
+        warmedStyleSnapshot: WarmedShellStyleSnapshot?
     ) {
         if (!bridgeHandler.isActive) {
             bridgeHandler = WebBridgeHandler(onEvent = ::handleOutboundEvent)
@@ -300,6 +329,7 @@ class WebEngineController : ReaderEngineHandle {
                 activeChapterIndex = pending?.chapter?.index ?: lastChapter ?: 0,
                 activeBookUuid = ""
             )
+            applyWarmedStyleSnapshot(warmedStyleSnapshot)
             lastSettings?.let { settings ->
                 dispatchSettings(
                     settings = settings,
@@ -307,7 +337,7 @@ class WebEngineController : ReaderEngineHandle {
                     fgHex = lastFgHex.orEmpty(),
                     isDark = lastIsDark,
                     resolvedLayout = lastResolvedLayout,
-                    force = true,
+                    force = false,
                     virtualOrigin = READER_VIRTUAL_ORIGIN
                 )
             }
@@ -884,6 +914,7 @@ class WebEngineController : ReaderEngineHandle {
         is ReaderInboundCommand.SetSearchHighlights,
         is ReaderInboundCommand.SetTtsHighlight -> 2
         is ReaderInboundCommand.Navigate -> 3
+        is ReaderInboundCommand.PrewarmChapter,
         is ReaderInboundCommand.TurnPage,
         is ReaderInboundCommand.ClearSelection -> 4
     }

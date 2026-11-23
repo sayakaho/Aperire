@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.data.repository
 
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.collection.LruCache
@@ -101,6 +102,14 @@ class BookRepository internal constructor(
     fun peekChapters(bookId: Long): List<Chapter>? = cache.getChapters(bookId)
 
     fun peekProgress(bookId: Long): ReadingProgress? = cache.getProgress(bookId)
+
+    fun trimMemory(level: Int) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            coverBitmapCache.evictAll()
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            coverBitmapCache.trimToSize(COVER_MEMORY_CACHE_MAX_BYTES / 2)
+        }
+    }
 
     suspend fun readEpubEntryBytes(bookId: Long, entryPath: String): ByteArray? = withContext(ioDispatcher) {
         if (entryPath.isBlank()) return@withContext null

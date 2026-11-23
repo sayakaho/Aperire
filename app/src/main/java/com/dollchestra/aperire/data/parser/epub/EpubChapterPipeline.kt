@@ -12,6 +12,9 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
 
 /**
  * 单个章节在清洗处理过程中伴随收获的字数与真实有序插画快照。
@@ -53,6 +56,7 @@ class EpubChapterPipeline(
             (value.bundleJson.length + (value.fullHtml?.length ?: 0)) * 2
     }
     private val imageDimensionsCache = LruCache<String, Pair<Int, Int>>(512)
+    private val inFlightParses = ConcurrentHashMap<String, CompletableFuture<CachedChapter>>()
 
     fun clearCache() {
         processedChapterCache.evictAll()
@@ -179,6 +183,55 @@ class EpubChapterPipeline(
                 return cached
             }
         }
+
+        val inFlightKey = "$htmlCacheKey:${if (includeFullHtml) 1 else 0}"
+        val newFuture = CompletableFuture<CachedChapter>()
+        val existingFuture = inFlightParses.putIfAbsent(inFlightKey, newFuture)
+        if (existingFuture != null) {
+            return try {
+                existingFuture.get()
+            } catch (e: ExecutionException) {
+                throw (e.cause ?: e)
+            }
+        }
+
+        return try {
+            processedChapterCache.get(htmlCacheKey)?.let { cached ->
+                if (!includeFullHtml || cached.fullHtml != null) {
+                    newFuture.complete(cached)
+                    return cached
+                }
+            }
+            val parsed = parseAndCacheChapter(
+                archive = archive,
+                bookId = bookId,
+                normalizedTarget = normalizedTarget,
+                targetChapter = targetChapter,
+                chapterIndex = chapterIndex,
+                htmlCacheKey = htmlCacheKey,
+                resourcePrefix = resourcePrefix,
+                includeFullHtml = includeFullHtml
+            )
+            newFuture.complete(parsed)
+            parsed
+        } catch (t: Throwable) {
+            newFuture.completeExceptionally(t)
+            throw t
+        } finally {
+            inFlightParses.remove(inFlightKey, newFuture)
+        }
+    }
+
+    private fun parseAndCacheChapter(
+        archive: BookArchive,
+        bookId: Long,
+        normalizedTarget: String,
+        targetChapter: Chapter?,
+        chapterIndex: Int,
+        htmlCacheKey: String,
+        resourcePrefix: String,
+        includeFullHtml: Boolean
+    ): CachedChapter {
 
         val splitPaths = targetChapter?.resourcePaths
             ?.map { archive.extractEntryPath(it) }

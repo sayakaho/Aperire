@@ -92,10 +92,12 @@ class BookAssetProviderTest {
         val epubHarvestCalled = AtomicBoolean(false)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
-            val job = epubProvider.preloadChaptersAsync(scope) { _, _ ->
+            val windowJob = epubProvider.preloadWindowAsync(scope)
+            val harvestJob = epubProvider.harvestBookMetadataAsync(scope, initialDelayMs = 0L) { _, _ ->
                 epubHarvestCalled.set(true)
             }
-            job.join()
+            windowJob.join()
+            harvestJob.join()
         } finally {
             scope.cancel()
         }
@@ -130,10 +132,12 @@ class BookAssetProviderTest {
         val txtHarvestCalled = AtomicBoolean(false)
         val txtScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
-            val job = txtProvider.preloadChaptersAsync(txtScope) { _, _ ->
+            val windowJob = txtProvider.preloadWindowAsync(txtScope)
+            val harvestJob = txtProvider.harvestBookMetadataAsync(txtScope, initialDelayMs = 0L) { _, _ ->
                 txtHarvestCalled.set(true)
             }
-            job.join()
+            windowJob.join()
+            harvestJob.join()
         } finally {
             txtScope.cancel()
         }
@@ -290,7 +294,7 @@ class BookAssetProviderTest {
         val harvestCalled = AtomicBoolean(false)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
-            val job = provider.preloadChaptersAsync(scope, centerChapterIndex = 2) { _, _ ->
+            val job = provider.harvestBookMetadataAsync(scope, initialCenterChapterIndex = 2, initialDelayMs = 0L) { _, _ ->
                 harvestCalled.set(true)
             }
             job.join()
@@ -467,7 +471,7 @@ class BookAssetProviderTest {
         )
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val preloadJob = provider.preloadChaptersAsync(scope, centerChapterIndex = 0)
+        val preloadJob = provider.preloadWindowAsync(scope, centerChapterIndex = 0)
         val executor = Executors.newFixedThreadPool(4)
         val startGate = CountDownLatch(1)
         val errors = CopyOnWriteArrayList<Throwable>()
@@ -543,7 +547,7 @@ class BookAssetProviderTest {
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
-            val job = provider.preloadChaptersAsync(scope, centerChapterIndex = 0) { _: List<BookIllustration>, _: Long ->
+            val job = provider.harvestBookMetadataAsync(scope, initialCenterChapterIndex = 0, initialDelayMs = 0L) { _: List<BookIllustration>, _: Long ->
                 harvestInvoked.set(true)
             }
             assertTrue(enteredOpen.await(5, TimeUnit.SECONDS))

@@ -31,9 +31,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.yield
 
 internal class BookSession(
     private val context: Context,
@@ -381,44 +381,26 @@ class BookAssetProvider(
         session.trimCaches(targetEpubBytes = 0, targetTxtChapters = 0)
     }
 
-    fun preloadChaptersAsync(
+    fun preloadWindowAsync(
         scope: CoroutineScope,
-        centerChapterIndex: Int = 0,
-        onHarvestComplete: ((illustrations: List<BookIllustration>, totalWordCount: Long) -> Unit)? = null
+        centerChapterIndex: Int = 0
     ): Job {
         return scope.launch(Dispatchers.IO) {
             if (!isActive || isClosed.get()) return@launch
             val chapters = chaptersProvider()
             if (chapters.isEmpty()) return@launch
 
-            val windowIndices = buildList {
-                val candidates = intArrayOf(
-                    centerChapterIndex,
-                    centerChapterIndex + 1,
-                    centerChapterIndex - 1,
-                    centerChapterIndex + 2,
-                    centerChapterIndex + 3
-                )
-                for (c in candidates) {
-                    if (c in chapters.indices && !contains(c)) add(c)
-                }
-            }
-            val needsHarvest = onHarvestComplete != null && (
-                book.wordCount <= 0L ||
-                    (BookFormat.isArchiveFormat(book.format) && book.illustrationsJson == null)
-                )
-
+            val windowIndices = buildWindowIndices(centerChapterIndex, chapters.indices)
             if (BookFormat.isArchiveFormat(book.format)) {
                 val archive = session.resolveArchive() ?: return@launch
-                val chapterIllustrations = ConcurrentHashMap<Int, List<BookIllustration>>()
-                val chapterWordCounts = ConcurrentHashMap<Int, Long>()
-
                 for (idx in windowIndices) {
                     if (!isActive || isClosed.get()) return@launch
-                    if (archive.hasPendingForegroundRead()) yield()
+                    if (archive.hasPendingForegroundRead()) {
+                        delay(FOREGROUND_YIELD_WINDOW_MS)
+                    }
                     val ch = chapters[idx]
                     try {
-                        val (_, harvest) = session.pipeline.processAndHarvestBundle(
+                        session.pipeline.processChapterBundleJson(
                             archive = archive,
                             bookId = book.id,
                             targetPath = ch.primaryResourcePath,
@@ -426,23 +408,54 @@ class BookAssetProvider(
                             resourcePrefix = resourcePrefix,
                             resolvedChapter = ch
                         )
-                        chapterIllustrations[idx] = harvest.illustrations
-                        chapterWordCounts[idx] = harvest.wordCount
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         android.util.Log.w("BookAssetProvider", "Preload chapter window bundle failed for idx=$idx: ${e.message}")
                     }
                 }
+            } else if (book.format.equals("txt", ignoreCase = true)) {
+                val channel = session.resolveTxtChannel() ?: return@launch
+                for (idx in windowIndices) {
+                    if (!isActive || isClosed.get()) return@launch
+                    session.getOrLoadTxtBundleJson(channel, chapters[idx])
+                }
+            }
+        }
+    }
 
-                if (!needsHarvest) return@launch
+    fun harvestBookMetadataAsync(
+        scope: CoroutineScope,
+        initialCenterChapterIndex: Int = 0,
+        initialDelayMs: Long = DEFAULT_HARVEST_START_DELAY_MS,
+        onHarvestComplete: ((illustrations: List<BookIllustration>, totalWordCount: Long) -> Unit)? = null
+    ): Job {
+        return scope.launch(Dispatchers.IO) {
+            if (!isActive || isClosed.get() || onHarvestComplete == null) return@launch
+            val needsHarvest = book.wordCount <= 0L ||
+                (BookFormat.isArchiveFormat(book.format) && book.illustrationsJson == null)
+            if (!needsHarvest) return@launch
 
-                val remainingIndices = chapters.indices
-                    .filter { it !in windowIndices }
-                    .sortedBy { abs(it - centerChapterIndex) }
-                for (idx in remainingIndices) {
-                    if (!isActive || isClosed.get()) break
-                    if (archive.hasPendingForegroundRead()) yield()
+            if (initialDelayMs > 0L) {
+                delay(initialDelayMs)
+            }
+            if (!isActive || isClosed.get()) return@launch
+
+            val chapters = chaptersProvider()
+            if (chapters.isEmpty()) return@launch
+
+            val orderedIndices = chapters.indices.sortedBy { abs(it - initialCenterChapterIndex) }
+            if (BookFormat.isArchiveFormat(book.format)) {
+                val archive = session.resolveArchive() ?: return@launch
+                val chapterIllustrations = ConcurrentHashMap<Int, List<BookIllustration>>()
+                val chapterWordCounts = ConcurrentHashMap<Int, Long>()
+
+                for (idx in orderedIndices) {
+                    if (!isActive || isClosed.get()) return@launch
+                    while (archive.hasPendingForegroundRead() && isActive && !isClosed.get()) {
+                        delay(FOREGROUND_YIELD_HARVEST_MS)
+                    }
+                    if (!isActive || isClosed.get()) return@launch
                     val ch = chapters[idx]
                     try {
                         val (_, harvest) = session.pipeline.processAndHarvestBundle(
@@ -458,7 +471,7 @@ class BookAssetProvider(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        android.util.Log.w("BookAssetProvider", "Preload chapter remaining bundle failed for idx=$idx: ${e.message}")
+                        android.util.Log.w("BookAssetProvider", "Harvest chapter bundle failed for idx=$idx: ${e.message}")
                     }
                 }
 
@@ -473,23 +486,26 @@ class BookAssetProvider(
                 }
             } else if (book.format.equals("txt", ignoreCase = true)) {
                 val channel = session.resolveTxtChannel() ?: return@launch
-                for (idx in windowIndices) {
+                for (idx in orderedIndices) {
                     if (!isActive || isClosed.get()) return@launch
-                    session.getOrLoadTxtBundleJson(channel, chapters[idx])
-                }
-                if (!needsHarvest) return@launch
-
-                val remainingIndices = chapters.indices
-                    .filter { it !in windowIndices }
-                    .sortedBy { abs(it - centerChapterIndex) }
-                for (idx in remainingIndices) {
-                    if (!isActive || isClosed.get()) break
                     session.getOrLoadTxtBundleJson(channel, chapters[idx])
                 }
                 if (isActive && !isClosed.get()) {
                     onHarvestComplete(emptyList(), book.wordCount)
                 }
             }
+        }
+    }
+
+    private fun buildWindowIndices(centerChapterIndex: Int, validRange: IntRange): List<Int> = buildList {
+        val candidates = intArrayOf(
+            centerChapterIndex,
+            centerChapterIndex + 1,
+            centerChapterIndex - 1,
+            centerChapterIndex + 2
+        )
+        for (c in candidates) {
+            if (c in validRange && !contains(c)) add(c)
         }
     }
 
@@ -648,6 +664,9 @@ class BookAssetProvider(
 
     companion object {
         private const val MEDIA_CACHE_CONTROL = "public, max-age=86400, immutable"
+        private const val DEFAULT_HARVEST_START_DELAY_MS = 1_500L
+        private const val FOREGROUND_YIELD_WINDOW_MS = 16L
+        private const val FOREGROUND_YIELD_HARVEST_MS = 25L
 
         fun getResourcePrefix(bookUuid: String): String = "/books/${bookUuid.lowercase()}/"
 
