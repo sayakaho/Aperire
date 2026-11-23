@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,7 +82,9 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.system.AutoSyncInterval
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DataScopeOptions
+import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.SyncSettings
+import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.system.toDataScopeOptions
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
@@ -95,8 +98,11 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.kit.SwitchSizeMode
+import com.dollchestra.aperire.ui.designsystem.kit.SwitchTransition
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 
@@ -612,44 +618,6 @@ private fun AccountProfileHero(
             textAlign = TextAlign.Center
         )
 
-        if (badge != null) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Surface(
-                shape = PillShape,
-                color = badge.containerColor
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    if (isSystemBusy) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            color = badge.contentColor,
-                            trackColor = Color.Transparent,
-                            strokeCap = StrokeCap.Round,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    } else if (badge.icon != null) {
-                        Icon(
-                            imageVector = badge.icon,
-                            contentDescription = null,
-                            tint = badge.contentColor,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-
-                    Text(
-                        text = badge.text,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = badge.contentColor
-                    )
-                }
-            }
-        }
-
         val lastSyncTime = uiState.lastSyncTime
         val lastUploadTime = uiState.lastUploadTime
         val syncSubtext = remember(lastSyncTime, lastUploadTime) {
@@ -666,14 +634,59 @@ private fun AccountProfileHero(
             }
         }
 
-        if (syncSubtext != null) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = syncSubtext,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.outline,
-                textAlign = TextAlign.Center
-            )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(animationSpec = MotionTokens.SnappyNoBounceIntSize),
+        ) {
+            if (badge != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    shape = PillShape,
+                    color = badge.containerColor
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        if (isSystemBusy) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = badge.contentColor,
+                                trackColor = Color.Transparent,
+                                strokeCap = StrokeCap.Round,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        } else if (badge.icon != null) {
+                            Icon(
+                                imageVector = badge.icon,
+                                contentDescription = null,
+                                tint = badge.contentColor,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+
+                        Text(
+                            text = badge.text,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = badge.contentColor
+                        )
+                    }
+                }
+            }
+
+            if (syncSubtext != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = syncSubtext,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
@@ -754,6 +767,12 @@ private fun CloudServiceConfigurationCard(
     onSignInGoogle: () -> Unit,
     onSignOutGoogle: () -> Unit
 ) {
+    val isTaskIdle = uiState.taskState == AccountTaskState.Idle
+    val isTestingConnection = uiState.taskState == AccountTaskState.TestingConnection
+    val isGoogleSigningIn = uiState.taskState == AccountTaskState.GoogleSigningIn
+    val webDavError = (uiState.webDavState as? SyncServiceState.Error)?.message
+    val googleDriveError = (uiState.googleDriveState as? SyncServiceState.Error)?.message
+
     Surface(
         shape = CardShape,
         color = MaterialTheme.colorScheme.surfaceBright,
@@ -762,14 +781,22 @@ private fun CloudServiceConfigurationCard(
         DirectionalSwitchContent(
             targetState = uiState.selectedService,
             orderedItems = CloudServiceType.entries,
-            clip = false,
+            transition = SwitchTransition.Crossfade(
+                sizeMode = SwitchSizeMode.Snappy,
+                clip = false,
+            ),
+            keepAlive = true,
             label = "cloud_service_card_transition",
             modifier = Modifier.fillMaxWidth()
         ) { targetService ->
             when (targetService) {
                 CloudServiceType.WebDAV -> {
                     WebDavConfigurationContent(
-                        uiState = uiState,
+                        draftConfig = uiState.draftConfig,
+                        savedConfig = uiState.savedConfig,
+                        errorMessage = webDavError,
+                        isTaskIdle = isTaskIdle,
+                        isTestingConnection = isTestingConnection,
                         onServerUrlChange = onServerUrlChange,
                         onUsernameChange = onUsernameChange,
                         onPasswordChange = onPasswordChange,
@@ -781,7 +808,10 @@ private fun CloudServiceConfigurationCard(
                 }
                 CloudServiceType.GoogleDrive -> {
                     GoogleDriveConfigurationContent(
-                        uiState = uiState,
+                        googleProfile = uiState.googleProfile,
+                        errorMessage = googleDriveError,
+                        isTaskIdle = isTaskIdle,
+                        isSigningIn = isGoogleSigningIn,
                         onSignIn = onSignInGoogle,
                         onSignOut = onSignOutGoogle
                     )
@@ -799,7 +829,11 @@ private fun CloudServiceConfigurationCard(
 
 @Composable
 private fun WebDavConfigurationContent(
-    uiState: AccountsUiState,
+    draftConfig: WebDavConfig,
+    savedConfig: WebDavConfig,
+    errorMessage: String?,
+    isTaskIdle: Boolean,
+    isTestingConnection: Boolean,
     onServerUrlChange: (String) -> Unit,
     onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
@@ -835,7 +869,7 @@ private fun WebDavConfigurationContent(
             .padding(16.dp)
     ) {
         OutlinedTextField(
-            value = uiState.draftConfig.serverUrl,
+            value = draftConfig.serverUrl,
             onValueChange = onServerUrlChange,
             label = { Text(stringResource(R.string.accounts_server_url)) },
             placeholder = { Text(stringResource(R.string.accounts_server_url_hint)) },
@@ -846,7 +880,7 @@ private fun WebDavConfigurationContent(
         )
 
         OutlinedTextField(
-            value = uiState.draftConfig.username,
+            value = draftConfig.username,
             onValueChange = onUsernameChange,
             label = { Text(stringResource(R.string.accounts_username)) },
             placeholder = { Text(stringResource(R.string.accounts_username_hint)) },
@@ -856,7 +890,7 @@ private fun WebDavConfigurationContent(
         )
 
         OutlinedTextField(
-            value = uiState.draftConfig.password,
+            value = draftConfig.password,
             onValueChange = onPasswordChange,
             label = { Text(stringResource(R.string.accounts_password)) },
             placeholder = { Text(stringResource(R.string.accounts_password_hint)) },
@@ -876,7 +910,7 @@ private fun WebDavConfigurationContent(
         )
 
         OutlinedTextField(
-            value = uiState.draftConfig.rootDirectory,
+            value = draftConfig.rootDirectory,
             onValueChange = onRootDirChange,
             label = { Text(stringResource(R.string.accounts_root_dir)) },
             leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null) },
@@ -884,9 +918,9 @@ private fun WebDavConfigurationContent(
             modifier = Modifier.fillMaxWidth()
         )
 
-        if (uiState.webDavState is SyncServiceState.Error) {
+        if (errorMessage != null) {
             Text(
-                text = uiState.webDavState.message,
+                text = errorMessage,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error
             )
@@ -905,10 +939,10 @@ private fun WebDavConfigurationContent(
             ) {
                 OutlinedButton(
                     onClick = onTestConnection,
-                    enabled = uiState.taskState == AccountTaskState.Idle && uiState.draftConfig.isValid,
+                    enabled = isTaskIdle && draftConfig.isValid,
                     shape = PillShape
                 ) {
-                    if (uiState.taskState == AccountTaskState.TestingConnection) {
+                    if (isTestingConnection) {
                         CircularProgressIndicator(
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(16.dp),
@@ -920,7 +954,7 @@ private fun WebDavConfigurationContent(
                     Text(stringResource(R.string.accounts_test_connection))
                 }
 
-                if (uiState.savedConfig.isValid) {
+                if (savedConfig.isValid) {
                     OutlinedButton(
                         onClick = { showClearConfirmDialog = true },
                         shape = PillShape,
@@ -935,7 +969,7 @@ private fun WebDavConfigurationContent(
 
             Button(
                 onClick = onSaveConfig,
-                enabled = uiState.draftConfig.isValid && uiState.draftConfig != uiState.savedConfig,
+                enabled = draftConfig.isValid && draftConfig != savedConfig,
                 shape = PillShape
             ) {
                 Text(stringResource(R.string.accounts_save_config))
@@ -946,11 +980,14 @@ private fun WebDavConfigurationContent(
 
 @Composable
 private fun GoogleDriveConfigurationContent(
-    uiState: AccountsUiState,
+    googleProfile: GoogleAccountProfile,
+    errorMessage: String?,
+    isTaskIdle: Boolean,
+    isSigningIn: Boolean,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit
 ) {
-    val isConnected = uiState.googleProfile.isConfigured
+    val isConnected = googleProfile.isConfigured
 
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -966,7 +1003,7 @@ private fun GoogleDriveConfigurationContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = uiState.googleProfile.email.ifBlank { uiState.googleProfile.displayName },
+                    text = googleProfile.email.ifBlank { googleProfile.displayName },
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface
@@ -1008,9 +1045,9 @@ private fun GoogleDriveConfigurationContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            if (uiState.googleDriveState is SyncServiceState.Error) {
+            if (errorMessage != null) {
                 Text(
-                    text = uiState.googleDriveState.message,
+                    text = errorMessage,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -1022,31 +1059,28 @@ private fun GoogleDriveConfigurationContent(
             ) {
                 Button(
                     onClick = onSignIn,
-                    enabled = uiState.taskState == AccountTaskState.Idle,
+                    enabled = isTaskIdle,
                     shape = PillShape
                 ) {
-                    when (uiState.taskState) {
-                        AccountTaskState.GoogleSigningIn -> {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(16.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                trackColor = Color.Transparent,
-                                strokeCap = StrokeCap.Round
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.accounts_google_signing_in))
-                        }
-                        else -> {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_google),
-                                contentDescription = null,
-                                tint = Color.Unspecified,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.accounts_google_sign_in))
-                        }
+                    if (isSigningIn) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            trackColor = Color.Transparent,
+                            strokeCap = StrokeCap.Round
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.accounts_google_signing_in))
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_google),
+                            contentDescription = null,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.accounts_google_sign_in))
                     }
                 }
             }

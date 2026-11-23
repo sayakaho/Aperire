@@ -1142,14 +1142,14 @@ class ModeSegmentedGroupScope<T> internal constructor(
 
     fun modeItems(
         key: ((T) -> Any)? = null,
-        slideRatio: Float = MotionTokens.DefaultSlideRatio,
+        transition: SwitchTransition = SwitchTransition.SharedAxis(clip = false),
         content: SegmentedGroupScope.(T) -> Unit,
     ) {
         delegate.animatedItems(
             targetState = selectedMode,
             orderedStates = modes,
             key = key,
-            slideRatio = slideRatio,
+            transition = transition,
             content = content,
         )
     }
@@ -1276,7 +1276,7 @@ class SegmentedGroupScope {
         targetState: S,
         orderedStates: List<S> = emptyList(),
         key: ((S) -> Any)? = null,
-        slideRatio: Float = MotionTokens.DefaultSlideRatio,
+        transition: SwitchTransition = SwitchTransition.SharedAxis(clip = false),
         content: SegmentedGroupScope.(S) -> Unit
     ) {
         elements.add(
@@ -1284,7 +1284,7 @@ class SegmentedGroupScope {
                 targetState = targetState,
                 orderedStates = orderedStates,
                 key = key,
-                slideRatio = slideRatio,
+                transition = transition,
                 content = content
             )
         )
@@ -1305,7 +1305,7 @@ internal class AnimatedSegmentedGroupItems<S>(
     val targetState: S,
     val orderedStates: List<S> = emptyList(),
     val key: ((S) -> Any)? = null,
-    val slideRatio: Float = MotionTokens.DefaultSlideRatio,
+    val transition: SwitchTransition = SwitchTransition.SharedAxis(clip = false),
     val content: SegmentedGroupScope.(S) -> Unit
 ) : SegmentedGroupElement {
     private var cachedTargetItems: List<SegmentedGroupItemData>? = null
@@ -1349,8 +1349,7 @@ private fun <S> RenderAnimatedSegmentedItems(
     DirectionalSwitchContent(
         targetState = element.targetState,
         orderedItems = element.orderedStates,
-        slideRatio = element.slideRatio,
-        clip = false,
+        transition = element.transition,
         contentKey = element.key ?: { state: S -> state ?: Unit },
         label = "segmented_animated_items",
         modifier = Modifier

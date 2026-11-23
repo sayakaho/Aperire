@@ -2,6 +2,8 @@ package com.dollchestra.aperire.ui.designsystem.kit
 
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -30,22 +32,33 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.ButtonGroup as M3ButtonGroup
 import com.dollchestra.aperire.domain.system.AppearanceSettings
@@ -56,19 +69,53 @@ import kotlin.math.roundToInt
 
 // region 1. 入口与契约
 
-object AperireButtonGroupDefaults {
-    val ItemHeight: Dp = 40.dp
-    val IdealHorizontalPadding: Dp = 20.dp
-    val IdealStartPaddingWithIcon: Dp = 16.dp
-    val MinHorizontalPadding: Dp = 6.dp
-}
-
+private val ButtonItemHeight: Dp = 40.dp
+private val IdealHorizontalPadding: Dp = 20.dp
+private val IdealStartPaddingWithIcon: Dp = 16.dp
+private val MinHorizontalPadding: Dp = 6.dp
 private val ZeroContentPadding = PaddingValues(0.dp)
+
+private const val KeepAliveExitEndProgress = 0.38f
+private const val KeepAliveEnterStartProgress = 0.22f
 
 enum class ButtonGroupVariant {
     Connected,
     Standard,
     Scrollable,
+}
+
+enum class SwitchSizeMode {
+    Smooth,
+    Snappy,
+    Instant,
+}
+
+@Immutable
+sealed interface SwitchTransition {
+    val sizeMode: SwitchSizeMode
+    val clip: Boolean
+
+    /** Material 3 Shared Axis X 两段式横向滑切，适合同构或轻中量内容。 */
+    @Immutable
+    data class SharedAxis(
+        val slideRatio: Float = MotionTokens.DefaultSlideRatio,
+        override val sizeMode: SwitchSizeMode = SwitchSizeMode.Smooth,
+        override val clip: Boolean = true,
+    ) : SwitchTransition
+
+    /** 轻量两段式淡入淡出，适合结构异构的表单/面板。 */
+    @Immutable
+    data class Crossfade(
+        override val sizeMode: SwitchSizeMode = SwitchSizeMode.Snappy,
+        override val clip: Boolean = true,
+    ) : SwitchTransition
+
+    /** 零动画直切。 */
+    @Immutable
+    data object None : SwitchTransition {
+        override val sizeMode: SwitchSizeMode = SwitchSizeMode.Instant
+        override val clip: Boolean = false
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -87,60 +134,118 @@ fun <T> ButtonGroup(
     customIcon: (@Composable (T) -> Unit)? = null,
     itemLabel: @Composable (T) -> String = { it.toString() },
 ) {
-    val labels = items.map { itemLabel(it) }
-    val itemDataList = remember(items, selectedItem, enabled, labels) {
-        items.mapIndexed { index, item ->
-            ButtonGroupItemData(
-                label = labels[index],
-                selected = item == selectedItem,
-                onClick = { onItemSelected(item) },
-                icon = itemIcon?.invoke(item),
-                customIcon = customIcon?.let { { it(item) } },
-                enabled = enabled && itemEnabled(item),
-                key = item,
+    if (items.isEmpty()) return
+
+    val itemDataList = items.map { item ->
+        ButtonGroupItemData(
+            label = itemLabel(item),
+            selected = item == selectedItem,
+            onClick = { onItemSelected(item) },
+            icon = itemIcon?.invoke(item),
+            customIcon = customIcon?.let { iconContent -> { iconContent(item) } },
+            enabled = enabled && itemEnabled(item),
+            key = item,
+        )
+    }
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (!title.isNullOrEmpty()) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp),
             )
         }
+
+        when (variant) {
+            ButtonGroupVariant.Connected -> {
+                ConnectedButtonGroupRow(items = itemDataList, minItemWidth = minItemWidth)
+            }
+            ButtonGroupVariant.Standard -> {
+                StandardButtonGroupRow(items = itemDataList, scrollable = false, minItemWidth = minItemWidth)
+            }
+            ButtonGroupVariant.Scrollable -> {
+                StandardButtonGroupRow(items = itemDataList, scrollable = true, minItemWidth = minItemWidth)
+            }
+        }
     }
-    ButtonGroupContainer(
-        items = itemDataList,
-        modifier = modifier,
-        title = title,
-        variant = variant,
-        minItemWidth = minItemWidth,
-    )
 }
 
-/** 按 [orderedItems] 物理顺序自动判定左右滑切方向的受控转场容器，供 `ButtonGroup` 驱动的内容区统一复用。 */
+/**
+ * 按 [orderedItems] 物理顺序驱动的受控切换容器，支持可分档转场策略与重型分支保活。
+ *
+ * 当 [keepAlive] 为 `true` 时，已访问分支会保留在组合树中（非激活态零测量与零绘制），
+ * 切换仅通过单驱动 Draw-Phase 图层完成，避免多输入框等重型表单反复冷重建掉帧。
+ */
 @Composable
 fun <T> DirectionalSwitchContent(
     targetState: T,
     orderedItems: List<T>,
     modifier: Modifier = Modifier,
-    slideRatio: Float = MotionTokens.DefaultSlideRatio,
-    clip: Boolean = true,
+    transition: SwitchTransition = SwitchTransition.SharedAxis(),
+    keepAlive: Boolean = false,
     contentKey: (T) -> Any = { it ?: Unit },
     label: String = "directional_switch_content",
     content: @Composable (T) -> Unit,
 ) {
-    AnimatedContent(
-        targetState = targetState,
-        transitionSpec = {
-            val direction = MotionTokens.resolveSlideDirection(
+    when {
+        keepAlive -> {
+            KeepAliveSwitchContent(
+                targetState = targetState,
                 orderedItems = orderedItems,
-                initial = initialState,
-                target = targetState,
+                transition = transition,
+                contentKey = contentKey,
+                modifier = modifier,
+                content = content,
             )
-            MotionTokens.horizontalSlideTransition(
-                direction = direction,
-                slideRatio = slideRatio,
-                clip = clip,
-            )
-        },
-        contentKey = contentKey,
-        label = label,
-        modifier = modifier,
-    ) { state ->
-        content(state)
+        }
+        transition is SwitchTransition.None -> {
+            Box(modifier = modifier) {
+                key(contentKey(targetState)) {
+                    content(targetState)
+                }
+            }
+        }
+        else -> {
+            AnimatedContent(
+                targetState = targetState,
+                transitionSpec = {
+                    val sizeSpec = transition.sizeMode.toIntSizeSpec()
+                    when (transition) {
+                        is SwitchTransition.SharedAxis -> {
+                            val direction = MotionTokens.resolveSlideDirection(
+                                orderedItems = orderedItems,
+                                initial = initialState,
+                                target = targetState,
+                            )
+                            MotionTokens.horizontalSlideTransition(
+                                direction = direction,
+                                slideRatio = transition.slideRatio,
+                                clip = transition.clip,
+                                sizeAnimationSpec = sizeSpec,
+                            )
+                        }
+                        is SwitchTransition.Crossfade -> {
+                            MotionTokens.crossfadeTransition(
+                                clip = transition.clip,
+                                sizeAnimationSpec = sizeSpec,
+                            )
+                        }
+                        SwitchTransition.None -> error("Unreachable SwitchTransition.None")
+                    }
+                },
+                contentKey = contentKey,
+                label = label,
+                modifier = modifier,
+            ) { state ->
+                content(state)
+            }
+        }
     }
 }
 
@@ -158,8 +263,8 @@ fun <T> ButtonGroupSwitcher(
     itemEnabled: (T) -> Boolean = { true },
     minItemWidth: Dp? = null,
     contentSpacing: Dp = AperireListSpacing.BlockGap,
-    slideRatio: Float = MotionTokens.DefaultSlideRatio,
-    clip: Boolean = true,
+    transition: SwitchTransition = SwitchTransition.SharedAxis(),
+    keepAlive: Boolean = false,
     buttonGroupModifier: Modifier = Modifier.fillMaxWidth(),
     contentModifier: Modifier = Modifier.fillMaxWidth(),
     itemIcon: ((T) -> ImageVector?)? = null,
@@ -189,8 +294,8 @@ fun <T> ButtonGroupSwitcher(
         DirectionalSwitchContent(
             targetState = selectedItem,
             orderedItems = items,
-            slideRatio = slideRatio,
-            clip = clip,
+            transition = transition,
+            keepAlive = keepAlive,
             contentKey = contentKey,
             modifier = contentModifier,
             content = content,
@@ -200,42 +305,161 @@ fun <T> ButtonGroupSwitcher(
 
 // endregion
 
-// region 2. 内部渲染实现
+// region 2. 保活切换引擎与按钮行布局
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun ButtonGroupContainer(
-    items: List<ButtonGroupItemData>,
-    modifier: Modifier = Modifier,
-    title: String? = null,
-    variant: ButtonGroupVariant = ButtonGroupVariant.Connected,
-    minItemWidth: Dp? = null,
+private class MountedSwitchSlot<T>(
+    val key: Any,
+    state: T,
 ) {
-    if (items.isEmpty()) return
+    var state by mutableStateOf(state)
+}
 
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (!title.isNullOrEmpty()) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp),
+@Composable
+private fun <T> KeepAliveSwitchContent(
+    targetState: T,
+    orderedItems: List<T>,
+    transition: SwitchTransition,
+    contentKey: (T) -> Any,
+    modifier: Modifier = Modifier,
+    content: @Composable (T) -> Unit,
+) {
+    val targetKey = contentKey(targetState)
+    val focusManager = LocalFocusManager.current
+
+    val mountedSlots = remember { mutableStateListOf<MountedSwitchSlot<T>>() }
+    val existingSlot = mountedSlots.firstOrNull { it.key == targetKey }
+    if (existingSlot == null) {
+        mountedSlots.add(MountedSwitchSlot(key = targetKey, state = targetState))
+    } else if (existingSlot.state != targetState) {
+        existingSlot.state = targetState
+    }
+
+    var settledKey by remember { mutableStateOf(targetKey) }
+    var settledState by remember { mutableStateOf(targetState) }
+    var exitingKey by remember { mutableStateOf<Any?>(null) }
+    var slideDirection by remember { mutableIntStateOf(1) }
+    var hasChildFocus by remember { mutableStateOf(false) }
+
+    val heightTracker = remember { IntArray(2) } // [0] = lastLayoutHeight, [1] = transitionFromHeight
+    val progress = remember { Animatable(1f) }
+    // pendingGen 与 runningGen 同步标记首帧切换，避免 LaunchedEffect 介入前的单帧终态闪跳
+    var pendingGen by remember { mutableIntStateOf(0) }
+    var runningGen by remember { mutableIntStateOf(0) }
+
+    if (settledKey != targetKey) {
+        val previousKey = settledKey
+        val previousState = settledState
+        settledKey = targetKey
+        settledState = targetState
+        if (transition is SwitchTransition.None) {
+            exitingKey = null
+        } else {
+            exitingKey = previousKey
+            heightTracker[1] = heightTracker[0]
+            slideDirection = MotionTokens.resolveSlideDirection(
+                orderedItems = orderedItems,
+                initial = previousState,
+                target = targetState,
             )
+            pendingGen++
+        }
+    }
+
+    LaunchedEffect(targetKey) {
+        if (hasChildFocus) {
+            focusManager.clearFocus()
+        }
+    }
+
+    LaunchedEffect(pendingGen) {
+        if (pendingGen == 0) return@LaunchedEffect
+        val activeGen = pendingGen
+        progress.snapTo(0f)
+        runningGen = activeGen
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = transition.sizeMode.toFloatSpec(),
+        )
+        if (pendingGen == activeGen) {
+            exitingKey = null
+        }
+    }
+
+    val slideRatio = (transition as? SwitchTransition.SharedAxis)?.slideRatio ?: 0f
+    val animateSize = transition.sizeMode != SwitchSizeMode.Instant
+    val activeExitingKey = exitingKey
+    val isTransitioning = activeExitingKey != null && activeExitingKey != targetKey
+
+    val hostModifier = modifier
+        .onFocusChanged { hasChildFocus = it.hasFocus }
+        .then(if (transition.clip && isTransitioning) Modifier.clipToBounds() else Modifier)
+
+    Layout(
+        modifier = hostModifier,
+        content = {
+            mountedSlots.forEach { slot ->
+                key(slot.key) {
+                    Box(modifier = Modifier.layoutId(slot.key)) {
+                        content(slot.state)
+                    }
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val childConstraints = constraints.copy(minHeight = 0)
+        val targetMeasurable = measurables.firstOrNull { it.layoutId == targetKey }
+        val exitingMeasurable = if (isTransitioning) {
+            measurables.firstOrNull { it.layoutId == activeExitingKey }
+        } else {
+            null
         }
 
-        when (variant) {
-            ButtonGroupVariant.Connected -> {
-                ConnectedButtonGroupRow(items = items, minItemWidth = minItemWidth)
+        val targetPlaceable = targetMeasurable?.measure(childConstraints)
+        val exitingPlaceable = exitingMeasurable?.measure(childConstraints)
+
+        val naturalWidth = maxOf(targetPlaceable?.width ?: 0, exitingPlaceable?.width ?: 0)
+        val targetHeight = targetPlaceable?.height ?: 0
+
+        val layoutWidth = constraints.constrainWidth(naturalWidth)
+        val layoutHeight = if (isTransitioning && animateSize && heightTracker[1] > 0) {
+            val fraction = if (pendingGen != runningGen) 0f else progress.value.coerceIn(0f, 1f)
+            val interpolated = heightTracker[1] + ((targetHeight - heightTracker[1]) * fraction).roundToInt()
+            constraints.constrainHeight(interpolated)
+        } else {
+            constraints.constrainHeight(targetHeight)
+        }
+        heightTracker[0] = layoutHeight
+
+        layout(layoutWidth, layoutHeight) {
+            if (!isTransitioning) {
+                targetPlaceable?.placeRelative(0, 0)
+                return@layout
             }
-            ButtonGroupVariant.Standard -> {
-                StandardButtonGroupRow(items = items, scrollable = false, minItemWidth = minItemWidth)
+
+            exitingPlaceable?.placeRelativeWithLayer(0, 0, zIndex = 0f) {
+                val fraction = if (pendingGen != runningGen) 0f else progress.value.coerceIn(0f, 1f)
+                val layer = resolveKeepAliveLayerState(
+                    progress = fraction,
+                    isEntering = false,
+                    slideRatio = slideRatio,
+                    direction = slideDirection,
+                    containerWidthPx = layoutWidth,
+                )
+                alpha = layer.alpha
+                translationX = layer.translationX
             }
-            ButtonGroupVariant.Scrollable -> {
-                StandardButtonGroupRow(items = items, scrollable = true, minItemWidth = minItemWidth)
+
+            targetPlaceable?.placeRelativeWithLayer(0, 0, zIndex = 1f) {
+                val fraction = if (pendingGen != runningGen) 0f else progress.value.coerceIn(0f, 1f)
+                val layer = resolveKeepAliveLayerState(
+                    progress = fraction,
+                    isEntering = true,
+                    slideRatio = slideRatio,
+                    direction = slideDirection,
+                    containerWidthPx = layoutWidth,
+                )
+                alpha = layer.alpha
+                translationX = layer.translationX
             }
         }
     }
@@ -257,12 +481,10 @@ private fun ConnectedButtonGroupRow(
     ) {
         items.forEachIndexed { index, item ->
             val shapes = connectedButtonShapes(index, count)
-            val weight = if (item.weight.isNaN()) 1f else item.weight
-
             val itemModifier = Modifier
                 .then(if (minItemWidth != null) Modifier.defaultMinSize(minWidth = minItemWidth) else Modifier)
-                .weight(weight)
-                .height(AperireButtonGroupDefaults.ItemHeight)
+                .weight(1f)
+                .height(ButtonItemHeight)
 
             val stableKey = item.key ?: index
             val interactionSource = remember(stableKey, item.label) { MutableInteractionSource() }
@@ -313,16 +535,11 @@ private fun StandardButtonGroupRow(
                         val stableKey = item.key ?: index
                         val interactionSource = remember(stableKey, item.label) { MutableInteractionSource() }
                         val hasAnyIcon = item.icon != null || item.customIcon != null
-                        val idealStart = if (hasAnyIcon) {
-                            AperireButtonGroupDefaults.IdealStartPaddingWithIcon
-                        } else {
-                            AperireButtonGroupDefaults.IdealHorizontalPadding
-                        }
-                        val idealEnd = AperireButtonGroupDefaults.IdealHorizontalPadding
+                        val idealStart = if (hasAnyIcon) IdealStartPaddingWithIcon else IdealHorizontalPadding
                         // 将压缩预算对齐到可弹性收缩的留白余量，保证相邻挤压时先吸收留白而不截断文本
                         val compressionLimit = PaddingValues(
-                            start = (idealStart - AperireButtonGroupDefaults.MinHorizontalPadding).coerceAtLeast(0.dp),
-                            end = (idealEnd - AperireButtonGroupDefaults.MinHorizontalPadding).coerceAtLeast(0.dp),
+                            start = (idealStart - MinHorizontalPadding).coerceAtLeast(0.dp),
+                            end = (IdealHorizontalPadding - MinHorizontalPadding).coerceAtLeast(0.dp),
                         )
                         val itemModifier = Modifier
                             .animateWidth(interactionSource = interactionSource, compressionLimit = compressionLimit)
@@ -333,14 +550,7 @@ private fun StandardButtonGroupRow(
                                     Modifier
                                 },
                             )
-                            .then(
-                                if (!item.weight.isNaN()) {
-                                    Modifier.weight(item.weight)
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .height(AperireButtonGroupDefaults.ItemHeight)
+                            .height(ButtonItemHeight)
 
                         ToggleButton(
                             checked = item.selected,
@@ -375,6 +585,10 @@ private fun StandardButtonGroupRow(
     }
 }
 
+// endregion
+
+// region 3. 按钮视觉与弹性留白容器
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun defaultButtonGroupColors() = ToggleButtonDefaults.toggleButtonColors(
@@ -393,15 +607,11 @@ private fun ButtonGroupItemContent(
     softWrap: Boolean,
 ) {
     val hasAnyIcon = item.icon != null || item.customIcon != null
-    val idealStart = if (hasAnyIcon) {
-        AperireButtonGroupDefaults.IdealStartPaddingWithIcon
-    } else {
-        AperireButtonGroupDefaults.IdealHorizontalPadding
-    }
+    val idealStart = if (hasAnyIcon) IdealStartPaddingWithIcon else IdealHorizontalPadding
     FlexiblePaddingContent(
         idealStartPadding = idealStart,
-        idealEndPadding = AperireButtonGroupDefaults.IdealHorizontalPadding,
-        minHorizontalPadding = AperireButtonGroupDefaults.MinHorizontalPadding,
+        idealEndPadding = IdealHorizontalPadding,
+        minHorizontalPadding = MinHorizontalPadding,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (item.customIcon != null) {
@@ -476,7 +686,49 @@ private fun FlexiblePaddingContent(
 
 // endregion
 
-// region 3. 辅助契约与形状计算
+// region 4. 辅助契约与纯函数计算
+
+internal data class KeepAliveLayerState(
+    val alpha: Float,
+    val translationX: Float,
+)
+
+/** 将单一转场进度映射到两段式透明与横向偏移，快退慢进避免新旧层叠糊影。 */
+internal fun resolveKeepAliveLayerState(
+    progress: Float,
+    isEntering: Boolean,
+    slideRatio: Float,
+    direction: Int,
+    containerWidthPx: Int,
+): KeepAliveLayerState {
+    val clamped = progress.coerceIn(0f, 1f)
+    val maxOffset = containerWidthPx * slideRatio * direction
+    return if (isEntering) {
+        val enterFraction = ((clamped - KeepAliveEnterStartProgress) / (1f - KeepAliveEnterStartProgress))
+            .coerceIn(0f, 1f)
+        KeepAliveLayerState(
+            alpha = enterFraction,
+            translationX = maxOffset * (1f - enterFraction),
+        )
+    } else {
+        val exitFraction = (clamped / KeepAliveExitEndProgress).coerceIn(0f, 1f)
+        KeepAliveLayerState(
+            alpha = 1f - exitFraction,
+            translationX = -maxOffset * exitFraction,
+        )
+    }
+}
+
+private fun SwitchSizeMode.toIntSizeSpec(): FiniteAnimationSpec<IntSize>? = when (this) {
+    SwitchSizeMode.Smooth -> MotionTokens.SmoothPlacementIntSize
+    SwitchSizeMode.Snappy -> MotionTokens.SnappyNoBounceIntSize
+    SwitchSizeMode.Instant -> null
+}
+
+private fun SwitchSizeMode.toFloatSpec(): FiniteAnimationSpec<Float> = when (this) {
+    SwitchSizeMode.Smooth -> MotionTokens.SmoothPlacementFloat
+    SwitchSizeMode.Snappy, SwitchSizeMode.Instant -> MotionTokens.SnappyPlacementFloat
+}
 
 internal fun resolveFlexibleContentMaxWidth(
     availableMaxWidth: Int,
@@ -514,21 +766,20 @@ internal fun resolveFlexibleHorizontalLayout(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun connectedButtonShapes(index: Int, count: Int): ToggleButtonShapes = when {
+private fun connectedButtonShapes(index: Int, count: Int): ToggleButtonShapes = when {
     count <= 1 -> ToggleButtonDefaults.shapes()
     index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
     index == count - 1 -> ButtonGroupDefaults.connectedTrailingButtonShapes()
     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
 }
 
-internal data class ButtonGroupItemData(
+private data class ButtonGroupItemData(
     val label: String,
     val selected: Boolean,
     val onClick: () -> Unit,
     val icon: ImageVector? = null,
     val customIcon: (@Composable () -> Unit)? = null,
     val enabled: Boolean = true,
-    val weight: Float = Float.NaN,
     val key: Any? = null,
 )
 
