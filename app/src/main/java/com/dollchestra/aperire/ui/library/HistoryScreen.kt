@@ -9,15 +9,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.LocalFlorist
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +39,7 @@ import com.dollchestra.aperire.domain.library.ReadingTimeOfDay
 import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.ui.components.history.HistoryBotanicalBackdrop
 import com.dollchestra.aperire.ui.components.history.HistoryBotanicalForeground
+import com.dollchestra.aperire.ui.components.history.HistoryCalendarSheet
 import com.dollchestra.aperire.ui.components.history.HistoryStatsHeroCard
 import com.dollchestra.aperire.ui.components.history.HistoryZineCallbacks
 import com.dollchestra.aperire.ui.components.history.historyZineItems
@@ -44,8 +52,14 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
 import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 private const val FALLBACK_ZINE_ITEM_HEIGHT_PX = 280f
+private const val HERO_CARD_ITEM_COUNT = 1
+private const val SMOOTH_JUMP_MAX_DISTANCE = 12
+private const val PRE_SNAP_ITEM_OFFSET = 4
+private const val ZINE_SPREAD_KEY_PREFIX = "zine_spread_"
 
 @Composable
 fun HistoryScreen(
@@ -90,6 +104,7 @@ fun HistoryContent(
     isAmbientActive: Boolean = true,
 ) {
     val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
     val formatters = rememberZineDateFormatters()
     val zineCallbacks = remember(progressMap, onOpenBook, onPrewarmBook, onOpenBookDetail) {
         HistoryZineCallbacks(
@@ -105,6 +120,8 @@ fun HistoryContent(
     val ambientSecondsState = rememberHistoryAtmosphereClock(isAmbientActive = isAmbientActive)
     val latestTimeOfDay = timeline.firstOrNull()?.nodes?.firstOrNull()?.timeOfDay
         ?: ReadingTimeOfDay.Day
+    var showCalendarSheet by remember { mutableStateOf(false) }
+    var calendarFocusedEpochDay by remember { mutableStateOf<Long?>(null) }
 
     // 缓存已滚过条目的实测像素高度，确保变高 Zine 跨栏滚动视差连续平滑且不触发重组。
     LaunchedEffect(listState, timeline) {
@@ -128,7 +145,20 @@ fun HistoryContent(
     AperireScaffold(
         title = stringResource(R.string.history_title),
         tier = AperireTopBarTier.Primary,
-        actions = actions,
+        actions = {
+            IconButton(
+                onClick = {
+                    calendarFocusedEpochDay = resolveFocusedEpochDay(listState, timeline)
+                    showCalendarSheet = true
+                },
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CalendarMonth,
+                    contentDescription = stringResource(R.string.history_calendar_open),
+                )
+            }
+            actions()
+        },
         featherEnabled = true,
         bottomInset = AperireBottomInset.MainFloatingBar,
         contentHorizontalPadding = 0.dp,
@@ -202,6 +232,55 @@ fun HistoryContent(
             }
         }
     }
+
+    if (showCalendarSheet) {
+        HistoryCalendarSheet(
+            timeline = timeline,
+            focusedEpochDay = calendarFocusedEpochDay,
+            atmosphereTimeOfDay = latestTimeOfDay,
+            onJumpToDay = { targetEpochDay ->
+                showCalendarSheet = false
+                val targetClusterIndex = timeline
+                    .asSequence()
+                    .filter { it.nodes.isNotEmpty() }
+                    .indexOfFirst { it.dateEpochDay == targetEpochDay }
+                if (targetClusterIndex >= 0) {
+                    val targetItemIndex = HERO_CARD_ITEM_COUNT + targetClusterIndex
+                    coroutineScope.launch {
+                        val currentIndex = listState.firstVisibleItemIndex
+                        if (abs(currentIndex - targetItemIndex) > SMOOTH_JUMP_MAX_DISTANCE) {
+                            val preSnapIndex = if (targetItemIndex > currentIndex) {
+                                (targetItemIndex - PRE_SNAP_ITEM_OFFSET).coerceAtLeast(0)
+                            } else {
+                                (targetItemIndex + PRE_SNAP_ITEM_OFFSET).coerceAtMost(timeline.size)
+                            }
+                            listState.scrollToItem(preSnapIndex)
+                        }
+                        listState.animateScrollToItem(index = targetItemIndex)
+                    }
+                }
+            },
+            onDismissRequest = { showCalendarSheet = false },
+        )
+    }
+}
+
+private fun resolveFocusedEpochDay(
+    listState: LazyListState,
+    timeline: List<ReadingDayCluster>,
+): Long? {
+    if (timeline.isEmpty()) return null
+    val layout = listState.layoutInfo
+    val spreadItems = layout.visibleItemsInfo.filter { info ->
+        (info.key as? String)?.startsWith(ZINE_SPREAD_KEY_PREFIX) == true
+    }
+    val preferred = spreadItems.firstOrNull { info ->
+        info.offset + info.size > layout.viewportStartOffset + 120
+    } ?: spreadItems.firstOrNull()
+    val parsedEpochDay = (preferred?.key as? String)
+        ?.removePrefix(ZINE_SPREAD_KEY_PREFIX)
+        ?.toLongOrNull()
+    return parsedEpochDay ?: timeline.firstOrNull()?.dateEpochDay
 }
 
 @Preview(showBackground = true)

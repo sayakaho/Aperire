@@ -154,6 +154,7 @@ data class ReadingStatisticsSummary(
     val todaySessions: List<DayReadingSessionSpan> = emptyList(),
     val activeEpochDays: Set<Long> = emptySet(),
     val activeYearMonths: Set<Int> = emptySet(),
+    val dailyDurationsMs: Map<Long, Long> = emptyMap(),
     val yearlyDurationsMs: Map<Int, Long> = emptyMap()
 ) {
     fun rankingsFor(period: StatsPeriod): PeriodReadingRankings =
@@ -484,6 +485,7 @@ fun calculateReadingStatistics(
         todaySessions = anchorDaySessions,
         activeEpochDays = activeEpochDays,
         activeYearMonths = activeYearMonths,
+        dailyDurationsMs = durationByEpochDay.filterValues { it > 0L },
         yearlyDurationsMs = yearlyDurationsMs
     )
 }
