@@ -53,6 +53,8 @@ app/schemas/
 # Local/ephemeral Claude Code & agent files
 .claude/worktrees/
 .claude/settings.local.json
+*.local.md
+*.local.json
 
 # Local/ephemeral prototypes, audit reports & scratch docs
 docs/_local/
