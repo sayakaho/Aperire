@@ -19,6 +19,7 @@ import com.dollchestra.aperire.data.repository.AppUpdateRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
+import com.dollchestra.aperire.data.repository.UserAvatarRepository
 import com.dollchestra.aperire.data.storage.LocalAutoBackupManager
 import com.dollchestra.aperire.data.storage.StorageInspector
 import com.dollchestra.aperire.data.tts.TtsPlaybackController
@@ -55,6 +56,13 @@ object AppDataRegistry {
         val bookManagementSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { BookManagementSettingsStore(context) }
         val webDavConfigStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { WebDavConfigStore(context) }
         val googleAccountStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { GoogleAccountStore(context) }
+        val userAvatarRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            UserAvatarRepository(
+                context = context,
+                googleAccountStore = googleAccountStore,
+                httpClient = sharedOkHttpClient
+            )
+        }
         val syncSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { SyncSettingsStore(context) }
         val localBackupSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { LocalBackupSettingsStore(context) }
         val remoteAssetSynchronizer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -144,6 +152,8 @@ object AppDataRegistry {
     fun webDavConfigStore(context: Context): WebDavConfigStore = holder(context).webDavConfigStore
 
     fun googleAccountStore(context: Context): GoogleAccountStore = holder(context).googleAccountStore
+
+    fun userAvatarRepository(context: Context): UserAvatarRepository = holder(context).userAvatarRepository
 
     fun googleAuthManager(context: Context): GoogleAuthManager = holder(context).googleAuthManager
 

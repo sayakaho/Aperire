@@ -198,6 +198,14 @@
     <!-- アカウントとクラウド同期 (Cloud Sync & Accounts) -->
     <string name="accounts_title">クラウド同期</string>
     <string name="accounts_user_guest">未接続</string>
+    <string name="accounts_avatar_edit">アバターを変更</string>
+    <string name="accounts_avatar_sheet_title">アバター</string>
+    <string name="accounts_avatar_choose_photo">写真を選択</string>
+    <string name="accounts_avatar_choose_photo_desc">端末の画像からアバターを設定</string>
+    <string name="accounts_avatar_use_google">Google アカウントのアバターを使用</string>
+    <string name="accounts_avatar_use_google_desc">カスタムアバターを削除し、Google アカウントの画像に戻す</string>
+    <string name="accounts_avatar_reset_default">カスタムアバターを削除</string>
+    <string name="accounts_avatar_reset_default_desc">デフォルトのアバターアイコンに戻す</string>
     <string name="accounts_no_service_connected">クラウドサービス未接続</string>
     <string name="accounts_status_connecting">接続テスト中…</string>
     <string name="accounts_section_services">クラウドサービスの選択</string>
@@ -309,5 +317,9 @@
     <string name="accounts_msg_sync_failed">同期に失敗しました: %1$s</string>
     <string name="accounts_error_unknown">不明なエラー</string>
     <string name="accounts_error_google_auth_incomplete">Google ドライブの認証が完了していません</string>
+    <string name="accounts_msg_avatar_updated">アバターを更新しました</string>
+    <string name="accounts_msg_avatar_reverted_google">Google アカウントのアバターに戻しました</string>
+    <string name="accounts_msg_avatar_cleared">カスタムアバターを削除しました</string>
+    <string name="accounts_msg_avatar_update_failed">アバターを更新できませんでした</string>
     <string name="about_version_label">Aperire バージョン</string>
 </resources>

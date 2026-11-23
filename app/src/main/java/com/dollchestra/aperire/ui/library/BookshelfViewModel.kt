@@ -10,8 +10,6 @@ import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
-import com.dollchestra.aperire.domain.system.GoogleAccountProfile
-import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfInspectionResult
@@ -25,7 +23,6 @@ import com.dollchestra.aperire.domain.library.CloudSyncOutcome
 import com.dollchestra.aperire.domain.library.matchesBookshelfQuery
 import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import androidx.compose.runtime.Immutable
-import com.dollchestra.aperire.ui.designsystem.kit.preloadAvatarBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -82,21 +79,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val bookLibraryService = AppDataRegistry.bookLibraryService(application)
     private val settingsStore = AppDataRegistry.bookshelfSettingsStore(application)
     private val bookManagementStore = AppDataRegistry.bookManagementSettingsStore(application)
-    private val webDavConfigStore = AppDataRegistry.webDavConfigStore(application)
-    private val googleAccountStore = AppDataRegistry.googleAccountStore(application)
     private val cloudSyncRepository = AppDataRegistry.cloudSyncRepository(application)
-
-    val webDavConfig: StateFlow<WebDavConfig> = webDavConfigStore.configFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = WebDavConfig()
-    )
-
-    val googleProfile: StateFlow<GoogleAccountProfile> = googleAccountStore.profileFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = GoogleAccountProfile()
-    )
 
     private val _isInitialDataLoaded = MutableStateFlow(false)
     val isInitialDataLoaded: StateFlow<Boolean> = _isInitialDataLoaded.asStateFlow()
@@ -139,11 +122,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     init {
-        viewModelScope.launch {
-            googleProfile.collect { profile ->
-                preloadAvatarBitmap(getApplication(), profile.profilePictureUri)
-            }
-        }
         viewModelScope.launch {
             // 响应式监听全量书籍与分类过滤设置（统一依用户排序规则产出，避免阶段性排序冲突导致的列表锚点滚动跳跃）
             combine(

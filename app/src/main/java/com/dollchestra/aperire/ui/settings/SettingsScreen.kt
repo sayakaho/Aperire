@@ -34,6 +34,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
+import com.dollchestra.aperire.domain.system.UserAvatar
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.system.resolveUserProfile
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
@@ -92,6 +93,7 @@ sealed interface SettingsAction {
 fun SettingsScreen(
     googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
     webDavConfig: WebDavConfig = WebDavConfig(),
+    userAvatar: UserAvatar = UserAvatar.DEFAULT,
     onNavigateToCategory: (SettingsCategory) -> Unit = {},
     onAccountClick: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
@@ -108,6 +110,7 @@ fun SettingsScreen(
     SettingsContent(
         googleProfile = googleProfile,
         webDavConfig = webDavConfig,
+        userAvatar = userAvatar,
         onAction = handleAction,
         actions = actions,
     )
@@ -117,6 +120,7 @@ fun SettingsScreen(
 fun SettingsContent(
     googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
     webDavConfig: WebDavConfig = WebDavConfig(),
+    userAvatar: UserAvatar = UserAvatar.DEFAULT,
     onAction: (SettingsAction) -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
     modifier: Modifier = Modifier
@@ -141,6 +145,7 @@ fun SettingsContent(
                     SettingsAccountCard(
                         googleProfile = googleProfile,
                         webDavConfig = webDavConfig,
+                        userAvatar = userAvatar,
                         onClick = { onAction(SettingsAction.OpenAccount) }
                     )
                 }
@@ -170,10 +175,11 @@ fun SettingsContent(
 private fun SettingsAccountCard(
     googleProfile: GoogleAccountProfile,
     webDavConfig: WebDavConfig,
+    userAvatar: UserAvatar,
     onClick: () -> Unit
 ) {
-    val userProfile = remember(googleProfile, webDavConfig) {
-        resolveUserProfile(googleProfile, webDavConfig)
+    val userProfile = remember(googleProfile, webDavConfig, userAvatar) {
+        resolveUserProfile(googleProfile, webDavConfig, userAvatar)
     }
 
     val hasLoggedInService = googleProfile.isConfigured || webDavConfig.isValid
@@ -188,7 +194,7 @@ private fun SettingsAccountCard(
         onClick = onClick,
         leadingContent = {
             ExpressiveUserAvatar(
-                avatarUri = userProfile.avatarUri,
+                avatar = userProfile.avatar,
                 size = 44.dp,
                 enableCookieShape = false,
                 isConfigured = userProfile.isConfigured

@@ -10,12 +10,33 @@ enum class CloudServiceType {
     GoogleDrive
 }
 
+enum class AvatarSource {
+    Default,
+    Custom,
+    Google
+}
+
 /**
- * 用户全局统一身份与档案数据模型。
+ * 头像路径约定为应用私有沙盒 `filesDir` 下的相对路径（如 `avatars/custom_*.webp`）。
  */
+data class UserAvatar(
+    val localPath: String? = null,
+    val source: AvatarSource = AvatarSource.Default
+) {
+    val isCustom: Boolean
+        get() = source == AvatarSource.Custom && !localPath.isNullOrBlank()
+
+    val hasImage: Boolean
+        get() = !localPath.isNullOrBlank()
+
+    companion object {
+        val DEFAULT = UserAvatar()
+    }
+}
+
 data class UserProfile(
     val displayName: String = "",
-    val avatarUri: String? = null,
+    val avatar: UserAvatar = UserAvatar.DEFAULT,
     val serviceType: CloudServiceType? = null
 ) {
     val isConfigured: Boolean
@@ -64,18 +85,20 @@ data class WebDavConfig(
 
 fun resolveUserProfile(
     googleProfile: GoogleAccountProfile,
-    webDavConfig: WebDavConfig
+    webDavConfig: WebDavConfig,
+    avatar: UserAvatar = UserAvatar.DEFAULT
 ): UserProfile = when {
     googleProfile.isConfigured -> UserProfile(
         displayName = googleProfile.displayName.ifBlank { googleProfile.email },
-        avatarUri = googleProfile.profilePictureUri,
+        avatar = avatar,
         serviceType = CloudServiceType.GoogleDrive
     )
     webDavConfig.isValid -> UserProfile(
         displayName = webDavConfig.username,
+        avatar = avatar,
         serviceType = CloudServiceType.WebDAV
     )
-    else -> UserProfile()
+    else -> UserProfile(avatar = avatar)
 }
 
 @Serializable

@@ -1,9 +1,11 @@
 package com.dollchestra.aperire.ui.settings
 
 import android.app.Activity
+import android.net.Uri
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,10 +24,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
@@ -38,6 +44,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
@@ -91,10 +98,13 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 
 // region 1. 入口与交互契约
 
 sealed interface AccountsAction {
+    data class UpdateCustomAvatar(val uri: Uri) : AccountsAction
+    data object ClearCustomAvatar : AccountsAction
     data class SelectCloudService(val service: CloudServiceType) : AccountsAction
     data class UpdateServerUrl(val url: String) : AccountsAction
     data class UpdateUsername(val username: String) : AccountsAction
@@ -153,6 +163,8 @@ fun AccountsSettingsScreen(
         onAction = { action ->
             when (action) {
                 AccountsAction.NavigateBack -> onBack()
+                is AccountsAction.UpdateCustomAvatar -> viewModel.updateCustomAvatar(action.uri)
+                AccountsAction.ClearCustomAvatar -> viewModel.clearCustomAvatar()
                 is AccountsAction.SelectCloudService -> viewModel.onSelectCloudService(action.service)
                 is AccountsAction.UpdateServerUrl -> viewModel.onServerUrlChange(action.url)
                 is AccountsAction.UpdateUsername -> viewModel.onUsernameChange(action.username)
@@ -203,9 +215,23 @@ fun AccountsSettingsContent(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val context = LocalContext.current
+    var showAvatarActionsSheet by remember { mutableStateOf(false) }
     var showUploadScopeSheet by remember { mutableStateOf(false) }
     var showRestoreScopeSheet by remember { mutableStateOf(false) }
     var showAutoSyncScopeSheet by remember { mutableStateOf(false) }
+
+    val avatarPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onAction(AccountsAction.UpdateCustomAvatar(uri))
+        }
+    }
+    val launchAvatarPicker = {
+        avatarPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
 
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -234,6 +260,15 @@ fun AccountsSettingsContent(
             item(key = "account_hero", contentType = "hero") {
                 AccountProfileHero(
                     uiState = uiState,
+                    onAvatarClick = {
+                        if (!uiState.isUpdatingAvatar) {
+                            if (uiState.userProfile.avatar.isCustom) {
+                                showAvatarActionsSheet = true
+                            } else {
+                                launchAvatarPicker()
+                            }
+                        }
+                    },
                     modifier = Modifier.padding(bottom = 16.dp)
                 )
             }
@@ -426,6 +461,21 @@ fun AccountsSettingsContent(
         }
     }
 
+    if (showAvatarActionsSheet) {
+        AvatarActionsBottomSheet(
+            hasGoogleAccount = uiState.googleProfile.isConfigured,
+            onChoosePhoto = {
+                showAvatarActionsSheet = false
+                launchAvatarPicker()
+            },
+            onResetAvatar = {
+                showAvatarActionsSheet = false
+                onAction(AccountsAction.ClearCustomAvatar)
+            },
+            onDismissRequest = { showAvatarActionsSheet = false }
+        )
+    }
+
     if (showUploadScopeSheet) {
         DataScopeBottomSheet(
             scope = uiState.syncSettings.toDataScopeOptions(),
@@ -471,6 +521,7 @@ fun AccountsSettingsContent(
 @Composable
 private fun AccountProfileHero(
     uiState: AccountsUiState,
+    onAvatarClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -541,11 +592,14 @@ private fun AccountProfileHero(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         ExpressiveUserAvatar(
-            avatarUri = uiState.userProfile.avatarUri,
+            avatar = uiState.userProfile.avatar,
             size = 92.dp,
             isHeartbeating = isHeartbeating,
             enableCookieShape = true,
-            isConfigured = uiState.userProfile.isConfigured
+            isConfigured = uiState.userProfile.isConfigured,
+            showEditBadge = true,
+            contentDescription = stringResource(R.string.accounts_avatar_edit),
+            onClick = onAvatarClick
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -620,6 +674,69 @@ private fun AccountProfileHero(
                 color = MaterialTheme.colorScheme.outline,
                 textAlign = TextAlign.Center
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AvatarActionsBottomSheet(
+    hasGoogleAccount: Boolean,
+    onChoosePhoto: () -> Unit,
+    onResetAvatar: () -> Unit,
+    onDismissRequest: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        shape = SheetShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.accounts_avatar_sheet_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(bottom = 16.dp)
+            )
+
+            SegmentedGroup {
+                item {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.accounts_avatar_choose_photo),
+                        subtitle = stringResource(R.string.accounts_avatar_choose_photo_desc),
+                        icon = Icons.Default.PhotoLibrary,
+                        onClick = onChoosePhoto
+                    )
+                }
+                item {
+                    SegmentedNavigationItem(
+                        title = stringResource(
+                            if (hasGoogleAccount) {
+                                R.string.accounts_avatar_use_google
+                            } else {
+                                R.string.accounts_avatar_reset_default
+                            }
+                        ),
+                        subtitle = stringResource(
+                            if (hasGoogleAccount) {
+                                R.string.accounts_avatar_use_google_desc
+                            } else {
+                                R.string.accounts_avatar_reset_default_desc
+                            }
+                        ),
+                        icon = if (hasGoogleAccount) Icons.Default.RestartAlt else Icons.Default.DeleteOutline,
+                        onClick = onResetAvatar
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }

@@ -21,11 +21,15 @@ class CloudSyncTest {
             username = "webdav_user",
             password = "pwd"
         )
+        val avatar = UserAvatar(
+            localPath = "avatars/google_abc123.webp",
+            source = AvatarSource.Google
+        )
 
-        val profile = resolveUserProfile(google, webDav)
+        val profile = resolveUserProfile(google, webDav, avatar)
 
         assertEquals("Sayaka Miki", profile.displayName)
-        assertEquals("https://lh3.googleusercontent.com/avatar.jpg", profile.avatarUri)
+        assertEquals(avatar, profile.avatar)
         assertEquals(CloudServiceType.GoogleDrive, profile.serviceType)
         assertTrue(profile.isConfigured)
     }
@@ -37,32 +41,42 @@ class CloudSyncTest {
         val profile = resolveUserProfile(google, WebDavConfig())
 
         assertEquals("madoka@example.com", profile.displayName)
+        assertEquals(UserAvatar.DEFAULT, profile.avatar)
         assertEquals(CloudServiceType.GoogleDrive, profile.serviceType)
     }
 
     @Test
-    fun resolveUserProfile_whenOnlyWebDavConfigured_usesWebDavUsername() {
+    fun resolveUserProfile_whenOnlyWebDavConfigured_usesWebDavUsernameAndRetainsCustomAvatar() {
         val google = GoogleAccountProfile()
         val webDav = WebDavConfig(
             serverUrl = "https://dav.example.com",
             username = "madoka",
             password = "pwd"
         )
+        val customAvatar = UserAvatar(
+            localPath = "avatars/custom_1001.webp",
+            source = AvatarSource.Custom
+        )
 
-        val profile = resolveUserProfile(google, webDav)
+        val profile = resolveUserProfile(google, webDav, customAvatar)
 
         assertEquals("madoka", profile.displayName)
-        assertNull(profile.avatarUri)
+        assertEquals(customAvatar, profile.avatar)
+        assertTrue(profile.avatar.isCustom)
         assertEquals(CloudServiceType.WebDAV, profile.serviceType)
         assertTrue(profile.isConfigured)
     }
 
     @Test
-    fun resolveUserProfile_whenNeitherConfigured_fallsBackToGuest() {
-        val profile = resolveUserProfile(GoogleAccountProfile(), WebDavConfig())
+    fun resolveUserProfile_whenNeitherConfigured_fallsBackToGuestAndRetainsCustomAvatar() {
+        val customAvatar = UserAvatar(
+            localPath = "avatars/custom_2002.webp",
+            source = AvatarSource.Custom
+        )
+        val profile = resolveUserProfile(GoogleAccountProfile(), WebDavConfig(), customAvatar)
 
         assertEquals("", profile.displayName)
-        assertNull(profile.avatarUri)
+        assertEquals(customAvatar, profile.avatar)
         assertNull(profile.serviceType)
         assertFalse(profile.isConfigured)
     }

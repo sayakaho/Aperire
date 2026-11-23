@@ -86,11 +86,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.domain.system.GoogleAccountProfile
+import com.dollchestra.aperire.domain.system.UserAvatar
+import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveDockTabItem
@@ -312,8 +316,12 @@ fun MainScreen(
         )
     }
 
-    val googleProfile by bookshelfViewModel.googleProfile.collectAsState()
-    val webDavConfig by bookshelfViewModel.webDavConfig.collectAsState()
+    val googleAccountStore = remember(context) { AppDataRegistry.googleAccountStore(context.applicationContext) }
+    val webDavConfigStore = remember(context) { AppDataRegistry.webDavConfigStore(context.applicationContext) }
+    val userAvatarRepository = remember(context) { AppDataRegistry.userAvatarRepository(context.applicationContext) }
+    val googleProfile by googleAccountStore.profileFlow.collectAsStateWithLifecycle(initialValue = GoogleAccountProfile())
+    val webDavConfig by webDavConfigStore.configFlow.collectAsStateWithLifecycle(initialValue = WebDavConfig())
+    val userAvatar by userAvatarRepository.avatarFlow.collectAsStateWithLifecycle(initialValue = UserAvatar.DEFAULT)
     val tabSaveableStateHolder = rememberSaveableStateHolder()
 
     val appearanceStore = remember(context) { AppDataRegistry.appearanceSettingsStore(context.applicationContext) }
@@ -519,6 +527,7 @@ fun MainScreen(
                                     MainNavTab.Settings -> SettingsScreen(
                                         googleProfile = googleProfile,
                                         webDavConfig = webDavConfig,
+                                        userAvatar = userAvatar,
                                         onNavigateToCategory = onNavigateToSettingsCategory,
                                         onAccountClick = onAccountClick,
                                         actions = themeToggleAction,

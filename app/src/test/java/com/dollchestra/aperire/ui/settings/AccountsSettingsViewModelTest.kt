@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.settings
 
 import android.content.Context
+import android.net.Uri
 import android.os.Looper
 import androidx.lifecycle.SavedStateHandle
 import com.dollchestra.aperire.data.AppDataRegistry
@@ -14,6 +15,9 @@ import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
 import com.dollchestra.aperire.data.remote.sync.RemoteAssetSynchronizer
 import com.dollchestra.aperire.data.remote.webdav.WebDavClient
+import com.dollchestra.aperire.data.repository.AvatarImageEncoder
+import com.dollchestra.aperire.data.repository.UserAvatarRepository
+import com.dollchestra.aperire.domain.system.AvatarSource
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
@@ -58,6 +62,7 @@ class AccountsSettingsViewModelTest {
     private lateinit var context: Context
     private lateinit var webDavConfigStore: WebDavConfigStore
     private lateinit var googleAccountStore: GoogleAccountStore
+    private lateinit var userAvatarRepository: UserAvatarRepository
     private lateinit var syncSettingsStore: SyncSettingsStore
 
     private var mockWebDavCode = 200
@@ -68,9 +73,35 @@ class AccountsSettingsViewModelTest {
         webDavConfigStore = WebDavConfigStore(context)
         googleAccountStore = GoogleAccountStore(context)
         syncSettingsStore = SyncSettingsStore(context)
+        userAvatarRepository = UserAvatarRepository(
+            context = context,
+            googleAccountStore = googleAccountStore,
+            httpClient = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body("avatar".toResponseBody("image/webp".toMediaType()))
+                        .build()
+                }
+                .build(),
+            imageEncoder = object : AvatarImageEncoder {
+                override fun encodeUriToSquareWebp(sourceUri: Uri, outputFile: java.io.File, targetSizePx: Int) {
+                    outputFile.writeBytes("custom".toByteArray())
+                }
+
+                override fun encodeBytesToSquareWebp(bytes: ByteArray, outputFile: java.io.File, targetSizePx: Int) {
+                    outputFile.writeBytes(bytes)
+                }
+            },
+            autoSyncGoogleAvatar = false
+        )
         runBlocking {
             webDavConfigStore.clearConfig()
             googleAccountStore.clearProfile()
+            userAvatarRepository.clearCustomAvatar()
         }
         mockWebDavCode = 200
     }
@@ -117,6 +148,7 @@ class AccountsSettingsViewModelTest {
             repository = repository,
             webDavConfigStore = webDavConfigStore,
             googleAccountStore = googleAccountStore,
+            userAvatarRepository = userAvatarRepository,
             syncSettingsStore = syncSettingsStore,
             googleAuthManager = GoogleAuthManager(context)
         )
@@ -352,6 +384,39 @@ class AccountsSettingsViewModelTest {
 
         assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.googleDriveState)
         assertFalse(viewModel.uiState.value.googleProfile.isConfigured)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun updateAndClearCustomAvatar_fallsBackToGoogleAvatarInUiState() = runBlocking {
+        googleAccountStore.saveProfile(
+            GoogleAccountProfile(
+                email = "reader@gmail.com",
+                displayName = "Reader",
+                profilePictureUri = "https://lh3.googleusercontent.com/a/pic=s96-c",
+                isConnected = true
+            )
+        )
+        val viewModel = createViewModel()
+        val collectJob = launch(Dispatchers.Unconfined) {
+            viewModel.uiState.collect {}
+        }
+        drainMain(20)
+
+        assertEquals(AvatarSource.Google, viewModel.uiState.value.userProfile.avatar.source)
+
+        viewModel.updateCustomAvatar(Uri.parse("content://media/picker/42"))
+        drainMain(20)
+
+        assertEquals(AvatarSource.Custom, viewModel.uiState.value.userProfile.avatar.source)
+        assertTrue(viewModel.uiState.value.userProfile.avatar.isCustom)
+
+        viewModel.clearCustomAvatar()
+        drainMain(20)
+
+        assertEquals(AvatarSource.Google, viewModel.uiState.value.userProfile.avatar.source)
+        assertFalse(viewModel.uiState.value.userProfile.avatar.isCustom)
 
         collectJob.cancel()
     }

@@ -198,6 +198,14 @@
     <!-- Cloud Sync & Accounts -->
     <string name="accounts_title">Cloud Sync</string>
     <string name="accounts_user_guest">Not Connected</string>
+    <string name="accounts_avatar_edit">Change avatar</string>
+    <string name="accounts_avatar_sheet_title">Avatar</string>
+    <string name="accounts_avatar_choose_photo">Choose photo</string>
+    <string name="accounts_avatar_choose_photo_desc">Pick a local image as your profile picture</string>
+    <string name="accounts_avatar_use_google">Use Google account avatar</string>
+    <string name="accounts_avatar_use_google_desc">Remove custom avatar and fall back to your signed-in Google picture</string>
+    <string name="accounts_avatar_reset_default">Remove custom avatar</string>
+    <string name="accounts_avatar_reset_default_desc">Restore the default avatar icon</string>
     <string name="accounts_no_service_connected">No cloud service connected</string>
     <string name="accounts_status_connecting">Testing connection…</string>
     <string name="accounts_section_services">Select Cloud Service</string>
@@ -309,5 +317,9 @@
     <string name="accounts_msg_sync_failed">Sync failed: %1$s</string>
     <string name="accounts_error_unknown">Unknown error</string>
     <string name="accounts_error_google_auth_incomplete">Google Drive authorization was not completed</string>
+    <string name="accounts_msg_avatar_updated">Avatar updated</string>
+    <string name="accounts_msg_avatar_reverted_google">Restored Google account avatar</string>
+    <string name="accounts_msg_avatar_cleared">Custom avatar removed</string>
+    <string name="accounts_msg_avatar_update_failed">Unable to update avatar</string>
     <string name="about_version_label">Aperire Version</string>
 </resources>

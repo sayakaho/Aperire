@@ -2,6 +2,7 @@ package com.dollchestra.aperire.ui.settings
 
 import android.app.Application
 import android.app.PendingIntent
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
@@ -18,11 +19,13 @@ import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.google.GoogleSignInResult
 import com.dollchestra.aperire.data.remote.sync.CloudAutoSyncManager
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
+import com.dollchestra.aperire.data.repository.UserAvatarRepository
 import com.dollchestra.aperire.domain.system.AutoSyncInterval
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.SyncSettings
+import com.dollchestra.aperire.domain.system.UserAvatar
 import com.dollchestra.aperire.domain.system.UserProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.system.copyFromDataScope
@@ -71,6 +74,7 @@ data class AccountsUiState(
     val lastUploadTime: Long = 0L,
     val lastSyncTime: Long = 0L,
     val taskState: AccountTaskState = AccountTaskState.Idle,
+    val isUpdatingAvatar: Boolean = false,
     val pendingAuthIntent: PendingIntent? = null
 ) {
     val currentServiceState: SyncServiceState
@@ -86,6 +90,7 @@ class AccountsSettingsViewModel(
     private val repository: CloudSyncRepository,
     private val webDavConfigStore: WebDavConfigStore = AppDataRegistry.webDavConfigStore(application),
     private val googleAccountStore: GoogleAccountStore = AppDataRegistry.googleAccountStore(application),
+    private val userAvatarRepository: UserAvatarRepository = AppDataRegistry.userAvatarRepository(application),
     private val syncSettingsStore: SyncSettingsStore = AppDataRegistry.syncSettingsStore(application),
     private val googleAuthManager: GoogleAuthManager = AppDataRegistry.googleAuthManager(application),
     private val cloudAutoSyncManager: CloudAutoSyncManager = AppDataRegistry.cloudAutoSyncManager(application)
@@ -115,6 +120,7 @@ class AccountsSettingsViewModel(
     private val _webDavManualState = MutableStateFlow<SyncServiceState?>(null)
     private val _googleDriveState = MutableStateFlow<SyncServiceState>(SyncServiceState.Disconnected)
     private val _pendingAuthIntent = MutableStateFlow<PendingIntent?>(null)
+    private val _isUpdatingAvatar = MutableStateFlow(false)
 
     private val webDavStateFlow: Flow<SyncServiceState> = combine(
         webDavConfigStore.configFlow,
@@ -145,6 +151,9 @@ class AccountsSettingsViewModel(
             _draftConfig.value = webDavConfigStore.configFlow.first()
         }
         viewModelScope.launch {
+            userAvatarRepository.syncGoogleAvatarIfNeeded()
+        }
+        viewModelScope.launch {
             googleAccountStore.profileFlow.collect { profile ->
                 if (!profile.isConfigured && _googleDriveState.value is SyncServiceState.Connected) {
                     _googleDriveState.value = SyncServiceState.Disconnected
@@ -167,6 +176,7 @@ class AccountsSettingsViewModel(
         val webDavState: SyncServiceState,
         val googleDriveState: SyncServiceState,
         val taskState: AccountTaskState,
+        val isUpdatingAvatar: Boolean,
         val pendingAuthIntent: PendingIntent?
     )
 
@@ -191,9 +201,10 @@ class AccountsSettingsViewModel(
         webDavStateFlow,
         _googleDriveState,
         _taskState,
+        _isUpdatingAvatar,
         _pendingAuthIntent
-    ) { webDav, google, task, authIntent ->
-        CloudStatus(webDav, google, task, authIntent)
+    ) { webDav, google, task, updatingAvatar, authIntent ->
+        CloudStatus(webDav, google, task, updatingAvatar, authIntent)
     }
 
     private val cloudTimesFlow: Flow<CloudTimes> = combine(
@@ -208,13 +219,15 @@ class AccountsSettingsViewModel(
     val uiState: StateFlow<AccountsUiState> = combine(
         cloudConfigsFlow,
         cloudStatusFlow,
-        cloudTimesFlow
-    ) { configs, status, times ->
+        cloudTimesFlow,
+        userAvatarRepository.avatarFlow
+    ) { configs, status, times, avatar ->
         val isGoogleSelected = configs.service == CloudServiceType.GoogleDrive
         AccountsUiState(
             userProfile = resolveUserProfile(
                 googleProfile = configs.googleProfile,
-                webDavConfig = configs.savedConfig
+                webDavConfig = configs.savedConfig,
+                avatar = avatar
             ),
             selectedService = configs.service,
             draftConfig = configs.draft,
@@ -226,6 +239,7 @@ class AccountsSettingsViewModel(
             lastUploadTime = if (isGoogleSelected) times.googleUp else times.webDavUp,
             lastSyncTime = if (isGoogleSelected) times.googleSync else times.webDavSync,
             taskState = status.taskState,
+            isUpdatingAvatar = status.isUpdatingAvatar,
             pendingAuthIntent = status.pendingAuthIntent
         )
     }.stateIn(
@@ -233,6 +247,47 @@ class AccountsSettingsViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = AccountsUiState()
     )
+
+    fun updateCustomAvatar(sourceUri: Uri) {
+        if (!_isUpdatingAvatar.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                userAvatarRepository.setCustomAvatar(sourceUri)
+                    .onSuccess { emitMessage(R.string.accounts_msg_avatar_updated) }
+                    .onFailure { err ->
+                        if (err is CancellationException) throw err
+                        emitMessage(R.string.accounts_msg_avatar_update_failed)
+                    }
+            } finally {
+                _isUpdatingAvatar.value = false
+            }
+        }
+    }
+
+    fun clearCustomAvatar() {
+        if (!_isUpdatingAvatar.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                val hasGoogleAccount = googleAccountStore.profileFlow.first().isConfigured
+                userAvatarRepository.clearCustomAvatar()
+                    .onSuccess {
+                        emitMessage(
+                            if (hasGoogleAccount) {
+                                R.string.accounts_msg_avatar_reverted_google
+                            } else {
+                                R.string.accounts_msg_avatar_cleared
+                            }
+                        )
+                    }
+                    .onFailure { err ->
+                        if (err is CancellationException) throw err
+                        emitMessage(R.string.accounts_msg_avatar_update_failed)
+                    }
+            } finally {
+                _isUpdatingAvatar.value = false
+            }
+        }
+    }
 
     fun onSelectCloudService(service: CloudServiceType) {
         _selectedService.value = service
