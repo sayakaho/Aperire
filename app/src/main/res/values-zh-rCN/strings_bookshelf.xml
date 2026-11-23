@@ -27,8 +27,8 @@
     <string name="bookshelf_book_action_set_category">设置分类</string>
     <string name="bookshelf_book_action_delete">移除书籍</string>
     <string name="bookshelf_delete_title">移除书籍</string>
-    <string name="bookshelf_delete_confirm">确定从书架移除《%1$s》吗？此操作不会删除本地源文件。</string>
-    <string name="bookshelf_delete_multiple_confirm">确定从书架移除选中的 %1$d 本书籍吗？此操作不会删除本地源文件。</string>
+    <string name="bookshelf_delete_confirm">确定从书架移除《%1$s》吗？此操作不会删除本地源文件，且会保留阅读历史、进度与书签，重新导入同一文件时将自动恢复。</string>
+    <string name="bookshelf_delete_multiple_confirm">确定从书架移除选中的 %1$d 本书籍吗？此操作不会删除本地源文件，且会保留阅读历史、进度与书签，重新导入同一文件时将自动恢复。</string>
     <string name="bookshelf_delete_batch_success">已移除 %1$d 本书籍</string>
     <string name="bookshelf_set_category_batch_success">已更新 %1$d 本书籍的分类</string>
 
@@ -116,6 +116,12 @@
     <string name="book_detail_reset_progress">重置阅读进度</string>
     <string name="book_detail_reset_confirm_title">重置阅读进度</string>
     <string name="book_detail_reset_confirm_msg">确定清空本书的阅读进度并回到开头吗？</string>
+    <string name="book_removed_from_shelf_badge">已移出</string>
+    <string name="book_purge_record_action">清除记录</string>
+    <string name="book_purge_confirm_title">清除阅读记录</string>
+    <string name="book_purge_confirm_msg">确定永久清除《%1$s》的全部阅读历史、进度、书签与封面缓存吗？此操作不可撤销。</string>
+    <string name="book_detail_removed_banner_title">已移出书架</string>
+    <string name="book_detail_removed_banner_desc">重新导入原文件即可继续阅读并自动恢复进度</string>
     <string name="book_detail_file_name">文件名</string>
     <string name="book_detail_file_size">文件大小</string>
     <string name="book_detail_file_format">文件格式</string>

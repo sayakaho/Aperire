@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.domain.library.BloomStage
 import com.dollchestra.aperire.domain.library.ReadingDayCluster
@@ -60,6 +61,7 @@ data class HistoryZineCallbacks(
     val onOpenBook: (Long, Int?, Boolean) -> Unit,
     val onPrewarmBook: ((Long, Boolean) -> Unit)? = null,
     val onOpenBookDetail: (Long) -> Unit,
+    val onRequestPurgeBook: (Book) -> Unit = {},
 )
 
 @Composable
@@ -342,6 +344,15 @@ private fun HistoryZineCallbacks.resolveNodeBinding(
     node: ReadingTimelineNode,
 ): Pair<Boolean, SpecimenNodeCallbacks> {
     val bookId = node.book.id
+    if (node.book.isRemovedFromShelf) {
+        val nodeCallbacks = SpecimenNodeCallbacks(
+            onPressDown = null,
+            onClick = { onOpenBookDetail(bookId) },
+            onOpenDetail = { onOpenBookDetail(bookId) },
+            onRequestPurge = { onRequestPurgeBook(node.book) },
+        )
+        return false to nodeCallbacks
+    }
     val resumeChapter = resumeChapterProvider(bookId)
     val openAsCover = node.book.isOpeningAsCover(resumeChapter)
     val nodeCallbacks = SpecimenNodeCallbacks(

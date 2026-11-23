@@ -114,9 +114,13 @@ data class Book(
     val createdAt: Long = System.currentTimeMillis(),
     val lastReadAt: Long = 0L,
     val fileLastModified: Long = 0L,
+    val removedAt: Long? = null,
     val tocJson: String? = null,
     val illustrationsJson: String? = null
 ) {
+    val isRemovedFromShelf: Boolean
+        get() = removedAt != null
+
     val tocTree: List<TocNode> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         if (!tocJson.isNullOrEmpty()) {
             try {

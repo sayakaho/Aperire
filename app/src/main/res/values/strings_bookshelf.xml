@@ -27,8 +27,8 @@
     <string name="bookshelf_book_action_set_category">Set Categories</string>
     <string name="bookshelf_book_action_delete">Remove Book</string>
     <string name="bookshelf_delete_title">Remove Book</string>
-    <string name="bookshelf_delete_confirm">Remove \"%1$s\" from bookshelf? Local source files will not be deleted.</string>
-    <string name="bookshelf_delete_multiple_confirm">Remove the selected %1$d books from bookshelf? Local source files will not be deleted.</string>
+    <string name="bookshelf_delete_confirm">Remove \"%1$s\" from bookshelf? Local source files will not be deleted, and your reading history, progress, and bookmarks will be preserved for future re-import.</string>
+    <string name="bookshelf_delete_multiple_confirm">Remove the selected %1$d books from bookshelf? Local source files will not be deleted, and your reading history, progress, and bookmarks will be preserved for future re-import.</string>
     <string name="bookshelf_delete_batch_success">Removed %1$d books</string>
     <string name="bookshelf_set_category_batch_success">Updated categories for %1$d books</string>
 
@@ -119,6 +119,12 @@
     <string name="book_detail_reset_progress">Reset Reading Progress</string>
     <string name="book_detail_reset_confirm_title">Reset Reading Progress</string>
     <string name="book_detail_reset_confirm_msg">Clear reading progress and return to the beginning?</string>
+    <string name="book_removed_from_shelf_badge">Off Shelf</string>
+    <string name="book_purge_record_action">Clear Records</string>
+    <string name="book_purge_confirm_title">Clear Reading Records</string>
+    <string name="book_purge_confirm_msg">Permanently clear all reading history, progress, bookmarks, and cover cache for \"%1$s\"? This cannot be undone.</string>
+    <string name="book_detail_removed_banner_title">Removed from Bookshelf</string>
+    <string name="book_detail_removed_banner_desc">Re-import the original file to resume reading and restore progress</string>
     <string name="book_detail_file_name">File Name</string>
     <string name="book_detail_file_size">File Size</string>
     <string name="book_detail_file_format">File Format</string>

@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.domain.stats.StatsPeriod
 import com.dollchestra.aperire.domain.stats.StatsRankDimension
@@ -54,6 +55,7 @@ import com.dollchestra.aperire.ui.components.stats.StatsDistributionCard
 import com.dollchestra.aperire.ui.components.stats.StatsTrendingSection
 import com.dollchestra.aperire.ui.components.stats.statsTopRankItems
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
+import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffoldDefaults
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
@@ -91,6 +93,7 @@ fun ReadingStatsScreen(
         onResetAnchorToToday = viewModel::resetStatsAnchorToToday,
         onBack = onBack,
         onOpenBookDetail = onOpenBookDetail,
+        onPurgeBook = viewModel::purgeBook,
         modifier = modifier,
     )
 }
@@ -105,6 +108,7 @@ fun ReadingStatsContent(
     onResetAnchorToToday: () -> Unit,
     onBack: () -> Unit,
     onOpenBookDetail: (Long) -> Unit,
+    onPurgeBook: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var selectedPeriod by remember { mutableStateOf(StatsPeriod.Week) }
@@ -112,6 +116,7 @@ fun ReadingStatsContent(
     var selectedRankDimension by rememberSaveable { mutableStateOf(StatsRankDimension.Books) }
     var expandedCreatorKey by rememberSaveable(contentPeriod) { mutableStateOf<String?>(null) }
     var expandedSeriesKey by rememberSaveable(contentPeriod) { mutableStateOf<String?>(null) }
+    var pendingPurgeBook by remember { mutableStateOf<Book?>(null) }
     val activeRankings = remember(summary, contentPeriod) { summary.rankingsFor(contentPeriod) }
     val activeDistribution = remember(summary, contentPeriod) { summary.distributionFor(contentPeriod) }
 
@@ -218,12 +223,27 @@ fun ReadingStatsContent(
                 },
                 skeuomorphicCover = skeuomorphicCover,
                 onOpenBookDetail = onOpenBookDetail,
+                onRequestPurgeBook = { book -> pendingPurgeBook = book },
             )
 
             item(key = "stats_bottom_spacing") {
                 Spacer(modifier = Modifier.height(26.dp))
             }
         }
+    }
+
+    pendingPurgeBook?.let { targetBook ->
+        AperireConfirmDialog(
+            title = stringResource(R.string.book_purge_confirm_title),
+            message = stringResource(R.string.book_purge_confirm_msg, targetBook.title),
+            isDestructive = true,
+            confirmText = stringResource(R.string.book_purge_record_action),
+            onConfirm = {
+                onPurgeBook(targetBook.id)
+                pendingPurgeBook = null
+            },
+            onDismiss = { pendingPurgeBook = null },
+        )
     }
 }
 

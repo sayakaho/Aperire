@@ -27,8 +27,8 @@
     <string name="bookshelf_book_action_set_category">カテゴリを設定</string>
     <string name="bookshelf_book_action_delete">書籍を削除</string>
     <string name="bookshelf_delete_title">書籍を削除</string>
-    <string name="bookshelf_delete_confirm">「%1$s」を本棚から削除しますか？元のファイルは削除されません。</string>
-    <string name="bookshelf_delete_multiple_confirm">選択した %1$d 冊の本を本棚から削除しますか？元のファイルは削除されません。</string>
+    <string name="bookshelf_delete_confirm">「%1$s」を本棚から削除しますか？元のファイルは削除されず、読書履歴・進捗・しおりは保持され、同じファイルを再インポートすると自動復元されます。</string>
+    <string name="bookshelf_delete_multiple_confirm">選択した %1$d 冊の本を本棚から削除しますか？元のファイルは削除されず、読書履歴・進捗・しおりは保持され、同じファイルを再インポートすると自動復元されます。</string>
     <string name="bookshelf_delete_batch_success">%1$d 冊の本を削除しました</string>
     <string name="bookshelf_set_category_batch_success">%1$d 冊の本のカテゴリを更新しました</string>
 
@@ -116,6 +116,12 @@
     <string name="book_detail_reset_progress">読書進捗をリセット</string>
     <string name="book_detail_reset_confirm_title">読書進捗をリセット</string>
     <string name="book_detail_reset_confirm_msg">読書進捗をリセットして最初に戻りますか？</string>
+    <string name="book_removed_from_shelf_badge">本棚外</string>
+    <string name="book_purge_record_action">記録を削除</string>
+    <string name="book_purge_confirm_title">読書記録を削除</string>
+    <string name="book_purge_confirm_msg">「%1$s」の読書履歴、進捗、しおり、表紙キャッシュをすべて完全に削除しますか？この操作は取り消せません。</string>
+    <string name="book_detail_removed_banner_title">本棚から削除済み</string>
+    <string name="book_detail_removed_banner_desc">元のファイルを再インポートすると読書と進捗を再開できます</string>
     <string name="book_detail_file_name">ファイル名</string>
     <string name="book_detail_file_size">ファイルサイズ</string>
     <string name="book_detail_file_format">ファイル形式</string>

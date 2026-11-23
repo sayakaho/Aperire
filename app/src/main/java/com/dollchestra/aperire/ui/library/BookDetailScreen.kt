@@ -134,6 +134,7 @@ import com.dollchestra.aperire.ui.components.book.resolveCoverFile
 import com.dollchestra.aperire.ui.components.book.resolveCoverTargetSizePx
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
+import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItemVariant
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
@@ -178,6 +179,7 @@ sealed interface BookDetailAction {
     data object ToggleDescription : BookDetailAction
     data object ToggleBookmarks : BookDetailAction
     data object ResetProgress : BookDetailAction
+    data object PurgeBook : BookDetailAction
     data class CopyText(val label: String, val text: String) : BookDetailAction
     data class SetCategories(val categoryIds: List<Long>) : BookDetailAction
     data class CreateAndAssignCategory(
@@ -279,12 +281,15 @@ fun BookDetailScreen(
             when (action) {
                 BookDetailAction.Back -> onBack()
                 is BookDetailAction.OpenChapter -> {
-                    val bookId = (uiState.loadState as? BookDetailLoadState.Ready)?.book?.id ?: viewModel.bookId
+                    val readyBook = (uiState.loadState as? BookDetailLoadState.Ready)?.book
+                    if (readyBook?.isRemovedFromShelf == true) return@BookDetailContent
+                    val bookId = readyBook?.id ?: viewModel.bookId
                     onOpenReader(bookId, action.chapterIndex)
                 }
                 BookDetailAction.ToggleDescription -> viewModel.toggleDescriptionExpanded()
                 BookDetailAction.ToggleBookmarks -> viewModel.toggleBookmarksExpanded()
                 BookDetailAction.ResetProgress -> viewModel.resetProgress()
+                BookDetailAction.PurgeBook -> viewModel.purgeBook(onPurged = onBack)
                 is BookDetailAction.CopyText -> copyToClipboard(context, action.label, action.text)
                 is BookDetailAction.SetCategories -> viewModel.setBookCategories(action.categoryIds)
                 is BookDetailAction.CreateAndAssignCategory -> viewModel.createAndAssignCategory(
@@ -306,6 +311,7 @@ fun BookDetailContent(
     allBooks: List<Book> = emptyList()
 ) {
     var showResetDialog by remember { mutableStateOf(false) }
+    var showPurgeDialog by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var showCreateCategorySheet by remember { mutableStateOf(false) }
 
@@ -324,6 +330,19 @@ fun BookDetailContent(
     }
 
     val readyState = uiState.loadState as? BookDetailLoadState.Ready
+    if (showPurgeDialog && readyState != null) {
+        AperireConfirmDialog(
+            title = stringResource(R.string.book_purge_confirm_title),
+            message = stringResource(R.string.book_purge_confirm_msg, readyState.book.title),
+            isDestructive = true,
+            confirmText = stringResource(R.string.book_purge_record_action),
+            onConfirm = {
+                showPurgeDialog = false
+                onAction(BookDetailAction.PurgeBook)
+            },
+            onDismiss = { showPurgeDialog = false }
+        )
+    }
     if (showCategoryDialog && readyState != null) {
         CategoryAssignmentDialog(
             allCategories = readyState.allCategories,
@@ -585,6 +604,7 @@ fun BookDetailContent(
                                 onDeleteBookmark = { bookmarkId -> onAction(BookDetailAction.DeleteBookmark(bookmarkId)) },
                                 onOpenCategoryEditor = { showCategoryDialog = true },
                                 onCopyText = { label, text -> onAction(BookDetailAction.CopyText(label, text)) },
+                                onRequestPurge = { showPurgeDialog = true },
                                 bottomPadding = innerPadding.calculateBottomPadding(),
                                 listState = listState
                             )
@@ -602,7 +622,12 @@ fun BookDetailContent(
                                 },
                                 onBack = { onAction(BookDetailAction.Back) },
                                 onCopyTitle = { onAction(BookDetailAction.CopyText(book.title, book.title)) },
-                                onResetProgress = { showResetDialog = true }
+                                onResetProgress = { showResetDialog = true },
+                                onRequestPurge = if (book.isRemovedFromShelf) {
+                                    { showPurgeDialog = true }
+                                } else {
+                                    null
+                                }
                             )
                         },
                         coverContent = {
@@ -727,6 +752,7 @@ private fun BookDetailPinnedHeader(
     onBack: () -> Unit,
     onCopyTitle: () -> Unit,
     onResetProgress: () -> Unit,
+    onRequestPurge: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -947,7 +973,8 @@ private fun BookDetailPinnedHeader(
                     expanded = showMoreMenu,
                     onDismissRequest = { showMoreMenu = false },
                     onCopyTitle = onCopyTitle,
-                    onResetProgress = onResetProgress
+                    onResetProgress = onResetProgress,
+                    onRequestPurge = onRequestPurge
                 )
             }
         }
@@ -1075,6 +1102,7 @@ private fun BookDetailSheet(
     onDeleteBookmark: (Long) -> Unit,
     onOpenCategoryEditor: () -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
+    onRequestPurge: () -> Unit,
     bottomPadding: Dp,
     listState: LazyListState,
     modifier: Modifier = Modifier
@@ -1138,30 +1166,78 @@ private fun BookDetailSheet(
                             .fillMaxWidth()
                             .padding(top = 4.dp, bottom = 4.dp)
                     ) {
-                        Button(
-                            onClick = { onSelectChapter(resumeChapterIndex) },
-                            shape = PillShape,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(
-                                    if (hasStartedReading) {
-                                        R.string.book_detail_action_continue_reading
-                                    } else {
-                                        R.string.book_detail_action_start_reading
+                        if (book.isRemovedFromShelf) {
+                            Surface(
+                                shape = CardShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                ) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.book_detail_removed_banner_title),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.book_detail_removed_banner_desc),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
-                                ),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                                    FilledTonalButton(
+                                        onClick = onRequestPurge,
+                                        shape = PillShape
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.DeleteOutline,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = stringResource(R.string.book_purge_record_action),
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Button(
+                                onClick = { onSelectChapter(resumeChapterIndex) },
+                                shape = PillShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(
+                                        if (hasStartedReading) {
+                                            R.string.book_detail_action_continue_reading
+                                        } else {
+                                            R.string.book_detail_action_start_reading
+                                        }
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
 
                         SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
@@ -1315,45 +1391,47 @@ private fun BookDetailSheet(
                     }
                 }
 
-                item(key = "section_header_toc") {
-                    SectionHeader(
-                        title = "${stringResource(R.string.book_detail_section_toc)} (${loadState.totalChapters})"
-                    )
-                }
-
-                if (tocNavigationState.showTopRail) {
-                    item(key = "toc_top_rail") {
-                        TopNodeRail(
-                            navigationState = tocNavigationState,
-                            modifier = Modifier.padding(bottom = 6.dp)
+                if (!book.isRemovedFromShelf || loadState.flatItems.isNotEmpty()) {
+                    item(key = "section_header_toc") {
+                        SectionHeader(
+                            title = "${stringResource(R.string.book_detail_section_toc)} (${loadState.totalChapters})"
                         )
                     }
-                }
 
-                if (loadState.flatItems.isNotEmpty()) {
-                    item(key = "toc_card") {
-                        val cardHeight = if (loadState.flatItems.size < 8) {
-                            (loadState.flatItems.size * 44 + 16).dp
-                        } else {
-                            360.dp
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(cardHeight)
-                                .clip(CardShape)
-                                .background(MaterialTheme.colorScheme.surfaceBright)
-                        ) {
-                            TocPane(
-                                flatItems = loadState.flatItems,
-                                currentChapterIndex = resumeChapterIndex,
-                                onSelectChapter = onSelectChapter,
+                    if (tocNavigationState.showTopRail) {
+                        item(key = "toc_top_rail") {
+                            TopNodeRail(
                                 navigationState = tocNavigationState,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                                showLocateFab = false,
-                                isolateNestedScroll = false,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.padding(bottom = 6.dp)
                             )
+                        }
+                    }
+
+                    if (loadState.flatItems.isNotEmpty()) {
+                        item(key = "toc_card") {
+                            val cardHeight = if (loadState.flatItems.size < 8) {
+                                (loadState.flatItems.size * 44 + 16).dp
+                            } else {
+                                360.dp
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(cardHeight)
+                                    .clip(CardShape)
+                                    .background(MaterialTheme.colorScheme.surfaceBright)
+                            ) {
+                                TocPane(
+                                    flatItems = loadState.flatItems,
+                                    currentChapterIndex = resumeChapterIndex,
+                                    onSelectChapter = onSelectChapter,
+                                    navigationState = tocNavigationState,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    showLocateFab = false,
+                                    isolateNestedScroll = false,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     }
                 }
@@ -1407,7 +1485,9 @@ private fun BookDetailSheet(
                                 val chapterTitle = loadState.chapters.getOrNull(bookmark.chapterIndex)?.title.orEmpty()
                                 ExpressiveSegmentedListItem(
                                     selected = false,
-                                    onClick = { onSelectChapter(bookmark.chapterIndex) },
+                                    onClick = if (book.isRemovedFromShelf) null else {
+                                        { onSelectChapter(bookmark.chapterIndex) }
+                                    },
                                     leadingContent = {
                                         Icon(
                                             imageVector = Icons.Default.Bookmark,
@@ -1857,7 +1937,8 @@ private fun BookDetailMoreDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     onCopyTitle: () -> Unit,
-    onResetProgress: () -> Unit
+    onResetProgress: () -> Unit,
+    onRequestPurge: (() -> Unit)? = null
 ) {
     AperirePopoverMenu(
         expanded = expanded,
@@ -1891,6 +1972,22 @@ private fun BookDetailMoreDropdownMenu(
                 onResetProgress()
             }
         )
+        if (onRequestPurge != null) {
+            AperireMenuItem(
+                text = stringResource(R.string.book_purge_record_action),
+                variant = AperireMenuItemVariant.Destructive,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = null
+                    )
+                },
+                onClick = {
+                    onDismissRequest()
+                    onRequestPurge()
+                }
+            )
+        }
     }
 }
 

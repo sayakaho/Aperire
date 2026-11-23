@@ -59,7 +59,7 @@ open class StorageInspector(
     }
 
     suspend fun cleanOrphanCovers(bookRepository: BookRepository): Int {
-        val books = bookRepository.getAllBooks().first()
+        val books = bookRepository.getAllBooksIncludingRemovedSnapshot()
         val activeUuids = books.mapNotNull { it.bookUuid.takeIf(String::isNotBlank) }.toSet()
         val activeCovers = books.mapNotNull { it.coverPath?.takeIf(String::isNotEmpty) }.toSet()
         return cleanOrphanCovers(activeUuids, activeCovers)

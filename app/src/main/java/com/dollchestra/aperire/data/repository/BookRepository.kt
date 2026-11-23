@@ -130,6 +130,18 @@ class BookRepository internal constructor(
         }
     }
 
+    fun observeAllBooksIncludingRemoved(): Flow<List<Book>> {
+        return bookDao.observeAllBooksIncludingRemoved().map { list ->
+            val domainBooks = list.map { it.toDomain() }
+            cache.putBooks(domainBooks)
+            domainBooks
+        }
+    }
+
+    suspend fun getAllBooksIncludingRemovedSnapshot(): List<Book> = withContext(ioDispatcher) {
+        bookDao.getAllBooksIncludingRemovedSnapshot().map { it.toDomain() }
+    }
+
     suspend fun getInitialBooks(limit: Int = DEFAULT_INITIAL_BOOKS_LIMIT): List<Book> = withContext(ioDispatcher) {
         val domainBooks = bookDao.getInitialBooks(limit).map { it.toDomain() }
         cache.putBooks(domainBooks)
@@ -147,27 +159,63 @@ class BookRepository internal constructor(
 
     suspend fun deleteBook(bookId: Long) = deleteBooks(listOf(bookId))
 
+    /**
+     * 将书籍移出书架并释放本地正文与章节缓存，同时保留封面、阅读历史、双轨进度、书签与分类归属。
+     */
     suspend fun deleteBooks(bookIds: Collection<Long>) = withContext(ioDispatcher) {
         val distinctIds = bookIds.distinct()
         if (distinctIds.isEmpty()) return@withContext
 
-        val booksToDelete = db.withTransaction {
+        val removedAt = System.currentTimeMillis()
+        val booksToRemove = db.withTransaction {
             val existing = distinctIds.mapNotNull { bookDao.getBookById(it) }
-            bookDao.deleteBooks(distinctIds)
+            if (existing.isEmpty()) return@withTransaction emptyList()
+            val existingIds = existing.map { it.id }
+            readingHistoryDao.backfillChapterTitlesForBooks(existingIds)
+            bookDao.deleteChaptersByBookIds(existingIds)
+            bookDao.deleteManifestsByBookIds(existingIds)
+            bookDao.markBooksRemoved(existingIds, removedAt)
             existing
         }
+        if (booksToRemove.isEmpty()) return@withContext
 
-        // 事务已提交后必须在不可取消上下文中推进进度序号、驱逐缓存并清理沙盒资产，防止半途取消留下无库可查的残骸。
         withContext(NonCancellable) {
-            for (id in distinctIds) {
-                progressMutexFor(id).withLock {
-                    latestAppliedProgressSeqs[id] = progressSequenceCounter.incrementAndGet()
-                    cache.evictBook(id)
-                    coverBitmapCache.remove(id)
-                    BookSessionPool.evict(id)
+            for (book in booksToRemove) {
+                progressMutexFor(book.id).withLock {
+                    latestAppliedProgressSeqs[book.id] = progressSequenceCounter.incrementAndGet()
+                    cache.evictBook(book.id)
+                    BookSessionPool.evict(book.id)
                 }
+                deleteSandboxBookFile(book)
             }
-            for (book in booksToDelete) {
+        }
+    }
+
+    suspend fun purgeBook(bookId: Long) = purgeBooks(listOf(bookId))
+
+    /**
+     * 物理销毁书籍主记录，经由外键级联彻底清除其阅读历史、进度、书签、分类归属及封面文件。
+     */
+    suspend fun purgeBooks(bookIds: Collection<Long>) = withContext(ioDispatcher) {
+        val distinctIds = bookIds.distinct()
+        if (distinctIds.isEmpty()) return@withContext
+
+        val booksToPurge = db.withTransaction {
+            val existing = distinctIds.mapNotNull { bookDao.getBookById(it) }
+            if (existing.isEmpty()) return@withTransaction emptyList()
+            bookDao.deleteBooks(existing.map { it.id })
+            existing
+        }
+        if (booksToPurge.isEmpty()) return@withContext
+
+        withContext(NonCancellable) {
+            for (book in booksToPurge) {
+                progressMutexFor(book.id).withLock {
+                    latestAppliedProgressSeqs[book.id] = progressSequenceCounter.incrementAndGet()
+                    cache.evictBook(book.id)
+                    coverBitmapCache.remove(book.id)
+                    BookSessionPool.evict(book.id)
+                }
                 deletePhysicalBookAssets(book)
             }
         }
@@ -426,13 +474,28 @@ class BookRepository internal constructor(
     }
 
     suspend fun recordReadingSession(session: ReadingSession) = withContext(ioDispatcher) {
+        val enriched = if (session.startChapterTitle.isNullOrBlank() || session.endChapterTitle.isNullOrBlank()) {
+            val cachedChapters = cache.getChapters(session.bookId)
+            val resolvedStart = session.startChapterTitle?.takeIf { it.isNotBlank() }
+                ?: cachedChapters?.getOrNull(session.startChapterIndex)?.title
+                ?: bookDao.getChapter(session.bookId, session.startChapterIndex)?.title
+            val resolvedEnd = session.endChapterTitle?.takeIf { it.isNotBlank() }
+                ?: cachedChapters?.getOrNull(session.endChapterIndex)?.title
+                ?: bookDao.getChapter(session.bookId, session.endChapterIndex)?.title
+            session.copy(
+                startChapterTitle = resolvedStart,
+                endChapterTitle = resolvedEnd
+            )
+        } else {
+            session
+        }
         val updatedLastRead = db.withTransaction {
-            readingHistoryDao.insertHistory(ReadingHistoryEntity.fromDomain(session))
-            bookDao.updateLastReadIfNewer(session.bookId, session.endedAt) > 0
+            readingHistoryDao.insertHistory(ReadingHistoryEntity.fromDomain(enriched))
+            bookDao.updateLastReadIfNewer(enriched.bookId, enriched.endedAt) > 0
         }
         if (updatedLastRead) {
-            cache.updateBookIfPresent(session.bookId) { cached ->
-                cached.copy(lastReadAt = maxOf(cached.lastReadAt, session.endedAt))
+            cache.updateBookIfPresent(enriched.bookId) { cached ->
+                cached.copy(lastReadAt = maxOf(cached.lastReadAt, enriched.endedAt))
             }
         }
     }
@@ -480,6 +543,11 @@ class BookRepository internal constructor(
                 updateCoverState(book, targetRelative, CoverProbeState.READY)
             }
             return@withContext coverFile
+        }
+
+        // 已移出书架的书籍不再持有本地正文归档，封面文件缺失时直接短路。
+        if (book.removedAt != null || book.fileUri.isBlank()) {
+            return@withContext null
         }
 
         if (!BookFormat.isArchiveFormat(book.format)) {
@@ -758,13 +826,18 @@ class BookRepository internal constructor(
             progressDiff < PROGRESS_MIN_CHAPTER_PROGRESS_DELTA
     }
 
-    private fun deletePhysicalBookAssets(book: BookEntity) {
+    private fun deleteSandboxBookFile(book: BookEntity) {
+        if (book.fileUri.isBlank()) return
         runCatching {
             val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
             if (sandboxFile != null && sandboxFile.exists()) {
                 sandboxFile.delete()
             }
         }
+    }
+
+    private fun deletePhysicalBookAssets(book: BookEntity) {
+        deleteSandboxBookFile(book)
         book.coverPath?.let { path ->
             runCatching {
                 val coverFile = File(context.filesDir, path)

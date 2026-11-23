@@ -22,9 +22,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -45,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.stats.BookReadingRankItem
 import com.dollchestra.aperire.domain.stats.GroupReadingRankItem
 import com.dollchestra.aperire.domain.stats.PeriodReadingRankings
@@ -91,6 +94,7 @@ fun LazyListScope.statsTopRankItems(
     onToggleGroup: (StatsRankDimension, String) -> Unit,
     skeuomorphicCover: Boolean,
     onOpenBookDetail: (Long) -> Unit,
+    onRequestPurgeBook: (Book) -> Unit = {},
 ) {
     item(key = "stats_rank_header", contentType = "stats_rank_header") {
         Column(
@@ -126,6 +130,7 @@ fun LazyListScope.statsTopRankItems(
                         books = rankings.topBooks,
                         skeuomorphicCover = skeuomorphicCover,
                         onOpenBookDetail = onOpenBookDetail,
+                        onRequestPurgeBook = onRequestPurgeBook,
                     )
                 }
 
@@ -138,6 +143,7 @@ fun LazyListScope.statsTopRankItems(
                         onToggleGroup = { key -> onToggleGroup(StatsRankDimension.Creators, key) },
                         skeuomorphicCover = skeuomorphicCover,
                         onOpenBookDetail = onOpenBookDetail,
+                        onRequestPurgeBook = onRequestPurgeBook,
                     )
                 }
 
@@ -150,6 +156,7 @@ fun LazyListScope.statsTopRankItems(
                         onToggleGroup = { key -> onToggleGroup(StatsRankDimension.Series, key) },
                         skeuomorphicCover = skeuomorphicCover,
                         onOpenBookDetail = onOpenBookDetail,
+                        onRequestPurgeBook = onRequestPurgeBook,
                     )
                 }
             }
@@ -163,6 +170,7 @@ private fun BookRankList(
     books: List<BookReadingRankItem>,
     skeuomorphicCover: Boolean,
     onOpenBookDetail: (Long) -> Unit,
+    onRequestPurgeBook: (Book) -> Unit,
 ) {
     if (books.isEmpty()) {
         StatsRankEmptyCard(
@@ -190,6 +198,11 @@ private fun BookRankList(
                 ),
                 skeuomorphicCover = skeuomorphicCover,
                 onClick = { onOpenBookDetail(item.book.id) },
+                onRequestPurge = if (item.book.isRemovedFromShelf) {
+                    { onRequestPurgeBook(item.book) }
+                } else {
+                    null
+                },
             )
         }
     }
@@ -205,6 +218,7 @@ private fun GroupRankList(
     onToggleGroup: (String) -> Unit,
     skeuomorphicCover: Boolean,
     onOpenBookDetail: (Long) -> Unit,
+    onRequestPurgeBook: (Book) -> Unit,
 ) {
     if (groups.isEmpty()) {
         StatsRankEmptyCard(
@@ -272,6 +286,11 @@ private fun GroupRankList(
                                     ),
                                     skeuomorphicCover = skeuomorphicCover,
                                     onClick = { onOpenBookDetail(subBook.book.id) },
+                                    onRequestPurge = if (subBook.book.isRemovedFromShelf) {
+                                        { onRequestPurgeBook(subBook.book) }
+                                    } else {
+                                        null
+                                    },
                                 )
                             }
                         }
@@ -292,6 +311,7 @@ private fun BookRankRow(
     shape: Shape,
     skeuomorphicCover: Boolean,
     onClick: () -> Unit,
+    onRequestPurge: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     RankRowSurface(
@@ -310,6 +330,9 @@ private fun BookRankRow(
         titleStyle = MaterialTheme.typography.bodyLarge,
         titleWeight = FontWeight.SemiBold,
         meta = formatRankMeta(item.totalDurationMs, item.sessionCount),
+        trailing = onRequestPurge?.let { purgeAction ->
+            { RemovedBookTrailingActions(onRequestPurge = purgeAction) }
+        },
         modifier = modifier,
     )
 }
@@ -434,6 +457,7 @@ private fun GroupExpandedBookRow(
     shape: Shape,
     skeuomorphicCover: Boolean,
     onClick: () -> Unit,
+    onRequestPurge: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val displayTitle = if (isSeries) {
@@ -469,8 +493,46 @@ private fun GroupExpandedBookRow(
         titleStyle = MaterialTheme.typography.bodyMedium,
         titleWeight = FontWeight.Medium,
         meta = formatRankMeta(item.totalDurationMs, item.sessionCount),
+        trailing = onRequestPurge?.let { purgeAction ->
+            { RemovedBookTrailingActions(onRequestPurge = purgeAction) }
+        },
         modifier = modifier,
     )
+}
+
+@Composable
+private fun RemovedBookTrailingActions(
+    onRequestPurge: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Surface(
+            shape = PillShape,
+            color = colorScheme.surfaceContainerHighest,
+        ) {
+            Text(
+                text = stringResource(R.string.book_removed_from_shelf_badge),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+        IconButton(
+            onClick = onRequestPurge,
+            modifier = Modifier.size(32.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.DeleteOutline,
+                contentDescription = stringResource(R.string.book_purge_record_action),
+                tint = colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
 }
 
 @Composable

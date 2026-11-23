@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Icon
@@ -69,6 +70,7 @@ import com.dollchestra.aperire.ui.components.book.resolveCoverTargetSizePx
 import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
+import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItemVariant
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
@@ -102,6 +104,7 @@ internal data class SpecimenNodeCallbacks(
     val onPressDown: (() -> Unit)?,
     val onClick: () -> Unit,
     val onOpenDetail: () -> Unit,
+    val onRequestPurge: (() -> Unit)? = null,
 )
 
 // region Layer 1: 展页卡片与伴随网格入口
@@ -400,6 +403,7 @@ private fun SpecimenCardShell(
             expanded = showContextMenu,
             onDismiss = { showContextMenu = false },
             onOpenDetail = callbacks.onOpenDetail,
+            onRequestPurge = callbacks.onRequestPurge,
         )
     }
 }
@@ -782,6 +786,22 @@ private fun SpecimenTagMetadataContent(
                 )
             }
 
+            if (node.book.isRemovedFromShelf) {
+                Box(
+                    modifier = Modifier
+                        .clip(PillShape)
+                        .background(colorScheme.surfaceContainerHighest)
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.book_removed_from_shelf_badge),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             if (node.sessionCount > 1) {
                 Text(
                     text = stringResource(R.string.history_sessions_badge, node.sessionCount),
@@ -933,6 +953,7 @@ private fun ZineDetailContextMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     onOpenDetail: () -> Unit,
+    onRequestPurge: (() -> Unit)? = null,
 ) {
     AperirePopoverMenu(
         expanded = expanded,
@@ -954,6 +975,23 @@ private fun ZineDetailContextMenu(
                 onOpenDetail()
             },
         )
+        if (onRequestPurge != null) {
+            AperireMenuItem(
+                text = stringResource(R.string.book_purge_record_action),
+                variant = AperireMenuItemVariant.Destructive,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                onClick = {
+                    onDismiss()
+                    onRequestPurge()
+                },
+            )
+        }
     }
 }
 

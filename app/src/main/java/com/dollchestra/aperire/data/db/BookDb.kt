@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.Flow
         Index(value = ["sourceUri"], unique = true),
         Index(value = ["fileHash"]),
         Index(value = ["lastReadAt"]),
+        Index(value = ["removedAt"]),
         Index(value = ["bookUuid"], unique = true)
     ]
 )
@@ -64,7 +65,8 @@ data class BookEntity(
     val primaryWritingMode: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val lastReadAt: Long = 0L,
-    val fileLastModified: Long = 0L
+    val fileLastModified: Long = 0L,
+    val removedAt: Long? = null
 ) {
     fun toDomain(manifest: BookManifestEntity? = null): Book = Book(
         id = id,
@@ -104,6 +106,7 @@ data class BookEntity(
         createdAt = createdAt,
         lastReadAt = lastReadAt,
         fileLastModified = fileLastModified,
+        removedAt = removedAt,
         tocJson = manifest?.tocJson,
         illustrationsJson = manifest?.illustrationsJson
     )
@@ -146,7 +149,8 @@ data class BookEntity(
             primaryWritingMode = book.primaryWritingMode,
             createdAt = book.createdAt,
             lastReadAt = book.lastReadAt,
-            fileLastModified = book.fileLastModified
+            fileLastModified = book.fileLastModified,
+            removedAt = book.removedAt
         )
 
         fun extractManifest(book: Book): BookManifestEntity = BookManifestEntity(
@@ -301,16 +305,22 @@ interface BookDao {
     @Update
     suspend fun updateBook(book: BookEntity): Int
 
-    @Query("SELECT * FROM books ORDER BY lastReadAt DESC")
+    @Query("SELECT * FROM books WHERE removedAt IS NULL ORDER BY lastReadAt DESC")
     fun getAllBooks(): Flow<List<BookEntity>>
 
-    @Query("SELECT * FROM books")
+    @Query("SELECT * FROM books WHERE removedAt IS NULL")
     suspend fun getAllBooksSnapshot(): List<BookEntity>
 
-    @Query("SELECT sourceUri, originalFileName, title, fileSize, fileHash FROM books")
+    @Query("SELECT * FROM books ORDER BY lastReadAt DESC")
+    fun observeAllBooksIncludingRemoved(): Flow<List<BookEntity>>
+
+    @Query("SELECT * FROM books")
+    suspend fun getAllBooksIncludingRemovedSnapshot(): List<BookEntity>
+
+    @Query("SELECT sourceUri, originalFileName, title, fileSize, fileHash FROM books WHERE removedAt IS NULL")
     suspend fun getBookFingerprints(): List<BookFingerprintProjection>
 
-    @Query("SELECT * FROM books ORDER BY lastReadAt DESC LIMIT :limit")
+    @Query("SELECT * FROM books WHERE removedAt IS NULL ORDER BY lastReadAt DESC LIMIT :limit")
     suspend fun getInitialBooks(limit: Int = 20): List<BookEntity>
 
     @Query("SELECT * FROM books WHERE id = :id LIMIT 1")
@@ -327,6 +337,19 @@ interface BookDao {
 
     @Query("SELECT * FROM books WHERE bookUuid = :uuid LIMIT 1")
     suspend fun getBookByUuid(uuid: String): BookEntity?
+
+    @Query(
+        """
+        UPDATE books
+        SET removedAt = :removedAt,
+            fileUri = '',
+            sourceUri = NULL,
+            sourceDisplayPath = NULL,
+            fileLastModified = 0
+        WHERE id IN (:ids)
+        """
+    )
+    suspend fun markBooksRemoved(ids: Collection<Long>, removedAt: Long): Int
 
     @Query("DELETE FROM books WHERE id = :id")
     suspend fun deleteBook(id: Long): Int
@@ -351,6 +374,9 @@ interface BookDao {
 
     @Query("DELETE FROM chapters WHERE bookId = :bookId")
     suspend fun deleteChaptersByBookId(bookId: Long): Int
+
+    @Query("DELETE FROM chapters WHERE bookId IN (:bookIds)")
+    suspend fun deleteChaptersByBookIds(bookIds: Collection<Long>): Int
 
     @Query("UPDATE books SET wordCount = :wordCount WHERE id = :id")
     suspend fun updateWordCount(id: Long, wordCount: Long): Int
@@ -381,6 +407,9 @@ interface BookDao {
 
     @Query("SELECT * FROM book_manifests WHERE bookId = :bookId LIMIT 1")
     suspend fun getManifest(bookId: Long): BookManifestEntity?
+
+    @Query("DELETE FROM book_manifests WHERE bookId IN (:bookIds)")
+    suspend fun deleteManifestsByBookIds(bookIds: Collection<Long>): Int
 
     @Query("SELECT bookId FROM book_manifests")
     suspend fun getManifestBookIds(): List<Long>

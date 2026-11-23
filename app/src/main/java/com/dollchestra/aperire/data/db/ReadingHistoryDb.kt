@@ -30,14 +30,18 @@ data class ReadingHistoryEntity(
     val startedAt: Long,
     val endedAt: Long,
     val startChapterIndex: Int,
-    val endChapterIndex: Int
+    val endChapterIndex: Int,
+    val startChapterTitle: String? = null,
+    val endChapterTitle: String? = null
 ) {
     fun toDomain(): ReadingSession = ReadingSession(
         bookId = bookId,
         startedAt = startedAt,
         endedAt = endedAt,
         startChapterIndex = startChapterIndex,
-        endChapterIndex = endChapterIndex
+        endChapterIndex = endChapterIndex,
+        startChapterTitle = startChapterTitle,
+        endChapterTitle = endChapterTitle
     )
 
     companion object {
@@ -46,7 +50,9 @@ data class ReadingHistoryEntity(
             startedAt = session.startedAt,
             endedAt = session.endedAt,
             startChapterIndex = session.startChapterIndex,
-            endChapterIndex = session.endChapterIndex
+            endChapterIndex = session.endChapterIndex,
+            startChapterTitle = session.startChapterTitle,
+            endChapterTitle = session.endChapterTitle
         )
     }
 }
@@ -68,4 +74,20 @@ interface ReadingHistoryDao {
 
     @Query("SELECT * FROM reading_history WHERE bookId = :bookId ORDER BY endedAt DESC, startedAt DESC")
     fun observeSessionsForBook(bookId: Long): Flow<List<ReadingHistoryEntity>>
+
+    @Query(
+        """
+        UPDATE reading_history
+        SET startChapterTitle = COALESCE(
+                NULLIF(startChapterTitle, ''),
+                (SELECT c.title FROM chapters c WHERE c.bookId = reading_history.bookId AND c.`index` = reading_history.startChapterIndex LIMIT 1)
+            ),
+            endChapterTitle = COALESCE(
+                NULLIF(endChapterTitle, ''),
+                (SELECT c.title FROM chapters c WHERE c.bookId = reading_history.bookId AND c.`index` = reading_history.endChapterIndex LIMIT 1)
+            )
+        WHERE bookId IN (:bookIds)
+        """
+    )
+    suspend fun backfillChapterTitlesForBooks(bookIds: Collection<Long>): Int
 }

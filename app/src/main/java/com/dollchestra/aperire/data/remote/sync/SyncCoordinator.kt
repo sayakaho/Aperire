@@ -92,7 +92,7 @@ class SyncCoordinator(
             throw IllegalArgumentException("Invalid backup format", e)
         }
 
-        val booksByHash = bookRepository.getAllBooks().first().mapNotNull { book ->
+        val booksByHash = bookRepository.getAllBooksIncludingRemovedSnapshot().mapNotNull { book ->
             val hash = book.fileHash?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             hash to book
         }.toMap()
@@ -154,7 +154,7 @@ class SyncCoordinator(
             }
         }
 
-        val booksByHash = bookRepository.getAllBooks().first().mapNotNull { book ->
+        val booksByHash = bookRepository.getAllBooksIncludingRemovedSnapshot().mapNotNull { book ->
             val hash = book.fileHash?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             hash to book
         }.toMap()
@@ -180,7 +180,7 @@ class SyncCoordinator(
     }
 
     private suspend fun buildSnapshotMetadata(settings: SyncSettings): SyncMetadata {
-        val booksWithHash = bookRepository.getAllBooks().first().mapNotNull { book ->
+        val booksWithHash = bookRepository.getAllBooksIncludingRemovedSnapshot().mapNotNull { book ->
             val hash = book.fileHash?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             book to hash
         }

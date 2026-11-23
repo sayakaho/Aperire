@@ -380,6 +380,13 @@ class BookDetailViewModel(
             )
         }
     }
+
+    fun purgeBook(onPurged: () -> Unit) {
+        viewModelScope.launch {
+            bookRepository.purgeBook(bookId)
+            onPurged()
+        }
+    }
 }
 
 private fun BookDetailLoadState.Ready.withSnapshot(snapshot: LiveDetailSnapshot): BookDetailLoadState.Ready = copy(

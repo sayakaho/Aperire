@@ -11,7 +11,9 @@ data class ReadingSession(
     val startedAt: Long,
     val endedAt: Long,
     val startChapterIndex: Int,
-    val endChapterIndex: Int
+    val endChapterIndex: Int,
+    val startChapterTitle: String? = null,
+    val endChapterTitle: String? = null
 )
 
 enum class BloomStage {
@@ -98,7 +100,9 @@ internal data class DaySessionSlice(
     val sliceStartMs: Long,
     val sliceEndMs: Long,
     val startChapterIndex: Int,
-    val endChapterIndex: Int
+    val endChapterIndex: Int,
+    val startChapterTitle: String? = null,
+    val endChapterTitle: String? = null
 ) {
     val durationMs: Long get() = (sliceEndMs - sliceStartMs).coerceAtLeast(0L)
 }
@@ -190,8 +194,10 @@ fun buildReadingTimeline(
                     sessionCount = ordered.size,
                     startChapterIndex = startChapter,
                     endChapterIndex = endChapter,
-                    startChapterTitle = chapterTitles[bookId to startChapter]?.takeIf { it.isNotBlank() },
-                    endChapterTitle = chapterTitles[bookId to endChapter]?.takeIf { it.isNotBlank() },
+                    startChapterTitle = chapterTitles[bookId to startChapter]?.takeIf { it.isNotBlank() }
+                        ?: firstSlice.startChapterTitle?.takeIf { it.isNotBlank() },
+                    endChapterTitle = chapterTitles[bookId to endChapter]?.takeIf { it.isNotBlank() }
+                        ?: lastSlice.endChapterTitle?.takeIf { it.isNotBlank() },
                     firstStartedAt = firstSlice.sliceStartMs,
                     lastReadAt = lastSlice.sliceEndMs,
                     progressPercent = progressPercent,
@@ -353,7 +359,9 @@ internal fun sliceSessionByLocalDay(
                 sliceStartMs = cappedStart,
                 sliceEndMs = end,
                 startChapterIndex = session.startChapterIndex,
-                endChapterIndex = session.endChapterIndex
+                endChapterIndex = session.endChapterIndex,
+                startChapterTitle = session.startChapterTitle,
+                endChapterTitle = session.endChapterTitle
             )
         )
     }
@@ -374,7 +382,9 @@ internal fun sliceSessionByLocalDay(
                     sliceStartMs = cursorStartMs,
                     sliceEndMs = sliceEnd,
                     startChapterIndex = if (isFirstDay) session.startChapterIndex else session.endChapterIndex,
-                    endChapterIndex = if (isLastDay) session.endChapterIndex else session.endChapterIndex
+                    endChapterIndex = if (isLastDay) session.endChapterIndex else session.endChapterIndex,
+                    startChapterTitle = if (isFirstDay) session.startChapterTitle else session.endChapterTitle,
+                    endChapterTitle = session.endChapterTitle
                 )
             )
         }

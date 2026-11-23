@@ -33,6 +33,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.ReadingDayCluster
 import com.dollchestra.aperire.domain.library.ReadingTimeOfDay
@@ -46,6 +47,7 @@ import com.dollchestra.aperire.ui.components.history.historyZineItems
 import com.dollchestra.aperire.ui.components.history.rememberHistoryAtmosphereClock
 import com.dollchestra.aperire.ui.components.history.rememberZineDateFormatters
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
+import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffoldDefaults
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
@@ -83,6 +85,7 @@ fun HistoryScreen(
         onPrewarmBook = onPrewarmBook,
         onOpenBookDetail = onOpenBookDetail,
         onOpenStats = onOpenStats,
+        onPurgeBook = viewModel::purgeBook,
         actions = actions,
         isAmbientActive = isAmbientActive,
     )
@@ -99,6 +102,7 @@ fun HistoryContent(
     onPrewarmBook: ((Long, Boolean) -> Unit)? = null,
     onOpenBookDetail: (Long) -> Unit = {},
     onOpenStats: () -> Unit = {},
+    onPurgeBook: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
     isAmbientActive: Boolean = true,
@@ -106,12 +110,14 @@ fun HistoryContent(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val formatters = rememberZineDateFormatters()
+    var pendingPurgeBook by remember { mutableStateOf<Book?>(null) }
     val zineCallbacks = remember(progressMap, onOpenBook, onPrewarmBook, onOpenBookDetail) {
         HistoryZineCallbacks(
             resumeChapterProvider = { bookId -> progressMap[bookId]?.resumeChapterIndex ?: 0 },
             onOpenBook = onOpenBook,
             onPrewarmBook = onPrewarmBook,
             onOpenBookDetail = onOpenBookDetail,
+            onRequestPurgeBook = { book -> pendingPurgeBook = book },
         )
     }
     val horizontalSafePadding = AperireScaffoldDefaults.ContentHorizontalPadding
@@ -261,6 +267,20 @@ fun HistoryContent(
                 }
             },
             onDismissRequest = { showCalendarSheet = false },
+        )
+    }
+
+    pendingPurgeBook?.let { targetBook ->
+        AperireConfirmDialog(
+            title = stringResource(R.string.book_purge_confirm_title),
+            message = stringResource(R.string.book_purge_confirm_msg, targetBook.title),
+            isDestructive = true,
+            confirmText = stringResource(R.string.book_purge_record_action),
+            onConfirm = {
+                onPurgeBook(targetBook.id)
+                pendingPurgeBook = null
+            },
+            onDismiss = { pendingPurgeBook = null },
         )
     }
 }
