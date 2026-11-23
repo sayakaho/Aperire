@@ -361,6 +361,18 @@ fun MainScreen(
             )
         }
     }
+    val settingsTopBarActions: @Composable RowScope.() -> Unit = remember(onToggleTheme, onOpenCloudDownloads) {
+        {
+            CloudDownloadTopBarAction(
+                onClick = onOpenCloudDownloads,
+                alwaysVisible = true,
+            )
+            ThemeModeIconButton(
+                darkMode = currentDarkMode,
+                onToggle = onToggleTheme,
+            )
+        }
+    }
 
     val currentIsRtl by rememberUpdatedState(isRtl)
     val currentFallbackSize by rememberUpdatedState(fallbackSize)
@@ -551,7 +563,7 @@ fun MainScreen(
                                         userAvatar = userAvatar,
                                         onNavigateToCategory = onNavigateToSettingsCategory,
                                         onAccountClick = onAccountClick,
-                                        actions = themeToggleAction,
+                                        actions = settingsTopBarActions,
                                     )
                                 }
                             }

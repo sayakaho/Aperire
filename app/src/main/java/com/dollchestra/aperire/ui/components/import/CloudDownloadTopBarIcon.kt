@@ -26,14 +26,21 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,6 +62,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import kotlinx.coroutines.delay
 
 private val RING_SIZE = 32.dp
+private val IDLE_ICON_SIZE = 24.dp
 private val CENTER_ICON_SIZE = 15.dp
 private val RING_STROKE_WIDTH = 2.6.dp
 private val RING_WAVELENGTH = 12.dp
@@ -75,6 +83,7 @@ private const val COMPLETION_PULSE_SCALE = 1.14f
 fun CloudDownloadTopBarAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    alwaysVisible: Boolean = false,
 ) {
     val context = LocalContext.current
     val transferManager = remember(context) {
@@ -84,6 +93,8 @@ fun CloudDownloadTopBarAction(
     CloudDownloadTopBarIcon(
         snapshot = snapshot,
         onClick = onClick,
+        alwaysVisible = alwaysVisible,
+        onDismissCompletion = transferManager::acknowledgeCompletion,
         modifier = modifier,
     )
 }
@@ -91,55 +102,64 @@ fun CloudDownloadTopBarAction(
 /**
  * 主界面与设置子界面 TopAppBar 全局云端下载进度指示图标（MD3E 环形 Wavy 进度条 + 中心态图标）。
  *
- * 仅在存在活跃下载、已暂停任务、未处理失败项或刚完成过渡期时展开显示，进度环与真实传输字节进度严格对齐：
+ * 默认仅在存在活跃下载、已暂停任务、未处理失败项或刚完成过渡期时展开显示；
+ * 当 [alwaysVisible] 为 true 时，空闲态常驻标准下载入口图标，并在任务激活时原地平滑展开进度环：
  * - [CloudTopBarIndicatorState.Downloading]：MD3E 动态波浪进度环 + 中心微动下载箭头；
  * - [CloudTopBarIndicatorState.Paused]：真实进度静止环（波幅收敛至 0）+ 中心暂停图标；
- * - [CloudTopBarIndicatorState.Completed]：满环 + 中心切换对勾并轻弹性脉冲，停留后自动退场；
+ * - [CloudTopBarIndicatorState.Completed]：满环 + 中心切换对勾并轻弹性脉冲，停留后全局确认并自动退场；
  * - [CloudTopBarIndicatorState.CompletedWithErrors]：错误色环（反映真实完成比例）+ 中心警示图标，常驻至用户处理。
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CloudDownloadTopBarIcon(
     snapshot: CloudTransferSnapshot,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    alwaysVisible: Boolean = false,
+    onDismissCompletion: (Long) -> Unit = {},
 ) {
     val rawState = snapshot.indicatorState
-    var dismissedCompletionToken by remember { mutableLongStateOf(0L) }
-    var lastDisplayedState by remember { mutableStateOf(CloudTopBarIndicatorState.Downloading) }
+    val isActiveIndicator = rawState != CloudTopBarIndicatorState.Hidden
+    val isVisible = alwaysVisible || isActiveIndicator
+    var lastActiveState by remember { mutableStateOf(CloudTopBarIndicatorState.Downloading) }
 
-    val isVisible = when (rawState) {
-        CloudTopBarIndicatorState.Hidden -> false
-        CloudTopBarIndicatorState.Completed -> snapshot.batchCompletionToken > dismissedCompletionToken
-        CloudTopBarIndicatorState.Downloading,
-        CloudTopBarIndicatorState.Paused,
-        CloudTopBarIndicatorState.CompletedWithErrors -> true
-    }
-
-    if (isVisible) {
-        lastDisplayedState = rawState
+    if (isActiveIndicator) {
+        lastActiveState = rawState
     }
 
     val completionPulse = remember { Animatable(1f) }
     LaunchedEffect(rawState, snapshot.batchCompletionToken) {
-        if (rawState == CloudTopBarIndicatorState.Completed &&
-            snapshot.batchCompletionToken > dismissedCompletionToken
-        ) {
-            completionPulse.snapTo(1f)
-            completionPulse.animateTo(
-                targetValue = COMPLETION_PULSE_SCALE,
-                animationSpec = MotionTokens.snappyToggle()
-            )
+        if (rawState == CloudTopBarIndicatorState.Completed) {
+            val token = snapshot.batchCompletionToken
+            try {
+                completionPulse.snapTo(1f)
+                completionPulse.animateTo(
+                    targetValue = COMPLETION_PULSE_SCALE,
+                    animationSpec = MotionTokens.snappyToggle()
+                )
+                completionPulse.animateTo(
+                    targetValue = 1f,
+                    animationSpec = MotionTokens.bouncyInteractive()
+                )
+                delay(COMPLETION_HOLD_DURATION_MS)
+            } finally {
+                onDismissCompletion(token)
+            }
+        } else if (completionPulse.value != 1f) {
             completionPulse.animateTo(
                 targetValue = 1f,
-                animationSpec = MotionTokens.bouncyInteractive()
+                animationSpec = MotionTokens.smoothPlacement()
             )
-            delay(COMPLETION_HOLD_DURATION_MS)
-            dismissedCompletionToken = snapshot.batchCompletionToken
         }
     }
 
-    val contentDescription = when (lastDisplayedState) {
+    val displayState = when {
+        isActiveIndicator -> rawState
+        alwaysVisible -> CloudTopBarIndicatorState.Hidden
+        else -> lastActiveState
+    }
+
+    val contentDescription = when (displayState) {
         CloudTopBarIndicatorState.Downloading -> stringResource(R.string.cloud_downloads_indicator_downloading_cd)
         CloudTopBarIndicatorState.Paused -> stringResource(R.string.cloud_downloads_indicator_paused_cd)
         CloudTopBarIndicatorState.Completed -> stringResource(R.string.cloud_downloads_indicator_completed_cd)
@@ -169,21 +189,10 @@ fun CloudDownloadTopBarIcon(
         ),
         modifier = modifier
     ) {
-        val displayState = if (isVisible) rawState else lastDisplayedState
-        val targetProgress = when (displayState) {
-            CloudTopBarIndicatorState.Completed -> 1f
-            CloudTopBarIndicatorState.Downloading,
-            CloudTopBarIndicatorState.Paused,
-            CloudTopBarIndicatorState.CompletedWithErrors -> snapshot.overallProgress ?: 0f
-            CloudTopBarIndicatorState.Hidden -> 0f
-        }
-        val animatedProgress by animateFloatAsState(
-            targetValue = targetProgress.coerceIn(0f, 1f),
-            animationSpec = MotionTokens.SmoothPlacementFloat,
-            label = "cloud_download_ring_progress"
-        )
+        val ringState = if (isActiveIndicator) rawState else lastActiveState
+        val showProgressRing = isActiveIndicator || !alwaysVisible
         val ringColor by animateColorAsState(
-            targetValue = when (displayState) {
+            targetValue = when (ringState) {
                 CloudTopBarIndicatorState.Downloading,
                 CloudTopBarIndicatorState.Completed -> MaterialTheme.colorScheme.primary
                 CloudTopBarIndicatorState.Paused -> MaterialTheme.colorScheme.secondary
@@ -193,136 +202,181 @@ fun CloudDownloadTopBarIcon(
             animationSpec = tween(durationMillis = ICON_SWAP_DURATION_MS),
             label = "cloud_download_ring_color"
         )
-        val trackColor by animateColorAsState(
-            targetValue = when (displayState) {
-                CloudTopBarIndicatorState.CompletedWithErrors -> MaterialTheme.colorScheme.errorContainer
-                CloudTopBarIndicatorState.Completed -> MaterialTheme.colorScheme.primaryContainer
-                else -> MaterialTheme.colorScheme.surfaceContainerHighest
-            },
-            animationSpec = tween(durationMillis = ICON_SWAP_DURATION_MS),
-            label = "cloud_download_track_color"
-        )
-
         val density = LocalDensity.current
-        val strokePx = with(density) { RING_STROKE_WIDTH.toPx() }
-        val ringStroke = remember(strokePx) {
-            Stroke(width = strokePx, cap = StrokeCap.Round)
-        }
 
-        val isDownloadingIndeterminate =
-            displayState == CloudTopBarIndicatorState.Downloading && snapshot.overallProgress == null
-        val waveAmplitude by animateFloatAsState(
-            targetValue = if (displayState == CloudTopBarIndicatorState.Downloading) RING_WAVE_AMPLITUDE else 0f,
-            animationSpec = MotionTokens.SmoothPlacementFloat,
-            label = "cloud_download_wave_amplitude"
-        )
-
-        IconButton(
-            onClick = onClick,
-            modifier = Modifier.graphicsLayer {
-                val scale = completionPulse.value
-                scaleX = scale
-                scaleY = scale
-            }
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(RING_SIZE)
-            ) {
-                if (isDownloadingIndeterminate) {
-                    CircularWavyProgressIndicator(
-                        color = ringColor,
-                        trackColor = trackColor,
-                        stroke = ringStroke,
-                        trackStroke = ringStroke,
-                        wavelength = RING_WAVELENGTH,
-                        waveSpeed = RING_WAVE_SPEED,
-                        amplitude = RING_WAVE_AMPLITUDE,
-                        modifier = Modifier.size(RING_SIZE)
-                    )
-                } else {
-                    CircularWavyProgressIndicator(
-                        progress = { animatedProgress },
-                        color = ringColor,
-                        trackColor = trackColor,
-                        stroke = ringStroke,
-                        trackStroke = ringStroke,
-                        wavelength = RING_WAVELENGTH,
-                        waveSpeed = RING_WAVE_SPEED,
-                        amplitude = { progress ->
-                            if (progress <= 0.01f || progress >= 0.99f) 0f else waveAmplitude
-                        },
-                        modifier = Modifier.size(RING_SIZE)
-                    )
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+            tooltip = {
+                PlainTooltip {
+                    Text(contentDescription)
                 }
+            },
+            state = rememberTooltipState()
+        ) {
+            IconButton(
+                onClick = {
+                    if (rawState == CloudTopBarIndicatorState.Completed) {
+                        onDismissCompletion(snapshot.batchCompletionToken)
+                    }
+                    onClick()
+                },
+                modifier = Modifier.graphicsLayer {
+                    val scale = completionPulse.value
+                    scaleX = scale
+                    scaleY = scale
+                }
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(RING_SIZE)
+                ) {
+                    AnimatedVisibility(
+                        visible = showProgressRing,
+                        enter = scaleIn(
+                            animationSpec = MotionTokens.bouncyInteractive(),
+                            initialScale = 0.72f
+                        ) + fadeIn(animationSpec = tween(durationMillis = ENTER_FADE_MS)),
+                        exit = scaleOut(
+                            animationSpec = MotionTokens.smoothPlacement(),
+                            targetScale = 0.72f
+                        ) + fadeOut(animationSpec = tween(durationMillis = EXIT_FADE_MS)),
+                    ) {
+                        val targetProgress = when (ringState) {
+                            CloudTopBarIndicatorState.Completed -> 1f
+                            CloudTopBarIndicatorState.Downloading,
+                            CloudTopBarIndicatorState.Paused,
+                            CloudTopBarIndicatorState.CompletedWithErrors -> snapshot.overallProgress ?: 0f
+                            CloudTopBarIndicatorState.Hidden -> 0f
+                        }
+                        val animatedProgress by animateFloatAsState(
+                            targetValue = targetProgress.coerceIn(0f, 1f),
+                            animationSpec = MotionTokens.SmoothPlacementFloat,
+                            label = "cloud_download_ring_progress"
+                        )
+                        val trackColor by animateColorAsState(
+                            targetValue = when (ringState) {
+                                CloudTopBarIndicatorState.CompletedWithErrors -> MaterialTheme.colorScheme.errorContainer
+                                CloudTopBarIndicatorState.Completed -> MaterialTheme.colorScheme.primaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                            },
+                            animationSpec = tween(durationMillis = ICON_SWAP_DURATION_MS),
+                            label = "cloud_download_track_color"
+                        )
+                        val strokePx = with(density) { RING_STROKE_WIDTH.toPx() }
+                        val ringStroke = remember(strokePx) {
+                            Stroke(width = strokePx, cap = StrokeCap.Round)
+                        }
+                        val isDownloadingIndeterminate =
+                            ringState == CloudTopBarIndicatorState.Downloading && snapshot.overallProgress == null
+                        val waveAmplitude by animateFloatAsState(
+                            targetValue = if (ringState == CloudTopBarIndicatorState.Downloading) RING_WAVE_AMPLITUDE else 0f,
+                            animationSpec = MotionTokens.SmoothPlacementFloat,
+                            label = "cloud_download_wave_amplitude"
+                        )
 
-                AnimatedContent(
-                    targetState = displayState,
-                    transitionSpec = {
-                        (scaleIn(
-                            animationSpec = MotionTokens.snappyToggle(),
-                            initialScale = 0.6f
-                        ) + fadeIn(animationSpec = tween(ICON_SWAP_DURATION_MS)))
-                            .togetherWith(
-                                scaleOut(
-                                    animationSpec = tween(120),
-                                    targetScale = 0.6f
-                                ) + fadeOut(animationSpec = tween(120))
+                        if (isDownloadingIndeterminate) {
+                            CircularWavyProgressIndicator(
+                                color = ringColor,
+                                trackColor = trackColor,
+                                stroke = ringStroke,
+                                trackStroke = ringStroke,
+                                wavelength = RING_WAVELENGTH,
+                                waveSpeed = RING_WAVE_SPEED,
+                                amplitude = RING_WAVE_AMPLITUDE,
+                                modifier = Modifier.size(RING_SIZE)
                             )
-                    },
-                    label = "cloud_download_center_icon"
-                ) { state ->
-                    when (state) {
-                        CloudTopBarIndicatorState.Downloading -> {
-                            val infiniteTransition = rememberInfiniteTransition(label = "download_arrow_bob")
-                            val bobOffsetDp by infiniteTransition.animateFloat(
-                                initialValue = -DOWNLOAD_BOB_DISTANCE_DP * 0.4f,
-                                targetValue = DOWNLOAD_BOB_DISTANCE_DP,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(
-                                        durationMillis = DOWNLOAD_BOB_PERIOD_MS,
-                                        easing = LinearEasing
+                        } else {
+                            CircularWavyProgressIndicator(
+                                progress = { animatedProgress },
+                                color = ringColor,
+                                trackColor = trackColor,
+                                stroke = ringStroke,
+                                trackStroke = ringStroke,
+                                wavelength = RING_WAVELENGTH,
+                                waveSpeed = RING_WAVE_SPEED,
+                                amplitude = { progress ->
+                                    if (progress <= 0.01f || progress >= 0.99f) 0f else waveAmplitude
+                                },
+                                modifier = Modifier.size(RING_SIZE)
+                            )
+                        }
+                    }
+
+                    AnimatedContent(
+                        targetState = displayState,
+                        transitionSpec = {
+                            (scaleIn(
+                                animationSpec = MotionTokens.snappyToggle(),
+                                initialScale = 0.6f
+                            ) + fadeIn(animationSpec = tween(ICON_SWAP_DURATION_MS)))
+                                .togetherWith(
+                                    scaleOut(
+                                        animationSpec = tween(120),
+                                        targetScale = 0.6f
+                                    ) + fadeOut(animationSpec = tween(120))
+                                )
+                        },
+                        label = "cloud_download_center_icon"
+                    ) { state ->
+                        when (state) {
+                            CloudTopBarIndicatorState.Downloading -> {
+                                val infiniteTransition = rememberInfiniteTransition(label = "download_arrow_bob")
+                                val bobOffsetDp by infiniteTransition.animateFloat(
+                                    initialValue = -DOWNLOAD_BOB_DISTANCE_DP * 0.4f,
+                                    targetValue = DOWNLOAD_BOB_DISTANCE_DP,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(
+                                            durationMillis = DOWNLOAD_BOB_PERIOD_MS,
+                                            easing = LinearEasing
+                                        ),
+                                        repeatMode = RepeatMode.Reverse
                                     ),
-                                    repeatMode = RepeatMode.Reverse
-                                ),
-                                label = "download_arrow_y"
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.Download,
-                                contentDescription = contentDescription,
-                                tint = ringColor,
-                                modifier = Modifier
-                                    .size(CENTER_ICON_SIZE)
-                                    .graphicsLayer {
-                                        translationY = with(density) { bobOffsetDp.dp.toPx() }
-                                    }
-                            )
+                                    label = "download_arrow_y"
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = contentDescription,
+                                    tint = ringColor,
+                                    modifier = Modifier
+                                        .size(CENTER_ICON_SIZE)
+                                        .graphicsLayer {
+                                            translationY = with(density) { bobOffsetDp.dp.toPx() }
+                                        }
+                                )
+                            }
+                            CloudTopBarIndicatorState.Paused -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.Pause,
+                                    contentDescription = contentDescription,
+                                    tint = ringColor,
+                                    modifier = Modifier.size(CENTER_ICON_SIZE)
+                                )
+                            }
+                            CloudTopBarIndicatorState.Completed -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = contentDescription,
+                                    tint = ringColor,
+                                    modifier = Modifier.size(CENTER_ICON_SIZE)
+                                )
+                            }
+                            CloudTopBarIndicatorState.CompletedWithErrors -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.PriorityHigh,
+                                    contentDescription = contentDescription,
+                                    tint = ringColor,
+                                    modifier = Modifier.size(CENTER_ICON_SIZE)
+                                )
+                            }
+                            CloudTopBarIndicatorState.Hidden -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = contentDescription,
+                                    tint = LocalContentColor.current,
+                                    modifier = Modifier.size(IDLE_ICON_SIZE)
+                                )
+                            }
                         }
-                        CloudTopBarIndicatorState.Paused -> {
-                            Icon(
-                                imageVector = Icons.Rounded.Pause,
-                                contentDescription = contentDescription,
-                                tint = ringColor,
-                                modifier = Modifier.size(CENTER_ICON_SIZE)
-                            )
-                        }
-                        CloudTopBarIndicatorState.Completed -> {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = contentDescription,
-                                tint = ringColor,
-                                modifier = Modifier.size(CENTER_ICON_SIZE)
-                            )
-                        }
-                        CloudTopBarIndicatorState.CompletedWithErrors -> {
-                            Icon(
-                                imageVector = Icons.Rounded.PriorityHigh,
-                                contentDescription = contentDescription,
-                                tint = ringColor,
-                                modifier = Modifier.size(CENTER_ICON_SIZE)
-                            )
-                        }
-                        CloudTopBarIndicatorState.Hidden -> Unit
                     }
                 }
             }

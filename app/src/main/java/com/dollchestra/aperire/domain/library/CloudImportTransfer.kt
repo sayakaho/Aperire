@@ -107,6 +107,7 @@ data class CloudTransferSnapshot(
     val tasks: List<CloudDownloadTask> = emptyList(),
     val activeBatchTaskIds: Set<String> = emptySet(),
     val batchCompletionToken: Long = 0L,
+    val acknowledgedCompletionToken: Long = 0L,
     val hasUnacknowledgedErrors: Boolean = false,
 ) {
     val runningTasks: List<CloudDownloadTask>
@@ -210,7 +211,7 @@ data class CloudTransferSnapshot(
             isAnyRunning -> CloudTopBarIndicatorState.Downloading
             isAnyPaused -> CloudTopBarIndicatorState.Paused
             hasUnacknowledgedErrors && failedTasks.isNotEmpty() -> CloudTopBarIndicatorState.CompletedWithErrors
-            batchCompletionToken > 0L -> CloudTopBarIndicatorState.Completed
+            batchCompletionToken > acknowledgedCompletionToken -> CloudTopBarIndicatorState.Completed
             else -> CloudTopBarIndicatorState.Hidden
         }
 }

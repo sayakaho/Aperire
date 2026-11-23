@@ -78,6 +78,7 @@ class CloudImportTransferManager(
     private val pausedTaskIds = HashSet<String>()
     private val activeBatchTaskIds = LinkedHashSet<String>()
     private var batchCompletionToken = 0L
+    private var acknowledgedCompletionToken = 0L
     private var hasUnacknowledgedErrors = false
     private var lastForegroundNeeded = false
     private var lastProgressPersistMillis = 0L
@@ -132,6 +133,7 @@ class CloudImportTransferManager(
             val hadUnfinished = tasksById.values.any { it.status.isUnfinished }
             if (!hadUnfinished) {
                 activeBatchTaskIds.clear()
+                acknowledgedCompletionToken = batchCompletionToken
             }
 
             for (request in requests) {
@@ -328,6 +330,7 @@ class CloudImportTransferManager(
             val hadUnfinished = tasksById.values.any { it.status.isUnfinished }
             if (!hadUnfinished) {
                 activeBatchTaskIds.clear()
+                acknowledgedCompletionToken = batchCompletionToken
             }
             pausedTaskIds.remove(taskId)
             tasksById[taskId] = current.copy(
@@ -352,6 +355,7 @@ class CloudImportTransferManager(
             val hadUnfinished = tasksById.values.any { it.status.isUnfinished }
             if (!hadUnfinished) {
                 activeBatchTaskIds.clear()
+                acknowledgedCompletionToken = batchCompletionToken
             }
             for ((taskId, task) in tasksById) {
                 if (task.status == CloudDownloadStatus.Failed) {
@@ -380,6 +384,9 @@ class CloudImportTransferManager(
             if (tasksById.values.none { it.status == CloudDownloadStatus.Failed }) {
                 hasUnacknowledgedErrors = false
             }
+            if (activeBatchTaskIds.none { tasksById[it]?.status == CloudDownloadStatus.Completed }) {
+                acknowledgedCompletionToken = batchCompletionToken
+            }
             publishLocked()
         }
         partFileFor(taskId).delete()
@@ -397,6 +404,7 @@ class CloudImportTransferManager(
                     removedIds.add(id)
                 }
             }
+            acknowledgedCompletionToken = batchCompletionToken
             publishLocked()
         }
         removedIds.forEach { partFileFor(it).delete() }
@@ -425,6 +433,15 @@ class CloudImportTransferManager(
             if (!hasUnacknowledgedErrors) return
             hasUnacknowledgedErrors = false
             publishLocked()
+        }
+    }
+
+    fun acknowledgeCompletion(token: Long) {
+        synchronized(stateLock) {
+            val target = token.coerceAtMost(batchCompletionToken)
+            if (target <= acknowledgedCompletionToken) return
+            acknowledgedCompletionToken = target
+            publishLocked(PersistMode.None)
         }
     }
 
@@ -642,6 +659,7 @@ class CloudImportTransferManager(
             tasks = orderedTasks,
             activeBatchTaskIds = activeBatchTaskIds.toSet(),
             batchCompletionToken = batchCompletionToken,
+            acknowledgedCompletionToken = acknowledgedCompletionToken,
             hasUnacknowledgedErrors = hasUnacknowledgedErrors,
         )
         _snapshot.value = nextSnapshot

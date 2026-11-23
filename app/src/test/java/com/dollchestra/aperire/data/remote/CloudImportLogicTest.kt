@@ -132,6 +132,13 @@ class CloudImportLogicTest {
         )
         assertEquals(CloudTopBarIndicatorState.Completed, completed.indicatorState)
 
+        val acknowledgedCompleted = completed.copy(acknowledgedCompletionToken = 1L)
+        assertEquals(CloudTopBarIndicatorState.Hidden, acknowledgedCompleted.indicatorState)
+        assertEquals(
+            CloudTopBarIndicatorState.Completed,
+            acknowledgedCompleted.copy(batchCompletionToken = 2L).indicatorState
+        )
+
         val completedWithErrors = CloudTransferSnapshot(
             tasks = listOf(
                 downloading.tasks[1],
