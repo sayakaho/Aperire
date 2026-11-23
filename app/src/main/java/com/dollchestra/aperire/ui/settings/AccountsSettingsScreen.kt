@@ -46,7 +46,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
@@ -88,6 +87,7 @@ import com.dollchestra.aperire.domain.system.SyncSettings
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.system.toDataScopeOptions
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
@@ -105,7 +105,6 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 
 // region 1. 入口与交互契约
 
@@ -692,7 +691,6 @@ private fun AccountProfileHero(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AvatarActionsBottomSheet(
     hasGoogleAccount: Boolean,
@@ -700,10 +698,8 @@ private fun AvatarActionsBottomSheet(
     onResetAvatar: () -> Unit,
     onDismissRequest: () -> Unit
 ) {
-    ModalBottomSheet(
+    AperireModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        shape = SheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier

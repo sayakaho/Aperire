@@ -29,7 +29,9 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -201,6 +203,15 @@ fun ColorPickerContent(
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val currentOnSaturationAndValueChange by rememberUpdatedState(onSaturationAndValueChange)
     val hueThumbInteractionSource = remember { MutableInteractionSource() }
+    val hueSliderState = rememberSliderState(
+        value = hue,
+        trackRange = 0f..360f
+    )
+    LaunchedEffect(hue) {
+        if (hueSliderState.value != hue) {
+            hueSliderState.value = hue
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -291,9 +302,11 @@ fun ColorPickerContent(
                 HsvValueBadge(text = "${hue.roundToInt()}°")
             }
             Slider(
-                value = hue,
-                onValueChange = onHueChange,
-                valueRange = 0f..360f,
+                state = hueSliderState,
+                onValueChange = { newHue ->
+                    hueSliderState.value = newHue
+                    onHueChange(newHue)
+                },
                 interactionSource = hueThumbInteractionSource,
                 track = {
                     Box(

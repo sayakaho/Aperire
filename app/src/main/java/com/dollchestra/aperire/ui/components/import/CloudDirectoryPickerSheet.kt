@@ -29,18 +29,15 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ContainedLoadingIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,10 +59,10 @@ import com.dollchestra.aperire.data.remote.RemoteFileEntry
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
 import com.dollchestra.aperire.domain.library.CloudScanDirectory
 import com.dollchestra.aperire.domain.system.CloudServiceType
+import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedShapes
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 
 private data class CloudPathCrumb(
     val idOrPath: String,
@@ -82,7 +79,7 @@ private sealed interface PickerLoadState {
 /**
  * 通用云端目录浏览器底部抽屉（支持 WebDAV 与 Google Drive 逐级钻取与增量只读授权）。
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CloudDirectoryPickerSheet(
     serviceType: CloudServiceType,
@@ -91,7 +88,6 @@ fun CloudDirectoryPickerSheet(
 ) {
     val context = LocalContext.current
     val scanner = remember(context) { AppDataRegistry.cloudDirectoryScanner(context.applicationContext) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val rootName = when (serviceType) {
         CloudServiceType.WebDAV -> "/"
@@ -147,11 +143,9 @@ fun CloudDirectoryPickerSheet(
         }
     }
 
-    ModalBottomSheet(
+    AperireModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        sheetState = sheetState,
-        shape = SheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
             modifier = Modifier

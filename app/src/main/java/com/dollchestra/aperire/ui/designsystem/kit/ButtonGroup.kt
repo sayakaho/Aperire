@@ -537,10 +537,9 @@ private fun StandardButtonGroupRow(
                         val hasAnyIcon = item.icon != null || item.customIcon != null
                         val idealStart = if (hasAnyIcon) IdealStartPaddingWithIcon else IdealHorizontalPadding
                         // 将压缩预算对齐到可弹性收缩的留白余量，保证相邻挤压时先吸收留白而不截断文本
-                        val compressionLimit = PaddingValues(
-                            start = (idealStart - MinHorizontalPadding).coerceAtLeast(0.dp),
-                            end = (IdealHorizontalPadding - MinHorizontalPadding).coerceAtLeast(0.dp),
-                        )
+                        val compressionLimit =
+                            (idealStart - MinHorizontalPadding).coerceAtLeast(0.dp) +
+                                (IdealHorizontalPadding - MinHorizontalPadding).coerceAtLeast(0.dp)
                         val itemModifier = Modifier
                             .animateWidth(interactionSource = interactionSource, compressionLimit = compressionLimit)
                             .then(
@@ -591,7 +590,7 @@ private fun StandardButtonGroupRow(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun defaultButtonGroupColors() = ToggleButtonDefaults.toggleButtonColors(
+private fun defaultButtonGroupColors() = ToggleButtonDefaults.colors(
     containerColor = MaterialTheme.colorScheme.surfaceBright,
     contentColor = MaterialTheme.colorScheme.onSurface,
     checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -767,7 +766,7 @@ internal fun resolveFlexibleHorizontalLayout(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun connectedButtonShapes(index: Int, count: Int): ToggleButtonShapes = when {
-    count <= 1 -> ToggleButtonDefaults.shapes()
+    count <= 1 -> ToggleButtonDefaults.shapesFor(ToggleButtonDefaults.size)
     index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
     index == count - 1 -> ButtonGroupDefaults.connectedTrailingButtonShapes()
     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()

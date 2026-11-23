@@ -10,12 +10,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FilterAlt
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +29,7 @@ import com.dollchestra.aperire.domain.library.FileSizeOption
 import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
 import com.dollchestra.aperire.domain.system.CloudServiceType
+import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupSwitcher
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
@@ -43,7 +41,6 @@ import com.dollchestra.aperire.ui.components.import.BookFormatFilterGrid
 import com.dollchestra.aperire.ui.components.import.CloudDirectoryListSection
 import com.dollchestra.aperire.ui.components.import.DirectoryListSection
 import com.dollchestra.aperire.ui.components.import.formatFileSizeLabel
-import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 
 /**
  * 书籍导入设置底部抽屉三大功能 Tab 枚举。
@@ -72,7 +69,7 @@ val ImportSortOrder.labelRes: Int
 /**
  * 书籍导入设置模态底部抽屉，聚合排序、过滤与目录管理三大面板。
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BookImportSettingsBottomSheet(
     settings: BookManagementSettings,
@@ -95,14 +92,11 @@ fun BookImportSettingsBottomSheet(
     onRemoveExcludedDirectory: (String) -> Unit,
     onDismissRequest: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var currentTab by remember { mutableStateOf(initialTab) }
 
-    ModalBottomSheet(
+    AperireModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        sheetState = sheetState,
-        shape = SheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
             modifier = Modifier

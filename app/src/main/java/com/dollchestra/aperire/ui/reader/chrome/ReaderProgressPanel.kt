@@ -34,6 +34,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -427,8 +428,18 @@ fun ReaderProgressPanel(
                     .weight(1f)
                     .aperireDropShadow(shape = PillShape, level = AperireShadowLevel.Panel)
             ) {
+                val clampedProgress = displayProgress.coerceIn(0f, 1f)
+                val progressSliderState = rememberSliderState(
+                    value = clampedProgress,
+                    trackRange = 0f..1f
+                )
+                LaunchedEffect(clampedProgress) {
+                    if (progressSliderState.value != clampedProgress) {
+                        progressSliderState.value = clampedProgress
+                    }
+                }
                 Slider(
-                    value = displayProgress.coerceIn(0f, 1f),
+                    state = progressSliderState,
                     onValueChange = { newVal ->
                         val shouldHaptic = seekController.onDragValueChange(
                             rawProgress = newVal,
@@ -436,6 +447,9 @@ fun ReaderProgressPanel(
                             chapterCount = chapters.size,
                             isPanelVisible = latestIsVisible
                         )
+                        progressSliderState.value = seekController.state
+                            .displayProgress(currentProgressPercent)
+                            .coerceIn(0f, 1f)
                         if (shouldHaptic) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }

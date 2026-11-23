@@ -28,14 +28,11 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.filled.LocalFlorist
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -68,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.components.history.buildBlossomPath
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
+import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverDirection
@@ -75,7 +73,6 @@ import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 import com.dollchestra.aperire.ui.designsystem.theme.currentJavaLocale
 import com.dollchestra.aperire.ui.designsystem.theme.rememberDateFormatter
 import com.dollchestra.aperire.ui.designsystem.theme.rememberDayOfWeekNames
@@ -131,22 +128,17 @@ data class BotanicalCalendarMonthDigest(
 
 // region 1. 公共抽屉外壳、日历主体与快捷跳转胶囊
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BotanicalCalendarSheetShell(
     atmosphereAccent: ExpressiveAccentPair,
     onDismissRequest: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val colorScheme = MaterialTheme.colorScheme
     val isDark = colorScheme.surface.luminance() < 0.5f
 
-    ModalBottomSheet(
+    AperireModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        sheetState = sheetState,
-        shape = SheetShape,
-        containerColor = colorScheme.surfaceContainerLow,
     ) {
         Box(
             modifier = Modifier

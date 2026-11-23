@@ -24,16 +24,23 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -51,6 +58,65 @@ private const val SHEET_PREDICTIVE_BACK_SHIFT_DP = 48
 private const val SHEET_ENTER_DURATION_MS = 220
 private const val SHEET_EXIT_DURATION_MS = 180
 private const val SHEET_DISMISS_VELOCITY_THRESHOLD = 900f
+
+/**
+ * 创建并记忆适配 Aperire 设计规范的底部抽屉状态（基于 Material 3 1.5 统一 API）。
+ * 默认跳过半展开态，直接以完全展开态呈现。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun rememberAperireBottomSheetState(
+    skipPartiallyExpanded: Boolean = true,
+    confirmValueChange: (SheetValue) -> Boolean = { true },
+): SheetState = rememberBottomSheetState(
+    initialValue = SheetValue.Hidden,
+    enabledValues = if (skipPartiallyExpanded) {
+        setOf(SheetValue.Hidden, SheetValue.Expanded)
+    } else {
+        setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded)
+    },
+    confirmValueChange = confirmValueChange,
+)
+
+/**
+ * Aperire 标准模态底部抽屉容器。
+ * 统一收口圆角形状、默认容器色、跳过半展开态以及忙碌态禁止关闭拦截。
+ * 公开签名不暴露 ExperimentalMaterial3Api 类型，调用方无需额外 @OptIn。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AperireModalBottomSheet(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissible: Boolean = true,
+    skipPartiallyExpanded: Boolean = true,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val currentDismissible by rememberUpdatedState(dismissible)
+    val sheetState = rememberAperireBottomSheetState(
+        skipPartiallyExpanded = skipPartiallyExpanded,
+        confirmValueChange = { targetValue ->
+            currentDismissible || targetValue != SheetValue.Hidden
+        },
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = {
+            if (currentDismissible) {
+                onDismissRequest()
+            }
+        },
+        modifier = modifier,
+        sheetState = sheetState,
+        shape = SheetShape,
+        containerColor = containerColor,
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = dismissible,
+        ),
+        content = content,
+    )
+}
 
 /**
  * 同窗口内渲染的模态底部抽屉容器。

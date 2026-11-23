@@ -18,17 +18,11 @@ import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,13 +33,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.DataScopeOptions
+import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DataScopeBottomSheet(
     scope: DataScopeOptions,
@@ -56,21 +49,9 @@ fun DataScopeBottomSheet(
     onConfirm: (() -> Unit)? = null,
     isBusy: Boolean = false
 ) {
-    val currentIsBusy by rememberUpdatedState(isBusy)
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { targetValue -> !currentIsBusy || targetValue != SheetValue.Hidden }
-    )
-
-    ModalBottomSheet(
-        onDismissRequest = {
-            if (!currentIsBusy) {
-                onDismissRequest()
-            }
-        },
-        sheetState = sheetState,
-        shape = SheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    AperireModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        dismissible = !isBusy,
     ) {
         Column(
             modifier = Modifier
