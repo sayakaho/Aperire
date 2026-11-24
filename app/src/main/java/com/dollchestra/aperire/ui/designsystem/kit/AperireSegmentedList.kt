@@ -59,8 +59,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
@@ -501,21 +503,32 @@ fun SegmentedSliderItem(
 
     val computedSteps = remember(valueRange, step, steps) {
         if (step != null && step > 0f) {
-            ((valueRange.endInclusive - valueRange.start) / step).roundToInt() - 1
+            (((valueRange.endInclusive - valueRange.start) / step).roundToInt() - 1).coerceAtLeast(0)
         } else {
-            steps
+            steps.coerceAtLeast(0)
         }
     }
 
-    val handleValueChange: (Float) -> Unit = remember(valueRange, step, onValueChange) {
+    val snapValue: (Float) -> Float = remember(valueRange, step) {
         { raw ->
-            val snapped = if (step != null && step > 0f) {
+            if (step != null && step > 0f) {
                 val count = ((raw - valueRange.start) / step).roundToInt()
                 (valueRange.start + count * step).coerceIn(valueRange.start, valueRange.endInclusive)
             } else {
                 raw.coerceIn(valueRange.start, valueRange.endInclusive)
             }
-            onValueChange(snapped)
+        }
+    }
+
+    val sliderState = rememberSliderState(
+        value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+        steps = computedSteps,
+        trackRange = valueRange
+    )
+    LaunchedEffect(value, valueRange) {
+        val coerced = value.coerceIn(valueRange.start, valueRange.endInclusive)
+        if (sliderState.value != coerced) {
+            sliderState.value = coerced
         }
     }
 
@@ -526,7 +539,9 @@ fun SegmentedSliderItem(
         if (onResetToDefault != null) {
             onResetToDefault()
         } else {
-            handleValueChange(defaultValue)
+            val snapped = snapValue(defaultValue)
+            sliderState.value = snapped
+            onValueChange(snapped)
         }
         onValueChangeFinished?.invoke()
     }
@@ -603,11 +618,13 @@ fun SegmentedSliderItem(
         Spacer(modifier = Modifier.height(4.dp))
 
         Slider(
-            value = value,
-            onValueChange = handleValueChange,
+            state = sliderState,
+            onValueChange = { raw ->
+                val snapped = snapValue(raw)
+                sliderState.value = snapped
+                onValueChange(snapped)
+            },
             onValueChangeFinished = onValueChangeFinished,
-            valueRange = valueRange,
-            steps = computedSteps,
             enabled = enabled,
             colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.primary,

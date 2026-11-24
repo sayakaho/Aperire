@@ -22,7 +22,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -139,15 +141,24 @@ fun ReaderBrightnessPanel(
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Slider(
+            val brightnessSliderState = rememberSliderState(
                 value = clamped,
+                trackRange = ReadingSettings.MIN_CUSTOM_BRIGHTNESS..ReadingSettings.MAX_CUSTOM_BRIGHTNESS
+            )
+            LaunchedEffect(clamped) {
+                if (brightnessSliderState.value != clamped) {
+                    brightnessSliderState.value = clamped
+                }
+            }
+            Slider(
+                state = brightnessSliderState,
                 onValueChange = { next ->
+                    brightnessSliderState.value = next
                     onPreviewBrightness(false, next)
                 },
                 onValueChangeFinished = {
-                    onCommitBrightness(false, clamped)
+                    onCommitBrightness(false, brightnessSliderState.value)
                 },
-                valueRange = ReadingSettings.MIN_CUSTOM_BRIGHTNESS..ReadingSettings.MAX_CUSTOM_BRIGHTNESS,
                 colors = SliderDefaults.colors(
                     thumbColor = MaterialTheme.colorScheme.primary,
                     activeTrackColor = MaterialTheme.colorScheme.primary,

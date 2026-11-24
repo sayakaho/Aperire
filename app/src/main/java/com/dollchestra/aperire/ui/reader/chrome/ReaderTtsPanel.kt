@@ -54,6 +54,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -274,10 +275,20 @@ fun ReaderTtsPanel(
                 )
             }
             Spacer(modifier = Modifier.width(4.dp))
-            Slider(
+            val speedSliderState = rememberSliderState(
                 value = previewRate,
+                trackRange = ReadingSettings.MIN_TTS_SPEECH_RATE..ReadingSettings.MAX_TTS_SPEECH_RATE
+            )
+            LaunchedEffect(previewRate) {
+                if (speedSliderState.value != previewRate) {
+                    speedSliderState.value = previewRate
+                }
+            }
+            Slider(
+                state = speedSliderState,
                 onValueChange = { raw ->
                     val snapped = snapSpeechRate(raw)
+                    speedSliderState.value = snapped
                     if (snapped != previewRate) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         previewRate = snapped
@@ -286,7 +297,6 @@ fun ReaderTtsPanel(
                 onValueChangeFinished = {
                     onCommitSpeechRate(previewRate)
                 },
-                valueRange = ReadingSettings.MIN_TTS_SPEECH_RATE..ReadingSettings.MAX_TTS_SPEECH_RATE,
                 colors = SliderDefaults.colors(
                     thumbColor = MaterialTheme.colorScheme.primary,
                     activeTrackColor = MaterialTheme.colorScheme.primary,

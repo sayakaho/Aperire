@@ -212,6 +212,24 @@ fun ColorPickerContent(
             hueSliderState.value = hue
         }
     }
+    val saturationSliderState = rememberSliderState(
+        value = saturation,
+        trackRange = 0f..1f
+    )
+    LaunchedEffect(saturation) {
+        if (saturationSliderState.value != saturation) {
+            saturationSliderState.value = saturation
+        }
+    }
+    val valueSliderState = rememberSliderState(
+        value = value,
+        trackRange = 0f..1f
+    )
+    LaunchedEffect(value) {
+        if (valueSliderState.value != value) {
+            valueSliderState.value = value
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -303,7 +321,7 @@ fun ColorPickerContent(
             }
             Slider(
                 state = hueSliderState,
-                onValueChange = { newHue ->
+                onValueChange = {   newHue ->
                     hueSliderState.value = newHue
                     onHueChange(newHue)
                 },
@@ -344,9 +362,11 @@ fun ColorPickerContent(
                 HsvValueBadge(text = "${(saturation * 100).roundToInt()}%")
             }
             Slider(
-                value = saturation,
-                onValueChange = onSaturationChange,
-                valueRange = 0f..1f,
+                state = saturationSliderState,
+                onValueChange = { newSaturation ->
+                    saturationSliderState.value = newSaturation
+                    onSaturationChange(newSaturation)
+                },
                 colors = SliderDefaults.colors(
                     thumbColor = MaterialTheme.colorScheme.primary,
                     activeTrackColor = MaterialTheme.colorScheme.primary,
@@ -371,9 +391,11 @@ fun ColorPickerContent(
                 HsvValueBadge(text = "${(value * 100).roundToInt()}%")
             }
             Slider(
-                value = value,
-                onValueChange = onValueChange,
-                valueRange = 0f..1f,
+                state = valueSliderState,
+                onValueChange = { newValue ->
+                    valueSliderState.value = newValue
+                    onValueChange(newValue)
+                },
                 colors = SliderDefaults.colors(
                     thumbColor = MaterialTheme.colorScheme.primary,
                     activeTrackColor = MaterialTheme.colorScheme.primary,

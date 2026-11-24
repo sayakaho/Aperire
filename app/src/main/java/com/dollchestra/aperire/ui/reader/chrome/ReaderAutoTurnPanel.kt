@@ -23,7 +23,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -137,13 +139,24 @@ fun ReaderAutoTurnPanel(
                 )
             }
             Spacer(modifier = Modifier.width(4.dp))
-            Slider(
+            val intervalSliderState = rememberSliderState(
                 value = previewInterval.toFloat(),
+                trackRange = ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS.toFloat()..ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS.toFloat()
+            )
+            LaunchedEffect(previewInterval) {
+                val target = previewInterval.toFloat()
+                if (intervalSliderState.value != target) {
+                    intervalSliderState.value = target
+                }
+            }
+            Slider(
+                state = intervalSliderState,
                 onValueChange = { raw ->
                     val next = raw.roundToInt().coerceIn(
                         ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS,
                         ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS
                     )
+                    intervalSliderState.value = next.toFloat()
                     if (next != previewInterval) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         previewInterval = next
@@ -152,7 +165,6 @@ fun ReaderAutoTurnPanel(
                 onValueChangeFinished = {
                     onCommitIntervalSeconds(previewInterval)
                 },
-                valueRange = ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS.toFloat()..ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS.toFloat(),
                 colors = SliderDefaults.colors(
                     thumbColor = MaterialTheme.colorScheme.primary,
                     activeTrackColor = MaterialTheme.colorScheme.primary,

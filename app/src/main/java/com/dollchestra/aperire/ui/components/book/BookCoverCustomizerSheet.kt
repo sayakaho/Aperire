@@ -37,18 +37,15 @@ import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -78,6 +75,7 @@ import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.CoverSearchQueryBuilder
 import com.dollchestra.aperire.domain.book.CoverSearchSource
 import com.dollchestra.aperire.domain.book.RemoteCoverCandidate
+import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -96,7 +94,6 @@ private sealed interface CoverSearchUiState {
     data class Error(val message: String?) : CoverSearchUiState
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BookCoverCustomizerSheet(
     visible: Boolean,
@@ -114,7 +111,6 @@ internal fun BookCoverCustomizerSheet(
 
     val scope = rememberCoroutineScope()
     val keyboardController = LocalSoftwareKeyboardController.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val suggestedQueries = remember(book.id, book.title, book.series, book.originalTitle, book.author, book.isbn) {
         CoverSearchQueryBuilder.buildSuggestedQueries(book)
@@ -183,12 +179,9 @@ internal fun BookCoverCustomizerSheet(
 
     val canRestore = BookFormat.isArchiveFormat(book.format) || book.coverPath != null
 
-    ModalBottomSheet(
-        onDismissRequest = {
-            if (!isApplyingCover) onDismiss()
-        },
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    AperireModalBottomSheet(
+        onDismissRequest = onDismiss,
+        dismissible = !isApplyingCover
     ) {
         Column(
             modifier = Modifier
