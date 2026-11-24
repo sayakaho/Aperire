@@ -58,6 +58,7 @@ fun ReaderCoverCanvas(
     onResolveCoverBitmaps: (suspend (reqWidth: Int, reqHeight: Int) -> BookRepository.CoverBitmapBundle?)? = null,
     onToggleControls: () -> Unit,
     onDoubleTap: (() -> Unit)? = null,
+    onLongPress: (() -> Unit)? = null,
     onNextChapter: () -> Unit,
     onPrevChapter: () -> Unit,
     coverBlurAlphaProvider: () -> Float = { 1f },
@@ -200,10 +201,16 @@ fun ReaderCoverCanvas(
     }
 
     val tapModifier = if (isInteractive) {
-        Modifier.pointerInput(settings, isRtl) {
+        Modifier.pointerInput(settings, isRtl, onLongPress) {
             detectTapGestures(
                 onDoubleTap = if (settings.doubleTapAction != DoubleTapAction.None) {
                     { onDoubleTap?.invoke() }
+                } else null,
+                onLongPress = if (onLongPress != null) {
+                    {
+                        performHaptic(HapticFeedbackType.LongPress)
+                        onLongPress.invoke()
+                    }
                 } else null,
                 onTap = { offset ->
                     when (resolveTapAction(offset, size, settings, isRtl = isRtl)) {

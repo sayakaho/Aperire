@@ -3,6 +3,9 @@ package com.dollchestra.aperire.data.storage
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
@@ -12,7 +15,10 @@ import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
+import kotlin.math.roundToInt
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
@@ -33,12 +39,92 @@ object BookStorageHelper {
     private const val FINGERPRINT_SAMPLE_BYTES = 64 * 1024
     private const val CONTENT_URI_SCHEME_PREFIX = "content://"
     private const val FILE_SIZE_BUFFER_BYTES = 8
+    private const val DEFAULT_COVER_MAX_DIMENSION_PX = 1800
+    private const val DEFAULT_COVER_JPEG_QUALITY = 92
 
     fun resolveCoverRelativePath(bookUuid: String): String = "$COVERS_DIR/$bookUuid.$COVER_IMAGE_EXTENSION"
+
+    fun resolveVersionedCoverRelativePath(
+        bookUuid: String,
+        versionToken: Long = System.currentTimeMillis()
+    ): String = "$COVERS_DIR/${bookUuid}_$versionToken.$COVER_IMAGE_EXTENSION"
 
     fun resolveCoverFile(context: Context, bookUuid: String): File {
         val dir = File(context.filesDir, COVERS_DIR).apply { if (!exists()) mkdirs() }
         return File(dir, "$bookUuid.$COVER_IMAGE_EXTENSION")
+    }
+
+    fun deleteStaleBookCovers(
+        context: Context,
+        bookUuid: String,
+        keepRelativePath: String? = null
+    ) {
+        if (bookUuid.isBlank()) return
+        val dir = File(context.filesDir, COVERS_DIR)
+        if (!dir.isDirectory) return
+        val keepName = keepRelativePath?.substringAfterLast('/')
+        val legacyName = "$bookUuid.$COVER_IMAGE_EXTENSION"
+        val versionPrefix = "${bookUuid}_"
+        val suffix = ".$COVER_IMAGE_EXTENSION"
+        dir.listFiles()?.forEach { file ->
+            val name = file.name
+            if (name == keepName) return@forEach
+            val isOwnedCover = name == legacyName || (name.startsWith(versionPrefix) && name.endsWith(suffix))
+            if (isOwnedCover && file.isFile) {
+                file.delete()
+            }
+        }
+    }
+
+    /**
+     * 通过 ImageDecoder 解码任意格式图片（自动修正 EXIF 方向），保持原始宽高比限制最大边并编码为 JPEG。
+     */
+    fun writeNormalizedCoverJpeg(
+        source: ImageDecoder.Source,
+        outputFile: File,
+        maxDimensionPx: Int = DEFAULT_COVER_MAX_DIMENSION_PX,
+        quality: Int = DEFAULT_COVER_JPEG_QUALITY
+    ) {
+        val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.isMutableRequired = false
+            val srcW = info.size.width.coerceAtLeast(1)
+            val srcH = info.size.height.coerceAtLeast(1)
+            val maxEdge = maxOf(srcW, srcH)
+            if (maxEdge > maxDimensionPx) {
+                val scale = maxDimensionPx.toFloat() / maxEdge.toFloat()
+                decoder.setTargetSize(
+                    (srcW * scale).roundToInt().coerceAtLeast(1),
+                    (srcH * scale).roundToInt().coerceAtLeast(1)
+                )
+            }
+        }
+
+        val opaqueBitmap = if (decoded.hasAlpha()) {
+            val flattened = Bitmap.createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888)
+            Canvas(flattened).apply {
+                drawColor(Color.WHITE)
+                drawBitmap(decoded, 0f, 0f, null)
+            }
+            decoded.recycle()
+            flattened
+        } else {
+            decoded
+        }
+
+        try {
+            outputFile.parentFile?.mkdirs()
+            val encoded = FileOutputStream(outputFile).use { out ->
+                opaqueBitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            }
+            if (!encoded || !outputFile.isFile || outputFile.length() <= 0L) {
+                throw IOException("Failed to encode normalized cover JPEG")
+            }
+        } finally {
+            if (!opaqueBitmap.isRecycled) {
+                opaqueBitmap.recycle()
+            }
+        }
     }
 
     /**

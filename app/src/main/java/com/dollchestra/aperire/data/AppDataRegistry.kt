@@ -11,6 +11,7 @@ import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.CloudDirectoryScanner
 import com.dollchestra.aperire.data.remote.CloudImportTransferManager
+import com.dollchestra.aperire.data.remote.CoverSearchService
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.sync.CloudAutoSyncManager
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
@@ -118,6 +119,9 @@ object AppDataRegistry {
         val appUpdateRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             AppUpdateRepository(sharedOkHttpClient)
         }
+        val coverSearchService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            CoverSearchService(sharedOkHttpClient)
+        }
         val ttsPlaybackController by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             TtsPlaybackController(
                 context = context,
@@ -193,6 +197,8 @@ object AppDataRegistry {
     fun localAutoBackupManager(context: Context): LocalAutoBackupManager = holder(context).localAutoBackupManager
 
     fun appUpdateRepository(context: Context): AppUpdateRepository = holder(context).appUpdateRepository
+
+    fun coverSearchService(context: Context): CoverSearchService = holder(context).coverSearchService
 
     fun ttsPlaybackController(context: Context): TtsPlaybackController = holder(context).ttsPlaybackController
 

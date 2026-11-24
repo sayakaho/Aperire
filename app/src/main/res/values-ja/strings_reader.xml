@@ -346,4 +346,26 @@
     <string name="reader_tts_error_no_content">この章に読み上げ可能なテキストがありません</string>
     <string name="reader_tts_error_synthesis">音声の再生に失敗しました</string>
     <string name="reader_tts_notification_channel">音声読み上げ</string>
+
+    <!-- 表紙カスタマイズ (Custom Cover) -->
+    <string name="reader_cover_label">表紙</string>
+    <string name="reader_cover_customize">表紙を変更</string>
+    <string name="reader_cover_set_as_cover">表紙に設定</string>
+    <string name="reader_cover_customizer_title">書籍の表紙</string>
+    <string name="reader_cover_action_local">ローカルファイルから画像を選択</string>
+    <string name="reader_cover_action_restore">既定に戻す</string>
+    <string name="reader_cover_search_placeholder">ライトノベルや書籍の表紙を検索…</string>
+    <string name="reader_cover_search_action">検索</string>
+    <string name="reader_cover_search_loading">表紙を検索中…</string>
+    <string name="reader_cover_search_error">表紙の検索に失敗しました</string>
+    <string name="reader_cover_search_retry">再試行</string>
+    <string name="reader_cover_search_empty_title">表紙が見つかりません</string>
+    <string name="reader_cover_search_empty_desc">シリーズ名や原題を試すか、検索ソースを切り替えてください</string>
+    <string name="reader_cover_source_bangumi">Bangumi</string>
+    <string name="reader_cover_source_google_books">Google Books</string>
+    <string name="reader_cover_source_bing">Bing 画像</string>
+    <string name="reader_cover_empty_hint">表紙がありません。右上のボタンから追加できます</string>
+    <string name="reader_cover_updated">表紙を更新しました</string>
+    <string name="reader_cover_restored">元の表紙に戻しました</string>
+    <string name="reader_cover_update_failed">表紙の更新に失敗しました</string>
 </resources>

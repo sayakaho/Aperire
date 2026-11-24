@@ -346,4 +346,26 @@
     <string name="reader_tts_error_no_content">No readable text in this chapter</string>
     <string name="reader_tts_error_synthesis">Speech playback failed</string>
     <string name="reader_tts_notification_channel">Read Aloud</string>
+
+    <!-- Custom Cover -->
+    <string name="reader_cover_label">Cover</string>
+    <string name="reader_cover_customize">Customize cover</string>
+    <string name="reader_cover_set_as_cover">Set as cover</string>
+    <string name="reader_cover_customizer_title">Book Cover</string>
+    <string name="reader_cover_action_local">Import from local files</string>
+    <string name="reader_cover_action_restore">Restore default</string>
+    <string name="reader_cover_search_placeholder">Search light novel or book cover…</string>
+    <string name="reader_cover_search_action">Search</string>
+    <string name="reader_cover_search_loading">Searching covers…</string>
+    <string name="reader_cover_search_error">Cover search failed</string>
+    <string name="reader_cover_search_retry">Retry</string>
+    <string name="reader_cover_search_empty_title">No Covers Found</string>
+    <string name="reader_cover_search_empty_desc">Try the Japanese title, series name, or switch source</string>
+    <string name="reader_cover_source_bangumi">Bangumi</string>
+    <string name="reader_cover_source_google_books">Google Books</string>
+    <string name="reader_cover_source_bing">Bing</string>
+    <string name="reader_cover_empty_hint">No cover yet, tap the button above to choose one</string>
+    <string name="reader_cover_updated">Cover updated</string>
+    <string name="reader_cover_restored">Original cover restored</string>
+    <string name="reader_cover_update_failed">Failed to update cover</string>
 </resources>

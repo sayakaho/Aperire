@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.reader
 
 import android.app.Application
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -8,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
+import com.dollchestra.aperire.data.remote.CoverSearchService
 import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
@@ -16,7 +18,9 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.book.CoverSearchSource
 import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.book.RemoteCoverCandidate
 import com.dollchestra.aperire.domain.book.buildFullTocTree
 import com.dollchestra.aperire.domain.book.matchesOffset
 import com.dollchestra.aperire.domain.library.ReadingSession
@@ -32,6 +36,7 @@ import com.dollchestra.aperire.domain.reader.ReadingJumpHistory
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TtsPlaybackState
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.reader.chrome.READER_COVER_VIRTUAL_URL
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableJob
@@ -68,7 +73,8 @@ class ReaderViewModel(
     private val clockMillis: () -> Long = System::currentTimeMillis,
     private val ensureBook: suspend (Long) -> Book? = bookLibraryService::ensureFreshBook,
     private val onReadingSessionFinished: (() -> Unit)? = null,
-    private val ttsController: TtsPlaybackController? = null
+    private val ttsController: TtsPlaybackController? = null,
+    private val coverSearchService: CoverSearchService? = null
 ) : ViewModel() {
 
     constructor(
@@ -86,7 +92,8 @@ class ReaderViewModel(
         onReadingSessionFinished = {
             AppDataRegistry.cloudAutoSyncManager(application).requestSyncAfterReading()
         },
-        ttsController = AppDataRegistry.ttsPlaybackController(application)
+        ttsController = AppDataRegistry.ttsPlaybackController(application),
+        coverSearchService = AppDataRegistry.coverSearchService(application)
     )
 
     companion object {
@@ -805,6 +812,9 @@ class ReaderViewModel(
     }
 
     suspend fun resolveImageBytes(urlOrPath: String): ByteArray? {
+        if (urlOrPath == READER_COVER_VIRTUAL_URL) {
+            return repository.readCoverBytes(bookId)
+        }
         val targetPath = ReaderPathMath.normalizePath(
             if (urlOrPath.contains(".epub.local/")) {
                 urlOrPath.substringAfter(".epub.local/").substringBefore('?').substringBefore('#')
@@ -814,6 +824,46 @@ class ReaderViewModel(
         )
         if (targetPath.isEmpty()) return null
         return repository.readEpubEntryBytes(bookId, targetPath)
+    }
+
+    suspend fun searchRemoteCovers(
+        query: String,
+        source: CoverSearchSource
+    ): Result<List<RemoteCoverCandidate>> {
+        val service = coverSearchService
+            ?: return Result.failure(IllegalStateException("Cover search service unavailable"))
+        return service.search(query, source)
+    }
+
+    suspend fun fetchRemoteCoverPreviewBytes(url: String, referer: String? = null): ByteArray? {
+        val service = coverSearchService ?: return null
+        return service.fetchImageBytes(url, referer).getOrNull()
+    }
+
+    suspend fun applyCoverFromUri(sourceUri: Uri): Result<Book> {
+        return repository.replaceBookCoverFromUri(bookId, sourceUri).onSuccess { updatedBook ->
+            _uiState.update { it.copy(book = updatedBook) }
+        }
+    }
+
+    suspend fun applyCoverFromBytes(rawBytes: ByteArray): Result<Book> {
+        return repository.replaceBookCoverFromBytes(bookId, rawBytes).onSuccess { updatedBook ->
+            _uiState.update { it.copy(book = updatedBook) }
+        }
+    }
+
+    suspend fun applyCoverFromRemoteCandidate(candidate: RemoteCoverCandidate): Result<Book> {
+        val service = coverSearchService
+            ?: return Result.failure(IllegalStateException("Cover search service unavailable"))
+        val bytesResult = service.fetchCandidateImageBytes(candidate)
+        val bytes = bytesResult.getOrElse { return Result.failure(it) }
+        return applyCoverFromBytes(bytes)
+    }
+
+    suspend fun restoreOriginalCover(): Result<Book> {
+        return repository.restoreOriginalBookCover(bookId).onSuccess { updatedBook ->
+            _uiState.update { it.copy(book = updatedBook) }
+        }
     }
 
     fun peekCachedCoverBitmaps(): BookRepository.CoverBitmapBundle? =

@@ -6,6 +6,8 @@ import android.net.Uri
 import android.util.Base64
 import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.collection.LruCache
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -58,6 +60,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.ImageNotSupported
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -99,7 +104,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.storage.ReaderResourceStorage
+import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
+import com.dollchestra.aperire.domain.book.CoverSearchSource
+import com.dollchestra.aperire.domain.book.RemoteCoverCandidate
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import com.dollchestra.aperire.ui.designsystem.icons.MyLocationIcon
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
@@ -109,6 +117,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 // region 1. 入口与对外契约
+
+const val READER_COVER_VIRTUAL_URL = "aperire://cover"
 
 private const val VIEWER_BACKDROP_MAX_ALPHA = 0.95f
 private const val VIEWER_BACKDROP_DISMISS_FACTOR = 0.75f
@@ -132,11 +142,19 @@ data class ReaderImagePreview(
 fun ReaderImageViewer(
     preview: ReaderImagePreview?,
     bookId: Long = 0L,
+    book: Book? = null,
+    isFirstChapterCover: Boolean = false,
     illustrations: List<BookIllustration> = emptyList(),
     currentChapterIndex: Int = 0,
     currentChapterTitle: String = "",
     onLoadImageBytes: (suspend (path: String) -> ByteArray?)?,
     onJumpToLocation: ((chapterIndex: Int, blockIndex: Int, imagePath: String) -> Unit)? = null,
+    onSearchRemoteCovers: (suspend (query: String, source: CoverSearchSource) -> Result<List<RemoteCoverCandidate>>)? = null,
+    onLoadRemotePreviewBytes: (suspend (url: String, referer: String?) -> ByteArray?)? = null,
+    onApplyCoverFromUri: (suspend (Uri) -> Result<Book>)? = null,
+    onApplyCoverFromBytes: (suspend (ByteArray) -> Result<Book>)? = null,
+    onApplyCoverFromRemoteCandidate: (suspend (RemoteCoverCandidate) -> Result<Book>)? = null,
+    onRestoreOriginalCover: (suspend () -> Result<Book>)? = null,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     viewerState: GalleryViewerState = rememberGalleryViewerState()
@@ -145,6 +163,29 @@ fun ReaderImageViewer(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val thumbnailCache = remember(bookId) { LruCache<String, ImageBitmap>(64) }
+    val coverLabel = stringResource(R.string.reader_cover_label)
+
+    var showCoverCustomizer by remember(preview != null) { mutableStateOf(false) }
+    var isApplyingCover by remember(preview != null) { mutableStateOf(false) }
+    var applyingCandidateId by remember(preview != null) { mutableStateOf<String?>(null) }
+
+    val localCoverPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null || onApplyCoverFromUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isApplyingCover = true
+            applyingCandidateId = null
+            val result = onApplyCoverFromUri(uri)
+            isApplyingCover = false
+            if (result.isSuccess) {
+                showCoverCustomizer = false
+                Toast.makeText(context, context.getString(R.string.reader_cover_updated), Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, context.getString(R.string.reader_cover_update_failed), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     DisposableEffect(bookId, thumbnailCache) {
         onDispose {
@@ -155,10 +196,23 @@ fun ReaderImageViewer(
     LaunchedEffect(preview == null) {
         if (preview == null) {
             thumbnailCache.evictAll()
+            showCoverCustomizer = false
+            isApplyingCover = false
+            applyingCandidateId = null
         }
     }
 
-    val (galleryItems, initialIndex) = remember(preview, bookId, illustrations, currentChapterIndex, currentChapterTitle) {
+    val activeCoverPath = book?.coverPath
+    val (galleryItems, initialIndex) = remember(
+        preview,
+        bookId,
+        activeCoverPath,
+        isFirstChapterCover,
+        coverLabel,
+        illustrations,
+        currentChapterIndex,
+        currentChapterTitle
+    ) {
         if (preview == null) {
             emptyList<GalleryImageItem>() to 0
         } else {
@@ -167,7 +221,10 @@ fun ReaderImageViewer(
                 bookId = bookId,
                 illustrations = illustrations,
                 currentChapterIndex = currentChapterIndex,
-                currentChapterTitle = currentChapterTitle
+                currentChapterTitle = currentChapterTitle,
+                coverPath = activeCoverPath,
+                coverLabel = coverLabel,
+                isFirstChapterCover = isFirstChapterCover
             )
         }
     }
@@ -381,7 +438,69 @@ fun ReaderImageViewer(
                             .padding(horizontal = 12.dp)
                     )
 
-                    if (onJumpToLocation != null && currentItem != null) {
+                    val canCustomizeCover = currentItem?.isCover == true &&
+                        book != null &&
+                        onApplyCoverFromUri != null &&
+                        onSearchRemoteCovers != null &&
+                        onLoadRemotePreviewBytes != null &&
+                        onApplyCoverFromRemoteCandidate != null &&
+                        onRestoreOriginalCover != null
+
+                    if (canCustomizeCover) {
+                        FilledTonalIconButton(
+                            onClick = { showCoverCustomizer = true },
+                            shape = CircleShape,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = ViewerHudBackground,
+                                contentColor = ViewerContentColor
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AddPhotoAlternate,
+                                contentDescription = stringResource(R.string.reader_cover_customize)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+                    } else if (currentItem != null && !currentItem.isCover && onApplyCoverFromBytes != null) {
+                        FilledTonalIconButton(
+                            onClick = {
+                                if (isApplyingCover) return@FilledTonalIconButton
+                                scope.launch {
+                                    isApplyingCover = true
+                                    val bytes = withContext(Dispatchers.IO) {
+                                        resolveImageBytes(currentItem.sourceUrlOrPath, onLoadImageBytes)
+                                    }
+                                    val success = if (bytes != null && bytes.isNotEmpty()) {
+                                        onApplyCoverFromBytes(bytes).isSuccess
+                                    } else {
+                                        false
+                                    }
+                                    isApplyingCover = false
+                                    val msgRes = if (success) {
+                                        R.string.reader_cover_updated
+                                    } else {
+                                        R.string.reader_cover_update_failed
+                                    }
+                                    Toast.makeText(context, context.getString(msgRes), Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            shape = CircleShape,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = ViewerHudBackground,
+                                contentColor = ViewerContentColor
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CollectionsBookmark,
+                                contentDescription = stringResource(R.string.reader_cover_set_as_cover)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+
+                    if (onJumpToLocation != null && currentItem != null && !currentItem.isCover) {
                         FilledTonalIconButton(
                             onClick = {
                                 onJumpToLocation(
@@ -521,6 +640,55 @@ fun ReaderImageViewer(
                         }
                     }
                 }
+            }
+
+            if (book != null &&
+                onSearchRemoteCovers != null &&
+                onLoadRemotePreviewBytes != null &&
+                onApplyCoverFromRemoteCandidate != null &&
+                onRestoreOriginalCover != null
+            ) {
+                ReaderCoverCustomizerSheet(
+                    visible = showCoverCustomizer,
+                    book = book,
+                    isApplyingCover = isApplyingCover,
+                    applyingCandidateId = applyingCandidateId,
+                    onPickLocalImage = {
+                        localCoverPickerLauncher.launch(arrayOf("image/*"))
+                    },
+                    onRestoreOriginalCover = {
+                        scope.launch {
+                            isApplyingCover = true
+                            applyingCandidateId = null
+                            val result = onRestoreOriginalCover()
+                            isApplyingCover = false
+                            if (result.isSuccess) {
+                                showCoverCustomizer = false
+                                Toast.makeText(context, context.getString(R.string.reader_cover_restored), Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, context.getString(R.string.reader_cover_update_failed), Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    onSearchRemoteCovers = onSearchRemoteCovers,
+                    onLoadRemotePreviewBytes = onLoadRemotePreviewBytes,
+                    onSelectRemoteCandidate = { candidate ->
+                        scope.launch {
+                            isApplyingCover = true
+                            applyingCandidateId = candidate.id
+                            val result = onApplyCoverFromRemoteCandidate(candidate)
+                            isApplyingCover = false
+                            applyingCandidateId = null
+                            if (result.isSuccess) {
+                                showCoverCustomizer = false
+                                Toast.makeText(context, context.getString(R.string.reader_cover_updated), Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, context.getString(R.string.reader_cover_update_failed), Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    onDismiss = { showCoverCustomizer = false }
+                )
             }
         }
     }
@@ -872,6 +1040,27 @@ private fun GalleryZoomablePage(
                 modifier = Modifier.align(Alignment.Center),
                 color = ViewerContentColor
             )
+        } else if (item.isCover) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ImageNotSupported,
+                    contentDescription = null,
+                    tint = ViewerContentColor.copy(alpha = 0.65f),
+                    modifier = Modifier.size(44.dp)
+                )
+                Text(
+                    text = stringResource(R.string.reader_cover_empty_hint),
+                    color = ViewerContentColor.copy(alpha = 0.78f),
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
@@ -952,7 +1141,8 @@ internal data class GalleryImageItem(
     val alt: String?,
     val width: Int,
     val height: Int,
-    val blockIndex: Int = 0
+    val blockIndex: Int = 0,
+    val isCover: Boolean = false
 )
 
 internal fun resolveGalleryItems(
@@ -960,11 +1150,34 @@ internal fun resolveGalleryItems(
     bookId: Long,
     illustrations: List<BookIllustration>,
     currentChapterIndex: Int,
-    currentChapterTitle: String
+    currentChapterTitle: String,
+    coverPath: String? = null,
+    coverLabel: String = "",
+    isFirstChapterCover: Boolean = false
 ): Pair<List<GalleryImageItem>, Int> {
+    val isVirtualCoverPreview = preview.url == READER_COVER_VIRTUAL_URL
     val clickedPath = extractNormalizedArchivePath(preview.url)
+    val shouldIncludeCoverItem = isVirtualCoverPreview || !coverPath.isNullOrBlank()
+    val coverItem = if (shouldIncludeCoverItem) {
+        GalleryImageItem(
+            key = "cover_${bookId}_${coverPath.orEmpty()}",
+            sourceUrlOrPath = READER_COVER_VIRTUAL_URL,
+            chapterIndex = 0,
+            chapterTitle = coverLabel.ifEmpty { currentChapterTitle },
+            alt = null,
+            width = 0,
+            height = 0,
+            blockIndex = 0,
+            isCover = true
+        )
+    } else {
+        null
+    }
 
     if (illustrations.isEmpty()) {
+        if (isVirtualCoverPreview && coverItem != null) {
+            return listOf(coverItem) to 0
+        }
         val single = GalleryImageItem(
             key = "${bookId}_${clickedPath.ifEmpty { preview.url }}",
             sourceUrlOrPath = preview.url,
@@ -974,25 +1187,55 @@ internal fun resolveGalleryItems(
             width = preview.width,
             height = preview.height
         )
-        return listOf(single) to 0
+        return if (coverItem != null) {
+            listOf(coverItem, single) to 1
+        } else {
+            listOf(single) to 0
+        }
     }
 
-    val mapped = illustrations.map { illust ->
+    val firstIllustration = illustrations.firstOrNull()
+    val firstIllustrationIsEmbeddedCover = coverItem != null &&
+        isFirstChapterCover &&
+        firstIllustration != null &&
+        firstIllustration.chapterIndex == 0 &&
+        firstIllustration.blockIndex == 0
+    val embeddedCoverPath = if (firstIllustrationIsEmbeddedCover) {
+        ReaderPathMath.normalizePath(firstIllustration.path)
+    } else {
+        null
+    }
+
+    val mapped = mutableListOf<GalleryImageItem>()
+    if (coverItem != null) {
+        mapped.add(coverItem)
+    }
+    illustrations.forEachIndexed { idx, illust ->
+        if (idx == 0 && firstIllustrationIsEmbeddedCover) return@forEachIndexed
         val normPath = ReaderPathMath.normalizePath(illust.path)
-        GalleryImageItem(
-            key = "${bookId}_${illust.chapterIndex}_${illust.blockIndex}_$normPath",
-            sourceUrlOrPath = normPath,
-            chapterIndex = illust.chapterIndex,
-            chapterTitle = illust.chapterTitle,
-            alt = illust.alt,
-            width = illust.width,
-            height = illust.height,
-            blockIndex = illust.blockIndex
+        mapped.add(
+            GalleryImageItem(
+                key = "${bookId}_${illust.chapterIndex}_${illust.blockIndex}_$normPath",
+                sourceUrlOrPath = normPath,
+                chapterIndex = illust.chapterIndex,
+                chapterTitle = illust.chapterTitle,
+                alt = illust.alt,
+                width = illust.width,
+                height = illust.height,
+                blockIndex = illust.blockIndex
+            )
         )
-    }.toMutableList()
+    }
+
+    if (isVirtualCoverPreview && coverItem != null) {
+        return mapped to 0
+    }
+    if (embeddedCoverPath != null && clickedPath.isNotEmpty() && clickedPath.equals(embeddedCoverPath, ignoreCase = true)) {
+        return mapped to 0
+    }
 
     val matchedIndex = if (clickedPath.isNotEmpty()) {
-        mapped.indexOfFirst { it.sourceUrlOrPath.equals(clickedPath, ignoreCase = true) }
+        mapped.indexOfFirst { !it.isCover && it.sourceUrlOrPath.equals(clickedPath, ignoreCase = true) }
     } else {
         -1
     }
@@ -1011,13 +1254,15 @@ internal fun resolveGalleryItems(
         width = preview.width,
         height = preview.height
     )
-    val insertPos = mapped.indexOfFirst { it.chapterIndex > currentChapterIndex }
-        .let { if (it == -1) mapped.size else it }
+    val startSearchIdx = if (coverItem != null) 1 else 0
+    val insertPos = mapped.drop(startSearchIdx).indexOfFirst { it.chapterIndex > currentChapterIndex }
+        .let { if (it == -1) mapped.size else it + startSearchIdx }
     mapped.add(insertPos, fallbackItem)
     return mapped to insertPos
 }
 
 internal fun extractNormalizedArchivePath(urlOrPath: String): String {
+    if (urlOrPath == READER_COVER_VIRTUAL_URL) return ""
     if (urlOrPath.startsWith("data:", ignoreCase = true)) return ""
     val clean = if (urlOrPath.contains(".epub.local/")) {
         urlOrPath.substringAfter(".epub.local/")
@@ -1059,6 +1304,9 @@ private suspend fun resolveImageBytes(
     urlOrPath: String,
     onLoadImageBytes: (suspend (String) -> ByteArray?)?
 ): ByteArray? {
+    if (urlOrPath == READER_COVER_VIRTUAL_URL) {
+        return onLoadImageBytes?.invoke(READER_COVER_VIRTUAL_URL)
+    }
     if (urlOrPath.startsWith("data:image/", ignoreCase = true)) {
         val base64Part = urlOrPath.substringAfter("base64,", "")
         if (base64Part.isNotEmpty()) {

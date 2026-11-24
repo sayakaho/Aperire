@@ -3,6 +3,8 @@ package com.dollchestra.aperire.data.repository
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
 import androidx.collection.LruCache
 import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
@@ -31,6 +33,8 @@ import com.dollchestra.aperire.domain.reader.BookSearchMatch
 import com.dollchestra.aperire.ui.reader.engine.BookSessionPool
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
@@ -599,6 +603,115 @@ class BookRepository internal constructor(
             }
             coverBitmapCache.remove(bookId)
         }
+    }
+
+    suspend fun readCoverBytes(bookId: Long): ByteArray? = withContext(ioDispatcher) {
+        val file = getOrExtractCoverFile(bookId) ?: return@withContext null
+        runCatching { file.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * 使用本地图片 URI 替换书籍封面，以版本化文件名原子写入并清理旧封面文件，确保 Coil 与内存缓存即时失效。
+     */
+    suspend fun replaceBookCoverFromUri(bookId: Long, sourceUri: Uri): Result<Book> = withContext(ioDispatcher) {
+        replaceBookCoverInternal(bookId) { stagingFile ->
+            val source = ImageDecoder.createSource(context.contentResolver, sourceUri)
+            BookStorageHelper.writeNormalizedCoverJpeg(source, stagingFile)
+        }
+    }
+
+    /**
+     * 使用原始图片字节流（书内插画、网络抓取或剪贴板图像）替换书籍封面。
+     */
+    suspend fun replaceBookCoverFromBytes(bookId: Long, rawBytes: ByteArray): Result<Book> = withContext(ioDispatcher) {
+        if (rawBytes.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Empty image bytes"))
+        }
+        replaceBookCoverInternal(bookId) { stagingFile ->
+            val source = ImageDecoder.createSource(ByteBuffer.wrap(rawBytes))
+            BookStorageHelper.writeNormalizedCoverJpeg(source, stagingFile)
+        }
+    }
+
+    /**
+     * 恢复书籍原始封面：归档格式（EPUB/MOBI）重新提取内嵌封面并写入新版本路径；纯文本格式清空自定义封面。
+     */
+    suspend fun restoreOriginalBookCover(bookId: Long): Result<Book> = withContext(ioDispatcher) {
+        runCatching {
+            val book = bookDao.getBookById(bookId)?.toDomain()
+                ?: throw IllegalStateException("Book $bookId not found")
+            val uuid = book.bookUuid.ifBlank { "book_$bookId" }
+
+            if (!BookFormat.isArchiveFormat(book.format) || book.fileUri.isBlank()) {
+                BookStorageHelper.deleteStaleBookCovers(context, uuid, keepRelativePath = null)
+                updateCoverState(bookId, null, CoverProbeState.MISSING)
+                return@runCatching book.copy(coverPath = null, coverProbeState = CoverProbeState.MISSING)
+            }
+
+            val coversDir = File(context.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
+            val nextRelativePath = BookStorageHelper.resolveVersionedCoverRelativePath(uuid, clock())
+            val targetFile = File(context.filesDir, nextRelativePath)
+            val stagingFile = File.createTempFile(
+                "${targetFile.name}.",
+                BookStorageHelper.TEMP_FILE_SUFFIX,
+                coversDir
+            )
+            try {
+                val extracted = BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
+                    when (archive) {
+                        is EpubArchive -> EpubParser.extractCover(archive, stagingFile)
+                        is MobiArchive -> MobiParser.extractCover(archive, stagingFile)
+                        else -> false
+                    }
+                }
+                if (extracted && stagingFile.isFile && stagingFile.length() > 0L) {
+                    if (!BookStorageHelper.commitStagingFile(stagingFile, targetFile)) {
+                        throw IOException("Failed to commit restored cover file")
+                    }
+                    BookStorageHelper.deleteStaleBookCovers(context, uuid, keepRelativePath = nextRelativePath)
+                    updateCoverState(bookId, nextRelativePath, CoverProbeState.READY)
+                    book.copy(coverPath = nextRelativePath, coverProbeState = CoverProbeState.READY)
+                } else {
+                    BookStorageHelper.deleteStaleBookCovers(context, uuid, keepRelativePath = null)
+                    updateCoverState(bookId, null, CoverProbeState.MISSING)
+                    book.copy(coverPath = null, coverProbeState = CoverProbeState.MISSING)
+                }
+            } finally {
+                if (stagingFile.exists()) {
+                    stagingFile.delete()
+                }
+            }
+        }
+    }
+
+    private suspend fun replaceBookCoverInternal(
+        bookId: Long,
+        writeStaging: (File) -> Unit
+    ): Result<Book> = runCatching {
+        val book = bookDao.getBookById(bookId)?.toDomain()
+            ?: throw IllegalStateException("Book $bookId not found")
+        val uuid = book.bookUuid.ifBlank { "book_$bookId" }
+        val coversDir = File(context.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
+        val nextRelativePath = BookStorageHelper.resolveVersionedCoverRelativePath(uuid, clock())
+        val targetFile = File(context.filesDir, nextRelativePath)
+        val stagingFile = File.createTempFile(
+            "${targetFile.name}.",
+            BookStorageHelper.TEMP_FILE_SUFFIX,
+            coversDir
+        )
+        try {
+            writeStaging(stagingFile)
+            if (!BookStorageHelper.commitStagingFile(stagingFile, targetFile)) {
+                throw IOException("Failed to commit custom cover file")
+            }
+        } finally {
+            if (stagingFile.exists()) {
+                stagingFile.delete()
+            }
+        }
+        BookStorageHelper.deleteStaleBookCovers(context, uuid, keepRelativePath = nextRelativePath)
+        updateCoverState(bookId, nextRelativePath, CoverProbeState.READY)
+        book.copy(coverPath = nextRelativePath, coverProbeState = CoverProbeState.READY)
     }
 
     fun peekCoverBitmaps(bookId: Long): CoverBitmapBundle? = coverBitmapCache.get(bookId)

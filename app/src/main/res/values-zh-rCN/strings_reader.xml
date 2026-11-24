@@ -346,4 +346,26 @@
     <string name="reader_tts_error_no_content">当前章节无可朗读文本</string>
     <string name="reader_tts_error_synthesis">语音合成失败</string>
     <string name="reader_tts_notification_channel">语音朗读</string>
+
+    <!-- 自定义封面 (Custom Cover) -->
+    <string name="reader_cover_label">封面</string>
+    <string name="reader_cover_customize">更换封面</string>
+    <string name="reader_cover_set_as_cover">设为封面</string>
+    <string name="reader_cover_customizer_title">书籍封面</string>
+    <string name="reader_cover_action_local">从本地文件导入图片</string>
+    <string name="reader_cover_action_restore">恢复默认</string>
+    <string name="reader_cover_search_placeholder">搜索轻小说或书籍封面…</string>
+    <string name="reader_cover_search_action">搜索</string>
+    <string name="reader_cover_search_loading">正在搜索封面…</string>
+    <string name="reader_cover_search_error">封面搜索失败</string>
+    <string name="reader_cover_search_retry">重试</string>
+    <string name="reader_cover_search_empty_title">未找到封面</string>
+    <string name="reader_cover_search_empty_desc">试试使用系列名、日文原名或切换数据源</string>
+    <string name="reader_cover_source_bangumi">Bangumi</string>
+    <string name="reader_cover_source_google_books">Google Books</string>
+    <string name="reader_cover_source_bing">Bing 搜图</string>
+    <string name="reader_cover_empty_hint">暂无封面，点击右上角按钮添加封面</string>
+    <string name="reader_cover_updated">封面已更新</string>
+    <string name="reader_cover_restored">已恢复原始封面</string>
+    <string name="reader_cover_update_failed">更新封面失败</string>
 </resources>

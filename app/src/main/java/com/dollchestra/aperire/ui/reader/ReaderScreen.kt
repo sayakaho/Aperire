@@ -114,6 +114,7 @@ import com.dollchestra.aperire.ui.reader.chrome.ReaderBrightnessPanel
 import com.dollchestra.aperire.ui.reader.chrome.ReaderDock
 import com.dollchestra.aperire.ui.reader.chrome.ReaderDockPanel
 import com.dollchestra.aperire.ui.reader.chrome.ReaderImagePreview
+import com.dollchestra.aperire.ui.reader.chrome.READER_COVER_VIRTUAL_URL
 import com.dollchestra.aperire.ui.reader.chrome.ReaderImageViewer
 import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationSheet
 import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationTab
@@ -315,7 +316,18 @@ fun ReaderScreen(
                     isSheetOpen = isGalleryModalOpen,
                     onClick = {
                         val firstIllust = uiState.illustrations.firstOrNull()
-                        if (firstIllust != null) {
+                        val openCover = uiState.isCurrentChapterCover ||
+                            (firstIllust == null && uiState.book != null)
+                        if (openCover) {
+                            chromeMode = chromeMode.reduce(
+                                ChromeEvent.OpenGallery(
+                                    ReaderImagePreview(
+                                        url = READER_COVER_VIRTUAL_URL,
+                                        alt = uiState.book?.title
+                                    )
+                                )
+                            )
+                        } else if (firstIllust != null) {
                             chromeMode = chromeMode.reduce(
                                 ChromeEvent.OpenGallery(
                                     ReaderImagePreview(
@@ -753,6 +765,18 @@ fun ReaderScreen(
                                     viewModel.handleDoubleTap()
                                 }
                             },
+                            onCoverLongPress = {
+                                if (uiState.contentState is BookContentState.Ready) {
+                                    chromeMode = chromeMode.reduce(
+                                        ChromeEvent.OpenGallery(
+                                            ReaderImagePreview(
+                                                url = READER_COVER_VIRTUAL_URL,
+                                                alt = uiState.book?.title
+                                            )
+                                        )
+                                    )
+                                }
+                            },
                             onImageLongPress = { url, alt, width, height ->
                                 if (uiState.contentState is BookContentState.Ready) {
                                     if (chromeMode is ReaderChromeMode.TextSelection) {
@@ -1104,6 +1128,8 @@ fun ReaderScreen(
                 ReaderImageViewer(
                     preview = galleryMode?.preview,
                     bookId = uiState.book?.id ?: 0L,
+                    book = uiState.book,
+                    isFirstChapterCover = uiState.isChapterCover(0),
                     illustrations = uiState.illustrations,
                     currentChapterIndex = uiState.currentChapterIndex,
                     currentChapterTitle = statusBarMetrics.chapterTitle,
@@ -1116,6 +1142,12 @@ fun ReaderScreen(
                             targetImagePath = imagePath
                         )
                     },
+                    onSearchRemoteCovers = viewModel::searchRemoteCovers,
+                    onLoadRemotePreviewBytes = viewModel::fetchRemoteCoverPreviewBytes,
+                    onApplyCoverFromUri = viewModel::applyCoverFromUri,
+                    onApplyCoverFromBytes = viewModel::applyCoverFromBytes,
+                    onApplyCoverFromRemoteCandidate = viewModel::applyCoverFromRemoteCandidate,
+                    onRestoreOriginalCover = viewModel::restoreOriginalCover,
                     onDismiss = { chromeMode = chromeMode.reduce(ChromeEvent.DismissModal) }
                 )
             }
