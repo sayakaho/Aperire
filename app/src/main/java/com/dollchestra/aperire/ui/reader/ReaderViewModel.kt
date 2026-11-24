@@ -36,7 +36,7 @@ import com.dollchestra.aperire.domain.reader.ReadingJumpHistory
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TtsPlaybackState
 import com.dollchestra.aperire.domain.system.DarkModePreference
-import com.dollchestra.aperire.ui.reader.chrome.READER_COVER_VIRTUAL_URL
+import com.dollchestra.aperire.ui.components.book.BOOK_COVER_VIRTUAL_URL
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableJob
@@ -812,7 +812,7 @@ class ReaderViewModel(
     }
 
     suspend fun resolveImageBytes(urlOrPath: String): ByteArray? {
-        if (urlOrPath == READER_COVER_VIRTUAL_URL) {
+        if (urlOrPath == BOOK_COVER_VIRTUAL_URL) {
             return repository.readCoverBytes(bookId)
         }
         val targetPath = ReaderPathMath.normalizePath(

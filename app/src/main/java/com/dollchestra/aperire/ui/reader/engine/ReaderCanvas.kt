@@ -18,7 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntSize
 import com.dollchestra.aperire.data.repository.BookRepository
@@ -50,8 +52,8 @@ data class ReaderCanvasState(
     val onResolveCoverBitmaps: (suspend (reqWidth: Int, reqHeight: Int) -> BookRepository.CoverBitmapBundle?)? = null,
     val onToggleControls: () -> Unit,
     val onDoubleTap: (() -> Unit)? = null,
-    val onCoverLongPress: (() -> Unit)? = null,
-    val onImageLongPress: ((url: String, alt: String?, width: Int, height: Int) -> Unit)? = null,
+    val onCoverLongPress: ((coverRectInRoot: Rect?, coverBitmap: ImageBitmap?) -> Unit)? = null,
+    val onImageLongPress: ((ReaderOutboundEvent.ImageLongPress) -> Unit)? = null,
     val onPrevChapter: () -> Unit,
     val onNextChapter: () -> Unit,
     val onSelectChapter: ((Int) -> Unit)? = null,
@@ -61,7 +63,7 @@ data class ReaderCanvasState(
     val onChaptersHarvested: ((illustrations: List<BookIllustration>, wordCount: Long) -> Unit)? = null,
     val onTextSelectionChanged: ((ReaderOutboundEvent.TextSelectionChanged) -> Unit)? = null,
     val onBindController: ((ReaderEngineHandle) -> Unit)? = null,
-    val onCanvasBoundsChanged: ((Offset) -> Unit)? = null,
+    val onCanvasBoundsChanged: ((Rect) -> Unit)? = null,
     val onBack: (() -> Unit)? = null
 )
 

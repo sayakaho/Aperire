@@ -21,8 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.viewinterop.AndroidView
@@ -292,7 +292,7 @@ fun ReaderWebCanvas(
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { coordinates ->
-                state.onCanvasBoundsChanged?.invoke(coordinates.positionInRoot())
+                state.onCanvasBoundsChanged?.invoke(coordinates.boundsInRoot())
             }
     ) {
         key(webViewRecreateEpoch, controller) {

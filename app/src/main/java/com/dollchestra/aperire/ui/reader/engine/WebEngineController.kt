@@ -732,7 +732,7 @@ class WebEngineController : ReaderEngineHandle {
                 bridge?.state?.onDoubleTap?.invoke()
             }
             is ReaderOutboundEvent.ImageLongPress -> {
-                bridge?.state?.onImageLongPress?.invoke(event.url, event.alt, event.width, event.height)
+                bridge?.state?.onImageLongPress?.invoke(event)
             }
             is ReaderOutboundEvent.PrevChapter -> {
                 bridge?.state?.onPrevChapter?.invoke()

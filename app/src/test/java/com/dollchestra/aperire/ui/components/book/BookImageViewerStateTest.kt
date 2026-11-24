@@ -1,7 +1,14 @@
-package com.dollchestra.aperire.ui.reader.chrome
+package com.dollchestra.aperire.ui.components.book
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.domain.book.BookIllustration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,7 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
-class ReaderImageViewerStateTest {
+class BookImageViewerStateTest {
 
     @Test
     fun testInitialScaleAndPositionAreDefault() {
@@ -202,7 +209,7 @@ class ReaderImageViewerStateTest {
             BookIllustration("OEBPS/Images/p2.jpg", 1, "第一章", "图2", 800, 1200),
             BookIllustration("OEBPS/Images/p3.jpg", 2, "第二章", "图3", 800, 1200)
         )
-        val preview = ReaderImagePreview(
+        val preview = BookImagePreview(
             url = "https://reader.aperire.local/books/book-abc/OEBPS/Images/p2.jpg",
             alt = "图2",
             width = 800,
@@ -220,5 +227,89 @@ class ReaderImageViewerStateTest {
         assertEquals(1, initialIdx)
         assertEquals("第一章", items[initialIdx].chapterTitle)
         assertTrue(items[initialIdx].key.startsWith("1_"))
+    }
+
+    @Test
+    fun testFilterBookGalleryIllustrationsDeduplicatesEmbeddedFirstChapterCover() {
+        val illustrations = listOf(
+            BookIllustration("OEBPS/Images/cover.jpg", 0, "封面", null, 800, 1200, blockIndex = 0),
+            BookIllustration("OEBPS/Images/p1.jpg", 1, "第一章", "插画1", 1200, 800, blockIndex = 0)
+        )
+
+        val deduped = filterBookGalleryIllustrations(
+            illustrations = illustrations,
+            hasCover = true,
+            isFirstChapterCover = true
+        )
+        assertEquals(1, deduped.size)
+        assertEquals("OEBPS/Images/p1.jpg", deduped.first().path)
+
+        val keptWhenNoCover = filterBookGalleryIllustrations(
+            illustrations = illustrations,
+            hasCover = false,
+            isFirstChapterCover = true
+        )
+        assertEquals(2, keptWhenNoCover.size)
+    }
+
+    @Test
+    fun testComputeCenteredImageRectFitsLandscapeAndPortrait() {
+        val stage = IntSize(1080, 1920)
+        val landscapeRect = computeCenteredImageRect(stage, aspectRatio = 2.0f)
+        assertEquals(0f, landscapeRect.left, 0.01f)
+        assertEquals(1080f, landscapeRect.width, 0.01f)
+        assertEquals(540f, landscapeRect.height, 0.01f)
+        assertEquals(690f, landscapeRect.top, 0.01f)
+
+        val portraitRect = computeCenteredImageRect(stage, aspectRatio = 0.5f)
+        assertEquals(0f, portraitRect.top, 0.01f)
+        assertEquals(1920f, portraitRect.height, 0.01f)
+        assertEquals(960f, portraitRect.width, 0.01f)
+        assertEquals(60f, portraitRect.left, 0.01f)
+    }
+
+    @Test
+    fun testResolveGalleryItemsAssignsStableCoverAnchorKeyRegardlessOfCoverPath() {
+        val preview = BookImagePreview(url = BOOK_COVER_VIRTUAL_URL)
+        val (itemsA, _) = resolveGalleryItems(
+            preview = preview,
+            bookId = 7L,
+            illustrations = emptyList(),
+            currentChapterIndex = 0,
+            currentChapterTitle = "封面",
+            coverPath = "covers/v1.jpg"
+        )
+        val (itemsB, _) = resolveGalleryItems(
+            preview = preview,
+            bookId = 7L,
+            illustrations = emptyList(),
+            currentChapterIndex = 0,
+            currentChapterTitle = "封面",
+            coverPath = "covers/v2.jpg"
+        )
+        assertEquals(bookCoverAnchorKey(7L), itemsA.first().anchorKey)
+        assertEquals(itemsA.first().anchorKey, itemsB.first().anchorKey)
+        assertTrue(itemsA.first().key != itemsB.first().key)
+    }
+
+    @Test
+    fun testMorphingAnchorShapeInterpolatesExactSourceCornersToRectangle() {
+        var progress = 0f
+        val shape = MorphingAnchorShape(RoundedCornerShape(18.dp)) { progress }
+        val density = Density(density = 2f)
+        val size = Size(200f, 300f)
+
+        val startOutline = shape.createOutline(size, LayoutDirection.Ltr, density)
+        assertTrue(startOutline is Outline.Rounded)
+        assertEquals(36f, (startOutline as Outline.Rounded).roundRect.topLeftCornerRadius.x, 0.01f)
+
+        progress = 0.5f
+        val midOutline = shape.createOutline(size, LayoutDirection.Ltr, density)
+        assertTrue(midOutline is Outline.Rounded)
+        assertEquals(9f, (midOutline as Outline.Rounded).roundRect.topLeftCornerRadius.x, 0.01f)
+
+        progress = 1f
+        val endOutline = shape.createOutline(size, LayoutDirection.Ltr, density)
+        assertTrue(endOutline is Outline.Rectangle)
     }
 }

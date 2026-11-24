@@ -38,6 +38,28 @@ export interface ImageTargetInfo {
     alt?: string;
     width?: number;
     height?: number;
+    rect?: {
+        left: number;
+        top: number;
+        right: number;
+        bottom: number;
+    };
+}
+
+function toNormalizedViewportRect(rect: DOMRect): ImageTargetInfo['rect'] {
+    const vw = typeof window !== 'undefined'
+        ? (window.innerWidth || document.documentElement?.clientWidth || 0)
+        : 0;
+    const vh = typeof window !== 'undefined'
+        ? (window.innerHeight || document.documentElement?.clientHeight || 0)
+        : 0;
+    if (vw <= 0 || vh <= 0 || rect.width <= 0 || rect.height <= 0) return undefined;
+    return {
+        left: rect.left / vw,
+        top: rect.top / vh,
+        right: rect.right / vw,
+        bottom: rect.bottom / vh,
+    };
 }
 
 export function findImageTargetAtPoint(clientX: number, clientY: number): ImageTargetInfo | null {
@@ -66,6 +88,7 @@ export function findImageTargetAtPoint(clientX: number, clientY: number): ImageT
             alt: imgEl.alt || undefined,
             width: naturalW || displayW,
             height: naturalH || displayH,
+            rect: toNormalizedViewportRect(rect),
         };
     }
 
@@ -87,6 +110,7 @@ export function findImageTargetAtPoint(clientX: number, clientY: number): ImageT
             url: resolvedUrl,
             width: rect.width,
             height: rect.height,
+            rect: toNormalizedViewportRect(rect),
         };
     }
 
@@ -574,7 +598,7 @@ export function initGestures(): () => void {
                         touchState.gestureMode = 'undecided';
                     }
                     Bridge.onHaptic('boundary');
-                    Bridge.onImageLongPress(imgTarget.url, imgTarget.alt, imgTarget.width, imgTarget.height);
+                    Bridge.onImageLongPress(imgTarget.url, imgTarget.alt, imgTarget.width, imgTarget.height, imgTarget.rect);
                 }
             }, 500);
         }

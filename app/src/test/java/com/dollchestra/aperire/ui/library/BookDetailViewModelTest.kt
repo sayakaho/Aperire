@@ -13,7 +13,9 @@ import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Bookmark
+import com.dollchestra.aperire.domain.book.Chapter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -414,5 +416,37 @@ class BookDetailViewModelTest {
         assertNotNull(remotePathItem)
         assertEquals("My Drive/轻小说", remotePathItem?.value)
         assertTrue(gdriveReady.fileItems.none { it.labelRes == R.string.book_detail_source_folder })
+    }
+
+    @Test
+    fun readyState_galleryIllustrationsDeduplicatesFirstChapterCover() {
+        val coverBook = Book(
+            id = 201L,
+            title = "带封面插画书",
+            format = "epub",
+            totalChapters = 2,
+            fileUri = "/sandbox/illustrated.epub",
+            fileSize = 2048L,
+            charset = "UTF-8",
+            coverPath = "covers/201.jpg"
+        )
+        val chapters = listOf(
+            Chapter(bookId = 201L, index = 0, title = "封面", startByteOffset = 0L, byteLength = 100L, resourcePath = "text/cover.xhtml"),
+            Chapter(bookId = 201L, index = 1, title = "第一章", startByteOffset = 100L, byteLength = 1000L, resourcePath = "text/ch1.xhtml")
+        )
+        val illustrations = listOf(
+            BookIllustration(path = "OEBPS/Images/cover.jpg", chapterIndex = 0, chapterTitle = "封面", blockIndex = 0),
+            BookIllustration(path = "OEBPS/Images/scene1.jpg", chapterIndex = 1, chapterTitle = "第一章", width = 1200, height = 800, blockIndex = 0)
+        )
+
+        val ready = BookDetailLoadState.Ready(
+            book = coverBook,
+            chapters = chapters,
+            illustrations = illustrations
+        )
+
+        assertTrue(ready.isFirstChapterCover)
+        assertEquals(1, ready.galleryIllustrations.size)
+        assertEquals("OEBPS/Images/scene1.jpg", ready.galleryIllustrations.first().path)
     }
 }

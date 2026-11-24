@@ -329,12 +329,24 @@ sealed class ReaderOutboundEvent {
     data object DoubleTap : ReaderOutboundEvent()
 
     @Serializable
+    data class NormalizedRect(
+        val left: Float,
+        val top: Float,
+        val right: Float,
+        val bottom: Float
+    ) {
+        val isValid: Boolean
+            get() = right > left && bottom > top
+    }
+
+    @Serializable
     @SerialName("IMAGE_LONG_PRESS")
     data class ImageLongPress(
         val url: String,
         val alt: String? = null,
         val width: Int = 0,
-        val height: Int = 0
+        val height: Int = 0,
+        val rect: NormalizedRect? = null
     ) : ReaderOutboundEvent()
 
     @Serializable

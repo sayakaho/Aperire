@@ -73,7 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -113,9 +113,10 @@ import com.dollchestra.aperire.ui.reader.chrome.ReaderAutoTurnPanel
 import com.dollchestra.aperire.ui.reader.chrome.ReaderBrightnessPanel
 import com.dollchestra.aperire.ui.reader.chrome.ReaderDock
 import com.dollchestra.aperire.ui.reader.chrome.ReaderDockPanel
-import com.dollchestra.aperire.ui.reader.chrome.ReaderImagePreview
-import com.dollchestra.aperire.ui.reader.chrome.READER_COVER_VIRTUAL_URL
-import com.dollchestra.aperire.ui.reader.chrome.ReaderImageViewer
+import com.dollchestra.aperire.ui.components.book.BOOK_COVER_VIRTUAL_URL
+import com.dollchestra.aperire.ui.components.book.BookImageAnchor
+import com.dollchestra.aperire.ui.components.book.BookImagePreview
+import com.dollchestra.aperire.ui.components.book.BookImageViewer
 import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationSheet
 import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationTab
 import com.dollchestra.aperire.ui.reader.chrome.ReaderSearchPanel
@@ -197,7 +198,8 @@ fun ReaderScreen(
         mutableStateOf<ReaderChromeMode>(ReaderChromeMode.Immersive)
     }
     var engineController by remember { mutableStateOf<ReaderEngineHandle?>(null) }
-    var canvasRootOffset by remember { mutableStateOf(Offset.Zero) }
+    var canvasBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var activeGalleryAnchor by remember { mutableStateOf<BookImageAnchor?>(null) }
 
     val isControlsVisible = chromeMode is ReaderChromeMode.Controls
     val activeDockPanel = (chromeMode as? ReaderChromeMode.Controls)?.activePanel ?: ReaderDockPanel.Progress
@@ -319,18 +321,20 @@ fun ReaderScreen(
                         val openCover = uiState.isCurrentChapterCover ||
                             (firstIllust == null && uiState.book != null)
                         if (openCover) {
+                            activeGalleryAnchor = null
                             chromeMode = chromeMode.reduce(
                                 ChromeEvent.OpenGallery(
-                                    ReaderImagePreview(
-                                        url = READER_COVER_VIRTUAL_URL,
+                                    BookImagePreview(
+                                        url = BOOK_COVER_VIRTUAL_URL,
                                         alt = uiState.book?.title
                                     )
                                 )
                             )
                         } else if (firstIllust != null) {
+                            activeGalleryAnchor = null
                             chromeMode = chromeMode.reduce(
                                 ChromeEvent.OpenGallery(
-                                    ReaderImagePreview(
+                                    BookImagePreview(
                                         url = firstIllust.path,
                                         alt = firstIllust.alt,
                                         width = firstIllust.width,
@@ -765,30 +769,49 @@ fun ReaderScreen(
                                     viewModel.handleDoubleTap()
                                 }
                             },
-                            onCoverLongPress = {
+                            onCoverLongPress = { coverRectInRoot, coverBitmap ->
                                 if (uiState.contentState is BookContentState.Ready) {
+                                    activeGalleryAnchor = coverRectInRoot?.let {
+                                        BookImageAnchor(
+                                            rectInRoot = it,
+                                            placeholder = coverBitmap
+                                        )
+                                    }
                                     chromeMode = chromeMode.reduce(
                                         ChromeEvent.OpenGallery(
-                                            ReaderImagePreview(
-                                                url = READER_COVER_VIRTUAL_URL,
+                                            BookImagePreview(
+                                                url = BOOK_COVER_VIRTUAL_URL,
                                                 alt = uiState.book?.title
                                             )
                                         )
                                     )
                                 }
                             },
-                            onImageLongPress = { url, alt, width, height ->
+                            onImageLongPress = { event ->
                                 if (uiState.contentState is BookContentState.Ready) {
                                     if (chromeMode is ReaderChromeMode.TextSelection) {
                                         engineController?.clearSelection()
                                     }
+                                    val normRect = event.rect
+                                    activeGalleryAnchor = if (normRect != null && normRect.isValid && !canvasBoundsInRoot.isEmpty) {
+                                        BookImageAnchor(
+                                            rectInRoot = Rect(
+                                                left = canvasBoundsInRoot.left + normRect.left * canvasBoundsInRoot.width,
+                                                top = canvasBoundsInRoot.top + normRect.top * canvasBoundsInRoot.height,
+                                                right = canvasBoundsInRoot.left + normRect.right * canvasBoundsInRoot.width,
+                                                bottom = canvasBoundsInRoot.top + normRect.bottom * canvasBoundsInRoot.height
+                                            )
+                                        )
+                                    } else {
+                                        null
+                                    }
                                     chromeMode = chromeMode.reduce(
                                         ChromeEvent.OpenGallery(
-                                            ReaderImagePreview(
-                                                url = url,
-                                                alt = alt,
-                                                width = width,
-                                                height = height
+                                            BookImagePreview(
+                                                url = event.url,
+                                                alt = event.alt,
+                                                width = event.width,
+                                                height = event.height
                                             )
                                         )
                                     )
@@ -835,8 +858,8 @@ fun ReaderScreen(
                             onBindController = { ctrl ->
                                 engineController = ctrl
                             },
-                            onCanvasBoundsChanged = { offset ->
-                                canvasRootOffset = offset
+                            onCanvasBoundsChanged = { bounds ->
+                                canvasBoundsInRoot = bounds
                             },
                             onBack = handleBack
                         )
@@ -1125,7 +1148,7 @@ fun ReaderScreen(
 
             val galleryMode = chromeMode as? ReaderChromeMode.Modal.Gallery
             if (isContentReady) {
-                ReaderImageViewer(
+                BookImageViewer(
                     preview = galleryMode?.preview,
                     bookId = uiState.book?.id ?: 0L,
                     book = uiState.book,
@@ -1135,6 +1158,7 @@ fun ReaderScreen(
                     currentChapterTitle = statusBarMetrics.chapterTitle,
                     onLoadImageBytes = viewModel::resolveImageBytes,
                     onJumpToLocation = { chapterIndex, blockIndex, imagePath ->
+                        activeGalleryAnchor = null
                         chromeMode = chromeMode.reduce(ChromeEvent.DismissModal)
                         viewModel.switchChapter(
                             chapterIndex = chapterIndex,
@@ -1148,7 +1172,11 @@ fun ReaderScreen(
                     onApplyCoverFromBytes = viewModel::applyCoverFromBytes,
                     onApplyCoverFromRemoteCandidate = viewModel::applyCoverFromRemoteCandidate,
                     onRestoreOriginalCover = viewModel::restoreOriginalCover,
-                    onDismiss = { chromeMode = chromeMode.reduce(ChromeEvent.DismissModal) }
+                    initialSourceAnchor = activeGalleryAnchor,
+                    onDismiss = {
+                        activeGalleryAnchor = null
+                        chromeMode = chromeMode.reduce(ChromeEvent.DismissModal)
+                    }
                 )
             }
 
@@ -1163,16 +1191,17 @@ fun ReaderScreen(
             ) {
                 var measuredToolbarSize by remember { mutableStateOf(IntSize.Zero) }
 
-                val absoluteRect = remember(rawSelectionRect, canvasRootOffset) {
+                val absoluteRect = remember(rawSelectionRect, canvasBoundsInRoot) {
+                    val canvasOffset = canvasBoundsInRoot.topLeft
                     rawSelectionRect.copy(
-                        left = rawSelectionRect.left + canvasRootOffset.x,
-                        top = rawSelectionRect.top + canvasRootOffset.y,
-                        right = rawSelectionRect.right + canvasRootOffset.x,
-                        bottom = rawSelectionRect.bottom + canvasRootOffset.y,
-                        firstLineTop = rawSelectionRect.firstLineTop + canvasRootOffset.y,
-                        firstLineBottom = rawSelectionRect.firstLineBottom + canvasRootOffset.y,
-                        lastLineTop = rawSelectionRect.lastLineTop + canvasRootOffset.y,
-                        lastLineBottom = rawSelectionRect.lastLineBottom + canvasRootOffset.y
+                        left = rawSelectionRect.left + canvasOffset.x,
+                        top = rawSelectionRect.top + canvasOffset.y,
+                        right = rawSelectionRect.right + canvasOffset.x,
+                        bottom = rawSelectionRect.bottom + canvasOffset.y,
+                        firstLineTop = rawSelectionRect.firstLineTop + canvasOffset.y,
+                        firstLineBottom = rawSelectionRect.firstLineBottom + canvasOffset.y,
+                        lastLineTop = rawSelectionRect.lastLineTop + canvasOffset.y,
+                        lastLineBottom = rawSelectionRect.lastLineBottom + canvasOffset.y
                     )
                 }
 
@@ -1272,7 +1301,7 @@ sealed interface ReaderChromeMode {
     sealed interface Modal : ReaderChromeMode {
         data class Navigation(val tab: ReaderNavigationTab) : Modal
         data object Settings : Modal
-        data class Gallery(val preview: ReaderImagePreview) : Modal
+        data class Gallery(val preview: BookImagePreview) : Modal
     }
 
     fun reduce(event: ChromeEvent): ReaderChromeMode = when (event) {
@@ -1346,7 +1375,7 @@ sealed interface ChromeEvent {
     data object CloseDockSubPanel : ChromeEvent
     data class OpenNavigation(val tab: ReaderNavigationTab) : ChromeEvent
     data object OpenSettings : ChromeEvent
-    data class OpenGallery(val preview: ReaderImagePreview) : ChromeEvent
+    data class OpenGallery(val preview: BookImagePreview) : ChromeEvent
     data object OpenSearch : ChromeEvent
     data object OpenReadAloud : ChromeEvent
     data object DismissModal : ChromeEvent
@@ -1521,7 +1550,7 @@ private val ReaderChromeModeSaver: Saver<ReaderChromeMode, Any> = listSaver(
                     val width = saved.getOrNull(4) as? Int ?: 0
                     val height = saved.getOrNull(5) as? Int ?: 0
                     ReaderChromeMode.Modal.Gallery(
-                        ReaderImagePreview(url = url, alt = alt, width = width, height = height)
+                        BookImagePreview(url = url, alt = alt, width = width, height = height)
                     )
                 } else {
                     ReaderChromeMode.Immersive

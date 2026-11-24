@@ -4,6 +4,13 @@ export interface NativeBridge {
     onNativeEvent(type: string, payloadJson: string): void;
 }
 
+export interface NormalizedImageRect {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+}
+
 export interface ReaderOutboundEventMap {
     INIT_READY: Record<string, never>;
     NAV_ACK: { requestId: number; chapterIndex: number; success?: boolean; error?: string };
@@ -22,6 +29,7 @@ export interface ReaderOutboundEventMap {
         alt?: string;
         width?: number;
         height?: number;
+        rect?: NormalizedImageRect;
     };
     PREV_CHAPTER: Record<string, never>;
     NEXT_CHAPTER: Record<string, never>;
@@ -238,13 +246,20 @@ export const Bridge = {
         this.sendEvent('DOUBLE_TAP');
     },
 
-    onImageLongPress(url: string, alt?: string, width?: number, height?: number): void {
+    onImageLongPress(
+        url: string,
+        alt?: string,
+        width?: number,
+        height?: number,
+        rect?: NormalizedImageRect
+    ): void {
         if (!url || typeof url !== 'string') return;
         this.sendEvent('IMAGE_LONG_PRESS', {
             url,
             alt: alt || undefined,
             width: width && width > 0 ? Math.round(width) : undefined,
-            height: height && height > 0 ? Math.round(height) : undefined
+            height: height && height > 0 ? Math.round(height) : undefined,
+            rect: rect && rect.right > rect.left && rect.bottom > rect.top ? rect : undefined
         });
     },
 

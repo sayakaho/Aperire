@@ -1,23 +1,32 @@
 package com.dollchestra.aperire.ui.library
 
 import android.app.Application
+import android.net.Uri
 import androidx.annotation.StringRes
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.parser.BookArchive
+import com.dollchestra.aperire.data.parser.BookArchiveOpener
+import com.dollchestra.aperire.data.remote.CoverSearchService
 import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.book.CoverSearchSource
 import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.book.RemoteCoverCandidate
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.buildFullTocTree
 import com.dollchestra.aperire.domain.book.extractCloudDirectoryPath
@@ -28,7 +37,10 @@ import com.dollchestra.aperire.domain.library.BookReadingHistorySummary
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.domain.library.buildBookReadingHistorySummary
+import com.dollchestra.aperire.domain.reader.ReaderPathMath
+import com.dollchestra.aperire.ui.components.book.BOOK_COVER_VIRTUAL_URL
 import com.dollchestra.aperire.ui.components.book.FlatTocItem
+import com.dollchestra.aperire.ui.components.book.filterBookGalleryIllustrations
 import com.dollchestra.aperire.ui.components.book.flattenAllNodes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -95,6 +107,19 @@ sealed interface BookDetailLoadState {
 
         val readingSessionCount: Int
             get() = historySummary.sessionCount
+
+        val isFirstChapterCover: Boolean
+            get() {
+                val firstChapter = chapters.firstOrNull() ?: return false
+                return firstChapter.isCover || book.coverPath != null
+            }
+
+        val galleryIllustrations: List<BookIllustration>
+            get() = filterBookGalleryIllustrations(
+                illustrations = illustrations,
+                hasCover = !book.coverPath.isNullOrBlank(),
+                isFirstChapterCover = isFirstChapterCover
+            )
     }
 
     data class Error(val message: String) : BookDetailLoadState
@@ -138,6 +163,7 @@ class BookDetailViewModel(
     private val annotationRepository: AnnotationRepository = AppDataRegistry.annotationRepository(application),
     private val bookLibraryService: BookLibraryService = AppDataRegistry.bookLibraryService(application),
     private val categoryRepository: CategoryRepository = AppDataRegistry.categoryRepository(application),
+    private val coverSearchService: CoverSearchService? = AppDataRegistry.coverSearchService(application),
     private val ensureMetadata: suspend (Long) -> Book? = bookLibraryService::ensureBookMetadata
 ) : AndroidViewModel(application) {
 
@@ -200,6 +226,11 @@ class BookDetailViewModel(
 
     @Volatile
     private var latestSnapshot: LiveDetailSnapshot? = null
+
+    private val archiveLock = Any()
+    private var cachedArchive: BookArchive? = null
+    private var cachedArchiveSignature: String? = null
+    private var isCleared: Boolean = false
 
     init {
         loadData()
@@ -383,8 +414,109 @@ class BookDetailViewModel(
 
     fun purgeBook(onPurged: () -> Unit) {
         viewModelScope.launch {
+            closeCachedArchive()
             bookRepository.purgeBook(bookId)
             onPurged()
+        }
+    }
+
+    suspend fun resolveImageBytes(urlOrPath: String): ByteArray? {
+        if (urlOrPath == BOOK_COVER_VIRTUAL_URL) {
+            return bookRepository.readCoverBytes(bookId)
+        }
+        val targetPath = ReaderPathMath.normalizePath(
+            if (urlOrPath.contains(".epub.local/")) {
+                urlOrPath.substringAfter(".epub.local/").substringBefore('?').substringBefore('#')
+            } else {
+                urlOrPath.substringBefore('?').substringBefore('#')
+            }
+        )
+        if (targetPath.isEmpty()) return null
+        return withContext(Dispatchers.IO) {
+            readPooledArchiveEntryBytes(targetPath)
+                ?: bookRepository.readEpubEntryBytes(bookId, targetPath)
+        }
+    }
+
+    suspend fun searchRemoteCovers(
+        query: String,
+        source: CoverSearchSource
+    ): Result<List<RemoteCoverCandidate>> {
+        val service = coverSearchService
+            ?: return Result.failure(IllegalStateException("Cover search service unavailable"))
+        return service.search(query, source)
+    }
+
+    suspend fun fetchRemoteCoverPreviewBytes(url: String, referer: String? = null): ByteArray? {
+        val service = coverSearchService ?: return null
+        return service.fetchImageBytes(url, referer).getOrNull()
+    }
+
+    suspend fun applyCoverFromUri(sourceUri: Uri): Result<Book> {
+        return bookRepository.replaceBookCoverFromUri(bookId, sourceUri).onSuccess(::applyUpdatedBook)
+    }
+
+    suspend fun applyCoverFromBytes(rawBytes: ByteArray): Result<Book> {
+        return bookRepository.replaceBookCoverFromBytes(bookId, rawBytes).onSuccess(::applyUpdatedBook)
+    }
+
+    suspend fun applyCoverFromRemoteCandidate(candidate: RemoteCoverCandidate): Result<Book> {
+        val service = coverSearchService
+            ?: return Result.failure(IllegalStateException("Cover search service unavailable"))
+        val bytes = service.fetchCandidateImageBytes(candidate).getOrElse { return Result.failure(it) }
+        return applyCoverFromBytes(bytes)
+    }
+
+    suspend fun restoreOriginalCover(): Result<Book> {
+        return bookRepository.restoreOriginalBookCover(bookId).onSuccess(::applyUpdatedBook)
+    }
+
+    fun peekCoverBitmap(): ImageBitmap? =
+        bookRepository.peekCoverBitmaps(bookId)?.cover?.asImageBitmap()
+
+    override fun onCleared() {
+        closeCachedArchive(markCleared = true)
+        super.onCleared()
+    }
+
+    private fun applyUpdatedBook(updatedBook: Book) {
+        val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return
+        _uiState.value = _uiState.value.copy(
+            loadState = currentReady.copy(book = updatedBook)
+        )
+    }
+
+    private fun readPooledArchiveEntryBytes(entryPath: String): ByteArray? {
+        val readyBook = (_uiState.value.loadState as? BookDetailLoadState.Ready)?.book ?: return null
+        if (readyBook.isRemovedFromShelf || !BookFormat.isArchiveFormat(readyBook.format)) return null
+        val signature = "${readyBook.fileUri}|${readyBook.format}|${readyBook.fileLastModified}|${readyBook.fileSize}"
+        return synchronized(archiveLock) {
+            if (isCleared) return@synchronized null
+            if (cachedArchiveSignature != signature) {
+                runCatching { cachedArchive?.close() }
+                cachedArchive = null
+                cachedArchiveSignature = null
+            }
+            val archive = cachedArchive ?: runCatching {
+                BookArchiveOpener.open(getApplication(), readyBook.fileUri, readyBook.format)
+            }.getOrNull()?.also {
+                cachedArchive = it
+                cachedArchiveSignature = signature
+            } ?: return@synchronized null
+            runCatching {
+                if (archive.hasEntry(entryPath)) archive.readBytes(entryPath) else null
+            }.getOrNull()
+        }
+    }
+
+    private fun closeCachedArchive(markCleared: Boolean = false) {
+        synchronized(archiveLock) {
+            if (markCleared) {
+                isCleared = true
+            }
+            runCatching { cachedArchive?.close() }
+            cachedArchive = null
+            cachedArchiveSignature = null
         }
     }
 }

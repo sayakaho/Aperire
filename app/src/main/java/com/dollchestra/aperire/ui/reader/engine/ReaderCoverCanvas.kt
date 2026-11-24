@@ -19,13 +19,16 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -58,7 +61,7 @@ fun ReaderCoverCanvas(
     onResolveCoverBitmaps: (suspend (reqWidth: Int, reqHeight: Int) -> BookRepository.CoverBitmapBundle?)? = null,
     onToggleControls: () -> Unit,
     onDoubleTap: (() -> Unit)? = null,
-    onLongPress: (() -> Unit)? = null,
+    onLongPress: ((coverRectInRoot: Rect?, coverBitmap: ImageBitmap?) -> Unit)? = null,
     onNextChapter: () -> Unit,
     onPrevChapter: () -> Unit,
     coverBlurAlphaProvider: () -> Float = { 1f },
@@ -200,8 +203,10 @@ fun ReaderCoverCanvas(
         Modifier
     }
 
+    val targetCoordinates = remember { CoordinatesRef() }
+
     val tapModifier = if (isInteractive) {
-        Modifier.pointerInput(settings, isRtl, onLongPress) {
+        Modifier.pointerInput(settings, isRtl, onLongPress, coverBitmap) {
             detectTapGestures(
                 onDoubleTap = if (settings.doubleTapAction != DoubleTapAction.None) {
                     { onDoubleTap?.invoke() }
@@ -209,7 +214,8 @@ fun ReaderCoverCanvas(
                 onLongPress = if (onLongPress != null) {
                     {
                         performHaptic(HapticFeedbackType.LongPress)
-                        onLongPress.invoke()
+                        val rect = targetCoordinates.coords?.takeIf { it.isAttached }?.boundsInRoot()
+                        onLongPress.invoke(rect, coverBitmap)
                     }
                 } else null,
                 onTap = { offset ->
@@ -234,7 +240,6 @@ fun ReaderCoverCanvas(
         Modifier
     }
 
-    val targetCoordinates = remember { CoordinatesRef() }
     if (flightCoordinator != null) {
         DisposableEffect(flightCoordinator, book.id) {
             onDispose {
@@ -279,13 +284,9 @@ fun ReaderCoverCanvas(
             Modifier.fillMaxHeight().aspectRatio(targetRatio)
         }
 
-        val targetAnchorModifier = if (flightCoordinator != null) {
-            Modifier.onGloballyPositioned { coords ->
-                targetCoordinates.coords = coords
-                flightCoordinator.registerTargetAnchor(book.id, coords)
-            }
-        } else {
-            Modifier
+        val targetAnchorModifier = Modifier.onGloballyPositioned { coords ->
+            targetCoordinates.coords = coords
+            flightCoordinator?.registerTargetAnchor(book.id, coords)
         }
 
         Box(

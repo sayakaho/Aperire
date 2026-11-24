@@ -1,4 +1,4 @@
-package com.dollchestra.aperire.ui.reader.chrome
+package com.dollchestra.aperire.ui.components.book
 
 import android.graphics.BitmapFactory
 import androidx.collection.LruCache
@@ -98,7 +98,7 @@ private sealed interface CoverSearchUiState {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReaderCoverCustomizerSheet(
+internal fun BookCoverCustomizerSheet(
     visible: Boolean,
     book: Book,
     isApplyingCover: Boolean,

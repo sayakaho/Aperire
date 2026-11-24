@@ -61,7 +61,7 @@ class WebEngineControllerTest {
         onProgressUpdate: ((Int, Int, Float, Int, Int, Long) -> Unit)? = null,
         onToggleControls: () -> Unit = {},
         onDoubleTap: (() -> Unit)? = null,
-        onImageLongPress: ((String, String?, Int, Int) -> Unit)? = null,
+        onImageLongPress: ((ReaderOutboundEvent.ImageLongPress) -> Unit)? = null,
         onPrevChapter: () -> Unit = {},
         onNextChapter: () -> Unit = {},
         onHaptic: (String) -> Unit = {},
@@ -226,11 +226,11 @@ class WebEngineControllerTest {
         val controller = createTestController(
             onToggleControls = { controlsToggled = true },
             onDoubleTap = { doubleTapped = true },
-            onImageLongPress = { url, alt, width, height ->
-                clickedUrl = url
-                clickedAlt = alt
-                clickedWidth = width
-                clickedHeight = height
+            onImageLongPress = { event ->
+                clickedUrl = event.url
+                clickedAlt = event.alt
+                clickedWidth = event.width
+                clickedHeight = event.height
             },
             onHaptic = { hapticType = it }
         )
