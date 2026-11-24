@@ -103,6 +103,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.SpanStyle
@@ -1296,24 +1297,35 @@ private fun WorkspaceLoadingIndicator(
                 ) {
                     when (stage) {
                         is ImportWorkspaceStage.Scanning -> {
-                            Text(
-                                text = stringResource(R.string.bookshelf_sync_scanned_count_prefix),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Medium
+                            val token = "\u0000"
+                            val formatted = pluralStringResource(
+                                R.plurals.bookshelf_sync_scanned_count,
+                                stage.scannedCount,
+                                token
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            val parts = formatted.split(token, limit = 2)
+                            val prefix = parts.getOrNull(0).orEmpty()
+                            val suffix = parts.getOrNull(1).orEmpty()
+                            if (prefix.isNotEmpty()) {
+                                Text(
+                                    text = prefix,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                             NumberTickerText(
                                 count = stage.scannedCount,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 label = "workspace_scanning_number_ticker"
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.bookshelf_sync_scanned_count_suffix),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Medium
-                            )
+                            if (suffix.isNotEmpty()) {
+                                Text(
+                                    text = suffix,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
                         is ImportWorkspaceStage.Importing -> {
                             NumberTickerText(
@@ -1453,7 +1465,7 @@ private fun ImportFolderHeaderItem(
                         text = when (toggleState) {
                             ToggleableState.On -> stringResource(R.string.book_import_badge_all, totalBookCount)
                             ToggleableState.Indeterminate -> stringResource(R.string.book_import_badge_selected, selectedCount, totalBookCount)
-                            ToggleableState.Off -> stringResource(R.string.book_import_badge_count, totalBookCount)
+                            ToggleableState.Off -> pluralStringResource(R.plurals.book_import_badge_count, totalBookCount, totalBookCount)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,

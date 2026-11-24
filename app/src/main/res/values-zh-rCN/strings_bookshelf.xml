@@ -2,11 +2,12 @@
     <!-- 书架主页与视图 (Bookshelf Home) -->
     <string name="bookshelf_title">书架</string>
     <string name="bookshelf_unknown_book">未知书籍</string>
-    <string name="book_total_chapters">共 %1$d 章</string>
+    <plurals name="book_total_chapters">
+        <item quantity="other">共 %1$d 章</item>
+    </plurals>
     <string name="book_series_volume_format">第%1$s卷</string>
     <string name="bookshelf_empty_title">暂无书籍</string>
-    <string name="bookshelf_empty_desc">点击右上角导入本地 TXT、EPUB、MOBI 或 AZW3 书籍</string>
-    <string name="bookshelf_parsing">正在解析章节…</string>
+    <string name="bookshelf_empty_desc">导入本地 TXT、EPUB、MOBI 或 AZW3 书籍开始阅读</string>
 
     <!-- 书架操作与批量管理 (Batch Actions & Selection) -->
     <string name="bookshelf_action_sort">排序与分组</string>
@@ -16,10 +17,9 @@
     <string name="bookshelf_group_by_author">按作者</string>
     <string name="bookshelf_group_by_series">按系列</string>
     <string name="bookshelf_group_by_directory">按目录</string>
-    <string name="bookshelf_group_unknown_author">未知作者</string>
-    <string name="bookshelf_group_unknown_series">未归入系列</string>
-    <string name="bookshelf_group_book_count">共 %1$d 册</string>
-    <string name="bookshelf_group_view_all">查看全部</string>
+    <plurals name="bookshelf_group_book_count">
+        <item quantity="other">共 %1$d 本</item>
+    </plurals>
     <string name="bookshelf_selection_count">已选择 %1$d 项</string>
     <string name="bookshelf_action_select_all">全选</string>
     <string name="bookshelf_action_deselect_all">取消全选</string>
@@ -27,15 +27,19 @@
     <string name="bookshelf_book_action_set_category">设置分类</string>
     <string name="bookshelf_book_action_delete">移除书籍</string>
     <string name="bookshelf_delete_title">移除书籍</string>
-    <string name="bookshelf_delete_confirm">确定从书架移除《%1$s》吗？此操作不会删除本地源文件，且会保留阅读历史、进度与书签，重新导入同一文件时将自动恢复。</string>
-    <string name="bookshelf_delete_multiple_confirm">确定从书架移除选中的 %1$d 本书籍吗？此操作不会删除本地源文件，且会保留阅读历史、进度与书签，重新导入同一文件时将自动恢复。</string>
-    <string name="bookshelf_delete_batch_success">已移除 %1$d 本书籍</string>
-    <string name="bookshelf_set_category_batch_success">已更新 %1$d 本书籍的分类</string>
+    <string name="bookshelf_delete_confirm">从书架移除《%1$s》？本地文件和阅读记录都会保留。</string>
+    <plurals name="bookshelf_delete_multiple_confirm">
+        <item quantity="other">从书架移除选中的 %1$d 本书？本地文件和阅读记录都会保留。</item>
+    </plurals>
+    <plurals name="bookshelf_delete_batch_success">
+        <item quantity="other">已移除 %1$d 本书</item>
+    </plurals>
+    <plurals name="bookshelf_set_category_batch_success">
+        <item quantity="other">已更新 %1$d 本书的分类</item>
+    </plurals>
 
     <!-- 书架分类管理 (Categories) -->
     <string name="bookshelf_category_all">ALL</string>
-    <string name="bookshelf_category_author">作者</string>
-    <string name="bookshelf_category_series">系列</string>
     <string name="bookshelf_category_add">新建</string>
     <string name="bookshelf_add_category_title">新建分类</string>
     <string name="bookshelf_edit_category_title">编辑分类</string>
@@ -69,7 +73,7 @@
     </plurals>
     <string name="bookshelf_category_rule_match_none">当前书架暂无符合规则的书籍</string>
     <string name="bookshelf_category_rule_apply_existing">同时归类已有书籍</string>
-    <string name="bookshelf_category_rule_apply_existing_desc">将符合规则的书架书籍加入此分类，不影响已有归类</string>
+    <string name="bookshelf_category_rule_apply_existing_desc">仅追加符合规则的书籍，保留现有分类</string>
     <plurals name="bookshelf_category_rule_summary">
         <item quantity="other">自动规则 · %1$d 项条件</item>
     </plurals>
@@ -80,8 +84,12 @@
     <string name="bookshelf_no_custom_categories">暂无自定义分类</string>
 
     <!-- 书架下拉刷新与状态同步 (Refresh & Sync Status) -->
-    <string name="bookshelf_refresh_healed_count">已更新 %1$d 本书籍</string>
-    <string name="bookshelf_refresh_missing_count">%1$d 本书籍源文件缺失</string>
+    <plurals name="bookshelf_refresh_healed_count">
+        <item quantity="other">已更新 %1$d 本书</item>
+    </plurals>
+    <plurals name="bookshelf_refresh_missing_count">
+        <item quantity="other">%1$d 本书源文件缺失</item>
+    </plurals>
     <string name="bookshelf_refresh_cloud_synced">云端进度已同步</string>
     <string name="bookshelf_refresh_cloud_failed">云端同步失败</string>
     <string name="bookshelf_refresh_up_to_date">书架已是最新</string>
@@ -95,7 +103,6 @@
     <string name="book_detail_section_toc">目录</string>
     <string name="book_detail_section_history">阅读历史</string>
     <string name="book_detail_section_file">本地文件</string>
-    <string name="book_detail_author">作者</string>
     <string name="book_detail_illustrator">插画</string>
     <string name="book_detail_translator">译者</string>
     <string name="book_detail_publisher">出版社</string>
@@ -107,18 +114,17 @@
     <string name="book_detail_language">语言</string>
     <string name="book_detail_subjects">标签</string>
     <string name="book_detail_rights">版权</string>
-    <string name="book_detail_toc_view_all">查看全部 %1$d 章</string>
-    <string name="book_detail_reading_now">阅读中</string>
-    <string name="book_detail_progress_percent">进度：%1$d%%</string>
+    <plurals name="book_detail_toc_view_all">
+        <item quantity="other">查看全部 %1$d 章</item>
+    </plurals>
     <string name="book_detail_last_read">上次阅读：%1$s</string>
-    <string name="book_detail_bookmarks">%1$d 个书签</string>
     <string name="book_detail_reset_progress">重置阅读进度</string>
     <string name="book_detail_reset_confirm_title">重置阅读进度</string>
     <string name="book_detail_reset_confirm_msg">确定清空本书的阅读进度并回到开头吗？</string>
     <string name="book_removed_from_shelf_badge">已移出</string>
     <string name="book_purge_record_action">清除记录</string>
     <string name="book_purge_confirm_title">清除阅读记录</string>
-    <string name="book_purge_confirm_msg">确定永久清除《%1$s》的全部阅读历史、进度、书签与封面缓存吗？此操作不可撤销。</string>
+    <string name="book_purge_confirm_msg">永久清除《%1$s》的阅读历史、进度与书签？此操作不可撤销。</string>
     <string name="book_detail_removed_banner_title">已移出书架</string>
     <string name="book_detail_removed_banner_desc">重新导入原文件即可继续阅读并自动恢复进度</string>
     <string name="book_detail_file_name">文件名</string>
@@ -126,9 +132,8 @@
     <string name="book_detail_file_format">文件格式</string>
     <string name="book_detail_word_count">预估字数</string>
     <string name="book_detail_word_count_unit">%1$d 字</string>
-    <string name="book_detail_word_count_unit_k">%1$.1f 万字</string>
+    <string name="book_detail_word_count_unit_k">%1$.1fk 字</string>
     <string name="book_detail_charset">文本编码</string>
-    <string name="book_detail_file_hash">哈希值</string>
     <string name="book_detail_import_date">导入时间</string>
     <string name="book_detail_sandbox_path">存储路径</string>
     <string name="book_detail_copied">已复制到剪贴板</string>
@@ -142,11 +147,6 @@
     <string name="book_detail_categories_none">未归类</string>
     <string name="book_detail_categories_edit">归类</string>
     <string name="book_detail_illustrations">插画</string>
-    <string name="book_detail_illustrations_count">共 %1$d 张插画</string>
-    <string name="book_detail_resume_position">续读位置</string>
-    <string name="book_detail_furthest_read">最远读至</string>
-    <string name="book_detail_reading_duration">累计阅读</string>
-    <string name="book_detail_reading_sessions">%1$s · 共 %2$d 次</string>
     <string name="book_detail_reading_sessions_none">暂无阅读记录</string>
     <string name="book_detail_history_time_slots">阅读时段</string>
     <plurals name="book_detail_history_days">
@@ -157,7 +157,9 @@
     </plurals>
     <string name="book_detail_bookmarks_header">书签 (%1$d)</string>
     <string name="book_detail_bookmarks_empty">暂无书签</string>
-    <string name="book_detail_bookmarks_expand">展开全部 %1$d 个书签</string>
+    <plurals name="book_detail_bookmarks_expand">
+        <item quantity="other">展开全部 %1$d 个书签</item>
+    </plurals>
     <string name="book_detail_bookmarks_collapse">收起书签</string>
     <string name="book_detail_import_source">导入来源</string>
     <string name="book_detail_import_source_local">本地存储</string>
@@ -165,7 +167,6 @@
     <string name="book_detail_import_source_google_drive">Google Drive</string>
     <string name="book_detail_source_folder">来源目录</string>
     <string name="book_detail_remote_path">远端路径</string>
-    <string name="book_detail_category_new_hint">新分类名称</string>
     <string name="book_detail_category_create">新建</string>
 
     <!-- 书架偏好设置 (Bookshelf Settings) -->
@@ -178,13 +179,12 @@
     <string name="bookshelf_settings_columns_count_format">%1$d 列</string>
     <string name="bookshelf_settings_cover_only">只显示封面</string>
     <string name="bookshelf_settings_two_line_title">允许书名两行显示</string>
-    <string name="bookshelf_settings_two_line_title_desc">网格模式下为超长书名提供更完整的展示</string>
-    <string name="bookshelf_settings_skeuomorphic_cover">拟物书封效果</string>
+    <string name="bookshelf_settings_two_line_title_desc">网格视图下最多显示两行书名</string>
+    <string name="bookshelf_settings_skeuomorphic_cover">立体书封</string>
     <string name="bookshelf_settings_direct_reading">点击直接阅读</string>
-    <string name="bookshelf_settings_direct_reading_desc">关闭时点击书籍打开书籍详情</string>
+    <string name="bookshelf_settings_direct_reading_desc">关闭后点击书籍先进入详情页</string>
     <string name="bookshelf_settings_show_progress_indicator">显示阅读进度</string>
     <string name="bookshelf_settings_show_card_shadow">卡片阴影</string>
-    <string name="bookshelf_settings_sort_title">排序与规则</string>
     <string name="bookshelf_settings_sort_book_title">书名</string>
     <string name="bookshelf_settings_sort_author">作者</string>
     <string name="bookshelf_settings_sort_series">系列</string>
@@ -195,13 +195,11 @@
     <string name="bookshelf_settings_sort_ascending">升序</string>
     <string name="bookshelf_settings_category_title">分类管理</string>
     <string name="bookshelf_settings_show_count">显示分类计数</string>
-    <string name="bookshelf_settings_show_count_desc">在分类标签旁显示书籍数量</string>
+    <string name="bookshelf_settings_show_count_desc">在分类标签旁显示书籍数</string>
     <string name="bookshelf_settings_manage_categories">管理自定义分类</string>
     <string name="bookshelf_settings_manage_categories_desc">重命名、排序或删除分类</string>
     <string name="bookshelf_settings_category_empty">暂无自定义分类</string>
     <string name="bookshelf_settings_category_exists">分类已存在</string>
-    <string name="bookshelf_settings_category_rename">重命名</string>
-    <string name="bookshelf_settings_category_rename_title">重命名分类</string>
     <string name="bookshelf_settings_category_delete_title">删除分类</string>
     <string name="bookshelf_settings_category_delete_confirm">确定删除分类「%1$s」吗？分类下的书籍不会被移除。</string>
     <string name="bookshelf_settings_category_drag_handle">长按拖动排序</string>
@@ -209,17 +207,13 @@
     <!-- 图书导入与目录扫描 (Bookshelf Import & Scan) -->
     <string name="bookshelf_import_cd">导入书籍</string>
     <string name="bookshelf_import_from_file_title">选择文件</string>
-    <string name="bookshelf_import_from_file_desc">手动选择本地 TXT、EPUB、MOBI 或 AZW3 文件</string>
-    <string name="bookshelf_import_from_directory_title">扫描目录</string>
-    <string name="bookshelf_import_from_directory_desc">按设定的目录与规则扫描并选择导入书籍</string>
     <string name="bookshelf_import_settings_title">导入设置</string>
-    <string name="bookshelf_import_settings_desc">管理扫描目录与文件过滤规则</string>
     <string name="bookshelf_import_scan_none">未发现新书籍</string>
     <string name="bookshelf_import_permission_revoked">目录权限已失效，请重新授权</string>
     <string name="bookshelf_sync_scanning">正在扫描目录…</string>
-    <string name="bookshelf_sync_scanned_count">已发现 %1$d 本书籍…</string>
-    <string name="bookshelf_sync_scanned_count_prefix">已发现</string>
-    <string name="bookshelf_sync_scanned_count_suffix">本书籍</string>
+    <plurals name="bookshelf_sync_scanned_count">
+        <item quantity="other">已发现 %1$s 本</item>
+    </plurals>
     <string name="bookshelf_sync_importing">正在导入书籍…</string>
     <string name="book_management_dir_permission_revoked">权限已失效，点击重新授权</string>
 
@@ -235,35 +229,36 @@
     <string name="book_management_section_filters">文件过滤</string>
     <string name="book_management_extensions_title">文件格式</string>
     <string name="book_management_min_size_title">最小文件大小</string>
-    <string name="book_management_min_size_desc">忽略小于该大小的文件（如附带的说明文本）</string>
+    <string name="book_management_min_size_desc">忽略小于此大小的文件</string>
     <string name="book_management_size_unlimited">不限制 (0 KB)</string>
     <string name="book_management_size_kb">%1$d KB</string>
     <string name="book_management_size_mb">%1$d MB</string>
     <string name="book_management_section_sync_controls">同步与导入</string>
     <string name="book_management_auto_sync_title">启动时自动同步</string>
-    <string name="book_management_auto_sync_desc">启动时后台核验本地文件状态并按需同步云端，不自动导入新书</string>
+    <string name="book_management_auto_sync_desc">启动时检查文件变动并同步云端状态</string>
     <string name="book_management_sync_cloud_title">同步云端数据</string>
-    <string name="book_management_sync_cloud_desc">下拉刷新或启动同步时一并同步云端阅读进度与书架</string>
+    <string name="book_management_sync_cloud_desc">刷新或启动时一并同步云端进度与书架</string>
     <string name="book_management_single_file_direct_import_title">单文件直接阅读</string>
-    <string name="book_management_single_file_direct_import_desc">手动导入单本书籍时，跳过确认直接打开阅读</string>
+    <string name="book_management_single_file_direct_import_desc">导入单本书籍时直接打开阅读</string>
     <string name="book_management_open_import_button">导入书籍</string>
     <string name="book_import_select_all">全选</string>
     <string name="book_import_select_none">取消全选</string>
     <string name="book_import_rescan">重新扫描</string>
     <string name="book_import_category_section">添加至分类</string>
     <string name="book_import_action_title">导入</string>
-    <string name="book_import_action_confirm">导入 %1$d</string>
     <string name="book_import_files_group">选中的书籍</string>
-    <string name="book_import_badge_count">%1$d 本</string>
+    <plurals name="book_import_badge_count">
+        <item quantity="other">%1$d 本</item>
+    </plurals>
     <string name="book_import_badge_selected">%1$d / %2$d 本</string>
     <string name="book_import_badge_all">全选 (%1$d)</string>
     <string name="book_import_tab_sort">排序</string>
     <string name="book_import_tab_filter">过滤</string>
     <string name="book_import_tab_directories">目录</string>
     <string name="book_import_group_by_dir_title">按目录分组显示</string>
-    <string name="book_import_group_by_dir_desc">关闭后将所有候选书籍合并为单列表平铺展示</string>
+    <string name="book_import_group_by_dir_desc">按所在目录分组展示书籍</string>
     <string name="book_import_hide_imported_title">隐藏已导入书籍</string>
-    <string name="book_import_hide_imported_desc">在候选列表中过滤掉已在书架中的书籍</string>
+    <string name="book_import_hide_imported_desc">仅显示尚未加入书架的书籍</string>
     <string name="book_import_sort_by_name">文件名</string>
     <string name="book_import_sort_by_date">修改日期</string>
     <string name="book_import_sort_by_size">文件大小</string>
@@ -273,7 +268,7 @@
     <string name="cloud_import_dirs_empty">暂未添加云端目录</string>
     <string name="cloud_import_add_webdav_dir">WebDAV 目录</string>
     <string name="cloud_import_add_drive_dir">Drive 目录</string>
-    <string name="cloud_import_configure_accounts">配置云端账户</string>
+    <string name="cloud_import_configure_accounts">配置云端账号</string>
     <string name="cloud_import_account_not_connected">%1$s 未连接，点击配置</string>
     <string name="cloud_import_source_menu_title">导入来源</string>
     <string name="cloud_import_source_all">全部</string>
@@ -285,10 +280,12 @@
     <string name="cloud_import_picker_title_webdav">选择 WebDAV 目录</string>
     <string name="cloud_import_picker_title_google_drive">选择 Google Drive 目录</string>
     <string name="cloud_import_picker_no_subfolders">当前目录下无子文件夹</string>
-    <string name="cloud_import_picker_files_hint">包含 %1$d 个文件</string>
+    <plurals name="cloud_import_picker_files_hint">
+        <item quantity="other">包含 %1$d 个文件</item>
+    </plurals>
     <string name="cloud_import_picker_select_current">选择此目录</string>
     <string name="cloud_import_drive_auth_title">需要 Google Drive 读取权限</string>
-    <string name="cloud_import_drive_auth_desc">仅申请只读权限，用于浏览您的云端文件夹并下载书籍到本地书架。</string>
+    <string name="cloud_import_drive_auth_desc">仅申请只读权限，用于浏览云端目录并下载书籍</string>
     <string name="cloud_import_drive_auth_action">立即授权</string>
     <string name="cloud_import_scanning_cloud">正在扫描云端目录…</string>
     <string name="cloud_import_scan_partial_error">部分云端目录扫描失败</string>
@@ -312,9 +309,9 @@
     <string name="cloud_downloads_section_completed">已结束 (%1$d)</string>
     <string name="cloud_downloads_status_queued">等待下载</string>
     <string name="cloud_downloads_status_downloading">下载中…</string>
-    <string name="cloud_downloads_status_importing">解析入库中…</string>
+    <string name="cloud_downloads_status_importing">正在导入…</string>
     <string name="cloud_downloads_status_paused">已暂停</string>
-    <string name="cloud_downloads_status_completed">已入库</string>
+    <string name="cloud_downloads_status_completed">已导入</string>
     <string name="cloud_downloads_status_failed">下载失败</string>
     <string name="cloud_downloads_status_cancelled">已取消</string>
     <string name="cloud_downloads_action_pause">暂停</string>

@@ -588,16 +588,12 @@ private fun formatLanguageDisplayName(languageCode: String): String {
 
 private fun buildWordCountFileItem(count: Long): BookDetailFileItem {
     return when {
-        count >= 10000L -> {
-            val isCJK = Locale.getDefault().language in setOf("zh", "ja")
-            val divisor = if (isCJK) 10000.0 else 1000.0
-            BookDetailFileItem(
-                labelRes = R.string.book_detail_word_count,
-                value = count.toString(),
-                valueRes = R.string.book_detail_word_count_unit_k,
-                valueArgs = listOf(count / divisor)
-            )
-        }
+        count >= 1000L -> BookDetailFileItem(
+            labelRes = R.string.book_detail_word_count,
+            value = count.toString(),
+            valueRes = R.string.book_detail_word_count_unit_k,
+            valueArgs = listOf(count / 1000.0)
+        )
         count > 0L -> BookDetailFileItem(
             labelRes = R.string.book_detail_word_count,
             value = count.toString(),

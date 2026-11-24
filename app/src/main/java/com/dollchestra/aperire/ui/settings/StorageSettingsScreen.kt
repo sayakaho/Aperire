@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -119,6 +120,14 @@ fun StorageSettingsScreen(
                     } else {
                         context.getString(event.messageRes)
                     }
+                    snackbarHostState.showSnackbar(text)
+                }
+                is StorageUiEvent.ShowPluralSnackbar -> {
+                    val text = context.resources.getQuantityString(
+                        event.messageRes,
+                        event.quantity,
+                        event.quantity
+                    )
                     snackbarHostState.showSnackbar(text)
                 }
             }
@@ -260,7 +269,7 @@ fun StorageSettingsScreen(
                         icon = Icons.Default.History,
                         enabled = canEditAutoBackup,
                         labelProvider = { count ->
-                            stringResource(R.string.data_backup_auto_retention_value, count)
+                            pluralStringResource(R.plurals.data_backup_auto_retention_value, count, count)
                         }
                     )
                 }
@@ -422,11 +431,26 @@ fun StorageSettingsScreen(
         else -> null
     }
     restoreSheet?.let { sheet ->
+        val booksSummary = pluralStringResource(
+            R.plurals.data_backup_restore_summary_books,
+            sheet.summary.progressCount,
+            sheet.summary.progressCount
+        )
+        val notesSummary = pluralStringResource(
+            R.plurals.data_backup_restore_summary_notes,
+            sheet.summary.bookmarkCount,
+            sheet.summary.bookmarkCount
+        )
+        val categoriesSummary = pluralStringResource(
+            R.plurals.data_backup_restore_summary_categories,
+            sheet.summary.categoryCount,
+            sheet.summary.categoryCount
+        )
         val summaryDesc = stringResource(
             R.string.data_backup_restore_summary_desc,
-            sheet.summary.progressCount,
-            sheet.summary.bookmarkCount,
-            sheet.summary.categoryCount
+            booksSummary,
+            notesSummary,
+            categoriesSummary
         )
 
         val sheetTitle = stringResource(

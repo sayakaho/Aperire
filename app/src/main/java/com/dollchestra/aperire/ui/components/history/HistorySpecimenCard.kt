@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -804,7 +805,7 @@ private fun SpecimenTagMetadataContent(
 
             if (node.sessionCount > 1) {
                 Text(
-                    text = stringResource(R.string.history_sessions_badge, node.sessionCount),
+                    text = pluralStringResource(R.plurals.history_sessions_badge, node.sessionCount, node.sessionCount),
                     style = MaterialTheme.typography.labelSmall,
                     color = colorScheme.onSurfaceVariant,
                 )

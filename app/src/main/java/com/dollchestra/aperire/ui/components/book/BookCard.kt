@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -581,7 +582,7 @@ private fun GridBookGroupCard(
         },
         subtitleContent = {
             Text(
-                text = stringResource(R.string.bookshelf_group_book_count, group.bookCount),
+                text = pluralStringResource(R.plurals.bookshelf_group_book_count, group.bookCount, group.bookCount),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -676,7 +677,7 @@ private fun ListBookGroupCard(
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = stringResource(R.string.bookshelf_group_book_count, group.bookCount),
+                            text = pluralStringResource(R.plurals.bookshelf_group_book_count, group.bookCount, group.bookCount),
                             style = BookCardTokens.GroupCountStyle,
                             color = MaterialTheme.colorScheme.primary
                         )

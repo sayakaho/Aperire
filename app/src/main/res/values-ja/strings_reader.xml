@@ -25,11 +25,9 @@
     <string name="reader_auto_turn_decrease_interval">間隔を短くする</string>
     <string name="reader_auto_turn_increase_interval">間隔を長くする</string>
     <string name="reader_no_illustrations">この本には挿絵がありません</string>
-    <string name="reader_empty_chapter">この章には内容がありません</string>
     <string name="reader_empty_book">この本には読める章がありません</string>
     <string name="reader_book_not_found">書籍が見つかりません</string>
     <string name="reader_book_load_failed">書籍の読み込みに失敗しました</string>
-    <string name="reader_end_of_book">読了</string>
 
     <!-- リーダー画像拡大表示 (Reader Image Viewer) -->
     <string name="reader_image_viewer_close">閉じる</string>
@@ -41,7 +39,6 @@
 
     <!-- リーダー設定カテゴリー (Reader Settings Sheet Categories) -->
     <string name="reader_settings_title">リーダー設定</string>
-    <string name="reader_settings_back">戻る</string>
     <string name="reader_settings_cat_typography">組版</string>
     <string name="reader_settings_cat_page_theme">ページ</string>
     <string name="reader_settings_cat_controls">操作</string>
@@ -51,9 +48,6 @@
     <string name="reader_settings_override_book_font">カスタムフォントを強制</string>
     <string name="reader_settings_font_family">本文フォント</string>
     <string name="reader_settings_font_system">システムデフォルト</string>
-    <string name="reader_settings_font_noto_sans">源ノ角ゴシック</string>
-    <string name="reader_settings_font_noto_serif">源ノ明朝</string>
-    <string name="reader_settings_font_kaiti">楷書体</string>
     <string name="reader_settings_font_weight">ウェイト</string>
     <string name="reader_settings_font_weight_val">%1$d</string>
     <string name="reader_settings_font_size">フォントサイズ</string>
@@ -78,11 +72,11 @@
     <string name="reader_font_settings_tag_sans">ゴシック</string>
     <string name="reader_font_settings_tag_script">筆記体</string>
     <string name="reader_font_settings_tag_variable">可変ウェイト</string>
-    <string name="reader_settings_static_font_weight_hint">静的単一ウェイト：微細調整は太字しきい値で反映されます</string>
+    <string name="reader_settings_static_font_weight_hint">このフォントは細かい太さ調整に非対応です（太字のみ反映）</string>
     <string name="reader_font_settings_delete_title">フォントを削除</string>
     <string name="reader_font_settings_delete_message">フォント「%1$s」を削除しますか？ローカルファイルが削除されます。</string>
     <string name="reader_font_settings_import_success">フォント「%1$s」を追加しました</string>
-    <string name="reader_font_settings_import_failed">フォントの追加に失敗しました</string>
+    <string name="reader_font_settings_import_failed">フォントの追加に失敗しました。ファイル形式を確認してください</string>
 
     <!-- レイアウトと余白 (Layout & Spacing) -->
     <string name="reader_settings_section_layout">間隔と配置</string>
@@ -104,14 +98,16 @@
     <string name="reader_settings_word_spacing_min">0.0 sp</string>
     <string name="reader_settings_word_spacing_max">8.0 sp</string>
     <string name="reader_settings_indent_chars">字下げ</string>
-    <string name="reader_settings_indent_chars_val">%1$d 文字</string>
+    <plurals name="reader_settings_indent_chars_val">
+        <item quantity="other">%1$d 文字</item>
+    </plurals>
     <string name="reader_settings_indent_min">0</string>
     <string name="reader_settings_indent_max">4 文字</string>
     <string name="reader_settings_text_align">テキスト配置</string>
     <string name="reader_settings_align_justify">両端揃え</string>
     <string name="reader_settings_align_left">左揃え</string>
     <string name="reader_settings_hyphenation">欧文ハイフネーション</string>
-    <string name="reader_settings_hyphenation_desc">行末で欧文単語が途切れる場合にハイフン (-) で自動分割</string>
+    <string name="reader_settings_hyphenation_desc">行末の欧文単語をハイフンで自動分割します</string>
 
     <!-- ページ余白 (Page Margins) -->
     <string name="reader_settings_section_page_margins">ページ余白</string>
@@ -128,7 +124,7 @@
     <!-- ヘッダー・フッター編集 (Status Bar & Header/Footer Editor) -->
     <string name="status_bar_editor_title">ヘッダー・フッター</string>
     <string name="status_bar_editor_reset">デフォルトに戻す</string>
-    <string name="status_bar_editor_shelf_desc">スロットをタップして配置または削除</string>
+    <string name="status_bar_editor_shelf_desc">スロットをタップして配置または削除します</string>
     <string name="status_bar_editor_empty_slot">空</string>
     <string name="status_bar_editor_clear_slot">削除</string>
     <string name="status_bar_component_chapter_title">章タイトル</string>
@@ -151,7 +147,7 @@
     <string name="status_bar_progress_total_chapters">章進捗</string>
     <string name="status_bar_progress_chapters_val">%1$d / %2$d 章</string>
     <string name="status_bar_progress_standard_pages">推定ページ番号</string>
-    <string name="status_bar_progress_standard_pages_val">P. %1$d / %2$d ページ</string>
+    <string name="status_bar_progress_standard_pages_val">P. %1$d / %2$d</string>
     <string name="status_bar_standard_page_chars">1ページあたりの換算文字数</string>
     <string name="status_bar_standard_page_chars_val">%1$d 文字</string>
     <string name="status_bar_standard_page_chars_min">300 文字</string>
@@ -161,7 +157,7 @@
     <string name="status_bar_font_size_min">10 sp</string>
     <string name="status_bar_font_size_max">14 sp</string>
     <string name="status_bar_dimmed">控えめに表示</string>
-    <string name="status_bar_dimmed_desc">ヘッダーとフッターの不透明度を下げ、読書への集中を高めます</string>
+    <string name="status_bar_dimmed_desc">ヘッダーとフッターを控えめに表示します</string>
     <string name="status_bar_sample_chapter">第一章 幕開け</string>
 
     <!-- ページめくりとスクロール (Page Mode & Scroll) -->
@@ -169,7 +165,7 @@
     <string name="reader_settings_page_mode_paged">ページ</string>
     <string name="reader_settings_page_mode_scroll">スクロール</string>
     <string name="reader_settings_writing_mode">文字方向</string>
-    <string name="reader_settings_writing_mode_auto">自動</string>
+    <string name="reader_settings_writing_mode_auto">書籍に従う</string>
     <string name="reader_settings_writing_mode_horizontal">横書き</string>
     <string name="reader_settings_writing_mode_vertical_rtl">縦書き</string>
     <string name="reader_settings_scroll_overlap">スクロール保持幅</string>
@@ -177,7 +173,7 @@
     <string name="reader_settings_scroll_overlap_min">0 dp</string>
     <string name="reader_settings_scroll_overlap_max">80 dp</string>
     <string name="reader_settings_edge_fade_mask">エッジフェード</string>
-    <string name="reader_settings_edge_fade_mask_desc">スクロール時に閲覧方向の両端を滑らかにフェード</string>
+    <string name="reader_settings_edge_fade_mask_desc">スクロール時にページ端を滑らかにフェードします</string>
     <string name="reader_settings_damped_pull_sensitivity">引っ張り切替感度</string>
     <string name="reader_settings_damped_pull_low">低</string>
     <string name="reader_settings_damped_pull_medium">中</string>
@@ -193,11 +189,11 @@
     <!-- タップエリアと九分割グリッド (Tap Zones & Interactive Grid) -->
     <string name="reader_settings_section_page_turn">タップでページめくり</string>
     <string name="reader_settings_tap_sides_to_turn">タップでページめくり</string>
-    <string name="reader_settings_tap_sides_to_turn_desc">画面の各エリアをタップしてページめくりやメニューを表示</string>
+    <string name="reader_settings_tap_sides_to_turn_desc">画面の各エリアをタップしてページめくりやメニューを表示します</string>
     <string name="reader_settings_swap_tap_zones">左右のタップ領域を入れ替え</string>
     <string name="reader_settings_swap_tap_zones_desc">前後のページ移動タップ領域を入れ替えます</string>
     <string name="reader_settings_one_handed_mode">片手モード</string>
-    <string name="reader_settings_one_handed_mode_desc">どの領域をタップしても次ページに進みます（戻るにはスワイプ）</string>
+    <string name="reader_settings_one_handed_mode_desc">どの領域をタップしても次ページへ進み、スワイプで戻ります</string>
     <string name="reader_settings_tap_zone_left_right">左右分割</string>
     <string name="reader_settings_tap_zone_up_down">上下分割</string>
     <string name="reader_settings_tap_zone_edge">端のみ</string>
@@ -213,20 +209,20 @@
     <!-- キー操作と触覚フィードバック (Key Controls & Haptics) -->
     <string name="reader_settings_section_general_controls">キーとフィードバック</string>
     <string name="reader_settings_volume_turn">音量キーでページめくり</string>
-    <string name="reader_settings_volume_turn_desc">端末の音量キーでページ送り</string>
+    <string name="reader_settings_volume_turn_desc">端末の音量キーでページをめくります</string>
     <string name="reader_settings_reverse_volume_keys">音量キーを反転</string>
-    <string name="reader_settings_reverse_volume_keys_desc">音量「+」で次のページ、音量「-」で前のページ</string>
+    <string name="reader_settings_reverse_volume_keys_desc">音量「+」で次のページ、音量「-」で前のページに移動します</string>
     <string name="reader_settings_keep_screen_on">画面の常時点灯</string>
     <string name="reader_settings_keep_screen_on_desc">読書中に画面が自動消灯するのを防ぎます</string>
     <string name="reader_settings_haptic">ページめくり振動</string>
-    <string name="reader_settings_haptic_desc">ページめくり時に軽い触覚フィードバックを提供</string>
+    <string name="reader_settings_haptic_desc">ページめくり時に軽く振動します</string>
     <string name="reader_settings_boundary_haptic">章切替振動</string>
-    <string name="reader_settings_boundary_haptic_desc">引っ張って章を切り替える際に触覚フィードバックを提供</string>
+    <string name="reader_settings_boundary_haptic_desc">引っ張って章を切り替える際に振動します</string>
 
     <!-- 自動ページ送り・ジェスチャー (Auto Turn & Gestures) -->
     <string name="reader_settings_section_gestures">自動めくりとジェスチャー</string>
     <string name="reader_settings_auto_turn">自動めくり</string>
-    <string name="reader_settings_auto_turn_desc">一定の間隔で自動的にページをめくります</string>
+    <string name="reader_settings_auto_turn_desc">一定の間隔で自動的にページめくりまたはスクロールします</string>
     <string name="reader_settings_auto_turn_interval">自動めくり間隔</string>
     <string name="reader_settings_auto_turn_interval_val">%1$d 秒</string>
     <string name="reader_settings_auto_turn_interval_min">3 秒</string>
@@ -234,7 +230,7 @@
     <string name="reader_settings_double_tap_action">ダブルタップ動作</string>
     <string name="reader_settings_double_tap_none">なし</string>
     <string name="reader_settings_double_tap_bookmark">しおりの追加・削除</string>
-    <string name="reader_settings_double_tap_auto_turn">自動送りの開始・停止</string>
+    <string name="reader_settings_double_tap_auto_turn">自動めくりの開始・停止</string>
     <string name="reader_settings_double_tap_theme">ライト・ダークテーマの切り替え</string>
 
     <!-- 読書テーマと配色 (Themes & Colors) -->
@@ -247,11 +243,8 @@
     <string name="reader_settings_reader_theme">読書テーマ</string>
     <string name="reader_settings_theme_add_preset">新規作成</string>
     <string name="reader_settings_theme_preset_name">名前</string>
-    <string name="reader_settings_theme_preset_builtin">内蔵</string>
     <string name="reader_settings_theme_delete_preset">テーマを削除</string>
     <string name="reader_settings_theme_custom_preset_default_name">カスタム %1$d</string>
-    <string name="reader_settings_theme_follow_system">システムに追従</string>
-    <string name="reader_settings_theme_follow_system_desc">システムの外観に合わせて自動切替</string>
     <string name="reader_settings_color_light_bg">ライト背景</string>
     <string name="reader_settings_color_light_text">ライト文字</string>
     <string name="reader_settings_color_dark_bg">ダーク背景</string>
@@ -262,23 +255,25 @@
     <string name="reader_settings_disable_css_title">埋め込みCSSスタイルを無効化</string>
     <string name="reader_settings_disable_css_summary_none">元のスタイルを保持</string>
     <string name="reader_settings_disable_css_summary_all">すべての埋め込みスタイルを無効化</string>
-    <string name="reader_settings_disable_css_summary_count">%1$d 件のスタイルを無効化</string>
+    <plurals name="reader_settings_disable_css_summary_count">
+        <item quantity="other">%1$d 件のスタイルを無効化</item>
+    </plurals>
     <string name="reader_settings_disable_css_opt_color">文字色と背景色</string>
-    <string name="reader_settings_disable_css_opt_color_desc">埋め込み色を無視し、読書テーマに追従</string>
+    <string name="reader_settings_disable_css_opt_color_desc">埋め込み色を無視し、読書テーマに追従します</string>
     <string name="reader_settings_disable_css_opt_font">フォント</string>
-    <string name="reader_settings_disable_css_opt_font_desc">埋め込みフォントを無視し、選択フォントを適用</string>
+    <string name="reader_settings_disable_css_opt_font_desc">埋め込みフォントを無視し、選択フォントを適用します</string>
     <string name="reader_settings_disable_css_opt_size_height">文字サイズと行間</string>
-    <string name="reader_settings_disable_css_opt_size_height_desc">固定文字サイズと行間を無視し、比例縮小を維持</string>
+    <string name="reader_settings_disable_css_opt_size_height_desc">埋め込み文字サイズと行間を無視し、リーダー設定に従います</string>
     <string name="reader_settings_disable_css_opt_margins">余白と字下げ</string>
-    <string name="reader_settings_disable_css_opt_margins_desc">埋め込み段落余白と特殊字下げを無視</string>
+    <string name="reader_settings_disable_css_opt_margins_desc">埋め込み段落余白と特殊字下げを無視します</string>
     <string name="reader_settings_disable_css_opt_align">配置</string>
-    <string name="reader_settings_disable_css_opt_align_desc">埋め込み配置を無視し、リーダー設定に従う</string>
+    <string name="reader_settings_disable_css_opt_align_desc">埋め込み配置を無視し、リーダー設定に従います</string>
     <string name="reader_settings_disable_css_opt_decorations">テキスト装飾</string>
-    <string name="reader_settings_disable_css_opt_decorations_desc">埋め込み太字、斜体、下線などの装飾を解除</string>
+    <string name="reader_settings_disable_css_opt_decorations_desc">埋め込みの太字・斜体・下線などの装飾を解除します</string>
 
     <!-- カスタムCSSエディター (Custom CSS Editor) -->
     <string name="reader_settings_custom_css_title">カスタムCSS</string>
-    <string name="reader_settings_custom_css_subtitle">カスタムCSSスタイル規則を挿入</string>
+    <string name="reader_settings_custom_css_subtitle">カスタムCSSを適用します</string>
     <string name="css_editor_title">カスタムCSS</string>
     <string name="css_editor_reset">デフォルトに戻す</string>
     <string name="css_editor_save">保存</string>
@@ -289,13 +284,14 @@
     <!-- リーダー目次ドロワーとしおり (Reader Chapter Drawer & Bookmarks) -->
     <string name="reader_drawer_tab_toc">目次</string>
     <string name="reader_drawer_tab_bookmarks">しおり</string>
-    <string name="reader_bookmark_count">全 %1$d 件のしおり</string>
+    <plurals name="reader_bookmark_count">
+        <item quantity="other">全 %1$d 件のしおり</item>
+    </plurals>
     <string name="reader_bookmark_empty_title">しおりはありません</string>
     <string name="reader_bookmark_empty_desc">上部のしおりアイコンをタップして保存できます</string>
     <string name="reader_bookmark_delete">削除</string>
     <string name="reader_bookmark_jump">この位置へ移動</string>
     <string name="reader_bookmark_copy_snippet">引用をコピー</string>
-    <string name="reader_bookmark_deleted_toast">しおりを削除しました</string>
     <string name="reader_bookmark_copied_toast">引用をクリップボードにコピーしました</string>
 
     <!-- 選択テキスト浮動メニュー (Floating Selection Toolbar) -->
@@ -314,11 +310,13 @@
     <string name="reader_search_placeholder">本文を検索…</string>
     <string name="reader_search_clear">クリア</string>
     <string name="reader_search_progress">%1$d / %2$d 章を検索中…</string>
-    <string name="reader_search_results_count">%1$d 件の一致</string>
-    <string name="reader_search_active_position">%1$d / %2$d 件目</string>
+    <plurals name="reader_search_results_count">
+        <item quantity="other">%1$d 件の一致</item>
+    </plurals>
+    <plurals name="reader_search_active_position">
+        <item quantity="other">%1$d / %2$d 件目</item>
+    </plurals>
     <string name="reader_search_results_truncated">先頭 %1$d 件を表示</string>
-    <string name="reader_search_prompt_title">本文を検索</string>
-    <string name="reader_search_prompt_desc">キーワードを入力して全章から検索します</string>
     <string name="reader_search_no_results_title">一致する結果がありません</string>
     <string name="reader_search_no_results_desc">別のキーワードでお試しください</string>
 
@@ -338,7 +336,7 @@
     <string name="reader_tts_timer_minutes">%1$d 分</string>
     <string name="reader_tts_engine">エンジン</string>
     <string name="reader_tts_voice">音声</string>
-    <string name="reader_tts_system_default">システム既定</string>
+    <string name="reader_tts_system_default">システムデフォルト</string>
     <string name="reader_tts_voice_online_tag">オンライン</string>
     <string name="reader_tts_status_preparing">準備中…</string>
     <string name="reader_tts_status_paused">一時停止中</string>
@@ -353,7 +351,7 @@
     <string name="reader_cover_set_as_cover">表紙に設定</string>
     <string name="reader_cover_customizer_title">書籍の表紙</string>
     <string name="reader_cover_action_local">ローカルファイルから画像を選択</string>
-    <string name="reader_cover_action_restore">既定に戻す</string>
+    <string name="reader_cover_action_restore">デフォルトに戻す</string>
     <string name="reader_cover_search_placeholder">ライトノベルや書籍の表紙を検索…</string>
     <string name="reader_cover_search_action">検索</string>
     <string name="reader_cover_search_loading">表紙を検索中…</string>
@@ -364,7 +362,7 @@
     <string name="reader_cover_source_bangumi">Bangumi</string>
     <string name="reader_cover_source_google_books">Google Books</string>
     <string name="reader_cover_source_bing">Bing 画像</string>
-    <string name="reader_cover_empty_hint">表紙がありません。右上のボタンから追加できます</string>
+    <string name="reader_cover_empty_hint">表紙がありません。ローカルから追加するかオンラインで検索できます</string>
     <string name="reader_cover_updated">表紙を更新しました</string>
     <string name="reader_cover_restored">元の表紙に戻しました</string>
     <string name="reader_cover_update_failed">表紙の更新に失敗しました</string>

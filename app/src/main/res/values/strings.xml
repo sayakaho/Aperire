@@ -23,7 +23,10 @@
     <string name="search_not_found">No books found matching \"%1$s\"</string>
     <string name="search_filter_not_found">No books match current filters</string>
     <string name="search_view_all_results">Show %1$d in All</string>
-    <string name="search_results_count">%1$d results</string>
+    <plurals name="search_results_count">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
     <string name="search_filter_status_reading">Reading</string>
     <string name="search_filter_status_unread">Unread</string>
     <string name="search_filter_status_finished">Finished</string>
@@ -33,8 +36,14 @@
 
     <!-- Relative Time -->
     <string name="time_just_now">Just now</string>
-    <string name="time_minutes_ago">%1$d mins ago</string>
-    <string name="time_hours_ago">%1$d hours ago</string>
+    <plurals name="time_minutes_ago">
+        <item quantity="one">%1$d min ago</item>
+        <item quantity="other">%1$d mins ago</item>
+    </plurals>
+    <plurals name="time_hours_ago">
+        <item quantity="one">%1$d hour ago</item>
+        <item quantity="other">%1$d hours ago</item>
+    </plurals>
     <string name="time_yesterday">Yesterday</string>
 
     <!-- Color Picker Dialog -->

@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -383,7 +384,11 @@ fun StorageDonutChart(
             val displaySubtitle = if (isAllSelected) {
                 stringResource(R.string.data_backup_storage_all_selected)
             } else {
-                stringResource(R.string.data_backup_storage_selected_count, selectedIds.size)
+                pluralStringResource(
+                    R.plurals.data_backup_storage_selected_count,
+                    selectedIds.size,
+                    selectedIds.size
+                )
             }
 
             AnimatedContent(

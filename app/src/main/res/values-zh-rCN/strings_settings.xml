@@ -14,7 +14,7 @@
     <string name="settings_category_data">存储与缓存</string>
     <string name="settings_category_data_desc">空间占用明细、缓存清理与备份</string>
     <string name="settings_category_about">关于</string>
-    <string name="settings_category_about_desc">版本信息、开源许可、检查更新</string>
+    <string name="settings_category_about_desc">版本信息、开源许可与检查更新</string>
 
     <!-- 外观与主题设置 (Appearance & Themes) -->
     <string name="appearance_title">外观</string>
@@ -136,59 +136,74 @@
     <string name="data_backup_unit_mb">MB</string>
     <string name="data_backup_storage_breakdown">存储占用明细</string>
     <string name="data_backup_storage_all_selected">已选全部 4 项</string>
-    <string name="data_backup_storage_selected_count">已选 %1$d 项</string>
-    <string name="storage_category_books">书籍源文件</string>
+    <plurals name="data_backup_storage_selected_count">
+        <item quantity="other">已选 %1$d 项</item>
+    </plurals>
+    <string name="storage_category_books">书籍文件</string>
     <string name="storage_category_covers">封面缓存</string>
     <string name="storage_category_records">阅读记录</string>
     <string name="storage_category_app_data">应用数据与设置</string>
 
-    <!-- 备份范围与维度选择 -->
-    <string name="backup_scope_title">选择数据维度</string>
+    <!-- 备份范围与数据项选择 -->
+    <string name="backup_scope_title">选择数据项</string>
     <string name="backup_scope_select_all">全选</string>
     <string name="backup_scope_deselect_all">取消全选</string>
-    <string name="backup_scope_summary_all">全部 5 项维度</string>
-    <string name="backup_scope_summary_none">未选择任何维度</string>
+    <string name="backup_scope_summary_all">全部 5 项</string>
+    <string name="backup_scope_summary_none">未选择任何项</string>
     <string name="backup_scope_summary_separator">、</string>
 
-    <string name="data_backup_section_backup">本地数据备份与恢复</string>
-    <string name="data_backup_section_cleanup">存储空间治理</string>
-    <string name="data_backup_export_title">创建数据备份</string>
-    <string name="data_backup_export_desc">导出阅读进度、批注笔记与偏好设置至 JSON 文件</string>
-    <string name="data_backup_restore_title">从文件恢复数据</string>
-    <string name="data_backup_restore_desc">从本地 JSON 备份文件导入并合并数据</string>
+    <string name="data_backup_section_backup">本地备份与恢复</string>
+    <string name="data_backup_section_cleanup">空间清理</string>
+    <string name="data_backup_export_title">创建备份</string>
+    <string name="data_backup_export_desc">将阅读进度、批注笔记与偏好设置导出为备份文件</string>
+    <string name="data_backup_restore_title">从备份恢复</string>
+    <string name="data_backup_restore_desc">从本地备份文件导入并合并数据</string>
     <string name="data_backup_auto_title">自动备份</string>
     <string name="data_backup_auto_switch">开启自动备份</string>
-    <string name="data_backup_auto_switch_desc">在后台定期导出本地 JSON 备份快照</string>
+    <string name="data_backup_auto_switch_desc">在后台定期保存本地备份文件</string>
     <string name="data_backup_auto_folder">备份目录</string>
     <string name="data_backup_auto_folder_unset">点击选择保存目录</string>
-    <string name="data_backup_auto_scope">备份范围</string>
+    <string name="data_backup_auto_scope">备份内容</string>
     <string name="data_backup_auto_interval">备份周期</string>
     <string name="data_backup_auto_interval_12h">每 12 小时</string>
     <string name="data_backup_auto_interval_daily">每天</string>
     <string name="data_backup_auto_interval_3d">每 3 天</string>
     <string name="data_backup_auto_interval_weekly">每周</string>
     <string name="data_backup_auto_retention">保留份数</string>
-    <string name="data_backup_auto_retention_value">%1$d 份</string>
+    <plurals name="data_backup_auto_retention_value">
+        <item quantity="other">%1$d 份</item>
+    </plurals>
     <string name="data_backup_auto_last">上次自动备份：%1$s</string>
     <string name="data_backup_auto_run_now">立即备份</string>
     <string name="data_backup_auto_run_success">自动备份已保存：%1$s</string>
     <string name="data_backup_auto_run_failed">自动备份失败：%1$s</string>
-    <string name="data_backup_auto_folder_permission_error">未能获取目录持久化读写权限</string>
-    <string name="data_backup_export_scope_title">选择备份范围</string>
+    <string name="data_backup_auto_folder_permission_error">无法获取文件夹读写权限</string>
+    <string name="data_backup_export_scope_title">选择备份内容</string>
     <string name="data_backup_action_export">导出并保存</string>
     <string name="data_backup_restore_scope_title">恢复备份数据</string>
     <string name="data_backup_restore_scope_title_with_summary">%1$s（%2$s）</string>
     <string name="data_backup_action_restore">确认恢复</string>
-    <string name="data_backup_restore_summary_desc">%1$d 本书进度、%2$d 条笔记、%3$d 个分类</string>
+    <plurals name="data_backup_restore_summary_books">
+        <item quantity="other">%1$d 本书进度</item>
+    </plurals>
+    <plurals name="data_backup_restore_summary_notes">
+        <item quantity="other">%1$d 条笔记</item>
+    </plurals>
+    <plurals name="data_backup_restore_summary_categories">
+        <item quantity="other">%1$d 个分类</item>
+    </plurals>
+    <string name="data_backup_restore_summary_desc">%1$s、%2$s、%3$s</string>
     <string name="data_backup_clear_cache_title">清理临时缓存</string>
     <string name="data_backup_clear_cache_desc">%1$s MB 临时与渲染缓存</string>
-    <string name="data_backup_clear_cache_confirm">将清理应用临时文件与 Web 缓存，不影响书籍本体与阅读记录。</string>
+    <string name="data_backup_clear_cache_confirm">将清理应用临时文件与缓存，不影响书籍文件和阅读记录。</string>
     <string name="data_backup_cache_cleared">已释放 %1$s MB 缓存空间</string>
-    <string name="data_backup_clean_orphan_covers_title">清理孤立封面</string>
-    <string name="data_backup_clean_orphan_covers_desc">扫描并移除已被删除图书遗留的封面图片</string>
-    <string name="data_backup_clean_covers_confirm">将扫描封面目录并删除已移出书架的图书遗留封面。</string>
-    <string name="data_backup_orphan_covers_cleaned">已清理 %1$s 张孤立封面</string>
-    <string name="data_backup_no_orphan_covers">未发现孤立封面文件</string>
+    <string name="data_backup_clean_orphan_covers_title">清理冗余封面</string>
+    <string name="data_backup_clean_orphan_covers_desc">扫描并移除已删除图书遗留的封面图片</string>
+    <string name="data_backup_clean_covers_confirm">将扫描封面缓存并删除已移出书架图书的遗留封面。</string>
+    <plurals name="data_backup_orphan_covers_cleaned">
+        <item quantity="other">已清理 %1$d 张冗余封面</item>
+    </plurals>
+    <string name="data_backup_no_orphan_covers">未发现冗余封面</string>
     <string name="data_backup_export_success">备份文件导出成功</string>
     <string name="data_backup_export_failed">备份导出失败：%1$s</string>
     <string name="data_backup_restore_success">数据恢复成功</string>
@@ -203,7 +218,7 @@
     <string name="accounts_avatar_choose_photo">从相册选择</string>
     <string name="accounts_avatar_choose_photo_desc">选取本地图片作为个人头像</string>
     <string name="accounts_avatar_use_google">恢复为 Google 账号头像</string>
-    <string name="accounts_avatar_use_google_desc">移除自定义头像并回退使用当前 Google 头像</string>
+    <string name="accounts_avatar_use_google_desc">移除自定义头像，恢复使用 Google 头像</string>
     <string name="accounts_avatar_reset_default">移除自定义头像</string>
     <string name="accounts_avatar_reset_default_desc">恢复为默认头像图标</string>
     <string name="accounts_no_service_connected">未连接云端服务</string>
@@ -228,8 +243,7 @@
     <string name="accounts_test_connection">测试连接</string>
     <string name="accounts_save_config">保存配置</string>
     <string name="accounts_clear_config">断开并清除配置</string>
-    <string name="accounts_clear_config_confirm">确定要断开连接并清除当前 WebDAV 账户配置吗？</string>
-    <string name="accounts_section_sync_content">同步内容</string>
+    <string name="accounts_clear_config_confirm">确定要断开连接并清除当前 WebDAV 账号配置吗？</string>
     <string name="accounts_sync_progress">阅读进度</string>
     <string name="accounts_sync_progress_desc">断点续读位置与完成百分比</string>
     <string name="accounts_sync_annotations">书签与笔记</string>
@@ -241,7 +255,7 @@
     <string name="accounts_sync_settings">应用偏好与排版</string>
     <string name="accounts_sync_settings_desc">阅读排版、主题配色、翻页手势与书架偏好</string>
     <string name="accounts_sync_books">书籍与封面</string>
-    <string name="accounts_sync_books_desc">书籍源文件本体、自定义封面与图书元数据</string>
+    <string name="accounts_sync_books_desc">书籍文件、自定义封面与图书信息</string>
     <string name="accounts_sync_books_wifi_only">仅在 Wi-Fi 下同步书籍文件</string>
     <string name="accounts_sync_books_wifi_only_desc">传输大体积书籍与封面时避免消耗移动数据流量</string>
     <string name="accounts_section_actions">云端数据管理</string>
@@ -251,14 +265,14 @@
     <string name="accounts_action_sync_desc">下载云端数据并更新至本地</string>
     <string name="accounts_auto_sync_title">自动同步</string>
     <string name="accounts_auto_sync_switch">开启自动同步</string>
-    <string name="accounts_auto_sync_switch_desc">自动与云端同步当前勾选的数据维度</string>
-    <string name="accounts_auto_sync_scope">自动同步范围</string>
+    <string name="accounts_auto_sync_switch_desc">自动与云端同步当前勾选的数据项</string>
+    <string name="accounts_auto_sync_scope">自动同步内容</string>
     <string name="accounts_auto_sync_on_start">打开应用时拉取</string>
     <string name="accounts_auto_sync_on_start_desc">启动或回到前台时检查并合并云端更新</string>
     <string name="accounts_auto_sync_on_exit_reader">退出阅读时同步</string>
     <string name="accounts_auto_sync_on_exit_reader_desc">关闭阅读页面后自动同步最新进度与书签</string>
     <string name="accounts_auto_sync_wifi_only">仅在 Wi-Fi 下自动同步</string>
-    <string name="accounts_auto_sync_wifi_only_desc">后台或触发式自动同步时避免消耗移动数据</string>
+    <string name="accounts_auto_sync_wifi_only_desc">仅在 Wi-Fi 下自动同步，避免消耗移动数据</string>
     <string name="accounts_auto_sync_interval">定时同步</string>
     <string name="accounts_auto_sync_interval_6h">每 6 小时</string>
     <string name="accounts_auto_sync_interval_12h">每 12 小时</string>
@@ -295,8 +309,6 @@
     <string name="about_licenses_desc">第三方开源库与组件依赖</string>
     <string name="about_licenses_error">加载开源许可失败</string>
     <string name="about_licenses_retry">重试</string>
-    <string name="about_privacy_policy">隐私政策</string>
-    <string name="about_privacy_policy_desc">数据存储与隐私保护声明</string>
     <string name="about_tagline">基于 Jetpack Compose 与 Material 3 Expressive 构建</string>
     <string name="accounts_msg_config_saved">配置已保存</string>
     <string name="accounts_msg_config_cleared">已断开并清除配置</string>
@@ -307,11 +319,11 @@
     <string name="accounts_msg_google_sign_in_failed">Google 登录失败：%1$s</string>
     <string name="accounts_msg_google_signed_out">已退出 Google 账号</string>
     <string name="accounts_msg_google_required">请先登录 Google 账号</string>
-    <string name="accounts_msg_upload_google_ok">快照已上传到 Google Drive</string>
+    <string name="accounts_msg_upload_google_ok">备份数据已上传到 Google Drive</string>
     <string name="accounts_msg_upload_failed">上传失败：%1$s</string>
-    <string name="accounts_msg_upload_ok">快照已上传</string>
+    <string name="accounts_msg_upload_ok">备份数据已上传</string>
     <string name="accounts_msg_sync_google_ok">已从 Google Drive 同步</string>
-    <string name="accounts_msg_sync_google_empty">Google Drive 暂无同步快照</string>
+    <string name="accounts_msg_sync_google_empty">Google Drive 暂无备份数据</string>
     <string name="accounts_msg_sync_google_failed">Google Drive 同步失败：%1$s</string>
     <string name="accounts_msg_sync_ok">已从云端同步</string>
     <string name="accounts_msg_sync_failed">同步失败：%1$s</string>

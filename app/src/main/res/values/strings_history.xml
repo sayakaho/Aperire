@@ -1,8 +1,8 @@
 <resources>
     <!-- Reading History Timeline -->
     <string name="history_title">History</string>
-    <string name="history_empty_title">No reading footprints yet</string>
-    <string name="history_empty_desc">Open a book to record your first reading journey</string>
+    <string name="history_empty_title">No reading history yet</string>
+    <string name="history_empty_desc">Open a book to start your reading journey</string>
     <string name="history_hero_today_label">Today</string>
     <string name="history_hero_streak_days">%1$d-day streak</string>
     <string name="history_hero_view_garden">Statistics</string>
@@ -12,10 +12,13 @@
     <string name="history_chapter_single">Ch. %1$d</string>
     <string name="history_chapter_span">Ch. %1$d → %2$d</string>
     <string name="history_chapter_named_span">%1$s → %2$s</string>
-    <string name="history_sessions_badge">%1$d sessions</string>
-    <string name="history_milestone_first_open">First Open</string>
+    <plurals name="history_sessions_badge">
+        <item quantity="one">%1$d session</item>
+        <item quantity="other">%1$d sessions</item>
+    </plurals>
+    <string name="history_milestone_first_open">First read</string>
     <string name="history_milestone_completed">Completed</string>
-    <string name="history_milestone_deep_immersion">Deep Immersion</string>
+    <string name="history_milestone_deep_immersion">Deep immersion</string>
     <string name="history_duration_hours_minutes">%1$dh %2$dm</string>
     <string name="history_duration_hours_only">%1$dh</string>
     <string name="history_duration_minutes_only">%1$dm</string>
@@ -27,33 +30,33 @@
         <item quantity="other">%1$d days</item>
     </plurals>
     <string name="history_calendar_month_summary">%1$s · %2$s</string>
-    <string name="history_calendar_month_empty">No reading footprints this month</string>
+    <string name="history_calendar_month_empty">No reading this month</string>
     <string name="history_calendar_prev_month">Previous month</string>
     <string name="history_calendar_next_month">Next month</string>
     <string name="history_calendar_jump_month">Select month</string>
     <string name="history_calendar_day_summary">%1$s · %2$s</string>
 
     <!-- Reading Statistics -->
-    <string name="stats_title">Reading Statistics</string>
-    <string name="stats_kpi_reading_time">Reading Time</string>
-    <string name="stats_kpi_streak_badge">Streak: %1$d d</string>
-    <string name="stats_kpi_active_ratio_badge">%1$d / %2$d d active</string>
-    <string name="stats_kpi_year_active_badge">%1$d d read</string>
-    <string name="stats_kpi_total_active_badge">Total %1$d d</string>
+    <string name="stats_title">Reading statistics</string>
+    <string name="stats_kpi_reading_time">Reading time</string>
+    <string name="stats_kpi_streak_badge">Streak: %1$dd</string>
+    <string name="stats_kpi_active_ratio_badge">%1$d/%2$dd active</string>
+    <string name="stats_kpi_year_active_badge">%1$dd read</string>
+    <string name="stats_kpi_total_active_badge">Total %1$dd</string>
     <string name="stats_kpi_day_benchmark">Daily avg %1$s · %2$d%%</string>
     <string name="stats_kpi_week_daily_avg">Week daily avg %1$s</string>
     <string name="stats_kpi_month_daily_avg">Month daily avg %1$s</string>
     <string name="stats_kpi_year_monthly_avg">Monthly avg %1$s</string>
     <string name="stats_kpi_all_daily_avg">All-time daily avg %1$s</string>
-    <string name="stats_kpi_books_read">Books Read</string>
-    <string name="stats_kpi_books_completed">Books Completed</string>
-    <string name="stats_kpi_longest_streak_sub">Best %1$d d</string>
-    <string name="stats_kpi_daily_avg">Daily Average</string>
-    <string name="stats_kpi_delta_vs_prev_day">%1$s vs yesterday</string>
-    <string name="stats_kpi_delta_vs_prev_week">%1$s vs last week</string>
-    <string name="stats_kpi_delta_vs_prev_month">%1$s vs last month</string>
-    <string name="stats_kpi_delta_vs_prev_year">%1$s vs last year</string>
-    <string name="stats_section_distribution">Reading Breakdown</string>
+    <string name="stats_kpi_books_read">Books read</string>
+    <string name="stats_kpi_books_completed">Books completed</string>
+    <string name="stats_kpi_longest_streak_sub">Best %1$dd</string>
+    <string name="stats_kpi_daily_avg">Daily average</string>
+    <string name="stats_kpi_delta_vs_prev_day">%1$s vs prev. day</string>
+    <string name="stats_kpi_delta_vs_prev_week">%1$s vs prev. week</string>
+    <string name="stats_kpi_delta_vs_prev_month">%1$s vs prev. month</string>
+    <string name="stats_kpi_delta_vs_prev_year">%1$s vs prev. year</string>
+    <string name="stats_section_distribution">Reading breakdown</string>
     <string name="stats_dist_subtitle_category">How reading time splits across bookshelf categories</string>
     <string name="stats_dist_subtitle_subject">How reading time splits across book tags</string>
     <string name="stats_dist_tab_category">Categories</string>
@@ -69,12 +72,15 @@
     <string name="stats_dist_metric_books_count">Books read</string>
     <string name="stats_heatmap_legend_seed">Less</string>
     <string name="stats_heatmap_legend_bloom">More</string>
-    <string name="stats_clock_persona_dawn">Morning Reader</string>
-    <string name="stats_clock_persona_day">Daylight Reader</string>
-    <string name="stats_clock_persona_dusk">Twilight Reader</string>
-    <string name="stats_clock_persona_night">Night Owl Reader</string>
+    <string name="stats_clock_persona_dawn">Morning reader</string>
+    <string name="stats_clock_persona_day">Daylight reader</string>
+    <string name="stats_clock_persona_dusk">Twilight reader</string>
+    <string name="stats_clock_persona_night">Night owl reader</string>
     <string name="stats_clock_hour_slot">%1$02d:00 – %2$02d:00 · %3$s</string>
-    <string name="stats_day_track_summary_count">%1$d reading sessions · %2$s in total</string>
+    <plurals name="stats_day_track_summary_count">
+        <item quantity="one">%1$d reading session · %2$s total</item>
+        <item quantity="other">%1$d reading sessions · %2$s total</item>
+    </plurals>
     <string name="stats_day_track_empty_summary">No reading sessions on this day</string>
     <string name="stats_day_track_hud_reading">%1$s – %2$s · Read for %3$s</string>
     <string name="stats_day_track_hud_empty">%1$s · Idle</string>
@@ -86,7 +92,7 @@
     <string name="stats_year_herbarium_slot">%1$s · %2$s</string>
     <string name="stats_year_herbarium_slot_empty">%1$s · No reading</string>
     <string name="stats_all_clock_slot_empty">%1$02d:00 – %2$02d:00 · No reading</string>
-    <string name="stats_all_clock_chronicle_title">Annual Chronicle</string>
+    <string name="stats_all_clock_chronicle_title">Annual chronicle</string>
     <string name="stats_all_clock_chronicle_subtitle">%1$s · %2$s</string>
     <plurals name="stats_all_clock_sessions">
         <item quantity="one">%1$d session</item>
@@ -97,7 +103,7 @@
     <string name="stats_period_month">Month</string>
     <string name="stats_period_year">Year</string>
     <string name="stats_period_all">All time</string>
-    <string name="stats_section_rankings">Reading Rankings</string>
+    <string name="stats_section_rankings">Reading rankings</string>
     <string name="stats_rank_tab_books">Books</string>
     <string name="stats_rank_tab_creators">Creators</string>
     <string name="stats_rank_tab_series">Series</string>
@@ -113,23 +119,20 @@
     <string name="stats_rank_series_completed_ratio">%1$d/%2$d done</string>
     <string name="stats_rank_series_book_title">#%1$s · %2$s</string>
     <string name="stats_rank_empty_books">No reading records in this period</string>
-    <string name="stats_rank_empty_creators">No creator metadata in this period</string>
-    <string name="stats_rank_empty_series">No series metadata in this period</string>
+    <string name="stats_rank_empty_creators">No creators in this period</string>
+    <string name="stats_rank_empty_series">No series in this period</string>
     <string name="stats_progress_percent">%1$d%%</string>
     <string name="stats_date_nav_prev">Previous period</string>
     <string name="stats_date_nav_next">Next period</string>
     <string name="stats_date_nav_pick">Select date</string>
     <string name="stats_date_range_format">%1$s – %2$s</string>
-    <string name="stats_date_picker_title_day">Select Date</string>
-    <string name="stats_date_picker_title_week">Select Week</string>
-    <string name="stats_date_picker_title_month">Select Month</string>
-    <string name="stats_date_picker_title_year">Select Year</string>
+    <string name="stats_date_picker_title_day">Select date</string>
+    <string name="stats_date_picker_title_week">Select week</string>
+    <string name="stats_date_picker_title_month">Select month</string>
+    <string name="stats_date_picker_title_year">Select year</string>
     <string name="stats_date_picker_jump_today">Today</string>
-    <string name="stats_date_picker_jump_this_week">This Week</string>
-    <string name="stats_date_picker_jump_this_month">This Month</string>
-    <string name="stats_date_picker_jump_this_year">This Year</string>
-    <string name="stats_date_picker_prev_month">Previous month</string>
-    <string name="stats_date_picker_next_month">Next month</string>
-    <string name="stats_date_picker_jump_month">Jump to month</string>
+    <string name="stats_date_picker_jump_this_week">This week</string>
+    <string name="stats_date_picker_jump_this_month">This month</string>
+    <string name="stats_date_picker_jump_this_year">This year</string>
     <string name="stats_date_picker_no_reading">No reading</string>
 </resources>

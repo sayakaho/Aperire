@@ -60,6 +60,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -305,8 +306,9 @@ internal fun StatsTrendingDaySection(
 
         val sectionDesc = stringResource(R.string.stats_period_day)
         val emptySummary = stringResource(R.string.stats_day_track_empty_summary)
-        val totalSummary = stringResource(
-            R.string.stats_day_track_summary_count,
+        val totalSummary = pluralStringResource(
+            R.plurals.stats_day_track_summary_count,
+            todaySessions.size,
             todaySessions.size,
             formatReadingDuration(summary.todayDurationMs),
         )

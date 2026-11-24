@@ -1,7 +1,7 @@
 <resources>
     <!-- 読書履歴タイムライン (Reading History Timeline) -->
     <string name="history_title">読書履歴</string>
-    <string name="history_empty_title">まだ読書の足跡がありません</string>
+    <string name="history_empty_title">まだ読書記録がありません</string>
     <string name="history_empty_desc">本を開いて、あなたの読書の旅をはじめましょう</string>
     <string name="history_hero_today_label">今日</string>
     <string name="history_hero_streak_days">%1$d 日連続</string>
@@ -12,7 +12,9 @@
     <string name="history_chapter_single">第 %1$d 章</string>
     <string name="history_chapter_span">第 %1$d → %2$d 章</string>
     <string name="history_chapter_named_span">%1$s → %2$s</string>
-    <string name="history_sessions_badge">%1$d 回の読書</string>
+    <plurals name="history_sessions_badge">
+        <item quantity="other">%1$d 回の読書</item>
+    </plurals>
     <string name="history_milestone_first_open">初めての読書</string>
     <string name="history_milestone_completed">読了</string>
     <string name="history_milestone_deep_immersion">深い没頭</string>
@@ -73,7 +75,9 @@
     <string name="stats_clock_persona_dusk">黄昏の読書家</string>
     <string name="stats_clock_persona_night">夜更かしの読書家</string>
     <string name="stats_clock_hour_slot">%1$02d:00 – %2$02d:00 · %3$s</string>
-    <string name="stats_day_track_summary_count">連続読書 %1$d 回 · 合計 %2$s</string>
+    <plurals name="stats_day_track_summary_count">
+        <item quantity="other">読書 %1$d 回 · 合計 %2$s</item>
+    </plurals>
     <string name="stats_day_track_empty_summary">この日の読書記録はありません</string>
     <string name="stats_day_track_hud_reading">%1$s – %2$s · 読書 %3$s</string>
     <string name="stats_day_track_hud_empty">%1$s · 記録なし</string>
@@ -90,10 +94,10 @@
     <plurals name="stats_all_clock_sessions">
         <item quantity="other">累計 %1$d 回</item>
     </plurals>
-    <string name="stats_period_day">今日</string>
-    <string name="stats_period_week">今週</string>
-    <string name="stats_period_month">今月</string>
-    <string name="stats_period_year">年間</string>
+    <string name="stats_period_day">日</string>
+    <string name="stats_period_week">週</string>
+    <string name="stats_period_month">月</string>
+    <string name="stats_period_year">年</string>
     <string name="stats_period_all">全期間</string>
     <string name="stats_section_rankings">読書ランキング</string>
     <string name="stats_rank_tab_books">書籍</string>
@@ -109,8 +113,8 @@
     <string name="stats_rank_series_completed_ratio">%1$d/%2$d 読了</string>
     <string name="stats_rank_series_book_title">#%1$s · %2$s</string>
     <string name="stats_rank_empty_books">この期間の読書記録はありません</string>
-    <string name="stats_rank_empty_creators">この期間のクリエイターデータはありません</string>
-    <string name="stats_rank_empty_series">この期間のシリーズデータはありません</string>
+    <string name="stats_rank_empty_creators">この期間のクリエイター情報はありません</string>
+    <string name="stats_rank_empty_series">この期間のシリーズ情報はありません</string>
     <string name="stats_progress_percent">%1$d%%</string>
     <string name="stats_date_nav_prev">前の期間</string>
     <string name="stats_date_nav_next">次の期間</string>
@@ -124,8 +128,5 @@
     <string name="stats_date_picker_jump_this_week">今週へ</string>
     <string name="stats_date_picker_jump_this_month">今月へ</string>
     <string name="stats_date_picker_jump_this_year">今年へ</string>
-    <string name="stats_date_picker_prev_month">先月</string>
-    <string name="stats_date_picker_next_month">来月</string>
-    <string name="stats_date_picker_jump_month">月を選択</string>
     <string name="stats_date_picker_no_reading">記録なし</string>
 </resources>

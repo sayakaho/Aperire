@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -107,7 +108,7 @@ internal fun TypographySettingsContent(
     val cssSummaryText = when (settings.disabledCssFilters.size) {
         0 -> stringResource(R.string.reader_settings_disable_css_summary_none)
         filterTotalCount -> stringResource(R.string.reader_settings_disable_css_summary_all)
-        else -> stringResource(R.string.reader_settings_disable_css_summary_count, settings.disabledCssFilters.size)
+        else -> pluralStringResource(R.plurals.reader_settings_disable_css_summary_count, settings.disabledCssFilters.size, settings.disabledCssFilters.size)
     }
 
     LazyColumn(
@@ -257,7 +258,7 @@ internal fun TypographySettingsContent(
                     item(key = "indentChars") {
                         SegmentedSliderItem(
                             title = stringResource(R.string.reader_settings_indent_chars),
-                            valueBadgeText = stringResource(R.string.reader_settings_indent_chars_val, settings.indentChars.toInt()),
+                            valueBadgeText = pluralStringResource(R.plurals.reader_settings_indent_chars_val, settings.indentChars.toInt(), settings.indentChars.toInt()),
                             value = settings.indentChars,
                             onValueChange = { onAction(TypographyAction.SetIndentChars(it)) },
                             onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },

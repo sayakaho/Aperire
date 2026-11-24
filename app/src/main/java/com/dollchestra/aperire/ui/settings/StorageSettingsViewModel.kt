@@ -2,6 +2,7 @@ package com.dollchestra.aperire.ui.settings
 
 import android.app.Application
 import android.net.Uri
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -34,6 +35,7 @@ private const val BYTES_PER_MIB = 1024L * 1024L
 
 sealed interface StorageUiEvent {
     data class ShowSnackbar(@param:StringRes val messageRes: Int, val arg: String? = null) : StorageUiEvent
+    data class ShowPluralSnackbar(@param:PluralsRes val messageRes: Int, val quantity: Int) : StorageUiEvent
 }
 
 sealed interface StorageOperationState {
@@ -104,6 +106,10 @@ class StorageSettingsViewModel(
 
     private fun emitMessage(@StringRes resId: Int, arg: String? = null) {
         _events.trySend(StorageUiEvent.ShowSnackbar(resId, arg))
+    }
+
+    private fun emitPluralMessage(@PluralsRes resId: Int, quantity: Int) {
+        _events.trySend(StorageUiEvent.ShowPluralSnackbar(resId, quantity))
     }
 
     fun refreshStorage(): Job? {
@@ -285,7 +291,7 @@ class StorageSettingsViewModel(
                     current.copy(operation = StorageOperationState.CalculatingStorage)
                 }
                 if (deletedCount > 0) {
-                    emitMessage(R.string.data_backup_orphan_covers_cleaned, deletedCount.toString())
+                    emitPluralMessage(R.plurals.data_backup_orphan_covers_cleaned, deletedCount)
                 } else {
                     emitMessage(R.string.data_backup_no_orphan_covers)
                 }

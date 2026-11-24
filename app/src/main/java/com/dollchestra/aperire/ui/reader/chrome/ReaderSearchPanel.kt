@@ -43,6 +43,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -119,8 +120,9 @@ fun ReaderSearchPanel(
                         searchState.searchedChapters,
                         searchState.totalChapters
                     )
-                    activeIndex >= 0 -> stringResource(
-                        R.string.reader_search_active_position,
+                    activeIndex >= 0 -> pluralStringResource(
+                        R.plurals.reader_search_active_position,
+                        searchState.results.size,
                         activeIndex + 1,
                         searchState.results.size
                     )
@@ -128,8 +130,9 @@ fun ReaderSearchPanel(
                         R.string.reader_search_results_truncated,
                         searchState.results.size
                     )
-                    else -> stringResource(
-                        R.string.reader_search_results_count,
+                    else -> pluralStringResource(
+                        R.plurals.reader_search_results_count,
+                        searchState.results.size,
                         searchState.results.size
                     )
                 }

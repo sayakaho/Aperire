@@ -137,6 +137,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -474,8 +475,6 @@ fun BookshelfScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val uiState by viewModel.uiState.collectAsState()
 
-    val refreshHealedTemplate = stringResource(R.string.bookshelf_refresh_healed_count)
-    val refreshMissingTemplate = stringResource(R.string.bookshelf_refresh_missing_count)
     val refreshCloudSyncedMsg = stringResource(R.string.bookshelf_refresh_cloud_synced)
     val refreshCloudFailedMsg = stringResource(R.string.bookshelf_refresh_cloud_failed)
     val refreshUpToDateMsg = stringResource(R.string.bookshelf_refresh_up_to_date)
@@ -484,10 +483,12 @@ fun BookshelfScreen(
         viewModel.refreshSummary.collect { summary ->
             val parts = mutableListOf<String>()
             if (!summary.silent && summary.inspection.healedCount > 0) {
-                parts.add(refreshHealedTemplate.format(summary.inspection.healedCount))
+                val count = summary.inspection.healedCount
+                parts.add(context.resources.getQuantityString(R.plurals.bookshelf_refresh_healed_count, count, count))
             }
             if (summary.inspection.missingCount > 0) {
-                parts.add(refreshMissingTemplate.format(summary.inspection.missingCount))
+                val count = summary.inspection.missingCount
+                parts.add(context.resources.getQuantityString(R.plurals.bookshelf_refresh_missing_count, count, count))
             }
             when (summary.cloudSyncOutcome) {
                 is CloudSyncOutcome.Success -> if (!summary.silent) parts.add(refreshCloudSyncedMsg)
@@ -530,7 +531,7 @@ fun BookshelfScreen(
                     viewModel.setBooksCategories(action.bookIds, action.categoryIds)
                     coroutineScope.launch {
                         snackbarHostState.showSnackbar(
-                            context.getString(R.string.bookshelf_set_category_batch_success, count),
+                            context.resources.getQuantityString(R.plurals.bookshelf_set_category_batch_success, count, count),
                             withDismissAction = true
                         )
                     }
@@ -540,7 +541,7 @@ fun BookshelfScreen(
                     viewModel.deleteBooks(action.bookIds)
                     coroutineScope.launch {
                         snackbarHostState.showSnackbar(
-                            context.getString(R.string.bookshelf_delete_batch_success, count),
+                            context.resources.getQuantityString(R.plurals.bookshelf_delete_batch_success, count, count),
                             withDismissAction = true
                         )
                     }
@@ -1266,7 +1267,7 @@ fun BookshelfContent(
                 val singleBook = books.firstOrNull { it.id in modal.bookIds }
                 stringResource(R.string.bookshelf_delete_confirm, singleBook?.title ?: "")
             } else {
-                stringResource(R.string.bookshelf_delete_multiple_confirm, count)
+                pluralStringResource(R.plurals.bookshelf_delete_multiple_confirm, count, count)
             }
 
             AperireConfirmDialog(
@@ -1436,7 +1437,7 @@ private fun BookshelfTopBarTitle(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = stringResource(R.string.bookshelf_group_book_count, grp.bookCount),
+                            text = pluralStringResource(R.plurals.bookshelf_group_book_count, grp.bookCount, grp.bookCount),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

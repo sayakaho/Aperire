@@ -777,9 +777,9 @@ class StorageSettingsStateTest {
         val job1 = coordinator.cleanOrphanCovers()!!
         withTimeout(2_000L) { calcStarted.await() }
         assertEquals(StorageOperationState.CalculatingStorage, coordinator.uiState.value.operation)
-        val coverCleanEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
-        assertEquals(R.string.data_backup_orphan_covers_cleaned, coverCleanEvent?.messageRes)
-        assertEquals("4", coverCleanEvent?.arg)
+        val coverCleanEvent = fixture.pollEvent() as? StorageUiEvent.ShowPluralSnackbar
+        assertEquals(R.plurals.data_backup_orphan_covers_cleaned, coverCleanEvent?.messageRes)
+        assertEquals(4, coverCleanEvent?.quantity)
         calcGate.complete(Unit)
         job1.join()
         assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)

@@ -100,6 +100,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -934,7 +935,11 @@ private fun DockSearchPill(
             else -> R.string.search_close
         },
     )
-    val matchCountContentDesc = stringResource(R.string.search_results_count, searchBarState.matchedCount)
+    val matchCountContentDesc = pluralStringResource(
+        R.plurals.search_results_count,
+        searchBarState.matchedCount,
+        searchBarState.matchedCount,
+    )
 
     var isTextFieldFocused by remember { mutableStateOf(false) }
     val focusProgressState = animateFloatAsState(

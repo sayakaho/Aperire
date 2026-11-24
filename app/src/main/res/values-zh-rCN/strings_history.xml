@@ -12,13 +12,15 @@
     <string name="history_chapter_single">第 %1$d 章</string>
     <string name="history_chapter_span">第 %1$d → %2$d 章</string>
     <string name="history_chapter_named_span">%1$s → %2$s</string>
-    <string name="history_sessions_badge">%1$d 次阅读</string>
+    <plurals name="history_sessions_badge">
+        <item quantity="other">%1$d 次阅读</item>
+    </plurals>
     <string name="history_milestone_first_open">首次阅读</string>
     <string name="history_milestone_completed">已读完</string>
     <string name="history_milestone_deep_immersion">深度专注</string>
-    <string name="history_duration_hours_minutes">%1$d小时 %2$d分</string>
-    <string name="history_duration_hours_only">%1$d小时</string>
-    <string name="history_duration_minutes_only">%1$d分钟</string>
+    <string name="history_duration_hours_minutes">%1$d 小时 %2$d 分</string>
+    <string name="history_duration_hours_only">%1$d 小时</string>
+    <string name="history_duration_minutes_only">%1$d 分钟</string>
     <string name="history_duration_under_minute">不足 1 分钟</string>
     <string name="history_calendar_open">按日期跳转</string>
     <string name="history_calendar_jump_latest">回到最新</string>
@@ -48,10 +50,10 @@
     <string name="stats_kpi_books_completed">完读书籍</string>
     <string name="stats_kpi_longest_streak_sub">最长 %1$d 天</string>
     <string name="stats_kpi_daily_avg">日均阅读</string>
-    <string name="stats_kpi_delta_vs_prev_day">较昨日 %1$s</string>
-    <string name="stats_kpi_delta_vs_prev_week">较上周 %1$s</string>
-    <string name="stats_kpi_delta_vs_prev_month">较上月 %1$s</string>
-    <string name="stats_kpi_delta_vs_prev_year">较去年 %1$s</string>
+    <string name="stats_kpi_delta_vs_prev_day">较前日 %1$s</string>
+    <string name="stats_kpi_delta_vs_prev_week">较前一周 %1$s</string>
+    <string name="stats_kpi_delta_vs_prev_month">较前一月 %1$s</string>
+    <string name="stats_kpi_delta_vs_prev_year">较前一年 %1$s</string>
     <string name="stats_section_distribution">阅读构成</string>
     <string name="stats_dist_subtitle_category">各书架分类的阅读时长占比</string>
     <string name="stats_dist_subtitle_subject">各书籍标签的阅读时长占比</string>
@@ -62,20 +64,22 @@
     <string name="stats_dist_other">其他</string>
     <string name="stats_dist_share_percent">%1$d%%</string>
     <string name="stats_dist_summary_top">「%1$s」占本周期阅读时长的 %2$d%%</string>
-    <string name="stats_dist_metric_top_duration">主导时长</string>
+    <string name="stats_dist_metric_top_duration">最多时长</string>
     <string name="stats_dist_metric_categories_count">覆盖分类</string>
     <string name="stats_dist_metric_subjects_count">覆盖标签</string>
-    <string name="stats_dist_metric_books_count">涉猎书籍</string>
+    <string name="stats_dist_metric_books_count">已读书籍</string>
     <string name="stats_heatmap_legend_seed">少</string>
     <string name="stats_heatmap_legend_bloom">多</string>
     <string name="stats_clock_persona_dawn">晨曦读者</string>
-    <string name="stats_clock_persona_day">日光漫读</string>
-    <string name="stats_clock_persona_dusk">晚霞伴读</string>
+    <string name="stats_clock_persona_day">日光读者</string>
+    <string name="stats_clock_persona_dusk">晚霞读者</string>
     <string name="stats_clock_persona_night">深夜书客</string>
     <string name="stats_clock_hour_slot">%1$02d:00 – %2$02d:00 · %3$s</string>
-    <string name="stats_day_track_summary_count">共 %1$d 段连续阅读 · 累计 %2$s</string>
-    <string name="stats_day_track_empty_summary">当日暂无连续阅读</string>
-    <string name="stats_day_track_hud_reading">%1$s – %2$s · 连续阅读 %3$s</string>
+    <plurals name="stats_day_track_summary_count">
+        <item quantity="other">共 %1$d 次阅读 · 累计 %2$s</item>
+    </plurals>
+    <string name="stats_day_track_empty_summary">当日暂无阅读记录</string>
+    <string name="stats_day_track_hud_reading">%1$s – %2$s · 阅读 %3$s</string>
     <string name="stats_day_track_hud_empty">%1$s · 未阅读</string>
     <string name="stats_week_bookshelf_slot">%1$s · %2$s</string>
     <string name="stats_week_bookshelf_slot_empty">%1$s · 无阅读记录</string>
@@ -90,10 +94,10 @@
     <plurals name="stats_all_clock_sessions">
         <item quantity="other">累计 %1$d 次</item>
     </plurals>
-    <string name="stats_period_day">今日</string>
-    <string name="stats_period_week">本周</string>
-    <string name="stats_period_month">本月</string>
-    <string name="stats_period_year">全年</string>
+    <string name="stats_period_day">日</string>
+    <string name="stats_period_week">周</string>
+    <string name="stats_period_month">月</string>
+    <string name="stats_period_year">年</string>
     <string name="stats_period_all">全部</string>
     <string name="stats_section_rankings">阅读排行</string>
     <string name="stats_rank_tab_books">书籍</string>
@@ -103,7 +107,7 @@
         <item quantity="other">%1$d 次阅读</item>
     </plurals>
     <plurals name="stats_rank_book_count">
-        <item quantity="other">%1$d 册</item>
+        <item quantity="other">%1$d 本</item>
     </plurals>
     <string name="stats_rank_meta_duration_sessions">%1$s · %2$s</string>
     <string name="stats_rank_series_completed_ratio">%1$d/%2$d 完读</string>
@@ -124,8 +128,5 @@
     <string name="stats_date_picker_jump_this_week">回到本周</string>
     <string name="stats_date_picker_jump_this_month">回到本月</string>
     <string name="stats_date_picker_jump_this_year">回到今年</string>
-    <string name="stats_date_picker_prev_month">上个月</string>
-    <string name="stats_date_picker_next_month">下个月</string>
-    <string name="stats_date_picker_jump_month">跳转月份</string>
     <string name="stats_date_picker_no_reading">无阅读记录</string>
 </resources>

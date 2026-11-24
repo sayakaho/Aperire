@@ -109,6 +109,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -1599,8 +1600,9 @@ private fun BookDetailSheet(
                                                     modifier = Modifier.fillMaxWidth()
                                                 ) {
                                                     Text(
-                                                        text = stringResource(
-                                                            R.string.book_detail_toc_view_all,
+                                                        text = pluralStringResource(
+                                                            R.plurals.book_detail_toc_view_all,
+                                                            loadState.totalChapters,
                                                             loadState.totalChapters
                                                         ),
                                                         style = MaterialTheme.typography.labelMedium,
@@ -1757,8 +1759,9 @@ private fun BookDetailSheet(
                                                     text = if (isBookmarksExpanded) {
                                                         stringResource(R.string.book_detail_bookmarks_collapse)
                                                     } else {
-                                                        stringResource(
-                                                            R.string.book_detail_bookmarks_expand,
+                                                        pluralStringResource(
+                                                            R.plurals.book_detail_bookmarks_expand,
+                                                            loadState.bookmarks.size,
                                                             loadState.bookmarks.size
                                                         )
                                                     },
@@ -2017,7 +2020,7 @@ private fun BookDetailTocSheet(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = stringResource(R.string.book_total_chapters, totalChapters),
+                    text = pluralStringResource(R.plurals.book_total_chapters, totalChapters, totalChapters),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                     maxLines = 1
@@ -2426,8 +2429,14 @@ private fun formatRelativeTime(timestamp: Long): String {
     val diff = now - timestamp
     return when {
         diff < 60_000 -> stringResource(R.string.time_just_now)
-        diff < 3600_000 -> stringResource(R.string.time_minutes_ago, (diff / 60_000).toInt())
-        diff < 86400_000 -> stringResource(R.string.time_hours_ago, (diff / 3600_000).toInt())
+        diff < 3600_000 -> {
+            val minutes = (diff / 60_000).toInt()
+            pluralStringResource(R.plurals.time_minutes_ago, minutes, minutes)
+        }
+        diff < 86400_000 -> {
+            val hours = (diff / 3600_000).toInt()
+            pluralStringResource(R.plurals.time_hours_ago, hours, hours)
+        }
         diff < 86400_000 * 2 -> stringResource(R.string.time_yesterday)
         else -> dateOnlyDateTimeFormatter.format(Instant.ofEpochMilli(timestamp))
     }

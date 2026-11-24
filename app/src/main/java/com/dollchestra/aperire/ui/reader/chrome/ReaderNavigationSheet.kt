@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -240,10 +241,10 @@ private fun TypographicLiftOrbitHeader(
                 .height(26.dp)
         ) {
             AnimatedContent(
-                targetState = if (currentTab == ReaderNavigationTab.Toc) {
-                    totalChapters to R.string.book_total_chapters
+                targetState = currentTab to if (currentTab == ReaderNavigationTab.Toc) {
+                    totalChapters
                 } else {
-                    bookmarksCount to R.string.reader_bookmark_count
+                    bookmarksCount
                 },
                 transitionSpec = {
                     (slideInVertically(
@@ -257,9 +258,13 @@ private fun TypographicLiftOrbitHeader(
                     )
                 },
                 label = "HeaderCountRollingTicker"
-            ) { (count, formatRes) ->
+            ) { (tab, count) ->
                 Text(
-                    text = stringResource(formatRes, count),
+                    text = if (tab == ReaderNavigationTab.Toc) {
+                        pluralStringResource(R.plurals.book_total_chapters, count, count)
+                    } else {
+                        pluralStringResource(R.plurals.reader_bookmark_count, count, count)
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                     maxLines = 1

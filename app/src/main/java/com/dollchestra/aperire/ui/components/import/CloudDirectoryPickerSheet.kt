@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -323,8 +324,9 @@ fun CloudDirectoryPickerSheet(
                                     )
                                     if (state.fileCount > 0) {
                                         Text(
-                                            text = stringResource(
-                                                R.string.cloud_import_picker_files_hint,
+                                            text = pluralStringResource(
+                                                R.plurals.cloud_import_picker_files_hint,
+                                                state.fileCount,
                                                 state.fileCount
                                             ),
                                             style = MaterialTheme.typography.bodySmall,

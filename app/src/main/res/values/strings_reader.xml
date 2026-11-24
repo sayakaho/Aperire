@@ -5,17 +5,17 @@
     <string name="reader_next_chapter">Next chapter</string>
     <string name="reader_toc">Table of contents</string>
     <string name="reader_toc_current_reading">Reading</string>
-    <string name="reader_settings">Reader Settings</string>
+    <string name="reader_settings">Reader settings</string>
     <string name="reader_action_bookmark">Bookmark</string>
     <string name="reader_action_auto_turn">Auto-turn</string>
-    <string name="reader_action_read_aloud">Read Aloud</string>
+    <string name="reader_action_read_aloud">Read aloud</string>
     <string name="reader_action_gallery">Illustrations</string>
     <string name="reader_action_brightness">Brightness</string>
     <string name="reader_action_search">Search</string>
     <string name="reader_action_jump_back">Return</string>
-    <string name="reader_action_book_style">Publisher Layout</string>
-    <string name="reader_action_keep_screen_on">Keep Screen On</string>
-    <string name="reader_action_one_handed_mode">One-Handed</string>
+    <string name="reader_action_book_style">Publisher layout</string>
+    <string name="reader_action_keep_screen_on">Keep screen on</string>
+    <string name="reader_action_one_handed_mode">One-handed</string>
     <string name="reader_jump_back_toast">Returned to %1$s</string>
     <string name="reader_brightness_follow_system">System</string>
     <string name="reader_brightness_auto">Auto</string>
@@ -25,11 +25,9 @@
     <string name="reader_auto_turn_decrease_interval">Decrease interval</string>
     <string name="reader_auto_turn_increase_interval">Increase interval</string>
     <string name="reader_no_illustrations">No illustrations in this book</string>
-    <string name="reader_empty_chapter">This chapter has no content</string>
     <string name="reader_empty_book">No readable chapters</string>
     <string name="reader_book_not_found">Book not found</string>
     <string name="reader_book_load_failed">Failed to load book</string>
-    <string name="reader_end_of_book">End of book</string>
 
     <!-- Reader Image Viewer -->
     <string name="reader_image_viewer_close">Close</string>
@@ -40,23 +38,19 @@
     <string name="reader_gallery_page_counter">%1$d / %2$d</string>
 
     <!-- Reader Settings Sheet Categories -->
-    <string name="reader_settings_title">Reader Settings</string>
-    <string name="reader_settings_back">Back</string>
+    <string name="reader_settings_title">Reader settings</string>
     <string name="reader_settings_cat_typography">Typography</string>
     <string name="reader_settings_cat_page_theme">Page</string>
     <string name="reader_settings_cat_controls">Controls</string>
 
     <!-- Typography & Fonts -->
     <string name="reader_settings_section_font">Font</string>
-    <string name="reader_settings_override_book_font">Force Custom Font</string>
-    <string name="reader_settings_font_family">Body Font</string>
-    <string name="reader_settings_font_system">System Default</string>
-    <string name="reader_settings_font_noto_sans">Noto Sans</string>
-    <string name="reader_settings_font_noto_serif">Noto Serif</string>
-    <string name="reader_settings_font_kaiti">KaiTi</string>
-    <string name="reader_settings_font_weight">Font Weight</string>
+    <string name="reader_settings_override_book_font">Force custom font</string>
+    <string name="reader_settings_font_family">Body font</string>
+    <string name="reader_settings_font_system">System default</string>
+    <string name="reader_settings_font_weight">Font weight</string>
     <string name="reader_settings_font_weight_val">%1$d</string>
-    <string name="reader_settings_font_size">Font Size</string>
+    <string name="reader_settings_font_size">Font size</string>
     <string name="reader_settings_font_size_val">%1$s sp</string>
     <string name="reader_settings_font_size_min">12 sp</string>
     <string name="reader_settings_font_size_max">36 sp</string>
@@ -64,61 +58,64 @@
     <string name="reader_settings_weight_black">Bold (900)</string>
 
     <!-- Font Management Screen -->
-    <string name="reader_font_settings_import_button">Import Font</string>
+    <string name="reader_font_settings_import_button">Import font</string>
     <string name="reader_font_settings_specimen_default">The quick brown fox jumps over the lazy dog.\nPack my box with five dozen liquor jugs.\n0123456789 · “Hello”, (World) — [A/B] &amp; !?</string>
     <string name="reader_font_settings_specimen_placeholder">Type text to preview font…</string>
     <string name="reader_font_settings_specimen_reset">Reset to default specimen</string>
-    <string name="reader_font_settings_system_section">System Fonts</string>
-    <string name="reader_font_settings_custom_font_fallback">Custom Font</string>
-    <string name="reader_font_settings_custom_section">Custom Fonts</string>
-    <string name="reader_font_settings_font_serif">System Serif</string>
+    <string name="reader_font_settings_system_section">System fonts</string>
+    <string name="reader_font_settings_custom_font_fallback">Custom font</string>
+    <string name="reader_font_settings_custom_section">Custom fonts</string>
+    <string name="reader_font_settings_font_serif">System serif</string>
     <string name="reader_font_settings_font_serif_desc">System generic serif font</string>
     <string name="reader_font_settings_font_sans_desc">System default sans-serif font</string>
     <string name="reader_font_settings_tag_serif">Serif</string>
     <string name="reader_font_settings_tag_sans">Sans</string>
     <string name="reader_font_settings_tag_script">Script</string>
     <string name="reader_font_settings_tag_variable">Variable</string>
-    <string name="reader_settings_static_font_weight_hint">Static font: fine weight adjustments apply at bold thresholds</string>
-    <string name="reader_font_settings_delete_title">Delete Font</string>
-    <string name="reader_font_settings_delete_message">Are you sure you want to delete font \"%1$s\"? The font file will be removed.</string>
+    <string name="reader_settings_static_font_weight_hint">This font only supports regular and bold weights</string>
+    <string name="reader_font_settings_delete_title">Delete font</string>
+    <string name="reader_font_settings_delete_message">Delete font \"%1$s\"? The local font file will be removed.</string>
     <string name="reader_font_settings_import_success">Imported font \"%1$s\"</string>
-    <string name="reader_font_settings_import_failed">Failed to import font</string>
+    <string name="reader_font_settings_import_failed">Failed to import font. Check the file format.</string>
 
     <!-- Layout & Spacing -->
-    <string name="reader_settings_section_layout">Spacing &amp; Alignment</string>
-    <string name="reader_settings_override_book_layout">Force Custom Layout</string>
-    <string name="reader_settings_line_height">Line Height</string>
+    <string name="reader_settings_section_layout">Spacing &amp; alignment</string>
+    <string name="reader_settings_override_book_layout">Force custom layout</string>
+    <string name="reader_settings_line_height">Line height</string>
     <string name="reader_settings_line_height_val">%1$sx</string>
     <string name="reader_settings_line_height_min">1.20x</string>
     <string name="reader_settings_line_height_max">2.40x</string>
-    <string name="reader_settings_paragraph_spacing">Paragraph Spacing</string>
+    <string name="reader_settings_paragraph_spacing">Paragraph spacing</string>
     <string name="reader_settings_paragraph_spacing_val">%1$d dp</string>
     <string name="reader_settings_paragraph_spacing_min">0 dp</string>
     <string name="reader_settings_paragraph_spacing_max">32 dp</string>
-    <string name="reader_settings_letter_spacing">Letter Spacing</string>
+    <string name="reader_settings_letter_spacing">Letter spacing</string>
     <string name="reader_settings_letter_spacing_val">%1$s sp</string>
     <string name="reader_settings_letter_spacing_min">-1.0 sp</string>
     <string name="reader_settings_letter_spacing_max">5.0 sp</string>
-    <string name="reader_settings_word_spacing">Latin Word Spacing</string>
+    <string name="reader_settings_word_spacing">Latin word spacing</string>
     <string name="reader_settings_word_spacing_val">%1$s sp</string>
     <string name="reader_settings_word_spacing_min">0.0 sp</string>
     <string name="reader_settings_word_spacing_max">8.0 sp</string>
-    <string name="reader_settings_indent_chars">First-line Indent</string>
-    <string name="reader_settings_indent_chars_val">%1$d chars</string>
+    <string name="reader_settings_indent_chars">First-line indent</string>
+    <plurals name="reader_settings_indent_chars_val">
+        <item quantity="one">%1$d char</item>
+        <item quantity="other">%1$d chars</item>
+    </plurals>
     <string name="reader_settings_indent_min">0</string>
     <string name="reader_settings_indent_max">4 chars</string>
     <string name="reader_settings_text_align">Alignment</string>
     <string name="reader_settings_align_justify">Justify</string>
     <string name="reader_settings_align_left">Left</string>
-    <string name="reader_settings_hyphenation">Latin Hyphenation</string>
-    <string name="reader_settings_hyphenation_desc">Automatically hyphenate Latin words at line breaks (-)</string>
+    <string name="reader_settings_hyphenation">Latin hyphenation</string>
+    <string name="reader_settings_hyphenation_desc">Break long Latin words across lines with hyphens</string>
 
     <!-- Page Margins -->
-    <string name="reader_settings_section_page_margins">Page Margins</string>
-    <string name="reader_settings_margin_top">Top Margin</string>
-    <string name="reader_settings_margin_bottom">Bottom Margin</string>
-    <string name="reader_settings_margin_left">Left Margin</string>
-    <string name="reader_settings_margin_right">Right Margin</string>
+    <string name="reader_settings_section_page_margins">Page margins</string>
+    <string name="reader_settings_margin_top">Top margin</string>
+    <string name="reader_settings_margin_bottom">Bottom margin</string>
+    <string name="reader_settings_margin_left">Left margin</string>
+    <string name="reader_settings_margin_right">Right margin</string>
     <string name="reader_settings_margin_val">%1$d dp</string>
     <string name="reader_settings_margin_vertical_min">12 dp</string>
     <string name="reader_settings_margin_vertical_max">64 dp</string>
@@ -126,83 +123,83 @@
     <string name="reader_settings_margin_horizontal_max">48 dp</string>
 
     <!-- Status Bar & Header/Footer Editor -->
-    <string name="status_bar_editor_title">Header &amp; Footer</string>
-    <string name="status_bar_editor_reset">Reset to Default</string>
+    <string name="status_bar_editor_title">Header &amp; footer</string>
+    <string name="status_bar_editor_reset">Reset to default</string>
     <string name="status_bar_editor_shelf_desc">Tap slots to configure or remove components</string>
     <string name="status_bar_editor_empty_slot">Empty</string>
     <string name="status_bar_editor_clear_slot">Remove</string>
-    <string name="status_bar_component_chapter_title">Chapter Title</string>
-    <string name="status_bar_component_reading_progress">Reading Progress</string>
-    <string name="status_bar_component_time_battery">Time &amp; Battery</string>
-    <string name="status_bar_variant_chapter_title">Chapter Title</string>
-    <string name="status_bar_chapter_title_only">Title Only</string>
-    <string name="status_bar_chapter_title_with_pages">Title + Chapter Pages</string>
+    <string name="status_bar_component_chapter_title">Chapter title</string>
+    <string name="status_bar_component_reading_progress">Reading progress</string>
+    <string name="status_bar_component_time_battery">Time &amp; battery</string>
+    <string name="status_bar_variant_chapter_title">Chapter title</string>
+    <string name="status_bar_chapter_title_only">Title only</string>
+    <string name="status_bar_chapter_title_with_pages">Title + chapter pages</string>
     <string name="status_bar_chapter_title_pages_val">%1$s · %2$d / %3$d</string>
-    <string name="status_bar_variant_time_battery">Time &amp; Battery</string>
-    <string name="status_bar_time_battery_time_and_icon">Time + Battery Icon</string>
-    <string name="status_bar_time_battery_time_and_percentage">Time + Battery %</string>
-    <string name="status_bar_time_battery_time_and_icon_percentage">Time + Icon + %</string>
-    <string name="status_bar_time_battery_time_only">Time Only</string>
-    <string name="status_bar_time_battery_icon_only">Battery Icon Only</string>
-    <string name="status_bar_time_battery_percentage_only">Battery Percentage Only</string>
+    <string name="status_bar_variant_time_battery">Time &amp; battery</string>
+    <string name="status_bar_time_battery_time_and_icon">Time + battery icon</string>
+    <string name="status_bar_time_battery_time_and_percentage">Time + battery %</string>
+    <string name="status_bar_time_battery_time_and_icon_percentage">Time + icon + %</string>
+    <string name="status_bar_time_battery_time_only">Time only</string>
+    <string name="status_bar_time_battery_icon_only">Battery icon only</string>
+    <string name="status_bar_time_battery_percentage_only">Battery percentage only</string>
     <string name="status_bar_battery_percentage_val">%1$d%%</string>
     <string name="status_bar_variant_progress">Progress</string>
     <string name="status_bar_progress_total_percentage">Percentage</string>
-    <string name="status_bar_progress_total_chapters">Chapter Progress</string>
+    <string name="status_bar_progress_total_chapters">Chapter progress</string>
     <string name="status_bar_progress_chapters_val">%1$d / %2$d</string>
-    <string name="status_bar_progress_standard_pages">Estimated Pages</string>
-    <string name="status_bar_progress_standard_pages_val">p. %1$d / %2$d</string>
-    <string name="status_bar_standard_page_chars">Chars per Page</string>
+    <string name="status_bar_progress_standard_pages">Estimated pages</string>
+    <string name="status_bar_progress_standard_pages_val">P. %1$d / %2$d</string>
+    <string name="status_bar_standard_page_chars">Chars per page</string>
     <string name="status_bar_standard_page_chars_val">%1$d chars</string>
     <string name="status_bar_standard_page_chars_min">300 chars</string>
     <string name="status_bar_standard_page_chars_max">2000 chars</string>
-    <string name="status_bar_font_size">Status Bar Font Size</string>
+    <string name="status_bar_font_size">Status bar font size</string>
     <string name="status_bar_font_size_val">%1$d sp</string>
     <string name="status_bar_font_size_min">10 sp</string>
     <string name="status_bar_font_size_max">14 sp</string>
-    <string name="status_bar_dimmed">Dim Display</string>
-    <string name="status_bar_dimmed_desc">Reduce header and footer opacity to minimize reading distractions</string>
+    <string name="status_bar_dimmed">Dim display</string>
+    <string name="status_bar_dimmed_desc">Dim header and footer while reading</string>
     <string name="status_bar_sample_chapter">Chapter 1: The Beginning</string>
 
     <!-- Page Mode & Scroll -->
-    <string name="reader_settings_page_mode">Page Mode</string>
+    <string name="reader_settings_page_mode">Page mode</string>
     <string name="reader_settings_page_mode_paged">Paged</string>
     <string name="reader_settings_page_mode_scroll">Scroll</string>
-    <string name="reader_settings_writing_mode">Writing Direction</string>
-    <string name="reader_settings_writing_mode_auto">Auto</string>
+    <string name="reader_settings_writing_mode">Writing direction</string>
+    <string name="reader_settings_writing_mode_auto">Follow book</string>
     <string name="reader_settings_writing_mode_horizontal">Horizontal</string>
     <string name="reader_settings_writing_mode_vertical_rtl">Vertical</string>
-    <string name="reader_settings_scroll_overlap">Scroll Overlap</string>
+    <string name="reader_settings_scroll_overlap">Scroll overlap</string>
     <string name="reader_settings_scroll_overlap_val">%1$d dp</string>
     <string name="reader_settings_scroll_overlap_min">0 dp</string>
     <string name="reader_settings_scroll_overlap_max">80 dp</string>
-    <string name="reader_settings_edge_fade_mask">Edge Fade</string>
-    <string name="reader_settings_edge_fade_mask_desc">Smoothly fade reading edges during scrolling</string>
-    <string name="reader_settings_damped_pull_sensitivity">Chapter Pull Sensitivity</string>
+    <string name="reader_settings_edge_fade_mask">Edge fade</string>
+    <string name="reader_settings_edge_fade_mask_desc">Softly fade page edges while scrolling</string>
+    <string name="reader_settings_damped_pull_sensitivity">Chapter pull sensitivity</string>
     <string name="reader_settings_damped_pull_low">Low</string>
     <string name="reader_settings_damped_pull_medium">Medium</string>
     <string name="reader_settings_damped_pull_high">High</string>
 
     <!-- Page Turn Animation -->
-    <string name="reader_settings_animation">Page Animation</string>
+    <string name="reader_settings_animation">Page animation</string>
     <string name="reader_settings_anim_slide">Slide</string>
     <string name="reader_settings_anim_cover">Cover</string>
     <string name="reader_settings_anim_fade">Fade</string>
     <string name="reader_settings_anim_none">None</string>
 
     <!-- Tap Zones & Interactive Grid -->
-    <string name="reader_settings_section_page_turn">Tap to Turn</string>
-    <string name="reader_settings_tap_sides_to_turn">Tap to Turn</string>
+    <string name="reader_settings_section_page_turn">Tap to turn</string>
+    <string name="reader_settings_tap_sides_to_turn">Tap to turn</string>
     <string name="reader_settings_tap_sides_to_turn_desc">Tap screen areas to turn pages or toggle menu</string>
-    <string name="reader_settings_swap_tap_zones">Swap Tap Zones</string>
+    <string name="reader_settings_swap_tap_zones">Swap tap zones</string>
     <string name="reader_settings_swap_tap_zones_desc">Swap previous and next page tap areas</string>
-    <string name="reader_settings_one_handed_mode">One-Handed Mode</string>
-    <string name="reader_settings_one_handed_mode_desc">Tap any turn zone to advance to next page; swipe to go back</string>
-    <string name="reader_settings_tap_zone_left_right">Left / Right</string>
-    <string name="reader_settings_tap_zone_up_down">Top / Bottom</string>
-    <string name="reader_settings_tap_zone_edge">Edges Only</string>
-    <string name="reader_settings_tap_zone_custom">Custom Grid</string>
-    <string name="reader_settings_tap_zone_edit_grid">Edit Grid</string>
+    <string name="reader_settings_one_handed_mode">One-handed mode</string>
+    <string name="reader_settings_one_handed_mode_desc">Tap any turn zone for next page; swipe to go back</string>
+    <string name="reader_settings_tap_zone_left_right">Left / right</string>
+    <string name="reader_settings_tap_zone_up_down">Top / bottom</string>
+    <string name="reader_settings_tap_zone_edge">Edges only</string>
+    <string name="reader_settings_tap_zone_custom">Custom grid</string>
+    <string name="reader_settings_tap_zone_edit_grid">Edit grid</string>
     <string name="reader_settings_tap_zone_reset_grid">Reset</string>
     <string name="reader_settings_tap_zone_save">Save</string>
     <string name="reader_settings_tap_zone_edit_hint">Drag dividers to resize; tap cells to toggle action</string>
@@ -211,27 +208,27 @@
     <string name="reader_settings_tap_zone_next">Next</string>
 
     <!-- Key Controls & Haptics -->
-    <string name="reader_settings_section_general_controls">Keys &amp; Feedback</string>
-    <string name="reader_settings_volume_turn">Volume Keys Page Turn</string>
-    <string name="reader_settings_volume_turn_desc">Use device volume keys to turn pages</string>
-    <string name="reader_settings_reverse_volume_keys">Reverse Volume Keys</string>
-    <string name="reader_settings_reverse_volume_keys_desc">Volume Up for next page, Volume Down for previous page</string>
-    <string name="reader_settings_keep_screen_on">Keep Screen On</string>
+    <string name="reader_settings_section_general_controls">Keys &amp; feedback</string>
+    <string name="reader_settings_volume_turn">Volume keys page turn</string>
+    <string name="reader_settings_volume_turn_desc">Use volume keys to turn pages</string>
+    <string name="reader_settings_reverse_volume_keys">Reverse volume keys</string>
+    <string name="reader_settings_reverse_volume_keys_desc">Volume up for next page, volume down for previous page</string>
+    <string name="reader_settings_keep_screen_on">Keep screen on</string>
     <string name="reader_settings_keep_screen_on_desc">Prevent screen from turning off while reading</string>
-    <string name="reader_settings_haptic">Page Turn Vibration</string>
-    <string name="reader_settings_haptic_desc">Light haptic feedback when turning pages</string>
-    <string name="reader_settings_boundary_haptic">Chapter Switch Vibration</string>
-    <string name="reader_settings_boundary_haptic_desc">Haptic feedback when pulling to switch chapters</string>
+    <string name="reader_settings_haptic">Page turn vibration</string>
+    <string name="reader_settings_haptic_desc">Light vibration when turning pages</string>
+    <string name="reader_settings_boundary_haptic">Chapter switch vibration</string>
+    <string name="reader_settings_boundary_haptic_desc">Light vibration when pulling to switch chapters</string>
 
     <!-- Auto Turn & Gestures -->
-    <string name="reader_settings_section_gestures">Auto Turn &amp; Gestures</string>
-    <string name="reader_settings_auto_turn">Auto Turn</string>
-    <string name="reader_settings_auto_turn_desc">Automatically turn pages or scroll content at set intervals</string>
-    <string name="reader_settings_auto_turn_interval">Auto-turn Interval</string>
+    <string name="reader_settings_section_gestures">Auto-turn &amp; gestures</string>
+    <string name="reader_settings_auto_turn">Auto-turn</string>
+    <string name="reader_settings_auto_turn_desc">Automatically turn pages or scroll at set intervals</string>
+    <string name="reader_settings_auto_turn_interval">Auto-turn interval</string>
     <string name="reader_settings_auto_turn_interval_val">%1$d s</string>
     <string name="reader_settings_auto_turn_interval_min">3 s</string>
     <string name="reader_settings_auto_turn_interval_max">30 s</string>
-    <string name="reader_settings_double_tap_action">Double-Tap Action</string>
+    <string name="reader_settings_double_tap_action">Double-tap action</string>
     <string name="reader_settings_double_tap_none">None</string>
     <string name="reader_settings_double_tap_bookmark">Add or remove bookmark</string>
     <string name="reader_settings_double_tap_auto_turn">Start or stop auto-turn</string>
@@ -241,46 +238,46 @@
     <string name="theme_paper">Paper</string>
     <string name="theme_wheat">Wheat</string>
     <string name="theme_grass">Grass</string>
-    <string name="theme_deep_sea">Deep Sea</string>
+    <string name="theme_deep_sea">Deep sea</string>
     <string name="theme_sunset">Sunset</string>
     <string name="theme_sample_char">A</string>
-    <string name="reader_settings_reader_theme">Reading Theme</string>
+    <string name="reader_settings_reader_theme">Reading theme</string>
     <string name="reader_settings_theme_add_preset">New</string>
     <string name="reader_settings_theme_preset_name">Name</string>
-    <string name="reader_settings_theme_preset_builtin">Built-in</string>
-    <string name="reader_settings_theme_delete_preset">Delete Theme</string>
+    <string name="reader_settings_theme_delete_preset">Delete theme</string>
     <string name="reader_settings_theme_custom_preset_default_name">Custom %1$d</string>
-    <string name="reader_settings_theme_follow_system">Follow System</string>
-    <string name="reader_settings_theme_follow_system_desc">Automatically match system appearance</string>
-    <string name="reader_settings_color_light_bg">Light Background</string>
-    <string name="reader_settings_color_light_text">Light Text</string>
-    <string name="reader_settings_color_dark_bg">Dark Background</string>
-    <string name="reader_settings_color_dark_text">Dark Text</string>
+    <string name="reader_settings_color_light_bg">Light background</string>
+    <string name="reader_settings_color_light_text">Light text</string>
+    <string name="reader_settings_color_dark_bg">Dark background</string>
+    <string name="reader_settings_color_dark_text">Dark text</string>
 
     <!-- Advanced & CSS Overrides -->
-    <string name="reader_settings_section_advanced">Advanced Options</string>
-    <string name="reader_settings_disable_css_title">Disable Embedded CSS Styles</string>
+    <string name="reader_settings_section_advanced">Advanced options</string>
+    <string name="reader_settings_disable_css_title">Disable embedded CSS styles</string>
     <string name="reader_settings_disable_css_summary_none">Keep original styles</string>
     <string name="reader_settings_disable_css_summary_all">All embedded styles disabled</string>
-    <string name="reader_settings_disable_css_summary_count">%1$d styles disabled</string>
-    <string name="reader_settings_disable_css_opt_color">Text &amp; Background Colors</string>
+    <plurals name="reader_settings_disable_css_summary_count">
+        <item quantity="one">%1$d style disabled</item>
+        <item quantity="other">%1$d styles disabled</item>
+    </plurals>
+    <string name="reader_settings_disable_css_opt_color">Text &amp; background colors</string>
     <string name="reader_settings_disable_css_opt_color_desc">Ignore embedded colors, follow reader theme</string>
     <string name="reader_settings_disable_css_opt_font">Font</string>
-    <string name="reader_settings_disable_css_opt_font_desc">Ignore embedded fonts, use reader selected font</string>
-    <string name="reader_settings_disable_css_opt_size_height">Font Size &amp; Line Height</string>
-    <string name="reader_settings_disable_css_opt_size_height_desc">Ignore fixed font sizes and line heights to maintain proportional scaling</string>
-    <string name="reader_settings_disable_css_opt_margins">Margins &amp; Indents</string>
-    <string name="reader_settings_disable_css_opt_margins_desc">Ignore embedded paragraph margins and special indents</string>
+    <string name="reader_settings_disable_css_opt_font_desc">Ignore embedded fonts, use reader font</string>
+    <string name="reader_settings_disable_css_opt_size_height">Font size &amp; line height</string>
+    <string name="reader_settings_disable_css_opt_size_height_desc">Ignore embedded font sizes and line heights, follow reader settings</string>
+    <string name="reader_settings_disable_css_opt_margins">Margins &amp; indents</string>
+    <string name="reader_settings_disable_css_opt_margins_desc">Ignore embedded paragraph margins and indents</string>
     <string name="reader_settings_disable_css_opt_align">Alignment</string>
     <string name="reader_settings_disable_css_opt_align_desc">Ignore embedded alignment, follow reader settings</string>
-    <string name="reader_settings_disable_css_opt_decorations">Text Decorations</string>
-    <string name="reader_settings_disable_css_opt_decorations_desc">Clear embedded bold, italic, and underline formatting</string>
+    <string name="reader_settings_disable_css_opt_decorations">Text decorations</string>
+    <string name="reader_settings_disable_css_opt_decorations_desc">Clear embedded bold, italic, and underline styles</string>
 
     <!-- Custom CSS Editor -->
     <string name="reader_settings_custom_css_title">Custom CSS</string>
-    <string name="reader_settings_custom_css_subtitle">Inject custom CSS style rules</string>
+    <string name="reader_settings_custom_css_subtitle">Add custom CSS rules</string>
     <string name="css_editor_title">Custom CSS</string>
-    <string name="css_editor_reset">Reset to Default</string>
+    <string name="css_editor_reset">Reset to default</string>
     <string name="css_editor_save">Save</string>
     <string name="css_editor_saved_toast">CSS saved</string>
     <string name="css_editor_save_failed">Failed to save CSS</string>
@@ -289,13 +286,15 @@
     <!-- Reader Chapter Drawer & Bookmarks -->
     <string name="reader_drawer_tab_toc">Table of contents</string>
     <string name="reader_drawer_tab_bookmarks">Bookmarks</string>
-    <string name="reader_bookmark_count">%1$d bookmarks</string>
+    <plurals name="reader_bookmark_count">
+        <item quantity="one">%1$d bookmark</item>
+        <item quantity="other">%1$d bookmarks</item>
+    </plurals>
     <string name="reader_bookmark_empty_title">No bookmarks</string>
     <string name="reader_bookmark_empty_desc">Tap the bookmark icon in the top bar to save locations here</string>
     <string name="reader_bookmark_delete">Delete</string>
     <string name="reader_bookmark_jump">Jump to location</string>
     <string name="reader_bookmark_copy_snippet">Copy quote</string>
-    <string name="reader_bookmark_deleted_toast">Bookmark removed</string>
     <string name="reader_bookmark_copied_toast">Quote copied to clipboard</string>
 
     <!-- Floating Selection Toolbar -->
@@ -308,18 +307,22 @@
     <string name="reader_selection_copied_toast">Copied to clipboard</string>
 
     <!-- Action Dock Popover -->
-    <string name="reader_dock_more_actions">More Actions</string>
+    <string name="reader_dock_more_actions">More actions</string>
 
     <!-- In-Book Full-Text Search -->
     <string name="reader_search_placeholder">Search in book…</string>
     <string name="reader_search_clear">Clear</string>
     <string name="reader_search_progress">Searching %1$d / %2$d chapters…</string>
-    <string name="reader_search_results_count">%1$d results</string>
-    <string name="reader_search_active_position">%1$d / %2$d results</string>
+    <plurals name="reader_search_results_count">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+    <plurals name="reader_search_active_position">
+        <item quantity="one">%1$d / %2$d result</item>
+        <item quantity="other">%1$d / %2$d results</item>
+    </plurals>
     <string name="reader_search_results_truncated">Showing first %1$d results</string>
-    <string name="reader_search_prompt_title">Search in Book</string>
-    <string name="reader_search_prompt_desc">Enter keywords to search across all chapters</string>
-    <string name="reader_search_no_results_title">No Results</string>
+    <string name="reader_search_no_results_title">No results</string>
     <string name="reader_search_no_results_desc">Try a different keyword</string>
 
     <!-- Text-to-Speech (Read Aloud) -->
@@ -338,20 +341,20 @@
     <string name="reader_tts_timer_minutes">%1$d min</string>
     <string name="reader_tts_engine">Engine</string>
     <string name="reader_tts_voice">Voice</string>
-    <string name="reader_tts_system_default">System Default</string>
+    <string name="reader_tts_system_default">System default</string>
     <string name="reader_tts_voice_online_tag">Online</string>
     <string name="reader_tts_status_preparing">Preparing…</string>
     <string name="reader_tts_status_paused">Paused</string>
     <string name="reader_tts_error_engine_init">Speech engine unavailable</string>
     <string name="reader_tts_error_no_content">No readable text in this chapter</string>
     <string name="reader_tts_error_synthesis">Speech playback failed</string>
-    <string name="reader_tts_notification_channel">Read Aloud</string>
+    <string name="reader_tts_notification_channel">Read aloud</string>
 
     <!-- Custom Cover -->
     <string name="reader_cover_label">Cover</string>
     <string name="reader_cover_customize">Customize cover</string>
     <string name="reader_cover_set_as_cover">Set as cover</string>
-    <string name="reader_cover_customizer_title">Book Cover</string>
+    <string name="reader_cover_customizer_title">Book cover</string>
     <string name="reader_cover_action_local">Import from local files</string>
     <string name="reader_cover_action_restore">Restore default</string>
     <string name="reader_cover_search_placeholder">Search light novel or book cover…</string>
@@ -359,12 +362,12 @@
     <string name="reader_cover_search_loading">Searching covers…</string>
     <string name="reader_cover_search_error">Cover search failed</string>
     <string name="reader_cover_search_retry">Retry</string>
-    <string name="reader_cover_search_empty_title">No Covers Found</string>
+    <string name="reader_cover_search_empty_title">No covers found</string>
     <string name="reader_cover_search_empty_desc">Try the Japanese title, series name, or switch source</string>
     <string name="reader_cover_source_bangumi">Bangumi</string>
     <string name="reader_cover_source_google_books">Google Books</string>
     <string name="reader_cover_source_bing">Bing</string>
-    <string name="reader_cover_empty_hint">No cover yet, tap the button above to choose one</string>
+    <string name="reader_cover_empty_hint">No cover yet. Import an image or search online.</string>
     <string name="reader_cover_updated">Cover updated</string>
     <string name="reader_cover_restored">Original cover restored</string>
     <string name="reader_cover_update_failed">Failed to update cover</string>

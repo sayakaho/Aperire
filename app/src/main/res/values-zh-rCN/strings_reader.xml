@@ -25,11 +25,9 @@
     <string name="reader_auto_turn_decrease_interval">缩短间隔</string>
     <string name="reader_auto_turn_increase_interval">延长间隔</string>
     <string name="reader_no_illustrations">本书暂无插图</string>
-    <string name="reader_empty_chapter">本章暂无内容</string>
     <string name="reader_empty_book">本书暂无可读章节</string>
     <string name="reader_book_not_found">书籍不存在</string>
     <string name="reader_book_load_failed">书籍加载失败</string>
-    <string name="reader_end_of_book">已读完全书</string>
 
     <!-- 阅读器大图查看器 (Reader Image Viewer) -->
     <string name="reader_image_viewer_close">关闭</string>
@@ -41,7 +39,6 @@
 
     <!-- 阅读器设置面板分类 (Reader Settings Sheet Categories) -->
     <string name="reader_settings_title">阅读设置</string>
-    <string name="reader_settings_back">返回</string>
     <string name="reader_settings_cat_typography">排版</string>
     <string name="reader_settings_cat_page_theme">页面</string>
     <string name="reader_settings_cat_controls">控制</string>
@@ -51,9 +48,6 @@
     <string name="reader_settings_override_book_font">强制自定义字体</string>
     <string name="reader_settings_font_family">正文字体</string>
     <string name="reader_settings_font_system">系统默认</string>
-    <string name="reader_settings_font_noto_sans">思源黑体</string>
-    <string name="reader_settings_font_noto_serif">思源宋体</string>
-    <string name="reader_settings_font_kaiti">楷体</string>
     <string name="reader_settings_font_weight">字重</string>
     <string name="reader_settings_font_weight_val">%1$d</string>
     <string name="reader_settings_font_size">字号</string>
@@ -78,7 +72,7 @@
     <string name="reader_font_settings_tag_sans">无衬线</string>
     <string name="reader_font_settings_tag_script">手书体</string>
     <string name="reader_font_settings_tag_variable">可变字重</string>
-    <string name="reader_settings_static_font_weight_hint">静态单字重字体：细粒度调节将在粗体阈值生效</string>
+    <string name="reader_settings_static_font_weight_hint">此字体不支持微调字重，仅在加粗档位生效</string>
     <string name="reader_font_settings_delete_title">删除字体</string>
     <string name="reader_font_settings_delete_message">确认删除字体「%1$s」？对应本地文件将被移除。</string>
     <string name="reader_font_settings_import_success">已导入字体「%1$s」</string>
@@ -104,14 +98,16 @@
     <string name="reader_settings_word_spacing_min">0.0 sp</string>
     <string name="reader_settings_word_spacing_max">8.0 sp</string>
     <string name="reader_settings_indent_chars">首行缩进</string>
-    <string name="reader_settings_indent_chars_val">%1$d 格</string>
+    <plurals name="reader_settings_indent_chars_val">
+        <item quantity="other">%1$d 格</item>
+    </plurals>
     <string name="reader_settings_indent_min">0</string>
     <string name="reader_settings_indent_max">4 格</string>
     <string name="reader_settings_text_align">对齐方式</string>
     <string name="reader_settings_align_justify">两端对齐</string>
     <string name="reader_settings_align_left">左对齐</string>
     <string name="reader_settings_hyphenation">西文断词连字符</string>
-    <string name="reader_settings_hyphenation_desc">西文单词在行尾跨行时自动添加连字符 (-)</string>
+    <string name="reader_settings_hyphenation_desc">西文单词跨行时自动断词</string>
 
     <!-- 页面边距 (Page Margins) -->
     <string name="reader_settings_section_page_margins">页边距</string>
@@ -151,7 +147,7 @@
     <string name="status_bar_progress_total_chapters">章节进度</string>
     <string name="status_bar_progress_chapters_val">%1$d / %2$d 章</string>
     <string name="status_bar_progress_standard_pages">估算页码</string>
-    <string name="status_bar_progress_standard_pages_val">P. %1$d / %2$d 页</string>
+    <string name="status_bar_progress_standard_pages_val">P. %1$d / %2$d</string>
     <string name="status_bar_standard_page_chars">单页折算字数</string>
     <string name="status_bar_standard_page_chars_val">%1$d 字</string>
     <string name="status_bar_standard_page_chars_min">300 字</string>
@@ -161,7 +157,7 @@
     <string name="status_bar_font_size_min">10 sp</string>
     <string name="status_bar_font_size_max">14 sp</string>
     <string name="status_bar_dimmed">弱化显示</string>
-    <string name="status_bar_dimmed_desc">降低页眉页脚透明度，减少阅读干扰</string>
+    <string name="status_bar_dimmed_desc">调淡页眉与页脚显示</string>
     <string name="status_bar_sample_chapter">第一章 序幕初现</string>
 
     <!-- 翻页模式与滚动控制 (Page Mode & Scroll) -->
@@ -177,7 +173,7 @@
     <string name="reader_settings_scroll_overlap_min">0 dp</string>
     <string name="reader_settings_scroll_overlap_max">80 dp</string>
     <string name="reader_settings_edge_fade_mask">边缘渐隐</string>
-    <string name="reader_settings_edge_fade_mask_desc">滚动时平滑过渡阅读方向两端边缘</string>
+    <string name="reader_settings_edge_fade_mask_desc">滚动时淡化页面边缘</string>
     <string name="reader_settings_damped_pull_sensitivity">拉动切章灵敏度</string>
     <string name="reader_settings_damped_pull_low">低</string>
     <string name="reader_settings_damped_pull_medium">中</string>
@@ -193,11 +189,11 @@
     <!-- 点击区域与九宫格配置 (Tap Zones & Interactive Grid) -->
     <string name="reader_settings_section_page_turn">点击翻页</string>
     <string name="reader_settings_tap_sides_to_turn">点击翻页</string>
-    <string name="reader_settings_tap_sides_to_turn_desc">点击屏幕不同区域触发翻页或菜单</string>
+    <string name="reader_settings_tap_sides_to_turn_desc">点击屏幕不同区域翻页或呼出菜单</string>
     <string name="reader_settings_swap_tap_zones">对调左右翻页区</string>
     <string name="reader_settings_swap_tap_zones_desc">交换上一页与下一页的点击区域</string>
     <string name="reader_settings_one_handed_mode">单手模式</string>
-    <string name="reader_settings_one_handed_mode_desc">点击任意翻页区域均翻至下一页（滑动可返回上一页）</string>
+    <string name="reader_settings_one_handed_mode_desc">点击任意区域翻至下一页，滑动返回上一页</string>
     <string name="reader_settings_tap_zone_left_right">左右分栏</string>
     <string name="reader_settings_tap_zone_up_down">上下分栏</string>
     <string name="reader_settings_tap_zone_edge">边缘翻页</string>
@@ -213,15 +209,15 @@
     <!-- 按键与触觉反馈 (Key Controls & Haptics) -->
     <string name="reader_settings_section_general_controls">按键与反馈</string>
     <string name="reader_settings_volume_turn">音量键翻页</string>
-    <string name="reader_settings_volume_turn_desc">使用设备音量键控制上下翻页</string>
+    <string name="reader_settings_volume_turn_desc">使用音量键上下翻页</string>
     <string name="reader_settings_reverse_volume_keys">反转音量键</string>
     <string name="reader_settings_reverse_volume_keys_desc">音量+ 翻至下一页，音量- 返回上一页</string>
     <string name="reader_settings_keep_screen_on">屏幕常亮</string>
     <string name="reader_settings_keep_screen_on_desc">阅读时防止屏幕自动休眠</string>
     <string name="reader_settings_haptic">翻页振动</string>
-    <string name="reader_settings_haptic_desc">翻页时提供轻微触觉反馈</string>
+    <string name="reader_settings_haptic_desc">翻页时轻微振动</string>
     <string name="reader_settings_boundary_haptic">章节切换振动</string>
-    <string name="reader_settings_boundary_haptic_desc">拉动切换章节时提供触觉反馈</string>
+    <string name="reader_settings_boundary_haptic_desc">拉动切章时轻振提示</string>
 
     <!-- 自动翻页与手势 (Auto Turn & Gestures) -->
     <string name="reader_settings_section_gestures">自动翻页与手势</string>
@@ -234,7 +230,7 @@
     <string name="reader_settings_double_tap_action">双击屏幕动作</string>
     <string name="reader_settings_double_tap_none">无动作</string>
     <string name="reader_settings_double_tap_bookmark">添加或移除书签</string>
-    <string name="reader_settings_double_tap_auto_turn">启停自动翻页</string>
+    <string name="reader_settings_double_tap_auto_turn">开关自动翻页</string>
     <string name="reader_settings_double_tap_theme">切换浅色/深色主题</string>
 
     <!-- 阅读主题与调色 (Themes & Colors) -->
@@ -247,11 +243,8 @@
     <string name="reader_settings_reader_theme">阅读主题</string>
     <string name="reader_settings_theme_add_preset">新建</string>
     <string name="reader_settings_theme_preset_name">名称</string>
-    <string name="reader_settings_theme_preset_builtin">内置</string>
     <string name="reader_settings_theme_delete_preset">删除主题</string>
     <string name="reader_settings_theme_custom_preset_default_name">自定义 %1$d</string>
-    <string name="reader_settings_theme_follow_system">跟随系统</string>
-    <string name="reader_settings_theme_follow_system_desc">随系统外观自动切换深浅色</string>
     <string name="reader_settings_color_light_bg">浅色背景</string>
     <string name="reader_settings_color_light_text">浅色文字</string>
     <string name="reader_settings_color_dark_bg">深色背景</string>
@@ -262,13 +255,15 @@
     <string name="reader_settings_disable_css_title">禁用内嵌 CSS 样式</string>
     <string name="reader_settings_disable_css_summary_none">保留书籍原始样式</string>
     <string name="reader_settings_disable_css_summary_all">已禁用全部内嵌样式</string>
-    <string name="reader_settings_disable_css_summary_count">已禁用 %1$d 项样式</string>
+    <plurals name="reader_settings_disable_css_summary_count">
+        <item quantity="other">已禁用 %1$d 项样式</item>
+    </plurals>
     <string name="reader_settings_disable_css_opt_color">文字与背景颜色</string>
     <string name="reader_settings_disable_css_opt_color_desc">忽略内嵌颜色，跟随阅读器主题</string>
     <string name="reader_settings_disable_css_opt_font">字体</string>
     <string name="reader_settings_disable_css_opt_font_desc">忽略内嵌字体，使用阅读器所选字体</string>
     <string name="reader_settings_disable_css_opt_size_height">字号与行距</string>
-    <string name="reader_settings_disable_css_opt_size_height_desc">忽略固定字号与行高，保持按比例缩放</string>
+    <string name="reader_settings_disable_css_opt_size_height_desc">忽略内嵌字号与行距，跟随阅读器设置</string>
     <string name="reader_settings_disable_css_opt_margins">边距与缩进</string>
     <string name="reader_settings_disable_css_opt_margins_desc">忽略内嵌段落边距与特殊缩进</string>
     <string name="reader_settings_disable_css_opt_align">对齐方式</string>
@@ -278,7 +273,7 @@
 
     <!-- 自定义 CSS 编辑器 (Custom CSS Editor) -->
     <string name="reader_settings_custom_css_title">自定义 CSS</string>
-    <string name="reader_settings_custom_css_subtitle">注入自定义 CSS 样式规则</string>
+    <string name="reader_settings_custom_css_subtitle">添加自定义 CSS 样式</string>
     <string name="css_editor_title">自定义 CSS</string>
     <string name="css_editor_reset">恢复默认</string>
     <string name="css_editor_save">保存</string>
@@ -289,13 +284,14 @@
     <!-- 阅读器目录抽屉与书签 (Reader Chapter Drawer & Bookmarks) -->
     <string name="reader_drawer_tab_toc">目录</string>
     <string name="reader_drawer_tab_bookmarks">书签</string>
-    <string name="reader_bookmark_count">共 %1$d 处书签</string>
+    <plurals name="reader_bookmark_count">
+        <item quantity="other">共 %1$d 处书签</item>
+    </plurals>
     <string name="reader_bookmark_empty_title">暂无书签</string>
     <string name="reader_bookmark_empty_desc">轻触顶栏书签图标，即可将精彩位置保存至此</string>
     <string name="reader_bookmark_delete">删除</string>
     <string name="reader_bookmark_jump">跳转至此位置</string>
     <string name="reader_bookmark_copy_snippet">复制摘录</string>
-    <string name="reader_bookmark_deleted_toast">已删除书签</string>
     <string name="reader_bookmark_copied_toast">已复制摘录至剪贴板</string>
 
     <!-- 文本选区悬浮菜单 (Floating Selection Toolbar) -->
@@ -314,11 +310,13 @@
     <string name="reader_search_placeholder">搜索书中内容…</string>
     <string name="reader_search_clear">清除</string>
     <string name="reader_search_progress">正在搜索第 %1$d / %2$d 章…</string>
-    <string name="reader_search_results_count">共找到 %1$d 处匹配</string>
-    <string name="reader_search_active_position">第 %1$d / %2$d 处匹配</string>
+    <plurals name="reader_search_results_count">
+        <item quantity="other">共找到 %1$d 处匹配</item>
+    </plurals>
+    <plurals name="reader_search_active_position">
+        <item quantity="other">第 %1$d / %2$d 处匹配</item>
+    </plurals>
     <string name="reader_search_results_truncated">已显示前 %1$d 处匹配</string>
-    <string name="reader_search_prompt_title">搜索全书内容</string>
-    <string name="reader_search_prompt_desc">输入关键词以检索所有章节</string>
     <string name="reader_search_no_results_title">未找到匹配结果</string>
     <string name="reader_search_no_results_desc">试试更换其他关键词</string>
 
@@ -364,7 +362,7 @@
     <string name="reader_cover_source_bangumi">Bangumi</string>
     <string name="reader_cover_source_google_books">Google Books</string>
     <string name="reader_cover_source_bing">Bing 搜图</string>
-    <string name="reader_cover_empty_hint">暂无封面，点击右上角按钮添加封面</string>
+    <string name="reader_cover_empty_hint">暂无封面，可从本地导入或在线搜索</string>
     <string name="reader_cover_updated">封面已更新</string>
     <string name="reader_cover_restored">已恢复原始封面</string>
     <string name="reader_cover_update_failed">更新封面失败</string>
