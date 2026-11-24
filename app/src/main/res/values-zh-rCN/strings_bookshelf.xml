@@ -107,8 +107,7 @@
     <string name="book_detail_language">语言</string>
     <string name="book_detail_subjects">标签</string>
     <string name="book_detail_rights">版权</string>
-    <string name="book_detail_expand_all_chapters">展开全部 %1$d 章</string>
-    <string name="book_detail_collapse_chapters">收起目录</string>
+    <string name="book_detail_toc_view_all">查看全部 %1$d 章</string>
     <string name="book_detail_reading_now">阅读中</string>
     <string name="book_detail_progress_percent">进度：%1$d%%</string>
     <string name="book_detail_last_read">上次阅读：%1$s</string>

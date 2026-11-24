@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -231,30 +233,7 @@ fun TocPane(
 
     val listOverscrollEffect = rememberOverscrollEffect()
     val listNestedScrollConnection = rememberIsolatedNestedScrollConnection(listOverscrollEffect, isolateNestedScroll)
-
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val guideLineColor = remember(primaryColor) { primaryColor.copy(alpha = 0.22f) }
-    val dividerLineColor = remember(primaryColor) { primaryColor.copy(alpha = 0.25f) }
-
-    val typography = MaterialTheme.typography
-    val chapterTextStyle = remember(typography) {
-        typography.bodyLarge.copy(
-            platformStyle = PlatformTextStyle(includeFontPadding = false),
-            lineHeightStyle = LineHeightStyle(
-                alignment = LineHeightStyle.Alignment.Center,
-                trim = LineHeightStyle.Trim.Both
-            )
-        )
-    }
-    val sectionHeaderTextStyle = remember(typography) {
-        typography.labelLarge.copy(
-            platformStyle = PlatformTextStyle(includeFontPadding = false),
-            lineHeightStyle = LineHeightStyle(
-                alignment = LineHeightStyle.Alignment.Center,
-                trim = LineHeightStyle.Trim.Both
-            )
-        )
-    }
+    val visualSpec = rememberTocRowVisualSpec()
 
     Box(modifier = modifier) {
         LazyColumn(
@@ -266,24 +245,12 @@ fun TocPane(
                 .nestedScroll(listNestedScrollConnection)
         ) {
             items(flatItems, key = { it.node.id }) { item ->
-                val node = item.node
-                val targetIndex = node.targetChapterIndex
-                if (targetIndex == null) {
-                    TocSectionDivider(
-                        title = node.title,
-                        textStyle = sectionHeaderTextStyle,
-                        dividerLineColor = dividerLineColor
-                    )
-                } else {
-                    TocChapterRow(
-                        title = node.title,
-                        visualDepth = item.visualDepth,
-                        isCurrent = targetIndex == currentChapterIndex,
-                        textStyle = chapterTextStyle,
-                        guideLineColor = guideLineColor,
-                        onClick = { onSelectChapter(targetIndex) }
-                    )
-                }
+                TocFlatRow(
+                    item = item,
+                    currentChapterIndex = currentChapterIndex,
+                    visualSpec = visualSpec,
+                    onSelectChapter = onSelectChapter
+                )
             }
         }
 
@@ -309,6 +276,37 @@ fun TocPane(
                         modifier = Modifier.size(20.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 非滚动静态目录列表，用于在外层滚动容器内直接渲染少量预览项，避免同向嵌套滚动冲突。
+ */
+@Composable
+fun TocPreviewList(
+    items: List<FlatTocItem>,
+    currentChapterIndex: Int,
+    onSelectChapter: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp)
+) {
+    val visualSpec = rememberTocRowVisualSpec()
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(contentPadding)
+    ) {
+        items.forEach { item ->
+            key(item.node.id) {
+                TocFlatRow(
+                    item = item,
+                    currentChapterIndex = currentChapterIndex,
+                    visualSpec = visualSpec,
+                    onSelectChapter = onSelectChapter
+                )
             }
         }
     }
@@ -369,6 +367,66 @@ fun TopNodeRail(
 // endregion
 
 // region 2. 列表项子组件与平滑定位算子 (Layer 2 - Rows & Scroll Operators)
+
+private data class TocRowVisualSpec(
+    val chapterTextStyle: TextStyle,
+    val sectionHeaderTextStyle: TextStyle,
+    val guideLineColor: Color,
+    val dividerLineColor: Color
+)
+
+@Composable
+private fun rememberTocRowVisualSpec(): TocRowVisualSpec {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val typography = MaterialTheme.typography
+    return remember(primaryColor, typography) {
+        TocRowVisualSpec(
+            chapterTextStyle = typography.bodyLarge.copy(
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.Both
+                )
+            ),
+            sectionHeaderTextStyle = typography.labelLarge.copy(
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.Both
+                )
+            ),
+            guideLineColor = primaryColor.copy(alpha = 0.22f),
+            dividerLineColor = primaryColor.copy(alpha = 0.25f)
+        )
+    }
+}
+
+@Composable
+private fun TocFlatRow(
+    item: FlatTocItem,
+    currentChapterIndex: Int,
+    visualSpec: TocRowVisualSpec,
+    onSelectChapter: (Int) -> Unit
+) {
+    val node = item.node
+    val targetIndex = node.targetChapterIndex
+    if (targetIndex == null) {
+        TocSectionDivider(
+            title = node.title,
+            textStyle = visualSpec.sectionHeaderTextStyle,
+            dividerLineColor = visualSpec.dividerLineColor
+        )
+    } else {
+        TocChapterRow(
+            title = node.title,
+            visualDepth = item.visualDepth,
+            isCurrent = targetIndex == currentChapterIndex,
+            textStyle = visualSpec.chapterTextStyle,
+            guideLineColor = visualSpec.guideLineColor,
+            onClick = { onSelectChapter(targetIndex) }
+        )
+    }
+}
 
 @Composable
 private fun TocSectionDivider(

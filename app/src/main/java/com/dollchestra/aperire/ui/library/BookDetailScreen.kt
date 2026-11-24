@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -42,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Category
@@ -118,6 +120,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookImportOrigin
+import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.resolveImportOrigin
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
@@ -127,19 +130,24 @@ import com.dollchestra.aperire.ui.components.book.BookCardDefaults
 import com.dollchestra.aperire.ui.components.book.BookCover
 import com.dollchestra.aperire.ui.components.book.CoverBlurBackdrop
 import com.dollchestra.aperire.ui.components.book.CoverBlurScrim
+import com.dollchestra.aperire.ui.components.book.FlatTocItem
 import com.dollchestra.aperire.ui.components.book.TocPane
+import com.dollchestra.aperire.ui.components.book.TocPreviewList
 import com.dollchestra.aperire.ui.components.book.TopNodeRail
 import com.dollchestra.aperire.ui.components.book.rememberTocNavigationState
 import com.dollchestra.aperire.ui.components.book.resolveCoverFile
 import com.dollchestra.aperire.ui.components.book.resolveCoverTargetSizePx
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireInWindowModalSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItemVariant
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
+import com.dollchestra.aperire.ui.designsystem.kit.LocalSegmentedShape
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
@@ -173,6 +181,8 @@ private val HEADER_INFO_START_PADDING = 12.dp
 private val SHEET_PINNED_GAP = 12.dp
 private val HERO_COVER_WIDTH = 128.dp
 private val HERO_TOP_PADDING = 60.dp
+private const val TOC_PREVIEW_LIMIT = 5
+private const val TOC_SHEET_HEIGHT_FRACTION = 0.85f
 
 sealed interface BookDetailAction {
     data object Back : BookDetailAction
@@ -315,6 +325,7 @@ fun BookDetailContent(
     var showPurgeDialog by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var showCreateCategorySheet by remember { mutableStateOf(false) }
+    var showFullTocSheet by remember { mutableStateOf(false) }
 
     if (showResetDialog) {
         AperireConfirmDialog(
@@ -602,6 +613,7 @@ fun BookDetailContent(
                                 onToggleDescription = { handleToggleDescription() },
                                 onToggleBookmarks = { onAction(BookDetailAction.ToggleBookmarks) },
                                 onSelectChapter = { index -> onAction(BookDetailAction.OpenChapter(index)) },
+                                onOpenFullToc = { showFullTocSheet = true },
                                 onDeleteBookmark = { bookmarkId -> onAction(BookDetailAction.DeleteBookmark(bookmarkId)) },
                                 onOpenCategoryEditor = { showCategoryDialog = true },
                                 onCopyText = { label, text -> onAction(BookDetailAction.CopyText(label, text)) },
@@ -664,6 +676,19 @@ fun BookDetailContent(
                             }
                         },
                         modifier = Modifier.fillMaxSize()
+                    )
+
+                    BookDetailTocSheet(
+                        visible = showFullTocSheet,
+                        tocTree = loadState.tocTree,
+                        flatItems = loadState.flatItems,
+                        totalChapters = loadState.totalChapters,
+                        currentChapterIndex = loadState.progress?.resumeChapterIndex ?: 0,
+                        onSelectChapter = { index ->
+                            showFullTocSheet = false
+                            onAction(BookDetailAction.OpenChapter(index))
+                        },
+                        onDismiss = { showFullTocSheet = false }
                     )
                 }
             }
@@ -1100,6 +1125,7 @@ private fun BookDetailSheet(
     onToggleDescription: () -> Unit,
     onToggleBookmarks: () -> Unit,
     onSelectChapter: (Int) -> Unit,
+    onOpenFullToc: () -> Unit,
     onDeleteBookmark: (Long) -> Unit,
     onOpenCategoryEditor: () -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
@@ -1113,11 +1139,14 @@ private fun BookDetailSheet(
     val hasStartedReading = progress != null &&
         (progress.resumeChapterIndex > 0 || progress.resumeCharOffset > 0 || progress.readProgressPercent > 0f)
 
-    val tocNavigationState = rememberTocNavigationState(
-        flatItems = loadState.flatItems,
-        topNodes = loadState.tocTree,
-        currentChapterIndex = resumeChapterIndex
-    )
+    val previewTocItems = remember(loadState.flatItems, resumeChapterIndex) {
+        selectTocPreviewItems(
+            flatItems = loadState.flatItems,
+            currentChapterIndex = resumeChapterIndex,
+            limit = TOC_PREVIEW_LIMIT
+        )
+    }
+    val hasMoreTocItems = loadState.flatItems.size > TOC_PREVIEW_LIMIT
 
     val descriptionText = book.description.orEmpty()
     val hasMetadataSection = descriptionText.isNotBlank() ||
@@ -1399,39 +1428,57 @@ private fun BookDetailSheet(
                         )
                     }
 
-                    if (tocNavigationState.showTopRail) {
-                        item(key = "toc_top_rail") {
-                            TopNodeRail(
-                                navigationState = tocNavigationState,
-                                modifier = Modifier.padding(bottom = 6.dp)
-                            )
-                        }
-                    }
+                    if (previewTocItems.isNotEmpty()) {
+                        item(key = "toc_group") {
+                            SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                                item(key = "toc_preview") {
+                                    val segmentShape = LocalSegmentedShape.current ?: CardShape
+                                    Surface(
+                                        shape = segmentShape,
+                                        color = defaultSegmentedContainerColor(),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        TocPreviewList(
+                                            items = previewTocItems,
+                                            currentChapterIndex = resumeChapterIndex,
+                                            onSelectChapter = onSelectChapter,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
 
-                    if (loadState.flatItems.isNotEmpty()) {
-                        item(key = "toc_card") {
-                            val cardHeight = if (loadState.flatItems.size < 8) {
-                                (loadState.flatItems.size * 44 + 16).dp
-                            } else {
-                                360.dp
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(cardHeight)
-                                    .clip(CardShape)
-                                    .background(MaterialTheme.colorScheme.surfaceBright)
-                            ) {
-                                TocPane(
-                                    flatItems = loadState.flatItems,
-                                    currentChapterIndex = resumeChapterIndex,
-                                    onSelectChapter = onSelectChapter,
-                                    navigationState = tocNavigationState,
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                                    showLocateFab = false,
-                                    isolateNestedScroll = false,
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                                if (hasMoreTocItems) {
+                                    item(key = "toc_view_all") {
+                                        ExpressiveSegmentedListItem(
+                                            selected = false,
+                                            onClick = onOpenFullToc,
+                                            content = {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.Center,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(
+                                                            R.string.book_detail_toc_view_all,
+                                                            loadState.totalChapters
+                                                        ),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1632,6 +1679,93 @@ private fun BookDetailSheet(
             }
         }
     }
+}
+
+@Composable
+private fun BookDetailTocSheet(
+    visible: Boolean,
+    tocTree: List<TocNode>,
+    flatItems: List<FlatTocItem>,
+    totalChapters: Int,
+    currentChapterIndex: Int,
+    onSelectChapter: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AperireInWindowModalSheet(
+        visible = visible,
+        heightFraction = TOC_SHEET_HEIGHT_FRACTION,
+        onDismiss = onDismiss
+    ) {
+        val tocNavigationState = rememberTocNavigationState(
+            flatItems = flatItems,
+            topNodes = tocTree,
+            currentChapterIndex = currentChapterIndex
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.book_detail_section_toc),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.book_total_chapters, totalChapters),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    maxLines = 1
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            if (tocNavigationState.showTopRail) {
+                TopNodeRail(
+                    navigationState = tocNavigationState,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+            }
+
+            TocPane(
+                flatItems = flatItems,
+                currentChapterIndex = currentChapterIndex,
+                onSelectChapter = onSelectChapter,
+                navigationState = tocNavigationState,
+                showLocateFab = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
+        }
+    }
+}
+
+private fun selectTocPreviewItems(
+    flatItems: List<FlatTocItem>,
+    currentChapterIndex: Int,
+    limit: Int
+): List<FlatTocItem> {
+    if (flatItems.size <= limit) return flatItems
+    val currentPos = flatItems.indexOfFirst { it.node.targetChapterIndex == currentChapterIndex }
+    val start = if (currentPos <= 1) {
+        0
+    } else {
+        (currentPos - 1).coerceIn(0, flatItems.size - limit)
+    }
+    return flatItems.subList(start, start + limit)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

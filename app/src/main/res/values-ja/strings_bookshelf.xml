@@ -107,8 +107,7 @@
     <string name="book_detail_language">言語</string>
     <string name="book_detail_subjects">タグ</string>
     <string name="book_detail_rights">著作権</string>
-    <string name="book_detail_expand_all_chapters">全 %1$d 章を展開</string>
-    <string name="book_detail_collapse_chapters">目次を折りたたむ</string>
+    <string name="book_detail_toc_view_all">全 %1$d 章を表示</string>
     <string name="book_detail_reading_now">読書中</string>
     <string name="book_detail_progress_percent">進捗：%1$d%%</string>
     <string name="book_detail_last_read">前回の読書：%1$s</string>

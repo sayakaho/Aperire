@@ -110,8 +110,7 @@
     <string name="book_detail_language">Language</string>
     <string name="book_detail_subjects">Tags</string>
     <string name="book_detail_rights">Copyright</string>
-    <string name="book_detail_expand_all_chapters">Expand all %1$d chapters</string>
-    <string name="book_detail_collapse_chapters">Collapse table of contents</string>
+    <string name="book_detail_toc_view_all">View all %1$d chapters</string>
     <string name="book_detail_reading_now">Reading</string>
     <string name="book_detail_progress_percent">Progress: %1$d%%</string>
     <string name="book_detail_last_read">Last read: %1$s</string>
