@@ -6,6 +6,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Merge
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
@@ -14,6 +15,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,7 +41,9 @@ sealed interface BookshelfSettingsAction {
     data class ToggleShowProgressIndicator(val enabled: Boolean) : BookshelfSettingsAction
     data class ToggleShowCardShadow(val enabled: Boolean) : BookshelfSettingsAction
     data class ToggleShowCategoryCount(val enabled: Boolean) : BookshelfSettingsAction
+    data class ToggleMergeCjkVariants(val enabled: Boolean) : BookshelfSettingsAction
     data object NavigateToCategoryManagement : BookshelfSettingsAction
+    data object NavigateToGroupAliasManagement : BookshelfSettingsAction
     data object NavigateBack : BookshelfSettingsAction
 }
 
@@ -48,6 +52,7 @@ fun BookshelfSettingsScreen(
     viewModel: BookshelfSettingsViewModel,
     onBack: () -> Unit,
     onNavigateToCategoryManagement: () -> Unit,
+    onNavigateToGroupAliasManagement: () -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
@@ -57,6 +62,7 @@ fun BookshelfSettingsScreen(
             when (action) {
                 BookshelfSettingsAction.NavigateBack -> onBack()
                 BookshelfSettingsAction.NavigateToCategoryManagement -> onNavigateToCategoryManagement()
+                BookshelfSettingsAction.NavigateToGroupAliasManagement -> onNavigateToGroupAliasManagement()
                 is BookshelfSettingsAction.SelectViewMode -> viewModel.setViewMode(action.mode)
                 is BookshelfSettingsAction.ToggleDirectReading -> viewModel.setDirectReading(action.enabled)
                 is BookshelfSettingsAction.ToggleSkeuomorphicCover -> viewModel.setSkeuomorphicCover(action.enabled)
@@ -66,6 +72,7 @@ fun BookshelfSettingsScreen(
                 is BookshelfSettingsAction.ToggleShowProgressIndicator -> viewModel.setShowProgressIndicator(action.enabled)
                 is BookshelfSettingsAction.ToggleShowCardShadow -> viewModel.setShowCardShadow(action.enabled)
                 is BookshelfSettingsAction.ToggleShowCategoryCount -> viewModel.setShowCategoryCount(action.enabled)
+                is BookshelfSettingsAction.ToggleMergeCjkVariants -> viewModel.setMergeCjkVariants(action.enabled)
             }
         }
     )
@@ -195,6 +202,40 @@ fun BookshelfSettingsContent(
                                 subtitle = stringResource(R.string.bookshelf_settings_manage_categories_desc),
                                 icon = Icons.Default.Category,
                                 onClick = { onAction(BookshelfSettingsAction.NavigateToCategoryManagement) }
+                            )
+                        }
+                    }
+                }
+
+                // 3. 分组与搜索
+                section(
+                    keyPrefix = "bookshelf_grouping",
+                    titleRes = R.string.bookshelf_settings_grouping_title,
+                ) {
+                    segmentedGroup {
+                        item(key = "mergeCjkVariants") {
+                            SegmentedSwitchItem(
+                                title = stringResource(R.string.bookshelf_settings_merge_cjk_variants),
+                                subtitle = stringResource(R.string.bookshelf_settings_merge_cjk_variants_desc),
+                                checked = settings.mergeCjkVariants,
+                                onCheckedChange = { onAction(BookshelfSettingsAction.ToggleMergeCjkVariants(it)) }
+                            )
+                        }
+
+                        item(key = "manageGroupAliases") {
+                            SegmentedNavigationItem(
+                                title = stringResource(R.string.bookshelf_settings_group_aliases),
+                                subtitle = if (settings.groupAliasRules.isEmpty()) {
+                                    stringResource(R.string.bookshelf_settings_group_aliases_desc)
+                                } else {
+                                    pluralStringResource(
+                                        R.plurals.bookshelf_settings_group_aliases_count,
+                                        settings.groupAliasRules.size,
+                                        settings.groupAliasRules.size
+                                    )
+                                },
+                                icon = Icons.Default.Merge,
+                                onClick = { onAction(BookshelfSettingsAction.NavigateToGroupAliasManagement) }
                             )
                         }
                     }

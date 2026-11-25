@@ -70,6 +70,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Merge
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.Info
@@ -80,8 +81,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -161,7 +164,10 @@ import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.ui.components.category.CategoryAssignmentDialog
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
+import com.dollchestra.aperire.ui.components.library.MergeGroupsSheet
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
+import com.dollchestra.aperire.domain.library.GroupAliasScope
+import com.dollchestra.aperire.domain.library.toAliasScope
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireHeaderFeatherOverlay
@@ -231,6 +237,11 @@ sealed interface BookshelfAction {
         val selectAfterCreate: Boolean = true
     ) : BookshelfAction
     data class SetBooksCategories(val bookIds: Set<Long>, val categoryIds: List<Long>) : BookshelfAction
+    data class MergeGroups(
+        val scope: GroupAliasScope,
+        val canonicalName: String,
+        val sourceNames: List<String>
+    ) : BookshelfAction
     data class DeleteBooks(val bookIds: Set<Long>) : BookshelfAction
     data class SetGroupBy(val groupBy: BookshelfGroupBy) : BookshelfAction
     data class SetSortBy(val sortBy: BookshelfSortBy) : BookshelfAction
@@ -265,6 +276,17 @@ internal sealed interface BookshelfModal {
         init {
             require(bookIds.isNotEmpty()) {
                 "DeleteConfirm requires non-empty bookIds"
+            }
+        }
+    }
+
+    data class MergeGroups(
+        val scope: GroupAliasScope,
+        val groups: List<BookGroup>
+    ) : BookshelfModal {
+        init {
+            require(groups.size >= 2) {
+                "MergeGroups requires at least two groups"
             }
         }
     }
@@ -316,6 +338,16 @@ internal fun BookshelfInteractionState.reconcile(
                 else BookshelfModal.DeleteConfirm(validModalIds)
             }
         }
+        is BookshelfModal.MergeGroups -> {
+            if (prunedSelection.isEmpty()) {
+                BookshelfModal.None
+            } else {
+                val stillValid = modal.groups.all { group ->
+                    group.books.isNotEmpty() && group.books.all { it.id in prunedSelection }
+                }
+                if (stillValid) modal else BookshelfModal.None
+            }
+        }
     }
     return BookshelfInteractionState(
         selectedBookIds = prunedSelection,
@@ -333,7 +365,8 @@ private fun BookshelfInteractionState.withUpdatedSelection(
             if (modal.returnToSelectionIds == null) modal else BookshelfModal.None
         }
         is BookshelfModal.CategoryAssignment,
-        is BookshelfModal.DeleteConfirm -> BookshelfModal.None
+        is BookshelfModal.DeleteConfirm,
+        is BookshelfModal.MergeGroups -> BookshelfModal.None
     }
     return BookshelfInteractionState(
         selectedBookIds = nextSelected,
@@ -410,6 +443,14 @@ internal fun BookshelfInteractionState.openDeleteConfirm(
         selectedBookIds = snapshot,
         activeModal = BookshelfModal.DeleteConfirm(snapshot)
     )
+}
+
+internal fun BookshelfInteractionState.openMergeGroups(
+    scope: GroupAliasScope,
+    groups: List<BookGroup>
+): BookshelfInteractionState {
+    if (groups.size < 2 || selectedBookIds.isEmpty()) return this
+    return copy(activeModal = BookshelfModal.MergeGroups(scope = scope, groups = groups))
 }
 
 internal fun BookshelfInteractionState.openAddCategoryFromAssignment(): BookshelfInteractionState {
@@ -536,6 +577,24 @@ fun BookshelfScreen(
                         )
                     }
                 }
+                is BookshelfAction.MergeGroups -> {
+                    coroutineScope.launch {
+                        val previousRules = viewModel.mergeGroups(
+                            scope = action.scope,
+                            canonicalName = action.canonicalName,
+                            sourceNames = action.sourceNames
+                        )
+                        val result = snackbarHostState.showSnackbar(
+                            message = context.getString(R.string.bookshelf_merge_groups_success, action.canonicalName),
+                            actionLabel = context.getString(R.string.bookshelf_merge_groups_undo),
+                            withDismissAction = true,
+                            duration = SnackbarDuration.Long
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.restoreGroupAliasRules(previousRules)
+                        }
+                    }
+                }
                 is BookshelfAction.DeleteBooks -> {
                     val count = action.bookIds.size
                     viewModel.deleteBooks(action.bookIds)
@@ -620,7 +679,7 @@ fun BookshelfContent(
         if (activeGroupKey == null) null
         else {
             val found = uiState.displayItems.filterIsInstance<BookshelfDisplayItem.Group>()
-                .find { it.group.type == activeGroupKey.type && it.group.name == activeGroupKey.name }
+                .find { it.group.type == activeGroupKey.type && it.group.key == activeGroupKey.key }
             found?.group
         }
     }
@@ -641,6 +700,21 @@ fun BookshelfContent(
     val selectedBookIds = reconciledState.selectedBookIds
     val isInSelectionMode = reconciledState.isInSelectionMode
     val activeModal = reconciledState.activeModal
+
+    val selectedMergeableGroups = remember(uiState.displayItems, selectedBookIds, currentActiveGroup, settings.groupBy) {
+        if (currentActiveGroup != null || selectedBookIds.isEmpty()) return@remember emptyList()
+        if (settings.groupBy.toAliasScope() == null) return@remember emptyList()
+        val groups = uiState.displayItems.filterIsInstance<BookshelfDisplayItem.Group>().map { it.group }
+        val fullySelected = groups.filter { group ->
+            group.books.isNotEmpty() && group.books.all { it.id in selectedBookIds }
+        }
+        val coveredBookIds = fullySelected.flatMapTo(HashSet()) { group -> group.books.map { it.id } }
+        if (fullySelected.size >= 2 && coveredBookIds == selectedBookIds) {
+            fullySelected
+        } else {
+            emptyList()
+        }
+    }
 
     // 缓存最后一次激活的分组，确保退出动画期间内容不闪白
     var cachedDetailGroup by remember { mutableStateOf<BookGroup?>(null) }
@@ -762,6 +836,13 @@ fun BookshelfContent(
                     interactionState = currentInteractionState.toggleSelectAll(targetBooks)
                 },
                 onOpenBookDetail = { bookId -> onAction(BookshelfAction.OpenBookDetail(bookId)) },
+                canMergeGroups = selectedMergeableGroups.size >= 2,
+                onOpenMergeGroups = {
+                    val scope = settings.groupBy.toAliasScope()
+                    if (scope != null && selectedMergeableGroups.size >= 2) {
+                        interactionState = currentInteractionState.openMergeGroups(scope, selectedMergeableGroups)
+                    }
+                },
                 onOpenCategoryAssignment = {
                     interactionState = currentInteractionState.openCategoryAssignment(currentValidBookIds)
                 },
@@ -1285,6 +1366,25 @@ fun BookshelfContent(
                 }
             )
         }
+        is BookshelfModal.MergeGroups -> {
+            MergeGroupsSheet(
+                scope = modal.scope,
+                groups = modal.groups,
+                onDismissRequest = {
+                    interactionState = currentInteractionState.dismissModal(currentValidBookIds)
+                },
+                onConfirm = { canonicalName, sourceNames ->
+                    onAction(
+                        BookshelfAction.MergeGroups(
+                            scope = modal.scope,
+                            canonicalName = canonicalName,
+                            sourceNames = sourceNames
+                        )
+                    )
+                    interactionState = currentInteractionState.completeModalAction()
+                }
+            )
+        }
         BookshelfModal.ViewOptionsBottomSheet -> {
             ViewOptionsBottomSheet(
                 groupBy = settings.groupBy,
@@ -1464,6 +1564,8 @@ private fun BookshelfTopBarActions(
     targetSelectableBooks: List<Book>,
     onSelectAllToggle: (targetBooks: List<Book>) -> Unit,
     onOpenBookDetail: (Long) -> Unit,
+    canMergeGroups: Boolean,
+    onOpenMergeGroups: () -> Unit,
     onOpenCategoryAssignment: () -> Unit,
     onOpenDeleteConfirm: () -> Unit,
     onOpenViewOptions: () -> Unit,
@@ -1544,6 +1646,26 @@ private fun BookshelfTopBarActions(
                             Icon(
                                 imageVector = Icons.Outlined.Info,
                                 contentDescription = stringResource(R.string.bookshelf_action_detail)
+                            )
+                        }
+                    }
+                }
+
+                if (canMergeGroups) {
+                    TooltipBox(
+                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                        tooltip = {
+                            PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
+                                Text(stringResource(R.string.bookshelf_action_merge_groups))
+                            }
+                        },
+                        state = rememberTooltipState()
+                    ) {
+                        IconButton(onClick = onOpenMergeGroups) {
+                            Icon(
+                                imageVector = Icons.Default.Merge,
+                                contentDescription = stringResource(R.string.bookshelf_action_merge_groups),
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
                     }

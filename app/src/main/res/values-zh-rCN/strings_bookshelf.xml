@@ -203,6 +203,46 @@
     <string name="bookshelf_settings_category_delete_title">删除分类</string>
     <string name="bookshelf_settings_category_delete_confirm">确定删除分类「%1$s」吗？分类下的书籍不会被移除。</string>
     <string name="bookshelf_settings_category_drag_handle">长按拖动排序</string>
+    <string name="bookshelf_settings_grouping_title">分组与搜索</string>
+    <string name="bookshelf_settings_merge_cjk_variants">合并简繁与日文汉字</string>
+    <string name="bookshelf_settings_merge_cjk_variants_desc">在作者、系列分组与搜索中归并简繁体与日文汉字，如「川原砾」与「川原礫」</string>
+    <string name="bookshelf_settings_group_aliases">分组别名</string>
+    <string name="bookshelf_settings_group_aliases_desc">手动合并跨语种或不同译名的作者与系列</string>
+    <plurals name="bookshelf_settings_group_aliases_count">
+        <item quantity="other">已配置 %1$d 条</item>
+    </plurals>
+    <string name="bookshelf_alias_add_action">新建规则</string>
+    <string name="bookshelf_alias_add_title">新建别名规则</string>
+    <string name="bookshelf_alias_edit_title">编辑别名规则</string>
+    <string name="bookshelf_alias_save">保存</string>
+    <string name="bookshelf_alias_empty_title">暂无别名规则</string>
+    <string name="bookshelf_alias_empty_desc">合并不同笔名或跨语种译名，不改动原书元数据</string>
+    <string name="bookshelf_alias_canonical_label">主名称</string>
+    <string name="bookshelf_alias_canonical_author_hint">如：晓夏目</string>
+    <string name="bookshelf_alias_canonical_series_hint">如：为美好的世界献上祝福</string>
+    <string name="bookshelf_alias_list_label">合并别名</string>
+    <string name="bookshelf_alias_input_label">添加别名</string>
+    <string name="bookshelf_alias_input_author_hint">输入或点选书库已有作者</string>
+    <string name="bookshelf_alias_input_series_hint">输入或点选书库已有系列</string>
+    <string name="bookshelf_alias_add_chip">添加别名</string>
+    <string name="bookshelf_alias_conflict_error">与现有规则「%1$s」冲突</string>
+    <plurals name="bookshelf_alias_preview_matched_books">
+        <item quantity="other">将合并当前书库中的 %1$d 本书</item>
+    </plurals>
+    <string name="bookshelf_alias_preview_no_match_yet">当前书库暂未命中书籍，后续导入自动生效</string>
+    <plurals name="bookshelf_alias_matched_count_short">
+        <item quantity="other">%1$d 本</item>
+    </plurals>
+    <string name="bookshelf_alias_delete_title">删除别名规则</string>
+    <string name="bookshelf_alias_delete_confirm">确定删除规则「%1$s」吗？原书元数据不会被修改。</string>
+    <string name="bookshelf_action_merge_groups">合并分组</string>
+    <string name="bookshelf_merge_groups_author_title">合并作者分组</string>
+    <string name="bookshelf_merge_groups_series_title">合并系列分组</string>
+    <string name="bookshelf_merge_groups_pick_canonical">选择或自定义合并后的主名称</string>
+    <string name="bookshelf_merge_groups_preview">将 %1$d 个分组共 %2$d 本书合并至「%3$s」</string>
+    <string name="bookshelf_merge_groups_confirm">合并</string>
+    <string name="bookshelf_merge_groups_success">已合并至「%1$s」</string>
+    <string name="bookshelf_merge_groups_undo">撤销</string>
 
     <!-- 图书导入与目录扫描 (Bookshelf Import & Scan) -->
     <string name="bookshelf_import_cd">导入书籍</string>

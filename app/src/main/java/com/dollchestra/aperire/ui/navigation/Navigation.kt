@@ -96,6 +96,8 @@ import com.dollchestra.aperire.ui.settings.BookshelfSettingsScreen
 import com.dollchestra.aperire.ui.settings.BookshelfSettingsViewModel
 import com.dollchestra.aperire.ui.settings.CategoryManagementScreen
 import com.dollchestra.aperire.ui.settings.CategoryManagementViewModel
+import com.dollchestra.aperire.ui.settings.GroupAliasManagementScreen
+import com.dollchestra.aperire.ui.settings.GroupAliasManagementViewModel
 import com.dollchestra.aperire.ui.settings.CustomCssEditorScreen
 import com.dollchestra.aperire.ui.settings.LicensesScreen
 import com.dollchestra.aperire.ui.settings.PalettePreviewScreen
@@ -1350,6 +1352,7 @@ private fun RegularRoute.isSettingsSubRoute(): Boolean = when (this) {
     PalettePreviewRoute,
     BookshelfSettingsRoute,
     CategoryManagementRoute,
+    GroupAliasManagementRoute,
     StorageSettingsRoute,
     BookManagementSettingsRoute,
     ReaderSettingsRoute,
@@ -1477,6 +1480,7 @@ private fun RenderRegularDestination(
                         viewModel = bookshelfSettingsViewModel,
                         onBack = popBackStack,
                         onNavigateToCategoryManagement = { navigateTo(CategoryManagementRoute) },
+                        onNavigateToGroupAliasManagement = { navigateTo(GroupAliasManagementRoute) },
                     )
                 }
 
@@ -1484,6 +1488,14 @@ private fun RenderRegularDestination(
                     val categoryManagementViewModel: CategoryManagementViewModel = viewModel()
                     CategoryManagementScreen(
                         viewModel = categoryManagementViewModel,
+                        onBack = popBackStack,
+                    )
+                }
+
+                GroupAliasManagementRoute -> {
+                    val groupAliasManagementViewModel: GroupAliasManagementViewModel = viewModel()
+                    GroupAliasManagementScreen(
+                        viewModel = groupAliasManagementViewModel,
                         onBack = popBackStack,
                     )
                 }

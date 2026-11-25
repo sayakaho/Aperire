@@ -91,4 +91,9 @@ class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(ap
         transform = { copy(showCategoryCount = showCount) },
         persist = { settingsStore.updateShowCategoryCount(showCount) },
     )
+
+    fun setMergeCjkVariants(enabled: Boolean) = updateOptimistic(
+        transform = { copy(mergeCjkVariants = enabled) },
+        persist = { settingsStore.updateMergeCjkVariants(enabled) },
+    )
 }

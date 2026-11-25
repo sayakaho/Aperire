@@ -66,6 +66,7 @@ class BookshelfTest {
         assertEquals(BookshelfSortBy.DateAdded, defaultSettings.sortBy)
         assertEquals(BookshelfSortOrder.Descending, defaultSettings.sortOrder)
         assertFalse(defaultSettings.showCategoryCount)
+        assertTrue(defaultSettings.mergeCjkVariants)
     }
 
     @Test
@@ -401,5 +402,236 @@ class BookshelfTest {
         assertEquals(R.string.search_filter_status_finished, BookshelfReadingStatusFilter.Finished.labelRes)
         assertEquals(R.string.search_filter_origin_local, BookshelfOriginFilter.Local.labelRes)
         assertEquals(R.string.search_filter_origin_cloud, BookshelfOriginFilter.Cloud.labelRes)
+    }
+
+    @Test
+    fun foldCjkVariants_foldsLightNovelTraditionalAndJapaneseKanjiIdempotently() {
+        val equivalenceGroups = listOf(
+            listOf("川原砾", "川原礫"),
+            listOf("丸户史明", "丸戶史明", "丸戸史明"),
+            listOf("樱庭一树", "櫻庭一樹", "桜庭一樹"),
+            listOf("米泽穗信", "米澤穂信", "米沢穂信"),
+            listOf("镰池和马", "鎌池和馬", "鐮池和馬"),
+            listOf("渡边", "渡邊", "渡辺", "渡邉"),
+            listOf("黑田", "黒田"),
+            listOf("刀剑神域", "刀劍神域", "刀剣神域"),
+            listOf("无职转生", "無職轉生", "無職転生"),
+            listOf("樱花庄", "櫻花莊", "桜花荘")
+        )
+
+        for (group in equivalenceGroups) {
+            val folded = group.map(::foldCjkVariants)
+            assertEquals("Expected same folded key for $group", 1, folded.toSet().size)
+            for (value in folded) {
+                assertEquals(value, foldCjkVariants(value))
+            }
+        }
+    }
+
+    @Test
+    fun normalizeBookshelfGroupKey_handlesWhitespaceRoleDecorationsAndToggle() {
+        assertEquals(
+            normalizeBookshelfGroupKey("川原砾", mergeCjkVariants = true, stripCreatorRoles = true),
+            normalizeBookshelfGroupKey("著：川原　礫（著）", mergeCjkVariants = true, stripCreatorRoles = true)
+        )
+        assertEquals(
+            normalizeBookshelfGroupKey("川原礫", mergeCjkVariants = false, stripCreatorRoles = true),
+            normalizeBookshelfGroupKey("川原 礫 著", mergeCjkVariants = false, stripCreatorRoles = true)
+        )
+        assertFalse(
+            normalizeBookshelfGroupKey("川原砾", mergeCjkVariants = false, stripCreatorRoles = true) ==
+                normalizeBookshelfGroupKey("川原礫", mergeCjkVariants = false, stripCreatorRoles = true)
+        )
+        assertEquals(
+            "reki kawahara",
+            normalizeBookshelfGroupKey("  Reki   Kawahara ", mergeCjkVariants = true, stripCreatorRoles = true)
+        )
+    }
+
+    @Test
+    fun buildBookshelfDisplayItems_mergesAuthorAndSeriesVariantsAndPicksCanonicalDisplayName() {
+        val books = listOf(
+            Book(id = 1L, title = "SAO 1", author = "川原砾", series = "刀剑神域", seriesPosition = 1f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
+            Book(id = 2L, title = "SAO 2", author = "川原砾", series = "刀劍神域", seriesPosition = 2f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
+            Book(id = 3L, title = "SAO 3", author = "川原 礫（著）", series = "刀剣神域", seriesPosition = 3f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
+            Book(id = 4L, title = "丸户 1", author = "丸戸史明", series = "路人女主", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
+            Book(id = 5L, title = "丸户 2", author = "丸戶史明", series = "路人女主", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)
+        )
+
+        val mergedAuthorItems = buildBookshelfDisplayItems(
+            books = books,
+            settings = BookshelfSettings(groupBy = BookshelfGroupBy.Author, mergeCjkVariants = true),
+            preferSimplifiedDisplay = true
+        ).filterIsInstance<BookshelfDisplayItem.Group>()
+
+        assertEquals(2, mergedAuthorItems.size)
+        val kawaharaGroup = mergedAuthorItems.first { it.group.books.any { b -> b.id == 1L } }.group
+        assertEquals("川原砾", kawaharaGroup.name)
+        assertEquals(3, kawaharaGroup.bookCount)
+        assertEquals("川原砾", kawaharaGroup.key)
+
+        val marutoGroup = mergedAuthorItems.first { it.group.books.any { b -> b.id == 4L } }.group
+        assertEquals(2, marutoGroup.bookCount)
+        // 组内均为非简体写法时，展示名必须来自原书真实写法而非折叠键
+        assertTrue(marutoGroup.name == "丸戸史明" || marutoGroup.name == "丸戶史明")
+
+        val splitAuthorItems = buildBookshelfDisplayItems(
+            books = books,
+            settings = BookshelfSettings(groupBy = BookshelfGroupBy.Author, mergeCjkVariants = false),
+            preferSimplifiedDisplay = true
+        ).filterIsInstance<BookshelfDisplayItem.Group>()
+        assertEquals(4, splitAuthorItems.size)
+
+        val mergedSeriesItems = buildBookshelfDisplayItems(
+            books = books,
+            settings = BookshelfSettings(groupBy = BookshelfGroupBy.Series, mergeCjkVariants = true),
+            preferSimplifiedDisplay = true
+        ).filterIsInstance<BookshelfDisplayItem.Group>()
+        assertEquals(2, mergedSeriesItems.size)
+        val saoGroup = mergedSeriesItems.first { it.group.books.any { b -> b.id == 1L } }.group
+        assertEquals("刀剑神域", saoGroup.name)
+        assertEquals(listOf(1L, 2L, 3L), saoGroup.books.map { it.id })
+    }
+
+    @Test
+    fun searchAndSuggestions_respectMergeCjkVariantsSetting() {
+        val jpBook = Book(
+            id = 1L,
+            title = "氷菓",
+            author = "米沢 穂信",
+            series = "〈古典部〉シリーズ",
+            fileUri = "",
+            fileSize = 1,
+            charset = "UTF-8",
+            totalChapters = 1
+        )
+        val cnBook = Book(
+            id = 2L,
+            title = "冰菓",
+            author = "米泽穗信",
+            series = "古典部",
+            fileUri = "",
+            fileSize = 1,
+            charset = "UTF-8",
+            totalChapters = 1
+        )
+
+        assertTrue(jpBook.matchesBookshelfQuery("米泽穗信", mergeCjkVariants = true))
+        assertTrue(jpBook.matchesBookshelfQuery("冰菓", mergeCjkVariants = true))
+        assertFalse(jpBook.matchesBookshelfQuery("米泽穗信", mergeCjkVariants = false))
+
+        val mergedSuggestions = buildBookshelfSearchSuggestions(
+            matchedBooks = listOf(jpBook, cnBook),
+            query = "米泽",
+            mergeCjkVariants = true,
+            preferSimplifiedDisplay = true
+        )
+        assertEquals(
+            listOf(BookshelfSearchSuggestion(BookshelfSearchSuggestionKind.Author, "米泽穗信")),
+            mergedSuggestions
+        )
+    }
+
+    @Test
+    fun groupAliasRule_mergesCrossScriptAuthorsAndSeriesWithCanonicalOverrideAndBidirectionalSearch() {
+        val authorRule = GroupAliasRule(
+            id = "rule-akatsuki",
+            scope = GroupAliasScope.Author,
+            canonicalName = "晓夏目",
+            aliases = listOf("暁なつめ", "Natsume Akatsuki")
+        )
+        val seriesRule = GroupAliasRule(
+            id = "rule-mushoku",
+            scope = GroupAliasScope.Series,
+            canonicalName = "无职转生",
+            aliases = listOf("無職転生 ～異世界行ったら本気だす～")
+        )
+
+        val books = listOf(
+            Book(id = 1L, title = "このすば 1", author = "暁 なつめ（著）", series = "このすば", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
+            Book(id = 2L, title = "このすば 2", author = "暁なつめ", series = "このすば", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
+            Book(id = 3L, title = "美好世界 3", author = "曉夏目", series = "美好世界", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
+            Book(id = 4L, title = "KonoSuba 4", author = "Natsume Akatsuki", series = "KonoSuba", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
+            Book(id = 5L, title = "无职 1", author = "不讲理不求人", series = "無職転生 ～異世界行ったら本気だす～", seriesPosition = 1f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
+            Book(id = 6L, title = "无职 2", author = "不讲理不求人", series = "无职转生", seriesPosition = 2f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)
+        )
+
+        val settings = BookshelfSettings(
+            groupBy = BookshelfGroupBy.Author,
+            mergeCjkVariants = true,
+            groupAliasRules = listOf(authorRule, seriesRule)
+        )
+        val authorGroups = buildBookshelfDisplayItems(books, settings)
+            .filterIsInstance<BookshelfDisplayItem.Group>()
+            .map { it.group }
+
+        val akatsukiGroup = authorGroups.first { it.key == "alias:rule-akatsuki" }
+        // 用户指定主名优先于组内频次（即便 暁なつめ 占多数）
+        assertEquals("晓夏目", akatsukiGroup.name)
+        assertEquals(4, akatsukiGroup.bookCount)
+
+        val seriesGroups = buildBookshelfDisplayItems(
+            books = books,
+            settings = settings.copy(groupBy = BookshelfGroupBy.Series)
+        ).filterIsInstance<BookshelfDisplayItem.Group>().map { it.group }
+        val mushokuGroup = seriesGroups.first { it.key == "alias:rule-mushoku" }
+        assertEquals("无职转生", mushokuGroup.name)
+        assertEquals(listOf(5L, 6L), mushokuGroup.books.map { it.id })
+
+        // 双向等价检索：搜中文主名命中日版原书，搜英文/假名别名命中中译本
+        val aliasIndex = GroupAliasIndex.build(settings.groupAliasRules, mergeCjkVariants = true)
+        assertTrue(books[0].matchesBookshelfQuery("晓夏目", mergeCjkVariants = true, aliasIndex = aliasIndex))
+        assertTrue(books[2].matchesBookshelfQuery("なつめ", mergeCjkVariants = true, aliasIndex = aliasIndex))
+        assertTrue(books[2].matchesBookshelfQuery("akatsuki", mergeCjkVariants = true, aliasIndex = aliasIndex))
+        assertTrue(books[4].matchesBookshelfQuery("无职转生", mergeCjkVariants = true, aliasIndex = aliasIndex))
+
+        val suggestions = buildBookshelfSearchSuggestions(
+            matchedBooks = books.take(4),
+            query = "なつめ",
+            mergeCjkVariants = true,
+            aliasIndex = aliasIndex
+        )
+        assertEquals(
+            listOf(BookshelfSearchSuggestion(BookshelfSearchSuggestionKind.Author, "晓夏目")),
+            suggestions
+        )
+    }
+
+    @Test
+    fun mergeGroupsIntoAliasRules_absorbsExistingRulesAndDetectsConflicts() {
+        val initial = mergeGroupsIntoAliasRules(
+            existingRules = emptyList(),
+            scope = GroupAliasScope.Author,
+            canonicalName = "晓夏目",
+            sourceNames = listOf("晓夏目", "暁なつめ"),
+            mergeCjkVariants = true,
+            newRuleId = "r1"
+        )
+        assertEquals(1, initial.size)
+        assertEquals("r1", initial.first().id)
+        assertEquals("晓夏目", initial.first().canonicalName)
+        assertEquals(listOf("暁なつめ"), initial.first().aliases)
+
+        // 将已合并分组与第三种写法再合并时，复用原规则 id 并保留全部既有别名
+        val absorbed = mergeGroupsIntoAliasRules(
+            existingRules = initial,
+            scope = GroupAliasScope.Author,
+            canonicalName = "晓夏目",
+            sourceNames = listOf("晓夏目", "Natsume Akatsuki"),
+            mergeCjkVariants = true,
+            newRuleId = "r2"
+        )
+        assertEquals(1, absorbed.size)
+        assertEquals("r1", absorbed.first().id)
+        assertEquals(listOf("暁なつめ", "Natsume Akatsuki"), absorbed.first().aliases)
+
+        // 冲突检测：跨繁简写法命中同一规则时必须报冲突
+        val conflicting = GroupAliasRule(
+            id = "other",
+            scope = GroupAliasScope.Author,
+            canonicalName = "曉夏目",
+            aliases = listOf("新别名")
+        )
+        assertEquals("r1", findConflictingGroupAliasRule(conflicting, absorbed, mergeCjkVariants = true)?.id)
     }
 }

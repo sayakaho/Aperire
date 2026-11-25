@@ -217,6 +217,49 @@
     <string name="bookshelf_settings_category_delete_title">Delete category</string>
     <string name="bookshelf_settings_category_delete_confirm">Delete category \"%1$s\"? Books in this category will remain on your bookshelf.</string>
     <string name="bookshelf_settings_category_drag_handle">Drag to reorder</string>
+    <string name="bookshelf_settings_grouping_title">Grouping &amp; search</string>
+    <string name="bookshelf_settings_merge_cjk_variants">Merge CJK character variants</string>
+    <string name="bookshelf_settings_merge_cjk_variants_desc">Group and search simplified, traditional, and Japanese kanji variants together</string>
+    <string name="bookshelf_settings_group_aliases">Group aliases</string>
+    <string name="bookshelf_settings_group_aliases_desc">Manually merge authors or series across scripts and translations</string>
+    <plurals name="bookshelf_settings_group_aliases_count">
+        <item quantity="one">%1$d rule</item>
+        <item quantity="other">%1$d rules</item>
+    </plurals>
+    <string name="bookshelf_alias_add_action">Add rule</string>
+    <string name="bookshelf_alias_add_title">New alias rule</string>
+    <string name="bookshelf_alias_edit_title">Edit alias rule</string>
+    <string name="bookshelf_alias_save">Save</string>
+    <string name="bookshelf_alias_empty_title">No alias rules yet</string>
+    <string name="bookshelf_alias_empty_desc">Merge different pen names or translated titles without altering book files</string>
+    <string name="bookshelf_alias_canonical_label">Primary name</string>
+    <string name="bookshelf_alias_canonical_author_hint">e.g. Natsume Akatsuki</string>
+    <string name="bookshelf_alias_canonical_series_hint">e.g. KonoSuba</string>
+    <string name="bookshelf_alias_list_label">Aliases to merge</string>
+    <string name="bookshelf_alias_input_label">Add alias</string>
+    <string name="bookshelf_alias_input_author_hint">Type or pick from library</string>
+    <string name="bookshelf_alias_input_series_hint">Type or pick from library</string>
+    <string name="bookshelf_alias_add_chip">Add alias</string>
+    <string name="bookshelf_alias_conflict_error">Conflicts with existing rule \"%1$s\"</string>
+    <plurals name="bookshelf_alias_preview_matched_books">
+        <item quantity="one">Matches %1$d book in your library</item>
+        <item quantity="other">Matches %1$d books in your library</item>
+    </plurals>
+    <string name="bookshelf_alias_preview_no_match_yet">No matching books in library yet</string>
+    <plurals name="bookshelf_alias_matched_count_short">
+        <item quantity="one">%1$d book</item>
+        <item quantity="other">%1$d books</item>
+    </plurals>
+    <string name="bookshelf_alias_delete_title">Delete alias rule</string>
+    <string name="bookshelf_alias_delete_confirm">Delete rule \"%1$s\"? Original book metadata will remain unchanged.</string>
+    <string name="bookshelf_action_merge_groups">Merge groups</string>
+    <string name="bookshelf_merge_groups_author_title">Merge author groups</string>
+    <string name="bookshelf_merge_groups_series_title">Merge series groups</string>
+    <string name="bookshelf_merge_groups_pick_canonical">Choose or edit the primary name</string>
+    <string name="bookshelf_merge_groups_preview">Merge %1$d groups (%2$d books) into \"%3$s\"</string>
+    <string name="bookshelf_merge_groups_confirm">Merge</string>
+    <string name="bookshelf_merge_groups_success">Merged into \"%1$s\"</string>
+    <string name="bookshelf_merge_groups_undo">Undo</string>
 
     <!-- Bookshelf Import & Scan -->
     <string name="bookshelf_import_cd">Import books</string>

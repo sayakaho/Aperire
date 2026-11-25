@@ -28,7 +28,11 @@ import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
+import com.dollchestra.aperire.domain.library.GroupAliasIndex
+import com.dollchestra.aperire.domain.library.GroupAliasRule
+import com.dollchestra.aperire.domain.library.GroupAliasScope
 import com.dollchestra.aperire.domain.library.bookshelfSearchScore
+import com.dollchestra.aperire.domain.library.buildBookshelfDisplayItems
 import com.dollchestra.aperire.domain.library.buildBookshelfSearchSuggestions
 import com.dollchestra.aperire.domain.library.matchesSearchFilter
 import com.dollchestra.aperire.domain.library.tokenizeSearchQuery
@@ -56,7 +60,7 @@ import kotlinx.coroutines.launch
 
 data class ActiveGroupKey(
     val type: BookshelfGroupBy,
-    val name: String
+    val key: String
 )
 
 @Immutable
@@ -246,7 +250,12 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                         ?.let { BookshelfCategory.Custom(it.id, it.name) }
                         ?: BookshelfCategory.All
                 }
-                val normalizedTerms = tokenizeSearchQuery(criteria.query)
+                val mergeCjkVariants = currentSettings.mergeCjkVariants
+                val aliasIndex = GroupAliasIndex.build(
+                    rules = currentSettings.groupAliasRules,
+                    mergeCjkVariants = mergeCjkVariants
+                )
+                val normalizedTerms = tokenizeSearchQuery(criteria.query, mergeCjkVariants)
                 val isSearchActive = normalizedTerms.isNotEmpty() || criteria.filter.isActive
 
                 val scoreMap = if (normalizedTerms.isNotEmpty()) HashMap<Long, Int>() else emptyMap()
@@ -258,7 +267,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                             return@filter false
                         }
                         if (normalizedTerms.isEmpty()) return@filter true
-                        val score = book.bookshelfSearchScore(normalizedTerms)
+                        val score = book.bookshelfSearchScore(normalizedTerms, mergeCjkVariants, aliasIndex)
                         if (score > 0) {
                             (scoreMap as MutableMap<Long, Int>)[book.id] = score
                             true
@@ -278,7 +287,11 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 val displayItems = if (isSearchActive) {
                     fullList.map { BookshelfDisplayItem.SingleBook(it) }
                 } else {
-                    buildDisplayItems(fullList, currentSettings)
+                    buildBookshelfDisplayItems(
+                        books = fullList,
+                        settings = currentSettings,
+                        aliasIndex = aliasIndex
+                    )
                 }
                 val counts = calculateCategoryBookCounts(searchMatchedBooks, categories, categoryBookMap)
                 val availableFormats = allBooks
@@ -287,7 +300,12 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     .sortedBy { it.ordinal }
                 val hasCloudBooks = allBooks.any { it.resolveImportOrigin().isCloud }
                 val suggestions = if (normalizedTerms.isNotEmpty()) {
-                    buildBookshelfSearchSuggestions(searchMatchedBooks, criteria.query)
+                    buildBookshelfSearchSuggestions(
+                        matchedBooks = searchMatchedBooks,
+                        query = criteria.query,
+                        mergeCjkVariants = mergeCjkVariants,
+                        aliasIndex = aliasIndex
+                    )
                 } else {
                     emptyList()
                 }
@@ -314,7 +332,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                         val stillExists = snapshot.displayItems.any { item ->
                             item is BookshelfDisplayItem.Group &&
                                 item.group.type == active.type &&
-                                item.group.name == active.name
+                                item.group.key == active.key
                         }
                         if (stillExists) active else null
                     }
@@ -434,74 +452,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     val activeGroupKey: StateFlow<ActiveGroupKey?> = _activeGroupKey.asStateFlow()
 
     fun setActiveGroup(group: BookGroup?) {
-        _activeGroupKey.value = group?.let { ActiveGroupKey(it.type, it.name) }
-    }
-
-    private fun buildDisplayItems(
-        books: List<Book>,
-        settings: BookshelfSettings
-    ): List<BookshelfDisplayItem> {
-        return when (settings.groupBy) {
-            BookshelfGroupBy.None -> books.map { BookshelfDisplayItem.SingleBook(it) }
-            BookshelfGroupBy.Author -> {
-                val (withAuthor, noAuthor) = books.partition { !it.author.isNullOrBlank() }
-                val groups = withAuthor.groupBy { it.author!!.trim() }.map { (author, groupBooks) ->
-                    BookGroup(
-                        type = BookshelfGroupBy.Author,
-                        name = author,
-                        books = groupBooks
-                    )
-                }
-                val sortedGroups = sortBookGroups(groups, settings)
-                sortedGroups.map { BookshelfDisplayItem.Group(it) } + noAuthor.map { BookshelfDisplayItem.SingleBook(it) }
-            }
-            BookshelfGroupBy.Series -> {
-                val (withSeries, noSeries) = books.partition { !it.series.isNullOrBlank() }
-                val groups = withSeries.groupBy { it.series!!.trim() }.map { (series, groupBooks) ->
-                    val sortedSeriesBooks = groupBooks.sortedWith(
-                        compareBy<Book, Float?>(nullsLast()) { it.seriesPosition }
-                            .thenBy { it.createdAt }
-                    )
-                    BookGroup(
-                        type = BookshelfGroupBy.Series,
-                        name = series,
-                        books = sortedSeriesBooks
-                    )
-                }
-                val sortedGroups = sortBookGroups(groups, settings)
-                sortedGroups.map { BookshelfDisplayItem.Group(it) } + noSeries.map { BookshelfDisplayItem.SingleBook(it) }
-            }
-            BookshelfGroupBy.Directory -> {
-                val (withDir, noDir) = books.partition { !it.extractOriginalDirectoryName().isNullOrBlank() }
-                val groups = withDir.groupBy { it.extractOriginalDirectoryName()!!.trim() }.map { (dir, groupBooks) ->
-                    BookGroup(
-                        type = BookshelfGroupBy.Directory,
-                        name = dir,
-                        books = groupBooks
-                    )
-                }
-                val sortedGroups = sortBookGroups(groups, settings)
-                sortedGroups.map { BookshelfDisplayItem.Group(it) } + noDir.map { BookshelfDisplayItem.SingleBook(it) }
-            }
-        }
-    }
-
-    private fun sortBookGroups(
-        groups: List<BookGroup>,
-        settings: BookshelfSettings
-    ): List<BookGroup> {
-        val comparator: Comparator<BookGroup> = when (settings.sortBy) {
-            BookshelfSortBy.Title -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-            BookshelfSortBy.Author -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.books.firstOrNull()?.author.orEmpty() }
-            BookshelfSortBy.Series -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-            BookshelfSortBy.DateAdded -> compareBy { it.books.maxOfOrNull { b -> b.createdAt } ?: 0L }
-            BookshelfSortBy.PublishDate -> compareBy(nullsLast()) { it.books.maxOfOrNull { b -> b.publishDate.orEmpty() } }
-        }
-        return if (settings.sortOrder == BookshelfSortOrder.Descending) {
-            groups.sortedWith(comparator.reversed())
-        } else {
-            groups.sortedWith(comparator)
-        }
+        _activeGroupKey.value = group?.let { ActiveGroupKey(it.type, it.key) }
     }
 
     val uiState: StateFlow<BookshelfUiState> = combine(
@@ -754,6 +705,24 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         if (bookIds.isEmpty()) return
         viewModelScope.launch {
             categoryRepository.setBooksCategories(bookIds, categoryIds)
+        }
+    }
+
+    suspend fun mergeGroups(
+        scope: GroupAliasScope,
+        canonicalName: String,
+        sourceNames: List<String>
+    ): List<GroupAliasRule> {
+        return settingsStore.mergeGroupAliasRules(
+            scope = scope,
+            canonicalName = canonicalName,
+            sourceNames = sourceNames
+        )
+    }
+
+    fun restoreGroupAliasRules(rules: List<GroupAliasRule>) {
+        viewModelScope.launch {
+            settingsStore.updateGroupAliasRules(rules)
         }
     }
 

@@ -203,6 +203,46 @@
     <string name="bookshelf_settings_category_delete_title">カテゴリの削除</string>
     <string name="bookshelf_settings_category_delete_confirm">カテゴリ「%1$s」を削除しますか？本棚の書籍は削除されません。</string>
     <string name="bookshelf_settings_category_drag_handle">ドラッグして並べ替え</string>
+    <string name="bookshelf_settings_grouping_title">グループ化と検索</string>
+    <string name="bookshelf_settings_merge_cjk_variants">簡体字・繁体字・異体字を統合</string>
+    <string name="bookshelf_settings_merge_cjk_variants_desc">作者・シリーズのグループ化や検索で簡体字・繁体字・新旧字体を同一視します</string>
+    <string name="bookshelf_settings_group_aliases">グループエイリアス</string>
+    <string name="bookshelf_settings_group_aliases_desc">表記や訳名の異なる作者・シリーズを手動で統合します</string>
+    <plurals name="bookshelf_settings_group_aliases_count">
+        <item quantity="other">%1$d 件のルール</item>
+    </plurals>
+    <string name="bookshelf_alias_add_action">ルールを追加</string>
+    <string name="bookshelf_alias_add_title">エイリアスルールを作成</string>
+    <string name="bookshelf_alias_edit_title">エイリアスルールを編集</string>
+    <string name="bookshelf_alias_save">保存</string>
+    <string name="bookshelf_alias_empty_title">エイリアスルールはありません</string>
+    <string name="bookshelf_alias_empty_desc">書籍データを変更せず、別名義や異なる訳名を統合できます</string>
+    <string name="bookshelf_alias_canonical_label">代表名</string>
+    <string name="bookshelf_alias_canonical_author_hint">例：暁なつめ</string>
+    <string name="bookshelf_alias_canonical_series_hint">例：この素晴らしい世界に祝福を！</string>
+    <string name="bookshelf_alias_list_label">統合する別名</string>
+    <string name="bookshelf_alias_input_label">別名を追加</string>
+    <string name="bookshelf_alias_input_author_hint">入力または本棚から選択</string>
+    <string name="bookshelf_alias_input_series_hint">入力または本棚から選択</string>
+    <string name="bookshelf_alias_add_chip">別名を追加</string>
+    <string name="bookshelf_alias_conflict_error">既存のルール「%1$s」と重複しています</string>
+    <plurals name="bookshelf_alias_preview_matched_books">
+        <item quantity="other">本棚の %1$d 冊に適用されます</item>
+    </plurals>
+    <string name="bookshelf_alias_preview_no_match_yet">現在一致する書籍はありません（今後の追加時に自動適用）</string>
+    <plurals name="bookshelf_alias_matched_count_short">
+        <item quantity="other">%1$d 冊</item>
+    </plurals>
+    <string name="bookshelf_alias_delete_title">エイリアスルールを削除</string>
+    <string name="bookshelf_alias_delete_confirm">ルール「%1$s」を削除しますか？書籍の元データは変更されません。</string>
+    <string name="bookshelf_action_merge_groups">グループを統合</string>
+    <string name="bookshelf_merge_groups_author_title">作者グループを統合</string>
+    <string name="bookshelf_merge_groups_series_title">シリーズグループを統合</string>
+    <string name="bookshelf_merge_groups_pick_canonical">統合後の代表名を選択または編集してください</string>
+    <string name="bookshelf_merge_groups_preview">%1$d 件のグループ（計 %2$d 冊）を「%3$s」に統合します</string>
+    <string name="bookshelf_merge_groups_confirm">統合</string>
+    <string name="bookshelf_merge_groups_success">「%1$s」に統合しました</string>
+    <string name="bookshelf_merge_groups_undo">元に戻す</string>
 
     <!-- 書籍のインポートとフォルダスキャン (Bookshelf Import & Scan) -->
     <string name="bookshelf_import_cd">本を追加</string>

@@ -109,6 +109,12 @@ data object BookshelfSettingsRoute : RegularRoute
 data object CategoryManagementRoute : RegularRoute
 
 /**
+ * 自定义分组别名规则管理页路由。
+ */
+@Serializable
+data object GroupAliasManagementRoute : RegularRoute
+
+/**
  * 本地存储分析与数据备份恢复设置页路由。
  */
 @Serializable
@@ -174,6 +180,7 @@ internal fun AperireRoute.serialize(): String = when (this) {
     BookManagementSettingsRoute -> "BookManagementSettingsRoute"
     BookshelfSettingsRoute -> "BookshelfSettingsRoute"
     CategoryManagementRoute -> "CategoryManagementRoute"
+    GroupAliasManagementRoute -> "GroupAliasManagementRoute"
     StorageSettingsRoute -> "StorageSettingsRoute"
     AccountsSettingsRoute -> "AccountsSettingsRoute"
     ReaderSettingsRoute -> "ReaderSettingsRoute"
@@ -215,6 +222,7 @@ internal fun deserializeRegularRoute(raw: String): RegularRoute {
         "BookManagementSettingsRoute" -> BookManagementSettingsRoute
         "BookshelfSettingsRoute" -> BookshelfSettingsRoute
         "CategoryManagementRoute" -> CategoryManagementRoute
+        "GroupAliasManagementRoute" -> GroupAliasManagementRoute
         "StorageSettingsRoute" -> StorageSettingsRoute
         "AccountsSettingsRoute" -> AccountsSettingsRoute
         "ReaderSettingsRoute" -> ReaderSettingsRoute

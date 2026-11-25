@@ -13,7 +13,10 @@ import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
+import com.dollchestra.aperire.domain.library.GroupAliasRule
+import com.dollchestra.aperire.domain.library.GroupAliasScope
 import com.dollchestra.aperire.domain.library.appendRecentSearchQuery
+import com.dollchestra.aperire.domain.library.mergeGroupsIntoAliasRules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,6 +61,8 @@ class BookshelfSettingsStore(context: Context) {
         val SORT_BY = stringPreferencesKey("sort_by")
         val SORT_ORDER = stringPreferencesKey("sort_order")
         val SHOW_CATEGORY_COUNT = booleanPreferencesKey("show_category_count")
+        val MERGE_CJK_VARIANTS = booleanPreferencesKey("merge_cjk_variants")
+        val GROUP_ALIAS_RULES = stringPreferencesKey("group_alias_rules")
         val RECENT_SEARCH_QUERIES = stringPreferencesKey("recent_search_queries")
     }
 
@@ -85,6 +90,8 @@ class BookshelfSettingsStore(context: Context) {
             val sortBy = preferences[Keys.SORT_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.sortBy)
             val sortOrder = preferences[Keys.SORT_ORDER].toEnumOrDefault(BookshelfSettings.DEFAULT.sortOrder)
             val showCount = preferences[Keys.SHOW_CATEGORY_COUNT] ?: BookshelfSettings.DEFAULT.showCategoryCount
+            val mergeCjkVariants = preferences[Keys.MERGE_CJK_VARIANTS] ?: BookshelfSettings.DEFAULT.mergeCjkVariants
+            val groupAliasRules = decodeGroupAliasRules(preferences[Keys.GROUP_ALIAS_RULES])
 
             BookshelfSettings(
                 viewMode = viewMode,
@@ -98,7 +105,9 @@ class BookshelfSettingsStore(context: Context) {
                 twoLineTitle = twoLineTitle,
                 sortBy = sortBy,
                 sortOrder = sortOrder,
-                showCategoryCount = showCount
+                showCategoryCount = showCount,
+                mergeCjkVariants = mergeCjkVariants,
+                groupAliasRules = groupAliasRules
             )
         }
         .distinctUntilChanged()
@@ -132,6 +141,7 @@ class BookshelfSettingsStore(context: Context) {
 
     suspend fun updateSettings(settings: BookshelfSettings) {
         context.bookshelfDataStore.edit { preferences ->
+            val encodedAliases = recentSearchJson.encodeToString(settings.groupAliasRules)
             if (preferences[Keys.VIEW_MODE] == settings.viewMode.name &&
                 preferences[Keys.GROUP_BY] == settings.groupBy.name &&
                 preferences[Keys.COVER_ONLY] == settings.coverOnly &&
@@ -143,7 +153,9 @@ class BookshelfSettingsStore(context: Context) {
                 preferences[Keys.TWO_LINE_TITLE] == settings.twoLineTitle &&
                 preferences[Keys.SORT_BY] == settings.sortBy.name &&
                 preferences[Keys.SORT_ORDER] == settings.sortOrder.name &&
-                preferences[Keys.SHOW_CATEGORY_COUNT] == settings.showCategoryCount
+                preferences[Keys.SHOW_CATEGORY_COUNT] == settings.showCategoryCount &&
+                preferences[Keys.MERGE_CJK_VARIANTS] == settings.mergeCjkVariants &&
+                preferences[Keys.GROUP_ALIAS_RULES] == encodedAliases
             ) {
                 return@edit
             }
@@ -159,6 +171,8 @@ class BookshelfSettingsStore(context: Context) {
             preferences[Keys.SORT_BY] = settings.sortBy.name
             preferences[Keys.SORT_ORDER] = settings.sortOrder.name
             preferences[Keys.SHOW_CATEGORY_COUNT] = settings.showCategoryCount
+            preferences[Keys.MERGE_CJK_VARIANTS] = settings.mergeCjkVariants
+            preferences[Keys.GROUP_ALIAS_RULES] = encodedAliases
         }
     }
 
@@ -181,6 +195,64 @@ class BookshelfSettingsStore(context: Context) {
     suspend fun updateSortOrder(order: BookshelfSortOrder) = updateKey(Keys.SORT_ORDER, order.name)
 
     suspend fun updateShowCategoryCount(showCount: Boolean) = updateKey(Keys.SHOW_CATEGORY_COUNT, showCount)
+
+    suspend fun updateMergeCjkVariants(enabled: Boolean) = updateKey(Keys.MERGE_CJK_VARIANTS, enabled)
+
+    suspend fun updateGroupAliasRules(rules: List<GroupAliasRule>) {
+        context.bookshelfDataStore.edit { preferences ->
+            val encoded = recentSearchJson.encodeToString(rules)
+            if (preferences[Keys.GROUP_ALIAS_RULES] != encoded) {
+                preferences[Keys.GROUP_ALIAS_RULES] = encoded
+            }
+        }
+    }
+
+    suspend fun upsertGroupAliasRule(rule: GroupAliasRule) {
+        context.bookshelfDataStore.edit { preferences ->
+            val current = decodeGroupAliasRules(preferences[Keys.GROUP_ALIAS_RULES])
+            val index = current.indexOfFirst { it.id == rule.id }
+            val updated = if (index >= 0) {
+                current.toMutableList().apply { set(index, rule) }
+            } else {
+                current + rule
+            }
+            preferences[Keys.GROUP_ALIAS_RULES] = recentSearchJson.encodeToString(updated)
+        }
+    }
+
+    suspend fun deleteGroupAliasRule(ruleId: String) {
+        context.bookshelfDataStore.edit { preferences ->
+            val current = decodeGroupAliasRules(preferences[Keys.GROUP_ALIAS_RULES])
+            val updated = current.filterNot { it.id == ruleId }
+            if (updated.size != current.size) {
+                preferences[Keys.GROUP_ALIAS_RULES] = recentSearchJson.encodeToString(updated)
+            }
+        }
+    }
+
+    suspend fun mergeGroupAliasRules(
+        scope: GroupAliasScope,
+        canonicalName: String,
+        sourceNames: List<String>
+    ): List<GroupAliasRule> {
+        var previousSnapshot: List<GroupAliasRule> = emptyList()
+        context.bookshelfDataStore.edit { preferences ->
+            val current = decodeGroupAliasRules(preferences[Keys.GROUP_ALIAS_RULES])
+            previousSnapshot = current
+            val mergeCjkVariants = preferences[Keys.MERGE_CJK_VARIANTS] ?: BookshelfSettings.DEFAULT.mergeCjkVariants
+            val updated = mergeGroupsIntoAliasRules(
+                existingRules = current,
+                scope = scope,
+                canonicalName = canonicalName,
+                sourceNames = sourceNames,
+                mergeCjkVariants = mergeCjkVariants
+            )
+            if (updated != current) {
+                preferences[Keys.GROUP_ALIAS_RULES] = recentSearchJson.encodeToString(updated)
+            }
+        }
+        return previousSnapshot
+    }
 
     val recentSearchQueriesFlow: Flow<List<String>> = context.bookshelfDataStore.data
         .catch { exception ->
@@ -218,6 +290,12 @@ class BookshelfSettingsStore(context: Context) {
     private fun decodeRecentQueries(raw: String?): List<String> {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching { recentSearchJson.decodeFromString<List<String>>(raw) }
+            .getOrDefault(emptyList())
+    }
+
+    private fun decodeGroupAliasRules(raw: String?): List<GroupAliasRule> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { recentSearchJson.decodeFromString<List<GroupAliasRule>>(raw) }
             .getOrDefault(emptyList())
     }
 }
