@@ -13,9 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.BrightnessLow
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -27,13 +24,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.ui.designsystem.kit.AperireChipTone
+import com.dollchestra.aperire.ui.designsystem.kit.AperireFilterChip
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlin.math.roundToInt
 
@@ -45,7 +42,6 @@ fun ReaderBrightnessPanel(
     onCommitBrightness: (followSystem: Boolean, brightness: Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
     val clamped = brightness.coerceIn(
         ReadingSettings.MIN_CUSTOM_BRIGHTNESS,
         ReadingSettings.MAX_CUSTOM_BRIGHTNESS
@@ -95,38 +91,16 @@ fun ReaderBrightnessPanel(
                 }
             }
 
-            FilterChip(
+            AperireFilterChip(
+                label = stringResource(R.string.reader_brightness_follow_system),
                 selected = followSystem,
+                tone = AperireChipTone.Primary,
                 onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     val nextFollow = !followSystem
                     onPreviewBrightness(nextFollow, clamped)
                     onCommitBrightness(nextFollow, clamped)
                 },
-                label = {
-                    Text(
-                        text = stringResource(R.string.reader_brightness_follow_system),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                },
-                leadingIcon = if (followSystem) {
-                    {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                } else {
-                    null
-                },
-                shape = PillShape,
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ),
-                modifier = Modifier.height(32.dp)
+                modifier = Modifier.height(32.dp),
             )
         }
 

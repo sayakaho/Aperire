@@ -38,12 +38,10 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -73,6 +71,8 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.CoverSearchQueryBuilder
+import com.dollchestra.aperire.ui.designsystem.kit.AperireFilterChip
+import com.dollchestra.aperire.ui.designsystem.kit.AperireSuggestionChip
 import com.dollchestra.aperire.domain.book.CoverSearchSource
 import com.dollchestra.aperire.domain.book.RemoteCoverCandidate
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
@@ -304,20 +304,14 @@ internal fun BookCoverCustomizerSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     items(suggestedQueries, key = { it }) { chipQuery ->
-                        SuggestionChip(
+                        AperireSuggestionChip(
+                            label = chipQuery,
+                            enabled = !isApplyingCover,
                             onClick = {
                                 searchQuery = chipQuery
                                 keyboardController?.hide()
                                 triggerSearch(chipQuery, selectedSource)
                             },
-                            enabled = !isApplyingCover,
-                            label = {
-                                Text(
-                                    text = chipQuery,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         )
                     }
                 }
@@ -328,16 +322,16 @@ internal fun BookCoverCustomizerSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 CoverSearchSource.entries.forEach { source ->
-                    FilterChip(
+                    AperireFilterChip(
+                        label = stringResource(source.labelRes()),
                         selected = selectedSource == source,
+                        enabled = !isApplyingCover,
                         onClick = {
                             if (selectedSource != source) {
                                 selectedSource = source
                                 triggerSearch(searchQuery, source)
                             }
                         },
-                        enabled = !isApplyingCover,
-                        label = { Text(text = stringResource(source.labelRes())) }
                     )
                 }
             }

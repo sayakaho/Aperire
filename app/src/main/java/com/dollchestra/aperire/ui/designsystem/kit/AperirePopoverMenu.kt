@@ -1,9 +1,9 @@
 package com.dollchestra.aperire.ui.designsystem.kit
 
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.rememberTransition
-import androidx.compose.animation.core.tween
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,11 +27,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +51,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -56,6 +59,15 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
+import kotlinx.coroutines.CancellationException
+
+private const val PopoverClosedScale = 0.72f
+private const val PopoverAlphaFullProgress = 0.45f
+private val PopoverSlideOffset = 10.dp
+private val PopoverExitSpring = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 700f
+)
 
 enum class AperireMenuItemVariant {
     Default,
@@ -90,6 +102,7 @@ fun AperirePopoverMenu(
     width: Dp = 260.dp,
     gap: Dp = 8.dp,
     maxHeight: Dp = 320.dp,
+    focusable: Boolean = true,
     header: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
@@ -103,38 +116,31 @@ fun AperirePopoverMenu(
         )
     }
 
-    val expandedStates = remember { MutableTransitionState(false) }
-    expandedStates.targetState = expanded
+    var isMounted by remember { mutableStateOf(expanded) }
+    val progressAnim = remember { Animatable(if (expanded) 1f else 0f) }
 
-    if (!expandedStates.currentState && !expandedStates.targetState) return
-
-    val transition = rememberTransition(expandedStates, label = "aperire_popover_transition")
-
-    val scale by transition.animateFloat(
-        transitionSpec = {
-            if (false isTransitioningTo true) {
-                MotionTokens.bouncyInteractive()
-            } else {
-                MotionTokens.smoothPlacement()
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            val newlyMounted = !isMounted
+            isMounted = true
+            // 仅在全新挂载 PopupWindow 时等待首帧完成布局，避免开场动效在窗口上屏前被吞掉。
+            if (newlyMounted) {
+                withFrameNanos {}
             }
-        },
-        label = "popover_scale"
-    ) { isExp ->
-        if (isExp) 1f else 0.82f
+            progressAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = MotionTokens.bouncyInteractive()
+            )
+        } else if (isMounted) {
+            progressAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = PopoverExitSpring
+            )
+            isMounted = false
+        }
     }
 
-    val alpha by transition.animateFloat(
-        transitionSpec = {
-            if (false isTransitioningTo true) {
-                tween(durationMillis = 80, easing = MotionTokens.M3DecelerateEasing)
-            } else {
-                tween(durationMillis = 120, easing = MotionTokens.M3AccelerateEasing)
-            }
-        },
-        label = "popover_alpha"
-    ) { isExp ->
-        if (isExp) 1f else 0f
-    }
+    if (!expanded && !isMounted) return
 
     val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
     val currentPlacementResolved by rememberUpdatedState { p: ResolvedPopoverPlacement ->
@@ -160,26 +166,45 @@ fun AperirePopoverMenu(
         )
     }
 
+    PredictiveBackHandler(enabled = expanded && !focusable) { progress ->
+        try {
+            progress.collect {}
+            currentOnDismissRequest()
+        } catch (_: CancellationException) {
+            // 取消返回手势时保持菜单展开。
+        }
+    }
+
     Popup(
         popupPositionProvider = positionProvider,
         onDismissRequest = currentOnDismissRequest,
         properties = PopupProperties(
-            focusable = expanded,
+            focusable = expanded && focusable,
             dismissOnClickOutside = expanded
         )
     ) {
-        // 外层承接缩放与透明度离屏层并预留阴影安全留白，避免 Popup 窗口与 alpha 离屏层裁切 2D 阴影。
+        // 外层承接缩放、位移与透明度离屏层并预留阴影安全留白，避免 Popup 窗口与 alpha 离屏层裁切 2D 阴影。
+        val slideOffsetPx = with(density) { PopoverSlideOffset.toPx() }
+        val pivotX = when (alignment) {
+            PopoverAlignment.Start -> 0.2f
+            PopoverAlignment.Center -> 0.5f
+            PopoverAlignment.End -> 0.8f
+        }
         Box(
             modifier = Modifier
                 .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    this.alpha = alpha
-                    this.transformOrigin = if (resolvedPlacement == ResolvedPopoverPlacement.Above) {
-                        TransformOrigin(0.5f, 1f)
-                    } else {
-                        TransformOrigin(0.5f, 0f)
-                    }
+                    val progress = progressAnim.value
+                    val currentScale = lerp(PopoverClosedScale, 1f, progress)
+                        .coerceAtLeast(PopoverClosedScale)
+                    val directionSign = if (resolvedPlacement == ResolvedPopoverPlacement.Above) 1f else -1f
+                    scaleX = currentScale
+                    scaleY = currentScale
+                    translationY = (1f - progress) * slideOffsetPx * directionSign
+                    alpha = (progress / PopoverAlphaFullProgress).coerceIn(0f, 1f)
+                    transformOrigin = TransformOrigin(
+                        pivotFractionX = pivotX,
+                        pivotFractionY = if (resolvedPlacement == ResolvedPopoverPlacement.Above) 1f else 0f
+                    )
                 }
                 .padding(shadowLevel.bleedInsets)
         ) {

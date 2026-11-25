@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.ui.designsystem.kit.AperireCompactFilterChip
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlin.math.roundToInt
@@ -191,11 +192,11 @@ fun ReaderAutoTurnPanel(
             modifier = Modifier.fillMaxWidth()
         ) {
             AUTO_TURN_PRESET_SECONDS.forEach { preset ->
-                AutoTurnPresetChip(
-                    seconds = preset,
+                AperireCompactFilterChip(
+                    label = stringResource(R.string.reader_settings_auto_turn_interval_val, preset),
                     selected = previewInterval == preset,
                     onClick = { commitStep(preset) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -250,49 +251,6 @@ private fun AutoTurnToggleButton(
                 ),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold
-            )
-        }
-    }
-}
-
-@Composable
-private fun AutoTurnPresetChip(
-    seconds: Int,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
-        },
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "auto_turn_preset_container_$seconds"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "auto_turn_preset_content_$seconds"
-    )
-
-    Surface(
-        onClick = onClick,
-        shape = PillShape,
-        color = containerColor,
-        contentColor = contentColor,
-        modifier = modifier.height(28.dp)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = stringResource(R.string.reader_settings_auto_turn_interval_val, seconds),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             )
         }
     }

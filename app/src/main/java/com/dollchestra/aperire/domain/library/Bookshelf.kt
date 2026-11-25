@@ -40,15 +40,6 @@ data class BookshelfSearchFilter(
     val isActive: Boolean
         get() = readingStatus != null || format != null || origin != null
 
-    fun toggleReadingStatus(status: BookshelfReadingStatusFilter): BookshelfSearchFilter =
-        copy(readingStatus = if (readingStatus == status) null else status)
-
-    fun toggleFormat(target: BookFormat): BookshelfSearchFilter =
-        copy(format = if (format == target) null else target)
-
-    fun toggleOrigin(target: BookshelfOriginFilter): BookshelfSearchFilter =
-        copy(origin = if (origin == target) null else target)
-
     companion object {
         val EMPTY = BookshelfSearchFilter()
     }

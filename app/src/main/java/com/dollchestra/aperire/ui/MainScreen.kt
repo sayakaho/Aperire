@@ -49,8 +49,8 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -110,6 +110,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -134,10 +135,16 @@ import com.dollchestra.aperire.domain.system.UserAvatar
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.ui.components.import.CloudDownloadTopBarAction
 import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.designsystem.kit.AperireChipSurfaceStyle
+import com.dollchestra.aperire.ui.designsystem.kit.AperireInputChip
+import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuFilterChip
+import com.dollchestra.aperire.ui.designsystem.kit.AperireSuggestionChip
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveDockTabItem
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveToggleIconButton
 import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
+import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
+import com.dollchestra.aperire.ui.designsystem.kit.PopoverDirection
 import com.dollchestra.aperire.ui.designsystem.kit.rememberDockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
@@ -187,8 +194,7 @@ private val DOCK_SEARCH_INPUT_SLIDE_DISTANCE = 10.dp
 private val DOCK_SEARCH_LEADING_EXPANDED_WIDTH = 46.dp
 private val DOCK_SEARCH_TRAILING_BUTTON_SIZE = 40.dp
 private val DOCK_SEARCH_CLEAR_BACKDROP_SIZE = 32.dp
-private val DOCK_SEARCH_ACCESSORY_HEIGHT = 34.dp
-private val DOCK_SEARCH_ACCESSORY_GAP = 8.dp
+private val DOCK_SEARCH_ACCESSORY_GAP = 6.dp
 private val DOCK_SEARCH_ACCESSORY_SLIDE = 10.dp
 
 @Immutable
@@ -197,9 +203,9 @@ data class DockSearchActions(
     val onClose: () -> Unit = {},
     val onQueryChange: (String) -> Unit = {},
     val onSubmitQuery: (String) -> Unit = {},
-    val onToggleReadingStatus: (BookshelfReadingStatusFilter) -> Unit = {},
-    val onToggleFormat: (BookFormat) -> Unit = {},
-    val onToggleOrigin: (BookshelfOriginFilter) -> Unit = {},
+    val onSelectReadingStatus: (BookshelfReadingStatusFilter?) -> Unit = {},
+    val onSelectFormat: (BookFormat?) -> Unit = {},
+    val onSelectOrigin: (BookshelfOriginFilter?) -> Unit = {},
     val onClearFilters: () -> Unit = {},
     val onApplySuggestion: (String) -> Unit = {},
     val onSelectHistory: (String) -> Unit = {},
@@ -496,9 +502,9 @@ fun MainScreen(
             onClose = onSearchClose,
             onQueryChange = { bookshelfViewModel.updateSearchQuery(it) },
             onSubmitQuery = { bookshelfViewModel.recordSearchHistory(it) },
-            onToggleReadingStatus = { bookshelfViewModel.toggleReadingStatusFilter(it) },
-            onToggleFormat = { bookshelfViewModel.toggleFormatFilter(it) },
-            onToggleOrigin = { bookshelfViewModel.toggleOriginFilter(it) },
+            onSelectReadingStatus = { bookshelfViewModel.setReadingStatusFilter(it) },
+            onSelectFormat = { bookshelfViewModel.setFormatFilter(it) },
+            onSelectOrigin = { bookshelfViewModel.setOriginFilter(it) },
             onClearFilters = { bookshelfViewModel.clearSearchFilters() },
             onApplySuggestion = { suggestion ->
                 bookshelfViewModel.updateSearchQuery(suggestion)
@@ -1209,7 +1215,7 @@ private fun DockSearchPill(
 }
 
 /**
- * 搜索框上方悬浮辅助条：在输入为空时提供快捷筛选与最近搜索记录，输入非空时前置展示作者/系列联想并可组合筛选。
+ * 搜索框上方悬浮辅助条：在输入为空时提供菜单型单选筛选与最近搜索记录，输入非空时前置展示作者/系列联想并可组合筛选。
  */
 @Composable
 private fun DockSearchAccessoryStrip(
@@ -1218,8 +1224,6 @@ private fun DockSearchAccessoryStrip(
     searchActions: DockSearchActions,
     expansionProvider: () -> Float,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
     val scrollState = rememberScrollState()
     val queryBlank = searchBarState.query.isBlank()
     val showSuggestions = !queryBlank && searchBarState.suggestions.isNotEmpty()
@@ -1227,103 +1231,97 @@ private fun DockSearchAccessoryStrip(
     val showOrigins = searchBarState.hasCloudBooks || searchBarState.filter.origin != null
     val showHistory = queryBlank && searchBarState.recentQueries.isNotEmpty()
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                val progress = expansionProvider().progressIn(DOCK_SEARCH_ACCESSORY_FADE_IN_START, 1f)
-                alpha = progress
-                translationY = DOCK_SEARCH_ACCESSORY_SLIDE.toPx() * (1f - progress)
-            }
-            .then(if (isSearchActive) Modifier else Modifier.clearAndSetSemantics {})
-            .horizontalScroll(scrollState)
-            .padding(horizontal = DockMetrics.HorizontalMargin),
-    ) {
-        if (showSuggestions) {
-            searchBarState.suggestions.forEach { suggestion ->
-                DockSearchChip(
-                    label = suggestion.value,
-                    selected = false,
-                    leadingIcon = when (suggestion.kind) {
-                        BookshelfSearchSuggestionKind.Author -> Icons.Default.Person
-                        BookshelfSearchSuggestionKind.Series -> Icons.AutoMirrored.Filled.MenuBook
-                    },
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        searchActions.onApplySuggestion(suggestion.value)
-                    },
-                )
-            }
-            DockSearchStripDivider()
-        }
-
-        BookshelfReadingStatusFilter.entries.forEach { status ->
-            val selected = searchBarState.filter.readingStatus == status
-            DockSearchChip(
-                label = stringResource(status.labelRes),
-                selected = selected,
-                leadingIcon = if (selected) Icons.Default.Check else null,
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    searchActions.onToggleReadingStatus(status)
-                },
-            )
-        }
-
-        if (showFormats) {
-            val formatsToShow = buildList {
-                addAll(searchBarState.availableFormats)
-                searchBarState.filter.format?.let { active ->
-                    if (active !in this) add(active)
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val progress = expansionProvider().progressIn(DOCK_SEARCH_ACCESSORY_FADE_IN_START, 1f)
+                    alpha = progress
+                    translationY = DOCK_SEARCH_ACCESSORY_SLIDE.toPx() * (1f - progress)
                 }
+                .then(if (isSearchActive) Modifier else Modifier.clearAndSetSemantics {})
+                .horizontalScroll(scrollState)
+                .padding(horizontal = DockMetrics.HorizontalMargin, vertical = 2.dp),
+        ) {
+            if (showSuggestions) {
+                searchBarState.suggestions.forEach { suggestion ->
+                    AperireSuggestionChip(
+                        label = suggestion.value,
+                        leadingIcon = when (suggestion.kind) {
+                            BookshelfSearchSuggestionKind.Author -> Icons.Default.Person
+                            BookshelfSearchSuggestionKind.Series -> Icons.AutoMirrored.Filled.MenuBook
+                        },
+                        surfaceStyle = AperireChipSurfaceStyle.Floating,
+                        maxLabelWidth = 160.dp,
+                        onClick = { searchActions.onApplySuggestion(suggestion.value) },
+                    )
+                }
+                DockSearchStripDivider()
             }
-            formatsToShow.forEach { format ->
-                val selected = searchBarState.filter.format == format
-                DockSearchChip(
-                    label = format.displayName,
-                    selected = selected,
-                    leadingIcon = if (selected) Icons.Default.Check else null,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        searchActions.onToggleFormat(format)
-                    },
-                )
-            }
-        }
 
-        if (showOrigins) {
-            BookshelfOriginFilter.entries.forEach { origin ->
-                val selected = searchBarState.filter.origin == origin
-                DockSearchChip(
-                    label = stringResource(origin.labelRes),
-                    selected = selected,
-                    leadingIcon = if (selected) Icons.Default.Check else null,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        searchActions.onToggleOrigin(origin)
-                    },
+            AperireMenuFilterChip(
+                placeholderLabel = stringResource(R.string.search_filter_status),
+                selectedValue = searchBarState.filter.readingStatus,
+                options = BookshelfReadingStatusFilter.entries,
+                optionLabel = { stringResource(it.labelRes) },
+                onSelect = searchActions.onSelectReadingStatus,
+                surfaceStyle = AperireChipSurfaceStyle.Floating,
+                menuDirection = PopoverDirection.Above,
+                menuAlignment = PopoverAlignment.Start,
+                menuFocusable = false,
+            )
+
+            if (showFormats) {
+                val formatsToShow = buildList {
+                    addAll(searchBarState.availableFormats)
+                    searchBarState.filter.format?.let { active ->
+                        if (active !in this) add(active)
+                    }
+                }
+                AperireMenuFilterChip(
+                    placeholderLabel = stringResource(R.string.search_filter_format),
+                    selectedValue = searchBarState.filter.format,
+                    options = formatsToShow,
+                    optionLabel = { it.displayName },
+                    onSelect = searchActions.onSelectFormat,
+                    surfaceStyle = AperireChipSurfaceStyle.Floating,
+                    menuDirection = PopoverDirection.Above,
+                    menuAlignment = PopoverAlignment.Start,
+                    menuFocusable = false,
                 )
             }
-        }
 
-        if (showHistory) {
-            DockSearchStripDivider()
-            val removeHistoryLabel = stringResource(R.string.search_remove_history)
-            searchBarState.recentQueries.forEach { historyQuery ->
-                DockSearchHistoryChip(
-                    query = historyQuery,
-                    removeContentDescription = removeHistoryLabel,
-                    onSelect = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        searchActions.onSelectHistory(historyQuery)
-                    },
-                    onRemove = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        searchActions.onRemoveHistory(historyQuery)
-                    },
+            if (showOrigins) {
+                AperireMenuFilterChip(
+                    placeholderLabel = stringResource(R.string.search_filter_origin),
+                    selectedValue = searchBarState.filter.origin,
+                    options = BookshelfOriginFilter.entries,
+                    optionLabel = { stringResource(it.labelRes) },
+                    onSelect = searchActions.onSelectOrigin,
+                    surfaceStyle = AperireChipSurfaceStyle.Floating,
+                    menuDirection = PopoverDirection.Above,
+                    menuAlignment = PopoverAlignment.Start,
+                    menuFocusable = false,
                 )
+            }
+
+            if (showHistory) {
+                DockSearchStripDivider()
+                val removeHistoryLabel = stringResource(R.string.search_remove_history)
+                searchBarState.recentQueries.forEach { historyQuery ->
+                    AperireInputChip(
+                        label = historyQuery,
+                        leadingIcon = Icons.Default.History,
+                        surfaceStyle = AperireChipSurfaceStyle.Floating,
+                        maxLabelWidth = 140.dp,
+                        onClick = { searchActions.onSelectHistory(historyQuery) },
+                        onRemove = { searchActions.onRemoveHistory(historyQuery) },
+                        removeContentDescription = removeHistoryLabel,
+                    )
+                }
             }
         }
     }
@@ -1337,113 +1335,6 @@ private fun DockSearchStripDivider() {
             .height(16.dp)
             .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), CircleShape),
     )
-}
-
-@Composable
-private fun DockSearchChip(
-    label: String,
-    selected: Boolean,
-    leadingIcon: ImageVector?,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val containerColor = if (selected) colors.secondaryContainer else colors.surfaceContainerHighest
-    val contentColor = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
-    val border = if (selected) {
-        null
-    } else {
-        BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = 0.55f))
-    }
-
-    Surface(
-        shape = PillShape,
-        color = containerColor,
-        contentColor = contentColor,
-        border = border,
-        modifier = Modifier
-            .height(DOCK_SEARCH_ACCESSORY_HEIGHT)
-            .aperireDropShadow(shape = PillShape, level = AperireShadowLevel.Panel)
-            .clip(PillShape)
-            .clickable(onClick = onClick),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.padding(
-                start = if (leadingIcon != null) 10.dp else 13.dp,
-                end = 13.dp,
-            ),
-        ) {
-            if (leadingIcon != null) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp),
-                )
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 160.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun DockSearchHistoryChip(
-    query: String,
-    removeContentDescription: String,
-    onSelect: () -> Unit,
-    onRemove: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = PillShape,
-        color = colors.surfaceContainerHighest,
-        contentColor = colors.onSurfaceVariant,
-        border = BorderStroke(0.5.dp, colors.outlineVariant.copy(alpha = 0.55f)),
-        modifier = Modifier
-            .height(DOCK_SEARCH_ACCESSORY_HEIGHT)
-            .aperireDropShadow(shape = PillShape, level = AperireShadowLevel.Panel)
-            .clip(PillShape)
-            .clickable(onClick = onSelect),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.padding(start = 10.dp, end = 4.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Default.History,
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                text = query,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 140.dp),
-            )
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .clickable(onClickLabel = removeContentDescription, onClick = onRemove),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = removeContentDescription,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
-        }
-    }
 }
 
 @Composable

@@ -26,6 +26,11 @@
     <plurals name="search_results_count">
         <item quantity="other">%1$d 件の結果</item>
     </plurals>
+    <string name="search_filter_all">すべて</string>
+    <string name="search_filter_status">状態</string>
+    <string name="search_filter_format">形式</string>
+    <string name="search_filter_origin">保存先</string>
+    <string name="search_filter_clear">%1$sをクリア</string>
     <string name="search_filter_status_reading">読書中</string>
     <string name="search_filter_status_unread">未読</string>
     <string name="search_filter_status_finished">読了</string>

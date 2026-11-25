@@ -55,6 +55,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSliderState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireCompactFilterChip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -336,14 +337,11 @@ fun ReaderTtsPanel(
                 } else {
                     stringResource(R.string.reader_tts_timer_minutes, minutes)
                 }
-                TtsSelectableChip(
+                AperireCompactFilterChip(
                     label = label,
                     selected = selected,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelectSleepTimer(minutes)
-                    },
-                    modifier = Modifier.weight(1f)
+                    onClick = { onSelectSleepTimer(minutes) },
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -700,51 +698,6 @@ private fun TtsPrimaryPlayButton(
                 text = stringResource(if (isPlaying) R.string.reader_tts_pause else R.string.reader_tts_play),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold
-            )
-        }
-    }
-}
-
-@Composable
-private fun TtsSelectableChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
-        },
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "tts_chip_container_$label"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "tts_chip_content_$label"
-    )
-
-    Surface(
-        onClick = onClick,
-        shape = PillShape,
-        color = containerColor,
-        contentColor = contentColor,
-        modifier = modifier.height(28.dp)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
             )
         }
     }

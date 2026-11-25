@@ -179,16 +179,16 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         _searchQuery.value = query
     }
 
-    fun toggleReadingStatusFilter(status: BookshelfReadingStatusFilter) {
-        _searchFilter.update { it.toggleReadingStatus(status) }
+    fun setReadingStatusFilter(status: BookshelfReadingStatusFilter?) {
+        _searchFilter.update { it.copy(readingStatus = status) }
     }
 
-    fun toggleFormatFilter(format: BookFormat) {
-        _searchFilter.update { it.toggleFormat(format) }
+    fun setFormatFilter(format: BookFormat?) {
+        _searchFilter.update { it.copy(format = format) }
     }
 
-    fun toggleOriginFilter(origin: BookshelfOriginFilter) {
-        _searchFilter.update { it.toggleOrigin(origin) }
+    fun setOriginFilter(origin: BookshelfOriginFilter?) {
+        _searchFilter.update { it.copy(origin = origin) }
     }
 
     fun clearSearchFilters() {

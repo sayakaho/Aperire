@@ -44,7 +44,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -73,6 +72,7 @@ import com.dollchestra.aperire.domain.library.CategoryRuleMatchMode
 import com.dollchestra.aperire.domain.library.CategoryRuleOperator
 import com.dollchestra.aperire.domain.library.CategoryRuleSuggestions
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
+import com.dollchestra.aperire.ui.designsystem.kit.AperireSuggestionChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
@@ -545,15 +545,9 @@ private fun ConditionEditorSegmentedRow(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     items(items = filteredSuggestions, key = { it }) { candidate ->
-                        SuggestionChip(
+                        AperireSuggestionChip(
+                            label = candidate,
                             onClick = { onConditionChange(condition.copy(value = candidate)) },
-                            label = {
-                                Text(
-                                    text = candidate,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         )
                     }
                 }

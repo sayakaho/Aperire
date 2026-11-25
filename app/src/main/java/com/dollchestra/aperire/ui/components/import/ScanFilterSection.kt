@@ -21,8 +21,6 @@ import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.rounded.AddToDrive
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +40,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.library.CloudScanDirectory
 import com.dollchestra.aperire.domain.system.CloudServiceType
+import com.dollchestra.aperire.ui.designsystem.kit.AperireFilterChip
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -363,27 +362,12 @@ fun BookFormatFilterGrid(
                     rowItems.forEach { format ->
                         val isSelected = supportedExtensions.contains(format.extension)
                         Box(modifier = Modifier.weight(1f)) {
-                            FilterChip(
+                            AperireFilterChip(
+                                label = format.displayName,
                                 selected = isSelected,
                                 onClick = { onToggleExtension(format.extension) },
-                                label = {
-                                    Text(
-                                        text = format.displayName,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        textAlign = TextAlign.Center
-                                    )
-                                },
-                                shapes = FilterChipDefaults.shapes(),
-                                leadingIcon = if (isSelected) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(FilterChipDefaults.IconSize)
-                                        )
-                                    }
-                                } else null,
-                                modifier = Modifier.fillMaxWidth()
+                                labelTextAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }

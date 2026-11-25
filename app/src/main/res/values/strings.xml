@@ -27,6 +27,11 @@
         <item quantity="one">%1$d result</item>
         <item quantity="other">%1$d results</item>
     </plurals>
+    <string name="search_filter_all">All</string>
+    <string name="search_filter_status">Status</string>
+    <string name="search_filter_format">Format</string>
+    <string name="search_filter_origin">Source</string>
+    <string name="search_filter_clear">Clear %1$s</string>
     <string name="search_filter_status_reading">Reading</string>
     <string name="search_filter_status_unread">Unread</string>
     <string name="search_filter_status_finished">Finished</string>

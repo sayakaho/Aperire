@@ -26,6 +26,11 @@
     <plurals name="search_results_count">
         <item quantity="other">%1$d 本结果</item>
     </plurals>
+    <string name="search_filter_all">全部</string>
+    <string name="search_filter_status">状态</string>
+    <string name="search_filter_format">格式</string>
+    <string name="search_filter_origin">来源</string>
+    <string name="search_filter_clear">清除%1$s筛选</string>
     <string name="search_filter_status_reading">在读</string>
     <string name="search_filter_status_unread">未读</string>
     <string name="search_filter_status_finished">已读完</string>

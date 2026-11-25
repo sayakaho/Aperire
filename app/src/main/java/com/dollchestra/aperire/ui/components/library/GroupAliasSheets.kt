@@ -35,13 +35,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,7 +64,10 @@ import com.dollchestra.aperire.domain.library.countBooksMatchingAliasRule
 import com.dollchestra.aperire.domain.library.extractGroupAliasSuggestions
 import com.dollchestra.aperire.domain.library.findConflictingGroupAliasRule
 import com.dollchestra.aperire.domain.library.normalizeBookshelfGroupKey
+import com.dollchestra.aperire.ui.designsystem.kit.AperireFilterChip
+import com.dollchestra.aperire.ui.designsystem.kit.AperireInputChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
+import com.dollchestra.aperire.ui.designsystem.kit.AperireSuggestionChip
 import java.util.UUID
 
 private const val MAX_VISIBLE_SUGGESTIONS = 12
@@ -269,23 +269,11 @@ fun GroupAliasEditorSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         aliases.forEach { alias ->
-                            InputChip(
-                                selected = false,
+                            AperireInputChip(
+                                label = alias,
                                 onClick = { aliases = aliases.filterNot { it == alias } },
-                                label = {
-                                    Text(
-                                        text = alias,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                trailingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = stringResource(R.string.action_delete),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
+                                onRemove = { aliases = aliases.filterNot { it == alias } },
+                                removeContentDescription = stringResource(R.string.action_delete),
                             )
                         }
                     }
@@ -448,27 +436,10 @@ fun MergeGroupsSheet(
             ) {
                 groups.forEach { group ->
                     val selected = cleanCanonical.equals(group.name, ignoreCase = true)
-                    FilterChip(
+                    AperireFilterChip(
+                        label = group.name,
                         selected = selected,
                         onClick = { canonicalInput = group.name },
-                        leadingIcon = if (selected) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                        label = {
-                            Text(
-                                text = group.name,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
                     )
                 }
             }
@@ -546,15 +517,9 @@ private fun SuggestionChipStrip(
         modifier = Modifier.fillMaxWidth()
     ) {
         items(items = suggestions, key = { it }) { item ->
-            SuggestionChip(
+            AperireSuggestionChip(
+                label = item,
                 onClick = { onSelect(item) },
-                label = {
-                    Text(
-                        text = item,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             )
         }
     }

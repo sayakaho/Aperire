@@ -1,0 +1,701 @@
+package com.dollchestra.aperire.ui.designsystem.kit
+
+import android.os.SystemClock
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.ChipColors
+import androidx.compose.material3.ChipElevation
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SelectableChipColors
+import androidx.compose.material3.SelectableChipElevation
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+
+enum class AperireChipSurfaceStyle {
+    /** 表单、弹窗、面板内的标准容器样式。 */
+    Standard,
+
+    /** 悬浮在内容画布之上的高不透明度容器样式，搭配动态圆角阴影防止与底层内容粘连。 */
+    Floating,
+}
+
+enum class AperireChipTone {
+    Secondary,
+    Primary,
+}
+
+object AperireChipDefaults {
+    val Height: Dp = FilterChipDefaults.Height
+    val CompactHeight: Dp = 28.dp
+    val IconSize: Dp = FilterChipDefaults.IconSize
+    val CompactIconSize: Dp = 15.dp
+    val TrailingActionHitSize: Dp = 22.dp
+    val MenuDefaultWidth: Dp = 180.dp
+
+    internal val FloatingBorderWidth: Dp = 0.5.dp
+    internal const val FloatingBorderAlpha: Float = 0.55f
+    internal val FloatingElevation: Dp = 2.dp
+    internal val FloatingPressedElevation: Dp = 1.dp
+
+    internal val MorphCornerUnselected: Dp = 8.dp
+    internal val MorphCornerPressed: Dp = 12.dp
+    internal val MorphCornerSelected: Dp = 16.dp
+    internal val CompactCornerUnselected: Dp = 8.dp
+    internal val CompactCornerPressed: Dp = 11.dp
+    internal val CompactCornerSelected: Dp = 14.dp
+
+    /** 非聚焦 Popup 接收 ACTION_OUTSIDE 与锚点 Chip 接收同一笔 ACTION_DOWN 的窗口期阈值（ms）。 */
+    internal const val SameTapDismissWindowMs: Long = 64L
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AperireFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: ImageVector? = null,
+    showSelectedCheck: Boolean = true,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    surfaceStyle: AperireChipSurfaceStyle = AperireChipSurfaceStyle.Standard,
+    tone: AperireChipTone = AperireChipTone.Secondary,
+    labelTextAlign: TextAlign? = null,
+    maxLabelWidth: Dp = Dp.Unspecified,
+    interactionSource: MutableInteractionSource? = null,
+) {
+    val haptic = LocalHapticFeedback.current
+    val resolvedLeadingIcon: (@Composable () -> Unit)? = when {
+        leadingIcon != null -> {
+            {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(AperireChipDefaults.IconSize),
+                )
+            }
+        }
+        selected && showSelectedCheck -> {
+            {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(AperireChipDefaults.IconSize),
+                )
+            }
+        }
+        else -> null
+    }
+
+    FilterChip(
+        selected = selected,
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
+        enabled = enabled,
+        shapes = FilterChipDefaults.shapes(),
+        interactionSource = interactionSource,
+        colors = filterChipColorsFor(surfaceStyle, tone),
+        elevation = filterChipElevationFor(surfaceStyle),
+        border = filterChipBorderFor(surfaceStyle, enabled, selected),
+        leadingIcon = resolvedLeadingIcon,
+        trailingIcon = trailingIcon,
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                textAlign = labelTextAlign,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .then(if (labelTextAlign != null) Modifier.fillMaxWidth() else Modifier)
+                    .then(if (maxLabelWidth != Dp.Unspecified) Modifier.widthIn(max = maxLabelWidth) else Modifier),
+            )
+        },
+        modifier = modifier,
+    )
+}
+
+/**
+ * 单选菜单型筛选 Chip：未选态展示占位名与旋转下拉箭头，选中态自动形变为药丸并切换尾部 `×` 一键清除，
+ * 点击 Chip 主体仍可再次展开菜单直接切换选项。
+ */
+@Composable
+fun <T> AperireMenuFilterChip(
+    placeholderLabel: String,
+    selectedValue: T?,
+    options: List<T>,
+    optionLabel: @Composable (T) -> String,
+    onSelect: (T?) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    allOptionLabel: String = stringResource(R.string.search_filter_all),
+    clearContentDescription: String = stringResource(R.string.search_filter_clear, placeholderLabel),
+    leadingIcon: ImageVector? = null,
+    surfaceStyle: AperireChipSurfaceStyle = AperireChipSurfaceStyle.Standard,
+    tone: AperireChipTone = AperireChipTone.Secondary,
+    menuDirection: PopoverDirection = PopoverDirection.Auto,
+    menuAlignment: PopoverAlignment = PopoverAlignment.Start,
+    menuWidth: Dp = AperireChipDefaults.MenuDefaultWidth,
+    menuFocusable: Boolean = true,
+    maxLabelWidth: Dp = 160.dp,
+) {
+    val haptic = LocalHapticFeedback.current
+    val selected = selectedValue != null
+    var expanded by remember { mutableStateOf(false) }
+    var lastOutsideDismissUptimeMs by remember { mutableLongStateOf(0L) }
+    var suppressNextToggle by remember { mutableStateOf(false) }
+
+    val activeLabel = selectedValue?.let { optionLabel(it) } ?: placeholderLabel
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = MotionTokens.SnappyNoBounceFloat,
+        label = "aperire_menu_chip_arrow",
+    )
+
+    // 在 Initial 通道同步捕获 ACTION_DOWN，绕开外层 horizontalScroll 对 PressInteraction 的 100ms 延迟与协程时序差。
+    val chipModifier = if (menuFocusable) {
+        Modifier
+    } else {
+        Modifier.pointerInput(menuFocusable) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.any { it.changedToDownIgnoreConsumed() }) {
+                        val justDismissedByOutside =
+                            SystemClock.uptimeMillis() - lastOutsideDismissUptimeMs <=
+                                AperireChipDefaults.SameTapDismissWindowMs
+                        suppressNextToggle = expanded || justDismissedByOutside
+                    }
+                }
+            }
+        }
+    }
+
+    Box(modifier = modifier) {
+        AperireFilterChip(
+            label = activeLabel,
+            selected = selected,
+            onClick = {
+                if (suppressNextToggle) {
+                    suppressNextToggle = false
+                    lastOutsideDismissUptimeMs = 0L
+                    expanded = false
+                } else {
+                    expanded = !expanded
+                }
+            },
+            enabled = enabled,
+            leadingIcon = leadingIcon,
+            showSelectedCheck = false,
+            surfaceStyle = surfaceStyle,
+            tone = tone,
+            maxLabelWidth = maxLabelWidth,
+            modifier = chipModifier,
+            trailingIcon = {
+                if (selected) {
+                    ChipRemoveActionIcon(
+                        contentDescription = clearContentDescription,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            suppressNextToggle = false
+                            expanded = false
+                            onSelect(null)
+                        },
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.ArrowDropDown,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(AperireChipDefaults.IconSize)
+                            .graphicsLayer { rotationZ = arrowRotation },
+                    )
+                }
+            },
+        )
+
+        AperirePopoverMenu(
+            expanded = expanded,
+            onDismissRequest = {
+                lastOutsideDismissUptimeMs = SystemClock.uptimeMillis()
+                expanded = false
+            },
+            direction = menuDirection,
+            alignment = menuAlignment,
+            width = menuWidth,
+            focusable = menuFocusable,
+        ) {
+            AperireMenuItem(
+                text = allOptionLabel,
+                selected = selectedValue == null,
+                trailingContent = if (selectedValue == null) {
+                    {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                } else {
+                    null
+                },
+                onClick = {
+                    onSelect(null)
+                    expanded = false
+                },
+            )
+            options.forEach { option ->
+                val isCurrent = option == selectedValue
+                AperireMenuItem(
+                    text = optionLabel(option),
+                    selected = isCurrent,
+                    trailingContent = if (isCurrent) {
+                        {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        onSelect(option)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun AperireInputChip(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    leadingIcon: ImageVector? = null,
+    onRemove: (() -> Unit)? = null,
+    removeContentDescription: String? = null,
+    surfaceStyle: AperireChipSurfaceStyle = AperireChipSurfaceStyle.Standard,
+    maxLabelWidth: Dp = Dp.Unspecified,
+) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val shape = rememberChipMorphShape(interactionSource = interactionSource, selected = selected)
+
+    InputChip(
+        selected = selected,
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
+        enabled = enabled,
+        shape = shape,
+        interactionSource = interactionSource,
+        colors = inputChipColorsFor(surfaceStyle),
+        elevation = inputChipElevationFor(surfaceStyle),
+        border = inputChipBorderFor(surfaceStyle, enabled, selected),
+        leadingIcon = leadingIcon?.let { icon ->
+            {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(AperireChipDefaults.CompactIconSize),
+                )
+            }
+        },
+        trailingIcon = onRemove?.let { removeAction ->
+            {
+                ChipRemoveActionIcon(
+                    contentDescription = removeContentDescription,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        removeAction()
+                    },
+                )
+            }
+        },
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (maxLabelWidth != Dp.Unspecified) {
+                    Modifier.widthIn(max = maxLabelWidth)
+                } else {
+                    Modifier
+                },
+            )
+        },
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun AperireSuggestionChip(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: ImageVector? = null,
+    surfaceStyle: AperireChipSurfaceStyle = AperireChipSurfaceStyle.Standard,
+    maxLabelWidth: Dp = Dp.Unspecified,
+) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val shape = rememberChipMorphShape(interactionSource = interactionSource, selected = false)
+
+    SuggestionChip(
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
+        enabled = enabled,
+        shape = shape,
+        interactionSource = interactionSource,
+        colors = suggestionChipColorsFor(surfaceStyle),
+        elevation = suggestionChipElevationFor(surfaceStyle),
+        border = suggestionChipBorderFor(surfaceStyle, enabled),
+        icon = leadingIcon?.let { icon ->
+            {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(AperireChipDefaults.CompactIconSize),
+                )
+            }
+        },
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (maxLabelWidth != Dp.Unspecified) {
+                    Modifier.widthIn(max = maxLabelWidth)
+                } else {
+                    Modifier
+                },
+            )
+        },
+        modifier = modifier,
+    )
+}
+
+/**
+ * 紧凑等宽预设 Chip（28dp 高度），用于阅读器等单行多档预设条，保留按压与选中态圆角形变并避免窄列文字被默认内边距裁切。
+ */
+@Composable
+fun AperireCompactFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tone: AperireChipTone = AperireChipTone.Primary,
+) {
+    val haptic = LocalHapticFeedback.current
+    val colors = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val targetCorner = when {
+        isPressed -> AperireChipDefaults.CompactCornerPressed
+        selected -> AperireChipDefaults.CompactCornerSelected
+        else -> AperireChipDefaults.CompactCornerUnselected
+    }
+    val cornerRadius by animateDpAsState(
+        targetValue = targetCorner,
+        animationSpec = MotionTokens.bouncyInteractive(),
+        label = "aperire_compact_chip_corner",
+    )
+    val selectedContainer = when (tone) {
+        AperireChipTone.Primary -> colors.primaryContainer
+        AperireChipTone.Secondary -> colors.secondaryContainer
+    }
+    val selectedContent = when (tone) {
+        AperireChipTone.Primary -> colors.onPrimaryContainer
+        AperireChipTone.Secondary -> colors.onSecondaryContainer
+    }
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) selectedContainer else colors.surfaceContainerHighest.copy(alpha = 0.65f),
+        animationSpec = MotionTokens.smoothPlacement(),
+        label = "aperire_compact_chip_container",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) selectedContent else colors.onSurfaceVariant,
+        animationSpec = MotionTokens.smoothPlacement(),
+        label = "aperire_compact_chip_content",
+    )
+
+    Surface(
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
+        enabled = enabled,
+        interactionSource = interactionSource,
+        shape = RoundedCornerShape(cornerRadius),
+        color = containerColor,
+        contentColor = contentColor,
+        modifier = modifier.height(AperireChipDefaults.CompactHeight),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChipRemoveActionIcon(
+    contentDescription: String?,
+    onClick: () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(AperireChipDefaults.TrailingActionHitSize)
+            .clip(CircleShape)
+            .clickable(onClickLabel = contentDescription, onClick = onClick),
+    ) {
+        Icon(
+            imageVector = Icons.Default.Close,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(AperireChipDefaults.CompactIconSize),
+        )
+    }
+}
+
+@Composable
+private fun rememberChipMorphShape(
+    interactionSource: MutableInteractionSource,
+    selected: Boolean,
+): Shape {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val targetCorner = when {
+        isPressed -> AperireChipDefaults.MorphCornerPressed
+        selected -> AperireChipDefaults.MorphCornerSelected
+        else -> AperireChipDefaults.MorphCornerUnselected
+    }
+    val cornerRadius by animateDpAsState(
+        targetValue = targetCorner,
+        animationSpec = MotionTokens.bouncyInteractive(),
+        label = "aperire_chip_corner_morph",
+    )
+    return RoundedCornerShape(cornerRadius)
+}
+
+@Composable
+private fun filterChipColorsFor(
+    surfaceStyle: AperireChipSurfaceStyle,
+    tone: AperireChipTone,
+): SelectableChipColors {
+    val colors = MaterialTheme.colorScheme
+    val selectedContainer = when (tone) {
+        AperireChipTone.Secondary -> colors.secondaryContainer
+        AperireChipTone.Primary -> colors.primaryContainer
+    }
+    val selectedContent = when (tone) {
+        AperireChipTone.Secondary -> colors.onSecondaryContainer
+        AperireChipTone.Primary -> colors.onPrimaryContainer
+    }
+    return when (surfaceStyle) {
+        AperireChipSurfaceStyle.Standard -> FilterChipDefaults.filterChipColors(
+            selectedContainerColor = selectedContainer,
+            selectedLabelColor = selectedContent,
+            selectedLeadingIconColor = selectedContent,
+            selectedTrailingIconColor = selectedContent,
+        )
+        AperireChipSurfaceStyle.Floating -> FilterChipDefaults.filterChipColors(
+            containerColor = colors.surfaceContainerHighest,
+            labelColor = colors.onSurfaceVariant,
+            iconColor = colors.onSurfaceVariant,
+            selectedContainerColor = selectedContainer,
+            selectedLabelColor = selectedContent,
+            selectedLeadingIconColor = selectedContent,
+            selectedTrailingIconColor = selectedContent,
+        )
+    }
+}
+
+@Composable
+private fun filterChipElevationFor(surfaceStyle: AperireChipSurfaceStyle): SelectableChipElevation =
+    when (surfaceStyle) {
+        AperireChipSurfaceStyle.Standard -> FilterChipDefaults.filterChipElevation()
+        AperireChipSurfaceStyle.Floating -> FilterChipDefaults.elevatedFilterChipElevation(
+            elevation = AperireChipDefaults.FloatingElevation,
+            pressedElevation = AperireChipDefaults.FloatingPressedElevation,
+            focusedElevation = AperireChipDefaults.FloatingElevation,
+            hoveredElevation = AperireChipDefaults.FloatingElevation,
+        )
+    }
+
+@Composable
+private fun filterChipBorderFor(
+    surfaceStyle: AperireChipSurfaceStyle,
+    enabled: Boolean,
+    selected: Boolean,
+): androidx.compose.foundation.BorderStroke? =
+    when (surfaceStyle) {
+        AperireChipSurfaceStyle.Standard -> FilterChipDefaults.filterChipBorder(
+            enabled = enabled,
+            selected = selected,
+        )
+        AperireChipSurfaceStyle.Floating -> FilterChipDefaults.filterChipBorder(
+            enabled = enabled,
+            selected = selected,
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = AperireChipDefaults.FloatingBorderAlpha),
+            borderWidth = AperireChipDefaults.FloatingBorderWidth,
+        )
+    }
+
+@Composable
+private fun inputChipColorsFor(surfaceStyle: AperireChipSurfaceStyle): SelectableChipColors {
+    val colors = MaterialTheme.colorScheme
+    return when (surfaceStyle) {
+        AperireChipSurfaceStyle.Standard -> InputChipDefaults.inputChipColors()
+        AperireChipSurfaceStyle.Floating -> InputChipDefaults.inputChipColors(
+            containerColor = colors.surfaceContainerHighest,
+            labelColor = colors.onSurfaceVariant,
+            leadingIconColor = colors.onSurfaceVariant,
+            trailingIconColor = colors.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun inputChipElevationFor(surfaceStyle: AperireChipSurfaceStyle): SelectableChipElevation =
+    when (surfaceStyle) {
+        AperireChipSurfaceStyle.Standard -> InputChipDefaults.inputChipElevation()
+        AperireChipSurfaceStyle.Floating -> InputChipDefaults.inputChipElevation(
+            elevation = AperireChipDefaults.FloatingElevation,
+            pressedElevation = AperireChipDefaults.FloatingPressedElevation,
+            focusedElevation = AperireChipDefaults.FloatingElevation,
+            hoveredElevation = AperireChipDefaults.FloatingElevation,
+        )
+    }
+
+@Composable
+private fun inputChipBorderFor(
+    surfaceStyle: AperireChipSurfaceStyle,
+    enabled: Boolean,
+    selected: Boolean,
+): androidx.compose.foundation.BorderStroke? =
+    when (surfaceStyle) {
+        AperireChipSurfaceStyle.Standard -> InputChipDefaults.inputChipBorder(
+            enabled = enabled,
+            selected = selected,
+        )
+        AperireChipSurfaceStyle.Floating -> InputChipDefaults.inputChipBorder(
+            enabled = enabled,
+            selected = selected,
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = AperireChipDefaults.FloatingBorderAlpha),
+            borderWidth = AperireChipDefaults.FloatingBorderWidth,
+        )
+    }
+
+@Composable
+private fun suggestionChipColorsFor(surfaceStyle: AperireChipSurfaceStyle): ChipColors {
+    val colors = MaterialTheme.colorScheme
+    return when (surfaceStyle) {
+        AperireChipSurfaceStyle.Standard -> SuggestionChipDefaults.suggestionChipColors()
+        AperireChipSurfaceStyle.Floating -> SuggestionChipDefaults.suggestionChipColors(
+            containerColor = colors.surfaceContainerHighest,
+            labelColor = colors.onSurfaceVariant,
+            iconContentColor = colors.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun suggestionChipElevationFor(surfaceStyle: AperireChipSurfaceStyle): ChipElevation =
+    when (surfaceStyle) {
+        AperireChipSurfaceStyle.Standard -> SuggestionChipDefaults.suggestionChipElevation()
+        AperireChipSurfaceStyle.Floating -> SuggestionChipDefaults.elevatedSuggestionChipElevation(
+            elevation = AperireChipDefaults.FloatingElevation,
+            pressedElevation = AperireChipDefaults.FloatingPressedElevation,
+            focusedElevation = AperireChipDefaults.FloatingElevation,
+            hoveredElevation = AperireChipDefaults.FloatingElevation,
+        )
+    }
+
+@Composable
+private fun suggestionChipBorderFor(
+    surfaceStyle: AperireChipSurfaceStyle,
+    enabled: Boolean,
+): androidx.compose.foundation.BorderStroke? =
+    when (surfaceStyle) {
+        AperireChipSurfaceStyle.Standard -> SuggestionChipDefaults.suggestionChipBorder(enabled = enabled)
+        AperireChipSurfaceStyle.Floating -> SuggestionChipDefaults.suggestionChipBorder(
+            enabled = enabled,
+            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = AperireChipDefaults.FloatingBorderAlpha),
+            borderWidth = AperireChipDefaults.FloatingBorderWidth,
+        )
+    }
